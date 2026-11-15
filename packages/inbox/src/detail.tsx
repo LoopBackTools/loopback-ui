@@ -20,20 +20,12 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
-import { Component, type ReactNode, useEffect, useRef, useState } from "react";
+import { Component, type ReactNode, useState } from "react";
 import { BriefingBody } from "./briefing.tsx";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
 import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
-import {
-	DismissButton,
-	Dock,
-	DockButton,
-	DockField,
-	type Failure,
-	fit,
-	SendError,
-} from "./dock.tsx";
+import { DismissButton, Dock, DockButton, DockField, type Failure, SendError } from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { reloadPage } from "./page.ts";
@@ -417,62 +409,13 @@ const MODE: Record<
 	note: { title: "Approving with a note", placeholder: "Your note", action: "Approve" },
 };
 
-/** Seven lines of the phone's box: beyond that it scrolls. */
-const MAX_CHIN = 168;
-
-/** A box that grows with what is written in it. */
-function GrowingText({
-	value,
-	onChange,
-	placeholder,
-	label,
-	disabled,
-	focus,
-	rows,
-}: {
-	readonly value: string;
-	readonly onChange: (value: string) => void;
-	readonly placeholder: string;
-	readonly label: string;
-	readonly disabled: boolean;
-	/** Whether the person just asked for the box, by tapping a move that needs words. */
-	readonly focus: boolean;
-	readonly rows: number;
-}) {
-	const box = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => {
-		if (focus) box.current?.focus();
-	}, [focus]);
-	return (
-		<textarea
-			// Fitted on every render, so it shrinks back when the box folds to one line as well as when
-			// it is written in.
-			ref={(element) => {
-				box.current = element;
-				if (element !== null) fit(element, MAX_CHIN);
-			}}
-			aria-label={label}
-			value={value}
-			onChange={(event) => {
-				onChange(event.target.value);
-				fit(event.target, MAX_CHIN);
-			}}
-			placeholder={placeholder}
-			disabled={disabled}
-			rows={rows}
-			className="min-w-0 flex-1 resize-none bg-transparent text-[17px] leading-6 text-kumo-default outline-none placeholder:text-kumo-placeholder"
-		/>
-	);
-}
-
-const CAPSULE = "h-10 rounded-full px-4";
-
 /**
- * On a phone, the reply sits at the bottom of the screen, over a fade, within reach of a thumb. A
- * question's is a box that grows once written in, with its moves inside it; a review's is its two
- * moves, the box appearing only for one that needs words.
+ * On a phone, the reply in the same dock as a wide screen's, at the bottom of the screen within reach
+ * of a thumb, with the dock's own field and buttons at a thumb's size. A question's is its box, which
+ * shows its moves once written in; a review's is its two moves, the box appearing only for one that
+ * needs words.
  */
-function Chin({
+function PhoneDock({
 	reply,
 	mode,
 	setMode,
@@ -487,74 +430,71 @@ function Chin({
 	const composing = review ? mode !== null : focused || reply.text !== "";
 	const shown = mode === null ? null : MODE[mode];
 	return (
-		<div className="sticky bottom-0 z-10 -mx-5 mt-auto flex flex-col gap-2 bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas px-3 pt-8 pb-[max(env(safe-area-inset-bottom),12px)]">
+		<div
+			onFocus={() => setFocused(true)}
+			onBlur={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+			}}
+			className="surface-dock flex flex-col gap-2.5 p-3"
+		>
 			<SendError error={reply.error} />
 			{review && mode === null ? (
-				<div className="flex gap-2.5">
-					<Button
+				<div className="flex gap-2">
+					<DockButton
+						tone="secondary"
 						size="lg"
-						className="h-[52px] flex-1 justify-center rounded-full text-[17px]"
+						grow
 						disabled={busy}
 						onClick={() => setMode("changes")}
 					>
 						Request changes
-					</Button>
-					<Button
-						variant="primary"
-						data-primary=""
+					</DockButton>
+					<DockButton
+						tone="primary"
 						size="lg"
-						icon={<Check />}
-						className="h-[52px] flex-1 justify-center rounded-full text-[17px]"
+						grow
+						icon={<Check size={18} weight="bold" />}
 						loading={sending === "approve"}
 						disabled={busy}
 						onClick={moves.approve}
 					>
 						Approve
-					</Button>
+					</DockButton>
 				</div>
 			) : (
-				<div
-					onFocus={() => setFocused(true)}
-					onBlur={(event) => {
-						if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-					}}
-					className={`flex border bg-kumo-base shadow-lg transition-[border-radius] ${
-						composing
-							? "flex-col gap-2.5 rounded-[22px] border-kumo-brand py-2.5 pr-2 pl-4"
-							: "items-center gap-2.5 rounded-full border-kumo-line py-1.5 pr-1.5 pl-[18px]"
-					}`}
-				>
+				<>
 					{shown === null ? null : (
-						<div className="flex items-center justify-between">
+						<div className="flex items-center justify-between pl-1">
 							<span className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">
 								{shown.title}
 							</span>
-							<Button
-								variant="ghost"
-								shape="circle"
-								aria-label="Cancel"
-								icon={<X />}
+							<DockButton
+								tone="ghost"
+								size="lg"
+								label="Cancel"
+								icon={<X size={18} weight="bold" />}
 								onClick={() => setMode(null)}
 							/>
 						</div>
 					)}
-					<div className="flex min-w-0 flex-1 items-center gap-2.5">
-						<GrowingText
+					<div className="flex items-end gap-2">
+						<DockField
+							size="lg"
 							value={reply.text}
 							onChange={reply.setText}
 							placeholder={shown?.placeholder ?? "Reply in your own words"}
 							label={shown?.title ?? "Your answer, or a note"}
 							disabled={busy}
 							focus={shown !== null}
-							rows={composing ? 2 : 1}
 						/>
 						{composing ? null : (
-							<Button
-								shape="circle"
-								aria-label="Send"
-								icon={<PaperPlaneRight />}
-								className="size-10 shrink-0"
+							<DockButton
+								tone="secondary"
+								size="lg"
+								label="Send"
+								icon={<PaperPlaneRight size={18} />}
 								disabled
+								onClick={moves.send}
 							/>
 						)}
 					</div>
@@ -562,33 +502,38 @@ function Chin({
 						<div className="flex justify-end gap-2">
 							{mode === null ? (
 								<>
-									<Button
-										icon={<ChatTeardropText />}
-										className={CAPSULE}
+									<DockButton
+										tone="secondary"
+										size="lg"
+										icon={<ChatTeardropText size={18} />}
 										loading={sending === "ask"}
 										disabled={busy || words === ""}
 										onClick={moves.ask}
 									>
 										Ask back
-									</Button>
-									<Button
-										variant="primary"
-										data-primary=""
-										icon={<PaperPlaneRight />}
-										className={CAPSULE}
+									</DockButton>
+									<DockButton
+										tone="primary"
+										size="lg"
+										icon={<PaperPlaneRight size={18} />}
 										loading={sending === "send"}
 										disabled={busy || (reply.picked.length === 0 && words === "")}
 										onClick={moves.send}
 									>
 										Send
-									</Button>
+									</DockButton>
 								</>
 							) : (
-								<Button
-									variant="primary"
-									data-primary=""
-									icon={mode === "note" ? <Check /> : <PaperPlaneRight />}
-									className={CAPSULE}
+								<DockButton
+									tone="primary"
+									size="lg"
+									icon={
+										mode === "note" ? (
+											<Check size={18} weight="bold" />
+										) : (
+											<PaperPlaneRight size={18} />
+										)
+									}
 									loading={sending !== null}
 									disabled={busy || (mode !== "note" && words === "")}
 									onClick={
@@ -596,17 +541,17 @@ function Chin({
 									}
 								>
 									{shown?.action}
-								</Button>
+								</DockButton>
 							)}
 						</div>
 					)}
-				</div>
+				</>
 			)}
 		</div>
 	);
 }
 
-/** The top of an ask on a phone: the way back to the list, and the moves too rare for the chin. */
+/** The top of an ask on a phone: the way back to the list, and the moves too rare for the dock. */
 function PhoneBar({
 	items,
 }: {
@@ -697,7 +642,7 @@ function Answering({
 					]}
 				/>
 			}
-			chin={<Chin reply={reply} mode={mode} setMode={setMode} />}
+			dock={<PhoneDock reply={reply} mode={mode} setMode={setMode} />}
 		>
 			{children}
 			{question === null || question.prompt.options.length === 0 ? null : (
@@ -722,20 +667,18 @@ function Answering({
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, with the reply docked over the bottom
  * of the screen: it rides there while the ask scrolls under it, and rests below the card once the
- * ask ends. On a phone, the full width, with the phone's bar at the top and its reply, the chin, at
- * the bottom.
+ * ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
+ * bottom, over a fade.
  */
 function Frame({
 	wide,
 	bar,
-	chin,
 	dock,
 	children,
 }: {
 	readonly wide: boolean;
 	readonly bar?: ReactNode;
-	readonly chin?: ReactNode;
-	/** The reply, on a wide screen or, where it has no chin of its own, a phone. */
+	/** The reply, docked at the bottom of the screen. */
 	readonly dock?: ReactNode;
 	readonly children: ReactNode;
 }) {
@@ -762,12 +705,11 @@ function Frame({
 		<article className="mx-auto flex min-h-full w-full flex-col px-5">
 			{bar}
 			<div className="flex flex-col pb-6">{children}</div>
-			{chin ??
-				(dock === undefined ? null : (
-					<div className="sticky bottom-0 z-10 -mx-3 mt-auto pb-[max(env(safe-area-inset-bottom),12px)]">
-						{dock}
-					</div>
-				))}
+			{dock === undefined ? null : (
+				<div className="sticky bottom-0 z-10 -mx-3 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),12px)]">
+					{dock}
+				</div>
+			)}
 		</article>
 	);
 }

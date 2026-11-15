@@ -1,6 +1,6 @@
 import { Banner, Loader } from "@cloudflare/kumo";
 import { WarningCircle, X } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 /** What failed when a reply was sent, in the person's terms. */
 export interface Failure {
@@ -44,9 +44,21 @@ const TONE = {
 	ghost: "px-3 font-medium text-(--loopback-ghost) enabled:hover:bg-(--loopback-row-hover)",
 } as const;
 
-/** One of the dock's moves: the main one filled, the others outlined, dismissing plain. */
+/** A button's height and type: the dock's on a wide screen, a thumb's on a phone. */
+const SIZE = {
+	md: "h-[38px] text-[15px] leading-[22px]",
+	lg: "h-12 text-[17px] leading-6",
+} as const;
+
+/**
+ * One of the dock's moves: the main one filled, the others outlined, dismissing plain. Every dock,
+ * on any screen, draws its moves with this, so their corners and colours match.
+ */
 export function DockButton({
 	tone,
+	size = "md",
+	grow = false,
+	label,
 	icon,
 	loading = false,
 	disabled = false,
@@ -56,6 +68,11 @@ export function DockButton({
 	children,
 }: {
 	readonly tone: keyof typeof TONE;
+	readonly size?: keyof typeof SIZE;
+	/** Whether it shares the row's width with the moves beside it. */
+	readonly grow?: boolean;
+	/** Its name, for a button that shows only its icon. */
+	readonly label?: string;
 	readonly icon?: ReactNode;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
@@ -64,17 +81,21 @@ export function DockButton({
 	/** How many things go with it, in an orange badge: line notes on a review, say. */
 	readonly count?: number;
 	readonly onClick: () => void;
-	readonly children: ReactNode;
+	readonly children?: ReactNode;
 }) {
+	const iconOnly = children === undefined;
 	return (
 		<button
 			type="button"
 			disabled={disabled || loading}
+			aria-label={label}
 			aria-busy={loading || undefined}
 			aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
 			data-tone={tone}
 			onClick={onClick}
-			className={`inline-flex h-[38px] shrink-0 items-center gap-2 rounded-lg text-[15px] leading-[22px] whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${TONE[tone]}`}
+			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${SIZE[size]} ${TONE[tone]} ${
+				grow ? "flex-1 justify-center" : ""
+			} ${iconOnly ? (size === "lg" ? "w-12 justify-center px-0!" : "w-[38px] justify-center px-0!") : ""}`}
 		>
 			{loading ? (
 				<Loader size="sm" />
@@ -118,31 +139,45 @@ export function DismissButton({
 }
 
 /** Fits a box to what is written in it, up to `max` pixels; beyond that it scrolls. */
-export const fit = (box: HTMLTextAreaElement, max: number) => {
+const fit = (box: HTMLTextAreaElement, max: number) => {
 	box.style.height = "auto";
 	box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, max)}px`;
 };
 
-/** The dock's box for words: one line until written in, growing to eight before it scrolls. */
+/**
+ * The dock's box for words: one line until written in, growing to eight before it scrolls. A
+ * phone's is set at 17px, as a phone zooms into a box set smaller than 16px.
+ */
 export function DockField({
 	value,
 	onChange,
 	label,
 	placeholder,
 	disabled,
+	size = "md",
+	focus = false,
 }: {
 	readonly value: string;
 	readonly onChange: (value: string) => void;
 	readonly label: string;
 	readonly placeholder: string;
 	readonly disabled: boolean;
+	readonly size?: "md" | "lg";
+	/** Whether the person just asked for the box, by tapping a move that needs words. */
+	readonly focus?: boolean;
 }) {
+	const box = useRef<HTMLTextAreaElement | null>(null);
+	useEffect(() => {
+		if (focus) box.current?.focus();
+	}, [focus]);
+	const max = size === "lg" ? 8 * 24 + 24 : 8 * 22 + 24;
 	return (
 		<textarea
 			// Fitted on every render, so it shrinks back once a reply is sent and the box is emptied, as
 			// well as growing as it is written in.
 			ref={(element) => {
-				if (element !== null) fit(element, MAX_FIELD);
+				box.current = element;
+				if (element !== null) fit(element, max);
 			}}
 			aria-label={label}
 			value={value}
@@ -150,13 +185,12 @@ export function DockField({
 			placeholder={placeholder}
 			disabled={disabled}
 			rows={1}
-			className="block min-h-[46px] w-full resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-[15px] leading-[22px] text-kumo-default outline-none transition-colors placeholder:text-kumo-placeholder focus:border-kumo-line disabled:opacity-60"
+			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-kumo-placeholder focus:border-kumo-line disabled:opacity-60 ${
+				size === "lg" ? "min-h-12 text-[17px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
+			}`}
 		/>
 	);
 }
-
-/** Eight lines of the dock's field, and its padding. */
-const MAX_FIELD = 8 * 22 + 24;
 
 /**
  * The reply, docked over the bottom of the ask on a wide screen: what failed, if sending did, a box

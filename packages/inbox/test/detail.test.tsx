@@ -207,6 +207,24 @@ describe("who asked", () => {
 });
 
 describe("answering on a phone", () => {
+	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
+		const corners = (element: Element) =>
+			[...element.classList].filter((name) => name.startsWith("rounded"));
+		show(question);
+		const wideBox = screen.getByRole("textbox");
+		const wideDock = wideBox.closest(".surface-dock");
+		const wideButton = screen.getByRole("button", { name: "Ask back" });
+		expect(wideDock).toBeInstanceOf(HTMLElement);
+		cleanup();
+
+		onAPhone();
+		show(question);
+		const phoneBox = screen.getByRole("textbox");
+		expect(phoneBox.closest(".surface-dock")).toBeInstanceOf(HTMLElement);
+		expect(corners(phoneBox)).toEqual(corners(wideBox));
+		expect(corners(screen.getByRole("button", { name: "Send" }))).toEqual(corners(wideButton));
+	});
+
 	it("approves a review in one tap, from the bottom of the screen", async () => {
 		const user = userEvent.setup();
 		onAPhone();
