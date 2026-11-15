@@ -1,7 +1,7 @@
 import type { Ask, InboxState } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { markWithBadge, useAttention, useNotifications } from "../src/attention.ts";
+import { useAttention, useNotifications } from "../src/attention.ts";
 
 const ask = (id: string, question: string): Ask => ({
 	kind: "question",
@@ -63,9 +63,6 @@ beforeEach(() => {
 	Shown.made = [];
 	Shown.permission = "granted";
 	vi.stubGlobal("Notification", Shown);
-	// jsdom draws nothing on a canvas: the badge falls back to the loop mark in SVG, as it does
-	// wherever the page's own icon can't be drawn.
-	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	document.head.innerHTML = '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />';
 });
 
@@ -78,32 +75,14 @@ afterEach(() => {
 });
 
 describe("the tab", () => {
-	it("counts what awaits the person in its title, and badges its icon with the count", async () => {
+	it("counts what awaits the person in its title, and leaves the page's icon alone", () => {
 		const { rerender } = render(<Attention inbox={live()} />);
 		expect(document.title).toBe("Loopback");
-		expect(icon()?.getAttribute("href")).toBe("/favicon.svg");
-
 		rerender(<Attention inbox={live(ask("q1", "First?"), ask("q2", "Second?"))} />);
 		expect(document.title).toBe("(2) Loopback");
-		await vi.waitFor(() => expect(icon()?.getAttribute("href")).toBe(markWithBadge(2)));
-		expect(decodeURIComponent(icon()?.getAttribute("href") ?? "")).toContain(">2</text>");
-
+		expect(icon()?.getAttribute("href")).toBe("/favicon.svg");
 		rerender(<Attention inbox={live()} />);
-		expect(icon()?.getAttribute("href")).toBe("/favicon.svg");
-		expect(icon()?.getAttribute("type")).toBe("image/svg+xml");
-	});
-
-	it("puts the page's own icon back once the inbox is gone", async () => {
-		const { unmount } = render(<Attention inbox={live(ask("q1", "First?"))} />);
-		await vi.waitFor(() => expect(icon()?.getAttribute("href")).toBe(markWithBadge(1)));
-		unmount();
-		expect(icon()?.getAttribute("href")).toBe("/favicon.svg");
-	});
-
-	it("gives a page with no icon of its own the loop mark", async () => {
-		document.head.innerHTML = "";
-		render(<Attention inbox={live(ask("q1", "First?"))} />);
-		await vi.waitFor(() => expect(icon()?.getAttribute("href")).toBe(markWithBadge(1)));
+		expect(document.title).toBe("Loopback");
 	});
 });
 

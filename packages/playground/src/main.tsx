@@ -9,7 +9,7 @@ const { client, raise } = playgroundClient();
 
 /**
  * From the browser's console: `loopbackPlayground.raise(10)` has an agent ask something in ten
- * seconds, time to switch to another tab or app and see the notification and the tab's badge.
+ * seconds, time to switch to another tab or app and see the notification and the tab's count.
  */
 Object.assign(window, { loopbackPlayground: { raise } });
 

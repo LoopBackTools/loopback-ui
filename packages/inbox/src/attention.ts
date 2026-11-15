@@ -75,109 +75,10 @@ export const useNotifications = () => {
 	};
 };
 
-/** Loopback's loop mark, drawn on a square 100 across. */
-const MARK_PATHS = `<path d="M29.49 64.15A28.3 28.3 0 1 0 29.49 35.85" fill="none" stroke="#F6821F" stroke-width="15" stroke-linecap="round"/><path d="M45.08 44.85 13.9 26.85 20.49 51.44Z" fill="#F6821F" stroke="#F6821F" stroke-width="3" stroke-linejoin="round"/>`;
-
-const svgUrl = (viewBox: number, body: string) =>
-	`data:image/svg+xml,${encodeURIComponent(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBox} ${viewBox}">${body}</svg>`,
-	)}`;
-
-/** The loop mark as an icon, for a page that has none of its own, and for notifications. */
-const MARK_URL = svgUrl(100, MARK_PATHS);
-
-/** How a count reads on the badge: the number, up to nine. */
-export const badgeText = (count: number): string => (count > 9 ? "9+" : String(count));
-
-/** The badge in SVG, over a 64-pixel icon: a black disc ringed in white, the count in it. */
-const badgeSvg = (count: number) => {
-	const text = badgeText(count);
-	return `<circle cx="44" cy="20" r="18" fill="#0a0a0a" stroke="#ffffff" stroke-width="4"/><text x="44" y="20" text-anchor="middle" dominant-baseline="central" font-family="system-ui, -apple-system, sans-serif" font-weight="700" font-size="${text.length > 1 ? 20 : 26}" fill="#ffffff">${text}</text>`;
-};
-
-/** The loop mark with the badge, as SVG: where the page's own icon can't be drawn on. */
-export const markWithBadge = (count: number): string =>
-	svgUrl(64, `<g transform="scale(0.64)">${MARK_PATHS}</g>${badgeSvg(count)}`);
-
-/**
- * The page's icon with the badge drawn on it, as a PNG every browser shows: Safari doesn't show an
- * SVG icon. `null` where the icon can't be drawn, as one from another origin can't.
- */
-const drawn = async (base: string, count: number): Promise<string | null> => {
-	try {
-		const canvas = document.createElement("canvas");
-		canvas.width = 64;
-		canvas.height = 64;
-		const context = canvas.getContext("2d");
-		if (context === null) return null;
-		const load = async (src: string) => {
-			const image = new Image();
-			image.src = src;
-			await image.decode();
-			return image;
-		};
-		context.drawImage(await load(base), 0, 0, 64, 64);
-		context.drawImage(await load(svgUrl(64, badgeSvg(count))), 0, 0, 64, 64);
-		return canvas.toDataURL("image/png");
-	} catch {
-		return null;
-	}
-};
-
-/** The page's icon link, made if the page has none, as the deployment's own page may not. */
-const iconLink = (): HTMLLinkElement => {
-	const found = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-	if (found !== null) return found;
-	const made = document.createElement("link");
-	made.rel = "icon";
-	show(made, MARK_URL, "image/svg+xml");
-	document.head.append(made);
-	return made;
-};
-
-/**
- * Badges the tab's icon with how many asks await the person, and puts the page's own icon back once
- * none do, or once the inbox is gone. Changes that come quickly are drawn in order: the last wins.
- */
-const useFavicon = (count: number) => {
-	const base = useRef<{ readonly href: string; readonly type: string | null } | null>(null);
-	const drawing = useRef(0);
-	useEffect(() => {
-		const link = iconLink();
-		// As the page wrote it, so putting it back leaves the page as it was.
-		base.current ??= {
-			href: link.getAttribute("href") ?? MARK_URL,
-			type: link.getAttribute("type"),
-		};
-		const { href, type } = base.current;
-		const turn = ++drawing.current;
-		if (count === 0) {
-			show(link, href, type);
-			return undefined;
-		}
-		void drawn(href, count).then((png) => {
-			if (turn !== drawing.current) return;
-			if (png === null) show(link, markWithBadge(count), "image/svg+xml");
-			else show(link, png, "image/png");
-		});
-		return undefined;
-	}, [count]);
-	useEffect(
-		() => () => {
-			drawing.current++;
-			const link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-			if (link !== null && base.current !== null) show(link, base.current.href, base.current.type);
-		},
-		[],
-	);
-};
-
-/** Points the icon link at an image, of a type or of none. */
-const show = (link: HTMLLinkElement, href: string, type: string | null) => {
-	link.setAttribute("href", href);
-	if (type === null) link.removeAttribute("type");
-	else link.setAttribute("type", type);
-};
+/** Loopback's loop mark, as a notification's icon. */
+const MARK_URL = `data:image/svg+xml,${encodeURIComponent(
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M29.49 64.15A28.3 28.3 0 1 0 29.49 35.85" fill="none" stroke="#F6821F" stroke-width="15" stroke-linecap="round"/><path d="M45.08 44.85 13.9 26.85 20.49 51.44Z" fill="#F6821F" stroke="#F6821F" stroke-width="3" stroke-linejoin="round"/></svg>`,
+)}`;
 
 /** Whether the person is looking elsewhere: another tab, another window, another app. */
 const away = () => document.hidden || !document.hasFocus();
@@ -205,10 +106,11 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
 };
 
 /**
- * Keeps the person's attention where it is needed. The tab's title counts what awaits them, and its
- * icon carries the count as a badge. A new ask raises a notification while they're looking
- * elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no longer
- * waits on them, answered here or anywhere else, its notification goes.
+ * Keeps the person's attention where it is needed. The tab's title counts what awaits them; the
+ * page's icon is the deployment's, left alone, as a count drawn on a tab's icon is too small to read.
+ * A new ask raises a notification while they're looking elsewhere, in another tab or another app,
+ * and clicking it opens the ask; once the ask no longer waits on them, answered here or anywhere
+ * else, its notification goes.
  */
 export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: string) => void) => {
 	const seen = useRef<Set<string> | null>(null);
@@ -217,7 +119,6 @@ export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: s
 	useEffect(() => {
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;
 	}, [waiting.length]);
-	useFavicon(waiting.length);
 	useEffect(() => {
 		if (inbox.status !== "live") return;
 		const ids = new Set(waiting.map((ask) => ask.id));

@@ -89,12 +89,11 @@ back to Kumo's; `@loopbacktools/app/styles.css` sets them all, in both modes.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it, for a header or
   footer that draws itself compact there.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what awaits them, and the page's own icon carries the count as a badge, put back once
-  nothing waits. A new ask raises a notification while they're looking elsewhere, in another tab or
-  another app; clicking it opens the ask, and it goes once the ask no longer waits on them. A browser
-  that only notifies through a service worker, as Chrome on Android does, gets the title and badge
-  alone. `useNotifications()` asks the browser's permission once, remembers the person's choice, and
-  says when the browser has blocked notifications, which only its settings can undo.
+  title counts what awaits them. A new ask raises a notification while they're looking elsewhere, in
+  another tab or another app; clicking it opens the ask, and it goes once the ask no longer waits on
+  them. A browser that only notifies through a service worker, as Chrome on Android does, gets the
+  title alone. `useNotifications()` asks the browser's permission once, remembers the person's
+  choice, and says when the browser has blocked notifications, which only its settings can undo.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
 
 ## Stability

@@ -26,7 +26,7 @@ const ARRIVALS = [
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An ask answered closes; one asked back waits on the agent, which answers a
  * few seconds later and hands it back. `raise` has an agent ask something new, as one would while
- * the person is elsewhere: what the tab's badge and notifications are for.
+ * the person is elsewhere: what the tab's count and notifications are for.
  */
 export const playgroundClient = (): {
 	readonly client: LoopbackApi;
