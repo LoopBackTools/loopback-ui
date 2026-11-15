@@ -12,6 +12,7 @@ import {
 	Field,
 	Line,
 	Notice,
+	Options,
 	Row,
 	Rows,
 	Section,
@@ -265,5 +266,55 @@ describe("rows and a notice", () => {
 		);
 		const notice = screen.getByRole("region", { name: "Sign in with a passkey next time" });
 		expect(within(notice).getByRole("button", { name: "Add a passkey" })).toBeInTheDocument();
+	});
+});
+
+describe("options", () => {
+	it("picks one card of a few, each with its line, which can link to more", async () => {
+		const picked = vi.fn<(value: string) => void>();
+		render(
+			<Options
+				legend="Share its questions and answers?"
+				name="sharing"
+				value="off"
+				options={[
+					{ value: "off", label: "Don't share" },
+					{
+						value: "on",
+						label: "Share to help improve Loopback",
+						description: (
+							<>
+								Scrubbed of secrets. <a href="/privacy">How it's used</a>
+							</>
+						),
+					},
+				]}
+				onChange={picked}
+			/>,
+		);
+		const group = screen.getByRole("group", { name: "Share its questions and answers?" });
+		expect(within(group).getByRole("radio", { name: "Don't share" })).toBeChecked();
+		expect(within(group).getByRole("link", { name: "How it's used" })).toHaveAttribute(
+			"href",
+			"/privacy",
+		);
+		await userEvent.setup().click(within(group).getByRole("radio", { name: /Share to help/ }));
+		expect(picked).toHaveBeenCalledWith("on");
+	});
+
+	it("names the group for assistive technology alone where the page's heading says it", () => {
+		render(
+			<Options
+				legend="Workspaces"
+				legendHidden
+				name="workspace"
+				value={null}
+				options={[{ value: "bison", label: "Bison Labs", description: "6 people" }]}
+				onChange={() => {}}
+			/>,
+		);
+		expect(screen.getByRole("group", { name: "Workspaces" })).toBeInTheDocument();
+		expect(screen.getByText("Workspaces")).toHaveClass("sr-only");
+		expect(screen.getByRole("radio", { name: /Bison Labs/ })).not.toBeChecked();
 	});
 });

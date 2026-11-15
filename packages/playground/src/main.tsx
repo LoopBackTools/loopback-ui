@@ -120,8 +120,12 @@ const App = createLoopbackApp({
 						{
 							value: "on",
 							label: "Share to help improve Loopback",
-							description:
-								"Scrubbed of secrets and encrypted. Owners can turn it off in settings at any time.",
+							description: (
+								<>
+									Scrubbed of secrets and encrypted. Owners can turn it off in settings at any time.{" "}
+									<a href="https://loopback.tools/privacy">How it's used</a>
+								</>
+							),
 						},
 					],
 				},

@@ -1,6 +1,6 @@
 import type { LoopbackApi } from "@loopbacktools/client";
 import type { Icon } from "@phosphor-icons/react";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 // What the app needs from the deployment it runs in, and nothing more: who is signed in, which
 // workspaces they can open, and anything of the deployment's own. Each deployment fills these in,
@@ -54,10 +54,11 @@ export interface WorkspaceChoice {
 	/** Which choice it is, as `NewWorkspace.choices` names it. */
 	readonly key: string;
 	readonly label: string;
+	/** What can be picked, each with a line on it, which may link to more: "How it's used". */
 	readonly options: readonly {
 		readonly value: string;
 		readonly label: string;
-		readonly description?: string;
+		readonly description?: ReactNode;
 	}[];
 	/** The value picked until the person picks another. */
 	readonly initial: string;

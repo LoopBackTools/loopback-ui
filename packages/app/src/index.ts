@@ -7,6 +7,7 @@ export {
 	type ActionSize,
 	Field,
 	Line,
+	Options,
 	Select,
 	Switch,
 } from "./controls.tsx";

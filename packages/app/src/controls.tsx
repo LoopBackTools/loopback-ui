@@ -282,3 +282,79 @@ export function Switch({
 		</button>
 	);
 }
+
+/**
+ * One of a few things to pick, each a card with its name and a line on it, the one picked filled
+ * and edged in the contrast colour: a workspace for an agent to ask in, whether to share. The
+ * radio is drawn as the cards are, a ring that fills.
+ */
+export function Options({
+	legend,
+	legendHidden = false,
+	name,
+	value,
+	options,
+	onChange,
+	disabled = false,
+}: {
+	/** What is being picked, above the cards. */
+	readonly legend: string;
+	/** Whether only assistive technology hears it, where the page's heading already says it. */
+	readonly legendHidden?: boolean;
+	readonly name: string;
+	readonly value: string | null;
+	readonly options: readonly {
+		readonly value: string;
+		readonly label: string;
+		readonly description?: ReactNode;
+	}[];
+	readonly onChange: (value: string) => void;
+	readonly disabled?: boolean;
+}) {
+	return (
+		<fieldset className="flex flex-col gap-2.5">
+			<legend
+				className={
+					legendHidden
+						? "sr-only"
+						: "pb-2.5 text-[15px] leading-[22px] font-semibold text-kumo-default"
+				}
+			>
+				{legend}
+			</legend>
+			{options.map((option) => {
+				const on = option.value === value;
+				return (
+					<label
+						key={option.value}
+						className={`flex cursor-pointer items-start gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors has-disabled:cursor-not-allowed ${
+							on
+								? "border-kumo-brand bg-(--loopback-row-on)"
+								: "border-(--loopback-edge) bg-(--loopback-choice,var(--color-kumo-elevated)) hover:bg-(--loopback-row-hover)"
+						}`}
+					>
+						<input
+							type="radio"
+							name={name}
+							value={option.value}
+							checked={on}
+							disabled={disabled}
+							onChange={() => onChange(option.value)}
+							className="mt-0.5 grid size-5 shrink-0 appearance-none place-content-center rounded-full border-2 border-(--loopback-number-edge) transition-colors before:size-2.5 before:scale-0 before:rounded-full before:bg-kumo-brand before:transition-transform before:content-[''] checked:border-kumo-brand checked:before:scale-100 disabled:opacity-60"
+						/>
+						<span className="flex min-w-0 flex-col gap-0.5">
+							<span className="text-[16px] leading-6 font-semibold text-kumo-default">
+								{option.label}
+							</span>
+							{option.description === undefined ? null : (
+								<span className="text-[14px] leading-5 text-kumo-subtle [&_a]:text-kumo-default [&_a]:underline [&_a]:underline-offset-2">
+									{option.description}
+								</span>
+							)}
+						</span>
+					</label>
+				);
+			})}
+		</fieldset>
+	);
+}

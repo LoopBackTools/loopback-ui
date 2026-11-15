@@ -1,64 +1,12 @@
 import { Banner, Dialog, DialogDescription, DialogRoot, DialogTitle } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
 import { type FormEvent, useState } from "react";
-import { Action, Field } from "./controls.tsx";
+import { Action, Field, Options } from "./controls.tsx";
 import type { CreateWorkspace, WorkspaceChoice } from "./ports.ts";
 
 /** What each choice starts at: the deployment's own pick. */
 const initialChoices = (choices: readonly WorkspaceChoice[]) =>
 	Object.fromEntries(choices.map((choice) => [choice.key, choice.initial]));
-
-/** One of a deployment's choices: its options as cards, one picked. */
-function Choice({
-	choice,
-	value,
-	onChange,
-	disabled,
-}: {
-	readonly choice: WorkspaceChoice;
-	readonly value: string;
-	readonly onChange: (value: string) => void;
-	readonly disabled: boolean;
-}) {
-	return (
-		<fieldset className="flex flex-col gap-2.5">
-			<legend className="pb-2.5 text-[15px] leading-[22px] font-semibold text-kumo-default">
-				{choice.label}
-			</legend>
-			{choice.options.map((option) => {
-				const on = option.value === value;
-				return (
-					<label
-						key={option.value}
-						className={`flex cursor-pointer items-start gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors ${
-							on
-								? "border-kumo-brand bg-(--loopback-row-on)"
-								: "border-(--loopback-edge) bg-(--loopback-choice,var(--color-kumo-elevated)) hover:bg-(--loopback-row-hover)"
-						}`}
-					>
-						<input
-							type="radio"
-							name={choice.key}
-							value={option.value}
-							checked={on}
-							disabled={disabled}
-							onChange={() => onChange(option.value)}
-							className="mt-1 size-4 shrink-0 accent-(--color-kumo-brand)"
-						/>
-						<span className="flex flex-col gap-0.5">
-							<span className="text-[16px] leading-6 font-semibold text-kumo-default">
-								{option.label}
-							</span>
-							{option.description === undefined ? null : (
-								<span className="text-[14px] leading-5 text-kumo-subtle">{option.description}</span>
-							)}
-						</span>
-					</label>
-				);
-			})}
-		</fieldset>
-	);
-}
 
 /**
  * Making a workspace: its name and the deployment's choices, in a dialog over the inbox. Once it is
@@ -142,10 +90,12 @@ export function NewWorkspaceDialog({
 						placeholder="Bison Labs"
 					/>
 					{choices.map((choice) => (
-						<Choice
+						<Options
 							key={choice.key}
-							choice={choice}
+							legend={choice.label}
+							name={choice.key}
 							value={picked[choice.key] ?? choice.initial}
+							options={choice.options}
 							disabled={busy}
 							onChange={(value) => setPicked((current) => ({ ...current, [choice.key]: value }))}
 						/>
