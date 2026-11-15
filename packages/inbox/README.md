@@ -6,18 +6,18 @@ It is the inbox Loopback deploys, made to render inside an app of your own, with
 your routes around it.
 
 ```sh
-pnpm add @loopbacktools/inbox @loopbacktools/sdk @cloudflare/kumo @effect/atom-react effect react react-dom
+pnpm add @loopbacktools/inbox @loopbacktools/client @cloudflare/kumo @effect/atom-react effect react react-dom
 ```
 
 ## Rendering it
 
-Hand it a client from [`@loopbacktools/sdk`](https://www.npmjs.com/package/@loopbacktools/sdk), and tell it
+Hand it a client from [`@loopbacktools/client`](https://www.npmjs.com/package/@loopbacktools/client), and tell it
 how your app moves between asks:
 
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
 import { Inbox, InboxProvider } from "@loopbacktools/inbox";
-import { make } from "@loopbacktools/sdk";
+import { make } from "@loopbacktools/client";
 import { useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 

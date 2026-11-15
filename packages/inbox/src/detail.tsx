@@ -8,7 +8,7 @@ import {
 	type Reply,
 	type ReplyBody,
 	type UnknownAsk,
-} from "@loopbacktools/sdk";
+} from "@loopbacktools/client";
 import {
 	ArrowClockwise,
 	ArrowLeft,

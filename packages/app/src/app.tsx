@@ -8,7 +8,7 @@ import {
 } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
 import { Inbox, InboxProvider } from "@loopbacktools/inbox";
-import type { LoopbackApi } from "@loopbacktools/sdk";
+import type { LoopbackApi } from "@loopbacktools/client";
 import { Plus, Tray } from "@phosphor-icons/react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {

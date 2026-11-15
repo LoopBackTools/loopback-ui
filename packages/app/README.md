@@ -3,11 +3,10 @@
 The [Loopback](https://github.com/LoopBackTools/loopback) app: the inbox, routed by path, with its
 header, the page on connecting an agent, and the reload when Loopback is updated under it. Every
 Loopback deployment renders the same app and supplies only what differs: who is signed in, which
-workspaces they can open, and any pages of its own. The deployment this repository ships,
-`apps/loopback`, is one short entry file built on it.
+workspaces they can open, and any pages of its own. A deployment is one short entry file built on it.
 
 ```sh
-pnpm add @loopbacktools/app @loopbacktools/inbox @loopbacktools/sdk @cloudflare/kumo @effect/atom-react effect react react-dom react-router
+pnpm add @loopbacktools/app @loopbacktools/inbox @loopbacktools/client @cloudflare/kumo @effect/atom-react effect react react-dom react-router
 ```
 
 ## Composing it
@@ -15,7 +14,7 @@ pnpm add @loopbacktools/app @loopbacktools/inbox @loopbacktools/sdk @cloudflare/
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
 import { createLoopbackApp, followSystemTheme } from "@loopbacktools/app";
-import { make } from "@loopbacktools/sdk";
+import { make } from "@loopbacktools/client";
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 

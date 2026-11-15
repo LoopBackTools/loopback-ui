@@ -1,4 +1,9 @@
-import { type ApiError, initialInbox, type LoopbackApi, type ReplyBody } from "@loopbacktools/sdk";
+import {
+	type ApiError,
+	initialInbox,
+	type LoopbackApi,
+	type ReplyBody,
+} from "@loopbacktools/client";
 import { Effect } from "effect";
 import { Atom } from "effect/reactivity";
 

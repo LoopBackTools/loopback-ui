@@ -10,7 +10,7 @@ import {
 	type PointTurn,
 	type ReplyBody,
 	respondedProblem,
-} from "@loopbacktools/sdk";
+} from "@loopbacktools/client";
 import {
 	ArrowDown,
 	CaretDown,

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 /**
  * The app and the inbox are the same for every deployment, so they import nothing of any one: no
  * sign-in library, nothing about accounts. What they may import is listed here; a deployment brings
- * the rest through the app's ports. See docs/design/one-app.md.
+ * the rest through the app's ports.
  */
 const ALLOWED = new Set([
 	"react",
@@ -21,7 +21,7 @@ const ALLOWED = new Set([
 	"@cloudflare/kumo",
 	"@cloudflare/kumo/code",
 	"@phosphor-icons/react",
-	"@loopbacktools/sdk",
+	"@loopbacktools/client",
 	"@loopbacktools/inbox",
 ]);
 

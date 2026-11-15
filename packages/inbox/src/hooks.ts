@@ -1,4 +1,4 @@
-import { awaitingHuman, type Ask, foldBriefing, type InboxState } from "@loopbacktools/sdk";
+import { awaitingHuman, type Ask, foldBriefing, type InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const WIDE = "(min-width: 768px)";

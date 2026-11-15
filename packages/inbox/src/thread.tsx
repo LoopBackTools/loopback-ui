@@ -1,4 +1,4 @@
-import type { Block } from "@loopbacktools/sdk";
+import type { Block } from "@loopbacktools/client";
 import { Blocks, Prose } from "./content.tsx";
 import { age } from "./hooks.ts";
 

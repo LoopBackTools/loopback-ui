@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { initialInbox, type InboxState, type LoopbackApi, type Update } from "@loopbacktools/sdk";
+import {
+	initialInbox,
+	type InboxState,
+	type LoopbackApi,
+	type Update,
+} from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
 import {
 	type ComponentProps,

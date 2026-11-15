@@ -1,12 +1,12 @@
 {
 	"name": "@loopbacktools/app",
-	"version": "0.7.1",
+	"version": "0.8.0-dev.0",
 	"description": "The Loopback app: the inbox, routed, with its header and pages, for a deployment to compose with its own sign-in and workspaces.",
-	"homepage": "https://github.com/LoopBackTools/loopback/tree/main/packages/app#readme",
+	"homepage": "https://github.com/LoopBackTools/loopback-ui/tree/main/packages/app#readme",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/LoopBackTools/loopback.git",
+		"url": "git+https://github.com/LoopBackTools/loopback-ui.git",
 		"directory": "packages/app"
 	},
 	"files": [
@@ -43,8 +43,8 @@
 	"devDependencies": {
 		"@cloudflare/kumo": "catalog:",
 		"@effect/atom-react": "catalog:",
+		"@loopbacktools/client": "0.8.0-dev.0",
 		"@loopbacktools/inbox": "workspace:*",
-		"@loopbacktools/sdk": "workspace:*",
 		"@testing-library/jest-dom": "catalog:",
 		"@testing-library/react": "catalog:",
 		"@testing-library/user-event": "catalog:",
@@ -63,10 +63,10 @@
 	},
 	"peerDependencies": {
 		"@cloudflare/kumo": "^2.15.0",
-		"@effect/atom-react": "^4.0.6",
+		"@effect/atom-react": "^4.1.4",
+		"@loopbacktools/client": "^0.8.0-dev.0",
 		"@loopbacktools/inbox": "workspace:^",
-		"@loopbacktools/sdk": "workspace:^",
-		"effect": "^4.0.6",
+		"effect": "^4.1.4",
 		"react": "^19.2.0",
 		"react-dom": "^19.2.0",
 		"react-router": "^8.3.0"

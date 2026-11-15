@@ -1,4 +1,4 @@
-import type { Ask, InboxState } from "@loopbacktools/sdk";
+import type { Ask, InboxState } from "@loopbacktools/client";
 import {
 	CaretDown,
 	CaretRight,

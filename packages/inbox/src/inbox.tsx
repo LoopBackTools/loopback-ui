@@ -1,6 +1,6 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
 import { ShikiProvider } from "@cloudflare/kumo/code";
-import { awaitingHuman } from "@loopbacktools/sdk";
+import { awaitingHuman } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import {
 	type CSSProperties,

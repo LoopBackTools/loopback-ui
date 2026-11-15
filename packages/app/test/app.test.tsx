@@ -1,5 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
-import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/sdk";
+import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

@@ -1,10 +1,10 @@
-import type { LoopbackApi } from "@loopbacktools/sdk";
+import type { LoopbackApi } from "@loopbacktools/client";
 import type { Icon } from "@phosphor-icons/react";
 import type { ComponentType } from "react";
 
 // What the app needs from the deployment it runs in, and nothing more: who is signed in, which
 // workspaces they can open, and anything of the deployment's own. Each deployment fills these in,
-// in a short entry file of its own. See docs/design/one-app.md.
+// in a short entry file of its own.
 
 /** Someone signed in, as the app shows them. */
 export interface SignedIn {
