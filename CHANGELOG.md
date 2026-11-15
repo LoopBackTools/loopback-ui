@@ -20,6 +20,7 @@
 - "Not one of your workspaces" and "You're not in a workspace" are drawn as the card page, and a banner that draws nothing leaves no gap above the card.
 - `Options`, from the app: option cards with the boards' ring radio, and a legend that can be hidden. The new-workspace dialog uses it.
 - A workspace choice's option `description` may be any React node, so it can link. The dialog's radios are drawn as rings, as on the boards.
+- A part's button goes under its heading and line where they can't share the width, as on a phone.
 
 ### Breaking
 
