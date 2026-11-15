@@ -5,7 +5,13 @@ import { createRoot } from "react-dom/client";
 import { ME, playgroundClient } from "./client.ts";
 import "./styles.css";
 
-const client = playgroundClient();
+const { client, raise } = playgroundClient();
+
+/**
+ * From the browser's console: `loopbackPlayground.raise(10)` has an agent ask something in ten
+ * seconds, time to switch to another tab or app and see the notification and the tab's badge.
+ */
+Object.assign(window, { loopbackPlayground: { raise } });
 
 /**
  * The app as a deployment composes it, on the in-memory client: one workspace, one person signed in.

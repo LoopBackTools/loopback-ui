@@ -8,5 +8,9 @@ pnpm --filter @loopbacktools/playground dev
 ```
 
 Replies move the asks along as a server would: an answer closes its ask, and an ask asked back waits
-on the agent, which answers a few seconds later. Reload to start again. `?mode=dark` or `?mode=light`
+on the agent, which answers a few seconds later. Reload to start again.
+
+To see the tab's badge and notifications, turn notifications on with the bell, run
+`loopbackPlayground.raise(10)` in the browser's console, and switch to another tab or app: an agent
+asks something new ten seconds later. `?mode=dark` or `?mode=light`
 pins the theme; otherwise it follows the system's.

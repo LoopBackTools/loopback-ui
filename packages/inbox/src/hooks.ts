@@ -1,5 +1,5 @@
 import { awaitingHuman, type Ask, foldBriefing, type InboxState } from "@loopbacktools/client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 const WIDE = "(min-width: 768px)";
 
@@ -195,65 +195,4 @@ export const useNow = (): number => {
 		return () => clearInterval(timer);
 	}, []);
 	return now;
-};
-
-const NOTIFY_KEY = "loopback.notify";
-
-const readNotify = () => {
-	try {
-		return localStorage.getItem(NOTIFY_KEY) === "on";
-	} catch {
-		return false;
-	}
-};
-
-/** Whether this browser shows a notification when an agent asks something. */
-export const useNotifications = () => {
-	const [enabled, setEnabled] = useState(
-		() =>
-			readNotify() && typeof Notification !== "undefined" && Notification.permission === "granted",
-	);
-	const toggle = async () => {
-		const next = !enabled;
-		if (next && Notification.permission !== "granted") {
-			if ((await Notification.requestPermission()) !== "granted") return;
-		}
-		try {
-			localStorage.setItem(NOTIFY_KEY, next ? "on" : "off");
-		} catch {
-			// Remembered for this tab only.
-		}
-		setEnabled(next);
-	};
-	return { supported: typeof Notification !== "undefined", enabled, toggle };
-};
-
-/**
- * Keeps the person's attention where it is needed: the tab title counts what awaits them, and a
- * new ask raises a notification while the tab is in the background. Clicking one opens the ask.
- */
-export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: string) => void) => {
-	const seen = useRef<Set<string> | null>(null);
-	const waiting = awaitingHuman(inbox);
-	useEffect(() => {
-		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;
-	}, [waiting.length]);
-	useEffect(() => {
-		if (inbox.status !== "live") return;
-		const ids = new Set(waiting.map((ask) => ask.id));
-		const previous = seen.current;
-		seen.current = ids;
-		if (previous === null || !notify || !document.hidden) return;
-		for (const ask of waiting) {
-			if (previous.has(ask.id)) continue;
-			const note = new Notification(ask.project ?? "Loopback", {
-				body: headline(ask),
-				tag: ask.id,
-			});
-			note.addEventListener("click", () => {
-				window.focus();
-				open(ask.id);
-			});
-		}
-	}, [inbox.status, waiting, notify, open]);
 };

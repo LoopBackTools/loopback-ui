@@ -23,7 +23,7 @@ import { Component, type ReactNode, useState } from "react";
 import { BriefingBody } from "./briefing.tsx";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
-import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
+import { AskLink, useClient, useInboxKeys, useNavigation, useSidebar } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
@@ -461,7 +461,8 @@ function Answering({
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, with the reply docked over the bottom
  * of the screen at the card's own width, whatever width the list leaves it: it rides there while the
- * ask scrolls under it, and rests below the card once the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
+ * ask scrolls under it, and rests below the card once the ask ends. Beside the full list the card
+ * keeps to a reading width; beside the rail it takes the canvas. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
  * bottom, over a fade.
  */
 function Frame({
@@ -476,6 +477,9 @@ function Frame({
 	readonly dock?: ReactNode;
 	readonly children: ReactNode;
 }) {
+	// With the list folded to a rail, the ask takes the room it leaves, keeping the canvas's gap.
+	const { collapsed } = useSidebar();
+	const width = collapsed ? "max-w-none" : "max-w-[960px]";
 	if (wide) {
 		return (
 			<div
@@ -483,13 +487,13 @@ function Frame({
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
-				<article className="surface-card flex w-full max-w-[960px] flex-col px-10 pt-9 pb-10">
+				<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
 					{children}
 				</article>
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className="sticky bottom-7 z-10 w-full max-w-[960px]">{dock}</div>
+						<div className={`sticky bottom-7 z-10 w-full ${width}`}>{dock}</div>
 					</>
 				)}
 			</div>

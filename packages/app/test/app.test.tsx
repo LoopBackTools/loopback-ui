@@ -263,6 +263,34 @@ describe("the header", () => {
 		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
 	});
 
+	it("says when the browser has blocked notifications, rather than asking again", async () => {
+		const user = userEvent.setup();
+		const requestPermission = vi.fn<() => Promise<NotificationPermission>>();
+		vi.stubGlobal("Notification", { permission: "denied", requestPermission });
+		open(deployment().options, "/w/acme");
+		const bell = await screen.findByRole("button", {
+			name: "Notifications are blocked in this browser's settings",
+		});
+		await user.click(bell);
+		expect(requestPermission).not.toHaveBeenCalled();
+		expect(bell).toHaveAttribute("aria-pressed", "false");
+		vi.unstubAllGlobals();
+	});
+
+	it("turns notifications on from the bell, once the browser allows them", async () => {
+		const user = userEvent.setup();
+		const requestPermission = vi.fn<() => Promise<NotificationPermission>>(async () => "granted");
+		vi.stubGlobal("Notification", { permission: "default", requestPermission });
+		open(deployment().options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Notify me when an agent asks" }));
+		expect(requestPermission).toHaveBeenCalledOnce();
+		expect(screen.getByRole("button", { name: "Turn notifications off" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		vi.unstubAllGlobals();
+	});
+
 	it("offers no signing out where there is nothing to sign out of", async () => {
 		const user = userEvent.setup();
 		open(deployment({ signedIn: {} }).options, "/w/acme");

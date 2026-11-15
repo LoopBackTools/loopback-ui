@@ -15,12 +15,23 @@ export const ME = { id: "person-1", name: "Sam Rivera" } as const;
 /** How long the playground's agent takes to answer a question asked back. */
 const AGENT_THINKS = 4_000;
 
+/** Questions an agent raises in the playground when told to, in turn. */
+const ARRIVALS = [
+	"Ship the retry queue behind a flag first?",
+	"Keep dead letters for 30 days or for good?",
+	"Rename RETRIES to WEBHOOK_RETRIES while we're here?",
+] as const;
+
 /**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An ask answered closes; one asked back waits on the agent, which answers a
- * few seconds later and hands it back.
+ * few seconds later and hands it back. `raise` has an agent ask something new, as one would while
+ * the person is elsewhere: what the tab's badge and notifications are for.
  */
-export const playgroundClient = (): LoopbackApi => {
+export const playgroundClient = (): {
+	readonly client: LoopbackApi;
+	readonly raise: (afterSeconds?: number) => void;
+} => {
 	const { open, recent } = fixtures();
 	const state = Effect.runSync(SubscriptionRef.make<InboxState>({ status: "live", open, recent }));
 
@@ -84,7 +95,28 @@ export const playgroundClient = (): LoopbackApi => {
 			return Effect.succeed(next);
 		});
 
-	return {
+	let raised = 0;
+	const raise = (afterSeconds = 0) =>
+		void setTimeout(() => {
+			const at = new Date().toISOString();
+			const question = ARRIVALS[raised % ARRIVALS.length] ?? ARRIVALS[0];
+			raised++;
+			const ask: Ask = {
+				id: `q-arrival-${raised}`,
+				kind: "question",
+				status: "awaiting_human",
+				waiting: true,
+				project: "billing-api",
+				client: "claude-code 2.0.31",
+				thread: [],
+				createdAt: at,
+				updatedAt: at,
+				prompt: { question, options: [{ label: "Yes" }, { label: "No" }], multiple: false },
+			};
+			change((current) => ({ ...current, open: [ask, ...current.open] }));
+		}, afterSeconds * 1000);
+
+	const client: LoopbackApi = {
 		whoami: Effect.succeed({ space: "playground", actor: ME }),
 		snapshot: Effect.map(SubscriptionRef.get(state), ({ open: o, recent: r }) => ({
 			open: o,
@@ -108,4 +140,5 @@ export const playgroundClient = (): LoopbackApi => {
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
+	return { client, raise };
 };

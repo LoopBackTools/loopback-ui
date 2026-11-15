@@ -1,8 +1,8 @@
-import { Button, DropdownMenu } from "@cloudflare/kumo";
+import { Button, DropdownMenu, Tooltip } from "@cloudflare/kumo";
 import { useAttention, useInbox, useNotifications, useSidebar } from "@loopbacktools/inbox";
 import {
 	ArrowClockwise,
-	Bell,
+	Bell as BellIcon,
 	BellSlash,
 	CaretDown,
 	CaretUpDown,
@@ -206,6 +206,47 @@ export function Account({
 }
 
 /**
+ * Notifications, on or off, in a bell that says which on hover. A browser that blocked them can only
+ * be changed in its own settings, so the bell says that instead of asking again.
+ */
+function Bell({
+	enabled,
+	blocked,
+	onToggle,
+	side,
+}: {
+	readonly enabled: boolean;
+	readonly blocked: boolean;
+	readonly onToggle: () => void;
+	readonly side: "right" | "bottom";
+}) {
+	const label = blocked
+		? "Notifications are blocked in this browser's settings"
+		: enabled
+			? "Turn notifications off"
+			: "Notify me when an agent asks";
+	return (
+		<Tooltip
+			side={side}
+			delay={300}
+			content={<span className="text-[14px] leading-5">{label}</span>}
+			render={
+				<button
+					type="button"
+					aria-label={label}
+					aria-pressed={enabled}
+					aria-disabled={blocked || undefined}
+					onClick={blocked ? undefined : onToggle}
+					className={`${SQUARE} ${blocked ? "text-kumo-subtle" : ""}`}
+				/>
+			}
+		>
+			{enabled ? <BellIcon size={22} /> : <BellSlash size={22} />}
+		</Tooltip>
+	);
+}
+
+/**
  * The top of the list: Loopback's wordmark, the workspace where there is a choice, the connection
  * while it's down, and notifications. On the rail, the mark and notifications, one above the other.
  */
@@ -232,14 +273,12 @@ export function Header({
 	useAttention(inbox, notifications.enabled, open);
 	const connection = CONNECTION[inbox.status];
 	const bell = notifications.supported ? (
-		<button
-			type="button"
-			aria-label={notifications.enabled ? "Turn notifications off" : "Notify me when an agent asks"}
-			onClick={() => void notifications.toggle()}
-			className={SQUARE}
-		>
-			{notifications.enabled ? <Bell size={22} /> : <BellSlash size={22} />}
-		</button>
+		<Bell
+			enabled={notifications.enabled}
+			blocked={notifications.blocked}
+			onToggle={() => void notifications.toggle()}
+			side={collapsed ? "right" : "bottom"}
+		/>
 	) : null;
 
 	if (collapsed) {
