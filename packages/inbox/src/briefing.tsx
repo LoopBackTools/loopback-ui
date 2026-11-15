@@ -22,7 +22,7 @@ import {
 import { Cause, Exit } from "effect";
 import { type ReactNode, useEffect, useState } from "react";
 import { Blocks, Prose } from "./content.tsx";
-import { useNow } from "./hooks.ts";
+import { useNow, useWide } from "./hooks.ts";
 import { useMe, whoIs } from "./people.ts";
 import { replyAtom } from "./state.ts";
 import { useClient, useInboxKeys } from "./context.tsx";
@@ -342,6 +342,7 @@ export function BriefingBody({
 	}) => ReactNode;
 }) {
 	const now = useNow();
+	const wide = useWide();
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const basis = ask.thread.length;
 	const { drafts, update, clear } = useDrafts(ask.id, basis);
@@ -454,6 +455,7 @@ export function BriefingBody({
 
 	const dock = closed ? undefined : (
 		<Dock
+			phone={!wide}
 			error={error}
 			aside={
 				yourMove ? problem : "The agent is answering your replies. You can keep drafting meanwhile."

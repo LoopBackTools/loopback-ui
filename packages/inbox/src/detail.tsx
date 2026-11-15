@@ -1,4 +1,4 @@
-import { Banner, Button, DropdownMenu } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import { useAtomSet } from "@effect/atom-react";
 import {
 	ApiError,
@@ -14,7 +14,6 @@ import {
 	ArrowLeft,
 	Check,
 	ChatTeardropText,
-	DotsThree,
 	PaperPlaneRight,
 	WarningCircle,
 	X,
@@ -25,7 +24,7 @@ import { BriefingBody } from "./briefing.tsx";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
 import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
-import { DismissButton, Dock, DockButton, DockField, type Failure, SendError } from "./dock.tsx";
+import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { reloadPage } from "./page.ts";
@@ -226,11 +225,12 @@ function useReplyKeys(reply: Replying) {
 }
 
 /**
- * On a wide screen, the reply docked over the bottom of the ask: a box for words, then every move
- * this kind of ask allows, the main one filled and marked with ⌘↵. A question's choices stay in the
- * ask, and picking one sends it; the dock says so.
+ * The reply docked over the bottom of the ask: a box for words, then every move this kind of ask
+ * allows, the main one filled and, on a wide screen, marked with ⌘↵. A phone's is the same dock at a
+ * thumb's size. A question's choices stay in the ask, and picking one sends it; the dock says so,
+ * where a phone says it under the choices.
  */
-function ReplyDock({ reply }: { readonly reply: Replying }) {
+function ReplyDock({ reply, phone }: { readonly reply: Replying; readonly phone: boolean }) {
 	useReplyKeys(reply);
 	const { question, busy, sending, moves, words } = reply;
 	const options = question?.prompt.options ?? [];
@@ -240,6 +240,7 @@ function ReplyDock({ reply }: { readonly reply: Replying }) {
 		const changing = words !== "";
 		return (
 			<Dock
+				phone={phone}
 				error={reply.error}
 				field={
 					<DockField
@@ -284,6 +285,7 @@ function ReplyDock({ reply }: { readonly reply: Replying }) {
 	}
 	return (
 		<Dock
+			phone={phone}
 			error={reply.error}
 			field={
 				<DockField
@@ -299,7 +301,7 @@ function ReplyDock({ reply }: { readonly reply: Replying }) {
 				/>
 			}
 			aside={
-				options.length === 0
+				phone || options.length === 0
 					? null
 					: question.prompt.multiple
 						? "Pick any that apply, then send"
@@ -393,173 +395,11 @@ function Choices({
 	);
 }
 
-/** What the phone's composer is for, beyond answering a question: a review's other moves. */
-type Mode = "changes" | "ask" | "note";
-
-const MODE: Record<
-	Mode,
-	{ readonly title: string; readonly placeholder: string; readonly action: string }
-> = {
-	changes: {
-		title: "Requesting changes",
-		placeholder: "What should change?",
-		action: "Send changes",
-	},
-	ask: { title: "Asking back", placeholder: "Your question for the agent", action: "Ask back" },
-	note: { title: "Approving with a note", placeholder: "Your note", action: "Approve" },
-};
-
-/**
- * On a phone, the reply in the same dock as a wide screen's, at the bottom of the screen within reach
- * of a thumb, with the dock's own field and buttons at a thumb's size. A question's is its box, which
- * shows its moves once written in; a review's is its two moves, the box appearing only for one that
- * needs words.
- */
-function PhoneDock({
-	reply,
-	mode,
-	setMode,
-}: {
-	readonly reply: Replying;
-	readonly mode: Mode | null;
-	readonly setMode: (mode: Mode | null) => void;
-}) {
-	const { question, busy, sending, moves, words } = reply;
-	const [focused, setFocused] = useState(false);
-	const review = question === null;
-	const composing = review ? mode !== null : focused || reply.text !== "";
-	const shown = mode === null ? null : MODE[mode];
-	return (
-		<div
-			onFocus={() => setFocused(true)}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-			}}
-			className="surface-dock flex flex-col gap-2.5 p-3"
-		>
-			<SendError error={reply.error} />
-			{review && mode === null ? (
-				<div className="flex gap-2">
-					<DockButton
-						tone="secondary"
-						size="lg"
-						grow
-						disabled={busy}
-						onClick={() => setMode("changes")}
-					>
-						Request changes
-					</DockButton>
-					<DockButton
-						tone="primary"
-						size="lg"
-						grow
-						icon={<Check size={18} weight="bold" />}
-						loading={sending === "approve"}
-						disabled={busy}
-						onClick={moves.approve}
-					>
-						Approve
-					</DockButton>
-				</div>
-			) : (
-				<>
-					{shown === null ? null : (
-						<div className="flex items-center justify-between pl-1">
-							<span className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">
-								{shown.title}
-							</span>
-							<DockButton
-								tone="ghost"
-								size="lg"
-								label="Cancel"
-								icon={<X size={18} weight="bold" />}
-								onClick={() => setMode(null)}
-							/>
-						</div>
-					)}
-					<div className="flex items-end gap-2">
-						<DockField
-							size="lg"
-							value={reply.text}
-							onChange={reply.setText}
-							placeholder={shown?.placeholder ?? "Reply in your own words"}
-							label={shown?.title ?? "Your answer, or a note"}
-							disabled={busy}
-							focus={shown !== null}
-						/>
-						{composing ? null : (
-							<DockButton
-								tone="secondary"
-								size="lg"
-								label="Send"
-								icon={<PaperPlaneRight size={18} />}
-								disabled
-								onClick={moves.send}
-							/>
-						)}
-					</div>
-					{!composing ? null : (
-						<div className="flex justify-end gap-2">
-							{mode === null ? (
-								<>
-									<DockButton
-										tone="secondary"
-										size="lg"
-										icon={<ChatTeardropText size={18} />}
-										loading={sending === "ask"}
-										disabled={busy || words === ""}
-										onClick={moves.ask}
-									>
-										Ask back
-									</DockButton>
-									<DockButton
-										tone="primary"
-										size="lg"
-										icon={<PaperPlaneRight size={18} />}
-										loading={sending === "send"}
-										disabled={busy || (reply.picked.length === 0 && words === "")}
-										onClick={moves.send}
-									>
-										Send
-									</DockButton>
-								</>
-							) : (
-								<DockButton
-									tone="primary"
-									size="lg"
-									icon={
-										mode === "note" ? (
-											<Check size={18} weight="bold" />
-										) : (
-											<PaperPlaneRight size={18} />
-										)
-									}
-									loading={sending !== null}
-									disabled={busy || (mode !== "note" && words === "")}
-									onClick={
-										mode === "changes" ? moves.changes : mode === "ask" ? moves.ask : moves.approve
-									}
-								>
-									{shown?.action}
-								</DockButton>
-							)}
-						</div>
-					)}
-				</>
-			)}
-		</div>
-	);
-}
-
-/** The top of an ask on a phone: the way back to the list, and the moves too rare for the dock. */
-function PhoneBar({
-	items,
-}: {
-	readonly items: readonly { readonly label: string; readonly onSelect: () => void }[];
-}) {
+/** The top of an ask on a phone: the way back to the list. */
+function PhoneBar() {
 	const { onSelect } = useNavigation();
 	return (
-		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center justify-between bg-kumo-canvas px-1.5">
+		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5">
 			<Button
 				variant="ghost"
 				size="lg"
@@ -569,26 +409,6 @@ function PhoneBar({
 			>
 				Inbox
 			</Button>
-			{items.length === 0 ? null : (
-				<DropdownMenu>
-					<DropdownMenu.Trigger>
-						<Button
-							variant="ghost"
-							shape="square"
-							size="lg"
-							aria-label="More"
-							icon={<DotsThree size={24} weight="bold" />}
-						/>
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content>
-						{items.map((item) => (
-							<DropdownMenu.Item key={item.label} onClick={item.onSelect}>
-								{item.label}
-							</DropdownMenu.Item>
-						))}
-					</DropdownMenu.Content>
-				</DropdownMenu>
-			)}
 		</div>
 	);
 }
@@ -606,57 +426,31 @@ function Answering({
 	readonly children: ReactNode;
 }) {
 	const reply = useReply(ask, onReplied);
-	const [mode, setMode] = useState<Mode | null>(null);
 	const question = reply.question;
-	if (wide) {
-		return (
-			<Frame wide dock={<ReplyDock reply={reply} />}>
-				{children}
-				{question === null || question.prompt.options.length === 0 ? null : (
-					<div className="pt-8">
-						<Choices
-							question={question}
-							picked={reply.picked}
-							busy={reply.busy}
-							sending={reply.sending}
-							onChoose={reply.choose}
-						/>
-					</div>
-				)}
-			</Frame>
-		);
-	}
+	const options = question === null ? [] : question.prompt.options;
 	return (
 		<Frame
-			wide={false}
-			bar={
-				<PhoneBar
-					items={[
-						...(question === null
-							? [
-									{ label: "Ask back", onSelect: () => setMode("ask") },
-									{ label: "Approve with a note", onSelect: () => setMode("note") },
-								]
-							: []),
-						{ label: "Dismiss", onSelect: reply.moves.dismiss },
-					]}
-				/>
-			}
-			dock={<PhoneDock reply={reply} mode={mode} setMode={setMode} />}
+			wide={wide}
+			bar={wide ? undefined : <PhoneBar />}
+			dock={<ReplyDock reply={reply} phone={!wide} />}
 		>
 			{children}
-			{question === null || question.prompt.options.length === 0 ? null : (
-				<div className="pt-5">
+			{question === null || options.length === 0 ? null : (
+				<div className={wide ? "pt-8" : "pt-5"}>
 					<Choices
 						question={question}
 						picked={reply.picked}
 						busy={reply.busy}
 						sending={reply.sending}
 						onChoose={reply.choose}
-						hint={
-							question.prompt.multiple ? "Tap any that apply, then send." : "Tap one to send it."
-						}
-						compact
+						{...(wide
+							? {}
+							: {
+									hint: question.prompt.multiple
+										? "Tap any that apply, then send."
+										: "Tap one to send it.",
+									compact: true,
+								})}
 					/>
 				</div>
 			)}
@@ -666,8 +460,8 @@ function Answering({
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, with the reply docked over the bottom
- * of the screen: it rides there while the ask scrolls under it, and rests below the card once the
- * ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
+ * of the screen at the card's own width, whatever width the list leaves it: it rides there while the
+ * ask scrolls under it, and rests below the card once the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
  * bottom, over a fade.
  */
 function Frame({
@@ -695,7 +489,7 @@ function Frame({
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className="sticky bottom-7 z-10 w-[calc(100%-48px)] max-w-[912px]">{dock}</div>
+						<div className="sticky bottom-7 z-10 w-full max-w-[960px]">{dock}</div>
 					</>
 				)}
 			</div>
@@ -961,7 +755,7 @@ function AskView({
 		return (
 			<BriefingBody key={ask.id} ask={ask} onReplied={onReplied}>
 				{({ points, dock }) => (
-					<Frame wide={wide} bar={wide ? undefined : <PhoneBar items={[]} />} dock={dock}>
+					<Frame wide={wide} bar={wide ? undefined : <PhoneBar />} dock={dock}>
 						{header}
 						<div className="pt-6">{points}</div>
 					</Frame>
@@ -999,7 +793,7 @@ function AskView({
 		);
 	}
 	return (
-		<Frame wide={wide} bar={wide ? undefined : <PhoneBar items={[]} />}>
+		<Frame wide={wide} bar={wide ? undefined : <PhoneBar />}>
 			{content}
 			{ask.status === "awaiting_agent" ? (
 				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">

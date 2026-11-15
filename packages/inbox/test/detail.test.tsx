@@ -225,38 +225,44 @@ describe("answering on a phone", () => {
 		expect(corners(screen.getByRole("button", { name: "Send" }))).toEqual(corners(wideButton));
 	});
 
+	it("offers the same moves as a wide screen, in the same order, without the ⌘↵ keys", () => {
+		const moves = () =>
+			[
+				...(screen.getByRole("textbox").closest(".surface-dock")?.querySelectorAll("button") ?? []),
+			].map((button) => button.getAttribute("aria-label") ?? button.textContent);
+		for (const ask of [question, review]) {
+			show(ask);
+			const wide = moves();
+			cleanup();
+			onAPhone();
+			show(ask);
+			expect(moves()).toEqual(wide.map((name) => name?.replace(/(⌘|Ctrl)↵$/, "")));
+			expect(screen.queryByText("↵")).toBeNull();
+			cleanup();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("approves a review in one tap, from the bottom of the screen", async () => {
 		const user = userEvent.setup();
 		onAPhone();
 		show(review);
-		expect(screen.queryByRole("textbox")).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Approve" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "approved" });
 	});
 
-	it("opens a box for the changes a review needs, and sends them", async () => {
+	it("asks for changes with what is written in the dock's box, as a wide screen does", async () => {
 		const user = userEvent.setup();
 		onAPhone();
 		show(review);
-		await user.click(screen.getByRole("button", { name: "Request changes" }));
-		const box = screen.getByRole("textbox", { name: "Requesting changes" });
-		const send = screen.getByRole("button", { name: "Send changes" });
-		expect(send).toBeDisabled();
-		await user.type(box, "Warmer, please");
-		await user.click(send);
+		const changes = screen.getByRole("button", { name: "Request changes" });
+		expect(changes).toBeDisabled();
+		await user.type(screen.getByRole("textbox", { name: "Note or feedback" }), "Warmer, please");
+		expect(changes).toHaveAttribute("data-tone", "primary");
+		await user.click(changes);
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "changes_requested", feedback: "Warmer, please" });
-	});
-
-	it("backs out of requesting changes to the review's two moves", async () => {
-		const user = userEvent.setup();
-		onAPhone();
-		show(review);
-		await user.click(screen.getByRole("button", { name: "Request changes" }));
-		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(screen.queryByRole("textbox")).toBeNull();
-		expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
 	});
 
 	it("answers a question in the person's own words, from the box at the bottom", async () => {
@@ -264,7 +270,7 @@ describe("answering on a phone", () => {
 		onAPhone();
 		show(question);
 		await user.type(
-			screen.getByRole("textbox", { name: "Your answer, or a note" }),
+			screen.getByRole("textbox", { name: "Or reply in your own words" }),
 			"Europe, then US East",
 		);
 		await user.click(screen.getByRole("button", { name: "Send" }));
@@ -276,13 +282,12 @@ describe("answering on a phone", () => {
 		});
 	});
 
-	it("dismisses from the menu at the top, where a rare move belongs", async () => {
+	it("dismisses from the dock, with no menu at the top", async () => {
 		const user = userEvent.setup();
 		onAPhone();
 		show(question);
-		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
-		await user.click(screen.getByRole("button", { name: "More" }));
-		await user.click(await screen.findByRole("menuitem", { name: "Dismiss" }));
+		expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Dismiss" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});

@@ -1,6 +1,6 @@
 import { Banner, Loader } from "@cloudflare/kumo";
 import { WarningCircle, X } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { createContext, type ReactNode, use } from "react";
 
 /** What failed when a reply was sent, in the person's terms. */
 export interface Failure {
@@ -8,7 +8,7 @@ export interface Failure {
 	readonly description: string;
 }
 
-export function SendError({ error }: { readonly error: Failure | null }) {
+function SendError({ error }: { readonly error: Failure | null }) {
 	return error === null ? null : (
 		<Banner
 			role="alert"
@@ -38,17 +38,17 @@ export function Keys() {
 }
 
 const TONE = {
-	primary: "bg-kumo-brand px-3.5 font-semibold text-kumo-inverse enabled:hover:bg-kumo-brand-hover",
+	primary: "bg-kumo-brand font-semibold text-kumo-inverse enabled:hover:bg-kumo-brand-hover",
 	secondary:
-		"border border-(--loopback-button-edge) bg-(--loopback-button) px-3.5 font-medium text-kumo-default enabled:hover:bg-(--loopback-row-on)",
-	ghost: "px-3 font-medium text-(--loopback-ghost) enabled:hover:bg-(--loopback-row-hover)",
+		"border border-(--loopback-button-edge) bg-(--loopback-button) font-medium text-kumo-default enabled:hover:bg-(--loopback-row-on)",
+	ghost: "font-medium text-(--loopback-ghost) enabled:hover:bg-(--loopback-row-hover)",
 } as const;
 
-/** A button's height and type: the dock's on a wide screen, a thumb's on a phone. */
-const SIZE = {
-	md: "h-[38px] text-[15px] leading-[22px]",
-	lg: "h-12 text-[17px] leading-6",
-} as const;
+/**
+ * Whether the dock is a phone's: the same dock, its box and moves at a thumb's size, the moves
+ * sharing the width and wrapping where the screen is narrow.
+ */
+const PhoneContext = createContext(false);
 
 /**
  * One of the dock's moves: the main one filled, the others outlined, dismissing plain. Every dock,
@@ -56,9 +56,6 @@ const SIZE = {
  */
 export function DockButton({
 	tone,
-	size = "md",
-	grow = false,
-	label,
 	icon,
 	loading = false,
 	disabled = false,
@@ -68,34 +65,33 @@ export function DockButton({
 	children,
 }: {
 	readonly tone: keyof typeof TONE;
-	readonly size?: keyof typeof SIZE;
-	/** Whether it shares the row's width with the moves beside it. */
-	readonly grow?: boolean;
-	/** Its name, for a button that shows only its icon. */
-	readonly label?: string;
 	readonly icon?: ReactNode;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
-	/** Whether ⌘↵ presses it: its keycaps show, and assistive technology is told. */
+	/**
+	 * Whether ⌘↵ presses it: assistive technology is told, and on a wide screen its keycaps show. A
+	 * phone has no keyboard to learn it on.
+	 */
 	readonly keys?: boolean;
 	/** How many things go with it, in an orange badge: line notes on a review, say. */
 	readonly count?: number;
 	readonly onClick: () => void;
-	readonly children?: ReactNode;
+	readonly children: ReactNode;
 }) {
-	const iconOnly = children === undefined;
+	const phone = use(PhoneContext);
 	return (
 		<button
 			type="button"
 			disabled={disabled || loading}
-			aria-label={label}
 			aria-busy={loading || undefined}
 			aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
 			data-tone={tone}
 			onClick={onClick}
-			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${SIZE[size]} ${TONE[tone]} ${
-				grow ? "flex-1 justify-center" : ""
-			} ${iconOnly ? (size === "lg" ? "w-12 justify-center px-0!" : "w-[38px] justify-center px-0!") : ""}`}
+			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+				phone
+					? "h-12 grow justify-center px-3 text-[16px] leading-6"
+					: `h-[38px] text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "px-3.5"}`
+			} ${TONE[tone]}`}
 		>
 			{loading ? (
 				<Loader size="sm" />
@@ -110,7 +106,7 @@ export function DockButton({
 					{count}
 				</span>
 			)}
-			{keys ? <Keys /> : null}
+			{keys && !phone ? <Keys /> : null}
 		</button>
 	);
 }
@@ -154,29 +150,20 @@ export function DockField({
 	label,
 	placeholder,
 	disabled,
-	size = "md",
-	focus = false,
 }: {
 	readonly value: string;
 	readonly onChange: (value: string) => void;
 	readonly label: string;
 	readonly placeholder: string;
 	readonly disabled: boolean;
-	readonly size?: "md" | "lg";
-	/** Whether the person just asked for the box, by tapping a move that needs words. */
-	readonly focus?: boolean;
 }) {
-	const box = useRef<HTMLTextAreaElement | null>(null);
-	useEffect(() => {
-		if (focus) box.current?.focus();
-	}, [focus]);
-	const max = size === "lg" ? 8 * 24 + 24 : 8 * 22 + 24;
+	const phone = use(PhoneContext);
+	const max = phone ? 8 * 24 + 24 : 8 * 22 + 24;
 	return (
 		<textarea
 			// Fitted on every render, so it shrinks back once a reply is sent and the box is emptied, as
 			// well as growing as it is written in.
 			ref={(element) => {
-				box.current = element;
 				if (element !== null) fit(element, max);
 			}}
 			aria-label={label}
@@ -186,23 +173,26 @@ export function DockField({
 			disabled={disabled}
 			rows={1}
 			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-kumo-placeholder focus:border-kumo-line disabled:opacity-60 ${
-				size === "lg" ? "min-h-12 text-[17px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
+				phone ? "min-h-12 text-[17px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
 			}`}
 		/>
 	);
 }
 
 /**
- * The reply, docked over the bottom of the ask on a wide screen: what failed, if sending did, a box
- * for words where the ask takes them, and a row of moves with a hint or what goes with them on the
- * left.
+ * The reply, docked over the bottom of the ask: what failed, if sending did, a box for words where
+ * the ask takes them, and every move the ask allows, with a hint or what goes with them on the left.
+ * A phone's is the same dock at a thumb's size, its moves sharing the width and wrapping onto a
+ * second row where the screen is narrow, and its hint above them.
  */
 export function Dock({
+	phone = false,
 	error,
 	field,
 	aside,
 	children,
 }: {
+	readonly phone?: boolean;
 	readonly error: Failure | null;
 	readonly field?: ReactNode;
 	/** On the left of the moves: a hint, or a count of what goes with the reply. */
@@ -210,14 +200,27 @@ export function Dock({
 	/** The moves, the main one first. */
 	readonly children: ReactNode;
 }) {
+	const hint =
+		aside === undefined || aside === null ? null : (
+			<div className="min-w-0 flex-1 px-1 text-[14px] leading-5 text-kumo-subtle">{aside}</div>
+		);
 	return (
-		<div className="surface-dock flex flex-col gap-2.5 p-3">
-			<SendError error={error} />
-			{field}
-			<div className="flex flex-wrap items-center gap-2">
-				<div className="min-w-0 flex-1 px-1 text-[14px] leading-5 text-kumo-subtle">{aside}</div>
-				<div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+		<PhoneContext value={phone}>
+			<div className="surface-dock flex flex-col gap-2.5 p-3">
+				<SendError error={error} />
+				{field}
+				{phone ? (
+					<>
+						{hint}
+						<div className="flex flex-wrap gap-2">{children}</div>
+					</>
+				) : (
+					<div className="flex flex-wrap items-center gap-2">
+						{hint ?? <div className="flex-1" />}
+						<div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+					</div>
+				)}
 			</div>
-		</div>
+		</PhoneContext>
 	);
 }
