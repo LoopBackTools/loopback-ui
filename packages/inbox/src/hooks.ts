@@ -108,6 +108,34 @@ export const useSidebarWidth = () => {
 	return [width, resize] as const;
 };
 
+const COLLAPSED_KEY = "loopback.sidebar.collapsed";
+
+/**
+ * Whether the list is folded to a rail of icons on a wide screen, as the person last left it in this
+ * browser: more of the canvas for the ask, and every waiting ask still a click away.
+ */
+export const useSidebarCollapsed = () => {
+	const [collapsed, setCollapsed] = useState(() => {
+		try {
+			return localStorage.getItem(COLLAPSED_KEY) === "yes";
+		} catch {
+			return false;
+		}
+	});
+	const toggle = () => {
+		setCollapsed((was) => {
+			try {
+				if (was) localStorage.removeItem(COLLAPSED_KEY);
+				else localStorage.setItem(COLLAPSED_KEY, "yes");
+			} catch {
+				// Remembered for this tab only.
+			}
+			return !was;
+		});
+	};
+	return [collapsed, toggle] as const;
+};
+
 const RECENT_KEY = "loopback.recent";
 
 /**

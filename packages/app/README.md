@@ -73,13 +73,15 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - The deployment's pages. They stand alone, without the inbox's header; `Page` and `Section` give
   them the app's look.
 
-The workspace menu appears where there is more than one workspace, a way to make one, or items of the
-deployment's own. With no account items and no name to show, signing out is a button of its own, and
-with nothing to sign out of, there is none.
+The top of the list holds the wordmark, notifications and, where there is more than one workspace, a
+way to make one, or items of the deployment's own, the workspace menu. The person's menu is at the
+foot of the list: connecting an agent, the deployment's account items, and signing out, where there
+is something to sign out of. Folded to a rail, the list keeps both, as the mark and an avatar.
 
 ## Styling
 
-Beside the inbox's, in your stylesheet:
+Beside the inbox's, in your stylesheet. It gives Kumo Loopback's type and colours, and sets the
+`--loopback-*` colours of the inbox's canvas, cards, dock and diffs, in light and dark:
 
 ```css
 @import "@loopbacktools/inbox/styles.css";

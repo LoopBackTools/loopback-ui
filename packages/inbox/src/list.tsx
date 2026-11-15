@@ -1,3 +1,4 @@
+import { Tooltip } from "@cloudflare/kumo";
 import type { Ask, InboxState } from "@loopbacktools/client";
 import {
 	CaretDown,
@@ -48,6 +49,15 @@ export function Waiting({ ask }: { readonly ask: Ask }) {
 	);
 }
 
+/** Whether an agent is blocked on the ask right now. */
+const blocked = (ask: Ask) => ask.status !== "closed" && ask.waiting;
+
+/** Where an ask is from and how long ago: "billing-api · 14 min". */
+const metaOf = (ask: Ask, now: number): string =>
+	[ask.project, age(ask.closedAt ?? ask.updatedAt, now)]
+		.filter((part): part is string => part !== undefined)
+		.join(" · ");
+
 function Row({
 	ask,
 	selected,
@@ -58,19 +68,15 @@ function Row({
 	readonly now: number;
 }) {
 	const needing = pointsNeedingYou(ask);
-	const meta = [ask.project, age(ask.closedAt ?? ask.updatedAt, now)].filter(
-		(part): part is string => part !== undefined,
-	);
 	return (
 		<AskLink
 			askId={ask.id}
 			aria-current={selected ? "page" : undefined}
-			// The open ask takes the page's colour, over the list's edge, so it reads as a tab into it.
-			className={`flex gap-3 px-5 py-3.5 transition-colors md:px-7 ${
-				selected ? "bg-kumo-canvas" : "hover:bg-kumo-tint"
+			className={`flex gap-3 rounded-xl px-5 py-3.5 transition-colors ${
+				selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
 			}`}
 		>
-			<span className="flex h-[25px] w-5 shrink-0 items-center text-kumo-subtle">
+			<span className="flex h-[25px] w-5 shrink-0 items-center text-(--loopback-body)">
 				<KindIcon ask={ask} />
 			</span>
 			<span className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -83,7 +89,7 @@ function Row({
 				</span>
 				<span className="flex items-center justify-between gap-3">
 					<span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[15px] leading-[22px] text-kumo-subtle">
-						<span className="tabular-nums">{meta.join(" · ")}</span>
+						<span className="tabular-nums">{metaOf(ask, now)}</span>
 						{needing === 0 ? null : (
 							<span className="font-semibold text-kumo-brand">{needing} need you</span>
 						)}
@@ -95,7 +101,7 @@ function Row({
 	);
 }
 
-const HEADING = "flex items-baseline gap-2 px-5 pb-1.5 text-left md:px-7";
+const HEADING = "flex items-baseline gap-2 px-5 pb-1.5 text-left";
 const TITLE = "text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default";
 const COUNT = "text-[20px] leading-7 text-kumo-subtle tabular-nums";
 
@@ -128,7 +134,7 @@ function Section({
 						type="button"
 						aria-expanded={open}
 						onClick={collapse.toggle}
-						className={`${HEADING} min-h-11 w-full items-center rounded-lg hover:bg-kumo-tint`}
+						className={`${HEADING} h-11 w-full items-center rounded-xl pb-0 transition-colors hover:bg-(--loopback-row-hover)`}
 					>
 						<span className={TITLE}>{title}</span>
 						<span className={COUNT}>{asks.length}</span>
@@ -162,9 +168,9 @@ export function AskList({
 	const yours = inbox.open.filter((ask) => ask.status === "awaiting_human");
 	const theirs = inbox.open.filter((ask) => ask.status === "awaiting_agent");
 	return (
-		<nav aria-label="Asks" className="flex flex-col gap-7 pb-8">
+		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
 			{inbox.open.length === 0 ? (
-				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle md:px-7">
+				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
 				</p>
 			) : null}
@@ -177,6 +183,90 @@ export function AskList({
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
 			/>
+		</nav>
+	);
+}
+
+/** A line between the rail's groups. */
+export function RailDivider() {
+	return <hr aria-hidden className="my-1 h-px w-8 shrink-0 border-0 bg-kumo-hairline" />;
+}
+
+function RailItem({
+	ask,
+	selected,
+	now,
+}: {
+	readonly ask: Ask;
+	readonly selected: boolean;
+	readonly now: number;
+}) {
+	const waiting = blocked(ask);
+	return (
+		<Tooltip
+			side="right"
+			delay={150}
+			content={
+				<span className="flex max-w-72 flex-col gap-0.5 py-0.5">
+					<span className="text-[14px] leading-5 font-semibold">{headline(ask)}</span>
+					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
+						{metaOf(ask, now)}
+						{waiting ? (
+							<>
+								{" · "}
+								<span className="font-semibold text-(--loopback-waiting-inverse)">
+									Agent waiting
+								</span>
+							</>
+						) : null}
+					</span>
+				</span>
+			}
+			render={
+				<AskLink
+					askId={ask.id}
+					aria-current={selected ? "page" : undefined}
+					aria-label={headline(ask)}
+					className={`relative flex size-12 shrink-0 items-center justify-center rounded-xl text-(--loopback-body) transition-colors ${
+						selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
+					} ${ask.status === "awaiting_agent" ? "opacity-55" : ""}`}
+				/>
+			}
+		>
+			<KindIcon ask={ask} size={22} />
+			{waiting ? (
+				<span
+					aria-hidden
+					className="absolute top-[9px] right-[9px] size-2 rounded-full bg-(--loopback-waiting) shadow-[0_0_0_2px_var(--loopback-card-solid,var(--color-kumo-base))]"
+				/>
+			) : null}
+		</Tooltip>
+	);
+}
+
+/**
+ * The list folded to a rail: an icon for every open ask, your turn first, then those waiting on the
+ * agent, quieter. A dot marks an agent blocked on the person; hovering names the ask.
+ */
+export function AskRail({
+	inbox,
+	selected,
+}: {
+	readonly inbox: InboxState;
+	readonly selected: string | null;
+}) {
+	const now = useNow();
+	const yours = inbox.open.filter((ask) => ask.status === "awaiting_human");
+	const theirs = inbox.open.filter((ask) => ask.status === "awaiting_agent");
+	return (
+		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
+			{yours.map((ask) => (
+				<RailItem key={ask.id} ask={ask} selected={ask.id === selected} now={now} />
+			))}
+			{yours.length > 0 && theirs.length > 0 ? <RailDivider /> : null}
+			{theirs.map((ask) => (
+				<RailItem key={ask.id} ask={ask} selected={ask.id === selected} now={now} />
+			))}
 		</nav>
 	);
 }

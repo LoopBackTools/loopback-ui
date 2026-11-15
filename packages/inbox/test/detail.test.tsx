@@ -1,5 +1,5 @@
 import type { Ask, Reply } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail, clientName } from "../src/detail.tsx";
@@ -48,6 +48,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	cleanup();
+	// What the person writes is kept in this browser until sent; no test's draft is another's.
+	localStorage.clear();
 	vi.unstubAllGlobals();
 });
 
@@ -127,6 +129,39 @@ describe("reviewing work", () => {
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
+	});
+});
+
+describe("the dock on a wide screen", () => {
+	it("marks the move ⌘↵ makes with its keys, on that button alone", () => {
+		show(review);
+		const approve = screen.getByRole("button", { name: "Approve" });
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(within(approve).getByText("↵")).toBeInTheDocument();
+		for (const other of ["Request changes", "Ask back", "Dismiss"]) {
+			expect(screen.getByRole("button", { name: other })).not.toHaveAttribute("aria-keyshortcuts");
+		}
+	});
+
+	it("makes asking for changes the main move once there is feedback, ⌘↵ still approving", async () => {
+		const user = userEvent.setup();
+		show(review);
+		const approve = screen.getByRole("button", { name: "Approve" });
+		const changes = screen.getByRole("button", { name: "Request changes" });
+		expect(approve).toHaveAttribute("data-tone", "primary");
+		expect(changes).toHaveAttribute("data-tone", "secondary");
+		await user.type(screen.getByRole("textbox", { name: "Note or feedback" }), "Warmer");
+		expect(changes).toHaveAttribute("data-tone", "primary");
+		expect(approve).toHaveAttribute("data-tone", "secondary");
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+	});
+
+	it("says what picking a choice does beside the moves, and labels dismissing in words", () => {
+		show(question);
+		expect(
+			screen.getByText("Picking a choice sends it, with any note you've written"),
+		).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Dismiss" })).toHaveTextContent("Dismiss");
 	});
 });
 

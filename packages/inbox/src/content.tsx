@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useClient } from "./context.tsx";
+import { DiffBlock } from "./diff-view.tsx";
 import { imageAtom } from "./state.ts";
 
 /** The text inside a markdown node, which react-markdown hands over as children. */
@@ -82,7 +83,7 @@ function Image({ uploadId, caption }: { readonly uploadId: string; readonly capt
 	);
 }
 
-function BlockView({ block }: { readonly block: Block }) {
+function BlockView({ block, index }: { readonly block: Block; readonly index: number }) {
 	switch (block.type) {
 		case "markdown":
 			return <Prose text={block.text} />;
@@ -94,12 +95,7 @@ function BlockView({ block }: { readonly block: Block }) {
 				</div>
 			);
 		case "diff":
-			return (
-				<div className="flex flex-col gap-1">
-					{block.filename === undefined ? null : <Caption>{block.filename}</Caption>}
-					<CodeHighlighted code={block.diff} lang="diff" showCopyButton />
-				</div>
-			);
+			return <DiffBlock block={block} index={index} />;
 		case "image":
 			return (
 				<Image
@@ -123,7 +119,7 @@ export function Blocks({ blocks }: { readonly blocks: readonly Block[] }) {
 			{blocks.map((block, index) => (
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
 				// oxlint-disable-next-line react/no-array-index-key
-				<BlockView key={index} block={block} />
+				<BlockView key={index} block={block} index={index} />
 			))}
 		</div>
 	);

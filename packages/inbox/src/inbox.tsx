@@ -8,8 +8,15 @@ import {
 	type PointerEvent,
 	type ReactNode,
 	useRef,
+	useState,
 } from "react";
-import { type InboxNavigation, NavigationContext, RootContext, useInbox } from "./context.tsx";
+import {
+	type InboxNavigation,
+	NavigationContext,
+	RootContext,
+	SidebarContext,
+	useInbox,
+} from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import {
 	type Filter,
@@ -19,9 +26,11 @@ import {
 	shared,
 	SIDEBAR,
 	useFilter,
+	useSidebarCollapsed,
 	useSidebarWidth,
+	useWide,
 } from "./hooks.ts";
-import { AskList } from "./list.tsx";
+import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.ts";
 import { UpdateBanner } from "./update.tsx";
 
@@ -45,7 +54,11 @@ const LANGUAGES = [
 	"diff",
 ] as const;
 
-/** The edge between the list and the ask: drag it, or focus it and use the arrow keys. */
+/**
+ * The list card's right edge, to drag or to focus and move with the arrow keys. It shows itself on
+ * hover: an orange edge and a grip, and the width while it is dragged. A double click sets the
+ * width back.
+ */
 function ResizeHandle({
 	width,
 	onResize,
@@ -54,9 +67,12 @@ function ResizeHandle({
 	readonly onResize: (width: number) => void;
 }) {
 	const drag = useRef<{ readonly x: number; readonly width: number } | null>(null);
+	const [dragging, setDragging] = useState(false);
 	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+		event.preventDefault();
 		drag.current = { x: event.clientX, width };
 		event.currentTarget.setPointerCapture(event.pointerId);
+		setDragging(true);
 	};
 	const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
 		if (drag.current !== null) onResize(drag.current.width + event.clientX - drag.current.x);
@@ -64,6 +80,7 @@ function ResizeHandle({
 	const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
 		drag.current = null;
 		event.currentTarget.releasePointerCapture(event.pointerId);
+		setDragging(false);
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.key === "ArrowLeft") onResize(width - 16);
@@ -83,30 +100,89 @@ function ResizeHandle({
 			aria-valuemin={SIDEBAR.min}
 			aria-valuemax={SIDEBAR.max}
 			tabIndex={0}
+			data-dragging={dragging ? "" : undefined}
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}
 			onPointerUp={onPointerUp}
+			onPointerCancel={onPointerUp}
 			onKeyDown={onKeyDown}
-			className="relative z-10 -ml-1 hidden w-2 shrink-0 cursor-col-resize touch-none outline-none transition-colors hover:bg-kumo-line focus-visible:bg-kumo-brand md:block"
-		/>
+			onDoubleClick={() => onResize(SIDEBAR.initial)}
+			className="group absolute inset-y-0 -right-2.5 z-20 w-3 cursor-col-resize touch-none outline-none"
+		>
+			<span
+				aria-hidden
+				className="absolute inset-y-5 left-0 w-0.5 rounded-full bg-(--loopback-waiting) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
+			/>
+			<span
+				aria-hidden
+				className="absolute top-1/2 -left-[3px] h-14 w-2 -translate-y-1/2 rounded-full bg-(--loopback-waiting) opacity-0 shadow-[0_0_0_3px_var(--loopback-ground,var(--color-kumo-canvas)),0_2px_8px_rgb(0_0_0/0.12)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
+			/>
+			{dragging ? (
+				<output className="absolute top-1/2 left-4 flex h-7 -translate-y-1/2 items-center rounded-lg bg-kumo-brand px-2.5 text-[14px] font-medium whitespace-nowrap text-kumo-inverse tabular-nums">
+					{width} px
+				</output>
+			) : null}
+		</div>
+	);
+}
+
+/** The sidebar drawn in the design's own line: a panel, its divider, and the way it points. */
+function SidebarIcon({ open }: { readonly open: boolean }) {
+	return (
+		<svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+			<rect x="3" y="4" width="18" height="16" rx="4" strokeWidth="2" />
+			<path
+				d={open ? "M9.5 4v16M16 10l-2 2 2 2" : "M9.5 4v16M14 10l2 2-2 2"}
+				strokeWidth="2"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+/** Folds the list to a rail, or opens it out: the list's own control, beside the host's footer. */
+function FoldButton({
+	collapsed,
+	onToggle,
+}: {
+	readonly collapsed: boolean;
+	readonly onToggle: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			aria-label={collapsed ? "Expand the inbox list" : "Collapse the inbox list"}
+			aria-expanded={!collapsed}
+			onClick={onToggle}
+			className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-(--loopback-row-on) text-kumo-default transition-colors hover:bg-kumo-tint"
+		>
+			<SidebarIcon open={!collapsed} />
+		</button>
 	);
 }
 
 /**
  * The inbox: every ask in a list, and the one open beside it, answered in place. It fills the
  * element it is drawn in, which needs a height. Which ask is open is the host's to keep, in its
- * own routes or anywhere else, through `selectedId`, `onSelect` and `hrefFor`. `header` sits at the
- * top of the list: the host's name, account and the like, which on a phone go with the list.
+ * own routes or anywhere else, through `selectedId`, `onSelect` and `hrefFor`.
+ *
+ * On a wide screen the list and the ask are cards on a canvas. The list can be resized by its edge
+ * or folded to a rail of icons. `header` sits at the top of the list and `footer` at its foot: the
+ * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
+ * on the rail. On a phone the list and the ask take the screen in turn.
  */
 export function Inbox({
 	selectedId,
 	onSelect,
 	hrefFor,
 	header,
-}: InboxNavigation & { readonly header?: ReactNode }) {
+	footer,
+}: InboxNavigation & { readonly header?: ReactNode; readonly footer?: ReactNode }) {
 	const root = useRef<HTMLDivElement>(null);
 	const everything = useInbox();
 	const me = useMe();
+	const wide = useWide();
 	const [filter, setFilter] = useFilter();
 	// "Mine" is a choice only where other people's agents ask too.
 	const choosing = shared(everything, me);
@@ -114,72 +190,101 @@ export function Inbox({
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
 	// On a wide screen the top waiting ask opens by itself; on a phone the list comes first.
 	const focusId = focusOf(inbox, selectedId);
+	// The list marks the ask on screen: on a phone, only one the person opened.
+	const marked = wide ? focusId : selectedId;
 	// An ask the person opened stays open, whichever asks the list shows.
 	const selected =
 		focusId === null
 			? undefined
 			: [...everything.open, ...everything.recent].find((ask) => ask.id === focusId);
 	const [width, resize] = useSidebarWidth();
+	const [folded, toggleFolded] = useSidebarCollapsed();
+	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
+	const rail = wide && folded;
 	// Once an ask is answered, open whatever else awaits the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const advance = (answered: string) => onSelect(nextAfter(awaitingHuman(inbox), answered));
 	const allDone = inbox.status === "live" && awaitingHuman(inbox).length === 0;
 
+	const list =
+		inbox.status === "connecting" ? (
+			<div className="flex justify-center p-8">
+				<Loader />
+			</div>
+		) : rail ? (
+			<AskRail inbox={inbox} selected={marked} />
+		) : inbox.open.length === 0 && inbox.recent.length === 0 ? (
+			<EmptyState
+				icon={<Tray size={44} weight="duotone" />}
+				title="Nothing yet"
+				description={
+					inbox === everything
+						? "When an agent asks you something, it appears here."
+						: "When one of your agents asks something, it appears here."
+				}
+			/>
+		) : (
+			<AskList inbox={inbox} selected={marked} />
+		);
+
 	return (
 		<NavigationContext value={{ selectedId, onSelect, hrefFor }}>
 			<RootContext value={root}>
-				<ShikiProvider engine="javascript" languages={[...LANGUAGES]}>
-					<div ref={root} className="flex h-full min-h-0 flex-1 flex-col bg-kumo-canvas">
-						<UpdateBanner />
-						<div className="flex min-h-0 flex-1">
-							<aside
-								style={{ "--sidebar": `${width}px` } as CSSProperties}
-								// The edge is a shadow inside the list, not a border, so the open row can paint
-								// over it and read as a tab into the ask beside it.
-								className={`w-full overflow-y-auto bg-kumo-canvas md:block md:w-(--sidebar) md:shrink-0 md:bg-kumo-recessed md:shadow-[inset_-1px_0_0_var(--color-kumo-hairline)] ${
-									selectedId === null ? "" : "hidden"
+				<SidebarContext value={{ collapsed: rail, toggle: toggleFolded }}>
+					<ShikiProvider engine="javascript" languages={[...LANGUAGES]}>
+						<div
+							ref={root}
+							className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+						>
+							<div
+								className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+									selectedId === null ? "flex" : "hidden"
 								}`}
 							>
-								{header === undefined ? null : (
-									<div className="sticky top-0 z-10 bg-kumo-canvas md:bg-kumo-recessed md:shadow-[inset_-1px_0_0_var(--color-kumo-hairline)]">
-										{header}
-									</div>
-								)}
-								{choosing ? (
-									<div className="px-5 pt-2 pb-4 md:px-7">
-										<Tabs
-											value={filter}
-											onValueChange={(value) => setFilter(value as Filter)}
-											tabs={[
-												{ value: "all", label: "Everyone's" },
-												{ value: "mine", label: "My agents'" },
-											]}
-										/>
-									</div>
-								) : null}
-								<div className="pt-3">
-									{inbox.status === "connecting" ? (
-										<div className="flex justify-center p-8">
-											<Loader />
+								<aside
+									style={{ "--sidebar": `${width}px` } as CSSProperties}
+									className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
+										rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+									}`}
+								>
+									{header === undefined ? null : <div className="shrink-0">{header}</div>}
+									{rail ? <RailDivider /> : null}
+									{rail ? null : <UpdateBanner />}
+									{choosing && !rail ? (
+										<div className="shrink-0 px-5 pt-3">
+											<Tabs
+												value={filter}
+												onValueChange={(value) => setFilter(value as Filter)}
+												tabs={[
+													{ value: "all", label: "Everyone's" },
+													{ value: "mine", label: "My agents'" },
+												]}
+											/>
 										</div>
-									) : inbox.open.length === 0 && inbox.recent.length === 0 ? (
-										<EmptyState
-											icon={<Tray size={44} weight="duotone" />}
-											title="Nothing yet"
-											description={
-												inbox === everything
-													? "When an agent asks you something, it appears here."
-													: "When one of your agents asks something, it appears here."
-											}
-										/>
+									) : null}
+									<div
+										className={`min-h-0 flex-1 overflow-y-auto ${
+											rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+										}`}
+									>
+										{list}
+									</div>
+									{rail ? (
+										<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+											<FoldButton collapsed onToggle={toggleFolded} />
+											{footer}
+										</div>
 									) : (
-										<AskList inbox={inbox} selected={focusId} />
+										<div className="flex shrink-0 items-center gap-2 pt-3">
+											<div className="min-w-0 flex-1">{footer}</div>
+											{wide ? <FoldButton collapsed={false} onToggle={toggleFolded} /> : null}
+										</div>
 									)}
-								</div>
-							</aside>
-							<ResizeHandle width={width} onResize={resize} />
+								</aside>
+								{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+							</div>
 							<main
-								className={`min-w-0 flex-1 overflow-y-auto bg-kumo-canvas md:block ${selectedId === null ? "hidden" : ""}`}
+								className={`min-w-0 flex-1 overflow-y-auto md:block ${selectedId === null ? "hidden" : ""}`}
 							>
 								{selected !== undefined ? (
 									<AskDetail ask={selected} onReplied={() => advance(selected.id)} />
@@ -201,8 +306,8 @@ export function Inbox({
 								)}
 							</main>
 						</div>
-					</div>
-				</ShikiProvider>
+					</ShikiProvider>
+				</SidebarContext>
 			</RootContext>
 		</NavigationContext>
 	);

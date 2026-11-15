@@ -60,3 +60,25 @@ export function Wordmark({ size = 22 }: { readonly size?: number }) {
 		</span>
 	);
 }
+
+/** The loop mark on its own, where there is no room for the wordmark: the folded list's rail. */
+export function Mark() {
+	return (
+		<svg aria-hidden viewBox="2 4 86 72" width="26" height="22">
+			<path
+				d="M25.49 54.15A28.3 28.3 0 1 0 25.49 25.85"
+				fill="none"
+				stroke="#F6821F"
+				strokeWidth="15"
+				strokeLinecap="round"
+			/>
+			<path
+				d="M41.08 34.85 9.9 16.85 16.49 41.44Z"
+				fill="#F6821F"
+				stroke="#F6821F"
+				strokeWidth="3"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}

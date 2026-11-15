@@ -1,7 +1,7 @@
 import { RegistryProvider } from "@effect/atom-react";
 import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { useSyncExternalStore } from "react";
@@ -269,6 +269,35 @@ describe("the header", () => {
 		await user.click(await screen.findByRole("button", { name: "Account" }));
 		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
 		expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
+	});
+});
+
+describe("the list's foot and the rail", () => {
+	it("puts the person at the foot of the list, by name, and their menu opens from there", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		const account = await screen.findByRole("button", { name: "Account: Ada" });
+		expect(account).toHaveTextContent("Ada");
+		const list = account.closest("aside");
+		expect(list).toBeInstanceOf(HTMLElement);
+		expect(
+			within(list as HTMLElement).getByRole("navigation", { name: "Asks" }),
+		).toBeInTheDocument();
+		await user.click(account);
+		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
+	});
+
+	it("draws the header as the mark and the person as an avatar on the rail, both still working", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));
+		expect(screen.getByRole("link", { name: "Loopback" })).toHaveAttribute("href", "/w/acme");
+		const account = screen.getByRole("button", { name: "Account: Ada" });
+		expect(account).toHaveTextContent("A");
+		expect(account).not.toHaveTextContent("Ada");
+		await user.click(account);
+		await user.click(await screen.findByRole("menuitem", { name: "Connect an agent" }));
+		expect(here()).toBe("/w/acme/connect");
 	});
 });
 

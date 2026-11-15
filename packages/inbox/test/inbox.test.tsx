@@ -126,6 +126,71 @@ describe("an inbox inside a host's app", () => {
 	});
 });
 
+describe("the list beside the ask", () => {
+	it("folds to a rail of the open asks, each named, keeping the one open marked, and remembers it", async () => {
+		const user = userEvent.setup();
+		const { client } = space(ADA, [question("q1", "First?", ADA), question("q2", "Second?", ADA)]);
+		show(client, navigation("q2"));
+		expect(await screen.findByRole("heading", { name: /Your turn/ })).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
+		expect(screen.queryByRole("heading", { name: /Your turn/ })).toBeNull();
+		const asks = screen.getByRole("navigation", { name: "Asks" });
+		expect(within(asks).getByRole("link", { name: "First?" })).toHaveAttribute(
+			"href",
+			"/w/acme/asks/q1",
+		);
+		expect(within(asks).getByRole("link", { name: "Second?" })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBe("yes");
+
+		await user.click(screen.getByRole("button", { name: "Expand the inbox list" }));
+		expect(screen.getByRole("heading", { name: /Your turn/ })).toBeInTheDocument();
+		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
+	});
+
+	it("opens as the person left it, folded", async () => {
+		localStorage.setItem("loopback.sidebar.collapsed", "yes");
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		expect(
+			await screen.findByRole("button", { name: "Expand the inbox list" }),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: /Your turn/ })).toBeNull();
+	});
+
+	it("resizes from its edge with the arrow keys, within its bounds, and remembers the width", async () => {
+		const user = userEvent.setup();
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		const edge = await screen.findByRole("separator", { name: "Resize the inbox list" });
+		expect(edge).toHaveAttribute("aria-valuenow", "400");
+		act(() => edge.focus());
+		await user.keyboard("{ArrowRight}{ArrowRight}");
+		expect(edge).toHaveAttribute("aria-valuenow", "432");
+		expect(localStorage.getItem("loopback.sidebar")).toBe("432");
+		for (let step = 0; step < 20; step++) await user.keyboard("{ArrowLeft}");
+		expect(edge).toHaveAttribute("aria-valuenow", "280");
+	});
+
+	it("marks no ask in the list on a phone until the person opens one", async () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation());
+		const row = await screen.findByRole("link", { name: /First\?/ });
+		expect(row).not.toHaveAttribute("aria-current");
+		expect(screen.queryByRole("button", { name: "Collapse the inbox list" })).toBeNull();
+		vi.unstubAllGlobals();
+	});
+});
+
 describe("a space several people's agents ask in", () => {
 	it("lets the person narrow the list to their own agents' asks", async () => {
 		const user = userEvent.setup();

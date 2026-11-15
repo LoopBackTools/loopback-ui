@@ -93,6 +93,22 @@ export function AskLink({
 	);
 }
 
+/** How the inbox's list is laid out: in full, or folded to a rail of icons on a wide screen. */
+export interface Sidebar {
+	/** Whether the list is a rail: a host's header and footer then draw themselves compact. */
+	readonly collapsed: boolean;
+	/** Folds the list to a rail, or opens it out again. */
+	readonly toggle: () => void;
+}
+
+export const SidebarContext = createContext<Sidebar>({ collapsed: false, toggle: () => {} });
+
+/**
+ * The list's layout, for a host's header and footer inside it: in full, a wordmark and a person's
+ * name; on a rail, the mark and an avatar.
+ */
+export const useSidebar = (): Sidebar => use(SidebarContext);
+
 /** The element the inbox is drawn in, so its shortcuts leave the rest of the page alone. */
 export const RootContext = createContext<RefObject<HTMLElement | null> | null>(null);
 

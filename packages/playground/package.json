@@ -1,0 +1,32 @@
+{
+	"name": "@loopbacktools/playground",
+	"private": true,
+	"description": "The app and inbox in a browser, on an in-memory client with asks to answer: for working on the UI without a server.",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"typecheck": "tsc --noEmit",
+		"build": "vite build"
+	},
+	"dependencies": {
+		"@cloudflare/kumo": "catalog:",
+		"@effect/atom-react": "catalog:",
+		"@loopbacktools/app": "workspace:*",
+		"@loopbacktools/client": "0.8.0-dev.0",
+		"@loopbacktools/inbox": "workspace:*",
+		"@phosphor-icons/react": "catalog:",
+		"effect": "catalog:",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"react-router": "catalog:"
+	},
+	"devDependencies": {
+		"@tailwindcss/vite": "catalog:",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"@vitejs/plugin-react": "catalog:",
+		"tailwindcss": "catalog:",
+		"typescript": "catalog:",
+		"vite": "catalog:"
+	}
+}

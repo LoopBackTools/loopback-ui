@@ -1,4 +1,4 @@
-import { Banner, Button, Checkbox, InputArea } from "@cloudflare/kumo";
+import { Button, Checkbox, InputArea } from "@cloudflare/kumo";
 import { useAtomSet } from "@effect/atom-react";
 import {
 	ApiError,
@@ -18,16 +18,15 @@ import {
 	Check,
 	Checks,
 	PaperPlaneRight,
-	WarningCircle,
-	X,
 } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Blocks, Prose } from "./content.tsx";
 import { useNow } from "./hooks.ts";
 import { useMe, whoIs } from "./people.ts";
 import { replyAtom } from "./state.ts";
 import { useClient, useInboxKeys } from "./context.tsx";
+import { DismissButton, Dock, DockButton, type Failure } from "./dock.tsx";
 import { AgentSaid, PersonSaid } from "./thread.tsx";
 
 /** What the person has written on a point, and whether they mean to resolve it, before sending. */
@@ -326,14 +325,21 @@ const pathTo = (id: string): string[] =>
 
 /**
  * A briefing's points, to work through one at a time: each folded to a line until opened, with its
- * own thread and a box to reply on it, and one bar that sends everything written since last time.
+ * own thread and a box to reply on it, and one dock that sends everything written since last time.
+ * The points and the dock are handed to `children`, to lay out as the screen allows; the dock is
+ * `undefined` once the briefing is closed.
  */
 export function BriefingBody({
 	ask,
 	onReplied,
+	children,
 }: {
 	readonly ask: BriefingAsk;
 	readonly onReplied: () => void;
+	readonly children: (parts: {
+		readonly points: ReactNode;
+		readonly dock: ReactNode | undefined;
+	}) => ReactNode;
 }) {
 	const now = useNow();
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
@@ -342,10 +348,7 @@ export function BriefingBody({
 	const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
 	const [cursor, setCursor] = useState<string | null>(null);
 	const [sending, setSending] = useState<string | null>(null);
-	const [error, setError] = useState<{
-		readonly title: string;
-		readonly description: string;
-	} | null>(null);
+	const [error, setError] = useState<Failure | null>(null);
 
 	const closed = ask.status === "closed";
 	useEffect(() => {
@@ -423,7 +426,7 @@ export function BriefingBody({
 		void submit("send", reply);
 	});
 
-	return (
+	const points = (
 		<div className="flex flex-col gap-6">
 			{needing.length === 0 || !yourMove ? null : (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -446,68 +449,47 @@ export function BriefingBody({
 					<Points points={section.points} shared={shared} />
 				</section>
 			))}
-
-			{closed ? null : (
-				<div className="sticky bottom-4 flex flex-col gap-3 rounded-lg border border-(--loopback-edge) bg-kumo-elevated p-3.5 shadow-lg md:px-4">
-					{error === null ? null : (
-						<Banner
-							role="alert"
-							variant="error"
-							icon={<WarningCircle />}
-							title={error.title}
-							description={error.description}
-						/>
-					)}
-					{yourMove ? (
-						problem === null ? null : (
-							<p className="text-[15px] leading-[22px] text-kumo-subtle">{problem}</p>
-						)
-					) : (
-						<p className="text-[15px] leading-[22px] text-kumo-subtle">
-							The agent is answering your replies. You can keep drafting meanwhile.
-						</p>
-					)}
-					<div className="flex flex-wrap items-center gap-2">
-						<Button
-							variant="primary"
-							data-primary=""
-							size="lg"
-							aria-keyshortcuts="Meta+Enter Control+Enter"
-							icon={finishes ? <Check /> : <PaperPlaneRight />}
-							loading={sending === "send"}
-							disabled={!canSend}
-							onClick={() => void submit("send", reply)}
-						>
-							{sendLabel}
-						</Button>
-						<Button
-							size="lg"
-							icon={<Checks />}
-							loading={sending === "finish"}
-							disabled={busy || !yourMove}
-							onClick={() =>
-								void submit("finish", {
-									outcome: "responded",
-									points: replyFrom(tree, drafts, true),
-								})
-							}
-						>
-							Finish now
-						</Button>
-						<Button
-							variant="ghost"
-							size="lg"
-							icon={<X />}
-							loading={sending === "dismiss"}
-							disabled={busy}
-							onClick={() => void submit("dismiss", { outcome: "dismissed" })}
-							className="ml-auto"
-						>
-							Dismiss
-						</Button>
-					</div>
-				</div>
-			)}
 		</div>
 	);
+
+	const dock = closed ? undefined : (
+		<Dock
+			error={error}
+			aside={
+				yourMove ? problem : "The agent is answering your replies. You can keep drafting meanwhile."
+			}
+		>
+			<DockButton
+				tone="primary"
+				icon={finishes ? <Check size={16} weight="bold" /> : <PaperPlaneRight size={16} />}
+				keys
+				loading={sending === "send"}
+				disabled={!canSend}
+				onClick={() => void submit("send", reply)}
+			>
+				{sendLabel}
+			</DockButton>
+			<DockButton
+				tone="secondary"
+				icon={<Checks size={16} />}
+				loading={sending === "finish"}
+				disabled={busy || !yourMove}
+				onClick={() =>
+					void submit("finish", {
+						outcome: "responded",
+						points: replyFrom(tree, drafts, true),
+					})
+				}
+			>
+				Finish now
+			</DockButton>
+			<DismissButton
+				loading={sending === "dismiss"}
+				disabled={busy}
+				onClick={() => void submit("dismiss", { outcome: "dismissed" })}
+			/>
+		</Dock>
+	);
+
+	return children({ points, dock });
 }

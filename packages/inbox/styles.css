@@ -4,6 +4,57 @@
  */
 @source "./src";
 
+/*
+ * The canvas a wide screen shows the inbox on: a dot grid the list and the open ask float over as
+ * cards, with the reply docked over the ask. The colours are the host's, as `--loopback-*` tokens
+ * (`@loopbacktools/app/styles.css` sets them); without them the inbox falls back to Kumo's.
+ */
+@utility canvas-dots {
+	background-color: var(--loopback-ground, var(--color-kumo-recessed));
+	background-image: radial-gradient(
+		circle,
+		var(--loopback-dot, var(--color-kumo-hairline)) 1px,
+		transparent 1.2px
+	);
+	background-size: 20px 20px;
+	background-position: 10px 10px;
+}
+
+/* A card on the canvas: the list, or the ask open beside it. */
+@utility surface-card {
+	background-color: var(--loopback-card, var(--color-kumo-base));
+	border: 1px solid var(--loopback-card-edge, var(--color-kumo-hairline));
+	border-radius: 20px;
+	box-shadow: var(--loopback-card-shadow, none);
+	backdrop-filter: blur(20px);
+}
+
+/* The reply, floating over the bottom of the ask it answers. */
+@utility surface-dock {
+	background-color: var(--loopback-dock, var(--color-kumo-elevated));
+	border: 1px solid var(--loopback-dock-edge, var(--color-kumo-hairline));
+	border-radius: 16px;
+	box-shadow: var(--loopback-dock-shadow, 0 16px 40px rgb(0 0 0 / 0.2));
+	backdrop-filter: blur(24px);
+}
+
+/* A shortcut's keys on the button it triggers, in the button's own colour. */
+@utility keycap {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 22px;
+	height: 22px;
+	padding-inline: 4px;
+	border-radius: 5px;
+	border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+	background-color: color-mix(in srgb, currentColor 7%, transparent);
+	color: color-mix(in srgb, currentColor 75%, transparent);
+	font-size: 14px;
+	line-height: 16px;
+	font-weight: 400;
+}
+
 /* Markdown an agent wrote: quiet, readable prose. */
 .loopback-markdown {
 	line-height: var(--prose-leading, 1.6);

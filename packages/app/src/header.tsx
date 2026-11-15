@@ -1,21 +1,22 @@
 import { Button, DropdownMenu } from "@cloudflare/kumo";
-import { useAttention, useInbox, useNotifications } from "@loopbacktools/inbox";
+import { useAttention, useInbox, useNotifications, useSidebar } from "@loopbacktools/inbox";
 import {
 	ArrowClockwise,
 	Bell,
 	BellSlash,
 	CaretDown,
+	CaretUpDown,
 	Check,
 	Plugs,
 	Plus,
 	SignOut,
 	UserCircle,
 } from "@phosphor-icons/react";
-import { useCallback } from "react";
+import { forwardRef, type ComponentPropsWithoutRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router";
 import { connectPath, workspacePath } from "./paths.ts";
 import type { MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
-import { Wordmark } from "./wordmark.tsx";
+import { Mark, Wordmark } from "./wordmark.tsx";
 
 /** The connection, only while it isn't live: a dot that says "Live" all day is noise. */
 const CONNECTION = {
@@ -98,11 +99,60 @@ const initials = (name: string): string =>
 		.map((word) => word.charAt(0).toUpperCase())
 		.join("");
 
+/** The person, as a circle: their initials, or a figure where the deployment has no name for them. */
+function Avatar({ name }: { readonly name: string | undefined }) {
+	return name === undefined ? (
+		<UserCircle size={30} className="shrink-0" />
+	) : (
+		<span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-kumo-brand text-[14px] font-semibold text-kumo-inverse">
+			{initials(name)}
+		</span>
+	);
+}
+
+/** One of the list's square controls: notifications, or the person on the rail. */
+const SQUARE =
+	"flex size-11 shrink-0 items-center justify-center rounded-[10px] text-kumo-default transition-colors hover:bg-(--loopback-row-hover)";
+
 /**
- * The person: their avatar, opening the way to connect an agent, the deployment's own items, and
- * signing out, when there is something to sign out of.
+ * The trigger for the person's menu: their avatar and name across the foot of the list, or the
+ * avatar alone on the rail. Kumo's menu hands it the props that open the menu.
  */
-function AccountMenu({
+const AccountTrigger = forwardRef<
+	HTMLButtonElement,
+	ComponentPropsWithoutRef<"button"> & {
+		readonly name: string | undefined;
+		readonly compact: boolean;
+	}
+>(({ name, compact, className, ...props }, ref) => (
+	<button
+		ref={ref}
+		type="button"
+		aria-label={name === undefined ? "Account" : `Account: ${name}`}
+		{...props}
+		className={`${
+			compact
+				? "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)"
+				: "h-12 w-full gap-2.5 rounded-xl bg-(--loopback-row-on) pr-3.5 pl-2 hover:bg-kumo-tint"
+		} flex items-center text-kumo-default transition-colors ${className ?? ""}`}
+	>
+		<Avatar name={name} />
+		{compact ? null : (
+			<>
+				<span className="min-w-0 flex-1 truncate text-left text-[15px] leading-5 font-semibold">
+					{name ?? "Account"}
+				</span>
+				<CaretUpDown size={16} weight="bold" className="shrink-0" />
+			</>
+		)}
+	</button>
+));
+
+/**
+ * The person, at the foot of the list: opening the way to connect an agent, the deployment's own
+ * items, and signing out, when there is something to sign out of.
+ */
+export function Account({
 	workspace,
 	signedIn,
 	items,
@@ -113,6 +163,7 @@ function AccountMenu({
 }) {
 	const navigate = useNavigate();
 	const choose = useChoose();
+	const { collapsed } = useSidebar();
 	const { name, signOut } = signedIn;
 	const leave =
 		signOut === undefined
@@ -123,24 +174,8 @@ function AccountMenu({
 				};
 	return (
 		<DropdownMenu>
-			<DropdownMenu.Trigger>
-				<Button
-					variant="ghost"
-					shape="square"
-					size="lg"
-					aria-label={name === undefined ? "Account" : `Account: ${name}`}
-					icon={
-						name === undefined ? (
-							<UserCircle size={26} />
-						) : (
-							<span className="flex size-8 items-center justify-center rounded-full bg-kumo-brand text-[14px] font-semibold text-kumo-inverse">
-								{initials(name)}
-							</span>
-						)
-					}
-				/>
-			</DropdownMenu.Trigger>
-			<DropdownMenu.Content>
+			<DropdownMenu.Trigger render={<AccountTrigger name={name} compact={collapsed} />} />
+			<DropdownMenu.Content side={collapsed ? "right" : "top"} align={collapsed ? "end" : "start"}>
 				{name === undefined ? null : (
 					<>
 						<DropdownMenu.Group>
@@ -171,38 +206,67 @@ function AccountMenu({
 }
 
 /**
- * The top of the inbox's list: Loopback's wordmark, the workspace where there is a choice, the
- * connection while it's down, notifications, and the person's menu.
+ * The top of the list: Loopback's wordmark, the workspace where there is a choice, the connection
+ * while it's down, and notifications. On the rail, the mark and notifications, one above the other.
  */
 export function Header({
 	workspace,
-	signedIn,
 	workspaces,
 	workspaceItems,
-	accountItems,
 	create,
 }: {
 	readonly workspace: string;
-	readonly signedIn: SignedIn;
 	/** Every workspace the person can open. */
 	readonly workspaces: readonly WorkspaceSummary[];
 	readonly workspaceItems: readonly MenuItem[];
-	readonly accountItems: readonly MenuItem[];
 	readonly create: (() => Promise<string | undefined>) | undefined;
 }) {
 	const navigate = useNavigate();
 	const inbox = useInbox();
 	const notifications = useNotifications();
+	const { collapsed } = useSidebar();
 	const open = useCallback(
 		(askId: string) => void navigate(workspacePath(workspace, askId)),
 		[navigate, workspace],
 	);
 	useAttention(inbox, notifications.enabled, open);
 	const connection = CONNECTION[inbox.status];
+	const bell = notifications.supported ? (
+		<button
+			type="button"
+			aria-label={notifications.enabled ? "Turn notifications off" : "Notify me when an agent asks"}
+			onClick={() => void notifications.toggle()}
+			className={SQUARE}
+		>
+			{notifications.enabled ? <Bell size={22} /> : <BellSlash size={22} />}
+		</button>
+	) : null;
+
+	if (collapsed) {
+		return (
+			<header className="flex flex-col items-center gap-1">
+				<Link
+					to={workspacePath(workspace)}
+					aria-label="Loopback"
+					className="flex h-11 w-12 items-center justify-center rounded-[10px]"
+				>
+					<Mark />
+				</Link>
+				{connection === null ? null : (
+					<output aria-label={connection} className={`${SQUARE} text-kumo-subtle`}>
+						<ArrowClockwise size={20} />
+					</output>
+				)}
+				{bell}
+			</header>
+		);
+	}
+
 	return (
 		<header
-			// The wordmark is cut out of the list it sits on: the page's colour on a phone, the list's beside it.
-			className="flex min-h-[72px] items-center gap-2 py-3.5 pr-3 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:min-h-[84px] md:pl-7 md:[--wordmark-ground:var(--color-kumo-recessed)]"
+			// The wordmark's loop is cut out of what it sits on: the page on a phone, the list's card beside
+			// the ask, as the opaque colour the card shows over the canvas.
+			className="flex min-h-11 items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
 		>
 			<Link to={workspacePath(workspace)} className="shrink-0 rounded-md">
 				<Wordmark />
@@ -219,21 +283,7 @@ export function Header({
 					{connection}
 				</output>
 			)}
-			<span className="ml-auto flex shrink-0 items-center gap-1">
-				{notifications.supported ? (
-					<Button
-						variant="ghost"
-						size="lg"
-						shape="square"
-						aria-label={
-							notifications.enabled ? "Turn notifications off" : "Notify me when an agent asks"
-						}
-						icon={notifications.enabled ? <Bell size={22} /> : <BellSlash size={22} />}
-						onClick={() => void notifications.toggle()}
-					/>
-				) : null}
-				<AccountMenu workspace={workspace} signedIn={signedIn} items={accountItems} />
-			</span>
+			<span className="ml-auto flex shrink-0 items-center gap-1">{bell}</span>
 		</header>
 	);
 }

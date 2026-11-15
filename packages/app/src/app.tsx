@@ -31,7 +31,7 @@ import {
 	useParams,
 	useSearchParams,
 } from "react-router";
-import { Header } from "./header.tsx";
+import { Account, Header } from "./header.tsx";
 import { loadPage } from "./location.ts";
 import { CopyBox, Page, Section } from "./page.tsx";
 import { askInOldLink, safeNext, workspacePath } from "./paths.ts";
@@ -275,13 +275,12 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 						header={
 							<Header
 								workspace={workspace}
-								signedIn={signedIn}
 								workspaces={list}
 								workspaceItems={workspaceMenu?.(workspace) ?? []}
-								accountItems={accountMenu}
 								create={create}
 							/>
 						}
+						footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
 					/>
 				</div>
 			</InboxProvider>

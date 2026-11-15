@@ -1,4 +1,4 @@
-import { Banner, Button, DropdownMenu, InputArea } from "@cloudflare/kumo";
+import { Banner, Button, DropdownMenu } from "@cloudflare/kumo";
 import { useAtomSet } from "@effect/atom-react";
 import {
 	ApiError,
@@ -23,7 +23,17 @@ import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { BriefingBody } from "./briefing.tsx";
 import { Blocks, Prose } from "./content.tsx";
+import { ReviewDiffs } from "./diff-view.tsx";
 import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
+import {
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	type Failure,
+	fit,
+	SendError,
+} from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { reloadPage } from "./page.ts";
@@ -121,12 +131,6 @@ const useNote = (askId: string) => {
 	};
 };
 
-/** What failed when a reply was sent, in the person's terms. */
-interface Failure {
-	readonly title: string;
-	readonly description: string;
-}
-
 /**
  * Replying to a question or review: the words and picks not yet sent, kept in this browser, and
  * sending them. Desktop and phone draw it differently, from this one state.
@@ -208,18 +212,6 @@ const useReply = (ask: Ask, onReplied: () => void) => {
 
 type Replying = ReturnType<typeof useReply>;
 
-function SendError({ error }: { readonly error: Failure | null }) {
-	return error === null ? null : (
-		<Banner
-			role="alert"
-			variant="error"
-			icon={<WarningCircle />}
-			title={error.title}
-			description={error.description}
-		/>
-	);
-}
-
 /** The ⌘↵ and 1-9 shortcuts, while the ask is open on a wide screen. */
 function useReplyKeys(reply: Replying) {
 	// ⌘↵ (Ctrl↵ off Apple's keyboards) sends the main reply wherever focus is, since an ask that opens
@@ -241,114 +233,108 @@ function useReplyKeys(reply: Replying) {
 	});
 }
 
-/** On a wide screen: the choices, then a box for words, then every move this kind of ask allows. */
-function ReplyPanel({ reply }: { readonly reply: Replying }) {
+/**
+ * On a wide screen, the reply docked over the bottom of the ask: a box for words, then every move
+ * this kind of ask allows, the main one filled and marked with ⌘↵. A question's choices stay in the
+ * ask, and picking one sends it; the dock says so.
+ */
+function ReplyDock({ reply }: { readonly reply: Replying }) {
 	useReplyKeys(reply);
 	const { question, busy, sending, moves, words } = reply;
 	const options = question?.prompt.options ?? [];
-	return (
-		<div className="flex flex-col gap-3 pt-8">
-			<SendError error={reply.error} />
-			{question === null || options.length === 0 ? null : (
-				<Choices
-					question={question}
-					picked={reply.picked}
-					busy={busy}
-					sending={sending}
-					onChoose={reply.choose}
-					hint={
-						question.prompt.multiple
-							? "Pick any that apply, then send."
-							: "Picking one sends it, along with any note you've written below."
-					}
-				/>
-			)}
-			<div className={question !== null && options.length > 0 ? "pt-6" : ""}>
-				<InputArea
-					label={
-						question === null
-							? "Note or feedback"
-							: options.length === 0
-								? "Your answer"
-								: "Or reply in your own words"
-					}
-					placeholder={
-						question === null
-							? "What to change, or a note to go with your approval"
-							: options.length === 0
-								? "Your answer, or a question back"
-								: "Add a note, give a different answer, or ask a question back"
-					}
-					value={reply.text}
-					onValueChange={reply.setText}
-					autoResize
-					minRows={3}
-					maxRows={12}
+	if (question === null) {
+		// A review: approving is ⌘↵ and the main move until the person writes something, when asking
+		// for changes becomes the main one. ⌘↵ still approves, with what they wrote as a note.
+		const changing = words !== "";
+		return (
+			<Dock
+				error={reply.error}
+				field={
+					<DockField
+						label="Note or feedback"
+						placeholder="Add a note about the whole change"
+						value={reply.text}
+						onChange={reply.setText}
+						disabled={busy}
+					/>
+				}
+			>
+				<DockButton
+					tone={changing ? "secondary" : "primary"}
+					icon={<Check size={16} weight="bold" />}
+					keys
+					loading={sending === "approve"}
 					disabled={busy}
-					className="text-[17px] leading-[26px]"
-				/>
-			</div>
-			<div className="flex flex-wrap items-center gap-2 pt-1">
-				{question === null ? (
-					<>
-						<Button
-							variant="primary"
-							data-primary=""
-							size="lg"
-							icon={<Check />}
-							aria-keyshortcuts="Meta+Enter Control+Enter"
-							loading={sending === "approve"}
-							disabled={busy}
-							onClick={moves.approve}
-						>
-							Approve
-						</Button>
-						<Button
-							size="lg"
-							loading={sending === "changes"}
-							disabled={busy || words === ""}
-							onClick={moves.changes}
-						>
-							Request changes
-						</Button>
-					</>
-				) : (
-					<Button
-						variant="primary"
-						data-primary=""
-						size="lg"
-						icon={<PaperPlaneRight />}
-						aria-keyshortcuts="Meta+Enter Control+Enter"
-						loading={sending === "send"}
-						disabled={busy || (reply.picked.length === 0 && words === "")}
-						onClick={moves.send}
-					>
-						Send
-					</Button>
-				)}
-				<Button
-					size="lg"
-					icon={<ChatTeardropText />}
+					onClick={moves.approve}
+				>
+					Approve
+				</DockButton>
+				<DockButton
+					tone={changing ? "primary" : "secondary"}
+					loading={sending === "changes"}
+					disabled={busy || !changing}
+					onClick={moves.changes}
+				>
+					Request changes
+				</DockButton>
+				<DockButton
+					tone="secondary"
+					icon={<ChatTeardropText size={16} />}
 					loading={sending === "ask"}
-					disabled={busy || words === ""}
+					disabled={busy || !changing}
 					onClick={moves.ask}
 				>
 					Ask back
-				</Button>
-				<Button
-					variant="ghost"
-					size="lg"
-					icon={<X />}
-					loading={sending === "dismiss"}
+				</DockButton>
+				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={moves.dismiss} />
+			</Dock>
+		);
+	}
+	return (
+		<Dock
+			error={reply.error}
+			field={
+				<DockField
+					label={options.length === 0 ? "Your answer" : "Or reply in your own words"}
+					placeholder={
+						options.length === 0
+							? "Your answer, or a question back"
+							: "Add a note, give a different answer, or ask a question back"
+					}
+					value={reply.text}
+					onChange={reply.setText}
 					disabled={busy}
-					onClick={moves.dismiss}
-					// Its words line up with the box's edge; the padding hangs past it.
-					className="-mr-4 ml-auto"
-				>
-					Dismiss
-				</Button>
-			</div>
-		</div>
+				/>
+			}
+			aside={
+				options.length === 0
+					? null
+					: question.prompt.multiple
+						? "Pick any that apply, then send"
+						: "Picking a choice sends it, with any note you've written"
+			}
+		>
+			<DockButton
+				tone="primary"
+				icon={<PaperPlaneRight size={16} />}
+				keys
+				loading={sending === "send"}
+				disabled={busy || (reply.picked.length === 0 && words === "")}
+				onClick={moves.send}
+			>
+				Send
+			</DockButton>
+			<DockButton
+				tone="secondary"
+				icon={<ChatTeardropText size={16} />}
+				loading={sending === "ask"}
+				disabled={busy || words === ""}
+				onClick={moves.ask}
+			>
+				Ask back
+			</DockButton>
+			<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={moves.dismiss} />
+		</Dock>
 	);
 }
 
@@ -366,7 +352,8 @@ function Choices({
 	readonly busy: boolean;
 	readonly sending: string | null;
 	readonly onChoose: (label: string) => void;
-	readonly hint: string;
+	/** What picking does, under the choices; on a wide screen the dock says it instead. */
+	readonly hint?: string;
 	/** A phone's: tighter, with the description smaller than the choice. */
 	readonly compact?: boolean;
 }) {
@@ -385,15 +372,15 @@ function Choices({
 							compact ? "gap-3 rounded-lg px-3.5 py-3" : "gap-4 rounded-lg px-5 py-4"
 						} border ${
 							on
-								? "border-kumo-brand bg-kumo-tint"
-								: "border-(--loopback-edge) bg-kumo-elevated hover:bg-kumo-tint"
+								? "border-kumo-brand bg-(--loopback-row-on)"
+								: "border-(--loopback-edge) bg-(--loopback-choice,var(--color-kumo-elevated)) hover:bg-(--loopback-row-hover)"
 						}`}
 					>
-						<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-kumo-line text-[15px] font-semibold text-kumo-default tabular-nums">
+						<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-(--loopback-number-edge,var(--color-kumo-line)) text-[15px] font-semibold text-kumo-default tabular-nums">
 							{sending === option.label ? "…" : index + 1}
 						</span>
 						<span className="flex min-w-0 flex-col gap-0.5 pt-px">
-							<span className="text-[17px] leading-6 font-semibold text-kumo-default">
+							<span className="text-[17px] leading-[26px] font-semibold text-kumo-default">
 								{option.label}
 							</span>
 							{option.description === undefined ? null : (
@@ -407,7 +394,9 @@ function Choices({
 					</button>
 				);
 			})}
-			<p className="pt-1 text-[15px] leading-[22px] text-kumo-subtle">{hint}</p>
+			{hint === undefined ? null : (
+				<p className="pt-1 text-[15px] leading-[22px] text-kumo-subtle">{hint}</p>
+			)}
 		</div>
 	);
 }
@@ -428,11 +417,8 @@ const MODE: Record<
 	note: { title: "Approving with a note", placeholder: "Your note", action: "Approve" },
 };
 
-/** Fits a box to what is written in it, up to seven lines; beyond that it scrolls. */
-const fit = (box: HTMLTextAreaElement) => {
-	box.style.height = "auto";
-	box.style.height = `${Math.min(box.scrollHeight, 168)}px`;
-};
+/** Seven lines of the phone's box: beyond that it scrolls. */
+const MAX_CHIN = 168;
 
 /** A box that grows with what is written in it. */
 function GrowingText({
@@ -463,13 +449,13 @@ function GrowingText({
 			// it is written in.
 			ref={(element) => {
 				box.current = element;
-				if (element !== null) fit(element);
+				if (element !== null) fit(element, MAX_CHIN);
 			}}
 			aria-label={label}
 			value={value}
 			onChange={(event) => {
 				onChange(event.target.value);
-				fit(event.target);
+				fit(event.target, MAX_CHIN);
 			}}
 			placeholder={placeholder}
 			disabled={disabled}
@@ -676,17 +662,28 @@ function Answering({
 }) {
 	const reply = useReply(ask, onReplied);
 	const [mode, setMode] = useState<Mode | null>(null);
+	const question = reply.question;
 	if (wide) {
 		return (
-			<Frame>
+			<Frame wide dock={<ReplyDock reply={reply} />}>
 				{children}
-				<ReplyPanel reply={reply} />
+				{question === null || question.prompt.options.length === 0 ? null : (
+					<div className="pt-8">
+						<Choices
+							question={question}
+							picked={reply.picked}
+							busy={reply.busy}
+							sending={reply.sending}
+							onChoose={reply.choose}
+						/>
+					</div>
+				)}
 			</Frame>
 		);
 	}
-	const question = reply.question;
 	return (
 		<Frame
+			wide={false}
 			bar={
 				<PhoneBar
 					items={[
@@ -723,23 +720,54 @@ function Answering({
 }
 
 /**
- * The column an ask is read in: centred on a wide screen, the full width of a phone, with the
- * phone's bar at the top and its reply at the bottom.
+ * Where an ask is read. On a wide screen, a card on the canvas, with the reply docked over the bottom
+ * of the screen: it rides there while the ask scrolls under it, and rests below the card once the
+ * ask ends. On a phone, the full width, with the phone's bar at the top and its reply, the chin, at
+ * the bottom.
  */
 function Frame({
+	wide,
 	bar,
 	chin,
+	dock,
 	children,
 }: {
+	readonly wide: boolean;
 	readonly bar?: ReactNode;
 	readonly chin?: ReactNode;
+	/** The reply, on a wide screen or, where it has no chin of its own, a phone. */
+	readonly dock?: ReactNode;
 	readonly children: ReactNode;
 }) {
+	if (wide) {
+		return (
+			<div
+				className={`flex min-h-full flex-col items-center px-4 pt-3 ${
+					dock === undefined ? "pb-3" : "pb-7"
+				}`}
+			>
+				<article className="surface-card flex w-full max-w-[960px] flex-col px-10 pt-9 pb-10">
+					{children}
+				</article>
+				{dock === undefined ? null : (
+					<>
+						<div aria-hidden className="min-h-6 flex-1" />
+						<div className="sticky bottom-7 z-10 w-[calc(100%-48px)] max-w-[912px]">{dock}</div>
+					</>
+				)}
+			</div>
+		);
+	}
 	return (
-		<article className="mx-auto flex min-h-full w-full max-w-[49rem] flex-col px-5 pb-0 md:px-8 md:pt-12 md:pb-16">
+		<article className="mx-auto flex min-h-full w-full flex-col px-5">
 			{bar}
-			<div className="flex flex-col pb-6 md:pb-0">{children}</div>
-			{chin}
+			<div className="flex flex-col pb-6">{children}</div>
+			{chin ??
+				(dock === undefined ? null : (
+					<div className="sticky bottom-0 z-10 -mx-3 mt-auto pb-[max(env(safe-area-inset-bottom),12px)]">
+						{dock}
+					</div>
+				))}
 		</article>
 	);
 }
@@ -946,58 +974,72 @@ function AskView({
 }) {
 	const now = useNow();
 	const wide = useWide();
+	const header = (
+		<header className="flex flex-col">
+			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 md:justify-start md:pb-[18px]">
+				<AskedBy ask={ask} now={now} />
+				<Status ask={ask} />
+			</div>
+			{ask.kind === "question" ? (
+				// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
+				// heading's place in the page's outline all the same.
+				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+				<div role="heading" aria-level={1}>
+					<Prose
+						text={ask.prompt.question}
+						className={ask.prompt.question.length > 140 ? LONG_QUESTION : HEADLINE}
+					/>
+				</div>
+			) : (
+				<h1 className={HEADLINE}>{ask.prompt.title}</h1>
+			)}
+			{ask.kind !== "review" || ask.revises === undefined ? null : (
+				<AskLink
+					askId={ask.revises}
+					className="pt-2 text-[15px] text-kumo-default underline underline-offset-2"
+				>
+					Revises an earlier review
+				</AskLink>
+			)}
+			{ask.kind === "question" ? (
+				ask.prompt.context === undefined ? null : (
+					<div className="pt-3 md:pt-[18px]">
+						<Prose text={ask.prompt.context} className={BODY} />
+					</div>
+				)
+			) : ask.prompt.summary === undefined ? null : (
+				<div className="pt-3 md:pt-[18px]">
+					<Prose text={ask.prompt.summary} className={BODY} />
+				</div>
+			)}
+		</header>
+	);
+
+	if (ask.kind === "briefing") {
+		return (
+			<BriefingBody key={ask.id} ask={ask} onReplied={onReplied}>
+				{({ points, dock }) => (
+					<Frame wide={wide} bar={wide ? undefined : <PhoneBar items={[]} />} dock={dock}>
+						{header}
+						<div className="pt-6">{points}</div>
+					</Frame>
+				)}
+			</BriefingBody>
+		);
+	}
+
 	const content = (
 		<>
-			<header className="flex flex-col">
-				<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 md:justify-start md:pb-4">
-					<AskedBy ask={ask} now={now} />
-					<Status ask={ask} />
-				</div>
-				{ask.kind === "question" ? (
-					// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
-					// heading's place in the page's outline all the same.
-					// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-					<div role="heading" aria-level={1}>
-						<Prose
-							text={ask.prompt.question}
-							className={ask.prompt.question.length > 140 ? LONG_QUESTION : HEADLINE}
-						/>
-					</div>
-				) : (
-					<h1 className={HEADLINE}>{ask.prompt.title}</h1>
-				)}
-				{ask.kind !== "review" || ask.revises === undefined ? null : (
-					<AskLink
-						askId={ask.revises}
-						className="pt-2 text-[15px] text-kumo-default underline underline-offset-2"
-					>
-						Revises an earlier review
-					</AskLink>
-				)}
-				{ask.kind === "question" ? (
-					ask.prompt.context === undefined ? null : (
-						<div className="pt-3 md:pt-4">
-							<Prose text={ask.prompt.context} className={BODY} />
-						</div>
-					)
-				) : ask.prompt.summary === undefined ? null : (
-					<div className="pt-3 md:pt-4">
-						<Prose text={ask.prompt.summary} className={BODY} />
-					</div>
-				)}
-			</header>
-
-			{ask.kind === "briefing" ? (
-				<div className="pt-6">
-					<BriefingBody key={ask.id} ask={ask} onReplied={onReplied} />
-				</div>
-			) : ask.kind === "review" ? (
+			{header}
+			{ask.kind === "review" ? (
 				<div className="pt-6 text-[17px] md:pt-7">
-					<Blocks blocks={ask.prompt.content} />
+					<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${ask.id}`}>
+						<Blocks blocks={ask.prompt.content} />
+					</ReviewDiffs>
 				</div>
 			) : null}
 
-			{ask.kind === "briefing" || ask.thread.length === 0 ? null : (
+			{ask.thread.length === 0 ? null : (
 				<div className="flex flex-col gap-4 pt-8">
 					{ask.thread.map((entry) => (
 						<Turn key={`${entry.author}:${entry.at}`} entry={entry} now={now} />
@@ -1007,7 +1049,7 @@ function AskView({
 		</>
 	);
 
-	if (ask.kind !== "briefing" && ask.status === "awaiting_human") {
+	if (ask.status === "awaiting_human") {
 		return (
 			<Answering key={`${ask.id}:${ask.thread.length}`} ask={ask} onReplied={onReplied} wide={wide}>
 				{content}
@@ -1015,9 +1057,9 @@ function AskView({
 		);
 	}
 	return (
-		<Frame bar={wide ? undefined : <PhoneBar items={[]} />}>
+		<Frame wide={wide} bar={wide ? undefined : <PhoneBar items={[]} />}>
 			{content}
-			{ask.kind !== "briefing" && ask.status === "awaiting_agent" ? (
+			{ask.status === "awaiting_agent" ? (
 				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
 					<span className="flex h-[26px] items-center">
 						<WaitingDot tone="quiet" />
