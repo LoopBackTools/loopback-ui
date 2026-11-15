@@ -10,9 +10,11 @@
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts && pnpm -r test",
-		"build": "pnpm -r build"
+		"build": "pnpm -r build",
+		"pack:release": "node scripts/pack-release.ts"
 	},
 	"devDependencies": {
+		"@loopbacktools/server": "0.8.0-dev.0",
 		"@types/node": "catalog:",
 		"es-module-lexer": "catalog:",
 		"oxfmt": "catalog:",

@@ -11,8 +11,8 @@
 	},
 	"files": [
 		"dist",
-		"src",
-		"styles.css"
+		"styles.css",
+		"release.json"
 	],
 	"type": "module",
 	"sideEffects": [

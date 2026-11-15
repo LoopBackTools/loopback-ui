@@ -20,3 +20,7 @@ packages/*/dist/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# the packed release
+release/
+packages/app/release.json
