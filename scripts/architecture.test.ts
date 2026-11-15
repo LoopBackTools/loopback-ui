@@ -44,6 +44,7 @@ const importsOf = async (file: string): Promise<string[]> => {
 	const typesAsValues = source
 		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
 		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+	// Assumes formatted code: imports at column 0, ending in semicolons, as oxfmt writes them.
 	const imports = file.endsWith(".tsx")
 		? (
 				typesAsValues.match(

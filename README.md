@@ -19,6 +19,17 @@ To take a new server build, run `pnpm pack:release` in loopback-server, copy `re
 `vendor/`, update `vendor/SOURCE` and the tarball names in `pnpm-workspace.yaml`, and run
 `pnpm install`.
 
+## Releasing
+
+Commit everything first, then run `pnpm pack:release` from a clean tree. The pin it prints names that
+commit and is valid only for it: any later commit means packing again. A deployment holds its install
+to the pin with `checkReleases` from `@loopbacktools/server/release`, together with the server line.
+
+## Playground
+
+`packages/playground` is a private Vite app on an in-memory client, for working on the UI without a
+server: `pnpm --filter @loopbacktools/playground dev`.
+
 ## Gate
 
 ```sh
