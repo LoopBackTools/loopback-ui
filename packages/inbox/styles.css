@@ -2,6 +2,12 @@
  * The inbox's styles. Import this after Tailwind and Kumo's theme: it has Tailwind generate the
  * utilities the components use, and styles the Markdown agents write.
  */
+/*
+ * Where Tailwind finds the classes: the published build, which is what an installed package holds,
+ * and the source, which is what this repository's own builds hold. A deployment's repository ignores
+ * node_modules, so Tailwind reads an installed package only where it is told to.
+ */
+@source "./dist/src";
 @source "./src";
 
 /*
