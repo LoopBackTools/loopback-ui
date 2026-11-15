@@ -18,6 +18,8 @@
 - A deployment's page can sit inside the app, a card beside the list as an ask is (`ExtensionPage.inApp`). Connecting an agent does. `Page` and `Section` take the canvas look, and the inbox exports `Sheet` and `Lane` for drawing beside the list.
 - Parts for a deployment's own pages: `CardPage`, `Action`, `ActionLink`, `Actions`, `Field`, `Select`, `Switch`, `Line`, `Rows`, `Row`, `Notice`, `Avatar`, `WorkspaceTile`, `IconTile` and `Mark`, from the app; `buttonTone` and `ButtonTone` from the inbox. `Section` takes an optional `action`.
 - "Not one of your workspaces" and "You're not in a workspace" are drawn as the card page, and a banner that draws nothing leaves no gap above the card.
+- `Options`, from the app: option cards with the boards' ring radio, and a legend that can be hidden. The new-workspace dialog uses it.
+- A workspace choice's option `description` may be any React node, so it can link. The dialog's radios are drawn as rings, as on the boards.
 
 ### Breaking
 
