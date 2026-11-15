@@ -16,9 +16,12 @@
 - The workspace switcher is a row under the wordmark, and a tile on the rail. Its menu shows how many people are in each workspace and what waits in the others, when the deployment says (`WorkspaceSummary.people` and `waiting`, both optional).
 - New workspaces are made in a dialog the app draws: a name, and any choices the deployment asks for.
 - A deployment's page can sit inside the app, a card beside the list as an ask is (`ExtensionPage.inApp`). Connecting an agent does. `Page` and `Section` take the canvas look, and the inbox exports `Sheet` and `Lane` for drawing beside the list.
+- Parts for a deployment's own pages: `CardPage`, `Action`, `ActionLink`, `Actions`, `Field`, `Select`, `Switch`, `Line`, `Rows`, `Row`, `Notice`, `Avatar`, `WorkspaceTile`, `IconTile` and `Mark`, from the app; `buttonTone` and `ButtonTone` from the inbox. `Section` takes an optional `action`.
+- "Not one of your workspaces" and "You're not in a workspace" are drawn as the card page, and a banner that draws nothing leaves no gap above the card.
 
 ### Breaking
 
 - `workspaces.create` is `{ make(request), choices? }`: `make` gets `{ name, choices }` from the app's dialog, in place of a function that asked for the name itself.
 - `ExtensionPage.inApp`: a page marked with it is drawn beside the list rather than alone. Unmarked pages are as before.
 - The `Banner` extension is drawn above whatever is open beside the list, as wide as it, and on a phone at the top of the list, rather than across the top of the page.
+- The app's catch-all no longer opens the inbox. A path it doesn't know, and no deployment page claims, shows "Nothing here" with a link to the inbox, and needs no one signed in. `/` still opens the preferred workspace.
