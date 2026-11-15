@@ -65,7 +65,8 @@ export function Page({
 /**
  * One part of a page: a heading, what it's for, and what goes under it, set apart from the part
  * above by a line. A control can stand beside the heading and its line, as an Add button does: at
- * their top, or level with them where nothing is under the part. A switch stands at the end of the
+ * their top, or level with them where nothing is under the part; under them where the two can't
+ * share the width. A switch stands at the end of the
  * heading itself, its line running under both. A dangerous part stands in a box tinted red.
  */
 export function Section({
@@ -109,8 +110,11 @@ export function Section({
 				{said}
 			</>
 		) : (
-			<div className={`flex gap-6 ${children === undefined ? "items-center" : "items-start"}`}>
-				<div className="flex min-w-0 flex-1 flex-col gap-1">
+			// Where the line and the control can't share the width, as on a phone, the control goes under.
+			<div
+				className={`flex flex-wrap gap-x-6 gap-y-3 ${children === undefined ? "items-center" : "items-start"}`}
+			>
+				<div className="flex min-w-60 flex-1 flex-col gap-1">
 					{heading}
 					{said}
 				</div>
