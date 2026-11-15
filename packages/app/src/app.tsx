@@ -320,7 +320,13 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const { workspace: named } = useParams();
 		const { list, workspace } = useWorkspaceFor(named);
 		if (list === undefined || workspace === undefined) return <Waiting />;
-		if (workspace === null) return named === undefined ? <Home /> : <NotTheirs />;
+		if (workspace === null) {
+			if (named !== undefined) return <NotTheirs />;
+			// A page of the deployment's with no workspace to sit beside, as an account is for
+			// someone who left or deleted their last one: it stands alone, rather than being put
+			// out of reach by the offer of a new workspace.
+			return Shown === undefined ? <Home /> : <Shown />;
+		}
 		return (
 			<Shell
 				workspace={workspace}

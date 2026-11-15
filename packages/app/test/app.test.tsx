@@ -460,6 +460,33 @@ describe("pages beside the list", () => {
 		expect(clientFor).toHaveBeenLastCalledWith("beta");
 	});
 
+	it("draws a page marked in-app on its own for someone in no workspace, not the offer of one", async () => {
+		const { options, clientFor } = deployment({
+			workspaces: [],
+			extensions: {
+				pages: [
+					{
+						path: "/account",
+						Page: () => (
+							<Page back={{ to: "/", label: "Back to the inbox" }} title="Your account">
+								<p>Delete your account</p>
+							</Page>
+						),
+						signedIn: true,
+						inApp: true,
+					},
+				],
+			},
+		});
+		open(options, "/account");
+		expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+		expect(screen.getByText("Delete your account")).toBeInTheDocument();
+		expect(screen.queryByText("You're not in a workspace")).not.toBeInTheDocument();
+		// Alone: the way back, and no workspace's inbox opened beside it.
+		expect(screen.getByRole("link", { name: "Back to the inbox" })).toHaveAttribute("href", "/");
+		expect(clientFor).not.toHaveBeenCalled();
+	});
+
 	it("shows how to connect an agent beside the list", async () => {
 		open(deployment().options, "/w/acme/connect");
 		expect(await screen.findByRole("heading", { name: "Connect an agent" })).toBeInTheDocument();
