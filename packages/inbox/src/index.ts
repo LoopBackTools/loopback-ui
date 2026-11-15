@@ -7,5 +7,6 @@ export {
 	useSidebar,
 } from "./context.tsx";
 export { Inbox } from "./inbox.tsx";
+export { Lane, Sheet } from "./sheet.tsx";
 export { useAttention, useNotifications } from "./attention.ts";
 export { useMe, whoIs } from "./people.ts";

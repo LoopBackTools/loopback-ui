@@ -13,3 +13,12 @@
 - A deployment that themes the inbox without `@loopbacktools/app/styles.css` gets Kumo fallbacks for the new `--loopback-*` canvas, card, dock and diff colours, as `packages/inbox/README.md` documents.
 - The release line: `pnpm pack:release` packs both packages, with `release.json` in the app's tarball, for `checkReleases` from `@loopbacktools/server/release`.
 - `packages/playground`: a private Vite app on an in-memory client, for working on the UI without a server.
+- The workspace switcher is a row under the wordmark, and a tile on the rail. Its menu shows how many people are in each workspace and what waits in the others, when the deployment says (`WorkspaceSummary.people` and `waiting`, both optional).
+- New workspaces are made in a dialog the app draws: a name, and any choices the deployment asks for.
+- A deployment's page can sit inside the app, a card beside the list as an ask is (`ExtensionPage.inApp`). Connecting an agent does. `Page` and `Section` take the canvas look, and the inbox exports `Sheet` and `Lane` for drawing beside the list.
+
+### Breaking
+
+- `workspaces.create` is `{ make(request), choices? }`: `make` gets `{ name, choices }` from the app's dialog, in place of a function that asked for the name itself.
+- `ExtensionPage.inApp`: a page marked with it is drawn beside the list rather than alone. Unmarked pages are as before.
+- The `Banner` extension is drawn above whatever is open beside the list, as wide as it, and on a phone at the top of the list, rather than across the top of the page.

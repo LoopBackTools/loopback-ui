@@ -7,7 +7,7 @@ import {
 	type ReplyBody,
 } from "@loopbacktools/client";
 import { Effect, Stream, SubscriptionRef } from "effect";
-import { fixtures } from "./fixtures.ts";
+import { fixtures as teamFixtures } from "./fixtures.ts";
 
 /** The person signed in to the playground. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
@@ -28,9 +28,14 @@ const ARRIVALS = [
  * few seconds later and hands it back. `raise` has an agent ask something new, as one would while
  * the person is elsewhere: what the tab's count and notifications are for.
  */
-export const playgroundClient = (): {
+export const playgroundClient = (
+	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
+): {
 	readonly client: LoopbackApi;
 	readonly raise: (afterSeconds?: number) => void;
+	/** How many asks wait on the person now, and each time that changes. */
+	readonly waiting: () => number;
+	readonly onChange: (listener: () => void) => () => void;
 } => {
 	const { open, recent } = fixtures();
 	const state = Effect.runSync(SubscriptionRef.make<InboxState>({ status: "live", open, recent }));
@@ -140,5 +145,20 @@ export const playgroundClient = (): {
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
-	return { client, raise };
+	const waiting = () =>
+		Effect.runSync(SubscriptionRef.get(state)).open.filter((ask) => ask.status === "awaiting_human")
+			.length;
+	const listeners = new Set<() => void>();
+	const onChange = (listener: () => void) => {
+		listeners.add(listener);
+		return () => listeners.delete(listener);
+	};
+	Effect.runFork(
+		Stream.runForEach(SubscriptionRef.changes(state), () =>
+			Effect.sync(() => {
+				for (const listener of listeners) listener();
+			}),
+		),
+	);
+	return { client, raise, waiting, onChange };
 };

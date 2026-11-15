@@ -19,6 +19,7 @@ import {
 	use,
 	useCallback,
 	useEffect,
+	useState,
 } from "react";
 import {
 	BrowserRouter,
@@ -33,9 +34,10 @@ import {
 } from "react-router";
 import { Account, Header } from "./header.tsx";
 import { loadPage } from "./location.ts";
-import { CopyBox, Page, Section } from "./page.tsx";
+import { NewWorkspaceDialog } from "./new-workspace.tsx";
+import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { askInOldLink, safeNext, workspacePath } from "./paths.ts";
-import type { LoopbackAppOptions, SignedIn as Signed } from "./ports.ts";
+import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
 
 function Waiting() {
 	return (
@@ -209,6 +211,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const location = useLocation();
 		const list = useList();
 		const preferred = usePreferred();
+		const [making, setMaking] = useState(false);
 		if (list === undefined) return <Waiting />;
 		const workspace = list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id;
 		if (workspace !== undefined) {
@@ -226,34 +229,38 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 					}
 					contents={
 						create === undefined ? undefined : (
-							<Button
-								variant="primary"
-								icon={<Plus />}
-								onClick={() =>
-									void create().then(async (id) => {
-										if (id !== undefined) await navigate(workspacePath(id));
-									})
-								}
-							>
+							<Button variant="primary" icon={<Plus />} onClick={() => setMaking(true)}>
 								New workspace
 							</Button>
 						)
 					}
 				/>
+				{create === undefined ? null : (
+					<NewWorkspaceDialog
+						create={create}
+						open={making}
+						onOpenChange={setMaking}
+						onMade={(id) => void navigate(workspacePath(id))}
+					/>
+				)}
 			</main>
 		);
 	}
 
 	/**
-	 * One workspace's inbox, live, through the client the deployment gives for it. Another workspace
-	 * is another client, so switching reconnects to that one.
+	 * One workspace's inbox, live, through the client the deployment gives for it, with an ask or a
+	 * page open beside its list. Another workspace is another client, so switching reconnects to that
+	 * one.
 	 */
-	function WorkspaceInbox({
+	function Shell({
 		workspace,
 		list,
+		page,
 	}: {
 		readonly workspace: string;
-		readonly list: readonly { readonly id: string; readonly name: string }[];
+		readonly list: readonly WorkspaceSummary[];
+		/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
+		readonly page?: ReactNode;
 	}) {
 		const signedIn = useSignedInHere();
 		const client = useClient(workspace);
@@ -266,42 +273,65 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const hrefFor = useCallback((id: string) => workspacePath(workspace, id), [workspace]);
 		return (
 			<InboxProvider client={client}>
-				<div className="flex h-full flex-col">
-					{Banner === undefined ? null : <Banner workspace={workspace} />}
-					<Inbox
-						selectedId={askId ?? null}
-						onSelect={onSelect}
-						hrefFor={hrefFor}
-						header={
-							<Header
-								workspace={workspace}
-								workspaces={list}
-								workspaceItems={workspaceMenu?.(workspace) ?? []}
-								create={create}
-							/>
-						}
-						footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
-					/>
-				</div>
+				<Inbox
+					selectedId={askId ?? null}
+					onSelect={onSelect}
+					hrefFor={hrefFor}
+					{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
+					{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
+					header={
+						<Header
+							workspace={workspace}
+							workspaces={list}
+							workspaceItems={workspaceMenu?.(workspace) ?? []}
+							create={create}
+						/>
+					}
+					footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+				/>
 			</InboxProvider>
 		);
 	}
 
-	function ConnectPage({ workspace }: { readonly workspace: string }) {
-		return <Connect workspace={workspace} client={useClient(workspace)} />;
+	/**
+	 * The workspace a page beside the list is for: the one its path names, or else the one the person
+	 * prefers, or their first. `null` when the path names one that isn't theirs, or they have none.
+	 */
+	function useWorkspaceFor(named: string | undefined) {
+		const list = useList();
+		const preferred = usePreferred();
+		if (list === undefined) return { list, workspace: undefined };
+		const workspace =
+			named === undefined
+				? (list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id ?? null)
+				: list.some((candidate) => candidate.id === named)
+					? named
+					: null;
+		return { list, workspace };
 	}
 
-	/** A page of one of the person's workspaces, or a page saying it isn't one of theirs. */
-	function Theirs({ page }: { readonly page: "inbox" | "connect" }) {
-		const { workspace = "" } = useParams();
-		const list = useList();
-		if (list === undefined) return <Waiting />;
-		if (!list.some((candidate) => candidate.id === workspace)) return <NotTheirs />;
-		return page === "inbox" ? (
-			<WorkspaceInbox workspace={workspace} list={list} />
-		) : (
-			<ConnectPage workspace={workspace} />
+	/**
+	 * Something of one of the person's workspaces beside its list: its inbox, the way to connect an
+	 * agent, or a page of the deployment's. A workspace that isn't theirs says so.
+	 */
+	function Theirs({ Page: Shown }: { readonly Page?: ComponentType }) {
+		const { workspace: named } = useParams();
+		const { list, workspace } = useWorkspaceFor(named);
+		if (list === undefined || workspace === undefined) return <Waiting />;
+		if (workspace === null) return named === undefined ? <Home /> : <NotTheirs />;
+		return (
+			<Shell
+				workspace={workspace}
+				list={list}
+				{...(Shown === undefined ? {} : { page: <Shown /> })}
+			/>
 		);
+	}
+
+	/** How to connect an agent, beside the list of the workspace it asks in. */
+	function ConnectPage() {
+		const { workspace = "" } = useParams();
+		return <Connect workspace={workspace} client={useClient(workspace)} />;
 	}
 
 	return function LoopbackApp() {
@@ -314,7 +344,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							path="/w/:workspace"
 							element={
 								<SignedIn>
-									<Theirs page="inbox" />
+									<Theirs />
 								</SignedIn>
 							}
 						/>
@@ -322,7 +352,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							path="/w/:workspace/asks/:askId"
 							element={
 								<SignedIn>
-									<Theirs page="inbox" />
+									<Theirs />
 								</SignedIn>
 							}
 						/>
@@ -330,19 +360,17 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							path="/w/:workspace/connect"
 							element={
 								<SignedIn>
-									<Theirs page="connect" />
+									<Theirs Page={ConnectPage} />
 								</SignedIn>
 							}
 						/>
-						{pages.map(({ path, Page: Shown, signedIn }) => (
+						{pages.map(({ path, Page: Shown, signedIn, inApp = false }) => (
 							<Route
 								key={path}
 								path={path}
 								element={
 									signedIn ? (
-										<SignedIn>
-											<Shown />
-										</SignedIn>
+										<SignedIn>{inApp ? <Theirs Page={Shown} /> : <Shown />}</SignedIn>
 									) : (
 										<Shown />
 									)

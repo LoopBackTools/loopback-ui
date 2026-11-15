@@ -88,6 +88,10 @@ back to Kumo's; `@loopbacktools/app/styles.css` sets them all, in both modes.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it, for a header or
   footer that draws itself compact there.
+- `Inbox`'s `main` opens a page of yours beside the list in place of an ask; draw it in a `Sheet`, a
+  card at the ask's width that takes the screen on a phone, with the way back to the list. `banner`
+  puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
+  `Lane` draws anything else at that width.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
   title counts what awaits them. A new ask raises a notification while they're looking elsewhere, in
   another tab or another app; clicking it opens the ask, and it goes once the ask no longer waits on

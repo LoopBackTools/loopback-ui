@@ -238,6 +238,35 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 	],
 });
 
+/** What a workspace of the person's own opens with: one question waiting on them. */
+export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+	open: [
+		{
+			id: "q-solo",
+			kind: "question",
+			status: "awaiting_human",
+			waiting: true,
+			project: "dotfiles",
+			client: CLIENT,
+			thread: [],
+			createdAt: ago(4),
+			updatedAt: ago(4),
+			prompt: {
+				question: "Move the shell config to fish, or stay on zsh?",
+				options: [{ label: "Fish" }, { label: "Stay on zsh" }],
+				multiple: false,
+			},
+		},
+	],
+	recent: [],
+});
+
+/** What a workspace just made opens with: nothing yet. */
+export const emptyFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+	open: [],
+	recent: [],
+});
+
 function closed(id: string, question: string, project: string, minutes: number): Ask {
 	return {
 		id,

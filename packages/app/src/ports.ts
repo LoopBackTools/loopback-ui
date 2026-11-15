@@ -37,6 +37,44 @@ export interface Session {
 export interface WorkspaceSummary {
 	readonly id: string;
 	readonly name: string;
+	/** How many people are in it, where the deployment knows: shown in the workspace menu. */
+	readonly people?: number;
+	/**
+	 * How many of its asks wait on the person, where the deployment knows: shown in the workspace
+	 * menu, so an agent blocked in another workspace isn't missed.
+	 */
+	readonly waiting?: number;
+}
+
+/**
+ * A choice a deployment asks for when a workspace is made, beside its name: whether it shares what
+ * is asked in it, say. Drawn as a set of options, one picked.
+ */
+export interface WorkspaceChoice {
+	/** Which choice it is, as `NewWorkspace.choices` names it. */
+	readonly key: string;
+	readonly label: string;
+	readonly options: readonly {
+		readonly value: string;
+		readonly label: string;
+		readonly description?: string;
+	}[];
+	/** The value picked until the person picks another. */
+	readonly initial: string;
+}
+
+/** What the person asked for in making a workspace. */
+export interface NewWorkspace {
+	readonly name: string;
+	/** The value picked for each of the deployment's choices, by its key. */
+	readonly choices: Readonly<Record<string, string>>;
+}
+
+/** Making workspaces, where the deployment lets people: the app asks for a name and any choices. */
+export interface CreateWorkspace {
+	/** Makes the workspace: its id, or `undefined` when none was made. */
+	readonly make: (request: NewWorkspace) => Promise<string | undefined>;
+	readonly choices?: readonly WorkspaceChoice[];
 }
 
 export interface Workspaces {
@@ -49,8 +87,8 @@ export interface Workspaces {
 	 * client for as long as the workspace stays open.
 	 */
 	readonly useClient: (workspace: string) => LoopbackApi;
-	/** Makes a new workspace: its id, or `undefined` when none was made. */
-	readonly create?: () => Promise<string | undefined>;
+	/** Making a new workspace, where the deployment lets people. */
+	readonly create?: CreateWorkspace;
 }
 
 /** An entry in one of the app's menus: somewhere to go, or something to do. */
@@ -61,13 +99,21 @@ export interface MenuItem {
 	readonly onSelect?: () => void | Promise<void>;
 }
 
-/** A page of the deployment's own. It stands alone, without the inbox's header: see `Page`. */
+/**
+ * A page of the deployment's own, drawn with `Page` and `Section`. It stands alone, or with `inApp`
+ * sits inside the app, a card beside the list as an ask is.
+ */
 export interface ExtensionPage {
 	/** Where it is, as a route path: `/account`, or `/w/:workspace/settings`. */
 	readonly path: string;
 	readonly Page: ComponentType;
 	/** Whether it is for someone signed in; anyone else is sent to sign in, and back. */
 	readonly signedIn: boolean;
+	/**
+	 * Whether it is drawn inside the app, beside the list of the workspace its path names
+	 * (`:workspace`) or else of the one the person prefers. Only for a page for someone signed in.
+	 */
+	readonly inApp?: boolean;
 }
 
 export interface Extensions {
@@ -76,7 +122,7 @@ export interface Extensions {
 	readonly workspaceMenu?: (workspace: string) => readonly MenuItem[];
 	/** Items for the menu of the person signed in, above signing out. */
 	readonly accountMenu?: readonly MenuItem[];
-	/** Shown above a workspace's inbox. */
+	/** Shown above whatever is open beside a workspace's list: a card as wide as what is under it. */
 	readonly Banner?: ComponentType<{ readonly workspace: string }>;
 }
 

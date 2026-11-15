@@ -23,12 +23,13 @@ import { Component, type ReactNode, useState } from "react";
 import { BriefingBody } from "./briefing.tsx";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
-import { AskLink, useClient, useInboxKeys, useNavigation, useSidebar } from "./context.tsx";
+import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { reloadPage } from "./page.ts";
 import { useMe, whoIs } from "./people.ts";
+import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { replyAtom } from "./state.ts";
 import { AgentSaid, PersonSaid } from "./thread.tsx";
 
@@ -395,24 +396,6 @@ function Choices({
 	);
 }
 
-/** The top of an ask on a phone: the way back to the list. */
-function PhoneBar() {
-	const { onSelect } = useNavigation();
-	return (
-		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5">
-			<Button
-				variant="ghost"
-				size="lg"
-				icon={<ArrowLeft size={20} />}
-				onClick={() => onSelect(null)}
-				className="text-[17px]"
-			>
-				Inbox
-			</Button>
-		</div>
-	);
-}
-
 /** An ask the person is to answer: the ask itself, then the reply, laid out for the screen. */
 function Answering({
 	ask,
@@ -478,12 +461,11 @@ function Frame({
 	readonly children: ReactNode;
 }) {
 	// With the list folded to a rail, the ask takes the room it leaves, keeping the canvas's gap.
-	const { collapsed } = useSidebar();
-	const width = collapsed ? "max-w-none" : "max-w-[960px]";
+	const width = useSheetWidth();
 	if (wide) {
 		return (
 			<div
-				className={`flex min-h-full flex-col items-center px-4 pt-3 ${
+				className={`flex flex-1 flex-col items-center px-4 pt-3 ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -500,7 +482,7 @@ function Frame({
 		);
 	}
 	return (
-		<article className="mx-auto flex min-h-full w-full flex-col px-5">
+		<article className="mx-auto flex w-full flex-1 flex-col px-5">
 			{bar}
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (

@@ -1,21 +1,46 @@
 import { Button } from "@cloudflare/kumo";
 import { ArrowLeft, Check, Copy } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Sheet } from "@loopbacktools/inbox";
+import { createContext, Fragment, type ReactNode, use, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Wordmark } from "./wordmark.tsx";
 
-/** A page of its own, off the inbox: a way back, a heading, and its sections. */
+/**
+ * Whether a page is drawn inside the app, beside the list, rather than alone: the app says so for
+ * its own pages and a deployment's marked `inApp`.
+ */
+export const InAppContext = createContext(false);
+
+/**
+ * A page off the inbox: a heading, what it's for, and its sections. Inside the app it is a card on
+ * the canvas beside the list, as an ask is; alone, it has the wordmark above it and a way back.
+ */
 export function Page({
 	back,
 	title,
 	description,
 	children,
 }: {
+	/** The way back, for a page drawn alone: inside the app, the list beside it is the way back. */
 	readonly back: { readonly to: string; readonly label: string };
 	readonly title: string;
 	readonly description?: string;
 	readonly children: ReactNode;
 }) {
+	const body = (
+		<>
+			<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
+				{title}
+			</h1>
+			{description === undefined ? null : (
+				<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3 md:text-[17px] md:leading-7">
+					{description}
+				</p>
+			)}
+			<div className="flex flex-col pt-6">{children}</div>
+		</>
+	);
+	if (use(InAppContext)) return <Sheet>{body}</Sheet>;
 	return (
 		<div className="min-h-full bg-kumo-canvas [--wordmark-ground:var(--color-kumo-canvas)]">
 			<header className="hidden h-[84px] items-center px-7 md:flex">
@@ -26,26 +51,21 @@ export function Page({
 			<main className="mx-auto flex w-full max-w-[49rem] flex-col px-5 pt-4 pb-16 md:px-8 md:pt-0">
 				<Link
 					to={back.to}
-					className="-ml-2 inline-flex min-h-11 w-fit items-center gap-2 rounded-lg px-2 text-[16px] font-medium text-kumo-default hover:bg-kumo-tint"
+					className="-ml-2 mb-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-lg px-2 text-[16px] font-medium text-kumo-default hover:bg-kumo-tint md:mb-6"
 				>
 					<ArrowLeft size={18} />
 					{back.label}
 				</Link>
-				<h1 className="pt-4 text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:pt-6 md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
-					{title}
-				</h1>
-				{description === undefined ? null : (
-					<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3.5 md:text-[17px] md:leading-7">
-						{description}
-					</p>
-				)}
-				<div className="flex flex-col gap-7 pt-7 md:gap-10 md:pt-11">{children}</div>
+				{body}
 			</main>
 		</div>
 	);
 }
 
-/** One part of a page: a heading and what goes under it. A dangerous one is bordered in red. */
+/**
+ * One part of a page: a heading, what it's for, and what goes under it, set apart from the part
+ * above by a line. A dangerous one stands in a box tinted red.
+ */
 export function Section({
 	title,
 	description,
@@ -59,14 +79,18 @@ export function Section({
 }) {
 	return (
 		<section
-			className={`flex flex-col gap-3 ${danger ? "rounded-lg border border-kumo-danger p-5" : ""}`}
+			className={`flex flex-col gap-3.5 ${
+				danger
+					? "mt-4 rounded-xl border border-[color-mix(in_srgb,var(--color-kumo-danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-kumo-danger)_5%,transparent)] px-6 py-5"
+					: "border-t border-kumo-hairline py-7"
+			}`}
 		>
 			<div className="flex flex-col gap-1">
-				<h2 className="text-[18px] leading-[26px] font-bold text-kumo-default md:text-[20px] md:leading-7">
+				<h2 className="text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default">
 					{title}
 				</h2>
 				{description === undefined ? null : (
-					<p className="text-[15px] leading-[22px] text-kumo-subtle">{description}</p>
+					<p className="text-[16px] leading-[25px] text-kumo-subtle">{description}</p>
 				)}
 			</div>
 			{children}

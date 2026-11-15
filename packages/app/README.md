@@ -38,10 +38,24 @@ const App = createLoopbackApp({
 				() => make({ baseUrl: location.origin, token: () => tokenFor(workspace) }),
 				[workspace],
 			),
-		create: async () => createYourWorkspace(), // optional: the new one's id
+		// Optional: the app asks for a name, and any choices you list, in a dialog of its own.
+		create: {
+			make: async ({ name, choices }) => createYourWorkspace(name, choices), // the new one's id
+			choices: [
+				{
+					key: "sharing",
+					label: "Share its questions and answers?",
+					initial: "off",
+					options: [
+						{ value: "off", label: "Don't share" },
+						{ value: "on", label: "Share to help improve it" },
+					],
+				},
+			],
+		},
 	},
 	extensions: {
-		pages: [{ path: "/account", Page: Account, signedIn: true }],
+		pages: [{ path: "/account", Page: Account, signedIn: true, inApp: true }],
 		accountMenu: [{ label: "Your account", to: "/account" }],
 		workspaceMenu: (workspace) => [{ label: "Members", to: `/w/${workspace}/members` }],
 		Banner: ({ workspace }) => <YourBanner workspace={workspace} />,
@@ -63,18 +77,22 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 
 - `/w/:workspace` and `/w/:workspace/asks/:id`: a workspace's inbox, through the client
   `useClient` gives for it. The server's links to asks are of this form.
-- `/w/:workspace/connect`: how to connect an agent. Whether agents sign in with OAuth or send a token
-  comes from the server itself.
+- `/w/:workspace/connect`: how to connect an agent, beside the list. Whether agents sign in with OAuth
+  or send a token comes from the server itself.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
   authorization an agent started, say.
 - `/`: the workspace the person prefers (`usePreferred`), or their first. An old link, `/#/<id>`, is
   followed to that ask.
-- The deployment's pages. They stand alone, without the inbox's header; `Page` and `Section` give
-  them the app's look.
+- The deployment's pages, drawn with `Page` and `Section`. One marked `inApp` sits inside the app, a
+  card beside the list of the workspace its path names or the one the person prefers; any other
+  stands alone, with the wordmark above it and its way back.
 
-The top of the list holds the wordmark, notifications and, where there is more than one workspace, a
-way to make one, or items of the deployment's own, the workspace menu. The person's menu is at the
+The top of the list holds the wordmark and notifications, and under them the workspace switcher,
+where there is more than one workspace, a way to make one, or items of the deployment's own. Its
+menu lists each workspace with how many people are in it and what waits there, where the deployment
+says (`people`, `waiting`), then the deployment's items and making a new one. The `Banner` sits above
+whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of. Folded to a rail, the list keeps both, as the mark and an avatar.
 

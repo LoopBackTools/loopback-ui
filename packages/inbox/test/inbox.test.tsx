@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Inbox, type InboxNavigation, InboxProvider } from "../src/index.ts";
+import { Inbox, type InboxNavigation, InboxProvider, Sheet } from "../src/index.ts";
 import { reloadPage } from "../src/page.ts";
 
 vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
@@ -187,6 +187,60 @@ describe("the list beside the ask", () => {
 		const row = await screen.findByRole("link", { name: /First\?/ });
 		expect(row).not.toHaveAttribute("aria-current");
 		expect(screen.queryByRole("button", { name: "Collapse the inbox list" })).toBeNull();
+		vi.unstubAllGlobals();
+	});
+});
+
+describe("a host's own page and notice", () => {
+	const page = (client: LoopbackApi, wideScreen: boolean) => {
+		if (!wideScreen) {
+			vi.stubGlobal("matchMedia", (query: string) => ({
+				matches: false,
+				media: query,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			}));
+		}
+		return render(
+			<RegistryProvider>
+				<InboxProvider client={client}>
+					<div style={{ height: 600 }}>
+						<Inbox
+							{...navigation()}
+							banner={<p>Add a passkey</p>}
+							main={
+								<Sheet>
+									<h1>Settings</h1>
+								</Sheet>
+							}
+						/>
+					</div>
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+	};
+
+	it("opens the host's page beside the list in place of an ask, none opened or marked", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		page(client, true);
+		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+		expect(await screen.findByRole("link", { name: /First\?/ })).not.toHaveAttribute(
+			"aria-current",
+		);
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	it("puts the host's notice above what is open on a wide screen, and atop the list on a phone", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		page(client, true);
+		const wideNotice = await screen.findByText("Add a passkey");
+		expect(wideNotice.closest("main")).toBeInstanceOf(HTMLElement);
+		cleanup();
+
+		page(client, false);
+		const phoneNotice = await screen.findByText("Add a passkey");
+		expect(phoneNotice.closest("main")).toBeNull();
+		expect(phoneNotice.closest("aside")).toBeInstanceOf(HTMLElement);
 		vi.unstubAllGlobals();
 	});
 });

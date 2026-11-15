@@ -1,10 +1,9 @@
-import { Button, DropdownMenu, Tooltip } from "@cloudflare/kumo";
+import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
 import { useAttention, useInbox, useNotifications, useSidebar } from "@loopbacktools/inbox";
 import {
 	ArrowClockwise,
 	Bell as BellIcon,
 	BellSlash,
-	CaretDown,
 	CaretUpDown,
 	Check,
 	Plugs,
@@ -12,10 +11,11 @@ import {
 	SignOut,
 	UserCircle,
 } from "@phosphor-icons/react";
-import { forwardRef, type ComponentPropsWithoutRef, useCallback } from "react";
+import { forwardRef, type ComponentPropsWithoutRef, useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { connectPath, workspacePath } from "./paths.ts";
-import type { MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
+import { NewWorkspaceDialog } from "./new-workspace.tsx";
+import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
 import { Mark, Wordmark } from "./wordmark.tsx";
 
 /** The connection, only while it isn't live: a dot that says "Live" all day is noise. */
@@ -34,11 +34,86 @@ const useChoose = () => {
 	};
 };
 
+/** A workspace's tile: the first letter of its name, filled for the one open. */
+function Tile({ name, current }: { readonly name: string; readonly current: boolean }) {
+	return (
+		<span
+			aria-hidden
+			className={`flex size-[30px] shrink-0 items-center justify-center rounded-lg text-[15px] font-bold ${
+				current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
+			}`}
+		>
+			{name.trim().charAt(0).toUpperCase() || "?"}
+		</span>
+	);
+}
+
 /**
- * The workspace open, and the way to the others: only where there is more than one, or a way to make
- * one, or the deployment has items of its own for it.
+ * "4 people", "Just you", and what waits in a workspace, from what the deployment knows of it. What
+ * waits in the one open is in its list already, so it goes unsaid there.
  */
-function WorkspaceMenu({
+function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly open: boolean }) {
+	const people =
+		summary.people === undefined
+			? undefined
+			: summary.people === 1
+				? "Just you"
+				: `${summary.people} people`;
+	const waiting =
+		open || summary.waiting === undefined || summary.waiting === 0 ? undefined : summary.waiting;
+	if (people === undefined && waiting === undefined) return null;
+	return (
+		<span className="truncate text-[14px] leading-[19px] text-kumo-subtle">
+			{people}
+			{people !== undefined && waiting !== undefined ? " · " : null}
+			{waiting === undefined ? null : (
+				<span className="font-semibold text-kumo-brand">{waiting} waiting</span>
+			)}
+		</span>
+	);
+}
+
+/**
+ * The trigger for the workspace menu: the workspace open, its tile, name and people, across the
+ * list under the wordmark; on the rail, its tile alone.
+ */
+const SwitcherTrigger = forwardRef<
+	HTMLButtonElement,
+	ComponentPropsWithoutRef<"button"> & {
+		readonly summary: WorkspaceSummary;
+		readonly compact: boolean;
+	}
+>(({ summary, compact, className, ...props }, ref) => (
+	<button
+		ref={ref}
+		type="button"
+		aria-label={`Workspace: ${summary.name}`}
+		{...props}
+		className={`${
+			compact
+				? "size-12 justify-center rounded-xl"
+				: "h-[52px] w-full gap-3 rounded-xl pr-3.5 pl-3 text-left"
+		} flex shrink-0 items-center text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
+	>
+		<Tile name={summary.name} current />
+		{compact ? null : (
+			<>
+				<span className="flex min-w-0 flex-1 flex-col">
+					<span className="truncate text-[15px] leading-5 font-semibold">{summary.name}</span>
+					<Meta summary={summary} open />
+				</span>
+				<CaretUpDown size={16} weight="bold" className="shrink-0" />
+			</>
+		)}
+	</button>
+));
+
+/**
+ * The workspace open, and the way to the others: each with what waits in it, the deployment's own
+ * items for this one, and making a new one. Only where there is more than one workspace, a way to
+ * make one, or items of the deployment's own.
+ */
+function WorkspaceSwitcher({
 	workspace,
 	list,
 	items,
@@ -47,46 +122,71 @@ function WorkspaceMenu({
 	readonly workspace: string;
 	readonly list: readonly WorkspaceSummary[];
 	readonly items: readonly MenuItem[];
-	readonly create: (() => Promise<string | undefined>) | undefined;
+	readonly create: CreateWorkspace | undefined;
 }) {
 	const navigate = useNavigate();
 	const choose = useChoose();
+	const { collapsed } = useSidebar();
+	const [making, setMaking] = useState(false);
 	if (list.length < 2 && create === undefined && items.length === 0) return null;
-	const current = list.find((candidate) => candidate.id === workspace);
-	const make = async () => {
-		const id = await create?.();
-		if (id !== undefined) await navigate(workspacePath(id));
+	const current = list.find((candidate) => candidate.id === workspace) ?? {
+		id: workspace,
+		name: "Workspace",
 	};
 	return (
-		<DropdownMenu>
-			<DropdownMenu.Trigger>
-				<Button variant="ghost" icon={<CaretDown />} className="min-w-0 text-[15px]">
-					<span className="truncate">{current?.name ?? "Workspace"}</span>
-				</Button>
-			</DropdownMenu.Trigger>
-			<DropdownMenu.Content>
-				{list.map((candidate) => (
-					<DropdownMenu.Item
-						key={candidate.id}
-						icon={candidate.id === workspace ? Check : undefined}
-						onClick={() => void navigate(workspacePath(candidate.id))}
-					>
-						{candidate.name}
-					</DropdownMenu.Item>
-				))}
-				{items.length > 0 || create !== undefined ? <DropdownMenu.Separator /> : null}
-				{items.map((item) => (
-					<DropdownMenu.Item key={item.label} icon={item.icon} onClick={() => choose(item)}>
-						{item.label}
-					</DropdownMenu.Item>
-				))}
-				{create === undefined ? null : (
-					<DropdownMenu.Item icon={Plus} onClick={() => void make()}>
-						New workspace
-					</DropdownMenu.Item>
-				)}
-			</DropdownMenu.Content>
-		</DropdownMenu>
+		<>
+			<DropdownMenu>
+				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} compact={collapsed} />} />
+				<DropdownMenu.Content
+					side={collapsed ? "right" : "bottom"}
+					align="start"
+					// As wide as the switcher across the list; on the rail, wide enough to read.
+					className="w-(--anchor-width) min-w-80"
+				>
+					<DropdownMenu.Group>
+						<DropdownMenu.Label>Workspaces</DropdownMenu.Label>
+						{list.map((candidate) => (
+							<DropdownMenu.Item
+								key={candidate.id}
+								onClick={() => void navigate(workspacePath(candidate.id))}
+							>
+								<span className="flex w-full items-center gap-3 py-1">
+									<Tile name={candidate.name} current={candidate.id === workspace} />
+									<span className="flex min-w-0 flex-1 flex-col">
+										<span className="truncate text-[15px] leading-5 font-semibold">
+											{candidate.name}
+										</span>
+										<Meta summary={candidate} open={candidate.id === workspace} />
+									</span>
+									{candidate.id === workspace ? (
+										<Check size={16} weight="bold" aria-label="Open" className="shrink-0" />
+									) : null}
+								</span>
+							</DropdownMenu.Item>
+						))}
+					</DropdownMenu.Group>
+					{items.length > 0 || create !== undefined ? <DropdownMenu.Separator /> : null}
+					{items.map((item) => (
+						<DropdownMenu.Item key={item.label} icon={item.icon} onClick={() => choose(item)}>
+							{item.label}
+						</DropdownMenu.Item>
+					))}
+					{create === undefined ? null : (
+						<DropdownMenu.Item icon={Plus} onClick={() => setMaking(true)}>
+							New workspace
+						</DropdownMenu.Item>
+					)}
+				</DropdownMenu.Content>
+			</DropdownMenu>
+			{create === undefined ? null : (
+				<NewWorkspaceDialog
+					create={create}
+					open={making}
+					onOpenChange={setMaking}
+					onMade={(id) => void navigate(workspacePath(id))}
+				/>
+			)}
+		</>
 	);
 }
 
@@ -260,7 +360,7 @@ export function Header({
 	/** Every workspace the person can open. */
 	readonly workspaces: readonly WorkspaceSummary[];
 	readonly workspaceItems: readonly MenuItem[];
-	readonly create: (() => Promise<string | undefined>) | undefined;
+	readonly create: CreateWorkspace | undefined;
 }) {
 	const navigate = useNavigate();
 	const inbox = useInbox();
@@ -281,6 +381,15 @@ export function Header({
 		/>
 	) : null;
 
+	const switcher = (
+		<WorkspaceSwitcher
+			workspace={workspace}
+			list={workspaces}
+			items={workspaceItems}
+			create={create}
+		/>
+	);
+
 	if (collapsed) {
 		return (
 			<header className="flex flex-col items-center gap-1">
@@ -291,6 +400,7 @@ export function Header({
 				>
 					<Mark />
 				</Link>
+				{switcher}
 				{connection === null ? null : (
 					<output aria-label={connection} className={`${SQUARE} text-kumo-subtle`}>
 						<ArrowClockwise size={20} />
@@ -302,27 +412,24 @@ export function Header({
 	}
 
 	return (
-		<header
-			// The wordmark's loop is cut out of what it sits on: the page on a phone, the list's card beside
-			// the ask, as the opaque colour the card shows over the canvas.
-			className="flex min-h-11 items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
-		>
-			<Link to={workspacePath(workspace)} className="shrink-0 rounded-md">
-				<Wordmark />
-			</Link>
-			<WorkspaceMenu
-				workspace={workspace}
-				list={workspaces}
-				items={workspaceItems}
-				create={create}
-			/>
-			{connection === null ? null : (
-				<output className="inline-flex items-center gap-1.5 text-[15px] font-medium text-kumo-subtle">
-					<ArrowClockwise size={16} />
-					{connection}
-				</output>
-			)}
-			<span className="ml-auto flex shrink-0 items-center gap-1">{bell}</span>
+		<header className="flex flex-col gap-3">
+			<div
+				// The wordmark's loop is cut out of what it sits on: the page on a phone, the list's card
+				// beside the ask, as the opaque colour the card shows over the canvas.
+				className="flex min-h-11 items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
+			>
+				<Link to={workspacePath(workspace)} className="shrink-0 rounded-md">
+					<Wordmark />
+				</Link>
+				{connection === null ? null : (
+					<output className="inline-flex items-center gap-1.5 text-[15px] font-medium text-kumo-subtle">
+						<ArrowClockwise size={16} />
+						{connection}
+					</output>
+				)}
+				<span className="ml-auto flex shrink-0 items-center gap-1">{bell}</span>
+			</div>
+			{switcher}
 		</header>
 	);
 }

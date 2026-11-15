@@ -7,6 +7,7 @@ import { Effect, Stream } from "effect";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	type CreateWorkspace,
 	createLoopbackApp,
 	type Extensions,
 	type LoopbackAppOptions,
@@ -14,7 +15,7 @@ import {
 	type WorkspaceSummary,
 } from "../src/index.ts";
 import { loadPage } from "../src/location.ts";
-import { commandParts } from "../src/page.tsx";
+import { commandParts, Page, Section } from "../src/page.tsx";
 
 vi.mock("../src/location.ts", () => ({ loadPage: vi.fn<(url: string) => void>() }));
 
@@ -89,7 +90,7 @@ const deployment = ({
 	signedIn?: SignedIn | null;
 	workspaces?: WorkspaceSummary[];
 	preferred?: string;
-	create?: () => Promise<string | undefined>;
+	create?: CreateWorkspace;
 	agents?: "oauth" | "token";
 	extensions?: Extensions;
 } = {}) => {
@@ -196,12 +197,34 @@ describe("the app", () => {
 		await waitFor(() => expect(here()).toBe("/w/acme/asks/acme-1"));
 	});
 
-	it("offers a new workspace to someone in none, where the deployment makes them", async () => {
+	it("offers a new workspace to someone in none, named and with the deployment's choices", async () => {
 		const user = userEvent.setup();
-		const create = vi.fn<() => Promise<string | undefined>>(async () => "acme");
+		const make = vi.fn<CreateWorkspace["make"]>(async () => "acme");
+		const create: CreateWorkspace = {
+			make,
+			choices: [
+				{
+					key: "sharing",
+					label: "Share its questions and answers?",
+					initial: "off",
+					options: [
+						{ value: "off", label: "Don't share" },
+						{ value: "on", label: "Share to help improve Loopback" },
+					],
+				},
+			],
+		};
 		const { options } = deployment({ workspaces: [], create });
 		open(options, "/");
 		await user.click(await screen.findByRole("button", { name: "New workspace" }));
+		const dialog = await screen.findByRole("dialog", { name: "New workspace" });
+		const submit = within(dialog).getByRole("button", { name: "Create workspace" });
+		expect(submit).toBeDisabled();
+		await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Acme");
+		expect(within(dialog).getByRole("radio", { name: "Don't share" })).toBeChecked();
+		await user.click(within(dialog).getByRole("radio", { name: "Share to help improve Loopback" }));
+		await user.click(submit);
+		expect(make).toHaveBeenCalledWith({ name: "Acme", choices: { sharing: "on" } });
 		await waitFor(() => expect(here()).toBe("/w/acme"));
 	});
 
@@ -218,7 +241,7 @@ describe("the header", () => {
 		const user = userEvent.setup();
 		const { options, clientFor } = deployment({ workspaces: [ACME, BETA] });
 		open(options, "/w/acme");
-		await user.click(await screen.findByRole("button", { name: "Acme" }));
+		await user.click(await screen.findByRole("button", { name: "Workspace: Acme" }));
 		await user.click(await screen.findByRole("menuitem", { name: "Beta" }));
 		await waitFor(() => expect(here()).toBe("/w/beta"));
 		expect(clientFor).toHaveBeenLastCalledWith("beta");
@@ -236,7 +259,7 @@ describe("the header", () => {
 	it("has no workspace menu when there's one workspace and no way to make another", async () => {
 		open(deployment().options, "/w/acme");
 		expect(await screen.findByRole("button", { name: "Account: Ada" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Acme" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Workspace: Acme" })).toBeNull();
 	});
 
 	it("says nothing about the connection while it's live", async () => {
@@ -326,6 +349,88 @@ describe("the list's foot and the rail", () => {
 		await user.click(account);
 		await user.click(await screen.findByRole("menuitem", { name: "Connect an agent" }));
 		expect(here()).toBe("/w/acme/connect");
+	});
+});
+
+describe("the workspace switcher", () => {
+	it("says how many people are in each workspace, and what waits in the others", async () => {
+		const user = userEvent.setup();
+		const { options } = deployment({
+			workspaces: [
+				{ ...ACME, people: 4, waiting: 3 },
+				{ ...BETA, people: 1, waiting: 2 },
+			],
+		});
+		open(options, "/w/acme");
+		const trigger = await screen.findByRole("button", { name: "Workspace: Acme" });
+		// What waits in the workspace open is in its list already.
+		expect(trigger).toHaveTextContent("4 people");
+		expect(trigger).not.toHaveTextContent("waiting");
+		await user.click(trigger);
+		expect(await screen.findByRole("menuitem", { name: /Beta/ })).toHaveTextContent(
+			"Just you · 2 waiting",
+		);
+	});
+
+	it("opens from the rail as well, and makes a workspace from the menu", async () => {
+		const user = userEvent.setup();
+		const make = vi.fn<CreateWorkspace["make"]>(async () => "gamma");
+		const { options } = deployment({ workspaces: [ACME, BETA], create: { make } });
+		open(options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));
+		await user.click(screen.getByRole("button", { name: "Workspace: Acme" }));
+		await user.click(await screen.findByRole("menuitem", { name: "New workspace" }));
+		const dialog = await screen.findByRole("dialog", { name: "New workspace" });
+		await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Gamma{Enter}");
+		expect(make).toHaveBeenCalledWith({ name: "Gamma", choices: {} });
+		await waitFor(() => expect(here()).toBe("/w/gamma"));
+	});
+});
+
+describe("pages beside the list", () => {
+	it("draws a deployment's page marked in-app beside the workspace's list, its banner above", async () => {
+		const extensions: Extensions = {
+			pages: [
+				{
+					path: "/w/:workspace/settings",
+					Page: () => (
+						<Page back={{ to: "/", label: "Back" }} title="Settings">
+							<Section title="Members">Nobody yet</Section>
+						</Page>
+					),
+					signedIn: true,
+					inApp: true,
+				},
+			],
+			Banner: () => <p>Add a passkey</p>,
+		};
+		open(deployment({ extensions }).options, "/w/acme/settings");
+		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(screen.getByText("Add a passkey")).toBeInTheDocument();
+		// Drawn in the app, the list is the way back.
+		expect(screen.queryByRole("link", { name: "Back" })).toBeNull();
+	});
+
+	it("opens a page marked in-app without a workspace in its path beside the preferred one", async () => {
+		const { options, clientFor } = deployment({
+			workspaces: [ACME, BETA],
+			preferred: "beta",
+			extensions: {
+				pages: [
+					{ path: "/account", Page: () => <h1>Your account</h1>, signedIn: true, inApp: true },
+				],
+			},
+		});
+		open(options, "/account");
+		expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+		expect(clientFor).toHaveBeenLastCalledWith("beta");
+	});
+
+	it("shows how to connect an agent beside the list", async () => {
+		open(deployment().options, "/w/acme/connect");
+		expect(await screen.findByRole("heading", { name: "Connect an agent" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
 	});
 });
 

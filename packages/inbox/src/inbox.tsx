@@ -32,6 +32,7 @@ import {
 } from "./hooks.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.ts";
+import { Lane } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
 
 /** The languages review code is highlighted in; anything else is shown plain. */
@@ -178,7 +179,19 @@ export function Inbox({
 	hrefFor,
 	header,
 	footer,
-}: InboxNavigation & { readonly header?: ReactNode; readonly footer?: ReactNode }) {
+	banner,
+	main,
+}: InboxNavigation & {
+	readonly header?: ReactNode;
+	readonly footer?: ReactNode;
+	/**
+	 * The host's notice: above whatever is open beside the list, as wide as it, or on a phone at the
+	 * top of the list, the screen the person comes back to.
+	 */
+	readonly banner?: ReactNode;
+	/** A page of the host's own, open beside the list in place of an ask: drawn in a `Sheet`. */
+	readonly main?: ReactNode;
+}) {
 	const root = useRef<HTMLDivElement>(null);
 	const everything = useInbox();
 	const me = useMe();
@@ -189,9 +202,12 @@ export function Inbox({
 	const inbox =
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
 	// On a wide screen the top waiting ask opens by itself; on a phone the list comes first.
-	const focusId = focusOf(inbox, selectedId);
+	// A page of the host's open beside the list stands in for an ask: none opens by itself.
+	const focusId = main === undefined ? focusOf(inbox, selectedId) : null;
 	// The list marks the ask on screen: on a phone, only one the person opened.
-	const marked = wide ? focusId : selectedId;
+	const marked = wide ? focusId : main === undefined ? selectedId : null;
+	// On a phone the list takes the screen until something is open beside it.
+	const listShown = selectedId === null && main === undefined;
 	// An ask the person opened stays open, whichever asks the list shows.
 	const selected =
 		focusId === null
@@ -238,7 +254,7 @@ export function Inbox({
 						>
 							<div
 								className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-									selectedId === null ? "flex" : "hidden"
+									listShown ? "flex" : "hidden"
 								}`}
 							>
 								<aside
@@ -248,6 +264,9 @@ export function Inbox({
 									}`}
 								>
 									{header === undefined ? null : <div className="shrink-0">{header}</div>}
+									{banner === undefined || wide ? null : (
+										<div className="shrink-0 px-1 pt-4">{banner}</div>
+									)}
 									{rail ? <RailDivider /> : null}
 									{rail ? null : <UpdateBanner />}
 									{choosing && !rail ? (
@@ -284,9 +303,12 @@ export function Inbox({
 								{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
 							</div>
 							<main
-								className={`min-w-0 flex-1 overflow-y-auto md:block ${selectedId === null ? "hidden" : ""}`}
+								className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
 							>
-								{selected !== undefined ? (
+								{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+								{main !== undefined ? (
+									main
+								) : selected !== undefined ? (
 									<AskDetail ask={selected} onReplied={() => advance(selected.id)} />
 								) : selectedId !== null && inbox.status === "live" ? (
 									<EmptyState
@@ -294,7 +316,7 @@ export function Inbox({
 										description="This ask is older than the inbox keeps."
 									/>
 								) : (
-									<div className="hidden h-full items-center justify-center pb-24 md:flex">
+									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
 										{allDone ? (
 											<EmptyState
 												icon={<CheckCircle size={48} weight="duotone" />}
