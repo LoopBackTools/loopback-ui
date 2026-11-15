@@ -1,15 +1,7 @@
-import {
-	Button,
-	Empty,
-	type LinkComponentProps,
-	LinkButton,
-	LinkProvider,
-	Loader,
-} from "@cloudflare/kumo";
+import { type LinkComponentProps, LinkProvider, Loader } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
 import { Inbox, InboxProvider } from "@loopbacktools/inbox";
 import type { LoopbackApi } from "@loopbacktools/client";
-import { Plus, Tray } from "@phosphor-icons/react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
 	type ComponentType,
@@ -34,6 +26,8 @@ import {
 } from "react-router";
 import { Account, Header } from "./header.tsx";
 import { loadPage } from "./location.ts";
+import { CardPage } from "./card-page.tsx";
+import { Action, ActionLink } from "./controls.tsx";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { askInOldLink, safeNext, workspacePath } from "./paths.ts";
@@ -64,18 +58,28 @@ const useSignedInHere = (): Signed => {
 /** A workspace that isn't the person's: they may have been removed, or the link is wrong. */
 function NotTheirs() {
 	return (
-		<main className="flex h-full items-center justify-center p-4">
-			<Empty
-				icon={<Tray size={32} />}
-				title="Not one of your workspaces"
-				description="You may have been removed from it, or the link is wrong."
-				contents={
-					<LinkButton href="/" variant="secondary">
-						Go to your inbox
-					</LinkButton>
-				}
-			/>
-		</main>
+		<CardPage
+			title="Not one of your workspaces"
+			description="You may have been removed from it, or the link is wrong."
+		>
+			<ActionLink tone="primary" wide to="/">
+				Go to your inbox
+			</ActionLink>
+		</CardPage>
+	);
+}
+
+/** An address that leads nowhere in the app: an old link, or a mistyped one. */
+function NotFound() {
+	return (
+		<CardPage
+			title="Nothing here"
+			description="This address doesn't lead anywhere in Loopback. The link may be old or mistyped."
+		>
+			<ActionLink tone="primary" wide to="/">
+				Go to your inbox
+			</ActionLink>
+		</CardPage>
 	);
 }
 
@@ -218,23 +222,21 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 			return <Navigate to={workspacePath(workspace, askInOldLink(location.hash))} replace />;
 		}
 		return (
-			<main className="flex h-full items-center justify-center p-4">
-				<Empty
-					icon={<Tray size={32} />}
+			<>
+				<CardPage
 					title="You're not in a workspace"
 					description={
 						create === undefined
 							? "Ask someone to invite you to theirs."
 							: "Make one to connect your agents to, or ask someone to invite you to theirs."
 					}
-					contents={
-						create === undefined ? undefined : (
-							<Button variant="primary" icon={<Plus />} onClick={() => setMaking(true)}>
-								New workspace
-							</Button>
-						)
-					}
-				/>
+				>
+					{create === undefined ? null : (
+						<Action tone="primary" wide onClick={() => setMaking(true)}>
+							New workspace
+						</Action>
+					)}
+				</CardPage>
 				{create === undefined ? null : (
 					<NewWorkspaceDialog
 						create={create}
@@ -243,7 +245,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 						onMade={(id) => void navigate(workspacePath(id))}
 					/>
 				)}
-			</main>
+			</>
 		);
 	}
 
@@ -378,13 +380,14 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							/>
 						))}
 						<Route
-							path="*"
+							path="/"
 							element={
 								<SignedIn>
 									<Home />
 								</SignedIn>
 							}
 						/>
+						<Route path="*" element={<NotFound />} />
 					</Routes>
 				</LinkProvider>
 			</BrowserRouter>

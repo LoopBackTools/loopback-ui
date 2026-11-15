@@ -1,6 +1,7 @@
 import { Banner, Loader } from "@cloudflare/kumo";
 import { WarningCircle, X } from "@phosphor-icons/react";
 import { createContext, type ReactNode, use } from "react";
+import { type ButtonTone, buttonTone } from "./tone.ts";
 
 /** What failed when a reply was sent, in the person's terms. */
 export interface Failure {
@@ -37,13 +38,6 @@ export function Keys() {
 	);
 }
 
-const TONE = {
-	primary: "bg-kumo-brand font-semibold text-kumo-inverse enabled:hover:bg-kumo-brand-hover",
-	secondary:
-		"border border-(--loopback-button-edge) bg-(--loopback-button) font-medium text-kumo-default enabled:hover:bg-(--loopback-row-on)",
-	ghost: "font-medium text-(--loopback-ghost) enabled:hover:bg-(--loopback-row-hover)",
-} as const;
-
 /**
  * Whether the dock is a phone's: the same dock, its box and moves at a thumb's size, the moves
  * sharing the width and wrapping where the screen is narrow.
@@ -64,7 +58,7 @@ export function DockButton({
 	onClick,
 	children,
 }: {
-	readonly tone: keyof typeof TONE;
+	readonly tone: Exclude<ButtonTone, "danger">;
 	readonly icon?: ReactNode;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
@@ -91,7 +85,7 @@ export function DockButton({
 				phone
 					? "h-12 grow justify-center px-3 text-[16px] leading-6"
 					: `h-[38px] text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "px-3.5"}`
-			} ${TONE[tone]}`}
+			} ${buttonTone[tone]}`}
 		>
 			{loading ? (
 				<Loader size="sm" />

@@ -1,13 +1,7 @@
-import {
-	Banner,
-	Dialog,
-	DialogDescription,
-	DialogRoot,
-	DialogTitle,
-	Loader,
-} from "@cloudflare/kumo";
+import { Banner, Dialog, DialogDescription, DialogRoot, DialogTitle } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
 import { type FormEvent, useState } from "react";
+import { Action, Field } from "./controls.tsx";
 import type { CreateWorkspace, WorkspaceChoice } from "./ports.ts";
 
 /** What each choice starts at: the deployment's own pick. */
@@ -136,19 +130,17 @@ export function NewWorkspaceDialog({
 					{failed === null ? null : (
 						<Banner role="alert" variant="error" icon={<WarningCircle />} title={failed} />
 					)}
-					<label className="flex flex-col gap-2.5">
-						<span className="text-[15px] leading-[22px] font-semibold text-kumo-default">Name</span>
-						<input
-							// The dialog is for naming the workspace: the field is where the person starts.
-							// oxlint-disable-next-line jsx-a11y/no-autofocus
-							autoFocus
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							disabled={busy}
-							placeholder="Bison Labs"
-							className="h-12 rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 text-[16px] text-kumo-default outline-none placeholder:text-kumo-placeholder focus:border-kumo-line"
-						/>
-					</label>
+					<Field
+						label="Name"
+						size="lg"
+						// The dialog is for naming the workspace: the field is where the person starts.
+						// oxlint-disable-next-line jsx-a11y/no-autofocus
+						autoFocus
+						value={name}
+						onChange={(event) => setName(event.target.value)}
+						disabled={busy}
+						placeholder="Bison Labs"
+					/>
 					{choices.map((choice) => (
 						<Choice
 							key={choice.key}
@@ -159,23 +151,18 @@ export function NewWorkspaceDialog({
 						/>
 					))}
 					<div className="flex justify-end gap-2">
-						<button
-							type="button"
-							onClick={() => close(false)}
-							disabled={busy}
-							className="h-[38px] rounded-lg px-3.5 text-[15px] font-medium text-(--loopback-ghost) transition-colors hover:bg-(--loopback-row-hover) disabled:opacity-50"
-						>
+						<Action tone="ghost" size="sm" onClick={() => close(false)} disabled={busy}>
 							Cancel
-						</button>
-						<button
+						</Action>
+						<Action
+							tone="primary"
+							size="sm"
 							type="submit"
-							disabled={busy || name.trim() === ""}
-							aria-busy={busy || undefined}
-							className="inline-flex h-[38px] items-center gap-2 rounded-lg bg-kumo-brand px-4 text-[15px] font-semibold text-kumo-inverse transition-colors enabled:hover:bg-kumo-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+							loading={busy}
+							disabled={name.trim() === ""}
 						>
-							{busy ? <Loader size="sm" /> : null}
 							Create workspace
-						</button>
+						</Action>
 					</div>
 				</form>
 			</Dialog>

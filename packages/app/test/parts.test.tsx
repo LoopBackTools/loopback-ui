@@ -1,0 +1,269 @@
+import { buttonTone } from "@loopbacktools/inbox";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	Action,
+	ActionLink,
+	Actions,
+	CardPage,
+	Field,
+	Line,
+	Notice,
+	Row,
+	Rows,
+	Section,
+	Select,
+	Switch,
+} from "../src/index.ts";
+
+afterEach(cleanup);
+
+/** The classes of a tone, each one, so a test can say an element wears all of them. */
+const classesOf = (tone: keyof typeof buttonTone) => buttonTone[tone].split(" ");
+
+describe("a card page", () => {
+	it("heads the page with its title, under the loop's mark unless it has its own", () => {
+		const { container } = render(
+			<CardPage
+				title="Check your email"
+				description={
+					<>
+						Open the link we sent to <strong>sam@bisonlabs.dev</strong>.
+					</>
+				}
+			>
+				<Action tone="primary" wide>
+					Send it again
+				</Action>
+			</CardPage>,
+		);
+		expect(screen.getByRole("main")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 1, name: "Check your email" })).toBeInTheDocument();
+		expect(screen.getByText("sam@bisonlabs.dev").tagName).toBe("STRONG");
+		expect(container.querySelector("svg[viewBox='2 4 86 72']")).not.toBeNull();
+	});
+
+	it("takes the page's own mark in place of the loop's", () => {
+		const { container } = render(<CardPage mark={<span>B</span>} title="Join Bison Labs" />);
+		expect(screen.getByText("B")).toBeInTheDocument();
+		expect(container.querySelector("svg[viewBox='2 4 86 72']")).toBeNull();
+	});
+});
+
+describe("buttons", () => {
+	it("draw a page's button in the colours the dock draws its move of the same kind", () => {
+		render(
+			<>
+				<Action tone="primary">Connect</Action>
+				<Action tone="secondary">Cancel</Action>
+				<Action tone="ghost">Not now</Action>
+				<Action tone="danger">Delete workspace</Action>
+			</>,
+		);
+		expect(screen.getByRole("button", { name: "Connect" })).toHaveClass(...classesOf("primary"));
+		expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass(...classesOf("secondary"));
+		expect(screen.getByRole("button", { name: "Not now" })).toHaveClass(...classesOf("ghost"));
+		expect(screen.getByRole("button", { name: "Delete workspace" })).toHaveClass(
+			...classesOf("danger"),
+		);
+	});
+
+	it("can't be pressed again while what it started is under way", async () => {
+		const pressed = vi.fn<() => void>();
+		render(
+			<Action tone="primary" loading onClick={pressed}>
+				Email me a sign-in link
+			</Action>,
+		);
+		const button = screen.getByRole("button", { name: "Email me a sign-in link" });
+		expect(button).toBeDisabled();
+		expect(button).toHaveAttribute("aria-busy", "true");
+		await userEvent.setup().click(button);
+		expect(pressed).not.toHaveBeenCalled();
+	});
+
+	it("submit the form they're in when they say so, and only then", async () => {
+		const submitted = vi.fn<() => void>();
+		render(
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					submitted();
+				}}
+			>
+				<Action tone="secondary">Use another email</Action>
+				<Action tone="primary" type="submit">
+					Email me a sign-in link
+				</Action>
+			</form>,
+		);
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Use another email" }));
+		expect(submitted).not.toHaveBeenCalled();
+		await user.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+		expect(submitted).toHaveBeenCalledOnce();
+	});
+
+	it("share a card's width between them, and a link can look like one", () => {
+		render(
+			<MemoryRouter>
+				<Actions>
+					<ActionLink tone="primary" to="/">
+						Go to your inbox
+					</ActionLink>
+					<Action tone="ghost">Decline</Action>
+				</Actions>
+			</MemoryRouter>,
+		);
+		const link = screen.getByRole("link", { name: "Go to your inbox" });
+		expect(link).toHaveAttribute("href", "/");
+		expect(link).toHaveClass(...classesOf("primary"));
+		expect(link.parentElement).toHaveClass("*:flex-1", "*:basis-0");
+	});
+});
+
+describe("fields", () => {
+	it("are named by their label, above them or beside them", () => {
+		render(
+			<>
+				<Field label="Email" type="email" />
+				<Line>
+					<Field label="Name" labelAt="beside" defaultValue="Sam Rivera" />
+				</Line>
+			</>,
+		);
+		expect(screen.getByRole("textbox", { name: "Email" })).toHaveAttribute("type", "email");
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sam Rivera");
+	});
+
+	it("are named for assistive technology where the section's heading says what goes in them", () => {
+		render(<Field label="Invite by email" labelAt="hidden" placeholder="name@company.com" />);
+		expect(screen.getByRole("textbox", { name: "Invite by email" })).toBeInTheDocument();
+		expect(screen.queryByText("Invite by email")).not.toBeInTheDocument();
+	});
+
+	it("say what's wrong with what was written, under it, tied to it", () => {
+		render(<Field label="Email" error="That isn't an email address." />);
+		const field = screen.getByRole("textbox", { name: "Email" });
+		expect(field).toHaveAttribute("aria-invalid", "true");
+		expect(field).toHaveAccessibleDescription("That isn't an email address.");
+		expect(screen.getByRole("alert")).toHaveTextContent("That isn't an email address.");
+	});
+});
+
+describe("a select and a switch", () => {
+	it("picks one of a few things, saying which", async () => {
+		const picked = vi.fn<(value: string) => void>();
+		render(
+			<Select
+				label="Their role"
+				value="member"
+				options={[
+					{ value: "admin", label: "Admin" },
+					{ value: "member", label: "Member" },
+				]}
+				onChange={picked}
+			/>,
+		);
+		const select = screen.getByRole("combobox", { name: "Their role" });
+		expect(select).toHaveValue("member");
+		await userEvent.setup().selectOptions(select, "Admin");
+		expect(picked).toHaveBeenCalledWith("admin");
+	});
+
+	it("turns on and off, and says which it is", async () => {
+		function Sharing() {
+			const [on, setOn] = useState(false);
+			return <Switch label="Share questions and answers" checked={on} onChange={setOn} />;
+		}
+		render(<Sharing />);
+		const toggle = screen.getByRole("switch", { name: "Share questions and answers" });
+		expect(toggle).not.toBeChecked();
+		await userEvent.setup().click(toggle);
+		expect(toggle).toBeChecked();
+	});
+});
+
+describe("a section", () => {
+	it("stands a switch at the end of its heading, its line running under both", () => {
+		render(
+			<Section
+				title="Share questions and answers"
+				description="Off by default."
+				action={<Switch label="Share questions and answers" checked={false} onChange={() => {}} />}
+				actionAt="heading"
+			/>,
+		);
+		const heading = screen.getByRole("heading", { name: "Share questions and answers" });
+		expect(heading.nextElementSibling).toBe(screen.getByRole("switch"));
+		expect(heading.parentElement?.nextElementSibling).toBe(screen.getByText("Off by default."));
+	});
+
+	it("stands a button beside its heading and line, at their top over what's under it", () => {
+		render(
+			<Section
+				title="Passkeys"
+				description="Sign in with your password manager instead of an email link."
+				action={<Action tone="secondary">Add a passkey</Action>}
+			>
+				<p>iCloud Keychain</p>
+			</Section>,
+		);
+		const words = screen.getByRole("heading", { name: "Passkeys" }).parentElement;
+		expect(words).toContainElement(screen.getByText(/password manager/));
+		expect(words?.parentElement).toHaveClass("items-start");
+		expect(words?.nextElementSibling).toContainElement(
+			screen.getByRole("button", { name: "Add a passkey" }),
+		);
+	});
+
+	it("levels a button with its heading and line where nothing is under them", () => {
+		render(
+			<Section
+				title="Leave this workspace"
+				description="You stop seeing its inbox."
+				action={<Action tone="secondary">Leave</Action>}
+			/>,
+		);
+		const words = screen.getByRole("heading", { name: "Leave this workspace" }).parentElement;
+		expect(words?.parentElement).toHaveClass("items-center");
+	});
+});
+
+describe("rows and a notice", () => {
+	it("list things one to a row, each with its note, its line and what can be done to it", () => {
+		render(
+			<Rows label="Members">
+				<Row title="Sam Rivera" note="(you)" detail="sam@bisonlabs.dev" />
+				<Row title="Priya Shah" detail="priya@bisonlabs.dev">
+					<Action tone="ghost" size="sm">
+						Remove
+					</Action>
+				</Row>
+			</Rows>,
+		);
+		const rows = within(screen.getByRole("list", { name: "Members" })).getAllByRole("listitem");
+		expect(rows).toHaveLength(2);
+		expect(rows[0]).toHaveTextContent("Sam Rivera (you)sam@bisonlabs.dev");
+		expect(rows[0]?.querySelector("button")).toBeNull();
+		expect(within(rows[1] as HTMLElement).getByRole("button", { name: "Remove" })).toBeVisible();
+	});
+
+	it("asks something of the person in a card named for what it asks", () => {
+		render(
+			<Notice
+				title="Sign in with a passkey next time"
+				description="Save one to your password manager or this device."
+			>
+				<Action tone="primary" size="sm">
+					Add a passkey
+				</Action>
+			</Notice>,
+		);
+		const notice = screen.getByRole("region", { name: "Sign in with a passkey next time" });
+		expect(within(notice).getByRole("button", { name: "Add a passkey" })).toBeInTheDocument();
+	});
+});

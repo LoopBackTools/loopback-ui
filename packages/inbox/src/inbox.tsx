@@ -265,7 +265,7 @@ export function Inbox({
 								>
 									{header === undefined ? null : <div className="shrink-0">{header}</div>}
 									{banner === undefined || wide ? null : (
-										<div className="shrink-0 px-1 pt-4">{banner}</div>
+										<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
 									)}
 									{rail ? <RailDivider /> : null}
 									{rail ? null : <UpdateBanner />}

@@ -87,6 +87,27 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - The deployment's pages, drawn with `Page` and `Section`. One marked `inApp` sits inside the app, a
   card beside the list of the workspace its path names or the one the person prefers; any other
   stands alone, with the wordmark above it and its way back.
+- Any other path: a page that says nothing is there, with the way to the inbox. It needs no one
+  signed in. A workspace that isn't the person's says so the same way.
+
+## Drawing a deployment's own pages
+
+The parts the app's own pages are drawn with, for a deployment's pages to look as the app does:
+
+- `CardPage`: one thing to do, alone on the canvas, as signing in or joining a workspace is. A card
+  in the middle, headed by the loop's `Mark` or the page's own (a `WorkspaceTile`, say).
+- `Action`, `ActionLink` and `Actions`: buttons by what pressing them does (`primary`, `secondary`,
+  `ghost`, `danger`), in the colours the reply dock uses, at a card page's size, beside a field's,
+  or in a row's. `Actions` sets them side by side, sharing the width.
+- `Field`, `Select`, `Switch` and `Line`: a field with its label above, beside or for assistive
+  technology only; a pick of a few things; on or off; and a line holding a field and its buttons,
+  which wraps on a narrow screen.
+- `Section`'s `action`: a control beside its heading and line, as an Add button is, or at the end of
+  the heading, as a switch is (`actionAt: "heading"`).
+- `Rows` and `Row`: things of one kind, one to a row, each with what leads it (an `Avatar`, an
+  `IconTile`), its name, a line about it, and what can be done to it.
+- `Notice`: something the deployment asks of the person while they work, as a slim card: what its
+  `Banner` draws.
 
 The top of the list holds the wordmark and notifications, and under them the workspace switcher,
 where there is more than one workspace, a way to make one, or items of the deployment's own. Its

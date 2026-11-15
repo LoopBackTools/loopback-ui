@@ -64,19 +64,59 @@ export function Page({
 
 /**
  * One part of a page: a heading, what it's for, and what goes under it, set apart from the part
- * above by a line. A dangerous one stands in a box tinted red.
+ * above by a line. A control can stand beside the heading and its line, as an Add button does: at
+ * their top, or level with them where nothing is under the part. A switch stands at the end of the
+ * heading itself, its line running under both. A dangerous part stands in a box tinted red.
  */
 export function Section({
 	title,
 	description,
+	action,
+	actionAt = "beside",
 	danger = false,
 	children,
 }: {
 	readonly title: string;
-	readonly description?: string | undefined;
+	readonly description?: ReactNode;
+	readonly action?: ReactNode;
+	readonly actionAt?: "beside" | "heading";
 	readonly danger?: boolean;
-	readonly children: ReactNode;
+	readonly children?: ReactNode;
 }) {
+	const heading = (
+		<h2 className="text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default">
+			{title}
+		</h2>
+	);
+	const said =
+		description === undefined ? null : (
+			<p className="text-[16px] leading-[25px] text-kumo-subtle [&_a]:text-kumo-default [&_a]:underline [&_a]:underline-offset-2">
+				{description}
+			</p>
+		);
+	const head =
+		action === undefined ? (
+			<div className="flex flex-col gap-1">
+				{heading}
+				{said}
+			</div>
+		) : actionAt === "heading" ? (
+			<>
+				<div className="flex items-center justify-between gap-6">
+					{heading}
+					{action}
+				</div>
+				{said}
+			</>
+		) : (
+			<div className={`flex gap-6 ${children === undefined ? "items-center" : "items-start"}`}>
+				<div className="flex min-w-0 flex-1 flex-col gap-1">
+					{heading}
+					{said}
+				</div>
+				<div className="flex shrink-0">{action}</div>
+			</div>
+		);
 	return (
 		<section
 			className={`flex flex-col gap-3.5 ${
@@ -85,14 +125,7 @@ export function Section({
 					: "border-t border-kumo-hairline py-7"
 			}`}
 		>
-			<div className="flex flex-col gap-1">
-				<h2 className="text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default">
-					{title}
-				</h2>
-				{description === undefined ? null : (
-					<p className="text-[16px] leading-[25px] text-kumo-subtle">{description}</p>
-				)}
-			</div>
+			{head}
 			{children}
 		</section>
 	);

@@ -9,13 +9,13 @@ import {
 	Plugs,
 	Plus,
 	SignOut,
-	UserCircle,
 } from "@phosphor-icons/react";
 import { forwardRef, type ComponentPropsWithoutRef, useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { connectPath, workspacePath } from "./paths.ts";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
+import { Avatar, WorkspaceTile } from "./tiles.tsx";
 import { Mark, Wordmark } from "./wordmark.tsx";
 
 /** The connection, only while it isn't live: a dot that says "Live" all day is noise. */
@@ -33,20 +33,6 @@ const useChoose = () => {
 		void item.onSelect?.();
 	};
 };
-
-/** A workspace's tile: the first letter of its name, filled for the one open. */
-function Tile({ name, current }: { readonly name: string; readonly current: boolean }) {
-	return (
-		<span
-			aria-hidden
-			className={`flex size-[30px] shrink-0 items-center justify-center rounded-lg text-[15px] font-bold ${
-				current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
-			}`}
-		>
-			{name.trim().charAt(0).toUpperCase() || "?"}
-		</span>
-	);
-}
 
 /**
  * "4 people", "Just you", and what waits in a workspace, from what the deployment knows of it. What
@@ -95,7 +81,7 @@ const SwitcherTrigger = forwardRef<
 				: "h-[52px] w-full gap-3 rounded-xl pr-3.5 pl-3 text-left"
 		} flex shrink-0 items-center text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
 	>
-		<Tile name={summary.name} current />
+		<WorkspaceTile name={summary.name} />
 		{compact ? null : (
 			<>
 				<span className="flex min-w-0 flex-1 flex-col">
@@ -151,7 +137,7 @@ function WorkspaceSwitcher({
 								onClick={() => void navigate(workspacePath(candidate.id))}
 							>
 								<span className="flex w-full items-center gap-3 py-1">
-									<Tile name={candidate.name} current={candidate.id === workspace} />
+									<WorkspaceTile name={candidate.name} current={candidate.id === workspace} />
 									<span className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate text-[15px] leading-5 font-semibold">
 											{candidate.name}
@@ -187,26 +173,6 @@ function WorkspaceSwitcher({
 				/>
 			)}
 		</>
-	);
-}
-
-/** Initials for the avatar: "Zane Brooks" is ZB. */
-const initials = (name: string): string =>
-	name
-		.split(/\s+/)
-		.filter((word) => word !== "")
-		.slice(0, 2)
-		.map((word) => word.charAt(0).toUpperCase())
-		.join("");
-
-/** The person, as a circle: their initials, or a figure where the deployment has no name for them. */
-function Avatar({ name }: { readonly name: string | undefined }) {
-	return name === undefined ? (
-		<UserCircle size={30} className="shrink-0" />
-	) : (
-		<span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-kumo-brand text-[14px] font-semibold text-kumo-inverse">
-			{initials(name)}
-		</span>
 	);
 }
 

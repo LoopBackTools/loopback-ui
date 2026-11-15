@@ -79,6 +79,8 @@
 	--loopback-number-edge: #8a8a8a;
 	--loopback-button: #ffffff;
 	--loopback-button-edge: #8a8a8a;
+	--loopback-danger: #c0362c;
+	--loopback-danger-text: #ffffff;
 
 	--loopback-diff: #ffffff;
 	--loopback-diff-edge: #e4e4e2;
@@ -136,6 +138,8 @@
 	--loopback-number-edge: #ffffff40;
 	--loopback-button: #ffffff0d;
 	--loopback-button-edge: #ffffff33;
+	--loopback-danger: #ff6b5e;
+	--loopback-danger-text: #0a0a0a;
 
 	--loopback-diff: #0e0e11;
 	--loopback-diff-edge: #ffffff1f;

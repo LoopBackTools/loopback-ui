@@ -228,11 +228,44 @@ describe("the app", () => {
 		await waitFor(() => expect(here()).toBe("/w/acme"));
 	});
 
-	it("says so when a workspace isn't the person's", async () => {
+	it("says so when a workspace isn't the person's, with the way to their inbox", async () => {
 		const { options, clientFor } = deployment();
 		open(options, "/w/someone-else");
-		expect(await screen.findByText("Not one of your workspaces")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Not one of your workspaces" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Go to your inbox" })).toHaveAttribute("href", "/");
 		expect(clientFor).not.toHaveBeenCalled();
+	});
+
+	it("says an address leads nowhere, rather than opening the inbox in its place", async () => {
+		const { options, clientFor } = deployment();
+		open(options, "/no/such/page");
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Nothing here" }),
+		).toBeInTheDocument();
+		expect(here()).toBe("/no/such/page");
+		expect(clientFor).not.toHaveBeenCalled();
+		await userEvent.setup().click(screen.getByRole("link", { name: "Go to your inbox" }));
+		await waitFor(() => expect(here()).toBe("/w/acme"));
+	});
+
+	it("says so to someone not signed in too, without sending them to sign in first", async () => {
+		const { options } = deployment({ signedIn: null });
+		open(options, "/no/such/page");
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Nothing here" }),
+		).toBeInTheDocument();
+		expect(here()).toBe("/no/such/page");
+	});
+
+	it("keeps a deployment's own pages off the page that says nothing is there", async () => {
+		const { options } = deployment({
+			extensions: { pages: [{ path: "/terms", Page: () => <h1>Terms</h1>, signedIn: false }] },
+		});
+		open(options, "/terms");
+		expect(await screen.findByRole("heading", { name: "Terms" })).toBeInTheDocument();
+		expect(screen.queryByText("Nothing here")).not.toBeInTheDocument();
 	});
 });
 

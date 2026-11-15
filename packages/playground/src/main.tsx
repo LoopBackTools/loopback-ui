@@ -1,7 +1,13 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { createLoopbackApp, followSystemTheme, type WorkspaceSummary } from "@loopbacktools/app";
+import {
+	Action,
+	createLoopbackApp,
+	followSystemTheme,
+	Notice,
+	type WorkspaceSummary,
+} from "@loopbacktools/app";
 import type { LoopbackApi } from "@loopbacktools/client";
-import { Gear, Person } from "@phosphor-icons/react";
+import { Gear, Key, Person } from "@phosphor-icons/react";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ME, playgroundClient } from "./client.ts";
@@ -61,30 +67,18 @@ function Passkey() {
 	const [shown, setShown] = useState(true);
 	if (!shown) return null;
 	return (
-		<div className="surface-card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl! py-3.5 pr-3.5 pl-5">
-			<span className="flex min-w-60 flex-1 flex-col">
-				<span className="text-[16px] font-semibold text-kumo-default">
-					Sign in with a passkey next time
-				</span>
-				<span className="text-[15px] text-kumo-subtle">
-					Save one to your password manager or this device, and skip the email link.
-				</span>
-			</span>
-			<button
-				type="button"
-				onClick={() => setShown(false)}
-				className="h-[38px] rounded-lg bg-kumo-brand px-3.5 text-[15px] font-semibold text-kumo-inverse"
-			>
+		<Notice
+			icon={<Key size={18} />}
+			title="Sign in with a passkey next time"
+			description="Save one to your password manager or this device, and skip the email link."
+		>
+			<Action tone="primary" size="sm" onClick={() => setShown(false)}>
 				Add a passkey
-			</button>
-			<button
-				type="button"
-				onClick={() => setShown(false)}
-				className="h-[38px] rounded-lg px-3 text-[15px] font-medium text-(--loopback-ghost)"
-			>
+			</Action>
+			<Action tone="ghost" size="sm" onClick={() => setShown(false)}>
 				Not now
-			</button>
-		</div>
+			</Action>
+		</Notice>
 	);
 }
 

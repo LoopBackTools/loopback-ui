@@ -61,10 +61,19 @@ export function Wordmark({ size = 22 }: { readonly size?: number }) {
 	);
 }
 
-/** The loop mark on its own, where there is no room for the wordmark: the folded list's rail. */
-export function Mark() {
+/**
+ * The loop mark on its own: where there is no room for the wordmark, as on the folded list's rail, or
+ * heading a page that stands alone.
+ */
+export function Mark({ width = 26 }: { readonly width?: number }) {
 	return (
-		<svg aria-hidden viewBox="2 4 86 72" width="26" height="22">
+		<svg
+			aria-hidden
+			viewBox="2 4 86 72"
+			width={width}
+			height={Math.round((width * 72) / 86)}
+			className="shrink-0"
+		>
 			<path
 				d="M25.49 54.15A28.3 28.3 0 1 0 25.49 25.85"
 				fill="none"

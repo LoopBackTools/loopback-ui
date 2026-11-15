@@ -13,12 +13,12 @@ export const useSheetWidth = (): string =>
 
 /**
  * Something of the host's in the column beside the list, as wide as the card under it: a banner
- * above the ask, say.
+ * above the ask, say. Where it draws nothing, as a banner already answered does, it takes no room.
  */
 export function Lane({ children }: { readonly children: ReactNode }) {
 	const width = useSheetWidth();
 	return (
-		<div className="flex shrink-0 justify-center px-3 pt-3 md:px-4">
+		<div className="flex shrink-0 justify-center px-3 pt-3 has-[>div:empty]:hidden md:px-4">
 			<div className={`w-full ${width}`}>{children}</div>
 		</div>
 	);
