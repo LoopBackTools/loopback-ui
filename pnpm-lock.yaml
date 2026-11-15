@@ -158,9 +158,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.4
-      es-module-lexer:
-        specifier: 'catalog:'
-        version: 3.0.4
       jsdom:
         specifier: 'catalog:'
         version: 30.1.3
@@ -502,7 +499,7 @@ packages:
         optional: true
 
   '@loopbacktools/server@file:vendor/loopbacktools-server-0.8.0-dev.0.tgz':
-    resolution: {integrity: sha512-5JKpDksKGe3V0nPJJNF6fX/nRTqRGNSzaLVCcwKpYHodCJVYsadRnehw7DPZCqqGXRDqELyefHEfRBbEHiLs5A==, tarball: file:vendor/loopbacktools-server-0.8.0-dev.0.tgz}
+    resolution: {integrity: sha512-7aeMchkEh+oXbS4NetuhRfm44OFzer+IifKhI6f/qz1lVpIPzT//CTmXiAEC7+4yVHPHA/XeZnYnrq21mkIzIA==, tarball: file:vendor/loopbacktools-server-0.8.0-dev.0.tgz}
     version: 0.8.0-dev.0
     peerDependencies:
       effect: ^4.1.4

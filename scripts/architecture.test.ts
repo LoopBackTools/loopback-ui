@@ -5,25 +5,67 @@ import { init, parse } from "es-module-lexer";
 import { describe, expect, it } from "vitest";
 
 /**
- * The inbox and the app are built on the client and the contract, and on nothing else of Loopback:
+ * The inbox and the app are built on the client, and on nothing else of Loopback:
  *
- *     inbox  →  client, contract
- *     app    →  client, contract, inbox
+ *     inbox  →  client
+ *     app    →  client, inbox
  *
  * They hold no part of the server, so a deployment's server can change without them. These rules read
- * each package's source; tests may import what they test.
+ * the source of the two released packages; tests may import what they test, and `packages/playground`
+ * is a private app, which nothing releases.
  */
 
 const root = resolve(import.meta.dirname, "..");
 
-/** Each package's source folder, and the workspace modules it may import. */
+/**
+ * Each released package's source folder, and the packages of ours it may import at most. The
+ * contract is in the bound, as what the client is built on, but a package imports one of ours only
+ * once it declares it as a peer: the release check holds a line to the peers its packages declare,
+ * and to nothing else.
+ */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 	"packages/inbox/src": ["@loopbacktools/client", "@loopbacktools/contract"],
 	"packages/app/src": ["@loopbacktools/client", "@loopbacktools/contract", "@loopbacktools/inbox"],
 };
 
+/**
+ * What else they may import: what every deployment shares. They are the same for every deployment,
+ * so they import nothing of any one: no sign-in library, nothing about accounts. A deployment brings
+ * the rest through the app's ports.
+ */
+const SHARED = new Set([
+	"react",
+	"react/jsx-runtime",
+	"react-router",
+	"react-markdown",
+	"remark-gfm",
+	"effect",
+	"effect/reactivity",
+	"@effect/atom-react",
+	"@cloudflare/kumo",
+	"@cloudflare/kumo/code",
+	"@phosphor-icons/react",
+]);
+
+const OURS = "@loopbacktools/";
+
 /** A part's package is the first two segments of its path. */
 const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
+
+/** The package a bare specifier names: its first segment, or its first two when it is scoped. */
+const nameOf = (specifier: string) =>
+	specifier
+		.split("/")
+		.slice(0, specifier.startsWith("@") ? 2 : 1)
+		.join("/");
+
+/** The peers a package's package.json declares. */
+const peersOf = async (pkg: string): Promise<ReadonlySet<string>> => {
+	const { peerDependencies } = JSON.parse(
+		await readFile(join(root, pkg, "package.json"), "utf8"),
+	) as { peerDependencies?: Record<string, string> };
+	return new Set(Object.keys(peerDependencies ?? {}));
+};
 
 const SOURCE = /\.(ts|tsx)$/;
 
@@ -34,28 +76,39 @@ const filesIn = async (part: string): Promise<string[]> =>
 		.map((name) => join(part, name));
 
 /**
- * The modules a file names, read by a JavaScript lexer from the file with TypeScript's own syntax
- * erased, type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so
- * the lexer reads only the imports at the top of a `.tsx` file.
+ * An `import("…")` anywhere in a file: a dynamic import, or a type that names a module, as
+ * `type T = import("…").T` does. Erasing types removes the second, and the `.tsx` reading below sees
+ * neither, so they are read from the raw source.
  */
-const importsOf = async (file: string): Promise<string[]> => {
+const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
+
+/**
+ * The modules `source` names, read by a JavaScript lexer from it with TypeScript's own syntax erased,
+ * type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so the lexer
+ * reads only the imports at the top of a `.tsx` file. Every `import("…")` is read from the raw source.
+ */
+const importsIn = async (source: string, file: string): Promise<string[]> => {
 	await init();
-	const source = await readFile(join(root, file), "utf8");
 	const typesAsValues = source
 		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
 		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
 	// Assumes formatted code: imports at column 0, ending in semicolons, as oxfmt writes them.
-	const imports = file.endsWith(".tsx")
+	const statements = file.endsWith(".tsx")
 		? (
 				typesAsValues.match(
 					/^(?:import|export)\b[^;]*?\bfrom\s+["'][^"']+["'];?|^import\s+["'][^"']+["'];?/gm,
 				) ?? []
 			).join("\n")
 		: typesAsValues;
-	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) =>
+	const lexed = parse(stripTypeScriptTypes(statements, { mode: "strip" }))[0].flatMap((entry) =>
 		typeof entry.specifier === "string" ? [entry.specifier] : [],
 	);
+	const called = [...source.matchAll(IMPORT_CALL)].map((match) => match[1] ?? "");
+	return [...new Set([...lexed, ...called])];
 };
+
+/** The modules a file names, from the workspace's root. */
+const importsOf = async (file: string) => importsIn(await readFile(join(root, file), "utf8"), file);
 
 /**
  * Whether `specifier` is one of `allowed`: the module itself, or one of its subpaths.
@@ -63,8 +116,9 @@ const importsOf = async (file: string): Promise<string[]> => {
 const allows = (allowed: readonly string[], specifier: string) =>
 	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
 
-/** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
+/** Every import in a part that its rules refuse, as `"<file> imports <module>"`. */
 const offenders = async (part: string, allowed: readonly string[]) => {
+	const peers = await peersOf(packageOf(part));
 	const found: string[] = [];
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
@@ -73,7 +127,14 @@ const offenders = async (part: string, allowed: readonly string[]) => {
 				if (!target.startsWith(`${packageOf(part)}/`)) {
 					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
 				}
-			} else if (specifier.startsWith("@loopbacktools/") && !allows(allowed, specifier)) {
+			} else if (specifier.startsWith(OURS)) {
+				if (!allows(allowed, specifier)) found.push(`${file} imports ${specifier}`);
+				else if (!peers.has(nameOf(specifier))) {
+					found.push(
+						`${file} imports ${specifier}, which ${packageOf(part)} does not declare as a peer`,
+					);
+				}
+			} else if (!SHARED.has(specifier)) {
 				found.push(`${file} imports ${specifier}`);
 			}
 		}
@@ -88,8 +149,24 @@ describe("the workspace's dependencies", () => {
 		expect((await filesIn(part)).length).toBeGreaterThan(0);
 	});
 
+	it("are read from every import of a file, types included", async () => {
+		expect(await importsOf("packages/app/src/app.tsx")).toEqual(
+			expect.arrayContaining(["react-router", "@loopbacktools/inbox", "./ports.ts"]),
+		);
+		const source = [
+			'import { a } from "./a.ts";',
+			'type Ports = import("@loopbacktools/server/edge").EdgePorts;',
+			'export const App = () => <div onClick={() => import("@loopbacktools/server")} />;',
+		].join("\n");
+		expect(await importsIn(source, "app.tsx")).toEqual([
+			"./a.ts",
+			"@loopbacktools/server/edge",
+			"@loopbacktools/server",
+		]);
+	});
+
 	it.each(Object.entries(ALLOWED))(
-		"let %s import only the workspace modules it is built on, and stay inside its package",
+		"let %s import only the packages of ours it is built on and declares as peers, what every deployment shares, and nothing outside its package",
 		async (part, allowed) => {
 			expect(await offenders(part, allowed)).toEqual([]);
 		},

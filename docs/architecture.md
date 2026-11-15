@@ -1,6 +1,6 @@
 # Architecture
 
-Two React packages, built on the client and the contract and on no part of the server.
+Two React packages, built on the client and on no part of the server.
 
 ## The packages
 
@@ -32,16 +32,29 @@ The ports are the whole seam. The app holds no sign-in, billing or workspace log
 
 ## What they are built on
 
-The inbox imports `@loopbacktools/client` and `@loopbacktools/contract`. The app imports those and
-`@loopbacktools/inbox`. Neither imports `@loopbacktools/server`, so a deployment's server can change
-without them. `scripts/architecture.test.ts` reads every `.ts` and `.tsx` file under `packages/*/src`
-and fails on a bare `@loopbacktools/*` import outside that set, on a relative import that leaves its
-package, and on a run that finds no files.
+The inbox imports `@loopbacktools/client`. The app imports the client and `@loopbacktools/inbox`.
+Neither imports `@loopbacktools/server`, so a deployment's server can change without them.
+
+`scripts/architecture.test.ts` reads every `.ts` and `.tsx` file under `packages/inbox/src` and
+`packages/app/src`, the two released packages. `packages/playground` is private and released by
+nothing, so it is not read. The test reads every `import` and `export` statement, type-only ones
+included (in a `.tsx` file, those at the start of a line, as oxfmt writes them), and every
+`import("…")`, dynamic or in a type. It fails on:
+
+- an `@loopbacktools/*` import outside the set each package may use: the client and the contract for
+  the inbox, and those and the inbox for the app. The contract is in it as what the client is built
+  on, though neither package imports it today;
+- an `@loopbacktools/*` import the package does not declare as a peer, since the release check holds
+  a line to the peers its packages declare and to nothing else;
+- any other import that not every deployment shares, such as a sign-in library;
+- a relative import that leaves its package;
+- a run that finds no files.
 
 ## Headless by default
 
-The inbox's state, hooks and actions need no markup of ours; the components are one way to draw them.
-A host that wants its own screens uses `InboxProvider` and the hooks, and leaves `Inbox` out.
+A front end of your own needs only `@loopbacktools/client`, and the contract's types, which the client
+is built on. The inbox and the app are optional layers on the client. Between the two, a host that
+wants our inbox's state without our markup uses `InboxProvider` and the hooks, and leaves `Inbox` out.
 
 ## The release line
 

@@ -5,8 +5,9 @@ The Loopback inbox and app, as React packages:
 - `@loopbacktools/inbox`: the inbox as components. Read and answer what agents ask, live, inside your own app.
 - `@loopbacktools/app`: the inbox, routed, with its header and pages, for a deployment to compose with its own sign-in and workspaces.
 
-Both are built only on `@loopbacktools/client` and `@loopbacktools/contract`, and on no part of the
-server. A rule in `scripts/architecture.test.ts` keeps it so.
+Both are built only on `@loopbacktools/client`, and on no part of the server. A rule in
+`scripts/architecture.test.ts` keeps it so. A front end of your own needs only the client; these
+packages are optional layers on it.
 
 ## The server build
 
