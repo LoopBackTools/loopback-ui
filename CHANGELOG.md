@@ -29,3 +29,4 @@
 - `ExtensionPage.inApp`: a page marked with it is drawn beside the list rather than alone. Unmarked pages are as before.
 - The `Banner` extension is drawn above whatever is open beside the list, as wide as it, and on a phone at the top of the list, rather than across the top of the page.
 - The app's catch-all no longer opens the inbox. A path it doesn't know, and no deployment page claims, shows "Nothing here" with a link to the inbox, and needs no one signed in. `/` still opens the preferred workspace.
+- `followSystemTheme` is gone. A deployment starts its page dark (`data-mode="dark"` on `<html>`, with `<meta name="color-scheme" content="dark">`), and the system's preference is no longer followed.
