@@ -36,10 +36,24 @@ The inbox imports `@loopbacktools/client`. The app imports the client and `@loop
 Neither imports `@loopbacktools/server`, so a deployment's server can change without them.
 
 `scripts/architecture.test.ts` reads every `.ts` and `.tsx` file under `packages/inbox/src` and
-`packages/app/src`, the two released packages. `packages/playground` is private and released by
-nothing, so it is not read. The test reads every `import` and `export` statement, type-only ones
-included (in a `.tsx` file, those at the start of a line, as oxfmt writes them), and every
-`import("…")`, dynamic or in a type. It fails on:
+`packages/app/src`, the two released packages, `.d.ts` files aside. `packages/playground` is private
+and released by nothing, so it is not read. It finds a file's imports in two ways:
+
+- **A JavaScript lexer** (`es-module-lexer`) reads the file with its TypeScript erased, type-only
+  imports and exports kept as plain ones.
+  - In a `.ts` file it reads every `import` and `export … from` statement, and every runtime
+    `import()` whose specifier is a string, or a template literal, read as a pattern with a `*` for
+    each substitution. One whose specifier is computed (`import(name)`) isn't read.
+  - In a `.tsx` file it reads only the `import` and `export … from` statements that start a line, as
+    oxfmt writes them, since it can't read JSX.
+- **A pattern** reads the raw source for `import(` followed by a quoted string, wherever it is. That
+  finds an `import("…")` in a type, which erasing the types removes, and one in JSX.
+  - It also matches one in a comment or a string, which then counts as an import.
+  - It misses one with a comment before its specifier (`import(/* … */ "…")`) or a template literal.
+    In a `.ts` file the lexer still reads such a runtime `import()`; in a type or in JSX, nothing
+    does.
+
+It fails on:
 
 - an `@loopbacktools/*` import outside the set each package may use: the client and the contract for
   the inbox, and those and the inbox for the app. The contract is in it as what the client is built
@@ -65,4 +79,7 @@ is `@loopbacktools/inbox` and `@loopbacktools/app`, at one version and one commi
 A deployment holds its install to the pin the script prints with `checkReleases`, from the same
 module, together with the server line: one call checks both lines. A peer one line takes from the other
 (the UI's `@loopbacktools/client`) is held to the range the UI declares, and the server line verifies
-its files. The pin names one commit, so a later commit means packing again.
+its files. At the version the UI was tested with, it must also be the build the UI was tested with:
+its installed folder's digest must be the one the UI's `release.json` records in `contents`, since dev
+builds share a version (`0.8.0-dev.0`), which the range can't tell apart. Another version in the range
+passes on the range alone. The pin names one commit, so a later commit means packing again.
