@@ -1,11 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
-import {
-	Action,
-	createLoopbackApp,
-	followSystemTheme,
-	Notice,
-	type WorkspaceSummary,
-} from "@loopbacktools/app";
+import { Action, createLoopbackApp, Notice, type WorkspaceSummary } from "@loopbacktools/app";
 import type { LoopbackApi } from "@loopbacktools/client";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -84,8 +78,8 @@ function Passkey() {
 
 /**
  * The app as a deployment composes it, on in-memory clients: two workspaces and a way to make more,
- * hosted's settings and account pages in outline, and its passkey prompt. `?mode=dark` or
- * `?mode=light` pins the theme; otherwise it follows the system's.
+ * hosted's settings and account pages in outline, and its passkey prompt. It's dark, as Loopback
+ * is; `?mode=light` shows the light theme.
  */
 const App = createLoopbackApp({
 	session: {
@@ -145,9 +139,9 @@ const App = createLoopbackApp({
 	},
 });
 
-const mode = new URLSearchParams(location.search).get("mode");
-if (mode === "dark" || mode === "light") document.documentElement.setAttribute("data-mode", mode);
-else followSystemTheme();
+if (new URLSearchParams(location.search).get("mode") === "light") {
+	document.documentElement.setAttribute("data-mode", "light");
+}
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root element.");

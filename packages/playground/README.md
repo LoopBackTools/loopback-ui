@@ -12,5 +12,5 @@ on the agent, which answers a few seconds later. Reload to start again.
 
 To see the tab's count and a notification, turn notifications on with the bell, run
 `loopbackPlayground.raise(10)` in the browser's console, and switch to another tab or app: an agent
-asks something new ten seconds later. `?mode=dark` or `?mode=light`
-pins the theme; otherwise it follows the system's.
+asks something new ten seconds later. It's dark, as Loopback is; `?mode=light` shows the light
+theme.

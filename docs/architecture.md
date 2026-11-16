@@ -10,8 +10,7 @@ Two React packages, built on the client and on no part of the server.
   `RegistryProvider`, and draws its own header and footer in the list through `Inbox`'s props.
 - **`@loopbacktools/app`** is the inbox, routed, with its header and pages. It exports
   `createLoopbackApp(options)`, which gives a component to render; `Page` and `Section` for a
-  deployment's own pages; `connectPath`, `workspacePath` and `followSystemTheme`; and the types of its
-  ports.
+  deployment's own pages; `connectPath` and `workspacePath`; and the types of its ports.
 
 `packages/playground` is private: a Vite app on an in-memory client, for working on the UI without a
 server.

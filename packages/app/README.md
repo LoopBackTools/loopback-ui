@@ -13,7 +13,7 @@ pnpm add @loopbacktools/app @loopbacktools/inbox @loopbacktools/client @cloudfla
 
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
-import { createLoopbackApp, followSystemTheme } from "@loopbacktools/app";
+import { createLoopbackApp } from "@loopbacktools/app";
 import { make } from "@loopbacktools/client";
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -62,7 +62,6 @@ const App = createLoopbackApp({
 	},
 });
 
-followSystemTheme();
 createRoot(document.getElementById("root")!).render(
 	<RegistryProvider>
 		<App />
@@ -125,6 +124,13 @@ Beside the inbox's, in your stylesheet. It gives Kumo Loopback's type and colour
 ```css
 @import "@loopbacktools/inbox/styles.css";
 @import "@loopbacktools/app/styles.css";
+```
+
+Loopback is dark, whatever the system prefers: start the page with it, so nothing flashes light
+before your script runs. `data-mode="light"` gives the light theme.
+
+```html
+<html lang="en" data-mode="dark"></html>
 ```
 
 ## Stability

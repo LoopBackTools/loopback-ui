@@ -28,6 +28,5 @@ export type {
 	WorkspaceSummary,
 } from "./ports.ts";
 export { Row, Rows } from "./rows.tsx";
-export { followSystemTheme } from "./theme.ts";
 export { Avatar, IconTile, WorkspaceTile } from "./tiles.tsx";
 export { Mark, Wordmark } from "./wordmark.tsx";
