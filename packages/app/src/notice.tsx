@@ -3,8 +3,8 @@ import { IconTile } from "./tiles.tsx";
 
 /**
  * Something a deployment asks of the person while they work, as a slim card above what is open:
- * saving a passkey, say. Its buttons, at their small size, go at the end; where the card is narrow
- * they go under what it says.
+ * saving a passkey, say. Its buttons, at their small size, go at the end; where the card itself is
+ * narrow, as on a phone, they take a row of their own under what it says and share its width.
  */
 export function Notice({
 	icon,
@@ -20,7 +20,7 @@ export function Notice({
 	return (
 		<section
 			aria-label={title}
-			className="surface-card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl! py-3.5 pr-3.5 pl-5"
+			className="surface-card @container flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl! py-3.5 pr-3.5 pl-5"
 		>
 			{icon === undefined ? null : <IconTile>{icon}</IconTile>}
 			<div className="flex min-w-60 flex-1 flex-col gap-px">
@@ -30,7 +30,9 @@ export function Notice({
 				)}
 			</div>
 			{children === undefined ? null : (
-				<div className="ml-auto flex items-center gap-4">{children}</div>
+				<div className="flex w-full items-center gap-2.5 *:flex-1 @[34rem]:ml-auto @[34rem]:w-auto @[34rem]:gap-4 @[34rem]:*:flex-none">
+					{children}
+				</div>
 			)}
 		</section>
 	);

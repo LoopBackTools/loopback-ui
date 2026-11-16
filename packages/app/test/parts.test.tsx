@@ -267,6 +267,23 @@ describe("rows and a notice", () => {
 		const notice = screen.getByRole("region", { name: "Sign in with a passkey next time" });
 		expect(within(notice).getByRole("button", { name: "Add a passkey" })).toBeInTheDocument();
 	});
+
+	it("gives its buttons a row of their own, shared between them, when the card is narrow", () => {
+		render(
+			<Notice title="Your agents are out of free asks until Monday">
+				<Action tone="primary" size="sm">
+					Subscribe
+				</Action>
+			</Notice>,
+		);
+		const notice = screen.getByRole("region", {
+			name: "Your agents are out of free asks until Monday",
+		});
+		// Sized by the card, not the window: a card beside the list on a wide screen can be narrow.
+		expect(notice).toHaveClass("@container");
+		const buttons = screen.getByRole("button", { name: "Subscribe" }).parentElement;
+		expect(buttons).toHaveClass("w-full", "*:flex-1", "@[34rem]:w-auto", "@[34rem]:*:flex-none");
+	});
 });
 
 describe("options", () => {
