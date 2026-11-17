@@ -632,15 +632,21 @@ export const clientName = (client: string): string =>
 		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 		.join(" ");
 
+/**
+ * Which agent asked, as the person reads it: someone else's agent by their name ("Priya's agent"),
+ * one of theirs by its client ("Claude Code"), or "Your agent" when it gave none.
+ */
+export const asker = (ask: Ask, me: string | undefined): string =>
+	ask.raisedBy?.name !== undefined && ask.raisedBy.id !== me
+		? `${ask.raisedBy.name}'s agent`
+		: ask.client === undefined
+			? "Your agent"
+			: clientName(ask.client);
+
 /** Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". */
 function AskedBy({ ask, now }: { readonly ask: Exclude<Ask, UnknownAsk>; readonly now: number }) {
 	const me = useMe();
-	const who =
-		ask.raisedBy?.name !== undefined && ask.raisedBy.id !== me
-			? `${ask.raisedBy.name}'s agent`
-			: ask.client === undefined
-				? "Your agent"
-				: clientName(ask.client);
+	const who = asker(ask, me);
 	const when = age(ask.createdAt, now);
 	const verb = ask.kind === "briefing" ? "sent this" : "asked";
 	return (

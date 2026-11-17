@@ -23,6 +23,7 @@
 - A part's button goes under its heading and line where they can't share the width, as on a phone.
 - A page marked in-app, opened by someone in no workspace, is drawn on its own rather than replaced by the offer of a new workspace.
 - `Extensions.useCover(workspace)`: something of the deployment's drawn beside the list in place of the ask that would open by itself, while no ask or page is open. Hosted draws its wall there. An ask the person opens, or a page, comes first.
+- The inbox exports `asker(ask, me)` ("Claude Code", "Priya's agent", "Your agent") and `headline(ask)`, so a deployment can draw asks in its own parts in the inbox's words.
 
 ### Breaking
 

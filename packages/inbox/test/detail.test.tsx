@@ -446,3 +446,21 @@ describe("a space people share", () => {
 		await waitFor(() => expect(screen.queryByText(/Ada's agent/)).toBeNull());
 	});
 });
+
+describe("who asked, for a deployment drawing asks of its own", () => {
+	it("names the agent by its client, someone else's agent by their name, and one with neither as yours", async () => {
+		const { asker } = await import("../src/index.ts");
+		expect(asker({ ...question, client: "claude-code 2.0.31" }, "ada")).toBe("Claude Code");
+		expect(asker({ ...question, raisedBy: { id: "priya", name: "Priya" } }, "ada")).toBe(
+			"Priya's agent",
+		);
+		expect(asker({ ...question, raisedBy: { id: "ada", name: "Ada" } }, "ada")).toBe("Your agent");
+		expect(asker(question, "ada")).toBe("Your agent");
+	});
+
+	it("gives each ask's headline: a question's question, anything else's title", async () => {
+		const { headline } = await import("../src/index.ts");
+		expect(headline(question)).toBe("Which region first?");
+		expect(headline(review)).toBe("Landing copy");
+	});
+});
