@@ -125,6 +125,13 @@ export interface Extensions {
 	readonly accountMenu?: readonly MenuItem[];
 	/** Shown above whatever is open beside a workspace's list: a card as wide as what is under it. */
 	readonly Banner?: ComponentType<{ readonly workspace: string }>;
+	/**
+	 * Something of the deployment's drawn beside a workspace's list in place of the ask that would
+	 * open by itself, while the person has no ask or page open: hosted's wall, say. On a phone it
+	 * takes the screen, as an open ask does. A hook, called on every render of the workspace's inbox;
+	 * `undefined` draws nothing, and the inbox is as it would be without it.
+	 */
+	readonly useCover?: (workspace: string) => ReactNode | undefined;
 }
 
 export interface LoopbackAppOptions {

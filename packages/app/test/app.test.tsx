@@ -516,6 +516,67 @@ describe("a deployment's own", () => {
 const toCopy = (text: string) =>
 	screen.findByText((_, element) => element?.tagName === "P" && element.textContent === text);
 
+describe("a deployment's cover", () => {
+	/** The ask opened beside the list: its question as the page's heading. */
+	const askOpen = () => screen.queryByRole("heading", { name: "A question in acme?" });
+
+	it("draws in place of the ask that would open by itself", async () => {
+		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
+		open(deployment({ extensions }).options, "/w/acme");
+		expect(await screen.findByText("Your agents are waiting")).toBeInTheDocument();
+		// The list still shows what waits, and opening it is the way back to work.
+		expect(await screen.findByText("A question in acme?")).toBeInTheDocument();
+		expect(askOpen()).toBeNull();
+	});
+
+	it("gives way to an ask the person opens", async () => {
+		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
+		open(deployment({ extensions }).options, "/w/acme/asks/acme-1");
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeInTheDocument();
+		expect(screen.queryByText("Your agents are waiting")).toBeNull();
+	});
+
+	it("leaves the ask to open by itself when it draws nothing", async () => {
+		const extensions: Extensions = { useCover: () => undefined };
+		open(deployment({ extensions }).options, "/w/acme");
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeInTheDocument();
+	});
+
+	it("gives way to a page open beside the list", async () => {
+		const extensions: Extensions = {
+			useCover: () => <p>Your agents are waiting</p>,
+			pages: [
+				{
+					path: "/w/:workspace/settings",
+					signedIn: true,
+					inApp: true,
+					Page: () => (
+						<Page back={{ to: "/", label: "Back" }} title="Settings">
+							<Section title="Name">Acme</Section>
+						</Page>
+					),
+				},
+			],
+		};
+		open(deployment({ extensions }).options, "/w/acme/settings");
+		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+		expect(screen.queryByText("Your agents are waiting")).toBeNull();
+	});
+
+	it("is asked for the workspace on screen", async () => {
+		const asked: string[] = [];
+		const extensions: Extensions = {
+			useCover: (workspace) => {
+				asked.push(workspace);
+				return undefined;
+			},
+		};
+		open(deployment({ extensions }).options, "/w/acme");
+		await screen.findByRole("heading", { name: "A question in acme?" });
+		expect(new Set(asked)).toEqual(new Set(["acme"]));
+	});
+});
+
 describe("connecting an agent", () => {
 	it("says to sign in with OAuth where the server says agents do", async () => {
 		open(deployment({ agents: "oauth" }).options, "/w/acme/connect");

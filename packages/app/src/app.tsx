@@ -163,6 +163,9 @@ function Connect({
 
 const noPreference = (): string | undefined => undefined;
 
+/** A deployment that covers nothing: the ask opens by itself, as it always has. */
+const noCover = (): ReactNode | undefined => undefined;
+
 /**
  * The Loopback app, for a deployment to render: its inbox, a page on connecting agents, and the
  * deployment's own pages, routed by path. Render it inside a `RegistryProvider`, as the inbox needs.
@@ -176,6 +179,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const useClient = options.workspaces.useClient;
 	const { create } = options.workspaces;
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
+	const useCover = options.extensions?.useCover ?? noCover;
 
 	/** A page for someone signed in; anyone else is sent to sign in, and brought back after. */
 	function SignedIn({ children }: { readonly children: ReactNode }) {
@@ -267,6 +271,9 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedInHere();
 		const client = useClient(workspace);
 		const { askId } = useParams();
+		const cover = useCover(workspace);
+		// A page, or an ask the person opened, comes before the deployment's cover.
+		const main = page ?? (askId === undefined ? cover : undefined);
 		const navigate = useNavigate();
 		const onSelect = useCallback(
 			(id: string | null) => void navigate(workspacePath(workspace, id ?? undefined)),
@@ -280,7 +287,9 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 					onSelect={onSelect}
 					hrefFor={hrefFor}
 					{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
-					{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
+					{...(main === undefined
+						? {}
+						: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}
 					header={
 						<Header
 							workspace={workspace}
