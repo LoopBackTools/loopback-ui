@@ -63,13 +63,12 @@
 
 /*
  * Code, commands and diffs in the page's sans font, as everything else is set, where the browser's
- * own styles and Kumo's would set them apart in a font of their own: code in prose, Kumo's code block
- * (`loopback-code`, highlighted or still loading) and a diff's highlighted lines (`kumo-shiki`).
+ * own styles and Tailwind's would set `code` and `pre` apart in a font of their own: code in prose,
+ * and every line of a code block or a diff (`loopback-code`).
  */
 .loopback-markdown code,
-.loopback-code pre,
-.loopback-code code,
-.kumo-shiki {
+.loopback-markdown pre,
+.loopback-code {
 	font-family: inherit;
 }
 

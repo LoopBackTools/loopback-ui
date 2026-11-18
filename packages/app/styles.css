@@ -122,7 +122,6 @@
 	--loopback-region: #1c1d22;
 
 	--loopback-diff: #fafaf9;
-	--loopback-diff-edge: #e4e4e2;
 	--loopback-diff-text: #24292f;
 	--loopback-diff-added-text: #0a0a0a;
 	--loopback-diff-number: #6e7781;
@@ -201,7 +200,6 @@
 	--loopback-region: #1c1d22;
 
 	--loopback-diff: #1d1e22;
-	--loopback-diff-edge: #ffffff14;
 	--loopback-diff-text: #c4c4c8;
 	--loopback-diff-added-text: #e4e4e7;
 	--loopback-diff-number: #77777c;

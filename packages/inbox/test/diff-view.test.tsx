@@ -1,4 +1,3 @@
-import { ShikiProvider } from "@cloudflare/kumo/code";
 import type { Ask, Block } from "@loopbacktools/client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -39,9 +38,7 @@ const review = (content: Block[]): Ask => ({
 const show = (ask: Ask) =>
 	render(
 		<Host>
-			<ShikiProvider engine="javascript" languages={["typescript", "diff"]}>
-				<AskDetail ask={ask} />
-			</ShikiProvider>
+			<AskDetail ask={ask} />
 		</Host>,
 	);
 
@@ -79,8 +76,7 @@ describe("a review's diffs", () => {
 		expect(rowsOf(file).at(-1)).toBe("22+export const MAX_ATTEMPTS = 6;");
 	});
 
-	it("names every file changed in a bar, each a link to its card, the one chosen marked", async () => {
-		const user = userEvent.setup();
+	it("draws a diff as AYI-0 does, with no files bar, layout switch, Viewed box or New tag", () => {
 		show(
 			review([
 				{ type: "diff", diff: RETRY },
@@ -88,49 +84,42 @@ describe("a review's diffs", () => {
 				{ type: "diff", diff: CONSUMER },
 			]),
 		);
-		const bar = screen.getByRole("navigation", { name: "Files changed" });
-		const retry = within(bar).getByRole("link", { name: /retry\.ts/ });
-		const consumer = within(bar).getByRole("link", { name: /consumer\.ts/ });
-		expect(retry).toHaveAttribute("aria-current", "location");
-		expect(consumer.getAttribute("href")).toBe(
-			`#${screen.getByRole("region", { name: "src/webhooks/consumer.ts" }).id}`,
-		);
-		await user.click(consumer);
-		expect(consumer).toHaveAttribute("aria-current", "location");
-		expect(retry).not.toHaveAttribute("aria-current");
-		expect(screen.getByText("New")).toBeInTheDocument();
-	});
-
-	it("lays every diff out side by side when asked, and remembers it", async () => {
-		const user = userEvent.setup();
-		show(review([{ type: "diff", diff: RETRY }]));
-		const split = screen.getByRole("button", { name: "Split" });
-		await user.click(split);
-		expect(split).toHaveAttribute("aria-pressed", "true");
-		expect(localStorage.getItem("loopback.diff")).toBe("split");
-		const card = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
-		// The removed line and the line that replaced it now share a row.
-		const code = (text: string) =>
-			[...card.querySelectorAll("code")].find((each) => each.textContent?.includes(text));
-		const row = code("await apply(event);")?.closest(".grid");
-		expect(row).toBeInstanceOf(HTMLElement);
-		expect(code("await retry(event);")?.closest(".grid")).toBe(row);
-	});
-
-	it("folds a file away once it is marked viewed", async () => {
-		const user = userEvent.setup();
-		show(review([{ type: "diff", diff: RETRY }]));
-		const card = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
-		await user.click(within(card).getByRole("checkbox", { name: "Viewed" }));
-		expect(rowsOf(card)).toEqual([]);
-		expect(
-			within(card).getByRole("button", { name: "Unfold src/webhooks/retry.ts" }),
-		).toHaveAttribute("aria-expanded", "false");
-	});
-
-	it("shows a diff it can't read as it came", () => {
-		show(review([{ type: "diff", diff: "Moved the retry into a queue.", filename: "notes" }]));
+		expect(screen.getByRole("region", { name: "src/webhooks/consumer.ts" })).toBeInTheDocument();
 		expect(screen.queryByRole("navigation", { name: "Files changed" })).toBeNull();
-		expect(screen.getByText("Moved the retry into a queue.")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Split" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Unified" })).toBeNull();
+		expect(screen.queryByRole("checkbox", { name: "Viewed" })).toBeNull();
+		expect(screen.queryByText("New")).toBeNull();
+		expect(screen.getByText("1 added")).toBeInTheDocument();
+	});
+
+	it("draws a diff's code plain, in the board's greys, with no syntax colours", () => {
+		show(review([{ type: "diff", diff: RETRY }]));
+		const file = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
+		const code = [...file.querySelectorAll("code")];
+		expect(code).toHaveLength(4);
+		for (const line of code) {
+			expect(line.children).toHaveLength(0);
+			expect(line.className).toMatch(/--loopback-diff-(added-)?text/);
+		}
+	});
+
+	it("folds a file by its path, and unfolds it again", async () => {
+		const user = userEvent.setup();
+		show(review([{ type: "diff", diff: RETRY }]));
+		const file = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
+		await user.click(within(file).getByRole("button", { name: "Fold src/webhooks/retry.ts" }));
+		expect(rowsOf(file)).toEqual([]);
+		const unfold = within(file).getByRole("button", { name: "Unfold src/webhooks/retry.ts" });
+		expect(unfold).toHaveAttribute("aria-expanded", "false");
+		await user.click(unfold);
+		expect(rowsOf(file)).toHaveLength(4);
+	});
+
+	it("shows a diff it can't read as it came, plain, with a Copy button", () => {
+		show(review([{ type: "diff", diff: "Moved the retry into a queue.", filename: "notes" }]));
+		const text = screen.getByText("Moved the retry into a queue.", { selector: "code" });
+		expect(text.children).toHaveLength(0);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
 	});
 });

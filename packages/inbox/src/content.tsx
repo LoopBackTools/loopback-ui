@@ -1,10 +1,9 @@
-import { CodeHighlighted } from "@cloudflare/kumo/code";
 import type { Block } from "@loopbacktools/client";
 import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { DiffBlock } from "./diff-view.tsx";
-import { CodeLines, CopyButton } from "./review/code.tsx";
+import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
 
@@ -23,14 +22,7 @@ const markdownComponents: Components = {
 		const language = /language-(\S+)/.exec(className ?? "")?.[1];
 		const source = textOf(children).replace(/\n$/, "");
 		if (language === undefined && !source.includes("\n")) return <code>{children}</code>;
-		return (
-			<CodeHighlighted
-				code={source}
-				lang={language ?? "text"}
-				showCopyButton
-				className="loopback-code"
-			/>
-		);
+		return <PlainCode code={source} />;
 	},
 };
 
@@ -41,7 +33,7 @@ const markdownComponents: Components = {
 export const BODY =
 	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
 
-/** Markdown an agent wrote. Links open in a new tab; fenced code is highlighted. */
+/** Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button. */
 export function Prose({
 	text,
 	className = "text-kumo-default",
@@ -76,28 +68,29 @@ function CodeBlock({ block }: { readonly block: Extract<Block, { type: "code" }>
 			</div>
 			<CodeLines
 				code={block.code}
-				{...(block.language === undefined ? {} : { language: block.language })}
 				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
 			/>
 		</figure>
 	);
 }
 
-function BlockView({ block, index }: { readonly block: Block; readonly index: number }) {
+function BlockView({ block }: { readonly block: Block }) {
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (
 				<Prose text={block.text} className={BODY} />
 			) : (
-				<div className="flex flex-col gap-2">
-					<FileName>{block.filename}</FileName>
+				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line. The file
+				// is named to a screen reader, not on screen.
+				<section aria-label={block.filename} className="flex flex-col gap-4">
+					<hr className="mb-2 border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))" />
 					<Prose text={block.text} className={BODY} />
-				</div>
+				</section>
 			);
 		case "code":
 			return <CodeBlock block={block} />;
 		case "diff":
-			return <DiffBlock block={block} index={index} />;
+			return <DiffBlock block={block} />;
 		case "image":
 			return <Picture block={block} />;
 		case "video":
@@ -120,7 +113,7 @@ export function Blocks({ blocks }: { readonly blocks: readonly Block[] }) {
 			{blocks.map((block, index) => (
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
 				// oxlint-disable-next-line react/no-array-index-key
-				<BlockView key={index} block={block} index={index} />
+				<BlockView key={index} block={block} />
 			))}
 		</div>
 	);

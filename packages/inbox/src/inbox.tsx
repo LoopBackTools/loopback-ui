@@ -1,5 +1,4 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import { ShikiProvider } from "@cloudflare/kumo/code";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import {
 	type CSSProperties,
@@ -35,26 +34,6 @@ import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.ts";
 import { Lane } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
-
-/** The languages review code is highlighted in; anything else is shown plain. */
-const LANGUAGES = [
-	"typescript",
-	"tsx",
-	"javascript",
-	"jsx",
-	"json",
-	"html",
-	"css",
-	"python",
-	"bash",
-	"yaml",
-	"toml",
-	"sql",
-	"markdown",
-	"graphql",
-	"hcl",
-	"diff",
-] as const;
 
 /**
  * The list card's right edge, to drag or to focus and move with the arrow keys. It shows itself on
@@ -250,88 +229,86 @@ export function Inbox({
 		<NavigationContext value={{ selectedId, onSelect, hrefFor }}>
 			<RootContext value={root}>
 				<SidebarContext value={{ collapsed: rail, toggle: toggleFolded }}>
-					<ShikiProvider engine="javascript" languages={[...LANGUAGES]}>
+					<div
+						ref={root}
+						className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+					>
 						<div
-							ref={root}
-							className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+							className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+								listShown ? "flex" : "hidden"
+							}`}
 						>
-							<div
-								className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-									listShown ? "flex" : "hidden"
+							<aside
+								style={{ "--sidebar": `${width}px` } as CSSProperties}
+								className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
+									rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 								}`}
 							>
-								<aside
-									style={{ "--sidebar": `${width}px` } as CSSProperties}
-									className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
-										rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+								{header === undefined ? null : <div className="shrink-0">{header}</div>}
+								{banner === undefined || wide ? null : (
+									<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
+								)}
+								{rail ? <RailDivider /> : null}
+								{rail ? null : <UpdateBanner />}
+								{choosing && !rail ? (
+									<div className="shrink-0 px-5 pt-3">
+										<Tabs
+											value={filter}
+											onValueChange={(value) => setFilter(value as Filter)}
+											tabs={[
+												{ value: "all", label: "Everyone's" },
+												{ value: "mine", label: "My agents'" },
+											]}
+										/>
+									</div>
+								) : null}
+								<div
+									className={`min-h-0 flex-1 overflow-y-auto ${
+										rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
 									}`}
 								>
-									{header === undefined ? null : <div className="shrink-0">{header}</div>}
-									{banner === undefined || wide ? null : (
-										<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
-									)}
-									{rail ? <RailDivider /> : null}
-									{rail ? null : <UpdateBanner />}
-									{choosing && !rail ? (
-										<div className="shrink-0 px-5 pt-3">
-											<Tabs
-												value={filter}
-												onValueChange={(value) => setFilter(value as Filter)}
-												tabs={[
-													{ value: "all", label: "Everyone's" },
-													{ value: "mine", label: "My agents'" },
-												]}
-											/>
-										</div>
-									) : null}
-									<div
-										className={`min-h-0 flex-1 overflow-y-auto ${
-											rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
-										}`}
-									>
-										{list}
+									{list}
+								</div>
+								{rail ? (
+									<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+										<FoldButton collapsed onToggle={toggleFolded} />
+										{footer}
 									</div>
-									{rail ? (
-										<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-											<FoldButton collapsed onToggle={toggleFolded} />
-											{footer}
-										</div>
-									) : (
-										<div className="flex shrink-0 items-center gap-2 pt-3">
-											<div className="min-w-0 flex-1">{footer}</div>
-											{wide ? <FoldButton collapsed={false} onToggle={toggleFolded} /> : null}
-										</div>
-									)}
-								</aside>
-								{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
-							</div>
-							<main
-								className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
-							>
-								{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-								{main !== undefined ? (
-									main
-								) : selected !== undefined ? (
-									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
-								) : selectedId !== null && inbox.status === "live" ? (
-									<EmptyState
-										title="Not in the inbox"
-										description="This ask is older than the inbox keeps."
-									/>
 								) : (
-									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
-										{allDone ? (
-											<EmptyState
-												icon={<CheckCircle size={48} weight="duotone" />}
-												title="All done"
-												description="Nothing needs you right now. When an agent asks, it appears here."
-											/>
-										) : null}
+									<div className="flex shrink-0 items-center gap-2 pt-3">
+										<div className="min-w-0 flex-1">{footer}</div>
+										{wide ? <FoldButton collapsed={false} onToggle={toggleFolded} /> : null}
 									</div>
 								)}
-							</main>
+							</aside>
+							{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
 						</div>
-					</ShikiProvider>
+						<main
+							className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+						>
+							{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+							{main !== undefined ? (
+								main
+							) : selected !== undefined ? (
+								<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+							) : selectedId !== null && inbox.status === "live" ? (
+								<EmptyState
+									title="Not in the inbox"
+									description="This ask is older than the inbox keeps."
+								/>
+							) : (
+								<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
+									{allDone ? (
+										<EmptyState
+											icon={<CheckCircle size={48} weight="duotone" />}
+											title="All done"
+											description="Nothing needs you right now. When an agent asks, it appears here."
+										/>
+									) : null}
+								</div>
+							)}
+						</main>
+					</div>
 				</SidebarContext>
 			</RootContext>
 		</NavigationContext>

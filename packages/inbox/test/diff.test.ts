@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { languageOf, parseDiff, splitPath, splitRows } from "../src/diff.ts";
+import { parseDiff, splitPath } from "../src/diff.ts";
 
 const TWO_FILES = `diff --git a/src/retry.ts b/src/retry.ts
 index 3b18e51..a9f2c07 100644
@@ -128,28 +128,11 @@ rename to b.ts
 });
 
 describe("laying a diff out", () => {
-	it("pairs each run of removals with the additions that replaced it, side by side", () => {
-		const [file] = parseDiff("@@ -1,4 +1,3 @@\n a\n-b\n-c\n+B\n d\n");
-		const rows = splitRows(file?.hunks[0]?.lines ?? []);
-		expect(rows.map(({ left, right }) => [left?.text, right?.text])).toEqual([
-			["a", "a"],
-			["b", "B"],
-			["c", undefined],
-			["d", "d"],
-		]);
-	});
-
 	it("sets a file's name apart from its folder", () => {
 		expect(splitPath("src/webhooks/retry.ts")).toEqual({
 			folder: "src/webhooks/",
 			name: "retry.ts",
 		});
 		expect(splitPath("README.md")).toEqual({ folder: "", name: "README.md" });
-	});
-
-	it("highlights a file in its language, and leaves one the inbox doesn't know plain", () => {
-		expect(languageOf("src/retry.ts")).toBe("typescript");
-		expect(languageOf("cloudflare.config.TSX")).toBe("tsx");
-		expect(languageOf("Makefile")).toBeUndefined();
 	});
 });

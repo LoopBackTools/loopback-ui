@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { LineCode, useHighlighted } from "../diff-view.tsx";
 
 /**
  * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column
@@ -15,20 +14,19 @@ const CODE_TEXT = "text-(--loopback-line-text,var(--text-color-kumo-default))";
 const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
 
 /**
- * Lines of code, numbered from where they start in their file and highlighted as their language. A
- * line's number takes the person's pick when `onLine` is given: a click picks the line, and with
- * Shift held runs on from the last one picked. `marked` says which lines a comment is on.
+ * Lines of code, numbered from where they start in their file, plain in AYI-0's greys: code has no
+ * syntax colours, as the boards draw it. A line's number takes the person's pick when `onLine` is
+ * given: a click picks the line, and with Shift held runs on from the last one picked. `marked` says
+ * which lines a comment is on.
  */
 export function CodeLines({
 	code,
-	language,
 	startLine = 1,
 	gutter,
 	onLine,
 	marked,
 }: {
 	readonly code: string;
-	readonly language?: string;
 	/** The file's line the first of these is, as the agent gave it. */
 	readonly startLine?: number;
 	/** What goes beside a line's number, by the line's number. */
@@ -37,7 +35,6 @@ export function CodeLines({
 	readonly marked?: (line: number) => boolean;
 }) {
 	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
-	const html = useHighlighted(lines, language);
 	return (
 		<div className="overflow-x-auto rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2">
 			<div className="inline-flex min-w-full flex-col align-top">
@@ -77,8 +74,8 @@ export function CodeLines({
 								</button>
 							)}
 							<span className={SIDE}>{gutter?.(line)}</span>
-							<code className={`kumo-shiki pr-4 whitespace-pre ${on ? MARKED_TEXT : CODE_TEXT}`}>
-								<LineCode html={html?.[at]} text={text} />
+							<code className={`loopback-code pr-4 whitespace-pre ${on ? MARKED_TEXT : CODE_TEXT}`}>
+								{text === "" ? " " : text}
 							</code>
 						</div>
 					);
@@ -127,5 +124,23 @@ export function CopyButton({ text }: { readonly text: string }) {
 			</svg>
 			{copied ? "Copied" : "Copy"}
 		</button>
+	);
+}
+
+/**
+ * Code with no file and no lines to number, shown as it came: a snippet in markdown, or a diff that
+ * can't be read as one. Plain, in the code box's greys, with a Copy button beside it.
+ */
+export function PlainCode({ code }: { readonly code: string }) {
+	const text = code.replace(/\n$/, "");
+	return (
+		<div className="flex items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
+			<pre className="loopback-code min-w-0 flex-1 overflow-x-auto py-1.5 text-[14px] leading-5 [tab-size:4]">
+				<code className="loopback-code text-(--loopback-line-text,var(--text-color-kumo-default))">
+					{text}
+				</code>
+			</pre>
+			<CopyButton text={text} />
+		</div>
 	);
 }

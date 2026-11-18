@@ -1,4 +1,3 @@
-import { ShikiProvider } from "@cloudflare/kumo/code";
 import type { ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -92,9 +91,7 @@ afterEach(() => {
 const show = (ask: ReviewAsk = review) =>
 	render(
 		<Host>
-			<ShikiProvider engine="javascript" languages={["typescript"]}>
-				<AskDetail ask={ask} />
-			</ShikiProvider>
+			<AskDetail ask={ask} />
 		</Host>,
 	);
 
@@ -120,9 +117,39 @@ describe("a review's blocks", () => {
 		);
 	});
 
-	it("names a markdown block's file above it", () => {
+	it("draws code plain, in the board's grey, with no syntax colours", () => {
 		show();
-		expect(screen.getByText("docs/plan.md")).toBeVisible();
+		const lines = within(codeBlock()).getAllByText(/./, { selector: "code" });
+		expect(lines).toHaveLength(3);
+		for (const line of lines) {
+			expect(line.children).toHaveLength(0);
+			expect(line.className).toContain("--loopback-line-text");
+		}
+	});
+
+	it("sets a file's markdown under a rule, as A48-0 does, naming the file only to a screen reader", () => {
+		show();
+		const doc = screen.getByRole("region", { name: "docs/plan.md" });
+		expect(doc.firstElementChild).toBe(within(doc).getByRole("separator"));
+		expect(
+			within(doc).getByText("A webhook that fails to apply is retried until it lands."),
+		).toBeVisible();
+		expect(screen.queryByText("docs/plan.md")).toBeNull();
+	});
+
+	it("draws fenced code in markdown plain, with a Copy button", () => {
+		show({
+			...review,
+			prompt: {
+				title: "A command",
+				content: [
+					{ type: "markdown", text: "Run this:\n\n```sh\nwrangler deploy --env production\n```" },
+				],
+			},
+		});
+		const command = screen.getByText("wrangler deploy --env production", { selector: "code" });
+		expect(command.children).toHaveLength(0);
+		expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
 	});
 
 	it("outlines an image's regions by their labels", async () => {
@@ -191,12 +218,10 @@ describe("a dot diagram", () => {
 		const user = userEvent.setup();
 		const picked = vi.fn<(id: string) => void>();
 		render(
-			<ShikiProvider engine="javascript" languages={["typescript"]}>
-				<Diagram
-					block={{ type: "diagram", syntax: "dot", source: "digraph { Stripe -> Worker }" }}
-					onNode={picked}
-				/>
-			</ShikiProvider>,
+			<Diagram
+				block={{ type: "diagram", syntax: "dot", source: "digraph { Stripe -> Worker }" }}
+				onNode={picked}
+			/>,
 		);
 		const drawn = await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
 		expect(screen.queryByText(/digraph/)).toBeNull();

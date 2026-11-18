@@ -43,7 +43,6 @@ const SHARED = new Set([
 	"effect/reactivity",
 	"@effect/atom-react",
 	"@cloudflare/kumo",
-	"@cloudflare/kumo/code",
 	"@phosphor-icons/react",
 	"mermaid",
 	"@viz-js/viz",

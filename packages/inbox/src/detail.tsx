@@ -13,7 +13,6 @@ import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useState } from "react";
 import { askKey, type KnownAsk } from "./asks.ts";
 import { Blocks, BODY, Prose } from "./content.tsx";
-import { ReviewDiffs } from "./diff-view.tsx";
 import { useClient, useNavigation } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "./dock.tsx";
 import { draftKey, keptText, useDraft } from "./drafts.ts";
@@ -275,9 +274,7 @@ function ReviewView({
 				)}
 			</header>
 			<div className="pt-6 text-[17px] md:pt-7">
-				<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${askKey(ask)}`}>
-					<Blocks blocks={ask.prompt.content} />
-				</ReviewDiffs>
+				<Blocks blocks={ask.prompt.content} />
 			</div>
 			<Thread ask={ask} />
 		</Frame>
