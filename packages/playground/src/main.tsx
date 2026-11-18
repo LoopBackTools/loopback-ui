@@ -62,10 +62,13 @@ const clientOf = (workspace: string): LoopbackApi => {
  */
 Object.assign(window, { loopbackPlayground: { raise: spaces[0]?.playground.raise } });
 
-/** The passkey prompt hosted shows, as a banner above the ask until it is answered. */
-function Passkey() {
+/**
+ * The passkey prompt hosted shows, as a banner above the ask until it is answered. Not in the Boards
+ * workspace, whose asks are screenshotted against boards that have no banner.
+ */
+function Passkey({ workspace }: { readonly workspace: string }) {
 	const [shown, setShown] = useState(true);
-	if (!shown) return null;
+	if (!shown || workspace === "boards") return null;
 	return (
 		<Notice
 			icon={<Key size={18} />}

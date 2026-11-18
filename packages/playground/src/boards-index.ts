@@ -55,8 +55,8 @@ export const BOARDS: readonly Board[] = [
 		ready: "narrowed it to three",
 	},
 	// Several questions, every one answered and folded: Database picked, Region in the person's own
-	// words, two Checks ticked, then a click outside the questions, which leaves Checks: on the
-	// playground's passkey notice, the one thing on screen a click changes nothing of the ask's.
+	// words, two Checks ticked, then a click outside the questions, which leaves Checks: on Ask back,
+	// which with no comment written only puts the cursor in the dock's box.
 	{
 		id: "8FL-0",
 		page: ASK_QUESTION,
@@ -69,7 +69,7 @@ export const BOARDS: readonly Board[] = [
 			{ click: OPEN_CHECKS },
 			{ click: "Migrations dry run" },
 			{ click: "Backup snapshot" },
-			{ click: "Not now" },
+			{ click: "Ask back" },
 		],
 	},
 	// Several questions, the first answered and folded, the second open.

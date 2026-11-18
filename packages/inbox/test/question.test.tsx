@@ -177,10 +177,17 @@ describe("several questions", () => {
 		expect(within(question(3)).getByText("Pick any")).toBeVisible();
 	});
 
-	it("gives each question its own box for words, never a choice", () => {
+	it("gives each question its own box for words, never a choice", async () => {
+		const user = userEvent.setup();
 		show(several);
 		expect(ownWords(question(1)).tagName).toBe("TEXTAREA");
 		expect(within(question(1)).getAllByRole("button", { name: /^\d/ })).toHaveLength(3);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.click(choice("Frankfurt"));
+		// A question that takes several asks in 8XE-0's words.
+		expect(
+			within(question(3)).getByPlaceholderText("Add your own answer, or a comment").tagName,
+		).toBe("TEXTAREA");
 	});
 
 	it("picks a choice of the first open question by its number", async () => {
@@ -192,6 +199,61 @@ describe("several questions", () => {
 		await user.keyboard("1");
 		expect(within(question(2)).getByText("Frankfurt")).toBeVisible();
 		expect(sent).toHaveLength(0);
+	});
+
+	it("picks by number only where the choices are numbered: not where they are ticked, nor on a phone", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.click(choice("Frankfurt"));
+		await user.keyboard("2");
+		expect(screen.getByRole("checkbox", { name: /Seed check/ })).not.toBeChecked();
+		cleanup();
+		localStorage.clear();
+
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		show(several);
+		await user.keyboard("1");
+		expect(within(question(1)).queryByRole("button", { name: "Change" })).toBeNull();
+		expect(
+			within(question(1)).getByRole("button", { name: /Neon, on the Scale plan/ }),
+		).toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("keeps focus with the questions as they fold and open again", async () => {
+		const user = userEvent.setup();
+		show(several);
+		choice("Neon, on the Scale plan").focus();
+		await user.keyboard("{Enter}");
+		expect(within(question(2)).getByRole("heading", { name: /Which region/ })).toHaveFocus();
+
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.tab(); // onto Checks, which opens as Region folds
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(3)).getByRole("heading", { name: /What should run/ })).toHaveFocus();
+
+		await user.click(within(question(1)).getByRole("button", { name: "Change" }));
+		expect(within(question(1)).getByRole("heading", { name: /Which Postgres host/ })).toHaveFocus();
+
+		// Leaving for the dock's box folds the question and leaves focus where the person put it.
+		await user.click(comment());
+		expect(within(question(1)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(comment()).toHaveFocus();
+	});
+
+	it("puts focus on the last question's Change once every question is folded", async () => {
+		const user = userEvent.setup();
+		show({ ...several, prompt: { questions: [database, region], context: CONTEXT } });
+		choice("Neon, on the Scale plan").focus();
+		await user.keyboard("{Enter}");
+		await user.tab(); // onto Frankfurt
+		await user.keyboard("{Enter}");
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toHaveFocus();
 	});
 
 	it("keeps what was written and picked across a reload", async () => {

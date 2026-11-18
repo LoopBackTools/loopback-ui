@@ -42,7 +42,9 @@ export function Page({
 	);
 	if (use(InAppContext)) return <Sheet>{body}</Sheet>;
 	return (
-		<div className="min-h-full bg-kumo-canvas [--wordmark-ground:var(--color-kumo-canvas)]">
+		// On a wide screen the page sits on the canvas's ground, as the inbox does; a phone's is Kumo's
+		// canvas colour.
+		<div className="min-h-full bg-kumo-canvas [--wordmark-ground:var(--color-kumo-canvas)] md:bg-(--loopback-ground,var(--color-kumo-canvas)) md:[--wordmark-ground:var(--loopback-ground,var(--color-kumo-canvas))]">
 			<header className="hidden h-[84px] items-center px-7 md:flex">
 				<Link to="/" className="rounded-md">
 					<Wordmark />

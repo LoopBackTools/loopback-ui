@@ -35,7 +35,8 @@
  *
  * On a wide screen the inbox is a canvas: a dot grid (`--loopback-ground`, `--loopback-dot`) with the
  * list and the open ask floating on it as cards (`--loopback-card*`), and the reply docked over the
- * ask (`--loopback-dock*`). A phone has no canvas: its pages are Kumo's canvas colour.
+ * ask (`--loopback-dock*`). A phone has no canvas: its pages are Kumo's canvas colour, a shade lighter
+ * than the wide screen's ground, as the phone boards draw them.
  *
  * A question's choices (`--loopback-choice*`, `--loopback-check-edge`), their tags
  * (`--loopback-tag*`), its box for words (`--loopback-box*`, `--loopback-placeholder`), the rules
@@ -117,7 +118,7 @@
 }
 
 :root[data-mode="dark"] {
-	--color-kumo-canvas: #0b0b0d;
+	--color-kumo-canvas: #17181c;
 	--color-kumo-base: #1c1d22;
 	--color-kumo-elevated: #232429;
 	--color-kumo-recessed: #141518;

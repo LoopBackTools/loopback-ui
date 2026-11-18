@@ -275,15 +275,20 @@ function ChoiceRow({
 	);
 }
 
-/** A question's own box for words, under its choices: an answer of the person's own, or a comment on it. */
+/**
+ * A question's own box for words, under its choices: an answer of the person's own, or a comment on
+ * it. One that takes several choices asks for an answer of their own beside them.
+ */
 function OwnWords({
 	value,
 	onChange,
 	disabled,
+	multi,
 }: {
 	readonly value: string;
 	readonly onChange: (value: string) => void;
 	readonly disabled: boolean;
+	readonly multi: boolean;
 }) {
 	return (
 		<textarea
@@ -293,7 +298,9 @@ function OwnWords({
 			}}
 			rows={1}
 			aria-label="Your own words"
-			placeholder="Answer in your own words, or add a comment"
+			placeholder={
+				multi ? "Add your own answer, or a comment" : "Answer in your own words, or add a comment"
+			}
 			value={value}
 			onChange={(event) => onChange(event.target.value)}
 			disabled={disabled}
@@ -340,7 +347,12 @@ function Answers({
 					onPick={() => onPick(option.label)}
 				/>
 			))}
-			<OwnWords value={draft.text} onChange={onWords} disabled={busy} />
+			<OwnWords
+				value={draft.text}
+				onChange={onWords}
+				disabled={busy}
+				multi={question.multiSelect === true}
+			/>
 		</div>
 	);
 }
@@ -365,10 +377,13 @@ function Step({ number, open }: { readonly number: number; readonly open: boolea
 function Folded({
 	label,
 	answer,
+	changeId,
 	onChange,
 }: {
 	readonly label: string;
 	readonly answer: string;
+	/** Its Change link's id, for focus to land on once every question is folded. */
+	readonly changeId: string;
 	readonly onChange: () => void;
 }) {
 	return (
@@ -393,6 +408,7 @@ function Folded({
 				<span className="text-[17px] leading-[26px] text-kumo-default">{answer}</span>
 			</div>
 			<button
+				id={changeId}
 				type="button"
 				onClick={onChange}
 				className={`h-9 shrink-0 rounded-lg px-2 text-[15px] leading-[22px] md:px-3 ${buttonTone.ghost}`}
@@ -448,11 +464,14 @@ function Waiting({
 function Open({
 	number,
 	question,
+	headingId,
 	itemRef,
 	children,
 }: {
 	readonly number: number;
 	readonly question: Question;
+	/** Its heading's id, for focus to land on as the question opens. */
+	readonly headingId: string;
 	readonly itemRef: Ref<HTMLLIElement>;
 	readonly children: ReactNode;
 }) {
@@ -464,8 +483,14 @@ function Open({
 					<span className={`pt-1 ${LABEL}`}>{question.header}</span>
 				)}
 				{/* A question is markdown, and its paragraphs can't sit inside a heading element. */}
-				{/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role */}
-				<div role="heading" aria-level={2} className="pt-1.5">
+				<div
+					id={headingId}
+					// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+					role="heading"
+					aria-level={2}
+					tabIndex={-1}
+					className="pt-1.5 outline-none"
+				>
 					<Prose text={question.question} className={OPEN_QUESTION} />
 				</div>
 				{question.multiSelect === true ? (
@@ -563,6 +588,8 @@ function Answering({
 	const ready = answers.length === questions.length;
 	const words = comment.trim();
 	const commentBox = useRef<HTMLTextAreaElement | null>(null);
+	const wide = useWide();
+	const id = useId();
 
 	const answeredWith = (answering: readonly QuestionAnswer[]): ReplyBody => ({
 		outcome: "answered",
@@ -601,7 +628,29 @@ function Answering({
 			? chosen
 			: (keys.find((key) => !isFolded(key)) ?? null);
 
+	// Where focus goes as questions fold and open: a question folding or opening takes away what
+	// had focus in the list, so focus follows to the question then open, or, once every question
+	// is folded, to the Change of the one that just folded. Focus anywhere else, as in the dock's
+	// box, stays where the person put it.
+	const list = useRef<HTMLOListElement | null>(null);
+	const follow = useRef<string | null>(null);
+	const keepFocus = (key: string) => {
+		const active = document.activeElement;
+		if (active !== null && list.current?.contains(active) === true) follow.current = key;
+	};
+	useEffect(() => {
+		const key = follow.current;
+		if (key === null) return;
+		follow.current = null;
+		document
+			.getElementById(
+				open === null ? `${id}-change-${keys.indexOf(key)}` : `${id}-heading-${keys.indexOf(open)}`,
+			)
+			?.focus();
+	});
+
 	const fold = (key: string) => {
+		keepFocus(key);
 		setFolded((was) => new Set(was).add(key));
 		setChosen((was) => (was === key ? null : was));
 	};
@@ -611,11 +660,13 @@ function Answering({
 	};
 	const reopen = (key: string) => {
 		leave();
+		keepFocus(key);
 		setFolded((was) => new Set([...was].filter((each) => each !== key)));
 		setChosen(key);
 	};
 	const goTo = (key: string) => {
 		leave();
+		keepFocus(key);
 		setChosen(key);
 	};
 
@@ -661,7 +712,8 @@ function Answering({
 		};
 	});
 
-	// 1 to 6 pick a choice of the open question, while no box for words has focus.
+	// 1 to 6 pick a choice of the open question by the number it shows: on a wide screen, where the
+	// question takes one choice, and while no box for words has focus.
 	useInboxKeys((event) => {
 		if (busy || event.metaKey || event.ctrlKey || event.altKey || !/^[1-6]$/.test(event.key))
 			return;
@@ -671,7 +723,9 @@ function Answering({
 		)
 			return;
 		const index = open === null ? -1 : keys.indexOf(open);
-		const option = questions[index]?.options?.[Number(event.key) - 1];
+		const question = questions[index];
+		if (!wide || question === undefined || question.multiSelect === true) return;
+		const option = question.options?.[Number(event.key) - 1];
 		if (option === undefined) return;
 		event.preventDefault();
 		pick(index, option.label);
@@ -684,7 +738,6 @@ function Answering({
 		: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
 			? "Picking a choice sends it, with any comment you've written"
 			: null;
-	const wide = useWide();
 
 	const answersFor = (index: number, className: string) => {
 		const question = questions[index];
@@ -751,7 +804,7 @@ function Answering({
 		>
 			<Head ask={ask} />
 			{several ? (
-				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+				<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
 					{questions.map((question, index) => {
 						const key = keys[index] ?? String(index + 1);
 						if (isFolded(key)) {
@@ -760,6 +813,7 @@ function Answering({
 									key={key}
 									label={labelOf(question, index)}
 									answer={answerLine(answerOf(question, key, drafts[key]))}
+									changeId={`${id}-change-${index}`}
 									onChange={() => reopen(key)}
 								/>
 							);
@@ -775,7 +829,13 @@ function Answering({
 							);
 						}
 						return (
-							<Open key={key} number={index + 1} question={question} itemRef={openItem}>
+							<Open
+								key={key}
+								number={index + 1}
+								question={question}
+								headingId={`${id}-heading-${index}`}
+								itemRef={openItem}
+							>
 								{answersFor(index, "pt-4 md:pt-5")}
 							</Open>
 						);
