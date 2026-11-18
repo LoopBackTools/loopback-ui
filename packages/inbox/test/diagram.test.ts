@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+/// <reference types="node" />
+import nodeConsole from "node:console";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	cleanSvg,
 	cleanSvgElement,
+	inertCss,
 	MERMAID,
-	mermaidSource,
 	mountSvg,
 	nodeIdOf,
 } from "../src/review/diagram.tsx";
@@ -89,6 +91,10 @@ describe("a drawn diagram on the page", () => {
 	it.each(Object.entries(HIDDEN))(
 		"keeps markup hidden in a %s from reaching the page",
 		(_kind, svg) => {
+			// What a payload leaves in a <style> is its markup as text, which jsdom says it can't read
+			// as CSS, as a browser would ignore it. That note is all it may say. jsdom says it on Node's
+			// own console, which it holds from before the test's.
+			const notes = vi.spyOn(nodeConsole, "error").mockImplementation(() => {});
 			const html = document.createElement("div");
 			document.body.append(html);
 			html.innerHTML = cleanSvg(svg);
@@ -96,6 +102,8 @@ describe("a drawn diagram on the page", () => {
 			const host = mounted(svg);
 			expect(host.shadowRoot?.querySelector("img, [onerror]")).toBeNull();
 			expect(document.querySelector("img, [onerror]")).toBeNull();
+			for (const [note] of notes.mock.calls) expect(String(note)).toMatch(/Could not parse CSS/);
+			notes.mockRestore();
 		},
 	);
 
@@ -136,14 +144,16 @@ describe("a drawn diagram on the page", () => {
 });
 
 describe("a Mermaid source", () => {
-	it("lets no %%{init}%% change the theme's CSS, font size, colours or labels", async () => {
+	it("lets no %%{init}%% change the theme's CSS, any font or font size, colours or labels", async () => {
 		const { default: mermaid } = await import("mermaid");
 		mermaid.initialize(MERMAID);
 		await mermaid.parse(
 			[
 				'%%{init: {"themeCSS": "body { display: none }", "fontSize": 9, "fontFamily": "x",',
 				' "themeVariables": {"fontSize": "9px", "primaryColor": "#f6821f"}, "htmlLabels": true,',
-				' "flowchart": {"htmlLabels": true, "useMaxWidth": true}}}%%',
+				' "flowchart": {"htmlLabels": true, "useMaxWidth": true},',
+				' "sequence": {"messageFontSize": 9, "actorFontSize": 9, "noteFontSize": 9,',
+				' "messageFontFamily": "Comic Sans MS"}, "c4": {"personFontSize": 9}}}%%',
 				"flowchart LR",
 				"  A --> B",
 			].join("\n"),
@@ -157,21 +167,63 @@ describe("a Mermaid source", () => {
 		expect(config.htmlLabels).toBe(false);
 		expect(config.flowchart?.htmlLabels ?? false).toBe(false);
 		expect(config.flowchart?.useMaxWidth).toBe(false);
+		expect(config.sequence?.messageFontSize).not.toBe(9);
+		expect(config.sequence?.actorFontSize).not.toBe(9);
+		expect(config.sequence?.noteFontSize).not.toBe(9);
+		expect(config.sequence?.messageFontFamily).not.toBe("Comic Sans MS");
+		expect(config.c4?.personFontSize).not.toBe(9);
+	});
+});
+
+/**
+ * CSS that would fetch from elsewhere, each hidden a way the CSS parser undoes: escapes it decodes,
+ * and a removal that would join what is left into a new `url(` or `@import`.
+ */
+const HIDDEN_FETCHES = {
+	"an escaped @import": '<style>@\\69mport "https://evil.test/a.css";</style>',
+	"an @import split by another": '<style>@imp@import;ort "https://evil.test/b.css";</style>',
+	"an escaped url( in a style element":
+		"<style>svg { background: u\\72l(https://evil.test/c.png) }</style>",
+	"an escaped url( in a style attribute":
+		'<rect style="mask-image: u\\72l(https://evil.test/d.png)"/>',
+	"an escaped url( in a paint attribute": '<rect fill="u\\72l(https://evil.test/e.svg#p)"/>',
+	"a url( escaped from its first letter":
+		"<style>svg { background: \\75rl(https://evil.test/f.png) }</style>",
+	"a url( split by an @import":
+		"<style>.a { fill: u@import;rl(https://evil.test/g.svg#p) }</style>",
+	"a url( split by a @font-face":
+		"<style>.a { fill: u@font-face{}rl(https://evil.test/h.svg#p) }</style>",
+	"an image-set": '<style>svg { background: image-set("https://evil.test/i.png" 1x) }</style>',
+	"an escaped image-set":
+		'<style>svg { background: \\69mage-set("https://evil.test/j.png" 1x) }</style>',
+} as const;
+
+describe("a drawn diagram's CSS", () => {
+	// What is left is what the CSS parser reads: nothing that fetches, and no escape that could
+	// decode into it. (A piece like `@imp ort "https://…"` may stay, as inert as any unknown rule.)
+	it.each(Object.entries(HIDDEN_FETCHES))("keeps out %s", (_kind, markup) =>
+		expect(cleanSvg(svgOf(markup))).not.toMatch(/url\(|@import|@font-face|image-set\(|\\/i),
+	);
+
+	it("leaves CSS that fetches nothing exactly as written, escapes and all", () => {
+		const css =
+			'.label { font-family: "a\\62 c"; } .m { marker-end: url(#arrow) } .n { fill: url("#g") }';
+		expect(inertCss(css)).toBe(css);
 	});
 
-	it("names no outside image or style for Mermaid to fetch as it draws", () => {
-		const source = mermaidSource(
-			[
-				"flowchart LR",
-				'  A@{ img: "https://evil.test/i.png", label: "A" }',
-				"  B@{ 'img': 'https://evil.test/j.png' }",
-				"  classDef c fill:url(https://evil.test/p.png)",
-				"  style A background:u\\rl(https://evil.test/e.png)",
-				"  A --> B",
-			].join("\n"),
+	it("keeps a diagram's rules off the element it is drawn in", () => {
+		const out = cleanSvg(
+			svgOf(
+				"<style>:host { position: fixed; inset: 0 } :host-context(body) svg { opacity: 0 } :\\68 ost { z-index: 9 }</style>",
+			),
 		);
-		expect(source).not.toMatch(/evil/);
-		expect(source).toContain("A --> B");
-		expect(mermaidSource("flowchart LR\n  A --> B")).toBe("flowchart LR\n  A --> B");
+		expect(out).not.toMatch(/host|\\68/i);
+	});
+
+	it("holds what the diagram draws to its own box", () => {
+		const host = mounted(svgOf("<text>t</text>"));
+		expect(host.shadowRoot?.querySelector("style")?.textContent).toMatch(
+			/:host \{[^}]*contain: paint !important/,
+		);
 	});
 });

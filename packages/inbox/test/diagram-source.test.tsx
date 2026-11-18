@@ -1,0 +1,28 @@
+import { cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { Diagram } from "../src/review/diagram.tsx";
+
+/** Mermaid, as far as the inbox uses it: the sources it is asked to draw, and an SVG for each. */
+const drawn: string[] = [];
+vi.mock("mermaid", () => ({
+	default: {
+		initialize: () => {},
+		render: async (_id: string, source: string) => {
+			drawn.push(source);
+			return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>' };
+		},
+	},
+}));
+
+afterEach(cleanup);
+
+it("gives Mermaid the agent's source as written, a diagram about CSS included", async () => {
+	const source = [
+		"flowchart LR",
+		'  A["Sass @import rules"] --> B["background url(x.png)"]',
+		'  B --> C["C:\\\\temp"]',
+	].join("\n");
+	const { container } = render(<Diagram block={{ type: "diagram", syntax: "mermaid", source }} />);
+	await waitFor(() => expect(container.querySelector("[data-drawn]")).not.toBeNull());
+	expect(drawn).toEqual([source]);
+});
