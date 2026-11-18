@@ -628,20 +628,23 @@ function Answering({
 			? chosen
 			: (keys.find((key) => !isFolded(key)) ?? null);
 
-	// Where focus goes as questions fold and open: a question folding or opening takes away what
-	// had focus in the list, so focus follows to the question then open, or, once every question
-	// is folded, to the Change of the one that just folded. Focus anywhere else, as in the dock's
-	// box, stays where the person put it.
+	// Where focus goes as questions fold and open. When a question folding or opening takes away the
+	// element in the list that had focus, focus follows to the question then open, or, once every
+	// question is folded, to the Change of the one that just folded. Focus on anything still there,
+	// such as an earlier Change the person tabbed back to, or the dock's box, stays where they put it.
 	const list = useRef<HTMLOListElement | null>(null);
-	const follow = useRef<string | null>(null);
+	const follow = useRef<{ readonly key: string; readonly from: Element } | null>(null);
 	const keepFocus = (key: string) => {
 		const active = document.activeElement;
-		if (active !== null && list.current?.contains(active) === true) follow.current = key;
+		if (active !== null && list.current?.contains(active) === true) {
+			follow.current = { key, from: active };
+		}
 	};
 	useEffect(() => {
-		const key = follow.current;
-		if (key === null) return;
+		if (follow.current === null) return;
+		const { key, from } = follow.current;
 		follow.current = null;
+		if (from.isConnected) return;
 		document
 			.getElementById(
 				open === null ? `${id}-change-${keys.indexOf(key)}` : `${id}-heading-${keys.indexOf(open)}`,

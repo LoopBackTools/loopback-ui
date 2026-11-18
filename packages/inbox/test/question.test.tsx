@@ -246,6 +246,17 @@ describe("several questions", () => {
 		expect(comment()).toHaveFocus();
 	});
 
+	it("keeps focus on an earlier Change reached by Shift+Tab, folding the answered question it left", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		choice("Frankfurt").focus();
+		await user.tab({ shift: true }); // back onto Database's Change
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(1)).getByRole("button", { name: "Change" })).toHaveFocus();
+	});
+
 	it("puts focus on the last question's Change once every question is folded", async () => {
 		const user = userEvent.setup();
 		show({ ...several, prompt: { questions: [database, region], context: CONTEXT } });
