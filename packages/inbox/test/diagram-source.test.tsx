@@ -6,6 +6,7 @@ import { Diagram } from "../src/review/diagram.tsx";
 const drawn: string[] = [];
 vi.mock("mermaid", () => ({
 	default: {
+		mermaidAPI: { defaultConfig: {} },
 		initialize: () => {},
 		render: async (_id: string, source: string) => {
 			drawn.push(source);
@@ -25,4 +26,15 @@ it("gives Mermaid the agent's source as written, a diagram about CSS included", 
 	const { container } = render(<Diagram block={{ type: "diagram", syntax: "mermaid", source }} />);
 	await waitFor(() => expect(container.querySelector("[data-drawn]")).not.toBeNull());
 	expect(drawn).toEqual([source]);
+});
+
+it("contains a drawn diagram from outside its shadow tree, where its CSS can't reach, and lets a wide one scroll", async () => {
+	const { container } = render(
+		<Diagram block={{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  A --> B" }} />,
+	);
+	await waitFor(() => expect(container.querySelector("[data-drawn]")).not.toBeNull());
+	const host = container.querySelector("[data-drawn]");
+	expect(host?.parentElement?.className).toContain("[contain:paint]");
+	// The host is as wide as what it draws, so its box, not the host's own clip, takes the overflow.
+	expect(host?.className).toContain("w-max");
 });

@@ -66,10 +66,17 @@ const linksOut = (attribute: Attr) =>
 	attribute.localName.toLowerCase() === "href" && !attribute.value.trim().startsWith("#");
 
 /**
- * What in CSS can fetch from elsewhere (an import, a font face, a `url()`, an image set) or reach
- * the element the diagram is drawn in (`:host`, `:host-context`).
+ * What lets CSS hide a token from a plain scan: an escape, a comment, a CR or a form feed (the browser
+ * ends a string at one, where a scanner may not), or a CR written as a character reference.
  */
-const REACHES = /@import\b|@font-face\b|(?:-webkit-)?image-set\(|url\(|:host(?:-context)?\b/gi;
+const UNREADABLE = /[\\\r\f]|\/\*|&#(?:13|x0*d);?/i;
+
+/**
+ * What in CSS can fetch from elsewhere (an import, a font face, a `url()`, an image set, `src()`,
+ * `image()`, a cross-fade) or reach the element the diagram is drawn in (`:host`, `:host-context`).
+ */
+const REACHES =
+	/@import\b|@font-face\b|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|\bimage\(|\bsrc\(|url\(|:host(?:-context)?/gi;
 
 /** A `url()` to a part of the drawing itself, as a marker or a gradient is: one that fetches nothing. */
 const OWN = /^url\(\s*["']?\s*#/i;
@@ -103,97 +110,35 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
 };
 
 /**
- * CSS with its comments gone, each a space as it is to the CSS parser: comments separate what is
- * either side of them. Strings and escaped characters are passed over, as the parser reads them.
+ * CSS that fetches nothing from elsewhere and can't reach the element the diagram is drawn in, or
+ * `null` for CSS to drop whole.
+ *
+ * CSS with an escape, a comment, a CR or a form feed is refused: each lets the browser read a token
+ * where a plain scan sees none, and none of Mermaid's or Graphviz's own output has one. Without them,
+ * every `url(`, `@import`, image set or `:host` the browser reads is written out in full, so one
+ * case-blind scan finds them all. Each goes: an import or a font face whole, a call for `none`, a
+ * `:host` for a space, so nothing either side can join into another. CSS with nothing to take out
+ * comes back exactly as written.
  */
-const withoutComments = (css: string): string => {
+export const inertCss = (css: string): string | null => {
+	if (UNREADABLE.test(css)) return null;
 	let out = "";
-	let quote: string | null = null;
-	for (let at = 0; at < css.length; at++) {
-		const char = css[at] ?? "";
-		if (char === "\\") {
-			out += css.slice(at, at + 2);
-			at += 1;
-		} else if (quote !== null) {
-			if (char === quote || char === "\n") quote = null;
-			out += char;
-		} else if (char === '"' || char === "'") {
-			quote = char;
-			out += char;
-		} else if (char === "/" && css[at + 1] === "*") {
-			const end = css.indexOf("*/", at + 2);
-			at = end === -1 ? css.length : end + 1;
-			out += " ";
-		} else {
-			out += char;
-		}
-	}
-	return out;
-};
-
-/**
- * CSS with its escapes decoded, as CSS Syntax 4.3.7 decodes them: up to six hex digits and one
- * whitespace after them for a code point (U+FFFD for none there can be), or the character escaped. An
- * escaped line break is no escape, and stays.
- */
-const decoded = (css: string): string =>
-	css.replace(
-		/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|([^\n\r\f0-9a-f]))/gi,
-		(_escape, hex: string | undefined, char: string | undefined) => {
-			if (hex === undefined) return char ?? "";
-			const code = Number.parseInt(hex, 16);
-			return code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff
-				? "\ufffd"
-				: String.fromCodePoint(code);
-		},
-	);
-
-/**
- * One pass over CSS, its comments dropped and its escapes decoded: every import, font face, image
- * set and `url()` that doesn't point at a part of the drawing gone, and every `:host`. A space stands
- * where each was, or `none` for a call, so what is either side can't join into another.
- */
-const pass = (css: string): { readonly text: string; readonly removed: boolean } => {
-	const plain = decoded(withoutComments(css));
-	let text = "";
 	let at = 0;
-	let removed = false;
-	for (const match of plain.matchAll(REACHES)) {
+	for (const match of css.matchAll(REACHES)) {
 		const start = match.index;
 		const token = match[0].toLowerCase();
-		if (start < at || (token === "url(" && OWN.test(plain.slice(start)))) continue;
+		if (start < at || (token === "url(" && OWN.test(css.slice(start)))) continue;
 		const end = token.startsWith(":host")
 			? start + token.length
 			: endOf(
-					plain,
+					css,
 					start,
 					token === "@import" ? "import" : token === "@font-face" ? "block" : "call",
 				);
-		text += `${plain.slice(at, start)}${token.endsWith("(") ? " none " : " "}`;
+		out += `${css.slice(at, start)}${token.endsWith("(") ? " none " : " "}`;
 		at = end;
-		removed = true;
 	}
-	return { text: text + plain.slice(at), removed };
-};
-
-/**
- * CSS that fetches nothing from elsewhere and can't reach the element the diagram is drawn in: no
- * `@import`, no `@font-face`, no `:host`, and every `url()` and image set that doesn't point at a part
- * of the drawing gone. Each pass drops comments and decodes escapes first, as the CSS parser does, so
- * neither can hide one; passes repeat until the text stops changing, so a removal can't leave the
- * pieces of another. CSS with nothing to take out comes back exactly as written.
- */
-export const inertCss = (css: string): string => {
-	let text = css;
-	let changed = false;
-	for (;;) {
-		const next = pass(text);
-		if (next.removed) changed = true;
-		if (!next.removed && next.text === text) break;
-		if (!changed) break;
-		text = next.text;
-	}
-	return changed ? text : css;
+	return at === 0 ? css : out + css.slice(at);
 };
 
 /** Whether a node is an element. A parsed SVG document has no window, so no `Element` to compare by. */
@@ -202,19 +147,17 @@ const isElement = (node: Node): node is Element => node.nodeType === node.ELEMEN
 /**
  * Takes from an element, and from everything in it, what would run, navigate or fetch: elements in a
  * namespace other than the drawing's, or not among `KEPT`; handlers and links out; and from CSS, in
- * `style` elements and every attribute, whatever fetches from elsewhere (`inertCss`). Comments and
+ * `style` elements and every attribute, whatever fetches from elsewhere (`inertCss`), a `style`
+ * emptied and an attribute dropped where its CSS can't be read as the browser reads it. Comments and
  * processing instructions go, and CDATA becomes plain text: an HTML parser would read any of them as
  * markup. Its attributes and children are copied first: both are live, and taking one out would skip
  * the next.
  */
 const clean = (element: Element, namespace: string | null) => {
 	for (const attribute of Array.from(element.attributes)) {
-		if (isHandler(attribute) || linksOut(attribute)) {
-			element.removeAttributeNode(attribute);
-		} else {
-			const inert = inertCss(attribute.value);
-			if (inert !== attribute.value) attribute.value = inert;
-		}
+		const inert = isHandler(attribute) || linksOut(attribute) ? null : inertCss(attribute.value);
+		if (inert === null) element.removeAttributeNode(attribute);
+		else if (inert !== attribute.value) attribute.value = inert;
 	}
 	for (const child of Array.from(element.childNodes)) {
 		if (child.nodeType === child.TEXT_NODE) continue;
@@ -239,7 +182,7 @@ const clean = (element: Element, namespace: string | null) => {
 		}
 	}
 	if (element.localName.toLowerCase() === "style") {
-		element.textContent = inertCss(element.textContent ?? "");
+		element.textContent = inertCss(element.textContent ?? "") ?? "";
 	}
 };
 
@@ -268,10 +211,46 @@ export const cleanSvg = (svg: string): string => {
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
+/** The smallest size a word is set at anywhere in the inbox. */
+const SMALLEST = 14;
+
+/** The size the smallest word of a drawn diagram is on screen, in px: what it is set at, as drawn. */
+const smallestWord = (svg: SVGSVGElement): number => {
+	const view = svg.ownerDocument.defaultView;
+	let smallest = Number.POSITIVE_INFINITY;
+	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
+		const size = Number.parseFloat(view?.getComputedStyle(text).fontSize ?? "");
+		// jsdom lays nothing out, and has no screen to measure against.
+		const matrix = "getScreenCTM" in text ? text.getScreenCTM() : null;
+		if ((text.textContent ?? "").trim() !== "" && matrix !== null && size > 0) {
+			smallest = Math.min(smallest, size * Math.hypot(matrix.a, matrix.b));
+		}
+	}
+	return smallest;
+};
+
+/**
+ * Scales a drawn diagram so its smallest word is 14px on screen, as every word in the inbox is, from
+ * whatever set it smaller: Mermaid's own defaults (a gantt chart's 10px), a `classDef`, a transform.
+ * A diagram that grows wider than the card scrolls sideways in its box. Gives the scale it set.
+ */
+export const legible = (svg: SVGSVGElement): number => {
+	const smallest = smallestWord(svg);
+	if (!Number.isFinite(smallest) || smallest >= SMALLEST - 0.01) return 1;
+	const scale = SMALLEST / smallest;
+	const { width, height } = svg.getBoundingClientRect();
+	svg.style.setProperty("width", `${width * scale}px`);
+	svg.style.setProperty("height", `${height * scale}px`);
+	svg.style.setProperty("max-width", "none");
+	return scale;
+};
+
 /**
  * Draws a cleaned SVG in `host`'s shadow root: copied in as nodes, so the page never reads it as HTML,
  * in a tree of its own, so no rule of its styles can reach the page, and held to the host's box, so
- * nothing it draws can cover the page. `pickable` shows its nodes take a click.
+ * nothing it draws can cover the page, and scaled until no word is under 14px (`legible`). `Diagram`
+ * also contains the box the host sits in, from outside the shadow tree. `pickable` shows its nodes take
+ * a click.
  */
 export const mountSvg = (host: HTMLElement, svg: SVGSVGElement, pickable = false): void => {
 	const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
@@ -282,7 +261,9 @@ export const mountSvg = (host: HTMLElement, svg: SVGSVGElement, pickable = false
 	frame.textContent = `:host { contain: paint !important; } svg { display: block; flex-shrink: 0; }${
 		pickable ? " g.node { cursor: pointer; }" : ""
 	}`;
-	root.replaceChildren(frame, host.ownerDocument.importNode(svg, true));
+	const drawn = host.ownerDocument.importNode(svg, true);
+	root.replaceChildren(frame, drawn);
+	legible(drawn);
 };
 
 /** Mermaid's id for a flowchart's node: `flowchart-<id>-<n>`, after the diagram's own id. */
@@ -305,102 +286,13 @@ const FONT = "system-ui, sans-serif";
 /** A diagram's natural size, never shrunk to fit: shrinking it would set its words under 14px. */
 const NATURAL = { useMaxWidth: false } as const;
 
-/** The keys of Mermaid 12.3's config that set a diagram type's own font, size or weight. */
-const MERMAID_FONT_KEYS = [
-	"actorFontFamily",
-	"actorFontSize",
-	"actorFontWeight",
-	"axisFontSize",
-	"boundaryFontFamily",
-	"boundaryFontSize",
-	"boundaryFontWeight",
-	"componentFontFamily",
-	"componentFontSize",
-	"componentFontWeight",
-	"component_dbFontFamily",
-	"component_dbFontSize",
-	"component_dbFontWeight",
-	"component_queueFontFamily",
-	"component_queueFontSize",
-	"component_queueFontWeight",
-	"containerFontFamily",
-	"containerFontSize",
-	"containerFontWeight",
-	"container_dbFontFamily",
-	"container_dbFontSize",
-	"container_dbFontWeight",
-	"container_queueFontFamily",
-	"container_queueFontSize",
-	"container_queueFontWeight",
-	"external_componentFontFamily",
-	"external_componentFontSize",
-	"external_componentFontWeight",
-	"external_component_dbFontFamily",
-	"external_component_dbFontSize",
-	"external_component_dbFontWeight",
-	"external_component_queueFontFamily",
-	"external_component_queueFontSize",
-	"external_component_queueFontWeight",
-	"external_containerFontFamily",
-	"external_containerFontSize",
-	"external_containerFontWeight",
-	"external_container_dbFontFamily",
-	"external_container_dbFontSize",
-	"external_container_dbFontWeight",
-	"external_container_queueFontFamily",
-	"external_container_queueFontSize",
-	"external_container_queueFontWeight",
-	"external_personFontFamily",
-	"external_personFontSize",
-	"external_personFontWeight",
-	"external_systemFontFamily",
-	"external_systemFontSize",
-	"external_systemFontWeight",
-	"external_system_dbFontFamily",
-	"external_system_dbFontSize",
-	"external_system_dbFontWeight",
-	"external_system_queueFontFamily",
-	"external_system_queueFontSize",
-	"external_system_queueFontWeight",
-	"labelFontSize",
-	"legendFontSize",
-	"messageFontFamily",
-	"messageFontSize",
-	"messageFontWeight",
-	"noteFontFamily",
-	"noteFontSize",
-	"noteFontWeight",
-	"personFontFamily",
-	"personFontSize",
-	"personFontWeight",
-	"pointLabelFontSize",
-	"quadrantLabelFontSize",
-	"sectionFontSize",
-	"systemFontFamily",
-	"systemFontSize",
-	"systemFontWeight",
-	"system_dbFontFamily",
-	"system_dbFontSize",
-	"system_dbFontWeight",
-	"system_queueFontFamily",
-	"system_queueFontSize",
-	"system_queueFontWeight",
-	"taskFontFamily",
-	"taskFontSize",
-	"titleFontFamily",
-	"titleFontSize",
-	"usecaseFontFamily",
-	"usecaseFontSize",
-	"usecaseFontWeight",
-] as const;
-
 /**
  * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than
  * HTML in a `foreignObject` (which `cleanSvg` takes out), flat, at its natural size, and in the
  * inbox's greys. `secure` holds all of that against an agent's `%%{init}%%` or front matter: Mermaid
- * drops those keys from a directive, at any depth, so no source can set the theme's CSS, any font,
- * size or weight, the colours, HTML labels or a diagram shrunk to fit. (A source's own `classDef` and
- * `style` still style its nodes.)
+ * drops those keys from a directive, at any depth, so no source can set the theme's CSS, the
+ * colours, HTML labels or a diagram shrunk to fit; `mermaidConfig` adds every font, size and weight.
+ * (A source's own `classDef` and `style` still style its nodes; `legible` keeps its words 14px.)
  *
  * What Mermaid fetches while it lays a diagram out is not stopped here. It draws in the page before
  * `cleanSvg` sees the result, and a source can name a picture or a stylesheet in ways no rewriting of
@@ -427,9 +319,6 @@ export const MERMAID: MermaidConfig = {
 		"look",
 		"darkMode",
 		"useMaxWidth",
-		"fontWeight",
-		// Each diagram type's own fonts and sizes, from Mermaid 12.3's config schema.
-		...MERMAID_FONT_KEYS,
 	],
 	suppressErrorRendering: true,
 	htmlLabels: false,
@@ -456,6 +345,30 @@ export const MERMAID: MermaidConfig = {
 		edgeLabelBackground: "#0f1013",
 	},
 };
+
+/** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
+export const fontKeys = (config: object): readonly string[] => {
+	const found = new Set<string>();
+	const walk = (value: unknown) => {
+		if (value === null || typeof value !== "object") return;
+		for (const [key, inner] of Object.entries(value)) {
+			if (/font|size|weight/i.test(key)) found.add(key);
+			walk(inner);
+		}
+	};
+	walk(config);
+	return [...found];
+};
+
+/**
+ * `MERMAID` with every font, size and weight Mermaid's own defaults name added to `secure`, so no
+ * directive or front matter sets one, in any diagram type, this Mermaid or a later one
+ * (`sequence.messageFontSize`, `quadrantChart.xAxisLabelFontSize` and the rest).
+ */
+export const mermaidConfig = (defaults: object): MermaidConfig => ({
+	...MERMAID,
+	secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
+});
 
 /**
  * Dot's defaults, as Mermaid's: a source's own attributes still win. Graphviz sizes in points, which
@@ -484,7 +397,7 @@ let drawn = 0;
 
 const loadMermaid = () => {
 	mermaid ??= import("mermaid").then(({ default: loaded }) => {
-		loaded.initialize(MERMAID);
+		loaded.initialize(mermaidConfig(loaded.mermaidAPI.defaultConfig));
 		return loaded;
 	});
 	return mermaid;
@@ -550,7 +463,9 @@ export function Diagram({
 			{svg === null ? (
 				<CodeLines code={source} />
 			) : (
-				<div className="overflow-x-auto rounded-xl border border-(--loopback-figure-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-6 py-5">
+				// Paint containment here, outside the shadow tree, which nothing in it can style: whatever
+				// the diagram's CSS does to its host, it stays inside this box.
+				<div className="overflow-x-auto rounded-xl border border-(--loopback-figure-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-6 py-5 [contain:paint]">
 					{/*
 					 * The SVG is drawn in the page, not as an <img>, so a click can find the node it is on: in
 					 * a shadow root, by `mountSvg`.
@@ -561,7 +476,9 @@ export function Diagram({
 						role="img"
 						aria-label={block.caption ?? "A diagram"}
 						data-drawn=""
-						className="flex justify-center-safe"
+						// As wide as the drawing, so its box scrolls past the card's edge: the host's paint
+						// containment would clip what spills out of it, not let the box scroll to it.
+						className="flex w-max min-w-full justify-center-safe"
 						{...(onNode === undefined
 							? {}
 							: {
