@@ -24,6 +24,7 @@
 - A page marked in-app, opened by someone in no workspace, is drawn on its own rather than replaced by the offer of a new workspace.
 - `Extensions.useCover(workspace)`: something of the deployment's drawn beside the list in place of the ask that would open by itself, while no ask or page is open. Hosted draws its wall there. An ask the person opens, or a page, comes first.
 - The inbox exports `asker(ask, me)` ("Claude Code", "Priya's agent", "Your agent") and `headline(ask)`, so a deployment can draw asks in its own parts in the inbox's words.
+- Built on revision 4 of the contract, vendored from loopback-server by `pnpm vendor:server <checkout>`. A question ask with one question and a review are answered as revision 4 asks: every reply names the version it answers, and an answer names its question by its header or number. The thread shows the agent's message, and its reason when it closed an ask. `headline` names a question ask by its questions' headers, listed, or by its first question. The inbox exports `askKey`, the one key an ask goes by in lists, selections, drafts and notifications, and `KnownAsk`.
 
 ### Breaking
 
@@ -32,3 +33,4 @@
 - The `Banner` extension is drawn above whatever is open beside the list, as wide as it, and on a phone at the top of the list, rather than across the top of the page.
 - The app's catch-all no longer opens the inbox. A path it doesn't know, and no deployment page claims, shows "Nothing here" with a link to the inbox, and needs no one signed in. `/` still opens the preferred workspace.
 - `followSystemTheme` is gone. A deployment starts its page dark (`data-mode="dark"` on `<html>`, with `<meta name="color-scheme" content="dark">`), and the system's preference is no longer followed.
+- The inbox reads revision 4 of the contract, and needs `@loopbacktools/client` from that line. Briefings are gone: revision 4 upgrades them to reviews. A question ask with several questions, an action and an update show as an ask the inbox can't draw yet.

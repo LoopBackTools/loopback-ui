@@ -5,9 +5,10 @@ import { useAttention, useNotifications } from "../src/attention.ts";
 
 const ask = (id: string, question: string): Ask => ({
 	kind: "question",
-	prompt: { question, options: [], multiple: false },
+	prompt: { questions: [{ question }] },
 	id,
 	status: "awaiting_human",
+	version: 1,
 	waiting: true,
 	project: "billing-api",
 	thread: [],

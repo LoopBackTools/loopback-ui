@@ -1,0 +1,45 @@
+import type { ActionAsk, Question, QuestionAsk } from "@loopbacktools/client";
+import { describe, expect, it } from "vitest";
+import { askKey, headline } from "../src/asks.ts";
+
+const common = {
+	id: "qa7mzdab",
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "billing-api",
+	thread: [],
+	createdAt: "2026-11-18T10:00:00.000Z",
+	updatedAt: "2026-11-18T10:00:00.000Z",
+} as const;
+
+const questionAsk = (questions: readonly Partial<Question>[]): QuestionAsk => ({
+	...common,
+	kind: "question",
+	prompt: {
+		questions: questions.map((question, index) => ({
+			question: `Question ${index + 1}?`,
+			...question,
+		})),
+	},
+});
+
+const actionAsk = (title: string): ActionAsk => ({ ...common, kind: "action", prompt: { title } });
+
+describe("asks", () => {
+	it("keys an ask by its id until asks are named by owner", () =>
+		expect(askKey({ id: "qa7mzdab", owner: "p1" })).toBe("qa7mzdab"));
+
+	it("names a question ask by its headers, listed", () =>
+		expect(
+			headline(questionAsk([{ header: "Database" }, { header: "Region" }, { header: "Checks" }])),
+		).toBe("Database, Region and Checks"));
+
+	it("names a question ask with no headers by its first question", () =>
+		expect(headline(questionAsk([{ question: "Which Postgres host?" }]))).toBe(
+			"Which Postgres host?",
+		));
+
+	it("names every other ask by its title", () =>
+		expect(headline(actionAsk("Add STRIPE_KEY to the vault"))).toBe("Add STRIPE_KEY to the vault"));
+});

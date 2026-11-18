@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { askKey } from "./asks.ts";
 import {
 	type InboxNavigation,
 	NavigationContext,
@@ -212,7 +213,7 @@ export function Inbox({
 	const selected =
 		focusId === null
 			? undefined
-			: [...everything.open, ...everything.recent].find((ask) => ask.id === focusId);
+			: [...everything.open, ...everything.recent].find((ask) => askKey(ask) === focusId);
 	const [width, resize] = useSidebarWidth();
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
@@ -309,7 +310,7 @@ export function Inbox({
 								{main !== undefined ? (
 									main
 								) : selected !== undefined ? (
-									<AskDetail ask={selected} onReplied={() => advance(selected.id)} />
+									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
 								) : selectedId !== null && inbox.status === "live" ? (
 									<EmptyState
 										title="Not in the inbox"

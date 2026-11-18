@@ -1,4 +1,4 @@
-import type { Ask, Reply } from "@loopbacktools/client";
+import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,21 +14,27 @@ const base = {
 	status: "awaiting_human" as const,
 };
 
-const question: Ask = {
+const question: QuestionAsk = {
 	...base,
 	id: "q1",
 	kind: "question",
+	version: 1,
 	prompt: {
-		question: "Which region first?",
-		options: [{ label: "Europe" }, { label: "US East", description: "Closest to most users" }],
-		multiple: false,
+		questions: [
+			{
+				question: "Which region first?",
+				options: [{ label: "Europe" }, { label: "US East", description: "Closest to most users" }],
+			},
+		],
 	},
 };
 
-const review: Ask = {
+const review: ReviewAsk = {
 	...base,
 	id: "r1",
 	kind: "review",
+	plan: false,
+	version: 2,
 	prompt: {
 		title: "Landing copy",
 		content: [{ type: "markdown", text: "Ask your agent anything." }],
@@ -61,7 +67,7 @@ const show = (ask: Ask) =>
 	);
 
 describe("answering a question", () => {
-	it("sends a picked choice with the note typed beside it", async () => {
+	it("answers a one-question ask naming its version and the question by its key", async () => {
 		const user = userEvent.setup();
 		show(question);
 		await user.type(screen.getByRole("textbox"), "Most users are there");
@@ -70,8 +76,27 @@ describe("answering a question", () => {
 		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/q1\/reply$/);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
-			selected: ["US East"],
-			text: "Most users are there",
+			version: 1,
+			answers: [{ question: "1", selected: ["US East"], text: "Most users are there" }],
+		});
+	});
+
+	it("names the question by its header when it has one", async () => {
+		const user = userEvent.setup();
+		show({
+			...question,
+			prompt: {
+				questions: [
+					{ question: "Which region first?", header: "Region", options: [{ label: "Europe" }] },
+				],
+			},
+		});
+		await user.click(screen.getByRole("button", { name: /Europe/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Region", selected: ["Europe"] }],
 		});
 	});
 
@@ -80,7 +105,11 @@ describe("answering a question", () => {
 		show(question);
 		await user.keyboard("1");
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "answered", selected: ["Europe"] });
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Europe"] }],
+		});
 	});
 
 	it("asks back only with words to ask", async () => {
@@ -96,12 +125,21 @@ describe("answering a question", () => {
 });
 
 describe("reviewing work", () => {
-	it("approves with the box's text as a note, from the keyboard", async () => {
+	it("approves a review naming its version, with the comment", async () => {
+		const user = userEvent.setup();
+		show(review);
+		await user.type(screen.getByRole("textbox"), "Ship it");
+		await user.click(screen.getByRole("button", { name: "Approve" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Ship it" });
+	});
+
+	it("approves with the box's text as a comment, from the keyboard", async () => {
 		const user = userEvent.setup();
 		show(review);
 		await user.type(screen.getByRole("textbox"), "Ship it{Meta>}{Enter}{/Meta}");
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "approved", note: "Ship it" });
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Ship it" });
 	});
 
 	it("approves with ⌘↵ when nothing has focus, as a review that opens by itself has", async () => {
@@ -109,7 +147,7 @@ describe("reviewing work", () => {
 		show(review);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "approved" });
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2 });
 	});
 
 	it("requests changes only with feedback", async () => {
@@ -120,7 +158,11 @@ describe("reviewing work", () => {
 		await user.type(screen.getByRole("textbox"), "Warmer, please");
 		await user.click(changes);
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "changes_requested", feedback: "Warmer, please" });
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 2,
+			comment: "Warmer, please",
+		});
 	});
 
 	it("dismisses without words", async () => {
@@ -249,7 +291,7 @@ describe("answering on a phone", () => {
 		show(review);
 		await user.click(screen.getByRole("button", { name: "Approve" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "approved" });
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2 });
 	});
 
 	it("asks for changes with what is written in the dock's box, as a wide screen does", async () => {
@@ -262,7 +304,11 @@ describe("answering on a phone", () => {
 		expect(changes).toHaveAttribute("data-tone", "primary");
 		await user.click(changes);
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "changes_requested", feedback: "Warmer, please" });
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 2,
+			comment: "Warmer, please",
+		});
 	});
 
 	it("answers a question in the person's own words, from the box at the bottom", async () => {
@@ -277,8 +323,8 @@ describe("answering on a phone", () => {
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
-			selected: [],
-			text: "Europe, then US East",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Europe, then US East" }],
 		});
 	});
 
@@ -358,6 +404,32 @@ describe("a message from a newer version of Loopback", () => {
 	});
 });
 
+describe("the thread", () => {
+	it("draws the agent's message in the thread", () => {
+		show({
+			...review,
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Does anything still call the old routes?" },
+					at: "2026-10-27T10:01:00.000Z",
+				},
+				{ author: "agent", message: "Two clients still do.", at: "2026-10-27T10:02:00.000Z" },
+			],
+		});
+		expect(screen.getByText("Two clients still do.")).toBeVisible();
+	});
+
+	it("gives the agent's reason when it closed the ask", () => {
+		show({
+			...review,
+			status: "closed",
+			thread: [{ author: "agent", closed: "Shipped another way.", at: "2026-10-27T10:02:00.000Z" }],
+		});
+		expect(screen.getByText("Closed: Shipped another way.")).toBeVisible();
+	});
+});
+
 describe("moving on", () => {
 	it("tells the inbox once a reply has been sent, and not before", async () => {
 		const user = userEvent.setup();
@@ -427,10 +499,10 @@ describe("a space people share", () => {
 					by: { id: "person-3", name: "Cal" },
 					at: "2026-10-27T10:01:00.000Z",
 				},
-				{ author: "agent", answer: "The pricing page.", at: "2026-10-27T10:02:00.000Z" },
+				{ author: "agent", message: "The pricing page.", at: "2026-10-27T10:02:00.000Z" },
 				{
 					author: "human",
-					reply: { outcome: "changes_requested", feedback: "Shorter." },
+					reply: { outcome: "changes_requested", version: 2, comment: "Shorter." },
 					by: { id: "person-1", name: "Ada" },
 					at: "2026-10-27T10:03:00.000Z",
 				},

@@ -14,9 +14,10 @@ const BEA: Actor = { id: "person-2", name: "Bea" };
 
 const question = (id: string, text: string, raisedBy?: Actor): Ask => ({
 	kind: "question",
-	prompt: { question: text, options: [{ label: "Yes" }, { label: "No" }], multiple: false },
+	prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
 	id,
 	status: "awaiting_human",
+	version: 1,
 	waiting: true,
 	project: "loopback",
 	thread: [],
@@ -33,12 +34,16 @@ const space = (me: Actor, open: Ask[], update: Update = "none") => {
 		whoami: Effect.succeed({ space: "acme", actor: me }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
-		history: () => Effect.die("unused"),
+		list: () => Effect.die("unused"),
 		reply: (askId, reply) =>
 			Effect.sync(() => {
 				replies.push({ askId, reply });
 				return { ...open.find((ask) => ask.id === askId)!, status: "closed" as const };
 			}),
+		snooze: () => Effect.die("unused"),
+		wake: () => Effect.die("unused"),
+		archive: () => Effect.die("unused"),
+		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
 		events: Stream.empty,
@@ -104,7 +109,7 @@ describe("an inbox inside a host's app", () => {
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]).toEqual({
 			askId: "q1",
-			reply: { outcome: "answered", selected: ["Yes"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 		});
 		await waitFor(() => expect(nav.onSelect).toHaveBeenLastCalledWith("q2"));
 	});
@@ -332,7 +337,11 @@ describe("an inbox Loopback was updated under", () => {
 		const user = userEvent.setup();
 		const ask = {
 			...question("q1", "Which?", ADA),
-			prompt: { question: "Which?", options: [{ label: "Yes" }, { label: "No" }], multiple: true },
+			prompt: {
+				questions: [
+					{ question: "Which?", options: [{ label: "Yes" }, { label: "No" }], multiSelect: true },
+				],
+			},
 		} as Ask;
 		const { client, replies } = space(ADA, [ask], "required");
 		const first = show(client, navigation("q1"));
@@ -346,8 +355,8 @@ describe("an inbox Loopback was updated under", () => {
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]?.reply).toEqual({
 			outcome: "answered",
-			selected: ["Yes"],
-			text: "Both, really",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"], text: "Both, really" }],
 		});
 		expect(localStorage.length).toBe(0);
 	});

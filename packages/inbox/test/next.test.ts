@@ -4,9 +4,10 @@ import { focusOf, nextAfter } from "../src/hooks.ts";
 
 const ask = (id: string): Ask => ({
 	kind: "question",
-	prompt: { question: id, options: [], multiple: false },
+	prompt: { questions: [{ question: id }] },
 	id,
 	status: "awaiting_human",
+	version: 1,
 	waiting: false,
 	thread: [],
 	createdAt: "2026-10-28T10:00:00.000Z",

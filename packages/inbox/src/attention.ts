@@ -1,6 +1,6 @@
 import { awaitingHuman, type Ask, type InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { headline } from "./hooks.ts";
+import { askKey, headline } from "./asks.ts";
 
 const NOTIFY_KEY = "loopback.notify";
 
@@ -91,12 +91,12 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
 	try {
 		const note = new Notification(ask.project ?? "Loopback", {
 			body: headline(ask),
-			tag: ask.id,
+			tag: askKey(ask),
 			icon: MARK_URL,
 		});
 		note.addEventListener("click", () => {
 			window.focus();
-			open(ask.id);
+			open(askKey(ask));
 			note.close();
 		});
 		return note;
@@ -121,19 +121,19 @@ export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: s
 	}, [waiting.length]);
 	useEffect(() => {
 		if (inbox.status !== "live") return;
-		const ids = new Set(waiting.map((ask) => ask.id));
-		for (const [id, note] of shown.current) {
-			if (ids.has(id)) continue;
+		const keys = new Set(waiting.map(askKey));
+		for (const [key, note] of shown.current) {
+			if (keys.has(key)) continue;
 			note.close();
-			shown.current.delete(id);
+			shown.current.delete(key);
 		}
 		const previous = seen.current;
-		seen.current = ids;
+		seen.current = keys;
 		if (previous === null || !notify || !away()) return;
 		for (const ask of waiting) {
-			if (previous.has(ask.id)) continue;
+			if (previous.has(askKey(ask))) continue;
 			const note = raise(ask, open);
-			if (note !== null) shown.current.set(ask.id, note);
+			if (note !== null) shown.current.set(askKey(ask), note);
 		}
 	}, [inbox.status, waiting, notify, open]);
 	useEffect(() => {

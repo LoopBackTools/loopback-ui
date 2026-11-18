@@ -1,6 +1,7 @@
 import {
 	ApiError,
 	type Ask,
+	type AskPage,
 	type Entry,
 	type InboxState,
 	type LoopbackApi,
@@ -12,8 +13,15 @@ import { fixtures as teamFixtures } from "./fixtures.ts";
 /** The person signed in to the playground. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
 
-/** How long the playground's agent takes to answer a question asked back. */
+/** How long the playground's agent takes to take its turn. */
 const AGENT_THINKS = 4_000;
+
+/** What the agent says when it hands an ask back, by what the person's reply asked of it. */
+const AGENT_SAYS: Readonly<Record<"follow_up" | "changes_requested" | "cant_do", string>> = {
+	follow_up: "Two clients still do: the mobile app's 4.2 release, and the nightly export.",
+	changes_requested: "Done. The changes you asked for are in; have another look.",
+	cant_do: "Understood. I've found another way: this one needs nothing from you but a check.",
+};
 
 /** Questions an agent raises in the playground when told to, in turn. */
 const ARRIVALS = [
@@ -22,11 +30,26 @@ const ARRIVALS = [
 	"Rename RETRIES to WEBHOOK_RETRIES while we're here?",
 ] as const;
 
+/** A refusal, as the server words it. */
+const refuse = (status: number, code: string, message: string) =>
+	Effect.fail(new ApiError({ status, code, message }));
+
+const newestFirst = (a: Ask, b: Ask) => b.createdAt.localeCompare(a.createdAt);
+const lastClosedFirst = (a: Ask, b: Ask) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "");
+
+/** How many of the words an ask's text has anywhere in it, matched case-insensitively. */
+const matches = (ask: Ask, words: readonly string[]): number => {
+	const text = JSON.stringify(ask).toLowerCase();
+	return words.filter((word) => text.includes(word)).length;
+};
+
 /**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
- * as a server would. An ask answered closes; one asked back waits on the agent, which answers a
- * few seconds later and hands it back. `raise` has an agent ask something new, as one would while
- * the person is elsewhere: what the tab's count and notifications are for.
+ * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
+ * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
+ * few seconds later and hands it back. Snoozing, archiving and search work on what it holds. `raise`
+ * has an agent ask something new, as one would while the person is elsewhere: what the tab's count
+ * and notifications are for.
  */
 export const playgroundClient = (
 	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
@@ -38,66 +61,145 @@ export const playgroundClient = (
 	readonly onChange: (listener: () => void) => () => void;
 } => {
 	const { open, recent } = fixtures();
-	const state = Effect.runSync(SubscriptionRef.make<InboxState>({ status: "live", open, recent }));
+	/** Every ask, archived ones too: what `ask` and search read. */
+	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [ask.id, ask]));
 
-	const change = (update: (current: InboxState) => InboxState) =>
-		Effect.runSync(SubscriptionRef.update(state, update));
+	/** The inbox as the person sees it: open asks, and closed ones they haven't archived. */
+	const inboxOf = (): InboxState => {
+		const all = [...asks.values()];
+		return {
+			status: "live",
+			open: all.filter((ask) => ask.status !== "closed").toSorted(newestFirst),
+			recent: all
+				.filter((ask) => ask.status === "closed" && ask.archivedAt === undefined)
+				.toSorted(lastClosedFirst),
+		};
+	};
+	const state = Effect.runSync(SubscriptionRef.make(inboxOf()));
 
-	const replace = (current: InboxState, ask: Ask): InboxState =>
-		ask.status === "closed"
-			? {
-					...current,
-					open: current.open.filter((each) => each.id !== ask.id),
-					recent: [ask, ...current.recent.filter((each) => each.id !== ask.id)],
-				}
-			: { ...current, open: current.open.map((each) => (each.id === ask.id ? ask : each)) };
+	const put = (ask: Ask): Ask => {
+		asks.set(ask.id, ask);
+		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
+		return ask;
+	};
 
-	const agentAnswers = (id: string) =>
+	const found = (id: string) =>
+		Effect.suspend(() => {
+			const ask = asks.get(id);
+			return ask === undefined ? refuse(404, "not_found", `No ask ${id}.`) : Effect.succeed(ask);
+		});
+
+	/** The agent takes its turn on an ask it holds, and hands it back with a message. */
+	const agentAnswers = (id: string, message: string) =>
 		setTimeout(() => {
-			change((current) => {
-				const ask = current.open.find((each) => each.id === id);
-				if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") {
-					return current;
-				}
-				const at = new Date().toISOString();
-				const entry: Entry = {
-					author: "agent",
-					answer: "Two clients still do: the mobile app's 4.2 release, and the nightly export.",
-					at,
-				};
-				return replace(current, {
-					...ask,
-					status: "awaiting_human",
-					waiting: true,
-					updatedAt: at,
-					thread: [...ask.thread, entry],
-				} as Ask);
+			const ask = asks.get(id);
+			if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") return;
+			const at = new Date().toISOString();
+			const entry: Entry = { author: "agent", message, at };
+			put({
+				...ask,
+				status: "awaiting_human",
+				waiting: true,
+				updatedAt: at,
+				thread: [...ask.thread, entry],
 			});
 		}, AGENT_THINKS);
 
 	const reply = (id: string, body: ReplyBody) =>
-		Effect.suspend(() => {
-			const current = Effect.runSync(SubscriptionRef.get(state));
-			const ask = current.open.find((each) => each.id === id);
-			if (ask === undefined || ask.kind === "unknown") {
-				return Effect.fail(
-					new ApiError({ status: 404, code: "not_found", message: "No such open ask" }),
+		Effect.flatMap(found(id), (ask) => {
+			if (ask.kind === "unknown") {
+				return refuse(422, "reply.invalid", "This ask can't be answered.");
+			}
+			if (ask.status === "closed") {
+				return refuse(409, "ask.closed", "This ask has already been answered.");
+			}
+			if (ask.status === "awaiting_agent") {
+				return refuse(409, "ask.agent_turn", "The agent owes an answer before you can reply.");
+			}
+			if ("version" in body && body.version !== ask.version) {
+				return refuse(
+					409,
+					"ask.changed",
+					"This ask changed while you were answering. Read it again and answer what it asks now.",
 				);
 			}
 			const at = new Date().toISOString();
 			const entry: Entry = { author: "human", reply: body, at, by: ME };
-			const waitsOnAgent = body.outcome === "follow_up" || body.outcome === "responded";
-			const next = {
+			const handed =
+				body.outcome === "follow_up" ||
+				body.outcome === "changes_requested" ||
+				body.outcome === "cant_do";
+			const next = put({
 				...ask,
-				status: waitsOnAgent ? "awaiting_agent" : "closed",
+				status: handed ? "awaiting_agent" : "closed",
 				waiting: false,
 				updatedAt: at,
 				thread: [...ask.thread, entry],
-				...(waitsOnAgent ? {} : { closedAt: at }),
-			} as Ask;
-			change((now) => replace(now, next));
-			if (body.outcome === "follow_up") agentAnswers(id);
+				...(handed ? {} : { closedAt: at }),
+			});
+			if (handed) agentAnswers(id, AGENT_SAYS[body.outcome]);
 			return Effect.succeed(next);
+		});
+
+	const list: LoopbackApi["list"] = (page = {}) =>
+		Effect.sync((): AskPage => {
+			const all = [...asks.values()];
+			const { query, project, open: wantOpen } = page;
+			if (query === undefined && project === undefined) {
+				// Without words or a project, a page of one of the inbox's lists, all of it.
+				return wantOpen === true
+					? { items: inboxOf().open.slice() }
+					: { items: inboxOf().recent.slice() };
+			}
+			const words = (query ?? "")
+				.toLowerCase()
+				.split(/\s+/)
+				.filter((word) => word !== "");
+			const items = all
+				.filter(
+					(ask) =>
+						(project === undefined || ask.project === project) &&
+						(wantOpen === undefined || (ask.status !== "closed") === wantOpen) &&
+						(words.length === 0 || matches(ask, words) > 0),
+				)
+				.toSorted(
+					(a, b) => matches(b, words) - matches(a, words) || b.updatedAt.localeCompare(a.updatedAt),
+				);
+			return { items };
+		});
+
+	const snooze = (id: string, until: string) =>
+		Effect.flatMap(found(id), (ask) => {
+			if (ask.status === "closed") {
+				return refuse(409, "ask.closed", "Only an open ask can be snoozed.");
+			}
+			if (!(Date.parse(until) > Date.now())) {
+				return refuse(422, "snooze.invalid", "Snooze it until a time in the future.");
+			}
+			return Effect.succeed(put({ ...ask, snoozedUntil: new Date(until).toISOString() }));
+		});
+
+	const wake = (id: string) =>
+		Effect.map(found(id), (ask) => {
+			if (ask.snoozedUntil === undefined) return ask;
+			const { snoozedUntil: _, ...awake } = ask;
+			return put(awake as Ask);
+		});
+
+	const archive = (id: string) =>
+		Effect.flatMap(found(id), (ask) => {
+			if (ask.status !== "closed") {
+				return refuse(409, "ask.open", "Only a closed ask can be archived.");
+			}
+			if (ask.archivedAt !== undefined) return Effect.succeed(ask);
+			return Effect.succeed(put({ ...ask, archivedAt: new Date().toISOString() }));
+		});
+
+	const unarchive = (id: string) =>
+		Effect.map(found(id), (ask) => {
+			if (ask.archivedAt === undefined) return ask;
+			const { archivedAt: _, ...kept } = ask;
+			return put(kept as Ask);
 		});
 
 	let raised = 0;
@@ -106,48 +208,41 @@ export const playgroundClient = (
 			const at = new Date().toISOString();
 			const question = ARRIVALS[raised % ARRIVALS.length] ?? ARRIVALS[0];
 			raised++;
-			const ask: Ask = {
+			put({
 				id: `q-arrival-${raised}`,
 				kind: "question",
 				status: "awaiting_human",
+				version: 1,
 				waiting: true,
 				project: "billing-api",
 				client: "claude-code 2.0.31",
 				thread: [],
 				createdAt: at,
 				updatedAt: at,
-				prompt: { question, options: [{ label: "Yes" }, { label: "No" }], multiple: false },
-			};
-			change((current) => ({ ...current, open: [ask, ...current.open] }));
+				prompt: { questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }] },
+			});
 		}, afterSeconds * 1000);
 
 	const client: LoopbackApi = {
 		whoami: Effect.succeed({ space: "playground", actor: ME }),
-		snapshot: Effect.map(SubscriptionRef.get(state), ({ open: o, recent: r }) => ({
-			open: o,
-			recent: r,
-		})) as LoopbackApi["snapshot"],
-		ask: (id) =>
-			Effect.flatMap(SubscriptionRef.get(state), (current) => {
-				const found = [...current.open, ...current.recent].find((each) => each.id === id);
-				return found === undefined
-					? Effect.fail(new ApiError({ status: 404, code: "not_found", message: "No such ask" }))
-					: Effect.succeed(found);
-			}),
-		history: () => Effect.succeed({ asks: [] }) as unknown as ReturnType<LoopbackApi["history"]>,
+		snapshot: Effect.sync(() => {
+			const { open: o, recent: r } = inboxOf();
+			return { open: [...o], recent: [...r] };
+		}),
+		ask: (id) => found(id),
+		list,
 		reply,
-		file: () =>
-			Effect.fail(
-				new ApiError({ status: 404, code: "not_found", message: "The playground has no files" }),
-			),
+		snooze,
+		wake,
+		archive,
+		unarchive,
+		file: () => refuse(404, "not_found", "The playground has no files."),
 		agentSignIn: Effect.succeed("token"),
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
-	const waiting = () =>
-		Effect.runSync(SubscriptionRef.get(state)).open.filter((ask) => ask.status === "awaiting_human")
-			.length;
+	const waiting = () => inboxOf().open.filter((ask) => ask.status === "awaiting_human").length;
 	const listeners = new Set<() => void>();
 	const onChange = (listener: () => void) => {
 		listeners.add(listener);

@@ -25,7 +25,9 @@ const CONSUMER = `--- /dev/null
 const review = (content: Block[]): Ask => ({
 	id: "r1",
 	kind: "review",
+	plan: false,
 	status: "awaiting_human",
+	version: 1,
 	waiting: true,
 	project: "billing-api",
 	thread: [],

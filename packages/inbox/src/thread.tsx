@@ -1,18 +1,15 @@
-import type { Block } from "@loopbacktools/client";
-import { Blocks, Prose } from "./content.tsx";
+import { Prose } from "./content.tsx";
 import { age } from "./hooks.ts";
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
-/** A turn the agent took in a thread: its answer, and anything it showed with it. */
+/** A turn the agent took in a thread: what it said. */
 export function AgentSaid({
-	answer,
-	content,
+	message,
 	at,
 	now,
 }: {
-	readonly answer: string;
-	readonly content?: readonly Block[] | undefined;
+	readonly message: string;
 	readonly at: string;
 	readonly now: number;
 }) {
@@ -21,8 +18,7 @@ export function AgentSaid({
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
 				The agent answered <span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
 			</p>
-			<Prose text={answer} className={SAID} />
-			{content === undefined ? null : <Blocks blocks={content} />}
+			<Prose text={message} className={SAID} />
 		</div>
 	);
 }

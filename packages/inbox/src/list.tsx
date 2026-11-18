@@ -4,12 +4,14 @@ import {
 	CaretDown,
 	CaretRight,
 	ChatCircleDots,
+	CheckSquare,
 	Eye,
-	ListBullets,
+	Megaphone,
 	Question,
 } from "@phosphor-icons/react";
+import { askKey, headline } from "./asks.ts";
 import { AskLink } from "./context.tsx";
-import { age, headline, pointsNeedingYou, useNow, useRecentOpen } from "./hooks.ts";
+import { age, useNow, useRecentOpen } from "./hooks.ts";
 
 export function KindIcon({ ask, size = 20 }: { readonly ask: Ask; readonly size?: number }) {
 	switch (ask.kind) {
@@ -17,8 +19,10 @@ export function KindIcon({ ask, size = 20 }: { readonly ask: Ask; readonly size?
 			return <ChatCircleDots size={size} weight="duotone" aria-label="Question" />;
 		case "review":
 			return <Eye size={size} weight="duotone" aria-label="Review" />;
-		case "briefing":
-			return <ListBullets size={size} weight="duotone" aria-label="Briefing" />;
+		case "action":
+			return <CheckSquare size={size} weight="duotone" aria-label="Action" />;
+		case "update":
+			return <Megaphone size={size} weight="duotone" aria-label="Update" />;
 		case "unknown":
 			return <Question size={size} weight="duotone" aria-label="Can't be shown" />;
 	}
@@ -67,10 +71,9 @@ function Row({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const needing = pointsNeedingYou(ask);
 	return (
 		<AskLink
-			askId={ask.id}
+			askId={askKey(ask)}
 			aria-current={selected ? "page" : undefined}
 			className={`flex gap-3 rounded-xl px-5 py-3.5 transition-colors ${
 				selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
@@ -90,9 +93,6 @@ function Row({
 				<span className="flex items-center justify-between gap-3">
 					<span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[15px] leading-[22px] text-kumo-subtle">
 						<span className="tabular-nums">{metaOf(ask, now)}</span>
-						{needing === 0 ? null : (
-							<span className="font-semibold text-kumo-brand">{needing} need you</span>
-						)}
 					</span>
 					<Waiting ask={ask} />
 				</span>
@@ -149,7 +149,9 @@ function Section({
 				</h2>
 			)}
 			{open
-				? asks.map((ask) => <Row key={ask.id} ask={ask} selected={ask.id === selected} now={now} />)
+				? asks.map((ask) => (
+						<Row key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+					))
 				: null}
 		</section>
 	);
@@ -224,7 +226,7 @@ function RailItem({
 			}
 			render={
 				<AskLink
-					askId={ask.id}
+					askId={askKey(ask)}
 					aria-current={selected ? "page" : undefined}
 					aria-label={headline(ask)}
 					className={`relative flex size-12 shrink-0 items-center justify-center rounded-xl text-(--loopback-body) transition-colors ${
@@ -261,11 +263,11 @@ export function AskRail({
 	return (
 		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
 			{yours.map((ask) => (
-				<RailItem key={ask.id} ask={ask} selected={ask.id === selected} now={now} />
+				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
 			))}
 			{yours.length > 0 && theirs.length > 0 ? <RailDivider /> : null}
 			{theirs.map((ask) => (
-				<RailItem key={ask.id} ask={ask} selected={ask.id === selected} now={now} />
+				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
 			))}
 		</nav>
 	);

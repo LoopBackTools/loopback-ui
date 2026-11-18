@@ -1,5 +1,6 @@
-import { awaitingHuman, type Ask, foldBriefing, type InboxState } from "@loopbacktools/client";
+import { awaitingHuman, type Ask, type InboxState } from "@loopbacktools/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { askKey } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -28,17 +29,21 @@ export const useWide = (): boolean =>
  * the list, or above it if it was last. `null` when nothing else awaits them.
  */
 export const nextAfter = (queue: readonly Ask[], current: string): string | null => {
-	const position = queue.findIndex((ask) => ask.id === current);
-	const rest = queue.filter((ask) => ask.id !== current);
-	return (rest[Math.max(position, 0)] ?? rest.at(-1))?.id ?? null;
+	const position = queue.findIndex((ask) => askKey(ask) === current);
+	const rest = queue.filter((ask) => askKey(ask) !== current);
+	const next = rest[Math.max(position, 0)] ?? rest.at(-1);
+	return next === undefined ? null : askKey(next);
 };
 
 /**
  * The ask the inbox shows: the one the person picked, or else the top one waiting on them, so
  * something that needs them is never hidden behind a "pick one" screen.
  */
-export const focusOf = (inbox: InboxState, picked: string | null): string | null =>
-	picked ?? awaitingHuman(inbox)[0]?.id ?? null;
+export const focusOf = (inbox: InboxState, picked: string | null): string | null => {
+	if (picked !== null) return picked;
+	const top = awaitingHuman(inbox)[0];
+	return top === undefined ? null : askKey(top);
+};
 
 /** The asks the person's own agents raised: what "Mine" shows. */
 export const onlyMine = (inbox: InboxState, me: string): InboxState => {
@@ -162,20 +167,6 @@ export const useRecentOpen = () => {
 	};
 	return [open, toggle] as const;
 };
-
-/** The kind of thing an ask is, in a few words. */
-export const headline = (ask: Ask): string =>
-	ask.kind === "question"
-		? ask.prompt.question
-		: ask.kind === "unknown"
-			? "An ask this page can't show"
-			: ask.prompt.title;
-
-/** How many of a briefing's points need the person; none for any other ask, or when it is not their move. */
-export const pointsNeedingYou = (ask: Ask): number =>
-	ask.kind === "briefing" && ask.status === "awaiting_human"
-		? foldBriefing(ask.prompt, ask.thread).needsYou
-		: 0;
 
 /** "just now", "5 min", "3 h", "2 d". */
 export const age = (iso: string, now: number): string => {

@@ -4,6 +4,7 @@ import type { LoopbackApi } from "@loopbacktools/client";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import { boardFixtures } from "./boards.ts";
 import { ME, playgroundClient } from "./client.ts";
 import { emptyFixtures, soloFixtures } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
@@ -20,6 +21,11 @@ const spaces: Space[] = [
 	{
 		summary: { id: "solo", name: "Sam's workspace", people: 1 },
 		playground: playgroundClient(soloFixtures),
+	},
+	// One ask for each approved board, for the board harness to screenshot (`boards-index.ts`).
+	{
+		summary: { id: "boards", name: "Boards", people: 3 },
+		playground: playgroundClient(boardFixtures),
 	},
 ];
 
@@ -77,7 +83,7 @@ function Passkey() {
 }
 
 /**
- * The app as a deployment composes it, on in-memory clients: two workspaces and a way to make more,
+ * The app as a deployment composes it, on in-memory clients: three workspaces and a way to make more,
  * hosted's settings and account pages in outline, and its passkey prompt. It's dark, as Loopback
  * is; `?mode=light` shows the light theme.
  */

@@ -4,10 +4,14 @@ import {
 	ApiError,
 	type Ask,
 	type Entry,
+	hasWords,
+	type Question,
+	type QuestionAnswer,
 	type QuestionAsk,
+	questionKey,
 	type Reply,
 	type ReplyBody,
-	type UnknownAsk,
+	type ReviewAsk,
 } from "@loopbacktools/client";
 import {
 	ArrowClockwise,
@@ -20,10 +24,10 @@ import {
 } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useState } from "react";
-import { BriefingBody } from "./briefing.tsx";
+import { askKey, type KnownAsk } from "./asks.ts";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
-import { AskLink, useClient, useInboxKeys, useNavigation } from "./context.tsx";
+import { useClient, useInboxKeys, useNavigation } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
@@ -33,30 +37,44 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { replyAtom } from "./state.ts";
 import { AgentSaid, PersonSaid } from "./thread.tsx";
 
+/** One answer to one question, as a line: the question's key, then what was picked and written. */
+const answerLine = (answer: QuestionAnswer): string =>
+	`${answer.question}: ${[answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ")}`;
+
+/** Words the person wrote, when they wrote any: what follows a turn's title. */
+const withBody = (title: string, ...bodies: readonly (string | undefined)[]) => {
+	const body = bodies.filter(hasWords).join("\n\n");
+	return body === "" ? { title } : { title, body };
+};
+
 /** A reply in the words of the person who gave it. */
 const said = (reply: Reply, who: string): { readonly title: string; readonly body?: string } => {
 	switch (reply.outcome) {
 		case "answered": {
-			const chose =
-				reply.selected.length === 0
-					? `${who} answered`
-					: `${who} chose ${reply.selected.join(", ")}`;
-			return reply.text === undefined ? { title: chose } : { title: chose, body: reply.text };
+			const [only, ...more] = reply.answers;
+			if (only === undefined || more.length > 0) {
+				return withBody(`${who} answered`, ...reply.answers.map(answerLine), reply.comment);
+			}
+			return withBody(
+				only.selected.length === 0 ? `${who} answered` : `${who} chose ${only.selected.join(", ")}`,
+				only.text,
+				reply.comment,
+			);
 		}
 		case "approved":
-			return reply.note === undefined
-				? { title: `${who} approved` }
-				: { title: `${who} approved`, body: reply.note };
+			return withBody(`${who} approved`, reply.comment);
 		case "changes_requested":
-			return { title: `${who} asked for changes`, body: reply.feedback };
+			return withBody(`${who} asked for changes`, reply.comment);
+		case "done":
+			return withBody(`${who} marked this done`, reply.note);
+		case "cant_do":
+			return withBody(`${who} couldn't do this`, reply.reason);
+		case "read":
+			return { title: `${who} read this` };
 		case "follow_up":
-			return { title: `${who} asked`, body: reply.question };
+			return withBody(`${who} asked`, reply.question);
 		case "dismissed":
 			return { title: `${who} dismissed this` };
-		case "responded":
-			return {
-				title: `${who} replied on ${reply.points.length} ${reply.points.length === 1 ? "point" : "points"}`,
-			};
 		case "unknown":
 			return { title: `${who} replied in a way this page can't show` };
 	}
@@ -65,11 +83,28 @@ const said = (reply: Reply, who: string): { readonly title: string; readonly bod
 function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
 	const me = useMe();
 	if (entry.author === "agent") {
-		return <AgentSaid answer={entry.answer} content={entry.content} at={entry.at} now={now} />;
+		// A turn that only changed the ask, or moved its notes, says nothing in the thread.
+		const message = [
+			entry.message,
+			entry.closed === undefined ? undefined : `Closed: ${entry.closed}`,
+		]
+			.filter(hasWords)
+			.join("\n\n");
+		return message === "" ? null : <AgentSaid message={message} at={entry.at} now={now} />;
 	}
 	const { title, body } = said(entry.reply, whoIs(entry.by, me));
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
 }
+
+/** An ask this page draws as it is: a review, or a question ask with one question. */
+type Drawn = ReviewAsk | QuestionAsk;
+
+/**
+ * Whether this page draws an ask yet. A question ask with several questions, an action and an
+ * update are not drawn yet, and go to `CannotShow`.
+ */
+const drawable = (ask: KnownAsk): ask is Drawn =>
+	ask.kind === "review" || (ask.kind === "question" && ask.prompt.questions.length === 1);
 
 /** What the person has written or picked on a question or review, and not sent. */
 interface Note {
@@ -79,12 +114,12 @@ interface Note {
 
 const NO_NOTE: Note = { text: "", picked: [] };
 
-const noteKey = (askId: string) => `loopback.note.${askId}`;
+const noteKey = (key: string) => `loopback.note.${key}`;
 
 /** A note kept in this browser, read as leniently as another version of this page may have left it. */
-const readNote = (askId: string): Note => {
+const readNote = (key: string): Note => {
 	try {
-		const kept = JSON.parse(localStorage.getItem(noteKey(askId)) ?? "null") as {
+		const kept = JSON.parse(localStorage.getItem(noteKey(key)) ?? "null") as {
 			readonly text?: unknown;
 			readonly picked?: unknown;
 		} | null;
@@ -100,16 +135,16 @@ const readNote = (askId: string): Note => {
 };
 
 /**
- * Keeps what the person has written or picked on an ask, and not sent, in this browser, as a
- * briefing's drafts are: a reload onto a newer Loopback, or the agent's next turn, loses none of it.
+ * Keeps what the person has written or picked on an ask, and not sent, in this browser: a reload
+ * onto a newer Loopback, or the agent's next turn, loses none of it.
  */
-const useNote = (askId: string) => {
-	const [note, setNote] = useState<Note>(() => readNote(askId));
+const useNote = (key: string) => {
+	const [note, setNote] = useState<Note>(() => readNote(key));
 	const keep = (next: Note) => {
 		setNote(next);
 		try {
-			if (next.text === "" && next.picked.length === 0) localStorage.removeItem(noteKey(askId));
-			else localStorage.setItem(noteKey(askId), JSON.stringify(next));
+			if (next.text === "" && next.picked.length === 0) localStorage.removeItem(noteKey(key));
+			else localStorage.setItem(noteKey(key), JSON.stringify(next));
 		} catch {
 			// Storage can be unavailable (a private window); the note then lasts as long as the page.
 		}
@@ -125,15 +160,16 @@ const useNote = (askId: string) => {
 
 /**
  * Replying to a question or review: the words and picks not yet sent, kept in this browser, and
- * sending them. Desktop and phone draw it differently, from this one state.
+ * sending them. Desktop and phone draw it differently, from this one state. A question ask comes
+ * here with one question, which every answer names by its key.
  */
-const useReply = (ask: Ask, onReplied: () => void) => {
+const useReply = (ask: Drawn, onReplied: () => void) => {
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
-	const note = useNote(ask.id);
+	const note = useNote(askKey(ask));
 	const [sending, setSending] = useState<string | null>(null);
 	const [error, setError] = useState<Failure | null>(null);
 	const words = note.text.trim();
-	const question = ask.kind === "question" ? ask : null;
+	const question = ask.kind === "question" ? (ask.prompt.questions[0] ?? null) : null;
 
 	const submit = async (key: string, reply: ReplyBody) => {
 		setSending(key);
@@ -158,25 +194,41 @@ const useReply = (ask: Ask, onReplied: () => void) => {
 					},
 		);
 	};
-	const withText = words === "" ? {} : { text: words };
+	const { version } = ask;
+	const answered = (selected: readonly string[]): ReplyBody => ({
+		outcome: "answered",
+		version,
+		answers: [
+			{
+				// A review has no question, and its dock sends no answer.
+				question: questionKey(question ?? {}, 0),
+				selected: [...selected],
+				...(words === "" ? {} : { text: words }),
+			},
+		],
+	});
 
 	const choose = (label: string) => {
 		if (question === null) return;
-		if (question.prompt.multiple) {
+		if (question.multiSelect === true) {
 			note.setPicked((current) =>
 				current.includes(label) ? current.filter((item) => item !== label) : [...current, label],
 			);
 		} else {
-			void submit(label, { outcome: "answered", selected: [label], ...withText });
+			void submit(label, answered([label]));
 		}
 	};
 
 	const moves = {
-		send: () =>
-			void submit("send", { outcome: "answered", selected: [...note.picked], ...withText }),
+		send: () => void submit("send", answered(note.picked)),
 		approve: () =>
-			void submit("approve", { outcome: "approved", ...(words === "" ? {} : { note: words }) }),
-		changes: () => void submit("changes", { outcome: "changes_requested", feedback: words }),
+			void submit("approve", {
+				outcome: "approved",
+				version,
+				...(words === "" ? {} : { comment: words }),
+			}),
+		changes: () =>
+			void submit("changes", { outcome: "changes_requested", version, comment: words }),
 		ask: () => void submit("ask", { outcome: "follow_up", question: words }),
 		dismiss: () => void submit("dismiss", { outcome: "dismissed" }),
 	};
@@ -220,7 +272,7 @@ function useReplyKeys(reply: Replying) {
 		const target = event.target as HTMLElement | null;
 		if (reply.question === null || event.metaKey || event.ctrlKey) return;
 		if (target?.closest("input, textarea, [contenteditable]")) return;
-		const option = reply.question.prompt.options[Number(event.key) - 1];
+		const option = reply.question.options?.[Number(event.key) - 1];
 		if (option !== undefined) reply.choose(option.label);
 	});
 }
@@ -234,10 +286,10 @@ function useReplyKeys(reply: Replying) {
 function ReplyDock({ reply, phone }: { readonly reply: Replying; readonly phone: boolean }) {
 	useReplyKeys(reply);
 	const { question, busy, sending, moves, words } = reply;
-	const options = question?.prompt.options ?? [];
+	const options = question?.options ?? [];
 	if (question === null) {
 		// A review: approving is ⌘↵ and the main move until the person writes something, when asking
-		// for changes becomes the main one. ⌘↵ still approves, with what they wrote as a note.
+		// for changes becomes the main one. ⌘↵ still approves, with what they wrote as its comment.
 		const changing = words !== "";
 		return (
 			<Dock
@@ -304,7 +356,7 @@ function ReplyDock({ reply, phone }: { readonly reply: Replying; readonly phone:
 			aside={
 				phone || options.length === 0
 					? null
-					: question.prompt.multiple
+					: question.multiSelect === true
 						? "Pick any that apply, then send"
 						: "Picking a choice sends it, with any note you've written"
 			}
@@ -342,7 +394,7 @@ function Choices({
 	hint,
 	compact = false,
 }: {
-	readonly question: QuestionAsk;
+	readonly question: Question;
 	readonly picked: readonly string[];
 	readonly busy: boolean;
 	readonly sending: string | null;
@@ -354,14 +406,14 @@ function Choices({
 }) {
 	return (
 		<div className="flex flex-col gap-2">
-			{question.prompt.options.map((option, index) => {
+			{(question.options ?? []).map((option, index) => {
 				const on = picked.includes(option.label);
 				return (
 					<button
 						key={option.label}
 						type="button"
 						disabled={busy}
-						aria-pressed={question.prompt.multiple ? on : undefined}
+						aria-pressed={question.multiSelect === true ? on : undefined}
 						onClick={() => onChoose(option.label)}
 						className={`flex min-h-14 items-start text-left transition-colors disabled:opacity-60 ${
 							compact ? "gap-3 rounded-lg px-3.5 py-3" : "gap-4 rounded-lg px-5 py-4"
@@ -403,14 +455,14 @@ function Answering({
 	wide,
 	children,
 }: {
-	readonly ask: Exclude<Ask, UnknownAsk>;
+	readonly ask: Drawn;
 	readonly onReplied: () => void;
 	readonly wide: boolean;
 	readonly children: ReactNode;
 }) {
 	const reply = useReply(ask, onReplied);
 	const question = reply.question;
-	const options = question === null ? [] : question.prompt.options;
+	const options = question?.options ?? [];
 	return (
 		<Frame
 			wide={wide}
@@ -429,9 +481,10 @@ function Answering({
 						{...(wide
 							? {}
 							: {
-									hint: question.prompt.multiple
-										? "Tap any that apply, then send."
-										: "Tap one to send it.",
+									hint:
+										question.multiSelect === true
+											? "Tap any that apply, then send."
+											: "Tap one to send it.",
 									compact: true,
 								})}
 					/>
@@ -617,8 +670,12 @@ export function AskDetail({
 }) {
 	if (ask.kind === "unknown") return <CannotShow ask={ask} onReplied={onReplied} newer />;
 	return (
-		<Drawable key={ask.id} ask={ask} onReplied={onReplied}>
-			<AskView ask={ask} onReplied={onReplied} />
+		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
+			{drawable(ask) ? (
+				<AskView ask={ask} onReplied={onReplied} />
+			) : (
+				<CannotShow ask={ask} onReplied={onReplied} />
+			)}
 		</Drawable>
 	);
 }
@@ -644,11 +701,10 @@ export const asker = (ask: Ask, me: string | undefined): string =>
 			: clientName(ask.client);
 
 /** Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". */
-function AskedBy({ ask, now }: { readonly ask: Exclude<Ask, UnknownAsk>; readonly now: number }) {
+function AskedBy({ ask, now }: { readonly ask: KnownAsk; readonly now: number }) {
 	const me = useMe();
 	const who = asker(ask, me);
 	const when = age(ask.createdAt, now);
-	const verb = ask.kind === "briefing" ? "sent this" : "asked";
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
 			{who}
@@ -658,13 +714,13 @@ function AskedBy({ ask, now }: { readonly ask: Exclude<Ask, UnknownAsk>; readonl
 					<span className="font-semibold text-kumo-default">{ask.project}</span>
 				</>
 			)}{" "}
-			{verb} {when === "just now" ? when : `${when} ago`}
+			asked {when === "just now" ? when : `${when} ago`}
 		</span>
 	);
 }
 
 /** Whose move it is, in words: orange only when an agent is blocked on the person. */
-function Status({ ask }: { readonly ask: Exclude<Ask, UnknownAsk> }) {
+function Status({ ask }: { readonly ask: KnownAsk }) {
 	if (ask.status === "awaiting_human") {
 		return ask.waiting ? (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
@@ -693,15 +749,11 @@ const BODY =
 	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
 
 /** One ask: what the agent wants, the thread so far, and the moves left. */
-function AskView({
-	ask,
-	onReplied,
-}: {
-	readonly ask: Exclude<Ask, UnknownAsk>;
-	readonly onReplied: () => void;
-}) {
+function AskView({ ask, onReplied }: { readonly ask: Drawn; readonly onReplied: () => void }) {
 	const now = useNow();
 	const wide = useWide();
+	const heading =
+		ask.kind === "question" ? (ask.prompt.questions[0]?.question ?? "") : ask.prompt.title;
 	const header = (
 		<header className="flex flex-col">
 			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 md:justify-start md:pb-[18px]">
@@ -713,21 +765,10 @@ function AskView({
 				// heading's place in the page's outline all the same.
 				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 				<div role="heading" aria-level={1}>
-					<Prose
-						text={ask.prompt.question}
-						className={ask.prompt.question.length > 140 ? LONG_QUESTION : HEADLINE}
-					/>
+					<Prose text={heading} className={heading.length > 140 ? LONG_QUESTION : HEADLINE} />
 				</div>
 			) : (
-				<h1 className={HEADLINE}>{ask.prompt.title}</h1>
-			)}
-			{ask.kind !== "review" || ask.revises === undefined ? null : (
-				<AskLink
-					askId={ask.revises}
-					className="pt-2 text-[15px] text-kumo-default underline underline-offset-2"
-				>
-					Revises an earlier review
-				</AskLink>
+				<h1 className={HEADLINE}>{heading}</h1>
 			)}
 			{ask.kind === "question" ? (
 				ask.prompt.context === undefined ? null : (
@@ -743,25 +784,12 @@ function AskView({
 		</header>
 	);
 
-	if (ask.kind === "briefing") {
-		return (
-			<BriefingBody key={ask.id} ask={ask} onReplied={onReplied}>
-				{({ points, dock }) => (
-					<Frame wide={wide} bar={wide ? undefined : <PhoneBar />} dock={dock}>
-						{header}
-						<div className="pt-6">{points}</div>
-					</Frame>
-				)}
-			</BriefingBody>
-		);
-	}
-
 	const content = (
 		<>
 			{header}
 			{ask.kind === "review" ? (
 				<div className="pt-6 text-[17px] md:pt-7">
-					<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${ask.id}`}>
+					<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${askKey(ask)}`}>
 						<Blocks blocks={ask.prompt.content} />
 					</ReviewDiffs>
 				</div>
@@ -779,7 +807,12 @@ function AskView({
 
 	if (ask.status === "awaiting_human") {
 		return (
-			<Answering key={`${ask.id}:${ask.thread.length}`} ask={ask} onReplied={onReplied} wide={wide}>
+			<Answering
+				key={`${askKey(ask)}:${ask.thread.length}`}
+				ask={ask}
+				onReplied={onReplied}
+				wide={wide}
+			>
 				{content}
 			</Answering>
 		);

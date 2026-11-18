@@ -474,13 +474,13 @@ packages:
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
   '@loopbacktools/client@file:vendor/loopbacktools-client-0.8.0-dev.0.tgz':
-    resolution: {integrity: sha512-S/F9O7gJwn4lkevFq42kyu2yzb1avNS+VTGAfi23jdQQmXq6gxbsffH8bKcwj2kKeXfpoxehEXmBHgpAV2IKsQ==, tarball: file:vendor/loopbacktools-client-0.8.0-dev.0.tgz}
+    resolution: {integrity: sha512-rCMx2YshR26yLH6GMn/wVjXX9EOAWkGR/K2MyAtTNIvN5Ls17LfyVchCu9xP0+jaOC8Od6pL6EB2JpelpafbSg==, tarball: file:vendor/loopbacktools-client-0.8.0-dev.0.tgz}
     version: 0.8.0-dev.0
     peerDependencies:
       effect: ^4.1.4
 
   '@loopbacktools/contract@file:vendor/loopbacktools-contract-0.8.0-dev.0.tgz':
-    resolution: {integrity: sha512-YHi8DG5Yx1WI7H9Kn/yeD6azef1LNUS4OiG5VxOTbThWiaNEkpcG1QYCwayqeC1bM3vOdVQS1B77dOFmtRj+PA==, tarball: file:vendor/loopbacktools-contract-0.8.0-dev.0.tgz}
+    resolution: {integrity: sha512-8oFJ4C2ufYUruPY5QIiOGy4uuRpCPLhBPIYPNZFMt+EoEk923sJHyprqPOHOEWAbrksTBufr8LtBvvlGKyU+9Q==, tarball: file:vendor/loopbacktools-contract-0.8.0-dev.0.tgz}
     version: 0.8.0-dev.0
     peerDependencies:
       '@typespec/compiler': ^1.17.0
@@ -499,7 +499,7 @@ packages:
         optional: true
 
   '@loopbacktools/server@file:vendor/loopbacktools-server-0.8.0-dev.0.tgz':
-    resolution: {integrity: sha512-7aeMchkEh+oXbS4NetuhRfm44OFzer+IifKhI6f/qz1lVpIPzT//CTmXiAEC7+4yVHPHA/XeZnYnrq21mkIzIA==, tarball: file:vendor/loopbacktools-server-0.8.0-dev.0.tgz}
+    resolution: {integrity: sha512-hU1lEX1uzfdYZMcNIC7/wf8qETvo1fpWCMb0fsE94H7rW8E1YYqVmUMF0WGT/yZv4QO3M098Mxvrvb05/VncvQ==, tarball: file:vendor/loopbacktools-server-0.8.0-dev.0.tgz}
     version: 0.8.0-dev.0
     peerDependencies:
       effect: ^4.1.4

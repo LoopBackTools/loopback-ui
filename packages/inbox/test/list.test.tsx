@@ -1,4 +1,4 @@
-import { type Ask, type InboxState, numberBriefing, type QuestionAsk } from "@loopbacktools/client";
+import type { Ask, InboxState, QuestionAsk } from "@loopbacktools/client";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,9 +7,10 @@ import { Host } from "./host.tsx";
 
 const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	kind: "question",
-	prompt: { question: `Question ${id}?`, options: [], multiple: false },
+	prompt: { questions: [{ question: `Question ${id}?` }] },
 	id,
 	status,
+	version: 1,
 	waiting: false,
 	project: "loopback",
 	thread: [],
@@ -73,19 +74,5 @@ describe("the ask list", () => {
 		});
 		expect(screen.getByText("An ask this page can't show")).toBeInTheDocument();
 		expect(screen.getByText("Question a?")).toBeInTheDocument();
-	});
-
-	it("shows how many points of a briefing need the person", () => {
-		const briefing: Ask = {
-			...ask("b", "awaiting_human"),
-			kind: "briefing",
-			prompt: numberBriefing({
-				title: "What changes",
-				sections: [{ points: [{ title: "One" }, { title: "Two" }] }],
-			}),
-		};
-		render(<AskList inbox={inbox([briefing], [])} selected={null} />, { wrapper: Host });
-		expect(screen.getByText("What changes")).toBeInTheDocument();
-		expect(screen.getByText("2 need you")).toBeInTheDocument();
 	});
 });

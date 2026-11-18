@@ -1,4 +1,4 @@
-import { type Ask, numberBriefing } from "@loopbacktools/client";
+import type { Ask } from "@loopbacktools/client";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -91,6 +91,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			id: "q-postgres",
 			kind: "question",
 			status: "awaiting_human",
+			version: 1,
 			waiting: true,
 			project: "billing-api",
 			client: CLIENT,
@@ -98,30 +99,37 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			createdAt: ago(2),
 			updatedAt: ago(2),
 			prompt: {
-				question: "Which Postgres host should billing-api use in production?",
-				context:
-					"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup, so switching later is a connection string.",
-				options: [
+				questions: [
 					{
-						label: "Neon, on the Scale plan",
-						description: "Same as staging. Preview branches, point-in-time recovery, Frankfurt.",
-					},
-					{
-						label: "Supabase, on Pro",
-						description: "Auth and storage we wouldn't use. Point-in-time recovery is an add-on.",
-					},
-					{
-						label: "Crunchy Bridge",
-						description: "Postgres only. The strongest backups and support, but no branching.",
+						question: "Which Postgres host should billing-api use in production?",
+						options: [
+							{
+								label: "Neon, on the Scale plan",
+								description:
+									"Same as staging. Preview branches, point-in-time recovery, Frankfurt.",
+							},
+							{
+								label: "Supabase, on Pro",
+								description:
+									"Auth and storage we wouldn't use. Point-in-time recovery is an add-on.",
+							},
+							{
+								label: "Crunchy Bridge",
+								description: "Postgres only. The strongest backups and support, but no branching.",
+							},
+						],
 					},
 				],
-				multiple: false,
+				context:
+					"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup, so switching later is a connection string.",
 			},
 		},
 		{
 			id: "r-webhooks",
 			kind: "review",
+			plan: false,
 			status: "awaiting_human",
+			version: 1,
 			waiting: true,
 			project: "billing-api",
 			client: CLIENT,
@@ -146,7 +154,9 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 		{
 			id: "r-pricing",
 			kind: "review",
+			plan: false,
 			status: "awaiting_human",
+			version: 1,
 			waiting: false,
 			project: "marketing-site",
 			client: CLIENT,
@@ -165,59 +175,22 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			},
 		},
 		{
-			id: "b-space-rename",
-			kind: "briefing",
-			status: "awaiting_human",
-			waiting: false,
-			project: "loopback",
-			client: CLIENT,
-			thread: [],
-			createdAt: ago(180),
-			updatedAt: ago(180),
-			prompt: numberBriefing({
-				title: "What changed in the Space rename",
-				summary:
-					"Workspace is now Space everywhere in the core. Three parts, and one call for you.",
-				sections: [
-					{
-						title: "Storage",
-						points: [
-							{
-								title: "The Durable Object class is Space",
-								detail: "Renamed with a migration, so existing spaces keep their data.",
-							},
-							{
-								title: "The bucket keeps its name",
-								detail: "Renaming an R2 bucket means copying it.",
-							},
-						],
-					},
-					{
-						title: "API",
-						points: [
-							{ title: "Routes say space, and the old ones redirect" },
-							{
-								title: "Should the redirects go in 0.9?",
-								detail: "Nothing calls them that we know of. I'd remove them.",
-							},
-						],
-					},
-				],
-			}),
-		},
-		{
 			id: "q-v1-routes",
 			kind: "question",
 			status: "awaiting_agent",
+			version: 1,
 			waiting: false,
 			project: "billing-api",
 			client: CLIENT,
 			createdAt: ago(9),
 			updatedAt: ago(6),
 			prompt: {
-				question: "Keep the old /v1 routes for one more release?",
-				options: [{ label: "Keep them" }, { label: "Remove them" }],
-				multiple: false,
+				questions: [
+					{
+						question: "Keep the old /v1 routes for one more release?",
+						options: [{ label: "Keep them" }, { label: "Remove them" }],
+					},
+				],
 			},
 			thread: [
 				{
@@ -245,6 +218,7 @@ export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] }
 			id: "q-solo",
 			kind: "question",
 			status: "awaiting_human",
+			version: 1,
 			waiting: true,
 			project: "dotfiles",
 			client: CLIENT,
@@ -252,9 +226,12 @@ export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] }
 			createdAt: ago(4),
 			updatedAt: ago(4),
 			prompt: {
-				question: "Move the shell config to fish, or stay on zsh?",
-				options: [{ label: "Fish" }, { label: "Stay on zsh" }],
-				multiple: false,
+				questions: [
+					{
+						question: "Move the shell config to fish, or stay on zsh?",
+						options: [{ label: "Fish" }, { label: "Stay on zsh" }],
+					},
+				],
 			},
 		},
 	],
@@ -272,15 +249,20 @@ function closed(id: string, question: string, project: string, minutes: number):
 		id,
 		kind: "question",
 		status: "closed",
+		version: 1,
 		waiting: false,
 		project,
 		client: CLIENT,
 		createdAt: ago(minutes + 5),
 		updatedAt: ago(minutes),
 		closedAt: ago(minutes),
-		prompt: { question, options: [{ label: "Yes" }, { label: "No" }], multiple: false },
+		prompt: { questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }] },
 		thread: [
-			{ author: "human", reply: { outcome: "answered", selected: ["Yes"] }, at: ago(minutes) },
+			{
+				author: "human",
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
+				at: ago(minutes),
+			},
 		],
 	};
 }
