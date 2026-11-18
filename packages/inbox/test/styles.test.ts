@@ -1,9 +1,10 @@
 /// <reference types="node" />
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { expect, it } from "vitest";
 
 const folder = join(import.meta.dirname, "..");
+const packages = join(folder, "..");
 
 /**
  * Tailwind generates a class only where it is told to look for it. An app that installs this package
@@ -22,3 +23,66 @@ it("points Tailwind at the code the package ships and at the source it is built 
 		expect(files).toContain(source?.replace(/^\.\//, "").split("/")[0]);
 	}
 });
+
+/** Every file the inbox and the app draw with: their source, and both stylesheets. */
+const drawnWith = async (): Promise<readonly string[]> => {
+	const sources = await Promise.all(
+		["inbox/src", "app/src"].map(async (dir) =>
+			(await readdir(join(packages, dir), { recursive: true }))
+				.filter((name) => /\.tsx?$/.test(name))
+				.map((name) => join(packages, dir, name)),
+		),
+	);
+	return [...sources.flat(), join(packages, "inbox/styles.css"), join(packages, "app/styles.css")];
+};
+
+/** A file's text with its comments blanked out, line for line, so line numbers still hold. */
+const withoutComments = (text: string): string =>
+	text
+		.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
+		.replace(/(^|\s)\/\/.*$/gm, "$1");
+
+/** Each line, as "file:line: text", where `pattern` matches. */
+const offenders = async (
+	pattern: RegExp,
+	{ stripComments = false }: { readonly stripComments?: boolean } = {},
+): Promise<readonly string[]> => {
+	const found: string[] = [];
+	for (const file of await drawnWith()) {
+		const text = await readFile(file, "utf8");
+		const lines = (stripComments ? withoutComments(text) : text).split("\n");
+		for (const [index, line] of lines.entries()) {
+			if (pattern.test(line))
+				found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
+		}
+	}
+	return found;
+};
+
+/** Each size of text set under 14px, as "file:line: text". */
+const sizesUnder14 = async (): Promise<readonly string[]> => {
+	const sizes = [
+		/text-\[(\d+(?:\.\d+)?)px\]/g,
+		/font-size:\s*(\d+(?:\.\d+)?)px/g,
+		/--text-[\w-]+:\s*(\d+(?:\.\d+)?)px/g,
+	];
+	const found: string[] = [];
+	for (const file of await drawnWith()) {
+		const lines = (await readFile(file, "utf8")).split("\n");
+		for (const [index, line] of lines.entries()) {
+			const small = sizes.some((size) =>
+				[...line.matchAll(size)].some((match) => Number(match[1]) < 14),
+			);
+			if (small) found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
+		}
+	}
+	return found;
+};
+
+it("uses no monospace anywhere", async () =>
+	expect(await offenders(/font-mono|monospace|ui-monospace|Menlo|SFMono/)).toEqual([]));
+
+it("sets no text under 14px", async () => expect(await sizesUnder14()).toEqual([]));
+
+it("writes no dashes, curly quotes or ellipsis characters in copy", async () =>
+	expect(await offenders(/[–—‘’“”…]/u, { stripComments: true })).toEqual([]));

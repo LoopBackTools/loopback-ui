@@ -1,6 +1,7 @@
-import { awaitingHuman, type Ask, type InboxState } from "@loopbacktools/client";
+import type { Ask, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { askKey, headline } from "./asks.ts";
+import { askKey, headline, needsYou } from "./asks.ts";
+import { useNow } from "./hooks.ts";
 
 const NOTIFY_KEY = "loopback.notify";
 
@@ -106,16 +107,17 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
 };
 
 /**
- * Keeps the person's attention where it is needed. The tab's title counts what awaits them; the
- * page's icon is the deployment's, left alone, as a count drawn on a tab's icon is too small to read.
- * A new ask raises a notification while they're looking elsewhere, in another tab or another app,
- * and clicking it opens the ask; once the ask no longer waits on them, answered here or anywhere
- * else, its notification goes.
+ * Keeps the person's attention where it is needed. The tab's title counts what needs them, as Your
+ * turn lists it: no update and no snoozed ask. The page's icon is the deployment's, left alone, as a
+ * count drawn on a tab's icon is too small to read. A new ask raises a notification while they're
+ * looking elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no
+ * longer needs them, answered here or anywhere else, its notification goes.
  */
 export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: string) => void) => {
 	const seen = useRef<Set<string> | null>(null);
 	const shown = useRef(new Map<string, Notification>());
-	const waiting = awaitingHuman(inbox);
+	const now = useNow();
+	const waiting = inbox.open.filter((ask) => needsYou(ask, now));
 	useEffect(() => {
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;
 	}, [waiting.length]);

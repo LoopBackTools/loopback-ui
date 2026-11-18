@@ -25,7 +25,14 @@ const markdownComponents: Components = {
 		const language = /language-(\S+)/.exec(className ?? "")?.[1];
 		const source = textOf(children).replace(/\n$/, "");
 		if (language === undefined && !source.includes("\n")) return <code>{children}</code>;
-		return <CodeHighlighted code={source} lang={language ?? "text"} showCopyButton />;
+		return (
+			<CodeHighlighted
+				code={source}
+				lang={language ?? "text"}
+				showCopyButton
+				className="loopback-code"
+			/>
+		);
 	},
 };
 
@@ -91,7 +98,12 @@ function BlockView({ block, index }: { readonly block: Block; readonly index: nu
 			return (
 				<div className="flex flex-col gap-1">
 					{block.filename === undefined ? null : <Caption>{block.filename}</Caption>}
-					<CodeHighlighted code={block.code} lang={block.language ?? "text"} showCopyButton />
+					<CodeHighlighted
+						code={block.code}
+						lang={block.language ?? "text"}
+						showCopyButton
+						className="loopback-code"
+					/>
 				</div>
 			);
 		case "diff":

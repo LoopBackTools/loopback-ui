@@ -140,7 +140,8 @@ const SIGN_TONE = {
 
 const NUMBER =
 	"w-11 shrink-0 pr-2 text-right tabular-nums select-none text-(--loopback-diff-number)";
-const MONO = "font-mono text-[14px] leading-6 [tab-size:4]";
+/** A diff's lines, set in the page's sans font as all code is, with tabs four spaces wide. */
+const LINE_TEXT = "text-[14px] leading-6 [tab-size:4]";
 
 /**
  * Where a line's code goes. Kumo's Shiki styles give highlighted code its dark-mode colours, and do
@@ -150,7 +151,7 @@ const CODE = "kumo-shiki text-(--loopback-diff-text)";
 
 function HunkRow({ hunk, split }: { readonly hunk: Hunk; readonly split: boolean }) {
 	return (
-		<div className={`flex min-h-7 items-center bg-(--loopback-diff-hunk) ${MONO}`}>
+		<div className={`flex min-h-7 items-center bg-(--loopback-diff-hunk) ${LINE_TEXT}`}>
 			{split ? null : <span aria-hidden className="sticky left-0 w-[88px] shrink-0 self-stretch" />}
 			<span className="px-3 py-0.5 whitespace-pre-wrap text-(--loopback-diff-hunk-text)">
 				{hunk.range}
@@ -183,7 +184,7 @@ function Unified({
 								// Lines never move within a hunk: their place is their identity.
 								// oxlint-disable-next-line react/no-array-index-key
 								key={index}
-								className={`flex ${MONO} ${ROW[line.kind]}`}
+								className={`flex ${LINE_TEXT} ${ROW[line.kind]}`}
 							>
 								<span className={`sticky left-0 flex shrink-0 ${GUTTER[line.kind]}`}>
 									<span className={NUMBER}>{line.old ?? ""}</span>
@@ -265,7 +266,7 @@ function Split({
 							// Rows never move within a hunk: their place is their identity.
 							// oxlint-disable-next-line react/no-array-index-key
 							key={index}
-							className={`grid grid-cols-2 divide-x divide-(--loopback-diff-edge) ${MONO}`}
+							className={`grid grid-cols-2 divide-x divide-(--loopback-diff-edge) ${LINE_TEXT}`}
 						>
 							<Half
 								line={row.left}
@@ -290,7 +291,7 @@ function Split({
 /** "+9 −5", in green and red: how much a file changed. */
 export function Counts({ file }: { readonly file: DiffFile }) {
 	return (
-		<span className="flex shrink-0 items-center gap-2 font-mono text-[14px] leading-5 tabular-nums">
+		<span className="flex shrink-0 items-center gap-2 text-[14px] leading-5 tabular-nums">
 			{file.added === 0 ? null : (
 				<span className="text-(--loopback-diff-added-sign)">+{file.added}</span>
 			)}
@@ -347,7 +348,7 @@ function FileDiff({
 				>
 					{shown ? <CaretDown size={14} weight="bold" /> : <CaretRight size={14} weight="bold" />}
 				</button>
-				<span className="min-w-0 flex-1 truncate font-mono text-[14px] leading-5" title={file.path}>
+				<span className="min-w-0 flex-1 truncate text-[14px] leading-5" title={file.path}>
 					{file.from === undefined ? null : (
 						<span className="text-kumo-subtle">{file.from} → </span>
 					)}
@@ -395,7 +396,7 @@ export function DiffBlock({
 				{block.filename === undefined ? null : (
 					<p className="text-[15px] leading-[22px] text-kumo-subtle">{block.filename}</p>
 				)}
-				<CodeHighlighted code={block.diff} lang="diff" showCopyButton />
+				<CodeHighlighted code={block.diff} lang="diff" showCopyButton className="loopback-code" />
 			</div>
 		);
 	}
@@ -505,7 +506,7 @@ export function ReviewDiffs({
 									: "text-kumo-subtle hover:bg-(--loopback-row-hover) hover:text-kumo-default"
 							}`}
 						>
-							<span className="truncate font-mono text-[14px] leading-5 font-medium">
+							<span className="truncate text-[14px] leading-5 font-medium">
 								{splitPath(file.path).name}
 							</span>
 							<Counts file={file} />

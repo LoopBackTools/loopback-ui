@@ -1,7 +1,14 @@
-import type { Ask, InboxState, QuestionAsk } from "@loopbacktools/client";
-import { cleanup, render, screen } from "@testing-library/react";
+import type {
+	Ask,
+	InboxState,
+	QuestionAsk,
+	Reply,
+	ReviewAsk,
+	UpdateAsk,
+} from "@loopbacktools/client";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskList } from "../src/list.tsx";
 import { Host } from "./host.tsx";
 
@@ -23,6 +30,7 @@ const inbox = (open: Ask[], recent: Ask[]): InboxState => ({ status: "live", ope
 afterEach(() => {
 	cleanup();
 	localStorage.clear();
+	vi.useRealTimers();
 });
 
 describe("the ask list", () => {
@@ -74,5 +82,174 @@ describe("the ask list", () => {
 		});
 		expect(screen.getByText("An ask this page can't show")).toBeInTheDocument();
 		expect(screen.getByText("Question a?")).toBeInTheDocument();
+	});
+});
+
+describe("the sections", () => {
+	// Dates built in local time, so the zone the tests run in doesn't matter.
+	const NOW = new Date(2026, 10, 18, 14, 30); // Wed 18 Nov
+	const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+	beforeEach(() => {
+		vi.setSystemTime(NOW);
+	});
+
+	const common = {
+		version: 1,
+		waiting: false,
+		project: "billing-api",
+		thread: [],
+		createdAt: ago(20),
+		updatedAt: ago(20),
+	} as const;
+
+	const question = (id: string, text: string, more: Partial<QuestionAsk> = {}): QuestionAsk => ({
+		...common,
+		id,
+		kind: "question",
+		status: "awaiting_human",
+		prompt: { questions: [{ question: text }] },
+		...more,
+	});
+
+	const review = (id: string, title: string, more: Partial<ReviewAsk> = {}): ReviewAsk => ({
+		...common,
+		id,
+		kind: "review",
+		plan: false,
+		status: "awaiting_human",
+		prompt: { title, content: [] },
+		...more,
+	});
+
+	const update = (id: string, title: string, more: Partial<UpdateAsk> = {}): UpdateAsk => ({
+		...common,
+		id,
+		kind: "update",
+		status: "awaiting_human",
+		prompt: { title },
+		...more,
+	});
+
+	/** An ask closed by the person's reply. */
+	const closedBy = <A extends Ask>(ask: A, reply: Reply): A => ({
+		...ask,
+		status: "closed",
+		closedAt: ago(30),
+		thread: [{ author: "human", reply, at: ago(30) }],
+	});
+
+	const databases = question("q-db", "Which database?", {
+		waiting: true,
+		blocking: "creating the production database",
+		prompt: {
+			questions: [
+				{ question: "Which database?", header: "Database" },
+				{ question: "Which region?", header: "Region" },
+				{ question: "Which checks?", header: "Checks" },
+			],
+		},
+	});
+	const retries = review("r-retry", "Retry failed webhooks with backoff", { waiting: true });
+	const stale = question("q-stale", "Stale", { blocking: "the deploy" });
+	const live = update("u-live", "Webhook retries are live");
+	const routes = review("r-routes", "Keep the old /v1 routes?", { status: "awaiting_agent" });
+	const postgres = question("q-pg", "Which Postgres host should billing-api use in production?", {
+		waiting: true,
+		blocking: "creating the production database",
+		snoozedUntil: new Date(2026, 10, 19, 9, 0).toISOString(),
+	});
+	const shipped = closedBy(question("q-ship", "Ship the retry queue?"), {
+		outcome: "answered",
+		version: 1,
+		answers: [{ question: "1", selected: ["Yes"] }],
+	});
+	const landing = closedBy(review("r-landing", "Landing copy"), {
+		outcome: "approved",
+		version: 1,
+	});
+	const oldPlan: ReviewAsk = {
+		...review("r-plan", "Old plan", { plan: true }),
+		status: "closed",
+		closedAt: ago(40),
+		thread: [{ author: "agent", closed: "Planned again from scratch", at: ago(40) }],
+	};
+	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
+
+	const show = (open: Ask[], recent: Ask[]) =>
+		render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
+
+	/** The row an ask is listed in, found by its headline. */
+	const row = (name: string): HTMLElement => {
+		const link = screen.getByText(name).closest("a");
+		if (link === null) throw new Error(`No row is named "${name}".`);
+		return link;
+	};
+
+	/** A section of the list, found by its heading. */
+	const section = (title: string): HTMLElement => {
+		const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
+		const element = found.closest("section");
+		if (element === null) throw new Error(`No section is headed "${title}".`);
+		return element;
+	};
+
+	it("orders the sections Your turn, Updates, Waiting on the agent, Snoozed and Recent, and hides an empty one", () => {
+		const { unmount } = show(
+			[question("q-a", "Which region first?"), live, routes, postgres],
+			[shipped, landing],
+		);
+		expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+			expect.stringMatching(/^Your turn/),
+			expect.stringMatching(/^Updates/),
+			expect.stringMatching(/^Waiting on the agent/),
+			expect.stringMatching(/^Snoozed/),
+			expect.stringMatching(/^Recent/),
+		]);
+		unmount();
+
+		show([question("q-a", "Which region first?"), live, routes], [shipped, landing]);
+		expect(screen.queryByRole("heading", { level: 2, name: /^Snoozed/ })).toBeNull();
+	});
+
+	it("says Blocking in orange when the waiting agent said what blocks it, and Agent waiting otherwise", () => {
+		show([databases, retries], []);
+		expect(within(row("Database, Region and Checks")).getByText("Blocking")).toBeVisible();
+		expect(within(row("Database, Region and Checks")).queryByText("Agent waiting")).toBeNull();
+		expect(
+			within(row("Retry failed webhooks with backoff")).getByText("Agent waiting"),
+		).toBeVisible();
+	});
+
+	it("shows no orange for a blocking ask no agent waits on", () => {
+		show([stale], []);
+		expect(within(row("Stale")).queryByText("Blocking")).toBeNull();
+		expect(within(row("Stale")).queryByText("Agent waiting")).toBeNull();
+	});
+
+	it("marks an unread update with a dot and never as an agent waiting", () => {
+		show([{ ...live, waiting: true }], []);
+		expect(within(section("Updates")).getByText("Webhook retries are live")).toBeVisible();
+		expect(within(row("Webhook retries are live")).getByLabelText("Unread")).toBeVisible();
+		expect(within(row("Webhook retries are live")).queryByText("Agent waiting")).toBeNull();
+	});
+
+	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
+		show([databases, postgres], []);
+		const name = "Which Postgres host should billing-api use in production?";
+		expect(within(row(name)).getByText("billing-api · until Thu 09:00")).toBeVisible();
+		expect(within(section("Snoozed")).getByText(name)).toBeVisible();
+		expect(within(section("Your turn")).queryByText(name)).toBeNull();
+	});
+
+	it("gives a closed ask its outcome word", async () => {
+		const user = userEvent.setup();
+		show([], [shipped, landing, oldPlan, deployed]);
+		await user.click(screen.getByRole("button", { name: /Recent/ }));
+		expect(within(row("Ship the retry queue?")).getByText("Answered")).toBeVisible();
+		expect(within(row("Landing copy")).getByText("Approved")).toBeVisible();
+		// Closed by the agent.
+		expect(within(row("Old plan")).getByText("Closed")).toBeVisible();
+		expect(within(row("Deployed")).getByText("Read")).toBeVisible();
 	});
 });

@@ -7,6 +7,7 @@ import {
 	type LoopbackApi,
 	type ReplyBody,
 } from "@loopbacktools/client";
+import { needsYou } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import { fixtures as teamFixtures } from "./fixtures.ts";
 
@@ -56,7 +57,7 @@ export const playgroundClient = (
 ): {
 	readonly client: LoopbackApi;
 	readonly raise: (afterSeconds?: number) => void;
-	/** How many asks wait on the person now, and each time that changes. */
+	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
 	readonly waiting: () => number;
 	readonly onChange: (listener: () => void) => () => void;
 } => {
@@ -242,7 +243,7 @@ export const playgroundClient = (
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
-	const waiting = () => inboxOf().open.filter((ask) => ask.status === "awaiting_human").length;
+	const waiting = () => inboxOf().open.filter((ask) => needsYou(ask, Date.now())).length;
 	const listeners = new Set<() => void>();
 	const onChange = (listener: () => void) => {
 		listeners.add(listener);

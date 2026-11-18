@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, Loader } from "@cloudflare/kumo";
 import { useAtomSet } from "@effect/atom-react";
 import {
 	ApiError,
@@ -29,11 +29,11 @@ import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
 import { useClient, useInboxKeys, useNavigation } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
-import { age, useNow, useWide } from "./hooks.ts";
+import { CardHeader, Frame } from "./frame.tsx";
+import { useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { reloadPage } from "./page.ts";
 import { useMe, whoIs } from "./people.ts";
-import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { replyAtom } from "./state.ts";
 import { AgentSaid, PersonSaid } from "./thread.tsx";
 
@@ -424,7 +424,7 @@ function Choices({
 						}`}
 					>
 						<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-(--loopback-number-edge,var(--color-kumo-line)) text-[15px] font-semibold text-kumo-default tabular-nums">
-							{sending === option.label ? "…" : index + 1}
+							{sending === option.label ? <Loader size="sm" /> : index + 1}
 						</span>
 						<span className="flex min-w-0 flex-col gap-0.5 pt-px">
 							<span className="text-[17px] leading-[26px] font-semibold text-kumo-default">
@@ -464,11 +464,7 @@ function Answering({
 	const question = reply.question;
 	const options = question?.options ?? [];
 	return (
-		<Frame
-			wide={wide}
-			bar={wide ? undefined : <PhoneBar />}
-			dock={<ReplyDock reply={reply} phone={!wide} />}
-		>
+		<Frame dock={<ReplyDock reply={reply} phone={!wide} />}>
 			{children}
 			{question === null || options.length === 0 ? null : (
 				<div className={wide ? "pt-8" : "pt-5"}>
@@ -491,59 +487,6 @@ function Answering({
 				</div>
 			)}
 		</Frame>
-	);
-}
-
-/**
- * Where an ask is read. On a wide screen, a card on the canvas, with the reply docked over the bottom
- * of the screen at the card's own width, whatever width the list leaves it: it rides there while the
- * ask scrolls under it, and rests below the card once the ask ends. Beside the full list the card
- * keeps to a reading width; beside the rail it takes the canvas. On a phone, the full width, with the phone's bar at the top and the reply's dock at the
- * bottom, over a fade.
- */
-function Frame({
-	wide,
-	bar,
-	dock,
-	children,
-}: {
-	readonly wide: boolean;
-	readonly bar?: ReactNode;
-	/** The reply, docked at the bottom of the screen. */
-	readonly dock?: ReactNode;
-	readonly children: ReactNode;
-}) {
-	// With the list folded to a rail, the ask takes the room it leaves, keeping the canvas's gap.
-	const width = useSheetWidth();
-	if (wide) {
-		return (
-			<div
-				className={`flex flex-1 flex-col items-center px-4 pt-3 ${
-					dock === undefined ? "pb-3" : "pb-7"
-				}`}
-			>
-				<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
-					{children}
-				</article>
-				{dock === undefined ? null : (
-					<>
-						<div aria-hidden className="min-h-6 flex-1" />
-						<div className={`sticky bottom-7 z-10 w-full ${width}`}>{dock}</div>
-					</>
-				)}
-			</div>
-		);
-	}
-	return (
-		<article className="mx-auto flex w-full flex-1 flex-col px-5">
-			{bar}
-			<div className="flex flex-col pb-6">{children}</div>
-			{dock === undefined ? null : (
-				<div className="sticky bottom-0 z-10 -mx-3 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),12px)]">
-					{dock}
-				</div>
-			)}
-		</article>
 	);
 }
 
@@ -680,63 +623,6 @@ export function AskDetail({
 	);
 }
 
-/** A client's name as the person knows it: `claude-code 2.0.31` is Claude Code. */
-export const clientName = (client: string): string =>
-	client
-		.replace(/\s+v?\d[\w.+-]*$/, "")
-		.split(/[-_\s]+/)
-		.filter((word) => word !== "")
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-		.join(" ");
-
-/**
- * Which agent asked, as the person reads it: someone else's agent by their name ("Priya's agent"),
- * one of theirs by its client ("Claude Code"), or "Your agent" when it gave none.
- */
-export const asker = (ask: Ask, me: string | undefined): string =>
-	ask.raisedBy?.name !== undefined && ask.raisedBy.id !== me
-		? `${ask.raisedBy.name}'s agent`
-		: ask.client === undefined
-			? "Your agent"
-			: clientName(ask.client);
-
-/** Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". */
-function AskedBy({ ask, now }: { readonly ask: KnownAsk; readonly now: number }) {
-	const me = useMe();
-	const who = asker(ask, me);
-	const when = age(ask.createdAt, now);
-	return (
-		<span className="text-[15px] leading-[22px] text-kumo-subtle">
-			{who}
-			{ask.project === undefined ? null : (
-				<>
-					{" in "}
-					<span className="font-semibold text-kumo-default">{ask.project}</span>
-				</>
-			)}{" "}
-			asked {when === "just now" ? when : `${when} ago`}
-		</span>
-	);
-}
-
-/** Whose move it is, in words: orange only when an agent is blocked on the person. */
-function Status({ ask }: { readonly ask: KnownAsk }) {
-	if (ask.status === "awaiting_human") {
-		return ask.waiting ? (
-			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
-				<WaitingDot />
-				Waiting for your answer
-			</span>
-		) : null;
-	}
-	return (
-		<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-medium text-kumo-subtle">
-			<WaitingDot tone="quiet" />
-			{ask.status === "awaiting_agent" ? "Waiting on the agent" : "Closed"}
-		</span>
-	);
-}
-
 /**
  * The ask, at the size of a headline: a short question or a title reads as the page's heading; a
  * question long enough to be a paragraph is set smaller, so it stays easy to read.
@@ -756,10 +642,7 @@ function AskView({ ask, onReplied }: { readonly ask: Drawn; readonly onReplied: 
 		ask.kind === "question" ? (ask.prompt.questions[0]?.question ?? "") : ask.prompt.title;
 	const header = (
 		<header className="flex flex-col">
-			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 md:justify-start md:pb-[18px]">
-				<AskedBy ask={ask} now={now} />
-				<Status ask={ask} />
-			</div>
+			<CardHeader ask={ask} />
 			{ask.kind === "question" ? (
 				// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
 				// heading's place in the page's outline all the same.
@@ -818,7 +701,7 @@ function AskView({ ask, onReplied }: { readonly ask: Drawn; readonly onReplied: 
 		);
 	}
 	return (
-		<Frame wide={wide} bar={wide ? undefined : <PhoneBar />}>
+		<Frame>
 			{content}
 			{ask.status === "awaiting_agent" ? (
 				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">

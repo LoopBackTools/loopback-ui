@@ -1,4 +1,10 @@
-import type { Ask, UnknownAsk } from "@loopbacktools/client";
+import {
+	type Ask,
+	hasWords,
+	type InboxState,
+	type ReviewAsk,
+	type UnknownAsk,
+} from "@loopbacktools/client";
 
 /** An ask of a kind this page knows how to draw. */
 export type KnownAsk = Exclude<Ask, UnknownAsk>;
@@ -17,9 +23,9 @@ const listed = (words: readonly string[]): string =>
 		: `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
 
 /**
- * What an ask is called in a list or a notification. A question ask by its questions' headers,
- * listed, when each has one ("Database, Region and Checks"), or else by its first question; every
- * other ask by its title.
+ * What an ask is called in a list or a notification. A question ask with one question by that
+ * question; one with several by their headers, listed, when each has one ("Database, Region and
+ * Checks"), or else by its first question; every other ask by its title.
  */
 export const headline = (ask: Ask): string => {
 	switch (ask.kind) {
@@ -28,7 +34,7 @@ export const headline = (ask: Ask): string => {
 			const headers = questions.flatMap((question) =>
 				question.header === undefined ? [] : [question.header],
 			);
-			return headers.length > 0 && headers.length === questions.length
+			return questions.length > 1 && headers.length === questions.length
 				? listed(headers)
 				: (questions[0]?.question ?? "");
 		}
@@ -38,3 +44,89 @@ export const headline = (ask: Ask): string => {
 			return ask.prompt.title;
 	}
 };
+
+/** Whether the person has put an ask out of sight until a later time, which has not yet come. */
+export const isSnoozed = (ask: Ask, now: number): boolean =>
+	ask.status !== "closed" && ask.snoozedUntil !== undefined && Date.parse(ask.snoozedUntil) > now;
+
+/**
+ * Whether an ask is the person's to answer now: what Your turn lists, what opens by itself, and what
+ * the tab counts and notifies of. An update only wants reading, and a snoozed ask waits until it wakes.
+ */
+export const needsYou = (ask: Ask, now: number): boolean =>
+	ask.status === "awaiting_human" && ask.kind !== "update" && !isSnoozed(ask, now);
+
+/** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
+export interface Sections {
+	/** The person's to answer: Your turn. */
+	readonly yours: readonly Ask[];
+	/** Updates not yet read. */
+	readonly updates: readonly Ask[];
+	/** Those with the agent: Waiting on the agent. */
+	readonly theirs: readonly Ask[];
+	/** Those the person snoozed, until each wakes. */
+	readonly snoozed: readonly Ask[];
+	/** Closed asks. */
+	readonly recent: readonly Ask[];
+}
+
+export const sectionsOf = (inbox: InboxState, now: number): Sections => {
+	const awake = inbox.open.filter((ask) => !isSnoozed(ask, now));
+	return {
+		yours: awake.filter((ask) => needsYou(ask, now)),
+		updates: awake.filter((ask) => ask.kind === "update" && ask.status === "awaiting_human"),
+		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
+		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
+		recent: inbox.recent,
+	};
+};
+
+/** How an ask closed, in a word. */
+export type Outcome =
+	| "Answered"
+	| "Approved"
+	| "Allowed"
+	| "Denied"
+	| "Done"
+	| "Read"
+	| "Dismissed"
+	| "Closed";
+
+/**
+ * How a closed ask ended, in a word: by the person's last reply, or "Closed" when the agent closed it.
+ * `null` while it is open.
+ */
+export const outcomeOf = (ask: Ask): Outcome | null => {
+	if (ask.status !== "closed") return null;
+	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
+	if (last?.author !== "human") return "Closed";
+	switch (last.reply.outcome) {
+		case "answered":
+			return "Answered";
+		case "approved":
+			return "Approved";
+		case "done":
+			return "Done";
+		case "read":
+			return "Read";
+		case "dismissed":
+			return "Dismissed";
+		default:
+			return "Closed";
+	}
+};
+
+/**
+ * That an agent is blocked on the person's answer, and what it said blocks it, if it did. `null`
+ * unless the ask is the person's move with an agent waiting on it; an update never holds an agent up.
+ */
+export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
+	if (ask.status !== "awaiting_human" || !ask.waiting || ask.kind === "update") return null;
+	return ask.kind !== "unknown" && ask.blocking !== undefined && hasWords(ask.blocking)
+		? { blocking: ask.blocking }
+		: {};
+};
+
+/** Whether a review is a plan the agent finished, for approval before it starts. */
+export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>
+	ask.kind === "review" && ask.plan;

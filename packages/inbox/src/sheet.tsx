@@ -1,15 +1,14 @@
 import { Button } from "@cloudflare/kumo";
 import { ArrowLeft } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { useNavigation, useSidebar } from "./context.tsx";
+import { useNavigation } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 
 /**
- * How wide what is open beside the list is drawn: a reading width beside the full list, and the
- * canvas, less its gap, beside the rail.
+ * How wide what is open beside the list is drawn: the card's 960, beside the full list and beside its
+ * rail alike, so an ask reads the same wherever the list is.
  */
-export const useSheetWidth = (): string =>
-	useSidebar().collapsed ? "max-w-none" : "max-w-[960px]";
+export const useSheetWidth = (): string => "max-w-[960px]";
 
 /**
  * Something of the host's in the column beside the list, as wide as the card under it: a banner

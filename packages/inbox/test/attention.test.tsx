@@ -1,4 +1,4 @@
-import type { Ask, InboxState } from "@loopbacktools/client";
+import type { Ask, InboxState, UpdateAsk } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttention, useNotifications } from "../src/attention.ts";
@@ -17,6 +17,25 @@ const ask = (id: string, question: string): Ask => ({
 });
 
 const live = (...open: Ask[]): InboxState => ({ status: "live", open, recent: [] });
+
+/** An ask the person snoozed for an hour. */
+const snoozed = (id: string, question: string): Ask => ({
+	...ask(id, question),
+	snoozedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+});
+
+const update = (id: string, title: string): UpdateAsk => ({
+	kind: "update",
+	prompt: { title },
+	id,
+	status: "awaiting_human",
+	version: 1,
+	waiting: false,
+	project: "billing-api",
+	thread: [],
+	createdAt: "2026-11-15T10:00:00.000Z",
+	updatedAt: "2026-11-15T10:00:00.000Z",
+});
 
 /** Notifications as a browser makes them, kept so a test can read and click them. */
 class Shown {
@@ -85,6 +104,15 @@ describe("the tab", () => {
 		rerender(<Attention inbox={live()} />);
 		expect(document.title).toBe("Loopback");
 	});
+
+	it("counts neither a snoozed ask nor an update, as Your turn lists neither", () => {
+		render(
+			<Attention
+				inbox={live(ask("q1", "First?"), snoozed("q2", "Later?"), update("u1", "Deployed"))}
+			/>,
+		);
+		expect(document.title).toBe("(1) Loopback");
+	});
 });
 
 describe("notifications", () => {
@@ -108,6 +136,13 @@ describe("notifications", () => {
 		looking(true);
 		const { rerender } = render(<Attention inbox={live()} />);
 		rerender(<Attention inbox={live(ask("q1", "First?"))} />);
+		expect(Shown.made).toEqual([]);
+	});
+
+	it("raises none for an ask the person snoozed, nor for an update", () => {
+		looking(false);
+		const { rerender } = render(<Attention inbox={live()} />);
+		rerender(<Attention inbox={live(snoozed("q1", "Later?"), update("u1", "Deployed"))} />);
 		expect(Shown.made).toEqual([]);
 	});
 

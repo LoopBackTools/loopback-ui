@@ -2,7 +2,8 @@ import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AskDetail, clientName } from "../src/detail.tsx";
+import { AskDetail } from "../src/detail.tsx";
+import { clientName } from "../src/people.ts";
 import { Host } from "./host.tsx";
 
 const base = {

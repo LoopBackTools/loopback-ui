@@ -1,31 +1,62 @@
 import { Tooltip } from "@cloudflare/kumo";
 import type { Ask, InboxState } from "@loopbacktools/client";
 import {
-	CaretDown,
-	CaretRight,
 	ChatCircleDots,
 	CheckSquare,
 	Eye,
+	type IconWeight,
 	Megaphone,
 	Question,
 } from "@phosphor-icons/react";
-import { askKey, headline } from "./asks.ts";
+import { Fragment } from "react";
+import { askKey, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
 import { AskLink } from "./context.tsx";
-import { age, useNow, useRecentOpen } from "./hooks.ts";
+import { age, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import { untilLabel } from "./time.ts";
 
-export function KindIcon({ ask, size = 20 }: { readonly ask: Ask; readonly size?: number }) {
+export function KindIcon({
+	ask,
+	size = 20,
+	weight = "duotone",
+}: {
+	readonly ask: Ask;
+	readonly size?: number;
+	/** Duotone while the ask is open; a closed one's is drawn in outline. */
+	readonly weight?: IconWeight;
+}) {
 	switch (ask.kind) {
 		case "question":
-			return <ChatCircleDots size={size} weight="duotone" aria-label="Question" />;
+			return <ChatCircleDots size={size} weight={weight} aria-label="Question" />;
 		case "review":
-			return <Eye size={size} weight="duotone" aria-label="Review" />;
+			return <Eye size={size} weight={weight} aria-label="Review" />;
 		case "action":
-			return <CheckSquare size={size} weight="duotone" aria-label="Action" />;
+			return <CheckSquare size={size} weight={weight} aria-label="Action" />;
 		case "update":
-			return <Megaphone size={size} weight="duotone" aria-label="Update" />;
+			return <Megaphone size={size} weight={weight} aria-label="Update" />;
 		case "unknown":
-			return <Question size={size} weight="duotone" aria-label="Can't be shown" />;
+			return <Question size={size} weight={weight} aria-label="Can't be shown" />;
 	}
+}
+
+/** The clock a snoozed ask is listed with, in place of its kind. */
+function SnoozedIcon() {
+	return (
+		<svg
+			role="img"
+			aria-label="Snoozed"
+			width="20"
+			height="20"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.8"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+		>
+			<circle cx="12" cy="12" r="8.5" />
+			<path d="M12 7.5V12l3 2" />
+		</svg>
+	);
 }
 
 /** The dot that means an agent is blocked on the person: the one place orange is used. */
@@ -35,42 +66,82 @@ export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "
 			aria-hidden
 			className={`size-2 shrink-0 rounded-full ${
 				tone === "waiting"
-					? "bg-(--loopback-waiting) shadow-[0_0_0_3px_color-mix(in_oklch,var(--loopback-waiting)_22%,transparent)]"
+					? "bg-(--loopback-waiting) shadow-[0_0_0_3px_color-mix(in_oklch,var(--loopback-waiting)_20%,transparent)]"
 					: "bg-(--text-color-kumo-inactive)"
 			}`}
 		/>
 	);
 }
 
-/** That an agent is blocked on the ask right now. Nothing when it isn't: only waiting is news. */
+/**
+ * That an agent is blocked on the ask right now: "Blocking" when it said what blocks it, "Agent
+ * waiting" when it didn't. Nothing when no agent waits: only waiting is news.
+ */
 export function Waiting({ ask }: { readonly ask: Ask }) {
-	if (ask.status === "closed" || !ask.waiting) return null;
+	const waiting = waitingOf(ask);
+	if (waiting === null) return null;
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
 			<WaitingDot />
-			Agent waiting
+			{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
 		</span>
 	);
 }
 
-/** Whether an agent is blocked on the ask right now. */
-const blocked = (ask: Ask) => ask.status !== "closed" && ask.waiting;
+/** An update the person hasn't read: a dot in the text's own colour, never the waiting orange. */
+function UnreadDot() {
+	return (
+		<svg
+			role="img"
+			aria-label="Unread"
+			width="8"
+			height="8"
+			viewBox="0 0 8 8"
+			className="shrink-0 text-kumo-default"
+		>
+			<circle cx="4" cy="4" r="4" fill="currentColor" />
+		</svg>
+	);
+}
 
-/** Where an ask is from and how long ago: "billing-api · 14 min". */
+/**
+ * The right of a row: how a closed ask ended, an unread update's dot, or that an agent is waiting.
+ */
+function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean }) {
+	const outcome = outcomeOf(ask);
+	if (outcome !== null) {
+		return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{outcome}</span>;
+	}
+	return unread ? <UnreadDot /> : <Waiting ask={ask} />;
+}
+
+/**
+ * Where an ask is from and how long ago: "billing-api · 14 min"; for a snoozed ask, when it wakes:
+ * "billing-api · until Thu 09:00".
+ */
 const metaOf = (ask: Ask, now: number): string =>
-	[ask.project, age(ask.closedAt ?? ask.updatedAt, now)]
+	[
+		ask.project,
+		isSnoozed(ask, now) && ask.snoozedUntil !== undefined
+			? `until ${untilLabel(ask.snoozedUntil, new Date(now))}`
+			: age(ask.closedAt ?? ask.updatedAt, now),
+	]
 		.filter((part): part is string => part !== undefined)
 		.join(" · ");
 
 function Row({
 	ask,
 	selected,
+	unread,
 	now,
 }: {
 	readonly ask: Ask;
 	readonly selected: boolean;
+	/** An update not yet read, marked with a dot. */
+	readonly unread: boolean;
 	readonly now: number;
 }) {
+	const closed = ask.status === "closed";
 	return (
 		<AskLink
 			askId={askKey(ask)}
@@ -79,43 +150,73 @@ function Row({
 				selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
 			}`}
 		>
-			<span className="flex h-[25px] w-5 shrink-0 items-center text-(--loopback-body)">
-				<KindIcon ask={ask} />
+			<span
+				className={`flex h-[25px] w-5 shrink-0 items-center ${
+					closed ? "text-kumo-subtle" : "text-(--loopback-body)"
+				}`}
+			>
+				{isSnoozed(ask, now) ? (
+					<SnoozedIcon />
+				) : (
+					<KindIcon ask={ask} weight={closed ? "regular" : "duotone"} />
+				)}
 			</span>
 			<span className="flex min-w-0 flex-1 flex-col gap-1.5">
 				<span
-					className={`text-[17px] leading-[25px] text-kumo-default ${
-						ask.status === "awaiting_human" ? "font-semibold" : ""
-					}`}
+					className={`text-[17px] leading-[25px] ${
+						closed && !selected ? "text-(--loopback-body)" : "text-kumo-default"
+					} ${ask.status === "awaiting_human" ? "font-semibold" : ""}`}
 				>
 					{headline(ask)}
 				</span>
 				<span className="flex items-center justify-between gap-3">
-					<span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[15px] leading-[22px] text-kumo-subtle">
-						<span className="tabular-nums">{metaOf(ask, now)}</span>
+					<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
+						{metaOf(ask, now)}
 					</span>
-					<Waiting ask={ask} />
+					<Trailing ask={ask} unread={unread} />
 				</span>
 			</span>
 		</AskLink>
 	);
 }
 
-const HEADING = "flex items-baseline gap-2 px-5 pb-1.5 text-left";
 const TITLE = "text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default";
 const COUNT = "text-[20px] leading-7 text-kumo-subtle tabular-nums";
+
+/** The fold of a section that opens and closes: down while open, right while closed. */
+function Chevron({ open }: { readonly open: boolean }) {
+	return (
+		<svg
+			aria-hidden
+			width="20"
+			height="20"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2.25"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			className="shrink-0 text-kumo-default"
+		>
+			<path d={open ? "m6 9 6 6 6-6" : "m9 6 6 6-6 6"} />
+		</svg>
+	);
+}
 
 function Section({
 	title,
 	asks,
 	selected,
 	now,
+	unread = false,
 	collapse,
 }: {
 	readonly title: string;
 	readonly asks: readonly Ask[];
 	readonly selected: string | null;
 	readonly now: number;
+	/** Whether its asks are updates not yet read. */
+	readonly unread?: boolean;
 	/** Makes the section foldable: its heading opens and closes it. */
 	readonly collapse?: { readonly open: boolean; readonly toggle: () => void };
 }) {
@@ -124,7 +225,7 @@ function Section({
 	return (
 		<section className="flex flex-col gap-0.5">
 			{collapse === undefined ? (
-				<h2 className={HEADING}>
+				<h2 className="flex items-baseline gap-2 px-5 pb-1.5 text-left">
 					<span className={TITLE}>{title}</span>
 					<span className={COUNT}>{asks.length}</span>
 				</h2>
@@ -134,30 +235,35 @@ function Section({
 						type="button"
 						aria-expanded={open}
 						onClick={collapse.toggle}
-						className={`${HEADING} h-11 w-full items-center rounded-xl pb-0 transition-colors hover:bg-(--loopback-row-hover)`}
+						className={`flex w-full items-center gap-2 rounded-xl px-5 text-left transition-colors hover:bg-(--loopback-row-hover) ${
+							open ? "pb-1.5" : "h-11"
+						}`}
 					>
 						<span className={TITLE}>{title}</span>
 						<span className={COUNT}>{asks.length}</span>
-						<span className="text-kumo-default">
-							{open ? (
-								<CaretDown size={18} weight="bold" />
-							) : (
-								<CaretRight size={18} weight="bold" />
-							)}
-						</span>
+						<Chevron open={open} />
 					</button>
 				</h2>
 			)}
 			{open
 				? asks.map((ask) => (
-						<Row key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+						<Row
+							key={askKey(ask)}
+							ask={ask}
+							selected={askKey(ask) === selected}
+							unread={unread}
+							now={now}
+						/>
 					))
 				: null}
 		</section>
 	);
 }
 
-/** Every ask in the inbox, grouped by whose move it is. */
+/**
+ * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's, those
+ * snoozed until later, and those closed. A section with nothing in it is left out.
+ */
 export function AskList({
 	inbox,
 	selected,
@@ -167,20 +273,28 @@ export function AskList({
 }) {
 	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
-	const yours = inbox.open.filter((ask) => ask.status === "awaiting_human");
-	const theirs = inbox.open.filter((ask) => ask.status === "awaiting_agent");
+	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
+	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
-			{inbox.open.length === 0 ? (
+			{yours.length === 0 && updates.length === 0 && theirs.length === 0 ? (
 				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
 				</p>
 			) : null}
 			<Section title="Your turn" asks={yours} selected={selected} now={now} />
+			<Section title="Updates" asks={updates} selected={selected} now={now} unread />
 			<Section title="Waiting on the agent" asks={theirs} selected={selected} now={now} />
 			<Section
+				title="Snoozed"
+				asks={snoozed}
+				selected={selected}
+				now={now}
+				collapse={{ open: snoozedOpen, toggle: toggleSnoozed }}
+			/>
+			<Section
 				title="Recent"
-				asks={inbox.recent}
+				asks={recent}
 				selected={selected}
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
@@ -203,7 +317,7 @@ function RailItem({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const waiting = blocked(ask);
+	const waiting = waitingOf(ask);
 	return (
 		<Tooltip
 			side="right"
@@ -213,14 +327,14 @@ function RailItem({
 					<span className="text-[14px] leading-5 font-semibold">{headline(ask)}</span>
 					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
 						{metaOf(ask, now)}
-						{waiting ? (
+						{waiting === null ? null : (
 							<>
 								{" · "}
 								<span className="font-semibold text-(--loopback-waiting-inverse)">
-									Agent waiting
+									{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
 								</span>
 							</>
-						) : null}
+						)}
 					</span>
 				</span>
 			}
@@ -236,19 +350,20 @@ function RailItem({
 			}
 		>
 			<KindIcon ask={ask} size={22} />
-			{waiting ? (
+			{waiting === null ? null : (
 				<span
 					aria-hidden
 					className="absolute top-[9px] right-[9px] size-2 rounded-full bg-(--loopback-waiting) shadow-[0_0_0_2px_var(--loopback-card-solid,var(--color-kumo-base))]"
 				/>
-			) : null}
+			)}
 		</Tooltip>
 	);
 }
 
 /**
- * The list folded to a rail: an icon for every open ask, your turn first, then those waiting on the
- * agent, quieter. A dot marks an agent blocked on the person; hovering names the ask.
+ * The list folded to a rail: an icon for every ask in play, the person's turn first, then updates to
+ * read, then those waiting on the agent, quieter. A dot marks an agent blocked on the person;
+ * hovering names the ask. Snoozed and closed asks wait for the list in full.
  */
 export function AskRail({
 	inbox,
@@ -258,16 +373,23 @@ export function AskRail({
 	readonly selected: string | null;
 }) {
 	const now = useNow();
-	const yours = inbox.open.filter((ask) => ask.status === "awaiting_human");
-	const theirs = inbox.open.filter((ask) => ask.status === "awaiting_agent");
+	const { yours, updates, theirs } = sectionsOf(inbox, now);
+	const groups = (
+		[
+			["yours", yours],
+			["updates", updates],
+			["theirs", theirs],
+		] as const
+	).filter(([, group]) => group.length > 0);
 	return (
 		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
-			{yours.map((ask) => (
-				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
-			))}
-			{yours.length > 0 && theirs.length > 0 ? <RailDivider /> : null}
-			{theirs.map((ask) => (
-				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+			{groups.map(([name, group], index) => (
+				<Fragment key={name}>
+					{index === 0 ? null : <RailDivider />}
+					{group.map((ask) => (
+						<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+					))}
+				</Fragment>
 			))}
 		</nav>
 	);

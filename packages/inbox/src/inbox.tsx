@@ -1,6 +1,5 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
 import { ShikiProvider } from "@cloudflare/kumo/code";
-import { awaitingHuman } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import {
 	type CSSProperties,
@@ -10,7 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { askKey } from "./asks.ts";
+import { askKey, needsYou } from "./asks.ts";
 import {
 	type InboxNavigation,
 	NavigationContext,
@@ -27,6 +26,7 @@ import {
 	shared,
 	SIDEBAR,
 	useFilter,
+	useNow,
 	useSidebarCollapsed,
 	useSidebarWidth,
 	useWide,
@@ -197,14 +197,15 @@ export function Inbox({
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();
+	const now = useNow();
 	const [filter, setFilter] = useFilter();
 	// "Mine" is a choice only where other people's agents ask too.
 	const choosing = shared(everything, me);
 	const inbox =
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
-	// On a wide screen the top waiting ask opens by itself; on a phone the list comes first.
-	// A page of the host's open beside the list stands in for an ask: none opens by itself.
-	const focusId = main === undefined ? focusOf(inbox, selectedId) : null;
+	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
+	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
+	const focusId = main === undefined ? focusOf(inbox, selectedId, now) : null;
 	// The list marks the ask on screen: on a phone, only one the person opened.
 	const marked = wide ? focusId : main === undefined ? selectedId : null;
 	// On a phone the list takes the screen until something is open beside it.
@@ -218,10 +219,11 @@ export function Inbox({
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
 	const rail = wide && folded;
-	// Once an ask is answered, open whatever else awaits the person; with nothing left, clear the
+	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
-	const advance = (answered: string) => onSelect(nextAfter(awaitingHuman(inbox), answered));
-	const allDone = inbox.status === "live" && awaitingHuman(inbox).length === 0;
+	const yours = inbox.open.filter((ask) => needsYou(ask, now));
+	const advance = (answered: string) => onSelect(nextAfter(yours, answered));
+	const allDone = inbox.status === "live" && yours.length === 0;
 
 	const list =
 		inbox.status === "connecting" ? (

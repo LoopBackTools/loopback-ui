@@ -1,6 +1,6 @@
-import type { ActionAsk, Question, QuestionAsk } from "@loopbacktools/client";
+import type { ActionAsk, Question, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
-import { askKey, headline } from "../src/asks.ts";
+import { askKey, headline, isPlan } from "../src/asks.ts";
 
 const common = {
 	id: "qa7mzdab",
@@ -26,6 +26,13 @@ const questionAsk = (questions: readonly Partial<Question>[]): QuestionAsk => ({
 
 const actionAsk = (title: string): ActionAsk => ({ ...common, kind: "action", prompt: { title } });
 
+const reviewAsk = ({ plan }: { readonly plan: boolean }): ReviewAsk => ({
+	...common,
+	kind: "review",
+	plan,
+	prompt: { title: "Retry failed webhooks with backoff", content: [] },
+});
+
 describe("asks", () => {
 	it("keys an ask by its id until asks are named by owner", () =>
 		expect(askKey({ id: "qa7mzdab", owner: "p1" })).toBe("qa7mzdab"));
@@ -35,6 +42,11 @@ describe("asks", () => {
 			headline(questionAsk([{ header: "Database" }, { header: "Region" }, { header: "Checks" }])),
 		).toBe("Database, Region and Checks"));
 
+	it("names a one-question ask by its question, even when it has a header", () =>
+		expect(headline(questionAsk([{ question: "Which Postgres host?", header: "Database" }]))).toBe(
+			"Which Postgres host?",
+		));
+
 	it("names a question ask with no headers by its first question", () =>
 		expect(headline(questionAsk([{ question: "Which Postgres host?" }]))).toBe(
 			"Which Postgres host?",
@@ -42,4 +54,9 @@ describe("asks", () => {
 
 	it("names every other ask by its title", () =>
 		expect(headline(actionAsk("Add STRIPE_KEY to the vault"))).toBe("Add STRIPE_KEY to the vault"));
+
+	it("tells a plan from a review", () => {
+		expect(isPlan(reviewAsk({ plan: true }))).toBe(true);
+		expect(isPlan(reviewAsk({ plan: false }))).toBe(false);
+	});
 });

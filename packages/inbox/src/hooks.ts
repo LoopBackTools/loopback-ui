@@ -1,6 +1,6 @@
-import { awaitingHuman, type Ask, type InboxState } from "@loopbacktools/client";
+import type { Ask, InboxState } from "@loopbacktools/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askKey } from "./asks.ts";
+import { askKey, needsYou } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -36,12 +36,13 @@ export const nextAfter = (queue: readonly Ask[], current: string): string | null
 };
 
 /**
- * The ask the inbox shows: the one the person picked, or else the top one waiting on them, so
- * something that needs them is never hidden behind a "pick one" screen.
+ * The ask the inbox shows: the one the person picked, or else the top one that needs them, so
+ * something that needs them is never hidden behind a "pick one" screen. Neither an update nor a
+ * snoozed ask opens by itself.
  */
-export const focusOf = (inbox: InboxState, picked: string | null): string | null => {
+export const focusOf = (inbox: InboxState, picked: string | null, now: number): string | null => {
 	if (picked !== null) return picked;
-	const top = awaitingHuman(inbox)[0];
+	const top = inbox.open.find((ask) => needsYou(ask, now));
 	return top === undefined ? null : askKey(top);
 };
 
@@ -141,24 +142,20 @@ export const useSidebarCollapsed = () => {
 	return [collapsed, toggle] as const;
 };
 
-const RECENT_KEY = "loopback.recent";
-
-/**
- * Whether the Recent section is open. Closed by default: what has been answered stays a click
- * away without competing with what still needs the person.
- */
-export const useRecentOpen = () => {
+/** Whether a foldable section of the list is open, as the person last left it in this browser. */
+const useFold = (key: string, initially: boolean) => {
 	const [open, setOpen] = useState(() => {
 		try {
-			return localStorage.getItem(RECENT_KEY) === "open";
+			const kept = localStorage.getItem(key);
+			return kept === null ? initially : kept === "open";
 		} catch {
-			return false;
+			return initially;
 		}
 	});
 	const toggle = () => {
 		setOpen((was) => {
 			try {
-				localStorage.setItem(RECENT_KEY, was ? "closed" : "open");
+				localStorage.setItem(key, was ? "closed" : "open");
 			} catch {
 				// Remembered for this tab only.
 			}
@@ -168,13 +165,22 @@ export const useRecentOpen = () => {
 	return [open, toggle] as const;
 };
 
-/** "just now", "5 min", "3 h", "2 d". */
+/**
+ * Whether the Recent section is open. Closed by default: what has been answered stays a click
+ * away without competing with what still needs the person.
+ */
+export const useRecentOpen = () => useFold("loopback.recent", false);
+
+/** Whether the Snoozed section is open. Open by default: a snoozed ask is still the person's. */
+export const useSnoozedOpen = () => useFold("loopback.snoozed", true);
+
+/** "now", "5 min", "3 hr", "2 d". */
 export const age = (iso: string, now: number): string => {
 	const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-	if (minutes < 1) return "just now";
+	if (minutes < 1) return "now";
 	if (minutes < 60) return `${minutes} min`;
 	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return `${hours} h`;
+	if (hours < 24) return `${hours} hr`;
 	return `${Math.floor(hours / 24)} d`;
 };
 
