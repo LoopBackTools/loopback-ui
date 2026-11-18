@@ -1,4 +1,4 @@
-import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import type { Ask, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -38,6 +38,80 @@ const HOSTS = [
 		description: "Postgres only. The strongest backups and support, but no branching.",
 	},
 ];
+
+/** The one question of 8KZ-0 and EDG-0, and the first of 8FL-0's three. */
+const HOST: Question = {
+	question: "Which Postgres host should billing-api use in production?",
+	options: HOSTS,
+	recommended: "Neon, on the Scale plan",
+};
+
+const REGIONS = [
+	{
+		label: "Frankfurt",
+		description: "Where staging runs today, so latency between them stays low.",
+	},
+	{ label: "London", description: "Closest to most customers. Neon's London region is newer." },
+];
+
+const DUBLIN = {
+	label: "Dublin",
+	description: "Opened this week. The cheapest of the three, with the same features as Frankfurt.",
+};
+
+/** 8FL-0's three questions, with the region's choices as they stand. */
+const severalQuestions = (regions: readonly { label: string; description: string }[]) => [
+	{ ...HOST, header: "Database" },
+	{
+		question: "Which region should the production database run in?",
+		header: "Region",
+		options: regions,
+		recommended: "Frankfurt",
+	},
+	{
+		question: "What should run before each deploy?",
+		header: "Checks",
+		multiSelect: true,
+		options: [
+			{
+				label: "Migrations dry run",
+				description:
+					"Runs every pending migration against a copy of production, then throws it away.",
+			},
+			{
+				label: "Seed check",
+				description: "Makes sure the reference data the app needs is there.",
+			},
+			{
+				label: "Backup snapshot",
+				description: "Takes a snapshot first, so a bad deploy rolls back in a minute.",
+			},
+		],
+		recommended: "Migrations dry run",
+	},
+];
+
+const SEVERAL_CONTEXT =
+	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. Everything here works with the current Drizzle setup, so switching later is a connection string.";
+
+const NARROWED_CONTEXT =
+	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup, so switching later is a connection string.";
+
+/**
+ * 8FL-0's three questions, asked two minutes ago and blocking the agent, as board `id` shows them:
+ * the boards differ in what the person has answered, which `boards-index.ts` does in its steps.
+ */
+const several = (id: string): QuestionAsk => ({
+	...common,
+	id,
+	kind: "question",
+	status: "awaiting_human",
+	waiting: true,
+	blocking: "creating the production database",
+	createdAt: ago(2),
+	updatedAt: ago(2),
+	prompt: { questions: severalQuestions(REGIONS), context: SEVERAL_CONTEXT },
+});
 
 /** A question ask the person closed by picking `picked`. */
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
@@ -109,42 +183,42 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			updatedAt: ago(0),
 			prompt: { questions: [{ question: 'Run "wrangler deploy --env production"?' }] },
 		},
-		// ask_question, 8FL-0: several questions, blocking the agent (Task 3 draws them).
+		// ask_question, 8KZ-0: one question, blocking the agent.
 		{
 			...common,
-			id: "b-8fl",
+			id: "b-8kz",
 			kind: "question",
 			status: "awaiting_human",
 			waiting: true,
 			blocking: "creating the production database",
 			createdAt: ago(2),
 			updatedAt: ago(2),
-			prompt: {
-				questions: [
-					{
-						question: "Which Postgres host should billing-api use in production?",
-						header: "Database",
-						options: HOSTS,
+			prompt: { questions: [HOST], context: NARROWED_CONTEXT },
+		},
+		// ask_question: several questions, each board a step further through answering them.
+		several("b-8fl"),
+		several("b-89z"),
+		several("b-93n"),
+		several("b-8xe"),
+		several("b-8uv"),
+		// 8PH-0: the agent added Dublin a minute ago, while the person was answering.
+		{
+			...several("b-8ph"),
+			version: 2,
+			updatedAt: ago(1),
+			prompt: { questions: severalQuestions([...REGIONS, DUBLIN]), context: SEVERAL_CONTEXT },
+			thread: [
+				{
+					author: "agent",
+					message: "I added Dublin: Neon opened it this week, and it's the cheapest of the three.",
+					replaced: {
+						kind: "question",
+						version: 1,
+						prompt: { questions: severalQuestions(REGIONS), context: SEVERAL_CONTEXT },
 					},
-					{
-						question: "Which region should it run in?",
-						header: "Region",
-						options: [{ label: "Frankfurt" }, { label: "London" }, { label: "Amsterdam" }],
-					},
-					{
-						question: "Which checks should run before the switch?",
-						header: "Checks",
-						multiSelect: true,
-						options: [
-							{ label: "Migrations dry run" },
-							{ label: "Backup snapshot" },
-							{ label: "Load test" },
-						],
-					},
-				],
-				context:
-					"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. Everything here works with the current Drizzle setup, so switching later is a connection string.",
-			},
+					at: ago(1),
+				},
+			],
 		},
 		// Snooze, EDG-0: snoozed until Thursday morning, its agent still blocked (Task 13).
 		{
@@ -157,16 +231,7 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			snoozedUntil: nextThursdayAtNine(),
 			createdAt: ago(2),
 			updatedAt: ago(2),
-			prompt: {
-				questions: [
-					{
-						question: "Which Postgres host should billing-api use in production?",
-						options: HOSTS,
-					},
-				],
-				context:
-					"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup, so switching later is a connection string.",
-			},
+			prompt: { questions: [HOST], context: NARROWED_CONTEXT },
 		},
 		{
 			...common,

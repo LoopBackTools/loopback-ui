@@ -1,0 +1,790 @@
+import { Loader, Text } from "@cloudflare/kumo";
+import { useAtomValue } from "@effect/atom-react";
+import {
+	type Choice,
+	hasWords,
+	plainText,
+	type Question,
+	type QuestionAnswer,
+	type QuestionAsk,
+	questionKey,
+	type ReplyBody,
+} from "@loopbacktools/client";
+import { ChatTeardropText, PaperPlaneRight } from "@phosphor-icons/react";
+import { AsyncResult } from "effect/reactivity";
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
+import { headline, lastChange } from "../asks.ts";
+import { Prose } from "../content.tsx";
+import { useClient, useInboxKeys } from "../context.tsx";
+import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
+import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { BODY, CardHeader, ChangedLine, Frame, HEADLINE } from "../frame.tsx";
+import { useWide } from "../hooks.ts";
+import { useSend } from "../send.ts";
+import { imageAtom } from "../state.ts";
+import { Thread } from "../thread.tsx";
+import { buttonTone } from "../tone.ts";
+
+/** What the person has picked and written for one question, and not yet sent. */
+export interface AnswerDraft {
+	readonly selected: readonly string[];
+	readonly text: string;
+}
+
+/** Every question's draft answer, by its `questionKey`. */
+export type AnswerDrafts = Readonly<Record<string, AnswerDraft>>;
+
+const NO_ANSWERS: AnswerDrafts = {};
+const NO_ANSWER: AnswerDraft = { selected: [], text: "" };
+
+/** Draft answers as they were kept, read as leniently as another version of this page may have left them. */
+const keptAnswers = (kept: unknown): AnswerDrafts => {
+	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return NO_ANSWERS;
+	return Object.fromEntries(
+		Object.entries(kept as Record<string, unknown>).flatMap(([key, value]) => {
+			if (typeof value !== "object" || value === null) return [];
+			const { selected, text } = value as { readonly selected?: unknown; readonly text?: unknown };
+			const draft: AnswerDraft = {
+				selected: Array.isArray(selected)
+					? selected.filter((label): label is string => typeof label === "string")
+					: [],
+				text: typeof text === "string" ? text : "",
+			};
+			return [[key, draft]];
+		}),
+	);
+};
+
+/** The drafts with one question's answer set, leaving out an answer with neither a pick nor words. */
+const withAnswer = (drafts: AnswerDrafts, key: string, answer: AnswerDraft): AnswerDrafts => {
+	const { [key]: _was, ...rest } = drafts;
+	return answer.selected.length === 0 && answer.text === "" ? rest : { ...rest, [key]: answer };
+};
+
+/**
+ * One question's answer as it would be sent: picks of choices it no longer offers dropped, and only
+ * the first pick where it takes one. `null` with neither a pick nor words.
+ */
+const answerOf = (
+	question: Question,
+	key: string,
+	draft: AnswerDraft | undefined,
+): QuestionAnswer | null => {
+	const offered = new Set((question.options ?? []).map((option) => option.label));
+	const picked = (draft?.selected ?? []).filter((label) => offered.has(label));
+	const selected = question.multiSelect === true ? picked : picked.slice(0, 1);
+	const text = (draft?.text ?? "").trim();
+	if (selected.length === 0 && text === "") return null;
+	return text === "" ? { question: key, selected } : { question: key, selected, text };
+};
+
+/** Every question's answer as it would be sent: picks no longer offered dropped; a question with neither a pick nor words left out. */
+export const answersOf = (questions: readonly Question[], drafts: AnswerDrafts): QuestionAnswer[] =>
+	questions.flatMap((question, index) => {
+		const key = questionKey(question, index);
+		const answer = answerOf(question, key, drafts[key]);
+		return answer === null ? [] : [answer];
+	});
+
+/** The choices the agent's latest change added, as `${questionKey}:${label}`, read from the newest AgentEntry whose `replaced.kind` is "question". */
+export const newChoices = (ask: QuestionAsk): ReadonlySet<string> => {
+	let before: readonly Question[] | undefined;
+	for (const entry of ask.thread.toReversed()) {
+		if (entry.author === "agent" && entry.replaced?.kind === "question") {
+			before = entry.replaced.prompt.questions;
+			break;
+		}
+	}
+	if (before === undefined) return new Set();
+	const offered = new Map(
+		before.map((question, index) => [
+			questionKey(question, index),
+			new Set((question.options ?? []).map((option) => option.label)),
+		]),
+	);
+	return new Set(
+		ask.prompt.questions.flatMap((question, index) => {
+			const key = questionKey(question, index);
+			return (question.options ?? [])
+				.filter((option) => offered.get(key)?.has(option.label) !== true)
+				.map((option) => `${key}:${option.label}`);
+		}),
+	);
+};
+
+/** What a question's answer reads as, folded: the choices picked, then the person's words. */
+const answerLine = (answer: QuestionAnswer | null): string =>
+	answer === null
+		? ""
+		: [answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ");
+
+/** A question too long to be a headline, set smaller so it stays easy to read. */
+const LONG_QUESTION =
+	"text-[20px] leading-7 font-semibold text-kumo-strong [--prose-leading:28px] md:text-[22px] md:leading-[30px] md:[--prose-leading:30px]";
+
+/** The question open among several, under its label. */
+const OPEN_QUESTION =
+	"text-[21px] leading-7 font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:28px] md:text-[24px] md:leading-8 md:[--prose-leading:32px]";
+
+/** A question's header, small and spaced, over its question or its answer. */
+const LABEL =
+	"text-[14px] leading-5 font-semibold tracking-[0.06em] text-(--loopback-label,var(--text-color-kumo-subtle)) uppercase";
+
+/** A rule between questions. */
+const RULE = "border-t border-(--loopback-rule,var(--color-kumo-hairline))";
+
+/** A question's label: its header, or its number. */
+const labelOf = (question: Question, index: number): string =>
+	question.header ?? `Question ${index + 1}`;
+
+/** A choice's picture, under its description. */
+function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
+	const result = useAtomValue(imageAtom(useClient())(uploadId));
+	if (AsyncResult.isFailure(result)) {
+		return <Text variant="error">This picture could not be loaded.</Text>;
+	}
+	if (!AsyncResult.isSuccess(result)) return <Loader />;
+	return (
+		<img
+			src={result.value}
+			alt=""
+			className="mt-2 max-h-48 max-w-full self-start rounded-md border border-(--loopback-edge,var(--color-kumo-line))"
+		/>
+	);
+}
+
+/** A choice's box, ticked or empty, where the question takes several. */
+function Tick({ on }: { readonly on: boolean }) {
+	return (
+		<span aria-hidden className="flex size-7 shrink-0 items-center justify-center">
+			{on ? (
+				<span className="flex size-[22px] items-center justify-center rounded-md bg-kumo-brand text-kumo-inverse">
+					<svg width="14" height="14" viewBox="0 0 24 24">
+						<path
+							d="M5 12.5l4.5 4.5L19 7.5"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="3"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						/>
+					</svg>
+				</span>
+			) : (
+				<span className="size-[22px] rounded-md border-[1.5px] border-(--loopback-check-edge,var(--color-kumo-line))" />
+			)}
+		</span>
+	);
+}
+
+/**
+ * One choice: on a wide screen its number, which its key picks, or a box to tick where the question
+ * takes several; its label, tagged Recommended and New where they apply; what it means; and its
+ * picture. The tags and the meaning describe it, so it is named by its number and label alone.
+ */
+function ChoiceRow({
+	number,
+	option,
+	multi,
+	on,
+	recommended,
+	fresh,
+	disabled,
+	loading,
+	onPick,
+}: {
+	readonly number: number;
+	readonly option: Choice;
+	readonly multi: boolean;
+	readonly on: boolean;
+	readonly recommended: boolean;
+	readonly fresh: boolean;
+	readonly disabled: boolean;
+	readonly loading: boolean;
+	readonly onPick: () => void;
+}) {
+	const id = useId();
+	const wide = useWide();
+	const numbered = wide && !multi;
+	const described = [
+		recommended ? `${id}-recommended` : null,
+		fresh ? `${id}-new` : null,
+		option.description === undefined ? null : `${id}-description`,
+	].filter((part) => part !== null);
+	return (
+		// A question that takes several ticks its choices; one that takes one picks it, and says which.
+		<button
+			type="button"
+			role={multi ? "checkbox" : undefined}
+			aria-checked={multi ? on : undefined}
+			aria-pressed={multi ? undefined : on}
+			aria-labelledby={numbered ? `${id}-number ${id}-label` : `${id}-label`}
+			aria-describedby={described.length === 0 ? undefined : described.join(" ")}
+			disabled={disabled}
+			onClick={onPick}
+			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors disabled:opacity-60 md:px-5 md:py-4 ${
+				on
+					? "border-(--loopback-choice-on-edge,var(--color-kumo-brand)) bg-(--loopback-choice-on,var(--color-kumo-tint))"
+					: "border-(--loopback-edge,var(--color-kumo-line)) bg-(--loopback-choice,var(--color-kumo-elevated)) enabled:hover:bg-(--loopback-row-hover)"
+			}`}
+		>
+			{multi ? (
+				<Tick on={on} />
+			) : numbered ? (
+				<span
+					id={`${id}-number`}
+					className="flex size-7 shrink-0 items-center justify-center rounded-md border border-(--loopback-number-edge,var(--color-kumo-line)) text-[15px] leading-5 font-semibold text-kumo-default tabular-nums"
+				>
+					{loading ? <Loader size="sm" /> : number}
+				</span>
+			) : null}
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-px">
+				<span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+					<span
+						id={`${id}-label`}
+						className="text-[17px] leading-[26px] font-semibold text-kumo-default"
+					>
+						{option.label}
+					</span>
+					{recommended ? (
+						<span
+							id={`${id}-recommended`}
+							className="flex h-6 items-center rounded-full border border-(--loopback-tag-edge,var(--color-kumo-line)) px-[9px] text-[14px] leading-5 font-medium text-(--loopback-ghost)"
+						>
+							Recommended
+						</span>
+					) : null}
+					{fresh ? (
+						<span
+							id={`${id}-new`}
+							className="flex h-6 items-center rounded-full bg-(--loopback-tag,var(--color-kumo-tint)) px-[9px] text-[14px] leading-5 font-semibold text-kumo-default"
+						>
+							New
+						</span>
+					) : null}
+				</span>
+				{option.description === undefined ? null : (
+					<span id={`${id}-description`} className="text-[17px] leading-[26px] text-kumo-subtle">
+						{option.description}
+					</span>
+				)}
+				{option.image === undefined ? null : <ChoicePicture uploadId={option.image} />}
+			</span>
+			{loading && !numbered ? <Loader size="sm" /> : null}
+		</button>
+	);
+}
+
+/** A question's own box for words, under its choices: an answer of the person's own, or a comment on it. */
+function OwnWords({
+	value,
+	onChange,
+	disabled,
+}: {
+	readonly value: string;
+	readonly onChange: (value: string) => void;
+	readonly disabled: boolean;
+}) {
+	return (
+		<textarea
+			// Fitted on every render, growing as it is written in, up to eight lines.
+			ref={(element) => {
+				if (element !== null) fit(element, 8 * 26 + 28);
+			}}
+			rows={1}
+			aria-label="Your own words"
+			placeholder="Answer in your own words, or add a comment"
+			value={value}
+			onChange={(event) => onChange(event.target.value)}
+			disabled={disabled}
+			className="block w-full min-w-0 resize-none rounded-lg border border-(--loopback-box-edge,var(--color-kumo-hairline)) bg-(--loopback-box,var(--color-kumo-base)) px-4 py-[13px] text-[17px] leading-[26px] text-kumo-default outline-none transition-colors placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line disabled:opacity-60 md:px-5"
+		/>
+	);
+}
+
+/** A question's choices, then its own box for words. */
+function Answers({
+	question,
+	questionKey: key,
+	draft,
+	fresh,
+	busy,
+	sending,
+	onPick,
+	onWords,
+	className,
+}: {
+	readonly question: Question;
+	readonly questionKey: string;
+	readonly draft: AnswerDraft;
+	readonly fresh: ReadonlySet<string>;
+	readonly busy: boolean;
+	readonly sending: string | null;
+	readonly onPick: (label: string) => void;
+	readonly onWords: (text: string) => void;
+	readonly className: string;
+}) {
+	return (
+		<div className={`flex flex-col gap-2 ${className}`}>
+			{(question.options ?? []).map((option, index) => (
+				<ChoiceRow
+					key={option.label}
+					number={index + 1}
+					option={option}
+					multi={question.multiSelect === true}
+					on={draft.selected.includes(option.label)}
+					recommended={question.recommended === option.label}
+					fresh={fresh.has(`${key}:${option.label}`)}
+					disabled={busy}
+					loading={sending === option.label}
+					onPick={() => onPick(option.label)}
+				/>
+			))}
+			<OwnWords value={draft.text} onChange={onWords} disabled={busy} />
+		</div>
+	);
+}
+
+/** The round mark beside a question: its number, bright while it is open, quiet while it waits. */
+function Step({ number, open }: { readonly number: number; readonly open: boolean }) {
+	return (
+		<span
+			aria-hidden
+			className={`flex size-7 shrink-0 items-center justify-center rounded-full border-[1.5px] text-[14px] leading-5 font-semibold ${
+				open
+					? "border-current text-kumo-default"
+					: "border-(--loopback-step-edge,var(--color-kumo-line)) text-(--loopback-label,var(--text-color-kumo-subtle))"
+			}`}
+		>
+			{number}
+		</span>
+	);
+}
+
+/** A question folded to its answer, with the way back into it. */
+function Folded({
+	label,
+	answer,
+	onChange,
+}: {
+	readonly label: string;
+	readonly answer: string;
+	readonly onChange: () => void;
+}) {
+	return (
+		<li className={`flex items-center gap-3 py-[18px] md:gap-4 ${RULE}`}>
+			<span
+				aria-hidden
+				className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--loopback-done)/15 text-(--loopback-done)"
+			>
+				<svg width="16" height="16" viewBox="0 0 24 24">
+					<path
+						d="M5 12.5l4.5 4.5L19 7.5"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="2.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			</span>
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className={LABEL}>{label}</span>
+				<span className="text-[17px] leading-[26px] text-kumo-default">{answer}</span>
+			</div>
+			<button
+				type="button"
+				onClick={onChange}
+				className={`h-9 shrink-0 rounded-lg px-2 text-[15px] leading-[22px] md:px-3 ${buttonTone.ghost}`}
+			>
+				Change
+			</button>
+		</li>
+	);
+}
+
+/**
+ * A question not yet open, by its header and its question. Answering opens it: a click, or when the
+ * questions before it fold.
+ */
+function Waiting({
+	number,
+	question,
+	onOpen,
+}: {
+	readonly number: number;
+	readonly question: Question;
+	readonly onOpen?: () => void;
+}) {
+	const text = `${plainText(question.question)}${question.multiSelect === true ? " Pick any." : ""}`;
+	const inside = (
+		<>
+			<Step number={number} open={false} />
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				{question.header === undefined ? null : <span className={LABEL}>{question.header}</span>}
+				<span className="text-[17px] leading-[26px] text-kumo-subtle">{text}</span>
+			</span>
+		</>
+	);
+	return (
+		<li className={`py-[18px] last:pb-0 ${RULE}`}>
+			{onOpen === undefined ? (
+				<div className="flex items-center gap-3 md:gap-4">{inside}</div>
+			) : (
+				<button
+					type="button"
+					aria-label={question.header === undefined ? text : `${question.header}: ${text}`}
+					onClick={onOpen}
+					className="flex w-full items-center gap-3 text-left md:gap-4"
+				>
+					{inside}
+				</button>
+			)}
+		</li>
+	);
+}
+
+/** The question open among several: its number, header and question, its choices and its box. */
+function Open({
+	number,
+	question,
+	itemRef,
+	children,
+}: {
+	readonly number: number;
+	readonly question: Question;
+	readonly itemRef: Ref<HTMLLIElement>;
+	readonly children: ReactNode;
+}) {
+	return (
+		<li ref={itemRef} className={`flex items-start gap-3 pt-5 pb-6 md:gap-4 ${RULE}`}>
+			<Step number={number} open />
+			<div className="flex min-w-0 flex-1 flex-col">
+				{question.header === undefined ? null : (
+					<span className={`pt-1 ${LABEL}`}>{question.header}</span>
+				)}
+				{/* A question is markdown, and its paragraphs can't sit inside a heading element. */}
+				{/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role */}
+				<div role="heading" aria-level={2} className="pt-1.5">
+					<Prose text={question.question} className={OPEN_QUESTION} />
+				</div>
+				{question.multiSelect === true ? (
+					<p className="pt-1 text-[15px] leading-[22px] text-(--loopback-label,var(--text-color-kumo-subtle))">
+						Pick any
+					</p>
+				) : null}
+				{children}
+			</div>
+		</li>
+	);
+}
+
+/** The top of a question ask's card: who asked, the question when there is one, what changed, the context. */
+function Head({ ask }: { readonly ask: QuestionAsk }) {
+	const { questions, context } = ask.prompt;
+	const [only] = questions;
+	const title = questions.length === 1 && only !== undefined ? only.question : null;
+	return (
+		<header className="flex flex-col">
+			<CardHeader ask={ask} />
+			{title === null ? (
+				// Several questions have no headline of their own on the card: each is headed in turn.
+				<h1 className="sr-only">{headline(ask)}</h1>
+			) : (
+				// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
+				// heading's place in the page's outline all the same.
+				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+				<div role="heading" aria-level={1}>
+					<Prose text={title} className={title.length > 140 ? LONG_QUESTION : HEADLINE} />
+				</div>
+			)}
+			{context === undefined && lastChange(ask) === undefined ? null : (
+				<div
+					className={`flex flex-col gap-5 ${title === null ? "md:pt-[18px]" : "pt-3 md:pt-[18px]"}`}
+				>
+					<ChangedLine ask={ask} />
+					{context === undefined ? null : <Prose text={context} className={BODY} />}
+				</div>
+			)}
+		</header>
+	);
+}
+
+/**
+ * A question ask, answered in one card. One question is the card's headline, its choices under it,
+ * and picking a single choice sends it. Several are numbered, one open at a time: each folds to its
+ * answer once answered, on a pick where it takes one choice and otherwise on leaving it with a pick
+ * or words, and Change opens it again. Every question has its own box for words under its choices,
+ * and the dock's box takes a comment on the answers, or a question back. What the person picks and
+ * writes is kept in this browser until it is sent, and a new version of the ask keeps it, less any
+ * pick of a choice the agent took away.
+ */
+export function QuestionView({
+	ask,
+	onReplied,
+}: {
+	readonly ask: QuestionAsk;
+	readonly onReplied: () => void;
+}) {
+	if (ask.status === "awaiting_human") return <Answering ask={ask} onReplied={onReplied} />;
+	const { questions } = ask.prompt;
+	return (
+		<Frame>
+			<Head ask={ask} />
+			{questions.length > 1 ? (
+				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+					{questions.map((question, index) => (
+						<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
+					))}
+				</ol>
+			) : null}
+			<Thread ask={ask} changeShown />
+		</Frame>
+	);
+}
+
+function Answering({
+	ask,
+	onReplied,
+}: {
+	readonly ask: QuestionAsk;
+	readonly onReplied: () => void;
+}) {
+	const { questions } = ask.prompt;
+	const several = questions.length > 1;
+	const keys = questions.map((question, index) => questionKey(question, index));
+	const [drafts, setDrafts] = useDraft(draftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
+	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const { sending, error, send } = useSend(ask, onReplied);
+	const busy = sending !== null;
+	const fresh = newChoices(ask);
+	const answers = answersOf(questions, drafts);
+	const answered = new Set(answers.map((answer) => answer.question));
+	const ready = answers.length === questions.length;
+	const words = comment.trim();
+	const commentBox = useRef<HTMLTextAreaElement | null>(null);
+
+	const answeredWith = (answering: readonly QuestionAnswer[]): ReplyBody => ({
+		outcome: "answered",
+		version: ask.version,
+		answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
+		...(words === "" ? {} : { comment: words }),
+	});
+	const clear = () => {
+		setDrafts(NO_ANSWERS);
+		setComment("");
+	};
+	const sendAll = async () => {
+		if (await send("send", answeredWith(answers))) clear();
+	};
+	const askBack = async () => {
+		if (words === "") {
+			commentBox.current?.focus();
+			return;
+		}
+		if (await send("ask", { outcome: "follow_up", question: words })) setComment("");
+	};
+	const dismiss = async () => {
+		if (await send("dismiss", { outcome: "dismissed" })) clear();
+	};
+
+	// Which of several questions are folded to their answers, and the one the person opened with
+	// Change or a click; otherwise the first not folded is open.
+	const [folded, setFolded] = useState<ReadonlySet<string>>(
+		() => new Set(keys.filter((key) => answered.has(key))),
+	);
+	const [chosen, setChosen] = useState<string | null>(null);
+	const isFolded = (key: string) => folded.has(key) && answered.has(key);
+	const open = !several
+		? (keys[0] ?? null)
+		: chosen !== null && keys.includes(chosen) && !isFolded(chosen)
+			? chosen
+			: (keys.find((key) => !isFolded(key)) ?? null);
+
+	const fold = (key: string) => {
+		setFolded((was) => new Set(was).add(key));
+		setChosen((was) => (was === key ? null : was));
+	};
+	/** Leaving the open question folds it to its answer, when it has one. */
+	const leave = () => {
+		if (several && open !== null && answered.has(open)) fold(open);
+	};
+	const reopen = (key: string) => {
+		leave();
+		setFolded((was) => new Set([...was].filter((each) => each !== key)));
+		setChosen(key);
+	};
+	const goTo = (key: string) => {
+		leave();
+		setChosen(key);
+	};
+
+	const pick = (index: number, label: string) => {
+		const question = questions[index];
+		const key = keys[index];
+		if (question === undefined || key === undefined) return;
+		const draft = drafts[key] ?? NO_ANSWER;
+		if (question.multiSelect === true) {
+			const selected = draft.selected.includes(label)
+				? draft.selected.filter((each) => each !== label)
+				: [...draft.selected, label];
+			setDrafts(withAnswer(drafts, key, { ...draft, selected }));
+			return;
+		}
+		const next = withAnswer(drafts, key, { ...draft, selected: [label] });
+		setDrafts(next);
+		if (several) fold(key);
+		else
+			void send(label, answeredWith(answersOf(questions, next))).then((went) => {
+				if (went) clear();
+			});
+	};
+	const write = (key: string, text: string) =>
+		setDrafts(withAnswer(drafts, key, { ...(drafts[key] ?? NO_ANSWER), text }));
+
+	// Leaving the open question: a click anywhere outside it, or focus moving outside it. A click on
+	// something this card has just replaced, as a Change link or a picked choice is, was inside it.
+	const openItem = useRef<HTMLLIElement | null>(null);
+	useEffect(() => {
+		if (!several) return;
+		const outside = (event: Event) => {
+			const item = openItem.current;
+			const { target } = event;
+			if (item === null || !(target instanceof Node) || !target.isConnected) return;
+			if (!item.contains(target)) leave();
+		};
+		document.addEventListener("click", outside);
+		document.addEventListener("focusin", outside);
+		return () => {
+			document.removeEventListener("click", outside);
+			document.removeEventListener("focusin", outside);
+		};
+	});
+
+	// 1 to 6 pick a choice of the open question, while no box for words has focus.
+	useInboxKeys((event) => {
+		if (busy || event.metaKey || event.ctrlKey || event.altKey || !/^[1-6]$/.test(event.key))
+			return;
+		if (
+			event.target instanceof Element &&
+			event.target.closest("input, textarea, [contenteditable]")
+		)
+			return;
+		const index = open === null ? -1 : keys.indexOf(open);
+		const option = questions[index]?.options?.[Number(event.key) - 1];
+		if (option === undefined) return;
+		event.preventDefault();
+		pick(index, option.label);
+	});
+	useSendKey(ready ? () => void sendAll() : null, busy);
+
+	const [only] = questions;
+	const aside = several
+		? `${answers.length} of ${questions.length} answered`
+		: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
+			? "Picking a choice sends it, with any comment you've written"
+			: null;
+	const wide = useWide();
+
+	const answersFor = (index: number, className: string) => {
+		const question = questions[index];
+		const key = keys[index];
+		return question === undefined || key === undefined ? null : (
+			<Answers
+				question={question}
+				questionKey={key}
+				draft={drafts[key] ?? NO_ANSWER}
+				fresh={fresh}
+				busy={busy}
+				sending={sending}
+				onPick={(label) => pick(index, label)}
+				onWords={(text) => write(key, text)}
+				className={className}
+			/>
+		);
+	};
+
+	return (
+		<Frame
+			dock={
+				<Dock
+					phone={!wide}
+					error={error}
+					aside={aside}
+					field={
+						<DockField
+							ref={commentBox}
+							label="Comment"
+							placeholder="Add a comment, or ask a question back"
+							value={comment}
+							onChange={setComment}
+							disabled={busy}
+						/>
+					}
+				>
+					<DockButton
+						tone="primary"
+						icon={<PaperPlaneRight size={16} />}
+						keys
+						loading={sending === "send"}
+						disabled={busy || !ready}
+						onClick={() => void sendAll()}
+					>
+						Send
+					</DockButton>
+					<DockButton
+						tone="secondary"
+						icon={<ChatTeardropText size={16} />}
+						loading={sending === "ask"}
+						disabled={busy}
+						onClick={() => void askBack()}
+					>
+						Ask back
+					</DockButton>
+					<DismissButton
+						loading={sending === "dismiss"}
+						disabled={busy}
+						onClick={() => void dismiss()}
+					/>
+				</Dock>
+			}
+		>
+			<Head ask={ask} />
+			{several ? (
+				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+					{questions.map((question, index) => {
+						const key = keys[index] ?? String(index + 1);
+						if (isFolded(key)) {
+							return (
+								<Folded
+									key={key}
+									label={labelOf(question, index)}
+									answer={answerLine(answerOf(question, key, drafts[key]))}
+									onChange={() => reopen(key)}
+								/>
+							);
+						}
+						if (key !== open) {
+							return (
+								<Waiting
+									key={key}
+									number={index + 1}
+									question={question}
+									onOpen={() => goTo(key)}
+								/>
+							);
+						}
+						return (
+							<Open key={key} number={index + 1} question={question} itemRef={openItem}>
+								{answersFor(index, "pt-4 md:pt-5")}
+							</Open>
+						);
+					})}
+				</ol>
+			) : (
+				answersFor(0, "pt-6 md:pt-8")
+			)}
+			<Thread ask={ask} changeShown />
+		</Frame>
+	);
+}

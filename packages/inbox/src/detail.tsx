@@ -1,24 +1,11 @@
-import { Banner, Button, Loader } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import { useAtomSet } from "@effect/atom-react";
-import {
-	ApiError,
-	type Ask,
-	type Entry,
-	hasWords,
-	type Question,
-	type QuestionAnswer,
-	type QuestionAsk,
-	questionKey,
-	type Reply,
-	type ReplyBody,
-	type ReviewAsk,
-} from "@loopbacktools/client";
+import type { Ask, ReplyBody, ReviewAsk } from "@loopbacktools/client";
 import {
 	ArrowClockwise,
 	ArrowLeft,
 	Check,
 	ChatTeardropText,
-	PaperPlaneRight,
 	WarningCircle,
 	X,
 } from "@phosphor-icons/react";
@@ -27,466 +14,94 @@ import { Component, type ReactNode, useState } from "react";
 import { askKey, type KnownAsk } from "./asks.ts";
 import { Blocks, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
-import { useClient, useInboxKeys, useNavigation } from "./context.tsx";
-import { DismissButton, Dock, DockButton, DockField, type Failure } from "./dock.tsx";
-import { CardHeader, Frame } from "./frame.tsx";
-import { useNow, useWide } from "./hooks.ts";
-import { WaitingDot } from "./list.tsx";
+import { useClient, useNavigation } from "./context.tsx";
+import { DismissButton, Dock, DockButton, DockField, useSendKey } from "./dock.tsx";
+import { draftKey, keptText, useDraft } from "./drafts.ts";
+import { BODY, CardHeader, Frame, HEADLINE } from "./frame.tsx";
+import { useWide } from "./hooks.ts";
+import { QuestionView } from "./kinds/question.tsx";
 import { reloadPage } from "./page.ts";
-import { useMe, whoIs } from "./people.ts";
+import { useSend } from "./send.ts";
 import { replyAtom } from "./state.ts";
-import { AgentSaid, PersonSaid } from "./thread.tsx";
-
-/** One answer to one question, as a line: the question's key, then what was picked and written. */
-const answerLine = (answer: QuestionAnswer): string =>
-	`${answer.question}: ${[answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ")}`;
-
-/** Words the person wrote, when they wrote any: what follows a turn's title. */
-const withBody = (title: string, ...bodies: readonly (string | undefined)[]) => {
-	const body = bodies.filter(hasWords).join("\n\n");
-	return body === "" ? { title } : { title, body };
-};
-
-/** A reply in the words of the person who gave it. */
-const said = (reply: Reply, who: string): { readonly title: string; readonly body?: string } => {
-	switch (reply.outcome) {
-		case "answered": {
-			const [only, ...more] = reply.answers;
-			if (only === undefined || more.length > 0) {
-				return withBody(`${who} answered`, ...reply.answers.map(answerLine), reply.comment);
-			}
-			return withBody(
-				only.selected.length === 0 ? `${who} answered` : `${who} chose ${only.selected.join(", ")}`,
-				only.text,
-				reply.comment,
-			);
-		}
-		case "approved":
-			return withBody(`${who} approved`, reply.comment);
-		case "changes_requested":
-			return withBody(`${who} asked for changes`, reply.comment);
-		case "done":
-			return withBody(`${who} marked this done`, reply.note);
-		case "cant_do":
-			return withBody(`${who} couldn't do this`, reply.reason);
-		case "read":
-			return { title: `${who} read this` };
-		case "follow_up":
-			return withBody(`${who} asked`, reply.question);
-		case "dismissed":
-			return { title: `${who} dismissed this` };
-		case "unknown":
-			return { title: `${who} replied in a way this page can't show` };
-	}
-};
-
-function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
-	const me = useMe();
-	if (entry.author === "agent") {
-		// A turn that only changed the ask, or moved its notes, says nothing in the thread.
-		const message = [
-			entry.message,
-			entry.closed === undefined ? undefined : `Closed: ${entry.closed}`,
-		]
-			.filter(hasWords)
-			.join("\n\n");
-		return message === "" ? null : <AgentSaid message={message} at={entry.at} now={now} />;
-	}
-	const { title, body } = said(entry.reply, whoIs(entry.by, me));
-	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
-}
-
-/** An ask this page draws as it is: a review, or a question ask with one question. */
-type Drawn = ReviewAsk | QuestionAsk;
+import { Thread } from "./thread.tsx";
 
 /**
- * Whether this page draws an ask yet. A question ask with several questions, an action and an
- * update are not drawn yet, and go to `CannotShow`.
+ * The reply docked over a review: a box for a note, then approving, asking for changes, asking
+ * back and dismissing. Approving is ⌘↵ and the main move until the person writes something, when
+ * asking for changes becomes the main one; ⌘↵ still approves, with what they wrote as its comment.
  */
-const drawable = (ask: KnownAsk): ask is Drawn =>
-	ask.kind === "review" || (ask.kind === "question" && ask.prompt.questions.length === 1);
-
-/** What the person has written or picked on a question or review, and not sent. */
-interface Note {
-	readonly text: string;
-	readonly picked: readonly string[];
-}
-
-const NO_NOTE: Note = { text: "", picked: [] };
-
-const noteKey = (key: string) => `loopback.note.${key}`;
-
-/** A note kept in this browser, read as leniently as another version of this page may have left it. */
-const readNote = (key: string): Note => {
-	try {
-		const kept = JSON.parse(localStorage.getItem(noteKey(key)) ?? "null") as {
-			readonly text?: unknown;
-			readonly picked?: unknown;
-		} | null;
-		return {
-			text: typeof kept?.text === "string" ? kept.text : "",
-			picked: Array.isArray(kept?.picked)
-				? kept.picked.filter((label): label is string => typeof label === "string")
-				: [],
-		};
-	} catch {
-		return NO_NOTE;
-	}
-};
-
-/**
- * Keeps what the person has written or picked on an ask, and not sent, in this browser: a reload
- * onto a newer Loopback, or the agent's next turn, loses none of it.
- */
-const useNote = (key: string) => {
-	const [note, setNote] = useState<Note>(() => readNote(key));
-	const keep = (next: Note) => {
-		setNote(next);
-		try {
-			if (next.text === "" && next.picked.length === 0) localStorage.removeItem(noteKey(key));
-			else localStorage.setItem(noteKey(key), JSON.stringify(next));
-		} catch {
-			// Storage can be unavailable (a private window); the note then lasts as long as the page.
-		}
-	};
-	return {
-		...note,
-		setText: (text: string) => keep({ ...note, text }),
-		setPicked: (change: (picked: readonly string[]) => readonly string[]) =>
-			keep({ ...note, picked: change(note.picked) }),
-		clear: () => keep(NO_NOTE),
-	};
-};
-
-/**
- * Replying to a question or review: the words and picks not yet sent, kept in this browser, and
- * sending them. Desktop and phone draw it differently, from this one state. A question ask comes
- * here with one question, which every answer names by its key.
- */
-const useReply = (ask: Drawn, onReplied: () => void) => {
-	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
-	const note = useNote(askKey(ask));
-	const [sending, setSending] = useState<string | null>(null);
-	const [error, setError] = useState<Failure | null>(null);
-	const words = note.text.trim();
-	const question = ask.kind === "question" ? (ask.prompt.questions[0] ?? null) : null;
-
-	const submit = async (key: string, reply: ReplyBody) => {
-		setSending(key);
-		setError(null);
-		const exit = await send({ askId: ask.id, reply });
-		setSending(null);
-		if (Exit.isSuccess(exit)) {
-			note.clear();
-			onReplied();
-			return;
-		}
-		// A reply Loopback refused will not go through as it is; one that never reached it, or met
-		// a fault there, can simply be sent again. Either way the agent has nothing yet.
-		const failure = Cause.squash(exit.cause);
-		const reason = failure instanceof Error ? failure.message : "no reason given";
-		setError(
-			failure instanceof ApiError && failure.status >= 400 && failure.status < 500
-				? { title: "Your reply was not accepted", description: reason }
-				: {
-						title: "Your reply was not sent",
-						description: `Loopback could not take it just now (${reason}), so the agent still has nothing. Send it again.`,
-					},
-		);
-	};
+function ReviewDock({
+	ask,
+	onReplied,
+}: {
+	readonly ask: ReviewAsk;
+	readonly onReplied: () => void;
+}) {
+	const wide = useWide();
+	const [text, setText] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const { sending, error, send } = useSend(ask, onReplied);
+	const busy = sending !== null;
+	const words = text.trim();
+	const changing = words !== "";
 	const { version } = ask;
-	const answered = (selected: readonly string[]): ReplyBody => ({
-		outcome: "answered",
+	/** A move that sends `reply`, and lets go of what was written once it has gone. */
+	const move = (key: string, reply: () => ReplyBody) => () =>
+		void send(key, reply()).then((went) => {
+			if (went) setText("");
+		});
+	const approve = move("approve", () => ({
+		outcome: "approved",
 		version,
-		answers: [
-			{
-				// A review has no question, and its dock sends no answer.
-				question: questionKey(question ?? {}, 0),
-				selected: [...selected],
-				...(words === "" ? {} : { text: words }),
-			},
-		],
-	});
-
-	const choose = (label: string) => {
-		if (question === null) return;
-		if (question.multiSelect === true) {
-			note.setPicked((current) =>
-				current.includes(label) ? current.filter((item) => item !== label) : [...current, label],
-			);
-		} else {
-			void submit(label, answered([label]));
-		}
-	};
-
-	const moves = {
-		send: () => void submit("send", answered(note.picked)),
-		approve: () =>
-			void submit("approve", {
-				outcome: "approved",
-				version,
-				...(words === "" ? {} : { comment: words }),
-			}),
-		changes: () =>
-			void submit("changes", { outcome: "changes_requested", version, comment: words }),
-		ask: () => void submit("ask", { outcome: "follow_up", question: words }),
-		dismiss: () => void submit("dismiss", { outcome: "dismissed" }),
-	};
-
-	/** The main reply, as ⌘↵ sends it: the answer to a question, or approval of a review. */
-	const primary = (): (() => void) | null =>
-		question !== null
-			? note.picked.length > 0 || words !== ""
-				? moves.send
-				: null
-			: moves.approve;
-
-	return {
-		...note,
-		words,
-		question,
-		sending,
-		busy: sending !== null,
-		error,
-		choose,
-		moves,
-		primary,
-	};
-};
-
-type Replying = ReturnType<typeof useReply>;
-
-/** The ⌘↵ and 1-9 shortcuts, while the ask is open on a wide screen. */
-function useReplyKeys(reply: Replying) {
-	// ⌘↵ (Ctrl↵ off Apple's keyboards) sends the main reply wherever focus is, since an ask that opens
-	// by itself has nothing focused; 1-9 pick a choice while the reply box does not have focus.
-	useInboxKeys((event) => {
-		if (reply.busy) return;
-		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-			const move = reply.primary();
-			if (move === null) return;
-			event.preventDefault();
-			move();
-			return;
-		}
-		const target = event.target as HTMLElement | null;
-		if (reply.question === null || event.metaKey || event.ctrlKey) return;
-		if (target?.closest("input, textarea, [contenteditable]")) return;
-		const option = reply.question.options?.[Number(event.key) - 1];
-		if (option !== undefined) reply.choose(option.label);
-	});
-}
-
-/**
- * The reply docked over the bottom of the ask: a box for words, then every move this kind of ask
- * allows, the main one filled and, on a wide screen, marked with ⌘↵. A phone's is the same dock at a
- * thumb's size. A question's choices stay in the ask, and picking one sends it; the dock says so,
- * where a phone says it under the choices.
- */
-function ReplyDock({ reply, phone }: { readonly reply: Replying; readonly phone: boolean }) {
-	useReplyKeys(reply);
-	const { question, busy, sending, moves, words } = reply;
-	const options = question?.options ?? [];
-	if (question === null) {
-		// A review: approving is ⌘↵ and the main move until the person writes something, when asking
-		// for changes becomes the main one. ⌘↵ still approves, with what they wrote as its comment.
-		const changing = words !== "";
-		return (
-			<Dock
-				phone={phone}
-				error={reply.error}
-				field={
-					<DockField
-						label="Note or feedback"
-						placeholder="Add a note about the whole change"
-						value={reply.text}
-						onChange={reply.setText}
-						disabled={busy}
-					/>
-				}
-			>
-				<DockButton
-					tone={changing ? "secondary" : "primary"}
-					icon={<Check size={16} weight="bold" />}
-					keys
-					loading={sending === "approve"}
-					disabled={busy}
-					onClick={moves.approve}
-				>
-					Approve
-				</DockButton>
-				<DockButton
-					tone={changing ? "primary" : "secondary"}
-					loading={sending === "changes"}
-					disabled={busy || !changing}
-					onClick={moves.changes}
-				>
-					Request changes
-				</DockButton>
-				<DockButton
-					tone="secondary"
-					icon={<ChatTeardropText size={16} />}
-					loading={sending === "ask"}
-					disabled={busy || !changing}
-					onClick={moves.ask}
-				>
-					Ask back
-				</DockButton>
-				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={moves.dismiss} />
-			</Dock>
-		);
-	}
+		...(words === "" ? {} : { comment: words }),
+	}));
+	useSendKey(approve, busy);
 	return (
 		<Dock
-			phone={phone}
-			error={reply.error}
+			phone={!wide}
+			error={error}
 			field={
 				<DockField
-					label={options.length === 0 ? "Your answer" : "Or reply in your own words"}
-					placeholder={
-						options.length === 0
-							? "Your answer, or a question back"
-							: "Add a note, give a different answer, or ask a question back"
-					}
-					value={reply.text}
-					onChange={reply.setText}
+					label="Note or feedback"
+					placeholder="Add a note about the whole change"
+					value={text}
+					onChange={setText}
 					disabled={busy}
 				/>
 			}
-			aside={
-				phone || options.length === 0
-					? null
-					: question.multiSelect === true
-						? "Pick any that apply, then send"
-						: "Picking a choice sends it, with any note you've written"
-			}
 		>
 			<DockButton
-				tone="primary"
-				icon={<PaperPlaneRight size={16} />}
+				tone={changing ? "secondary" : "primary"}
+				icon={<Check size={16} weight="bold" />}
 				keys
-				loading={sending === "send"}
-				disabled={busy || (reply.picked.length === 0 && words === "")}
-				onClick={moves.send}
+				loading={sending === "approve"}
+				disabled={busy}
+				onClick={approve}
 			>
-				Send
+				Approve
+			</DockButton>
+			<DockButton
+				tone={changing ? "primary" : "secondary"}
+				loading={sending === "changes"}
+				disabled={busy || !changing}
+				onClick={move("changes", () => ({ outcome: "changes_requested", version, comment: words }))}
+			>
+				Request changes
 			</DockButton>
 			<DockButton
 				tone="secondary"
 				icon={<ChatTeardropText size={16} />}
 				loading={sending === "ask"}
-				disabled={busy || words === ""}
-				onClick={moves.ask}
+				disabled={busy || !changing}
+				onClick={move("ask", () => ({ outcome: "follow_up", question: words }))}
 			>
 				Ask back
 			</DockButton>
-			<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={moves.dismiss} />
+			<DismissButton
+				loading={sending === "dismiss"}
+				disabled={busy}
+				onClick={move("dismiss", () => ({ outcome: "dismissed" }))}
+			/>
 		</Dock>
-	);
-}
-
-function Choices({
-	question,
-	picked,
-	busy,
-	sending,
-	onChoose,
-	hint,
-	compact = false,
-}: {
-	readonly question: Question;
-	readonly picked: readonly string[];
-	readonly busy: boolean;
-	readonly sending: string | null;
-	readonly onChoose: (label: string) => void;
-	/** What picking does, under the choices; on a wide screen the dock says it instead. */
-	readonly hint?: string;
-	/** A phone's: tighter, with the description smaller than the choice. */
-	readonly compact?: boolean;
-}) {
-	return (
-		<div className="flex flex-col gap-2">
-			{(question.options ?? []).map((option, index) => {
-				const on = picked.includes(option.label);
-				return (
-					<button
-						key={option.label}
-						type="button"
-						disabled={busy}
-						aria-pressed={question.multiSelect === true ? on : undefined}
-						onClick={() => onChoose(option.label)}
-						className={`flex min-h-14 items-start text-left transition-colors disabled:opacity-60 ${
-							compact ? "gap-3 rounded-lg px-3.5 py-3" : "gap-4 rounded-lg px-5 py-4"
-						} border ${
-							on
-								? "border-kumo-brand bg-(--loopback-row-on)"
-								: "border-(--loopback-edge) bg-(--loopback-choice,var(--color-kumo-elevated)) hover:bg-(--loopback-row-hover)"
-						}`}
-					>
-						<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-(--loopback-number-edge,var(--color-kumo-line)) text-[15px] font-semibold text-kumo-default tabular-nums">
-							{sending === option.label ? <Loader size="sm" /> : index + 1}
-						</span>
-						<span className="flex min-w-0 flex-col gap-0.5 pt-px">
-							<span className="text-[17px] leading-[26px] font-semibold text-kumo-default">
-								{option.label}
-							</span>
-							{option.description === undefined ? null : (
-								<span
-									className={`text-kumo-subtle ${compact ? "text-[15px] leading-[21px]" : "text-[17px] leading-[26px]"}`}
-								>
-									{option.description}
-								</span>
-							)}
-						</span>
-					</button>
-				);
-			})}
-			{hint === undefined ? null : (
-				<p className="pt-1 text-[15px] leading-[22px] text-kumo-subtle">{hint}</p>
-			)}
-		</div>
-	);
-}
-
-/** An ask the person is to answer: the ask itself, then the reply, laid out for the screen. */
-function Answering({
-	ask,
-	onReplied,
-	wide,
-	children,
-}: {
-	readonly ask: Drawn;
-	readonly onReplied: () => void;
-	readonly wide: boolean;
-	readonly children: ReactNode;
-}) {
-	const reply = useReply(ask, onReplied);
-	const question = reply.question;
-	const options = question?.options ?? [];
-	return (
-		<Frame dock={<ReplyDock reply={reply} phone={!wide} />}>
-			{children}
-			{question === null || options.length === 0 ? null : (
-				<div className={wide ? "pt-8" : "pt-5"}>
-					<Choices
-						question={question}
-						picked={reply.picked}
-						busy={reply.busy}
-						sending={reply.sending}
-						onChoose={reply.choose}
-						{...(wide
-							? {}
-							: {
-									hint:
-										question.multiSelect === true
-											? "Tap any that apply, then send."
-											: "Tap one to send it.",
-									compact: true,
-								})}
-					/>
-				</div>
-			)}
-		</Frame>
 	);
 }
 
@@ -614,103 +229,57 @@ export function AskDetail({
 	if (ask.kind === "unknown") return <CannotShow ask={ask} onReplied={onReplied} newer />;
 	return (
 		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
-			{drawable(ask) ? (
-				<AskView ask={ask} onReplied={onReplied} />
-			) : (
-				<CannotShow ask={ask} onReplied={onReplied} />
-			)}
+			<ByKind ask={ask} onReplied={onReplied} />
 		</Drawable>
 	);
 }
 
 /**
- * The ask, at the size of a headline: a short question or a title reads as the page's heading; a
- * question long enough to be a paragraph is set smaller, so it stays easy to read.
+ * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
+ * what the person wrote is kept as a draft. An action and an update are not drawn yet, and go to
+ * `CannotShow`.
  */
-const HEADLINE =
-	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.025em] md:[--prose-leading:42px]";
-const LONG_QUESTION =
-	"text-[20px] leading-7 font-semibold text-kumo-strong [--prose-leading:28px] md:text-[22px] md:leading-[30px] md:[--prose-leading:30px]";
-const BODY =
-	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
-
-/** One ask: what the agent wants, the thread so far, and the moves left. */
-function AskView({ ask, onReplied }: { readonly ask: Drawn; readonly onReplied: () => void }) {
-	const now = useNow();
-	const wide = useWide();
-	const heading =
-		ask.kind === "question" ? (ask.prompt.questions[0]?.question ?? "") : ask.prompt.title;
-	const header = (
-		<header className="flex flex-col">
-			<CardHeader ask={ask} />
-			{ask.kind === "question" ? (
-				// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
-				// heading's place in the page's outline all the same.
-				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-				<div role="heading" aria-level={1}>
-					<Prose text={heading} className={heading.length > 140 ? LONG_QUESTION : HEADLINE} />
-				</div>
-			) : (
-				<h1 className={HEADLINE}>{heading}</h1>
-			)}
-			{ask.kind === "question" ? (
-				ask.prompt.context === undefined ? null : (
-					<div className="pt-3 md:pt-[18px]">
-						<Prose text={ask.prompt.context} className={BODY} />
-					</div>
-				)
-			) : ask.prompt.summary === undefined ? null : (
-				<div className="pt-3 md:pt-[18px]">
-					<Prose text={ask.prompt.summary} className={BODY} />
-				</div>
-			)}
-		</header>
-	);
-
-	const content = (
-		<>
-			{header}
-			{ask.kind === "review" ? (
-				<div className="pt-6 text-[17px] md:pt-7">
-					<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${askKey(ask)}`}>
-						<Blocks blocks={ask.prompt.content} />
-					</ReviewDiffs>
-				</div>
-			) : null}
-
-			{ask.thread.length === 0 ? null : (
-				<div className="flex flex-col gap-4 pt-8">
-					{ask.thread.map((entry) => (
-						<Turn key={`${entry.author}:${entry.at}`} entry={entry} now={now} />
-					))}
-				</div>
-			)}
-		</>
-	);
-
-	if (ask.status === "awaiting_human") {
-		return (
-			<Answering
-				key={`${askKey(ask)}:${ask.thread.length}`}
-				ask={ask}
-				onReplied={onReplied}
-				wide={wide}
-			>
-				{content}
-			</Answering>
-		);
+function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
+	const turn = `${askKey(ask)}:${ask.thread.length}`;
+	switch (ask.kind) {
+		case "question":
+			return <QuestionView key={turn} ask={ask} onReplied={onReplied} />;
+		case "review":
+			return <ReviewView key={turn} ask={ask} onReplied={onReplied} />;
+		default:
+			return <CannotShow ask={ask} onReplied={onReplied} />;
 	}
+}
+
+/** A review: what the agent wants looked at, the thread so far, and the moves left. */
+function ReviewView({
+	ask,
+	onReplied,
+}: {
+	readonly ask: ReviewAsk;
+	readonly onReplied: () => void;
+}) {
 	return (
-		<Frame>
-			{content}
-			{ask.status === "awaiting_agent" ? (
-				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
-					<span className="flex h-[26px] items-center">
-						<WaitingDot tone="quiet" />
-					</span>
-					<span>The agent has your question and will answer here.</span>
-				</p>
-			) : null}
+		<Frame
+			{...(ask.status === "awaiting_human"
+				? { dock: <ReviewDock ask={ask} onReplied={onReplied} /> }
+				: {})}
+		>
+			<header className="flex flex-col">
+				<CardHeader ask={ask} />
+				<h1 className={HEADLINE}>{ask.prompt.title}</h1>
+				{ask.prompt.summary === undefined ? null : (
+					<div className="pt-3 md:pt-[18px]">
+						<Prose text={ask.prompt.summary} className={BODY} />
+					</div>
+				)}
+			</header>
+			<div className="pt-6 text-[17px] md:pt-7">
+				<ReviewDiffs blocks={ask.prompt.content} prefix={`ask-${askKey(ask)}`}>
+					<Blocks blocks={ask.prompt.content} />
+				</ReviewDiffs>
+			</div>
+			<Thread ask={ask} />
 		</Frame>
 	);
 }

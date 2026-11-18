@@ -127,6 +127,23 @@ export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
 		: {};
 };
 
+/**
+ * When the agent last changed what an ask shows, and what it said as it did: its newest move that
+ * replaced a version. `undefined` while the ask is as the agent first sent it.
+ */
+export const lastChange = (
+	ask: Ask,
+): { readonly at: string; readonly message?: string } | undefined => {
+	if (ask.kind === "unknown") return undefined;
+	const change = ask.thread.findLast(
+		(entry) => entry.author === "agent" && entry.replaced !== undefined,
+	);
+	if (change?.author !== "agent") return undefined;
+	return change.message !== undefined && hasWords(change.message)
+		? { at: change.at, message: change.message }
+		: { at: change.at };
+};
+
 /** Whether a review is a plan the agent finished, for approval before it starts. */
 export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>
 	ask.kind === "review" && ask.plan;

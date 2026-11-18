@@ -1,5 +1,9 @@
+import { type Entry, hasWords, type QuestionAnswer, type Reply } from "@loopbacktools/client";
+import { type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
-import { age } from "./hooks.ts";
+import { age, useNow } from "./hooks.ts";
+import { WaitingDot } from "./list.tsx";
+import { useMe, whoIs } from "./people.ts";
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
@@ -42,5 +46,106 @@ export function PersonSaid({
 			</p>
 			{body === undefined ? null : <Prose text={body} className={SAID} />}
 		</div>
+	);
+}
+
+/** One answer to one question, as a line: the question's key, then what was picked and written. */
+const answerLine = (answer: QuestionAnswer): string =>
+	`${answer.question}: ${[answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ")}`;
+
+/** Words the person wrote, when they wrote any: what follows a turn's title. */
+const withBody = (title: string, ...bodies: readonly (string | undefined)[]) => {
+	const body = bodies.filter(hasWords).join("\n\n");
+	return body === "" ? { title } : { title, body };
+};
+
+/** A reply in the words of the person who gave it. */
+const said = (reply: Reply, who: string): { readonly title: string; readonly body?: string } => {
+	switch (reply.outcome) {
+		case "answered": {
+			const [only, ...more] = reply.answers;
+			if (only === undefined || more.length > 0) {
+				return withBody(`${who} answered`, ...reply.answers.map(answerLine), reply.comment);
+			}
+			return withBody(
+				only.selected.length === 0 ? `${who} answered` : `${who} chose ${only.selected.join(", ")}`,
+				only.text,
+				reply.comment,
+			);
+		}
+		case "approved":
+			return withBody(`${who} approved`, reply.comment);
+		case "changes_requested":
+			return withBody(`${who} asked for changes`, reply.comment);
+		case "done":
+			return withBody(`${who} marked this done`, reply.note);
+		case "cant_do":
+			return withBody(`${who} couldn't do this`, reply.reason);
+		case "read":
+			return { title: `${who} read this` };
+		case "follow_up":
+			return withBody(`${who} asked`, reply.question);
+		case "dismissed":
+			return { title: `${who} dismissed this` };
+		case "unknown":
+			return { title: `${who} replied in a way this page can't show` };
+	}
+};
+
+function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
+	const me = useMe();
+	if (entry.author === "agent") {
+		// A turn that only changed the ask, or moved its notes, says nothing in the thread.
+		const message = [
+			entry.message,
+			entry.closed === undefined ? undefined : `Closed: ${entry.closed}`,
+		]
+			.filter(hasWords)
+			.join("\n\n");
+		return message === "" ? null : <AgentSaid message={message} at={entry.at} now={now} />;
+	}
+	const { title, body } = said(entry.reply, whoIs(entry.by, me));
+	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
+}
+
+/**
+ * What the person and the agent have said on an ask so far, then, while the agent owes the next move,
+ * that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
+ * last changed the ask, `changeShown` leaves that turn out, so it isn't said twice.
+ */
+export function Thread({
+	ask,
+	changeShown = false,
+}: {
+	readonly ask: KnownAsk;
+	readonly changeShown?: boolean;
+}) {
+	const now = useNow();
+	const change = changeShown ? lastChange(ask) : undefined;
+	const turns = ask.thread.filter(
+		(entry) =>
+			change === undefined ||
+			entry.author !== "agent" ||
+			entry.replaced === undefined ||
+			entry.at !== change.at,
+	);
+	return (
+		<>
+			{turns.length === 0 ? null : (
+				<div className="flex flex-col gap-4 pt-8">
+					{turns.map((entry) => (
+						<Turn key={`${entry.author}:${entry.at}`} entry={entry} now={now} />
+					))}
+				</div>
+			)}
+			{ask.status === "awaiting_agent" ? (
+				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
+					<span className="flex h-[26px] items-center">
+						<WaitingDot tone="quiet" />
+					</span>
+					<span>The agent has your question and will answer here.</span>
+				</p>
+			) : null}
+		</>
 	);
 }

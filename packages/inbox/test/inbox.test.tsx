@@ -345,12 +345,13 @@ describe("an inbox Loopback was updated under", () => {
 		} as Ask;
 		const { client, replies } = space(ADA, [ask], "required");
 		const first = show(client, navigation("q1"));
-		await user.click(await screen.findByRole("button", { name: /Yes/ }));
-		await user.type(screen.getByRole("textbox"), "Both, really");
+		await user.click(await screen.findByRole("checkbox", { name: /Yes/ }));
+		await user.type(screen.getByRole("textbox", { name: "Your own words" }), "Both, really");
 		first.unmount();
 
 		show(client, navigation("q1"));
-		expect(await screen.findByRole("textbox")).toHaveValue("Both, really");
+		expect(await screen.findByRole("checkbox", { name: /Yes/ })).toBeChecked();
+		expect(screen.getByRole("textbox", { name: "Your own words" })).toHaveValue("Both, really");
 		await user.click(screen.getByRole("button", { name: /^Send/ }));
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]?.reply).toEqual({

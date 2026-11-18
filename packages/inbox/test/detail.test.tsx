@@ -67,64 +67,6 @@ const show = (ask: Ask) =>
 		</Host>,
 	);
 
-describe("answering a question", () => {
-	it("answers a one-question ask naming its version and the question by its key", async () => {
-		const user = userEvent.setup();
-		show(question);
-		await user.type(screen.getByRole("textbox"), "Most users are there");
-		await user.click(screen.getByRole("button", { name: /US East/ }));
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/q1\/reply$/);
-		expect(sent[0]?.reply).toEqual({
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: ["US East"], text: "Most users are there" }],
-		});
-	});
-
-	it("names the question by its header when it has one", async () => {
-		const user = userEvent.setup();
-		show({
-			...question,
-			prompt: {
-				questions: [
-					{ question: "Which region first?", header: "Region", options: [{ label: "Europe" }] },
-				],
-			},
-		});
-		await user.click(screen.getByRole("button", { name: /Europe/ }));
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "Region", selected: ["Europe"] }],
-		});
-	});
-
-	it("picks a choice by its number when the reply box is not focused", async () => {
-		const user = userEvent.setup();
-		show(question);
-		await user.keyboard("1");
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: ["Europe"] }],
-		});
-	});
-
-	it("asks back only with words to ask", async () => {
-		const user = userEvent.setup();
-		show(question);
-		const askBack = screen.getByRole("button", { name: "Ask back" });
-		expect(askBack).toBeDisabled();
-		await user.type(screen.getByRole("textbox"), "What about latency?");
-		await user.click(askBack);
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "What about latency?" });
-	});
-});
-
 describe("reviewing work", () => {
 	it("approves a review naming its version, with the comment", async () => {
 		const user = userEvent.setup();
@@ -199,11 +141,8 @@ describe("the dock on a wide screen", () => {
 		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 	});
 
-	it("says what picking a choice does beside the moves, and labels dismissing in words", () => {
-		show(question);
-		expect(
-			screen.getByText("Picking a choice sends it, with any note you've written"),
-		).toBeInTheDocument();
+	it("labels dismissing in words", () => {
+		show(review);
 		expect(screen.getByRole("button", { name: "Dismiss" })).toHaveTextContent("Dismiss");
 	});
 });
@@ -254,7 +193,7 @@ describe("answering on a phone", () => {
 		const corners = (element: Element) =>
 			[...element.classList].filter((name) => name.startsWith("rounded"));
 		show(question);
-		const wideBox = screen.getByRole("textbox");
+		const wideBox = screen.getByRole("textbox", { name: "Comment" });
 		const wideDock = wideBox.closest(".surface-dock");
 		const wideButton = screen.getByRole("button", { name: "Ask back" });
 		expect(wideDock).toBeInstanceOf(HTMLElement);
@@ -262,7 +201,7 @@ describe("answering on a phone", () => {
 
 		onAPhone();
 		show(question);
-		const phoneBox = screen.getByRole("textbox");
+		const phoneBox = screen.getByRole("textbox", { name: "Comment" });
 		expect(phoneBox.closest(".surface-dock")).toBeInstanceOf(HTMLElement);
 		expect(corners(phoneBox)).toEqual(corners(wideBox));
 		expect(corners(screen.getByRole("button", { name: "Send" }))).toEqual(corners(wideButton));
@@ -270,9 +209,9 @@ describe("answering on a phone", () => {
 
 	it("offers the same moves as a wide screen, in the same order, without the ⌘↵ keys", () => {
 		const moves = () =>
-			[
-				...(screen.getByRole("textbox").closest(".surface-dock")?.querySelectorAll("button") ?? []),
-			].map((button) => button.getAttribute("aria-label") ?? button.textContent);
+			[...(document.querySelector(".surface-dock")?.querySelectorAll("button") ?? [])].map(
+				(button) => button.getAttribute("aria-label") ?? button.textContent,
+			);
 		for (const ask of [question, review]) {
 			show(ask);
 			const wide = moves();
@@ -309,23 +248,6 @@ describe("answering on a phone", () => {
 			outcome: "changes_requested",
 			version: 2,
 			comment: "Warmer, please",
-		});
-	});
-
-	it("answers a question in the person's own words, from the box at the bottom", async () => {
-		const user = userEvent.setup();
-		onAPhone();
-		show(question);
-		await user.type(
-			screen.getByRole("textbox", { name: "Or reply in your own words" }),
-			"Europe, then US East",
-		);
-		await user.click(screen.getByRole("button", { name: "Send" }));
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "Europe, then US East" }],
 		});
 	});
 

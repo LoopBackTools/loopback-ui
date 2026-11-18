@@ -1,0 +1,388 @@
+import type { Ask, Choice, Question, QuestionAsk, Reply } from "@loopbacktools/client";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Host } from "./host.tsx";
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const base = {
+	waiting: true,
+	thread: [],
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	status: "awaiting_human" as const,
+	createdAt: minutesAgo(2),
+	updatedAt: minutesAgo(2),
+};
+
+const NEON: Choice = {
+	label: "Neon, on the Scale plan",
+	description: "Same as staging. Preview branches, point-in-time recovery, Frankfurt.",
+};
+const SUPABASE: Choice = {
+	label: "Supabase, on Pro",
+	description: "Auth and storage we wouldn't use. Point-in-time recovery is an add-on.",
+};
+const CRUNCHY: Choice = {
+	label: "Crunchy Bridge",
+	description: "Postgres only. The strongest backups and support, but no branching.",
+};
+
+const database: Question = {
+	question: "Which Postgres host should billing-api use in production?",
+	header: "Database",
+	recommended: NEON.label,
+	options: [NEON, SUPABASE, CRUNCHY],
+};
+const region: Question = {
+	question: "Which region should the production database run in?",
+	header: "Region",
+	recommended: "Frankfurt",
+	options: [{ label: "Frankfurt" }, { label: "London" }, { label: "Dublin" }],
+};
+const checks: Question = {
+	question: "What should run before each deploy?",
+	header: "Checks",
+	multiSelect: true,
+	recommended: "Migrations dry run",
+	options: [{ label: "Migrations dry run" }, { label: "Seed check" }, { label: "Backup snapshot" }],
+};
+
+const CONTEXT = "Staging runs on Neon's free tier.";
+
+/** 8FL-0's three questions, at the version the person answers. */
+const several: QuestionAsk = {
+	...base,
+	id: "q-several",
+	kind: "question",
+	version: 2,
+	prompt: { questions: [database, region, checks], context: CONTEXT },
+};
+
+/** 8KZ-0's one question, headed so its answer names it. */
+const one: QuestionAsk = {
+	...base,
+	id: "q-one",
+	kind: "question",
+	version: 1,
+	prompt: { questions: [{ ...database, header: "Host" }], context: CONTEXT },
+};
+
+let sent: { url: string; reply: Reply }[] = [];
+/** What Loopback answers a reply with. */
+let answer: () => Response;
+
+beforeEach(() => {
+	sent = [];
+	answer = () => Response.json({ ...several, status: "closed" });
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		if (!url.endsWith("/reply")) return new Response(null, { status: 404 });
+		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+		return answer();
+	});
+});
+
+afterEach(() => {
+	cleanup();
+	// What the person writes is kept in this browser until sent; no test's draft is another's.
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: Ask) =>
+	render(
+		<Host>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** The card's `n`th question, counting from 1. */
+const question = (n: number): HTMLElement => {
+	const item = within(screen.getByRole("list", { name: "Questions" })).getAllByRole("listitem")[
+		n - 1
+	];
+	if (item === undefined) throw new Error(`There is no question ${n}.`);
+	return item;
+};
+
+/** A choice to pick, by its label. */
+const choice = (label: string) => screen.getByRole("button", { name: new RegExp(label) });
+
+/** The box for words under a question's choices. */
+const ownWords = (scope: HTMLElement = document.body) =>
+	within(scope).getByPlaceholderText("Answer in your own words, or add a comment");
+
+/** The dock's box: a comment on the answers, or a question back. */
+const comment = () => screen.getByRole("textbox", { name: "Comment" });
+
+describe("several questions", () => {
+	it("numbers several questions as one card and folds each to its answer, with a Change link", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		expect(within(question(1)).getByText("Neon, on the Scale plan")).toBeVisible();
+		expect(within(question(1)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(2)).getAllByRole("button").length).toBe(3); // still open
+		expect(within(question(3)).getByText("3")).toBeVisible();
+		await user.click(within(question(1)).getByRole("button", { name: "Change" }));
+		expect(within(question(1)).getAllByRole("button", { name: /^\d/ })).toHaveLength(3);
+	});
+
+	it("sends every answer together with the comment, naming the version", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.type(comment(), "Go ahead once both are set.");
+		await user.click(screen.getByRole("checkbox", { name: /Migrations dry run/ }));
+		await user.click(screen.getByRole("checkbox", { name: /Backup snapshot/ }));
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/q-several\/reply$/);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 2,
+			comment: "Go ahead once both are set.",
+			answers: [
+				{ question: "Database", selected: ["Neon, on the Scale plan"] },
+				{ question: "Region", selected: [], text: "Frankfurt, with a read replica in London" },
+				{ question: "Checks", selected: ["Migrations dry run", "Backup snapshot"] },
+			],
+		});
+	});
+
+	it("keeps Send off until every question has a choice or words, counting them", async () => {
+		const user = userEvent.setup();
+		show(several);
+		expect(screen.getByText("0 of 3 answered")).toBeVisible();
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		expect(screen.getByText("2 of 3 answered")).toBeVisible();
+		expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toHaveLength(0);
+	});
+
+	it("ticks the choices of a question that takes several", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.click(choice("Frankfurt"));
+		await user.click(screen.getByRole("checkbox", { name: /Backup snapshot/ }));
+		expect(screen.getByRole("checkbox", { name: /Backup snapshot/ })).toBeChecked();
+		expect(screen.getByRole("checkbox", { name: /Seed check/ })).not.toBeChecked();
+		expect(within(question(3)).getByText("Pick any")).toBeVisible();
+	});
+
+	it("gives each question its own box for words, never a choice", () => {
+		show(several);
+		expect(ownWords(question(1)).tagName).toBe("TEXTAREA");
+		expect(within(question(1)).getAllByRole("button", { name: /^\d/ })).toHaveLength(3);
+	});
+
+	it("picks a choice of the first open question by its number", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.keyboard("2");
+		expect(within(question(1)).getByText("Supabase, on Pro")).toBeVisible();
+		expect(within(question(1)).getByRole("button", { name: "Change" })).toBeVisible();
+		await user.keyboard("1");
+		expect(within(question(2)).getByText("Frankfurt")).toBeVisible();
+		expect(sent).toHaveLength(0);
+	});
+
+	it("keeps what was written and picked across a reload", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.type(comment(), "Go ahead once both are set.");
+		cleanup();
+
+		show(several);
+		expect(within(question(1)).getByText("Neon, on the Scale plan")).toBeVisible();
+		expect(within(question(2)).getByText("Frankfurt, with a read replica in London")).toBeVisible();
+		expect(comment()).toHaveValue("Go ahead once both are set.");
+		expect(screen.getByText("2 of 3 answered")).toBeVisible();
+	});
+});
+
+describe("a change the agent made while the person answers", () => {
+	/** The ask at `version`, its Database offering `options`, replacing the version before it. */
+	const at = (version: number, options: readonly Choice[], message?: string): QuestionAsk => ({
+		...base,
+		id: "q-changing",
+		kind: "question",
+		version,
+		prompt: { questions: [{ ...database, options }, region], context: CONTEXT },
+		thread:
+			version === 1
+				? []
+				: [
+						{
+							author: "agent",
+							...(message === undefined ? {} : { message }),
+							replaced: {
+								kind: "question",
+								version: version - 1,
+								prompt: {
+									questions: [{ ...database, options: [SUPABASE, CRUNCHY] }, region],
+									context: CONTEXT,
+								},
+							},
+							at: minutesAgo(3.1),
+						},
+					],
+	});
+
+	it("shows what changed with the agent's message, and tags the new choices New", () => {
+		show(at(2, [NEON, SUPABASE], "Crunchy Bridge is out: no branching."));
+		expect(screen.getByText(/Changed 3 min ago/)).toBeVisible();
+		expect(screen.getByText("Crunchy Bridge is out: no branching.")).toBeVisible();
+		expect(within(choice("Neon, on the Scale plan")).getByText("New")).toBeVisible();
+		expect(within(choice("Supabase, on Pro")).queryByText("New")).toBeNull();
+	});
+
+	it("drops a picked choice the agent took away", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(at(1, [SUPABASE, CRUNCHY]));
+		await user.type(ownWords(question(1)), "something managed");
+		await user.click(choice("Crunchy Bridge"));
+
+		rerender(
+			<Host>
+				<AskDetail ask={at(2, [NEON, SUPABASE])} />
+			</Host>,
+		);
+		expect(within(question(1)).getByText("something managed")).toBeVisible();
+		expect(within(question(1)).queryByText(/Crunchy Bridge/)).toBeNull();
+		await user.click(choice("Frankfurt"));
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		const reply = sent[0]?.reply;
+		expect(reply?.outcome === "answered" ? reply.version : null).toBe(2);
+		expect(reply?.outcome === "answered" ? reply.answers[0] : null).toEqual({
+			question: "Database",
+			selected: [],
+			text: "something managed",
+		});
+	});
+
+	it("says so when the ask changed under the answer", async () => {
+		const user = userEvent.setup();
+		answer = () =>
+			Response.json(
+				{
+					code: "ask.changed",
+					message: "This ask changed while you were answering. Read it again.",
+				},
+				{ status: 409 },
+			);
+		show(one);
+		await user.click(choice("Neon, on the Scale plan"));
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("It changed before your answer landed");
+		expect(alert).toHaveTextContent("Look at what changed, then send again.");
+		expect(alert).not.toHaveTextContent("not accepted");
+	});
+});
+
+describe("one question", () => {
+	it("sends a one-question ask the moment a choice is picked, with its own words and the comment", async () => {
+		const user = userEvent.setup();
+		show(one);
+		await user.type(ownWords(), "Scale is fine for now");
+		await user.type(comment(), "Look again at 10 GB.");
+		await user.click(choice("Neon, on the Scale plan"));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			comment: "Look again at 10 GB.",
+			answers: [
+				{ question: "Host", selected: ["Neon, on the Scale plan"], text: "Scale is fine for now" },
+			],
+		});
+	});
+
+	it("names a question without a header by its number", async () => {
+		const user = userEvent.setup();
+		show({
+			...one,
+			prompt: { questions: [{ question: "Which region first?", options: [{ label: "Europe" }] }] },
+		});
+		await user.click(choice("Europe"));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Europe"] }],
+		});
+	});
+
+	it("tags the recommended choice Recommended, in grey", () => {
+		show(one);
+		// The board's tag grey, #C4C4C8 in dark (`--loopback-ghost`); never the waiting orange.
+		expect(within(choice("Neon, on the Scale plan")).getByText("Recommended")).toHaveClass(
+			"text-(--loopback-ghost)",
+		);
+		expect(within(choice("Supabase, on Pro")).queryByText("Recommended")).toBeNull();
+	});
+
+	it("picks a choice by its number, but not while a box for words has focus", async () => {
+		const user = userEvent.setup();
+		show(one);
+		await user.type(ownWords(), "2");
+		expect(sent).toHaveLength(0);
+		expect(ownWords()).toHaveValue("2");
+		ownWords().blur();
+		await user.keyboard("2");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Host", selected: ["Supabase, on Pro"], text: "2" }],
+		});
+	});
+
+	it("says beside the moves that picking a choice sends it", () => {
+		show(one);
+		expect(
+			screen.getByText("Picking a choice sends it, with any comment you've written"),
+		).toBeVisible();
+	});
+
+	it("asks back with the comment's words, and without any, goes to the box to write them", async () => {
+		const user = userEvent.setup();
+		show(one);
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		expect(sent).toHaveLength(0);
+		expect(comment()).toHaveFocus();
+		await user.type(comment(), "What about latency?");
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "What about latency?" });
+	});
+
+	it("answers in the person's own words on a phone, from the box under the choices", async () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		const user = userEvent.setup();
+		show(one);
+		await user.type(ownWords(), "Neon, but on Launch");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Host", selected: [], text: "Neon, but on Launch" }],
+		});
+	});
+});

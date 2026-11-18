@@ -20,6 +20,23 @@ export interface Board {
 	)[];
 }
 
+const ASK_QUESTION = "Agent tools · ask_question";
+
+/** On screen once a several-question card has drawn: its context. */
+const SEVERAL_READY = "Everything here works with the current Drizzle setup";
+
+/** Picking the first choice of 8FL-0's first question, by its number and label. */
+const PICK_NEON = "1 Neon, on the Scale plan";
+
+/** The open question's box for words. */
+const OWN_WORDS = "Answer in your own words, or add a comment";
+
+/** The dock's box. */
+const COMMENT = "Add a comment, or ask a question back";
+
+/** The third of 8FL-0's questions, while it waits to be opened. */
+const OPEN_CHECKS = "Checks: What should run before each deploy? Pick any.";
+
 export const BOARDS: readonly Board[] = [
 	// Not a board: the playground's own inbox, the harness's check on itself.
 	{
@@ -29,15 +46,90 @@ export const BOARDS: readonly Board[] = [
 		viewport: "desktop",
 		ready: "Your turn",
 	},
-	// Several questions, blocking the agent. The sidebar until Task 3 draws the questions.
+	// One question, blocking the agent: picking a choice sends it.
+	{
+		id: "8KZ-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-8kz",
+		viewport: "desktop",
+		ready: "narrowed it to three",
+	},
+	// Several questions, every one answered and folded: Database picked, Region in the person's own
+	// words, two Checks ticked, then a click outside the questions, which leaves Checks: on the
+	// playground's passkey notice, the one thing on screen a click changes nothing of the ask's.
 	{
 		id: "8FL-0",
-		page: "Agent tools · ask_question",
+		page: ASK_QUESTION,
 		path: "/w/boards/asks/b-8fl",
 		viewport: "desktop",
-		ready: "Database, Region and Checks",
+		ready: SEVERAL_READY,
+		steps: [
+			{ click: PICK_NEON },
+			{ type: "Frankfurt, with a read replica in London", into: OWN_WORDS },
+			{ click: OPEN_CHECKS },
+			{ click: "Migrations dry run" },
+			{ click: "Backup snapshot" },
+			{ click: "Not now" },
+		],
 	},
-	// A snoozed ask, open from Snoozed. The sidebar until Task 13 draws the snooze.
+	// Several questions, the first answered and folded, the second open.
+	{
+		id: "89Z-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-89z",
+		viewport: "desktop",
+		ready: SEVERAL_READY,
+		steps: [{ click: PICK_NEON }],
+	},
+	// As 89Z-0, with a comment written in the dock.
+	{
+		id: "93N-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-93n",
+		viewport: "desktop",
+		ready: SEVERAL_READY,
+		steps: [
+			{ click: PICK_NEON },
+			{
+				type: "Hold the region until I've checked our data processing agreement with Neon. Back in an hour.",
+				into: COMMENT,
+			},
+		],
+	},
+	// Several questions, the last open: it takes several, and two are ticked.
+	{
+		id: "8XE-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-8xe",
+		viewport: "desktop",
+		ready: SEVERAL_READY,
+		steps: [
+			{ click: PICK_NEON },
+			{ click: "1 Frankfurt" },
+			{ click: "Migrations dry run" },
+			{ click: "Backup snapshot" },
+		],
+	},
+	// The agent added a region while the person answered: the Changed line, and Dublin tagged New.
+	{
+		id: "8PH-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-8ph",
+		viewport: "desktop",
+		ready: SEVERAL_READY,
+		steps: [{ click: PICK_NEON }],
+	},
+	// 89Z-0 on a phone: the choices without their numbers.
+	{
+		id: "8UV-0",
+		page: ASK_QUESTION,
+		path: "/w/boards/asks/b-8uv",
+		viewport: "phone",
+		ready: SEVERAL_READY,
+		steps: [{ click: "Neon, on the Scale plan" }],
+	},
+	// A snoozed ask, open from Snoozed: one question, its choices and its own box. Task 13 draws the
+	// snooze.
 	{
 		id: "EDG-0",
 		page: "Inbox · closed, snooze, search",

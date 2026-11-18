@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { isPlan, type KnownAsk, waitingOf } from "./asks.ts";
+import { isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
+import { Prose } from "./content.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
 import { asker, useMe } from "./people.ts";
@@ -46,13 +47,24 @@ export function Frame({
 			<PhoneBar />
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
-				<div className="sticky bottom-0 z-10 -mx-3 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),12px)]">
+				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)]">
 					{dock}
 				</div>
 			)}
 		</article>
 	);
 }
+
+/**
+ * The ask, at the size of a headline: a short question or a title reads as the page's heading. A
+ * question long enough to be a paragraph is set smaller (`kinds/question.tsx`).
+ */
+export const HEADLINE =
+	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.025em] md:[--prose-leading:42px]";
+
+/** The agent's words under the headline: a question's context, a review's summary. */
+export const BODY =
+	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
 
 /** What the agent did, in the words the card's header uses: "asked", "finished a plan". */
 export const verbOf = (ask: KnownAsk): string => {
@@ -68,10 +80,26 @@ export const verbOf = (ask: KnownAsk): string => {
 	}
 };
 
-/** Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". */
-function AskedBy({ ask, now }: { readonly ask: KnownAsk; readonly now: number }) {
+/** How long ago something was: "just now", "2 min ago". */
+const ago = (iso: string, now: number): string => {
+	const when = age(iso, now);
+	return when === "now" ? "just now" : `${when} ago`;
+};
+
+/**
+ * Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". A phone
+ * says it shorter: "Claude Code in billing-api · 2 min ago".
+ */
+function AskedBy({
+	ask,
+	now,
+	phone,
+}: {
+	readonly ask: KnownAsk;
+	readonly now: number;
+	readonly phone: boolean;
+}) {
 	const me = useMe();
-	const when = age(ask.createdAt, now);
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
 			{asker(ask, me)}
@@ -80,8 +108,8 @@ function AskedBy({ ask, now }: { readonly ask: KnownAsk; readonly now: number })
 					{" in "}
 					<span className="font-semibold">{ask.project}</span>
 				</>
-			)}{" "}
-			{verbOf(ask)} {when === "now" ? "just now" : `${when} ago`}
+			)}
+			{phone ? ` · ${ago(ask.createdAt, now)}` : ` ${verbOf(ask)} ${ago(ask.createdAt, now)}`}
 		</span>
 	);
 }
@@ -94,7 +122,7 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 	if (ask.status === "awaiting_human") {
 		const waiting = waitingOf(ask);
 		return waiting === null ? null : (
-			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
+			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
 				{waiting.blocking === undefined
 					? "Waiting for your answer"
@@ -123,13 +151,71 @@ export function CardHeader({
 	readonly actions?: ReactNode;
 }) {
 	const now = useNow();
+	const wide = useWide();
+	const end =
+		actions === undefined ? null : (
+			<div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
+		);
+	if (!wide) {
+		// A phone has no room for both on one line: whose move it is goes under who asked.
+		return (
+			<div className="flex flex-col gap-1 pb-4">
+				<div className="flex items-center gap-3">
+					<AskedBy ask={ask} now={now} phone />
+					{end}
+				</div>
+				<Status ask={ask} />
+			</div>
+		);
+	}
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-3 md:justify-start md:pb-[18px]">
-			<AskedBy ask={ask} now={now} />
+		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-[18px]">
+			<AskedBy ask={ask} now={now} phone={false} />
 			<Status ask={ask} />
-			{actions === undefined ? null : (
-				<div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
-			)}
+			{end}
+		</div>
+	);
+}
+
+/**
+ * That the agent changed what the ask shows, when, and what it said as it did: "Changed 3 min ago.
+ * I added Dublin." Nothing while the ask is as the agent first sent it.
+ */
+export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
+	const now = useNow();
+	const change = lastChange(ask);
+	if (change === undefined) return null;
+	return (
+		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
+			<svg
+				aria-hidden
+				width="20"
+				height="20"
+				viewBox="0 0 24 24"
+				className="mt-[3px] shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))"
+			>
+				<path
+					d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+				/>
+			</svg>
+			<div className="min-w-0 text-[16px] leading-[26px] text-(--loopback-body)">
+				<strong className="font-semibold text-kumo-default">Changed {ago(change.at, now)}.</strong>
+				{change.message === undefined ? null : (
+					<>
+						{" "}
+						{/* The agent's markdown, its first paragraph running on from "Changed". */}
+						<Prose
+							text={change.message}
+							className="inline [--prose-leading:26px] [&>p:first-child]:inline"
+						/>
+					</>
+				)}
+			</div>
 		</div>
 	);
 }

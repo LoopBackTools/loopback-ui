@@ -36,6 +36,12 @@
  * On a wide screen the inbox is a canvas: a dot grid (`--loopback-ground`, `--loopback-dot`) with the
  * list and the open ask floating on it as cards (`--loopback-card*`), and the reply docked over the
  * ask (`--loopback-dock*`). A phone has no canvas: its pages are Kumo's canvas colour.
+ *
+ * A question's choices (`--loopback-choice*`, `--loopback-check-edge`), their tags
+ * (`--loopback-tag*`), its box for words (`--loopback-box*`, `--loopback-placeholder`), the rules
+ * between questions and their labels (`--loopback-rule`, `--loopback-label`, `--loopback-step-edge`)
+ * and a changed ask's note (`--loopback-note`) are greys. Green, `--loopback-done`, is only the tick
+ * on an answered question.
  */
 :root,
 :root[data-mode="light"] {
@@ -81,6 +87,19 @@
 	--loopback-button-edge: #8a8a8a;
 	--loopback-danger: #c0362c;
 	--loopback-danger-text: #ffffff;
+	--loopback-choice-on: #f1f1ef;
+	--loopback-choice-on-edge: #0a0a0a;
+	--loopback-check-edge: #8a8a8a;
+	--loopback-tag: #ededed;
+	--loopback-tag-edge: #d4d4d4;
+	--loopback-box: #ffffff;
+	--loopback-box-edge: #e4e4e2;
+	--loopback-placeholder: #6b6b6b;
+	--loopback-label: #5c5c5c;
+	--loopback-rule: #ededed;
+	--loopback-step-edge: #adadad;
+	--loopback-done: #1a7f37;
+	--loopback-note: #f7f7f6;
 
 	--loopback-diff: #ffffff;
 	--loopback-diff-edge: #e4e4e2;
@@ -140,6 +159,19 @@
 	--loopback-button-edge: #ffffff33;
 	--loopback-danger: #ff6b5e;
 	--loopback-danger-text: #0a0a0a;
+	--loopback-choice-on: #ffffff12;
+	--loopback-choice-on-edge: #ffffff66;
+	--loopback-check-edge: #ffffff59;
+	--loopback-tag: #ffffff1a;
+	--loopback-tag-edge: #ffffff2e;
+	--loopback-box: #ffffff05;
+	--loopback-box-edge: #ffffff1f;
+	--loopback-placeholder: #77777c;
+	--loopback-label: #8b8b93;
+	--loopback-rule: #ffffff14;
+	--loopback-step-edge: #ffffff33;
+	--loopback-done: #5fd49a;
+	--loopback-note: #ffffff0a;
 
 	--loopback-diff: #0e0e11;
 	--loopback-diff-edge: #ffffff1f;

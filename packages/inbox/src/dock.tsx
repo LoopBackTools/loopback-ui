@@ -1,6 +1,7 @@
 import { Banner, Loader } from "@cloudflare/kumo";
 import { WarningCircle, X } from "@phosphor-icons/react";
-import { createContext, type ReactNode, use } from "react";
+import { createContext, type ReactNode, type Ref, use } from "react";
+import { useInboxKeys } from "./context.tsx";
 import { type ButtonTone, buttonTone } from "./tone.ts";
 
 /** What failed when a reply was sent, in the person's terms. */
@@ -37,6 +38,20 @@ export function Keys() {
 		</span>
 	);
 }
+
+/**
+ * ⌘↵, or Ctrl↵ off Apple's keyboards, makes `move`, the dock's main move, wherever focus is in the
+ * inbox: an ask that opens by itself has nothing focused. Nothing while `move` is `null`, as when the
+ * main move has nothing to send yet, or while a reply is on its way.
+ */
+export const useSendKey = (move: (() => void) | null, busy: boolean) => {
+	useInboxKeys((event) => {
+		if (busy || move === null) return;
+		if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+		event.preventDefault();
+		move();
+	});
+};
 
 /**
  * Whether the dock is a phone's: the same dock, its box and moves at a thumb's size, the moves
@@ -81,9 +96,9 @@ export function DockButton({
 			aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
 			data-tone={tone}
 			onClick={onClick}
-			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
 				phone
-					? "h-12 grow justify-center px-3 text-[16px] leading-6"
+					? `h-11 justify-center text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "grow px-3"}`
 					: `h-[38px] text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "px-3.5"}`
 			} ${buttonTone[tone]}`}
 		>
@@ -129,14 +144,14 @@ export function DismissButton({
 }
 
 /** Fits a box to what is written in it, up to `max` pixels; beyond that it scrolls. */
-const fit = (box: HTMLTextAreaElement, max: number) => {
+export const fit = (box: HTMLTextAreaElement, max: number) => {
 	box.style.height = "auto";
 	box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, max)}px`;
 };
 
 /**
  * The dock's box for words: one line until written in, growing to eight before it scrolls. A
- * phone's is set at 17px, as a phone zooms into a box set smaller than 16px.
+ * phone's is set at 16px, as a phone zooms into a box set smaller.
  */
 export function DockField({
 	value,
@@ -144,12 +159,15 @@ export function DockField({
 	label,
 	placeholder,
 	disabled,
+	ref,
 }: {
 	readonly value: string;
 	readonly onChange: (value: string) => void;
 	readonly label: string;
 	readonly placeholder: string;
 	readonly disabled: boolean;
+	/** The box itself, for a move that takes the person to it. */
+	readonly ref?: Ref<HTMLTextAreaElement>;
 }) {
 	const phone = use(PhoneContext);
 	const max = phone ? 8 * 24 + 24 : 8 * 22 + 24;
@@ -159,6 +177,8 @@ export function DockField({
 			// well as growing as it is written in.
 			ref={(element) => {
 				if (element !== null) fit(element, max);
+				if (typeof ref === "function") ref(element);
+				else if (ref != null) ref.current = element;
 			}}
 			aria-label={label}
 			value={value}
@@ -166,8 +186,8 @@ export function DockField({
 			placeholder={placeholder}
 			disabled={disabled}
 			rows={1}
-			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-kumo-placeholder focus:border-kumo-line disabled:opacity-60 ${
-				phone ? "min-h-12 text-[17px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
+			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line disabled:opacity-60 ${
+				phone ? "min-h-12 text-[16px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
 			}`}
 		/>
 	);
@@ -196,7 +216,9 @@ export function Dock({
 }) {
 	const hint =
 		aside === undefined || aside === null ? null : (
-			<div className="min-w-0 flex-1 px-1 text-[14px] leading-5 text-kumo-subtle">{aside}</div>
+			<div className="min-w-0 flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+				{aside}
+			</div>
 		);
 	return (
 		<PhoneContext value={phone}>
