@@ -15,7 +15,8 @@ export interface Board {
 	readonly ready: string;
 	/**
 	 * A selector for what draws after that text, which the shot waits for too: an uploaded image once
-	 * it has loaded, a diagram once it is drawn rather than shown as its source.
+	 * it has loaded, a diagram once it is drawn rather than shown as its source (`[data-drawn]`: its
+	 * SVG is in a shadow root, out of a selector's reach).
 	 */
 	readonly drawn?: string;
 	/** What to do before the shot: click an element by its accessible name, or type into a field by its label or placeholder. */
@@ -77,7 +78,8 @@ export const BOARDS: readonly Board[] = [
 		path: "/w/playground/asks/x-diagram",
 		viewport: "desktop",
 		ready: "Where it starts as Mermaid",
-		drawn: "figure:has([aria-label='As Mermaid'] svg) ~ figure [aria-label='As dot'] svg",
+		drawn:
+			"figure:has([aria-label='As Mermaid'][data-drawn]) ~ figure [aria-label='As dot'][data-drawn]",
 	},
 	// One question, blocking the agent: picking a choice sends it.
 	{

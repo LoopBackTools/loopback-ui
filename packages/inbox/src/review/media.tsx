@@ -53,7 +53,7 @@ function RegionArea({
 		>
 			<span
 				aria-hidden
-				className="pointer-events-none absolute -inset-[7px] rounded-[13px] border-2 border-(--loopback-region,var(--color-kumo-brand)) opacity-0 transition-opacity group-hover:opacity-100"
+				className="pointer-events-none absolute -inset-[7px] rounded-[13px] border-2 border-(--loopback-region,#1c1d22) opacity-0 transition-opacity group-hover:opacity-100"
 			/>
 		</span>
 	);

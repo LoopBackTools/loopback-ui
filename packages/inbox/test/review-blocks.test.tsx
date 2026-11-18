@@ -158,6 +158,14 @@ describe("a review's blocks", () => {
 		expect(screen.getByRole("img", { name: "Pro card › Badge" })).toBeInTheDocument();
 	});
 
+	it("outlines a region in B2F-0's dark, falling back to no orange", async () => {
+		show();
+		const region = await screen.findByRole("img", { name: "Pricing card › CTA" });
+		const outline = region.firstElementChild?.className ?? "";
+		expect(outline).toContain("border-(--loopback-region,#1c1d22)");
+		expect(outline).not.toMatch(/brand|waiting|orange/);
+	});
+
 	it("lays a region over a larger one it sits in, so the pointer finds the smaller", async () => {
 		show({
 			...review,
@@ -225,7 +233,11 @@ describe("a dot diagram", () => {
 		);
 		const drawn = await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
 		expect(screen.queryByText(/digraph/)).toBeNull();
-		const stripe = within(drawn).getByText("Stripe", { selector: "text" });
+		// Drawn in its own shadow root, out of the page's reach and so out of Testing Library's.
+		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
+			(text) => text.textContent === "Stripe",
+		);
+		if (stripe === undefined) throw new Error("No node named Stripe was drawn.");
 		await user.click(stripe);
 		expect(picked).toHaveBeenCalledWith("Stripe");
 	});
