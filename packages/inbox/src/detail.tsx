@@ -12,12 +12,12 @@ import {
 import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useState } from "react";
 import { askKey, type KnownAsk } from "./asks.ts";
-import { Blocks, Prose } from "./content.tsx";
+import { Blocks, BODY, Prose } from "./content.tsx";
 import { ReviewDiffs } from "./diff-view.tsx";
 import { useClient, useNavigation } from "./context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "./dock.tsx";
 import { draftKey, keptText, useDraft } from "./drafts.ts";
-import { BODY, CardHeader, Frame, HEADLINE } from "./frame.tsx";
+import { CardHeader, Frame, HEADLINE } from "./frame.tsx";
 import { useWide } from "./hooks.ts";
 import { QuestionView } from "./kinds/question.tsx";
 import { reloadPage } from "./page.ts";

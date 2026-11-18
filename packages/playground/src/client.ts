@@ -50,10 +50,12 @@ const matches = (ask: Ask, words: readonly string[]): number => {
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
  * few seconds later and hands it back. Snoozing, archiving and search work on what it holds. `raise`
  * has an agent ask something new, as one would while the person is elsewhere: what the tab's count
- * and notifications are for.
+ * and notifications are for. `files` are the uploads it holds, each the path the playground serves it
+ * at, by its upload id.
  */
 export const playgroundClient = (
 	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
+	files: Readonly<Record<string, string>> = {},
 ): {
 	readonly client: LoopbackApi;
 	readonly raise: (afterSeconds?: number) => void;
@@ -237,7 +239,15 @@ export const playgroundClient = (
 		wake,
 		archive,
 		unarchive,
-		file: () => refuse(404, "not_found", "The playground has no files."),
+		file: (uploadId) => {
+			const path = files[uploadId];
+			if (path === undefined) return refuse(404, "not_found", `No upload ${uploadId}.`);
+			return Effect.tryPromise({
+				try: async () => (await fetch(path)).blob(),
+				catch: () =>
+					new ApiError({ status: 0, code: "unreachable", message: `${path} didn't load.` }),
+			});
+		},
 		agentSignIn: Effect.succeed("token"),
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),

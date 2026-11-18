@@ -84,6 +84,60 @@ const CONFIG_DIFF = `--- a/cloudflare.config.ts
  });
 `;
 
+/**
+ * The uploads the playground holds, each the path it serves the file at, by upload id: an exported
+ * pricing page (880 by 500, at 2x), and a clip zooming in on its upgrade button.
+ */
+export const uploads: Readonly<Record<string, string>> = {
+	"u-pricing": "/uploads/pricing.png",
+	"u-pricing-clip": "/uploads/pricing.mp4",
+};
+
+/** The regions of the pricing page, in its 880 by 500, as a design tool names its parts. */
+export const PRICING_REGIONS = [
+	{ id: "AMB-0", label: "Starter card", x: 148, y: 164, width: 280, height: 260 },
+	{ id: "AMG-0", label: "Starter card › Start free", x: 173, y: 355, width: 230, height: 44 },
+	{ id: "AMI-0", label: "Pro card", x: 452, y: 164, width: 280, height: 260 },
+	{ id: "AML-0", label: "Pro card › Badge", x: 578, y: 190, width: 128, height: 24 },
+	{ id: "AMN-0", label: "Pro card › Price", x: 478, y: 220, width: 228, height: 46 },
+	{ id: "AMQ-0", label: "Pricing card › CTA", x: 478, y: 354, width: 228, height: 44 },
+] as const;
+
+const FLOW = `flowchart LR
+  Stripe([Stripe]) --> Worker[billing-api]
+  Worker -->|fails| RETRIES[(RETRIES)]`;
+
+const DOT = `digraph retries {
+  rankdir=LR;
+  node [shape=box];
+  Stripe -> Worker [label="webhook"];
+  Worker -> RETRIES [label="fails"];
+  RETRIES -> Retrier;
+  Retrier -> DEAD_LETTERS [label="sixth failure"];
+}`;
+
+/** A review of each kind of block the playground has no other ask for: code, video and diagrams. */
+const showcase = (
+	id: string,
+	minutes: number,
+	title: string,
+	summary: string,
+	content: Extract<Ask, { kind: "review" }>["prompt"]["content"],
+): Ask => ({
+	id,
+	kind: "review",
+	plan: false,
+	status: "awaiting_human",
+	version: 1,
+	waiting: false,
+	project: "billing-api",
+	client: CLIENT,
+	thread: [],
+	createdAt: ago(minutes),
+	updatedAt: ago(minutes),
+	prompt: { title, summary, content },
+});
+
 /** What the playground's inbox opens with: the asks from the design, and a few already answered. */
 export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
 	open: [
@@ -200,6 +254,49 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 				},
 			],
 		},
+		showcase(
+			"x-code",
+			40,
+			"Backoff for the retry queue",
+			"The plan's step, and the code that does it.",
+			[
+				{
+					type: "markdown",
+					filename: "docs/plan.md",
+					text: "## Steps\n\n3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds: six attempts, a little over two minutes.",
+				},
+				{
+					type: "code",
+					filename: "src/webhooks/retry.ts",
+					language: "typescript",
+					startLine: 23,
+					code: "/** Seconds before an attempt: 2, 4, 8, 16, 32, 64, plus up to a second of jitter. */\nexport const backoff = (attempt: number) => 2 ** attempt + Math.random();\n\nexport const MAX_ATTEMPTS = 6;",
+				},
+			],
+		),
+		showcase(
+			"x-video",
+			45,
+			"Upgrade button, hover state",
+			"A clip from the prototype, closing in on the upgrade button.",
+			[
+				{
+					type: "video",
+					uploadId: "u-pricing-clip",
+					caption: "Pricing page prototype, 4 seconds",
+				},
+			],
+		),
+		showcase(
+			"x-diagram",
+			50,
+			"Where a failed webhook goes",
+			"Where it starts as Mermaid, and the whole way as dot.",
+			[
+				{ type: "diagram", syntax: "mermaid", source: FLOW, caption: "As Mermaid" },
+				{ type: "diagram", syntax: "dot", source: DOT, caption: "As dot" },
+			],
+		),
 	],
 	recent: [
 		closed("c-1", "Use Workers Cache for the marketing site?", "marketing-site", 95),

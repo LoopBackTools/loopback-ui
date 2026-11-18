@@ -62,10 +62,6 @@ export function Frame({
 export const HEADLINE =
 	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.025em] md:[--prose-leading:42px]";
 
-/** The agent's words under the headline: a question's context, a review's summary. */
-export const BODY =
-	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
-
 /** What the agent did, in the words the card's header uses: "asked", "finished a plan". */
 export const verbOf = (ask: KnownAsk): string => {
 	switch (ask.kind) {

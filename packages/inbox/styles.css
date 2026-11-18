@@ -73,13 +73,24 @@
 	font-family: inherit;
 }
 
-/* Markdown an agent wrote: quiet, readable prose. */
+/*
+ * Markdown an agent wrote: quiet, readable prose, set as A48-0 sets a plan. Paragraphs, headings and
+ * list items 16px apart; a heading at 20/28 a little further from what it follows; bold in the
+ * strong colour; list numbers in the label's grey, with the text 40px in.
+ */
 .loopback-markdown {
 	line-height: var(--prose-leading, 1.6);
 	overflow-wrap: anywhere;
 }
 .loopback-markdown > * + * {
-	margin-top: 0.75em;
+	margin-top: 16px;
+}
+.loopback-markdown > * + h2 {
+	margin-top: 28px;
+}
+.loopback-markdown strong {
+	font-weight: 600;
+	color: var(--text-color-kumo-strong);
 }
 .loopback-markdown h1,
 .loopback-markdown h2,
@@ -92,21 +103,25 @@
 	font-size: 1.25rem;
 }
 .loopback-markdown h2 {
-	font-size: 1.125rem;
+	font-size: 20px;
+	line-height: 28px;
 }
 .loopback-markdown h3 {
 	font-size: 1rem;
 }
 .loopback-markdown ul {
 	list-style: disc;
-	padding-left: 1.25rem;
+	padding-left: 40px;
 }
 .loopback-markdown ol {
 	list-style: decimal;
-	padding-left: 1.25rem;
+	padding-left: 40px;
 }
 .loopback-markdown li + li {
-	margin-top: 0.25em;
+	margin-top: 16px;
+}
+.loopback-markdown li::marker {
+	color: var(--loopback-label, var(--text-color-kumo-subtle));
 }
 .loopback-markdown a {
 	color: var(--text-color-kumo-link);
@@ -136,5 +151,5 @@
 }
 .loopback-markdown hr {
 	border: 0;
-	border-top: 1px solid var(--color-kumo-line);
+	border-top: 1px solid var(--loopback-rule, var(--color-kumo-line));
 }

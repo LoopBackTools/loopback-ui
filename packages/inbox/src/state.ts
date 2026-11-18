@@ -42,8 +42,11 @@ export const replyAtom = Atom.family((client: LoopbackApi) =>
 	),
 );
 
-/** An uploaded image as an object URL, released when nothing shows it any more. */
-export const imageAtom = Atom.family((client: LoopbackApi) =>
+/**
+ * An uploaded file as an object URL, released when nothing shows it any more: an image, a choice's
+ * picture or a video alike.
+ */
+export const fileAtom = Atom.family((client: LoopbackApi) =>
 	Atom.family((uploadId: string) =>
 		Atom.make(
 			Effect.acquireRelease(

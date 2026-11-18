@@ -38,6 +38,8 @@
 	},
 	"dependencies": {
 		"@phosphor-icons/react": "catalog:",
+		"@viz-js/viz": "catalog:",
+		"mermaid": "catalog:",
 		"react-markdown": "catalog:",
 		"remark-gfm": "catalog:"
 	},

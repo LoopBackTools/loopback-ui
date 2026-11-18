@@ -6,7 +6,7 @@ import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { boardFixtures } from "./boards.ts";
 import { ME, playgroundClient } from "./client.ts";
-import { emptyFixtures, soloFixtures } from "./fixtures.ts";
+import { emptyFixtures, fixtures, soloFixtures, uploads } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
 import "./styles.css";
 
@@ -17,7 +17,10 @@ interface Space {
 }
 
 const spaces: Space[] = [
-	{ summary: { id: "playground", name: "Bison Labs", people: 4 }, playground: playgroundClient() },
+	{
+		summary: { id: "playground", name: "Bison Labs", people: 4 },
+		playground: playgroundClient(fixtures, uploads),
+	},
 	{
 		summary: { id: "solo", name: "Sam's workspace", people: 1 },
 		playground: playgroundClient(soloFixtures),
@@ -25,7 +28,7 @@ const spaces: Space[] = [
 	// One ask for each approved board, for the board harness to screenshot (`boards-index.ts`).
 	{
 		summary: { id: "boards", name: "Boards", people: 3 },
-		playground: playgroundClient(boardFixtures),
+		playground: playgroundClient(boardFixtures, uploads),
 	},
 ];
 

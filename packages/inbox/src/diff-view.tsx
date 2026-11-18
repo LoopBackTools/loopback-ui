@@ -1,7 +1,6 @@
 import { Checkbox } from "@cloudflare/kumo";
 import { CodeHighlighted, useShikiHighlighter } from "@cloudflare/kumo/code";
 import type { Block } from "@loopbacktools/client";
-import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import {
 	createContext,
 	Fragment,
@@ -15,7 +14,7 @@ import {
 import {
 	type DiffFile,
 	type DiffLine,
-	type Hunk,
+	hiddenBetween,
 	languageOf,
 	parseDiff,
 	splitPath,
@@ -64,11 +63,15 @@ const AnchorContext = createContext<string | null>(null);
 /** The id of the `file`th file in the `block`th block of a review. */
 const anchorOf = (prefix: string, block: number, file: number) => `${prefix}-${block}-${file}`;
 
-/** One side of a file's changes, highlighted a line at a time: each line's markup, by its place. */
-type Highlighted = readonly string[] | null;
+/** Lines of code highlighted a line at a time: each line's markup, by its place. */
+export type Highlighted = readonly string[] | null;
 
-/** Lines of code highlighted as the file's language, or `null` until Shiki can, or if it can't. */
-const useHighlighted = (lines: readonly string[], lang: string | undefined): Highlighted => {
+/**
+ * Lines of code highlighted as their language, or `null` until Shiki can, or if it can't. Shiki
+ * highlights them together, so a line inside a comment or a string that runs over several lines is
+ * coloured as part of it. `lines` must keep its identity while it holds the same lines.
+ */
+export const useHighlighted = (lines: readonly string[], lang: string | undefined): Highlighted => {
 	const { highlight, isReady } = useShikiHighlighter();
 	return useMemo(() => {
 		if (!isReady || lang === undefined || lines.length === 0) return null;
@@ -103,7 +106,13 @@ const place = (file: DiffFile) => {
 };
 
 /** A line's code: highlighted where Shiki could, else as plain text. */
-function Code({ html, text }: { readonly html: string | undefined; readonly text: string }) {
+export function LineCode({
+	html,
+	text,
+}: {
+	readonly html: string | undefined;
+	readonly text: string;
+}) {
 	return html === undefined ? (
 		<>{text === "" ? " " : text}</>
 	) : (
@@ -112,8 +121,9 @@ function Code({ html, text }: { readonly html: string | undefined; readonly text
 	);
 }
 
-const SIGN = { context: " ", added: "+", removed: "−" } as const;
+const SIGN = { context: "", added: "+", removed: "−" } as const;
 
+/** A row's tint, as AYI-0 tints them: green for an added line, red for a removed one. */
 const ROW = {
 	context: "",
 	added: "bg-(--loopback-diff-added)",
@@ -127,46 +137,70 @@ const ROW = {
 const GUTTER = {
 	context: "[background:var(--loopback-diff)]",
 	added:
-		"[background:linear-gradient(var(--loopback-diff-added-gutter),var(--loopback-diff-added-gutter)),var(--loopback-diff)]",
+		"[background:linear-gradient(var(--loopback-diff-added),var(--loopback-diff-added)),var(--loopback-diff)]",
 	removed:
-		"[background:linear-gradient(var(--loopback-diff-removed-gutter),var(--loopback-diff-removed-gutter)),var(--loopback-diff)]",
+		"[background:linear-gradient(var(--loopback-diff-removed),var(--loopback-diff-removed)),var(--loopback-diff)]",
 } as const;
 
 const SIGN_TONE = {
-	context: "text-(--loopback-diff-number)",
+	context: "",
 	added: "text-(--loopback-diff-added-sign)",
 	removed: "text-(--loopback-diff-removed-sign)",
 } as const;
 
+/** A line's code: an added line's a shade brighter than the rest, as AYI-0 sets them. */
+const CODE_TONE = {
+	context: "text-(--loopback-diff-text)",
+	added: "text-(--loopback-diff-added-text,var(--loopback-diff-text))",
+	removed: "text-(--loopback-diff-text)",
+} as const;
+
+/**
+ * A line, as AYI-0 draws one: 28 high, with a 3-wide edge on its left for marking it, its number in
+ * a 52-wide column, its sign in a 20-wide one, then its code, in the page's sans font as all code
+ * is, with tabs four spaces wide.
+ */
+const ROW_BOX =
+	"flex h-7 items-center border-l-[3px] border-transparent text-[14px] leading-5 [tab-size:4]";
 const NUMBER =
-	"w-11 shrink-0 pr-2 text-right tabular-nums select-none text-(--loopback-diff-number)";
-/** A diff's lines, set in the page's sans font as all code is, with tabs four spaces wide. */
-const LINE_TEXT = "text-[14px] leading-6 [tab-size:4]";
+	"w-[52px] shrink-0 self-stretch flex items-center justify-end pr-[14px] tabular-nums select-none text-(--loopback-diff-number)";
+const SIGN_BOX = "w-5 shrink-0";
 
 /**
  * Where a line's code goes. Kumo's Shiki styles give highlighted code its dark-mode colours, and do
  * it to every span inside this class, so it marks the code alone and never the numbers beside it.
  */
-const CODE = "kumo-shiki text-(--loopback-diff-text)";
+const CODE = "kumo-shiki";
 
-function HunkRow({ hunk, split }: { readonly hunk: Hunk; readonly split: boolean }) {
+/** "5 lines hidden": the unchanged lines between one hunk and the next, which the diff leaves out. */
+function Hidden({ lines }: { readonly lines: number }) {
 	return (
-		<div className={`flex min-h-7 items-center bg-(--loopback-diff-hunk) ${LINE_TEXT}`}>
-			{split ? null : <span aria-hidden className="sticky left-0 w-[88px] shrink-0 self-stretch" />}
-			<span className="px-3 py-0.5 whitespace-pre-wrap text-(--loopback-diff-hunk-text)">
-				{hunk.range}
-				{hunk.section === undefined ? null : ` ${hunk.section}`}
-			</span>
+		<div className="flex h-7 items-center pl-[55px] text-[14px] leading-5 text-(--loopback-diff-number)">
+			{lines === 1 ? "1 line hidden" : `${lines} lines hidden`}
 		</div>
 	);
 }
 
-/** One column: every line in turn, numbered on both sides, the numbers held still as code scrolls. */
+/** The rows between a file's hunks: how many lines lie hidden there, where any do. */
+const gapBefore = (file: DiffFile, at: number) => {
+	const before = file.hunks[at - 1];
+	const hunk = file.hunks[at];
+	if (before === undefined || hunk === undefined) return null;
+	const hidden = hiddenBetween(before, hunk);
+	return hidden === 0 ? null : <Hidden lines={hidden} />;
+};
+
+/**
+ * One column: every line in turn, numbered as the side it is on numbers it (a removed line by the old
+ * file, every other by the new), the numbers held still as code scrolls.
+ */
 function Unified({
+	file,
 	placed,
 	before,
 	after,
 }: {
+	readonly file: DiffFile;
 	readonly placed: ReturnType<typeof place>;
 	readonly before: Highlighted;
 	readonly after: Highlighted;
@@ -174,27 +208,31 @@ function Unified({
 	return (
 		<div className="overflow-x-auto">
 			<div className="inline-block min-w-full align-top">
-				{placed.hunks.map(({ hunk, lines }, at) => (
+				{placed.hunks.map(({ lines }, at) => (
 					// Hunks never move within a file: their place is their identity.
 					// oxlint-disable-next-line react/no-array-index-key
 					<Fragment key={at}>
-						{hunk.range === "" ? null : <HunkRow hunk={hunk} split={false} />}
+						{gapBefore(file, at)}
 						{lines.map(({ line, old, new: next }, index) => (
 							<div
 								// Lines never move within a hunk: their place is their identity.
 								// oxlint-disable-next-line react/no-array-index-key
 								key={index}
-								className={`flex ${LINE_TEXT} ${ROW[line.kind]}`}
+								className={`${ROW_BOX} ${ROW[line.kind]}`}
 							>
-								<span className={`sticky left-0 flex shrink-0 ${GUTTER[line.kind]}`}>
-									<span className={NUMBER}>{line.old ?? ""}</span>
-									<span className={NUMBER}>{line.new ?? ""}</span>
+								<span className={`sticky left-0 flex shrink-0 self-stretch ${GUTTER[line.kind]}`}>
+									<span className={NUMBER}>
+										{(line.kind === "removed" ? line.old : line.new) ?? ""}
+									</span>
+									<span
+										aria-hidden
+										className={`${SIGN_BOX} flex items-center ${SIGN_TONE[line.kind]}`}
+									>
+										{SIGN[line.kind]}
+									</span>
 								</span>
-								<span aria-hidden className={`w-6 shrink-0 text-center ${SIGN_TONE[line.kind]}`}>
-									{SIGN[line.kind]}
-								</span>
-								<code className={`pr-4 whitespace-pre ${CODE}`}>
-									<Code
+								<code className={`pr-4 whitespace-pre ${CODE} ${CODE_TONE[line.kind]}`}>
+									<LineCode
 										html={
 											line.kind === "added"
 												? after?.[next ?? -1]
@@ -222,17 +260,19 @@ function Half({
 	readonly html: string | undefined;
 	readonly side: "old" | "new";
 }) {
-	if (line === undefined) return <div className="bg-(--loopback-diff-head)" />;
+	if (line === undefined) return <div />;
 	return (
-		<div className={`flex min-w-0 ${ROW[line.kind]}`}>
-			<span className={`${NUMBER} ${GUTTER[line.kind]}`}>
-				{(side === "old" ? line.old : line.new) ?? ""}
-			</span>
-			<span aria-hidden className={`w-6 shrink-0 text-center ${SIGN_TONE[line.kind]}`}>
+		<div
+			className={`flex min-h-7 min-w-0 items-start border-l-[3px] border-transparent py-1 ${ROW[line.kind]}`}
+		>
+			<span className={`${NUMBER} self-start`}>{(side === "old" ? line.old : line.new) ?? ""}</span>
+			<span aria-hidden className={`${SIGN_BOX} ${SIGN_TONE[line.kind]}`}>
 				{SIGN[line.kind]}
 			</span>
-			<code className={`min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere] ${CODE}`}>
-				<Code html={html} text={line.text} />
+			<code
+				className={`min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere] ${CODE} ${CODE_TONE[line.kind]}`}
+			>
+				<LineCode html={html} text={line.text} />
 			</code>
 		</div>
 	);
@@ -260,13 +300,13 @@ function Split({
 				// Hunks never move within a file: their place is their identity.
 				// oxlint-disable-next-line react/no-array-index-key
 				<Fragment key={at}>
-					{hunk.range === "" ? null : <HunkRow hunk={hunk} split />}
+					{gapBefore(file, at)}
 					{splitRows(hunk.lines).map((row, index) => (
 						<div
 							// Rows never move within a hunk: their place is their identity.
 							// oxlint-disable-next-line react/no-array-index-key
 							key={index}
-							className={`grid grid-cols-2 divide-x divide-(--loopback-diff-edge) ${LINE_TEXT}`}
+							className="grid grid-cols-2 divide-x divide-(--loopback-lines-edge,var(--loopback-diff-edge)) text-[14px] leading-5 [tab-size:4]"
 						>
 							<Half
 								line={row.left}
@@ -288,7 +328,7 @@ function Split({
 	);
 }
 
-/** "+9 −5", in green and red: how much a file changed. */
+/** "+9 −5", in green and red: how much a file changed, as the files bar counts it. */
 export function Counts({ file }: { readonly file: DiffFile }) {
 	return (
 		<span className="flex shrink-0 items-center gap-2 text-[14px] leading-5 tabular-nums">
@@ -302,17 +342,46 @@ export function Counts({ file }: { readonly file: DiffFile }) {
 	);
 }
 
+/** "9 added, 5 removed": how much a file changed, in words, as AYI-0 says it beside the file. */
+const changedOf = (file: DiffFile): string =>
+	[
+		file.added === 0 ? null : `${file.added} added`,
+		file.removed === 0 ? null : `${file.removed} removed`,
+	]
+		.filter((part) => part !== null)
+		.join(", ");
+
 const CHANGE = { added: "New", deleted: "Deleted", renamed: "Renamed", modified: null } as const;
 
+/** A caret, down while what it folds is open, right while it is folded, as AYI-0 draws it. */
+function Caret({ open }: { readonly open: boolean }) {
+	return (
+		<svg aria-hidden width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
+			<path
+				d={open ? "m6 9 6 6 6-6" : "m9 6 6 6-6 6"}
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.25"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
 /**
- * One file's changes, in a card: its path, how much changed, and its hunks. It folds by its header,
- * and marking it viewed folds it too, as a reviewer works down a long change.
+ * One file's changes: its path and how much changed, then its lines in a box. It folds by its path,
+ * and marking it viewed folds it too, as a reviewer works down a long change. A file after the first
+ * sits under a rule, as AYI-0's files do.
  */
 function FileDiff({
 	file,
+	first,
 	anchor,
 }: {
 	readonly file: DiffFile;
+	/** The first of its block's files: its path sits higher, with no rule over it. */
+	readonly first: boolean;
 	readonly anchor: string | undefined;
 }) {
 	const [layout] = useDiffLayout();
@@ -329,13 +398,11 @@ function FileDiff({
 		<section
 			id={anchor}
 			aria-label={file.path}
-			className="scroll-mt-4 overflow-hidden rounded-xl border border-(--loopback-diff-edge) bg-(--loopback-diff)"
+			className={`scroll-mt-4 ${
+				first ? "" : "border-t border-(--loopback-lines-edge,var(--loopback-diff-edge))"
+			} ${shown ? "pb-5 last:pb-0" : ""}`}
 		>
-			<header
-				className={`flex min-h-11 items-center gap-2.5 bg-(--loopback-diff-head) px-3.5 py-1.5 ${
-					shown ? "border-b border-(--loopback-diff-edge)" : ""
-				}`}
-			>
+			<header className={`flex items-center gap-2.5 ${first ? "h-8" : "h-10"}`}>
 				<button
 					type="button"
 					aria-expanded={shown}
@@ -344,41 +411,46 @@ function FileDiff({
 						if (viewed) setViewed(false);
 						else setOpen((was) => !was);
 					}}
-					className="-ml-1 flex size-7 shrink-0 items-center justify-center rounded-md text-kumo-subtle hover:bg-(--loopback-row-hover) hover:text-kumo-default"
+					title={file.path}
+					className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-kumo-subtle hover:text-kumo-default"
 				>
-					{shown ? <CaretDown size={14} weight="bold" /> : <CaretRight size={14} weight="bold" />}
+					<Caret open={shown} />
+					<span className="min-w-0 truncate text-[16px] leading-6">
+						{file.from === undefined ? null : <span>{file.from} → </span>}
+						<span>{folder}</span>
+						<span className="font-semibold text-kumo-default">{name}</span>
+					</span>
+					<span className="shrink-0 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+						{changedOf(file)}
+					</span>
 				</button>
-				<span className="min-w-0 flex-1 truncate text-[14px] leading-5" title={file.path}>
-					{file.from === undefined ? null : (
-						<span className="text-kumo-subtle">{file.from} → </span>
-					)}
-					<span className="text-kumo-subtle">{folder}</span>
-					<span className="font-semibold text-kumo-default">{name}</span>
-				</span>
 				{change === null ? null : (
 					<span className="shrink-0 rounded-md bg-(--loopback-row-on) px-2 py-0.5 text-[14px] leading-5 font-medium text-kumo-subtle">
 						{change}
 					</span>
 				)}
-				<Counts file={file} />
 				<span className="shrink-0 pl-1 text-[14px] text-kumo-subtle">
 					<Checkbox label="Viewed" checked={viewed} onCheckedChange={setViewed} />
 				</span>
 			</header>
-			{!shown ? null : file.binary ? (
-				<p className="px-4 py-3 text-[15px] text-kumo-subtle">A binary file, not shown.</p>
-			) : layout === "split" ? (
-				<Split file={file} placed={placed} before={before} after={after} />
-			) : (
-				<Unified placed={placed} before={before} after={after} />
+			{!shown ? null : (
+				<div className="mt-3 overflow-hidden rounded-xl border border-(--loopback-lines-edge,var(--loopback-diff-edge)) bg-(--loopback-diff) py-2">
+					{file.binary ? (
+						<p className="px-4 py-1 text-[15px] text-kumo-subtle">A binary file, not shown.</p>
+					) : layout === "split" ? (
+						<Split file={file} placed={placed} before={before} after={after} />
+					) : (
+						<Unified file={file} placed={placed} before={before} after={after} />
+					)}
+				</div>
 			)}
 		</section>
 	);
 }
 
 /**
- * A diff block: each file it changes as a card. A diff that can't be read as one is shown as it
- * came, highlighted as a diff.
+ * A diff block: each file it changes, under its path. A diff that can't be read as one is shown as
+ * it came, highlighted as a diff.
  */
 export function DiffBlock({
 	block,
@@ -401,13 +473,14 @@ export function DiffBlock({
 		);
 	}
 	return (
-		<div className="flex flex-col gap-3">
+		<div className="flex flex-col">
 			{files.map((file, at) => (
 				<FileDiff
 					// A block's files never move: their place is their identity.
 					// oxlint-disable-next-line react/no-array-index-key
 					key={at}
 					file={file}
+					first={at === 0}
 					anchor={prefix === null ? undefined : anchorOf(prefix, index, at)}
 				/>
 			))}

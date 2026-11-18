@@ -13,6 +13,11 @@ export interface Board {
 	readonly viewport: "desktop" | "phone";
 	/** Text on screen once it has drawn. */
 	readonly ready: string;
+	/**
+	 * A selector for what draws after that text, which the shot waits for too: an uploaded image once
+	 * it has loaded, a diagram once it is drawn rather than shown as its source.
+	 */
+	readonly drawn?: string;
 	/** What to do before the shot: click an element by its accessible name, or type into a field by its label or placeholder. */
 	readonly steps?: readonly (
 		| { readonly click: string }
@@ -21,6 +26,7 @@ export interface Board {
 }
 
 const ASK_QUESTION = "Agent tools · ask_question";
+const REQUEST_REVIEW = "Agent tools · request_review";
 
 /** On screen once a several-question card has drawn: its context. */
 const SEVERAL_READY = "Everything here works with the current Drizzle setup";
@@ -45,6 +51,33 @@ export const BOARDS: readonly Board[] = [
 		path: "/w/playground",
 		viewport: "desktop",
 		ready: "Your turn",
+	},
+	// Not boards: the review blocks no board draws on its own, in the playground's own inbox. Code
+	// numbered from where it starts, under a markdown block's file.
+	{
+		id: "code",
+		page: "Playground",
+		path: "/w/playground/asks/x-code",
+		viewport: "desktop",
+		ready: "export const MAX_ATTEMPTS = 6;",
+	},
+	// A video, loaded from its upload, its first frame showing.
+	{
+		id: "video",
+		page: "Playground",
+		path: "/w/playground/asks/x-video",
+		viewport: "desktop",
+		ready: "Pricing page prototype, 4 seconds",
+		drawn: "video[src^='blob:']",
+	},
+	// A Mermaid diagram and a dot one, each drawn.
+	{
+		id: "diagram",
+		page: "Playground",
+		path: "/w/playground/asks/x-diagram",
+		viewport: "desktop",
+		ready: "Where it starts as Mermaid",
+		drawn: "figure:has([aria-label='As Mermaid'] svg) ~ figure [aria-label='As dot'] svg",
 	},
 	// One question, blocking the agent: picking a choice sends it.
 	{
@@ -136,6 +169,34 @@ export const BOARDS: readonly Board[] = [
 		path: "/w/boards/asks/b-edg",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
+	},
+	// A review's diff: the first file open, the other two folded. Its comment and the lines it is on
+	// come with comments.
+	{
+		id: "AYI-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-ayi",
+		viewport: "desktop",
+		ready: "export const MAX_ATTEMPTS = 6;",
+		steps: [{ click: "Fold src/webhooks/consumer.ts" }, { click: "Fold cloudflare.config.ts" }],
+	},
+	// A review's document: markdown under its file. Its comments and the Side layout come with
+	// comments.
+	{
+		id: "A48-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-a48",
+		viewport: "desktop",
+		ready: "Delete the old try/catch path in the same change.",
+	},
+	// A review's image: a design, its parts named as regions. Its pins come with comments.
+	{
+		id: "B2F-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-b2f",
+		viewport: "desktop",
+		ready: "Pro now leads",
+		drawn: "img[src^='blob:']",
 	},
 	// A permission to run a command. The sidebar until Task 11 draws the permission.
 	{

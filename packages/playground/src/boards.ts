@@ -1,4 +1,5 @@
 import type { Ask, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import { PRICING_REGIONS } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -112,6 +113,94 @@ const several = (id: string): QuestionAsk => ({
 	updatedAt: ago(2),
 	prompt: { questions: severalQuestions(REGIONS), context: SEVERAL_CONTEXT },
 });
+
+/** AYI-0's file: the handler hands a failed event to the queue, and the backoff it waits by. */
+const RETRY_DIFF = `diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts
+index 3b18e51..a9f2c07 100644
+--- a/src/webhooks/retry.ts
++++ b/src/webhooks/retry.ts
+@@ -14,3 +14,4 @@
+ const event = await verify(request, env.STRIPE_SECRET);
+-try { await apply(event, env); } catch (error) { console.error("webhook failed", error); }
++const failed = await apply(event, env).then(() => false, () => true);
++if (failed) await env.RETRIES.send({ id: event.id, attempt: 1 }, { delaySeconds: backoff(1) });
+ return new Response(null, { status: 200 });
+@@ -21,0 +23,4 @@
++/** Seconds before an attempt: 2, 4, 8, 16, 32, 64, plus up to a second of jitter. */
++export const backoff = (attempt: number) => 2 ** attempt + Math.random();
++
++export const MAX_ATTEMPTS = 6;
+`;
+
+/** AYI-0's second file, new: 31 lines. */
+const CONSUMER_DIFF = `diff --git a/src/webhooks/consumer.ts b/src/webhooks/consumer.ts
+new file mode 100644
+index 0000000..5c1d2e4
+--- /dev/null
++++ b/src/webhooks/consumer.ts
+@@ -0,0 +1,31 @@
++import { apply } from "./apply.ts";
++import { backoff, MAX_ATTEMPTS } from "./retry.ts";
++
++interface Retry {
++	readonly id: string;
++	readonly attempt: number;
++}
++
++/** Applies each retried event again, backing off, and dead-letters it after the last attempt. */
++export default {
++	async queue(batch: MessageBatch<Retry>, env: Env): Promise<void> {
++		for (const message of batch.messages) {
++			const { id, attempt } = message.body;
++			const event = await env.EVENTS.get(id, "json");
++			if (event === null) {
++				message.ack();
++				continue;
++			}
++			const failed = await apply(event, env).then(() => false, () => true);
++			if (!failed) {
++				message.ack();
++			} else if (attempt < MAX_ATTEMPTS) {
++				message.retry({ delaySeconds: backoff(attempt + 1) });
++			} else {
++				await env.DEAD_LETTERS.put(\`\${id}.json\`, JSON.stringify(event));
++				await env.ALERTS.send({ channel: "#billing-ops", id });
++				message.ack();
++			}
++		}
++	},
++};
+`;
+
+/** AYI-0's third file: the queue, the bucket and the consumer, 6 lines. */
+const CONFIG_DIFF = `diff --git a/cloudflare.config.ts b/cloudflare.config.ts
+--- a/cloudflare.config.ts
++++ b/cloudflare.config.ts
+@@ -8,4 +8,10 @@ export default defineConfig({
+ 	bindings: {
+ 		STRIPE_SECRET: bindings.secret(),
++		RETRIES: bindings.queue({ name: "billing-retries" }),
++		DEAD_LETTERS: bindings.r2({ name: "billing-dead-letters" }),
+ 	},
++	consumers: [
++		{ queue: "billing-retries", worker: "./src/webhooks/consumer.ts", maxRetries: 6 },
++	],
++
+ });
+`;
+
+/** A48-0's document. */
+const PLAN = `## Goal
+
+A Stripe webhook that fails to apply is retried until it lands, and no event is lost without someone hearing about it.
+
+## Steps
+
+1. Add a **RETRIES** queue and a **retrier** consumer Worker to **cloudflare.config.ts**.
+2. When applying an event fails, the handler sends it to **RETRIES** and still returns 200, so Stripe stops retrying on its side.
+3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds: six attempts, a little over two minutes.
+4. After the sixth attempt, write the event to **DEAD_LETTERS** in R2 and keep it for 30 days, then post to #billing-ops.
+5. Delete the old try/catch path in the same change.`;
 
 /** A question ask the person closed by picking `picked`. */
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
@@ -233,9 +322,11 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			updatedAt: ago(2),
 			prompt: { questions: [HOST], context: NARROWED_CONTEXT },
 		},
+		// request_review, AYI-0: one diff of three files, blocking nothing but waited on. The sidebars'
+		// "Retry failed webhooks with backoff" row is this ask.
 		{
 			...common,
-			id: "s-retry",
+			id: "b-ayi",
 			kind: "review",
 			plan: false,
 			status: "awaiting_human",
@@ -244,10 +335,51 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			updatedAt: ago(14),
 			prompt: {
 				title: "Retry failed webhooks with backoff",
+				summary:
+					"Failed Stripe webhooks now go to a queue and retry with backoff: six attempts over about two minutes, then dead letters.",
+				content: [{ type: "diff", diff: `${RETRY_DIFF}${CONSUMER_DIFF}${CONFIG_DIFF}` }],
+			},
+		},
+		// request_review, A48-0: a plan's document, under the file it is from. Its comments, and the
+		// Side layout they sit in, come with comments.
+		{
+			...common,
+			id: "b-a48",
+			kind: "review",
+			plan: false,
+			status: "awaiting_human",
+			waiting: true,
+			createdAt: ago(20),
+			updatedAt: ago(20),
+			prompt: {
+				title: "Plan: move webhook retries onto a queue",
+				summary:
+					"Before I write any code. I'm least sure how long dead letters should be kept: 30 days is a guess.",
+				content: [{ type: "markdown", filename: "docs/plan.md", text: PLAN }],
+			},
+		},
+		// request_review, B2F-0: a design exported from a design tool, its parts named as regions.
+		// Its pins come with comments.
+		{
+			...common,
+			id: "b-b2f",
+			kind: "review",
+			plan: false,
+			status: "awaiting_human",
+			waiting: true,
+			project: "marketing-site",
+			createdAt: ago(60),
+			updatedAt: ago(60),
+			prompt: {
+				title: "Pricing page, second pass",
+				summary: "Pro now leads, and the yearly saving moved into its badge.",
 				content: [
 					{
-						type: "markdown",
-						text: "Failed Stripe webhooks go to a queue and retry with backoff: six attempts over about two minutes, then dead letters.",
+						type: "image",
+						uploadId: "u-pricing",
+						width: 880,
+						height: 500,
+						regions: [...PRICING_REGIONS],
 					},
 				],
 			},

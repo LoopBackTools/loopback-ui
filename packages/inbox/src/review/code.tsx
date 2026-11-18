@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { LineCode, useHighlighted } from "../diff-view.tsx";
+
+/**
+ * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column
+ * after it (a diff's sign, or what a comment puts beside the line), then the code. The 3-wide edge on
+ * the left is white on a line a comment is on.
+ */
+const ROW = "flex h-7 shrink-0 items-center border-l-[3px] text-[14px] leading-5";
+const NUMBER = "w-[52px] shrink-0 pr-[14px] text-right tabular-nums select-none";
+const SIDE = "flex w-5 shrink-0 items-center";
+/** A number's colour, a line's code's, and both on a line a comment is on. */
+const NUMBER_TEXT = "text-(--loopback-line-number,var(--text-color-kumo-subtle))";
+const CODE_TEXT = "text-(--loopback-line-text,var(--text-color-kumo-default))";
+const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
+
+/**
+ * Lines of code, numbered from where they start in their file and highlighted as their language. A
+ * line's number takes the person's pick when `onLine` is given: a click picks the line, and with
+ * Shift held runs on from the last one picked. `marked` says which lines a comment is on.
+ */
+export function CodeLines({
+	code,
+	language,
+	startLine = 1,
+	gutter,
+	onLine,
+	marked,
+}: {
+	readonly code: string;
+	readonly language?: string;
+	/** The file's line the first of these is, as the agent gave it. */
+	readonly startLine?: number;
+	/** What goes beside a line's number, by the line's number. */
+	readonly gutter?: (line: number) => ReactNode;
+	readonly onLine?: (line: number, extend: boolean) => void;
+	readonly marked?: (line: number) => boolean;
+}) {
+	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
+	const html = useHighlighted(lines, language);
+	return (
+		<div className="overflow-x-auto rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2">
+			<div className="inline-flex min-w-full flex-col align-top">
+				{lines.map((text, at) => {
+					const line = startLine + at;
+					const on = marked?.(line) === true;
+					return (
+						<div
+							// A block's lines never move: their place is their identity.
+							// oxlint-disable-next-line react/no-array-index-key
+							key={at}
+							className={`${ROW} ${
+								on
+									? "border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))"
+									: "border-transparent"
+							}`}
+						>
+							{onLine === undefined ? (
+								<span
+									data-testid="line-number"
+									className={`${NUMBER} ${on ? MARKED_TEXT : NUMBER_TEXT}`}
+								>
+									{line}
+								</span>
+							) : (
+								<button
+									type="button"
+									data-testid="line-number"
+									aria-label={`Line ${line}`}
+									aria-pressed={on}
+									onClick={(event) => onLine(line, event.shiftKey)}
+									className={`${NUMBER} cursor-pointer hover:text-kumo-default ${
+										on ? MARKED_TEXT : NUMBER_TEXT
+									}`}
+								>
+									{line}
+								</button>
+							)}
+							<span className={SIDE}>{gutter?.(line)}</span>
+							<code className={`kumo-shiki pr-4 whitespace-pre ${on ? MARKED_TEXT : CODE_TEXT}`}>
+								<LineCode html={html?.[at]} text={text} />
+							</code>
+						</div>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
+
+/** A button that copies `text`, as BOQ-0's command has, saying so for a moment once it has. */
+export function CopyButton({ text }: { readonly text: string }) {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return undefined;
+		const timer = setTimeout(() => setCopied(false), 2000);
+		return () => clearTimeout(timer);
+	}, [copied]);
+	return (
+		<button
+			type="button"
+			onClick={() => {
+				navigator.clipboard.writeText(text).then(
+					() => setCopied(true),
+					() => {},
+				);
+			}}
+			className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-(--loopback-copy-edge,var(--color-kumo-line)) bg-(--loopback-button,var(--color-kumo-base)) px-2.5 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-on,var(--color-kumo-tint))"
+		>
+			<svg aria-hidden width="14" height="14" viewBox="0 0 24 24">
+				<rect
+					x="8"
+					y="8"
+					width="12"
+					height="12"
+					rx="2"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+				/>
+				<path
+					d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+				/>
+			</svg>
+			{copied ? "Copied" : "Copy"}
+		</button>
+	);
+}

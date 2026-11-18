@@ -55,18 +55,28 @@ const rowsOf = (card: HTMLElement) =>
 	[...card.querySelectorAll("code")].map((code) => code.parentElement?.textContent ?? "");
 
 describe("a review's diffs", () => {
-	it("shows each file as a card: its path, how much changed, and its lines numbered on both sides", () => {
+	it("shows each file under its path and how much changed, each line numbered as its side numbers it", () => {
 		show(review([{ type: "diff", diff: RETRY }]));
-		const card = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
-		expect(within(card).getByText("+1")).toBeInTheDocument();
-		expect(within(card).getByText("−1")).toBeInTheDocument();
-		expect(within(card).getByText(/^@@ -14,3 \+14,3 @@/)).toHaveTextContent("export default {");
-		expect(rowsOf(card)).toEqual([
-			"1414 \t\tconst event = await verify(request);",
+		const file = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
+		expect(within(file).getByText("1 added, 1 removed")).toBeInTheDocument();
+		expect(within(file).queryByText(/^@@/)).toBeNull();
+		expect(rowsOf(file)).toEqual([
+			"14\t\tconst event = await verify(request);",
 			"15−\t\tawait apply(event);",
 			"15+\t\tawait retry(event);",
-			"1616 \t\treturn new Response(null);",
+			"16\t\treturn new Response(null);",
 		]);
+	});
+
+	it("says how many lines are hidden between one hunk and the next", () => {
+		show(
+			review([
+				{ type: "diff", diff: `${RETRY}@@ -21,0 +22,1 @@\n+export const MAX_ATTEMPTS = 6;\n` },
+			]),
+		);
+		const file = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
+		expect(within(file).getByText("5 lines hidden")).toBeInTheDocument();
+		expect(rowsOf(file).at(-1)).toBe("22+export const MAX_ATTEMPTS = 6;");
 	});
 
 	it("names every file changed in a bar, each a link to its card, the one chosen marked", async () => {

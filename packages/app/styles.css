@@ -43,6 +43,14 @@
  * between questions and their labels (`--loopback-rule`, `--loopback-label`, `--loopback-step-edge`)
  * and a changed ask's note (`--loopback-note`) are greys. Green, `--loopback-done`, is only the tick
  * on an answered question.
+ *
+ * A review's code sits in a quiet box (`--loopback-lines*`), its numbers and code in greys
+ * (`--loopback-line-*`), and the lines a comment is on marked in white. Its Copy button is
+ * `--loopback-button` with `--loopback-copy-edge`. A diff's box is opaque (`--loopback-diff`, the
+ * card with the box's tint over it), so its numbers can stay put as its code scrolls; its lines are
+ * tinted green and red (`--loopback-diff-added*`, `--loopback-diff-removed*`). A diagram, as a chart,
+ * sits on a darker figure (`--loopback-figure*`), and an image's region is outlined in
+ * `--loopback-region` while the pointer is over it.
  */
 :root,
 :root[data-mode="light"] {
@@ -101,19 +109,26 @@
 	--loopback-step-edge: #adadad;
 	--loopback-done: #1a7f37;
 	--loopback-note: #f7f7f6;
+	--loopback-lines: #fafaf9;
+	--loopback-lines-edge: #e4e4e2;
+	--loopback-line-number: #6e7781;
+	--loopback-line-text: #24292f;
+	--loopback-line-marked: #ededed;
+	--loopback-line-marked-edge: #0a0a0a;
+	--loopback-line-marked-text: #0a0a0a;
+	--loopback-copy-edge: #d4d4d4;
+	--loopback-figure: #f7f7f6;
+	--loopback-figure-edge: #e4e4e2;
+	--loopback-region: #1c1d22;
 
-	--loopback-diff: #ffffff;
+	--loopback-diff: #fafaf9;
 	--loopback-diff-edge: #e4e4e2;
-	--loopback-diff-head: #f7f7f6;
 	--loopback-diff-text: #24292f;
+	--loopback-diff-added-text: #0a0a0a;
 	--loopback-diff-number: #6e7781;
-	--loopback-diff-hunk: #ddf4ff;
-	--loopback-diff-hunk-text: #57606a;
-	--loopback-diff-added: #e6ffec;
-	--loopback-diff-added-gutter: #ccffd8;
+	--loopback-diff-added: #1a7f371a;
 	--loopback-diff-added-sign: #1a7f37;
-	--loopback-diff-removed: #ffebe9;
-	--loopback-diff-removed-gutter: #ffd7d5;
+	--loopback-diff-removed: #cf222e1a;
 	--loopback-diff-removed-sign: #cf222e;
 }
 
@@ -173,20 +188,27 @@
 	--loopback-step-edge: #ffffff33;
 	--loopback-done: #5fd49a;
 	--loopback-note: #ffffff0a;
+	--loopback-lines: #ffffff05;
+	--loopback-lines-edge: #ffffff14;
+	--loopback-line-number: #77777c;
+	--loopback-line-text: #c4c4c8;
+	--loopback-line-marked: #ffffff14;
+	--loopback-line-marked-edge: #f5f5f5;
+	--loopback-line-marked-text: #f5f5f5;
+	--loopback-copy-edge: #ffffff26;
+	--loopback-figure: #0f1013;
+	--loopback-figure-edge: #ffffff14;
+	--loopback-region: #1c1d22;
 
-	--loopback-diff: #0e0e11;
-	--loopback-diff-edge: #ffffff1f;
-	--loopback-diff-head: #ffffff0a;
-	--loopback-diff-text: #d4d4d8;
-	--loopback-diff-number: #85858c;
-	--loopback-diff-hunk: #7cc4ff0f;
-	--loopback-diff-hunk-text: #8b9cb3;
-	--loopback-diff-added: #2ea04317;
-	--loopback-diff-added-gutter: #2ea04326;
-	--loopback-diff-added-sign: #3fb950;
-	--loopback-diff-removed: #f8514917;
-	--loopback-diff-removed-gutter: #f8514924;
-	--loopback-diff-removed-sign: #f85149;
+	--loopback-diff: #1d1e22;
+	--loopback-diff-edge: #ffffff14;
+	--loopback-diff-text: #c4c4c8;
+	--loopback-diff-added-text: #e4e4e7;
+	--loopback-diff-number: #77777c;
+	--loopback-diff-added: #3fb95014;
+	--loopback-diff-added-sign: #7ee29a;
+	--loopback-diff-removed: #f8514914;
+	--loopback-diff-removed-sign: #f0857c;
 }
 
 /*

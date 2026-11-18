@@ -45,6 +45,8 @@ const SHARED = new Set([
 	"@cloudflare/kumo",
 	"@cloudflare/kumo/code",
 	"@phosphor-icons/react",
+	"mermaid",
+	"@viz-js/viz",
 ]);
 
 const OURS = "@loopbacktools/";

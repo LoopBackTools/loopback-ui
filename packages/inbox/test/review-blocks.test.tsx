@@ -1,0 +1,207 @@
+import { ShikiProvider } from "@cloudflare/kumo/code";
+import type { ReviewAsk } from "@loopbacktools/client";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Diagram } from "../src/review/diagram.tsx";
+import { Host } from "./host.tsx";
+
+/** A PNG's signature: enough of an image for the inbox to take it as one. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** The start of an MP4's first box. */
+const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+
+/** A review with one block of each kind revision 4 sends. */
+const review: ReviewAsk = {
+	id: "r-blocks",
+	kind: "review",
+	plan: false,
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	thread: [],
+	createdAt: "2026-11-18T10:00:00.000Z",
+	updatedAt: "2026-11-18T10:00:00.000Z",
+	prompt: {
+		title: "Retry failed webhooks with backoff",
+		content: [
+			{
+				type: "markdown",
+				filename: "docs/plan.md",
+				text: "## Goal\n\nA webhook that fails to apply is retried until it lands.",
+			},
+			{
+				type: "code",
+				filename: "src/webhooks/retry.ts",
+				language: "ts",
+				startLine: 42,
+				code: [
+					"/** Seconds before an attempt. */",
+					"export const backoff = (attempt: number) => 2 ** attempt + Math.random();",
+					"export const MAX_ATTEMPTS = 6;",
+				].join("\n"),
+			},
+			{
+				type: "image",
+				uploadId: "u-pricing",
+				caption: "The pricing page",
+				width: 880,
+				height: 500,
+				regions: [
+					{ id: "3F:12", label: "Pricing card › CTA", x: 478, y: 354, width: 228, height: 44 },
+					{ id: "3F:9", label: "Pro card › Badge", x: 577, y: 190, width: 129, height: 24 },
+				],
+			},
+			{ type: "video", uploadId: "u1", caption: "The queue draining" },
+			{
+				type: "diagram",
+				syntax: "mermaid",
+				source: "flowchart LR\n  Stripe --> Worker --> RETRIES",
+				caption: "Where a failed webhook goes",
+			},
+		],
+	},
+};
+
+/** An upload as Loopback serves it, by its id. */
+const fileFor = (uploadId: string): Response | undefined =>
+	uploadId === "u-pricing"
+		? new Response(PNG, { headers: { "content-type": "image/png" } })
+		: uploadId === "u1"
+			? new Response(MP4, { headers: { "content-type": "video/mp4" } })
+			: undefined;
+
+beforeEach(() => {
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
+		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));
+		return file ?? Response.json({ code: "not_found", message: "No such file" }, { status: 404 });
+	});
+});
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: ReviewAsk = review) =>
+	render(
+		<Host>
+			<ShikiProvider engine="javascript" languages={["typescript"]}>
+				<AskDetail ask={ask} />
+			</ShikiProvider>
+		</Host>,
+	);
+
+/** The review's code block, named by its file. */
+const codeBlock = () => screen.getByRole("figure", { name: "src/webhooks/retry.ts" });
+
+describe("a review's blocks", () => {
+	it("numbers a code block's lines from where the excerpt starts", () => {
+		show();
+		expect(
+			within(codeBlock())
+				.getAllByTestId("line-number")
+				.map((n) => n.textContent),
+		).toEqual(["42", "43", "44"]);
+	});
+
+	it("copies a code block's code whole", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(within(codeBlock()).getByRole("button", { name: "Copy" }));
+		expect(await navigator.clipboard.readText()).toBe(
+			review.prompt.content[1]?.type === "code" ? review.prompt.content[1].code : "",
+		);
+	});
+
+	it("names a markdown block's file above it", () => {
+		show();
+		expect(screen.getByText("docs/plan.md")).toBeVisible();
+	});
+
+	it("outlines an image's regions by their labels", async () => {
+		show();
+		expect(await screen.findByRole("img", { name: "Pricing card › CTA" })).toBeInTheDocument();
+		expect(screen.getByRole("img", { name: "Pro card › Badge" })).toBeInTheDocument();
+	});
+
+	it("lays a region over a larger one it sits in, so the pointer finds the smaller", async () => {
+		show({
+			...review,
+			prompt: {
+				title: "Pricing",
+				content: [
+					{
+						type: "image",
+						uploadId: "u-pricing",
+						width: 880,
+						height: 500,
+						regions: [
+							{ id: "cta", label: "Pricing card › CTA", x: 478, y: 354, width: 228, height: 44 },
+							{ id: "pro", label: "Pro card", x: 452, y: 164, width: 280, height: 260 },
+						],
+					},
+				],
+			},
+		});
+		const cta = await screen.findByRole("img", { name: "Pricing card › CTA" });
+		const card = screen.getByRole("img", { name: "Pro card" });
+		expect(card.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it("plays a video from its upload", async () => {
+		show();
+		expect((await screen.findByTestId("video")).getAttribute("src")).toMatch(/^blob:/);
+		expect(screen.getByText("The queue draining")).toBeVisible();
+	});
+
+	it("shows a diagram's source until it is drawn", () => {
+		show();
+		expect(screen.getByText(/flowchart LR/)).toBeVisible();
+		expect(screen.getByText("Where a failed webhook goes")).toBeVisible();
+	});
+
+	it("shows raw HTML and script links in markdown as nothing that runs", () => {
+		show({
+			...review,
+			prompt: {
+				title: "Markup",
+				content: [
+					{
+						type: "markdown",
+						text: '<img src="x" onerror="alert(1)">\n\n[Open](javascript:alert(1)) and <a href="https://evil.test">here</a>',
+					},
+				],
+			},
+		});
+		expect(document.querySelector("[onerror]")).toBeNull();
+		expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+		expect(document.querySelector('a[href="https://evil.test"]')).toBeNull();
+	});
+});
+
+describe("a dot diagram", () => {
+	it("is drawn in place of its source, and names the node the person picks", async () => {
+		const user = userEvent.setup();
+		const picked = vi.fn<(id: string) => void>();
+		render(
+			<ShikiProvider engine="javascript" languages={["typescript"]}>
+				<Diagram
+					block={{ type: "diagram", syntax: "dot", source: "digraph { Stripe -> Worker }" }}
+					onNode={picked}
+				/>
+			</ShikiProvider>,
+		);
+		const drawn = await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
+		expect(screen.queryByText(/digraph/)).toBeNull();
+		const stripe = within(drawn).getByText("Stripe", { selector: "text" });
+		await user.click(stripe);
+		expect(picked).toHaveBeenCalledWith("Stripe");
+	});
+});

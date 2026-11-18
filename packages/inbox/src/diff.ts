@@ -211,6 +211,21 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 	return read.map((built) => finish(built, single ?? filename));
 };
 
+/**
+ * How many unchanged lines of the new file lie between one hunk and the next, as their ranges say:
+ * none where either has no range. A range of no lines names the line before where it would be.
+ */
+export const hiddenBetween = (before: Hunk, after: Hunk): number => {
+	const first = RANGE.exec(before.range);
+	const second = RANGE.exec(after.range);
+	if (first === null || second === null) return 0;
+	const [start, count] = [Number(first[3]), first[4] === undefined ? 1 : Number(first[4])];
+	const [next, nextCount] = [Number(second[3]), second[4] === undefined ? 1 : Number(second[4])];
+	const end = count === 0 ? start : start + count - 1;
+	const resumes = nextCount === 0 ? next + 1 : next;
+	return Math.max(0, resumes - end - 1);
+};
+
 /** Where a file's name starts in its path, so the name can be set apart from its folder. */
 export const splitPath = (path: string): { readonly folder: string; readonly name: string } => {
 	const slash = path.lastIndexOf("/");

@@ -14,14 +14,14 @@ import { ChatTeardropText, PaperPlaneRight } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { headline, lastChange } from "../asks.ts";
-import { Prose } from "../content.tsx";
+import { BODY, Prose } from "../content.tsx";
 import { useClient, useInboxKeys } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { BODY, CardHeader, ChangedLine, Frame, HEADLINE } from "../frame.tsx";
+import { CardHeader, ChangedLine, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useSend } from "../send.ts";
-import { imageAtom } from "../state.ts";
+import { fileAtom } from "../state.ts";
 import { Thread } from "../thread.tsx";
 import { buttonTone } from "../tone.ts";
 
@@ -139,7 +139,7 @@ const labelOf = (question: Question, index: number): string =>
 
 /** A choice's picture, under its description. */
 function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
-	const result = useAtomValue(imageAtom(useClient())(uploadId));
+	const result = useAtomValue(fileAtom(useClient())(uploadId));
 	if (AsyncResult.isFailure(result)) {
 		return <Text variant="error">This picture could not be loaded.</Text>;
 	}

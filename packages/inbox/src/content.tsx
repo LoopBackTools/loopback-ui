@@ -1,14 +1,12 @@
-import { Loader, Text } from "@cloudflare/kumo";
 import { CodeHighlighted } from "@cloudflare/kumo/code";
-import { useAtomValue } from "@effect/atom-react";
 import type { Block } from "@loopbacktools/client";
-import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useClient } from "./context.tsx";
 import { DiffBlock } from "./diff-view.tsx";
-import { imageAtom } from "./state.ts";
+import { CodeLines, CopyButton } from "./review/code.tsx";
+import { Diagram } from "./review/diagram.tsx";
+import { Picture, Video } from "./review/media.tsx";
 
 /** The text inside a markdown node, which react-markdown hands over as children. */
 const textOf = (node: ReactNode): string =>
@@ -36,6 +34,13 @@ const markdownComponents: Components = {
 	},
 };
 
+/**
+ * The agent's words as body text: a question's context, a review's summary, and the markdown it puts
+ * up for review, as A48-0 sets its document.
+ */
+export const BODY =
+	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
+
 /** Markdown an agent wrote. Links open in a new tab; fenced code is highlighted. */
 export function Prose({
 	text,
@@ -54,38 +59,26 @@ export function Prose({
 	);
 }
 
-function Caption({ children }: { readonly children: string }) {
+/** The file a block is from, named above it. */
+function FileName({ children }: { readonly children: string }) {
 	return <p className="text-[15px] leading-[22px] text-kumo-subtle">{children}</p>;
 }
 
-function Picture({ uploadId, caption }: { readonly uploadId: string; readonly caption?: string }) {
-	const result = useAtomValue(imageAtom(useClient())(uploadId));
-	if (AsyncResult.isFailure(result))
-		return <Text variant="error">This image could not be loaded.</Text>;
-	if (!AsyncResult.isSuccess(result)) {
-		return (
-			<div className="flex h-40 items-center justify-center rounded-lg bg-kumo-recessed">
-				<Loader />
+/** Code from a file: named by the file, numbered from where it starts in it, with a Copy button. */
+function CodeBlock({ block }: { readonly block: Extract<Block, { type: "code" }> }) {
+	return (
+		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
+			<div className="flex min-h-8 items-center gap-3">
+				<span className="min-w-0 flex-1 truncate">
+					{block.filename === undefined ? null : <FileName>{block.filename}</FileName>}
+				</span>
+				<CopyButton text={block.code} />
 			</div>
-		);
-	}
-	return (
-		// On a phone the image runs to the screen's edges: a screenshot needs every pixel it can get.
-		<a href={result.value} target="_blank" rel="noreferrer noopener" className="block max-md:-mx-5">
-			<img
-				src={result.value}
-				alt={caption ?? "An image the agent uploaded"}
-				className="max-h-[70vh] max-w-full rounded-lg border border-(--loopback-edge,var(--color-kumo-line)) max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-x-0"
+			<CodeLines
+				code={block.code}
+				{...(block.language === undefined ? {} : { language: block.language })}
+				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
 			/>
-		</a>
-	);
-}
-
-function Image({ uploadId, caption }: { readonly uploadId: string; readonly caption?: string }) {
-	return (
-		<figure className="flex flex-col gap-2">
-			<Picture uploadId={uploadId} {...(caption === undefined ? {} : { caption })} />
-			{caption === undefined ? null : <Caption>{caption}</Caption>}
 		</figure>
 	);
 }
@@ -93,33 +86,29 @@ function Image({ uploadId, caption }: { readonly uploadId: string; readonly capt
 function BlockView({ block, index }: { readonly block: Block; readonly index: number }) {
 	switch (block.type) {
 		case "markdown":
-			return <Prose text={block.text} />;
-		case "code":
-			return (
-				<div className="flex flex-col gap-1">
-					{block.filename === undefined ? null : <Caption>{block.filename}</Caption>}
-					<CodeHighlighted
-						code={block.code}
-						lang={block.language ?? "text"}
-						showCopyButton
-						className="loopback-code"
-					/>
+			return block.filename === undefined ? (
+				<Prose text={block.text} className={BODY} />
+			) : (
+				<div className="flex flex-col gap-2">
+					<FileName>{block.filename}</FileName>
+					<Prose text={block.text} className={BODY} />
 				</div>
 			);
+		case "code":
+			return <CodeBlock block={block} />;
 		case "diff":
 			return <DiffBlock block={block} index={index} />;
 		case "image":
-			return (
-				<Image
-					uploadId={block.uploadId}
-					{...(block.caption === undefined ? {} : { caption: block.caption })}
-				/>
-			);
+			return <Picture block={block} />;
+		case "video":
+			return <Video block={block} />;
+		case "diagram":
+			return <Diagram block={block} />;
 		case "unknown":
 			return (
-				<Caption>
+				<p className="text-[15px] leading-[22px] text-kumo-subtle">
 					Part of this came from a newer version of Loopback and can't be shown here.
-				</Caption>
+				</p>
 			);
 	}
 }
