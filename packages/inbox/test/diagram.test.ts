@@ -266,6 +266,18 @@ const UNREADABLE = {
 		"<style>svg{background:url(/*/../evil-probe?q=*/#x)}</style>",
 } as const;
 
+/**
+ * A `url()` whose fragment comes after a character JavaScript calls whitespace and CSS doesn't: the
+ * browser reads a path, and fetches it from the inbox's own origin.
+ */
+const NOT_OWN = {
+	"a no-break space": "<style>svg{background:url(&#xA0;#x)}</style>",
+	"a quoted no-break space": '<style>svg{background:url("&#xA0;#x")}</style>',
+	"a line separator": "<style>svg{background:url(&#x2028;#x)}</style>",
+	"ideographic spaces in a style attribute": '<rect style="mask-image:url(&#x3000;&#x3000;#x)"/>',
+	"a byte order mark": "<style>svg{background:url('&#xFEFF;#x')}</style>",
+} as const;
+
 /** CSS functions that fetch, which Chrome doesn't support yet. */
 const LATENT = {
 	"src()": '<style>svg{background:src("https://evil.test/a.png")}</style>',
@@ -293,6 +305,11 @@ describe("a drawn diagram's CSS", () => {
 			const out = cleanSvg(svgOf(markup));
 			expect(out).not.toMatch(/evil|:host|@import|image-set|cross-fade|\/\*|\\/i);
 		},
+	);
+
+	it.each(Object.entries(NOT_OWN))(
+		"takes out a url( that only looks like a part of the drawing: %s",
+		(_kind, markup) => expect(cleanSvg(svgOf(markup))).not.toMatch(/url\(/),
 	);
 
 	it.each(Object.entries(LATENT))(

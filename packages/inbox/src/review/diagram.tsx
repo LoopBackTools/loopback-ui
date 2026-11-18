@@ -78,8 +78,12 @@ const UNREADABLE = /[\\\r\f]|\/\*|&#(?:13|x0*d);?/i;
 const REACHES =
 	/@import\b|@font-face\b|(?:-webkit-)?image-set\(|(?:-webkit-)?cross-fade\(|\bimage\(|\bsrc\(|url\(|:host(?:-context)?/gi;
 
-/** A `url()` to a part of the drawing itself, as a marker or a gradient is: one that fetches nothing. */
-const OWN = /^url\(\s*["']?\s*#/i;
+/**
+ * A `url()` to a part of the drawing itself, as a marker or a gradient is: one that fetches nothing.
+ * Only CSS's own whitespace may come before the `#` (CR and FF are refused already): a no-break space
+ * or any other space JavaScript's `\s` takes would make the browser read a path.
+ */
+const OWN = /^url\([ \t\n]*["']?[ \t\n]*#/i;
 
 /**
  * Where the rule or call starting at `from` ends, quotes and nesting respected: past its `;` for an
@@ -214,30 +218,67 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 /** The smallest size a word is set at anywhere in the inbox. */
 const SMALLEST = 14;
 
-/** The size the smallest word of a drawn diagram is on screen, in px: what it is set at, as drawn. */
+/** The most a diagram is scaled up to bring its words to 14px. One that needs more shows its source. */
+const MOST = 4;
+
+/** What holds a drawing's definitions, which are drawn only where something uses them. */
+const DEFINITIONS = "defs, symbol, marker, pattern, mask, clipPath";
+
+/**
+ * Whether a word is drawn where the person can see it: not a definition, not hidden, not inside
+ * anything undisplayed or transparent, and with a box of its own.
+ */
+const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
+	if (text.closest(DEFINITIONS) !== null) return false;
+	if (["hidden", "collapse"].includes(view.getComputedStyle(text).visibility)) return false;
+	for (let at: Element | null = text; at !== null; at = at.parentElement) {
+		const style = view.getComputedStyle(at);
+		if (style.display === "none" || Number.parseFloat(style.opacity) === 0) return false;
+	}
+	const box = text.getBoundingClientRect();
+	return box.width > 0 && box.height > 0;
+};
+
+/**
+ * The size the smallest shown word of a drawn diagram is on screen, in px: what it is set at, as
+ * drawn, on the axis it is drawn smaller on.
+ */
 const smallestWord = (svg: SVGSVGElement): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
+	if (view === null) return smallest;
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
-		const size = Number.parseFloat(view?.getComputedStyle(text).fontSize ?? "");
+		const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
 		// jsdom lays nothing out, and has no screen to measure against.
 		const matrix = "getScreenCTM" in text ? text.getScreenCTM() : null;
-		if ((text.textContent ?? "").trim() !== "" && matrix !== null && size > 0) {
-			smallest = Math.min(smallest, size * Math.hypot(matrix.a, matrix.b));
+		if (
+			(text.textContent ?? "").trim() !== "" &&
+			matrix !== null &&
+			size > 0 &&
+			isShown(text, view)
+		) {
+			const drawnAt = Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
+			smallest = Math.min(smallest, size * drawnAt);
 		}
 	}
 	return smallest;
 };
 
 /**
- * Scales a drawn diagram so its smallest word is 14px on screen, as every word in the inbox is, from
- * whatever set it smaller: Mermaid's own defaults (a gantt chart's 10px), a `classDef`, a transform.
- * A diagram that grows wider than the card scrolls sideways in its box. Gives the scale it set.
+ * Scales a drawn diagram so its smallest shown word is 14px on screen, as every word in the inbox
+ * is, from whatever set it smaller: Mermaid's own defaults (a gantt chart's 10px), a `classDef`, a
+ * transform. A diagram that grows wider than the card scrolls sideways in its box.
+ *
+ * Gives the scale it set (1 for none), or `null` for a diagram that would need more than four times
+ * its size, which it leaves alone: its source is shown instead. A diagram not laid out yet, hidden as
+ * a phone hides the ask behind its list, isn't measured: `Diagram` measures it again once it shows.
  */
-export const legible = (svg: SVGSVGElement): number => {
+export const legible = (svg: SVGSVGElement): number | null => {
+	if (svg.getClientRects().length === 0) return 1;
 	const smallest = smallestWord(svg);
 	if (!Number.isFinite(smallest) || smallest >= SMALLEST - 0.01) return 1;
 	const scale = SMALLEST / smallest;
+	if (!Number.isFinite(scale) || scale > MOST) return null;
 	const { width, height } = svg.getBoundingClientRect();
 	svg.style.setProperty("width", `${width * scale}px`);
 	svg.style.setProperty("height", `${height * scale}px`);
@@ -248,11 +289,15 @@ export const legible = (svg: SVGSVGElement): number => {
 /**
  * Draws a cleaned SVG in `host`'s shadow root: copied in as nodes, so the page never reads it as HTML,
  * in a tree of its own, so no rule of its styles can reach the page, and held to the host's box, so
- * nothing it draws can cover the page, and scaled until no word is under 14px (`legible`). `Diagram`
- * also contains the box the host sits in, from outside the shadow tree. `pickable` shows its nodes take
- * a click.
+ * nothing it draws can cover the page. Gives the SVG as drawn, for `legible` to size. `Diagram` also
+ * contains the box the host sits in, from outside the shadow tree. `pickable` shows its nodes take a
+ * click.
  */
-export const mountSvg = (host: HTMLElement, svg: SVGSVGElement, pickable = false): void => {
+export const mountSvg = (
+	host: HTMLElement,
+	svg: SVGSVGElement,
+	pickable = false,
+): SVGSVGElement => {
 	const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
 	const frame = host.ownerDocument.createElement("style");
 	// Paint containment holds what the diagram draws to its box, and makes the box the frame a fixed
@@ -263,7 +308,7 @@ export const mountSvg = (host: HTMLElement, svg: SVGSVGElement, pickable = false
 	}`;
 	const drawn = host.ownerDocument.importNode(svg, true);
 	root.replaceChildren(frame, drawn);
-	legible(drawn);
+	return drawn;
 };
 
 /** Mermaid's id for a flowchart's node: `flowchart-<id>-<n>`, after the diagram's own id. */
@@ -453,11 +498,31 @@ export function Diagram({
 			current = false;
 		};
 	}, [of, syntax, source]);
-	const svg = result?.of === of ? result.svg : null;
+	// A drawing whose words would need more than four times its size to read: its source shows.
+	const [unreadable, setUnreadable] = useState<string | null>(null);
+	const svg = result?.of === of && unreadable !== of ? result.svg : null;
 	const pickable = onNode !== undefined;
 	useLayoutEffect(() => {
-		if (svg !== null && host.current !== null) mountSvg(host.current, svg, pickable);
-	}, [svg, pickable]);
+		const target = host.current;
+		if (svg === null || target === null) return undefined;
+		const mounted = mountSvg(target, svg, pickable);
+		const fit = () => {
+			if (legible(mounted) === null) setUnreadable(of);
+		};
+		fit();
+		// Measured again whenever its box changes: once a diagram drawn hidden shows, and as the card
+		// resizes. A frame later, so the size it sets doesn't land inside the observer's own delivery.
+		let frame = 0;
+		const observer = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(fit);
+		});
+		observer.observe(target);
+		return () => {
+			observer.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	}, [svg, pickable, of]);
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{svg === null ? (
