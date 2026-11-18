@@ -16,9 +16,16 @@ Until the packages are published, this repository installs the build in `vendor/
 `pnpm pack:release` writes there, at the commit and pin recorded in `vendor/SOURCE`. The `overrides`
 in `pnpm-workspace.yaml` point each `@loopbacktools/{contract,server,client}` at its tarball.
 
-To take a new server build, run `pnpm pack:release` in loopback-server, copy `release/*.tgz` over
-`vendor/`, update `vendor/SOURCE` and the tarball names in `pnpm-workspace.yaml`, and run
-`pnpm install`.
+To take a new server build:
+
+```sh
+pnpm vendor:server <path to a clean loopback-server checkout>
+```
+
+The checkout is packed at its HEAD, so a checkout with uncommitted changes is refused. Give it a
+checkout of your own, never one another session works in. The script replaces the tarballs in
+`vendor/`, writes `vendor/SOURCE` (the repository, the commit packed and the pin), points the
+overrides at the new tarballs and runs `pnpm install`.
 
 ## Releasing
 

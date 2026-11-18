@@ -1,0 +1,132 @@
+/**
+ * Vendors the server line the UI is built and tested against: `@loopbacktools/contract`, `server` and
+ * `client`, packed from a loopback-server checkout at its HEAD.
+ *
+ *     pnpm vendor:server <path to a clean loopback-server checkout>
+ *
+ * A checkout with uncommitted changes is refused: its commit wouldn't say what was vendored. The
+ * script runs `pnpm pack:release` there, clears `vendor/` of every earlier tarball, copies the three
+ * the pin names, writes `vendor/SOURCE` as hosted's `scripts/vendor.sh` writes its server line (the
+ * repository, the commit packed and the pin), points the overrides in `pnpm-workspace.yaml` at the
+ * tarballs, and installs.
+ */
+import { execFileSync } from "node:child_process";
+import {
+	copyFileSync,
+	existsSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+
+/** The packages of the server line, in the order they depend on each other. */
+const PACKAGES = ["contract", "server", "client"] as const;
+
+/** Why the script stopped, said without a stack: nothing in `vendor/` has changed. */
+class Refusal extends Error {}
+
+/** The pin `pack:release` prints last: `{ version: "…", commit: "…", manifest: "…" }`. */
+export const pinOf = (packOutput: string): string | undefined =>
+	packOutput
+		.split("\n")
+		.findLast((line) => /^\s*\{ version: "/.test(line))
+		?.trim();
+
+/** The version a pin names. */
+export const versionOf = (pin: string): string | undefined =>
+	/\{ version: "([^"]+)"/.exec(pin)?.[1];
+
+/** The tarballs of the server line at a version, as `pnpm pack` names them. */
+export const tarballsOf = (version: string): readonly string[] =>
+	PACKAGES.map((name) => `loopbacktools-${name}-${version}.tgz`);
+
+/** `vendor/SOURCE`'s line: the repository, the commit packed, and the pin. */
+export const sourceLine = (commit: string, pin: string): string =>
+	`loopback-server ${commit} ${pin}`;
+
+/**
+ * The workspace file with each package's override pointed at its tarball in `vendor/`, and every other
+ * line as it was. An override missing from the file is refused rather than added: the file is ours to
+ * keep, and the script only moves what it already holds.
+ */
+export const withOverrides = (workspaceYaml: string, version: string): string =>
+	PACKAGES.reduce((yaml, name) => {
+		const line = new RegExp(`^(\\s*)"@loopbacktools/${name}": .*$`, "m");
+		if (!line.test(yaml)) {
+			throw new Refusal(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
+		}
+		return yaml.replace(
+			line,
+			`$1"@loopbacktools/${name}": file:./vendor/loopbacktools-${name}-${version}.tgz`,
+		);
+	}, workspaceYaml);
+
+/** Why a checkout can't be packed, given what `git status --porcelain` printed there. */
+export const dirtyProblem = (porcelain: string, checkout: string): string | undefined =>
+	porcelain.trim() === ""
+		? undefined
+		: `${checkout} has uncommitted changes: commit them first, so vendor/SOURCE names what was vendored.\n${porcelain.trimEnd()}`;
+
+const run = (command: string, args: readonly string[]): string =>
+	execFileSync(command, args, { encoding: "utf8" });
+
+const vendorServer = (checkout: string): void => {
+	const root = resolve(import.meta.dirname, "..");
+	const vendor = join(root, "vendor");
+
+	const dirty = dirtyProblem(run("git", ["-C", checkout, "status", "--porcelain"]), checkout);
+	if (dirty !== undefined) throw new Refusal(dirty);
+
+	let packed: string;
+	try {
+		packed = run("pnpm", ["--dir", checkout, "--silent", "pack:release"]);
+	} catch (error) {
+		const output = (error as { stdout?: string }).stdout ?? "";
+		throw new Refusal(`pnpm pack:release failed in ${checkout}:\n${output}`);
+	}
+	const pin = pinOf(packed);
+	if (pin === undefined)
+		throw new Refusal(`pnpm pack:release in ${checkout} printed no pin:\n${packed}`);
+	const version = versionOf(pin);
+	if (version === undefined) throw new Refusal(`The pin names no version: ${pin}`);
+
+	const tarballs = tarballsOf(version);
+	for (const name of tarballs) {
+		if (!existsSync(join(checkout, "release", name))) {
+			throw new Refusal(
+				`${join(checkout, "release", name)} is missing, which the pin names: ${pin}`,
+			);
+		}
+	}
+	const workspace = join(root, "pnpm-workspace.yaml");
+	const overridden = withOverrides(readFileSync(workspace, "utf8"), version);
+	const source = `${sourceLine(run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim(), pin)}\n`;
+
+	for (const name of readdirSync(vendor)) {
+		if (/^loopbacktools-.*\.tgz$/.test(name)) rmSync(join(vendor, name));
+	}
+	for (const name of tarballs) copyFileSync(join(checkout, "release", name), join(vendor, name));
+	writeFileSync(join(vendor, "SOURCE"), source);
+	writeFileSync(workspace, overridden);
+
+	execFileSync("pnpm", ["install"], { cwd: root, stdio: "inherit" });
+	process.stdout.write(`vendored:\n${source}`);
+};
+
+if (import.meta.main) {
+	const [checkout, ...rest] = process.argv.slice(2);
+	if (checkout === undefined || rest.length > 0) {
+		console.error("usage: pnpm vendor:server <path to a clean loopback-server checkout>");
+		process.exitCode = 2;
+	} else {
+		try {
+			vendorServer(resolve(checkout));
+		} catch (error) {
+			if (!(error instanceof Refusal)) throw error;
+			console.error(`vendor:server: ${error.message}`);
+			process.exitCode = 1;
+		}
+	}
+}

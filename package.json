@@ -11,7 +11,8 @@
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts && pnpm -r test",
 		"build": "pnpm -r build",
-		"pack:release": "node scripts/pack-release.ts"
+		"pack:release": "node scripts/pack-release.ts",
+		"vendor:server": "node scripts/vendor-server.ts"
 	},
 	"devDependencies": {
 		"@loopbacktools/server": "0.8.0-dev.0",
