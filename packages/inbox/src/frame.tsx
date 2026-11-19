@@ -3,7 +3,7 @@ import { isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
-import { asker, useMe } from "./people.ts";
+import { asker, useMe } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 
 /**

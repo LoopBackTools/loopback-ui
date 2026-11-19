@@ -1,14 +1,6 @@
+import { initials } from "@loopbacktools/inbox";
 import { UserCircle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-
-/** Initials for an avatar: "Zane Brooks" is ZB. */
-export const initials = (name: string): string =>
-	name
-		.split(/\s+/)
-		.filter((word) => word !== "")
-		.slice(0, 2)
-		.map((word) => word.charAt(0).toUpperCase())
-		.join("");
 
 const AVATAR_SIZE = { sm: "size-8", md: "size-9" } as const;
 

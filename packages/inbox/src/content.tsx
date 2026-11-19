@@ -1,8 +1,9 @@
-import type { Block } from "@loopbacktools/client";
-import type { ReactNode } from "react";
+import type { Block, Spot } from "@loopbacktools/client";
+import { createContext, createElement, type ReactNode, use } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { DiffBlock } from "./diff-view.tsx";
+import { DiffBlock, type LinePicks } from "./diff-view.tsx";
+import { type Mark, marking, notesOf } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
@@ -33,20 +34,142 @@ const markdownComponents: Components = {
 export const BODY =
 	"text-[16px] text-(--loopback-body) [--prose-leading:24px] md:text-[17px] md:[--prose-leading:28px]";
 
+/**
+ * Words a comment is on, underlined as BGS-0 underlines them: in the strong colour, a 2px line
+ * 6px below.
+ */
+const QUOTED =
+	"text-kumo-strong underline decoration-(--loopback-quoted,#ffffff8c) decoration-2 underline-offset-[6px]";
+
+/** The passages whose comments are drawn inside them, under their words; the rest, after them. */
+const HOLDING = new Set(["li", "td", "th", "blockquote", "dd"]);
+
+type Passage =
+	| "p"
+	| "li"
+	| "h1"
+	| "h2"
+	| "h3"
+	| "h4"
+	| "h5"
+	| "h6"
+	| "blockquote"
+	| "td"
+	| "th"
+	| "dt"
+	| "dd";
+
+const PASSAGE_TAGS: readonly Passage[] = [
+	"p",
+	"li",
+	"h1",
+	"h2",
+	"h3",
+	"h4",
+	"h5",
+	"h6",
+	"blockquote",
+	"td",
+	"th",
+	"dt",
+	"dd",
+];
+
+/** Draws a block's comments by their keys: `placed` under the passage their quote is in, or after. */
+type Under = (keys: readonly string[], placed: boolean) => ReactNode;
+
+/** How the markdown being drawn draws its comments, for the passages `marking` named them on. */
+const UnderContext = createContext<Under | null>(null);
+
+/** The comments `marking` hung on a passage, drawn as the markdown's `under` draws them. */
+function NotesUnder({
+	keys,
+	placed,
+	className,
+}: {
+	readonly keys: readonly string[];
+	readonly placed: boolean;
+	readonly className?: string;
+}) {
+	const under = use(UnderContext);
+	return under === null ? null : (
+		<div data-aside="" className={className}>
+			{under(keys, placed)}
+		</div>
+	);
+}
+
+/**
+ * The markdown's elements with what `marking` hangs on them: each passage a comment quotes, with its
+ * comments drawn under it (inside it, for a list item or a cell), and the comments no passage holds
+ * whole at the block's end. Made once, so each render keeps the same elements, and a comment being
+ * written keeps its box.
+ */
+const passageComponents: Components = {
+	...Object.fromEntries(
+		PASSAGE_TAGS.map((tag) => [
+			tag,
+			({
+				node,
+				children,
+				...props
+			}: {
+				readonly node?: unknown;
+				readonly children?: ReactNode;
+			}) => {
+				const keys = notesOf(node);
+				if (keys.length === 0) return createElement(tag, props, children);
+				const holding = HOLDING.has(tag);
+				const notes = <NotesUnder keys={keys} placed className={holding ? "mt-3" : ""} />;
+				return holding ? (
+					createElement(tag, props, children, notes)
+				) : (
+					<>
+						{createElement(tag, props, children)}
+						{notes}
+					</>
+				);
+			},
+		]),
+	),
+	aside: ({ node }) => <NotesUnder keys={notesOf(node)} placed={false} />,
+};
+
+/** Markdown's elements where a review's comments are drawn in it. */
+const markedComponents: Components = { ...markdownComponents, ...passageComponents };
+
+const NO_MARKS: readonly Mark[] = [];
+
 /** Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button. */
 export function Prose({
 	text,
 	className = "text-kumo-default",
+	marks = NO_MARKS,
+	under,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
 	readonly className?: string;
+	/** Comments on its words: each quote underlined, and its comment drawn under its passage. */
+	readonly marks?: readonly Mark[];
+	/**
+	 * Draws the comments `marks` names, by their keys: `placed` under the passage their quote is in,
+	 * or else at the block's end.
+	 */
+	readonly under?: Under;
 }) {
+	const marked = marks.length > 0 && under !== undefined;
 	return (
 		<div className={`loopback-markdown ${className}`}>
-			<Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-				{text}
-			</Markdown>
+			<UnderContext value={under ?? null}>
+				<Markdown
+					remarkPlugins={[remarkGfm]}
+					rehypePlugins={marked ? [marking(marks, QUOTED)] : []}
+					components={marked ? markedComponents : markdownComponents}
+				>
+					{text}
+				</Markdown>
+			</UnderContext>
 		</div>
 	);
 }
@@ -56,8 +179,26 @@ function FileName({ children }: { readonly children: string }) {
 	return <p className="text-[15px] leading-[22px] text-kumo-subtle">{children}</p>;
 }
 
+/**
+ * What a review's comments hang on a block, where the person can comment: a pick of its lines (a
+ * diff's by their side), a spot on an image and the pins already on it, a moment of a video, a node
+ * of a diagram, and the words of its markdown other comments quote, with those comments.
+ */
+export interface BlockHooks extends LinePicks {
+	readonly onSpot?: (spot: Spot) => void;
+	readonly pins?: ReactNode;
+	readonly onTime?: (seconds: number) => void;
+	readonly onNode?: (id: string) => void;
+	readonly marks?: readonly Mark[];
+	readonly under?: (keys: readonly string[], placed: boolean) => ReactNode;
+}
+
 /** Code from a file: named by the file, numbered from where it starts in it, with a Copy button. */
-function CodeBlock({ block }: { readonly block: Extract<Block, { type: "code" }> }) {
+function CodeBlock({
+	block,
+	onLine,
+	marked,
+}: { readonly block: Extract<Block, { type: "code" }> } & LinePicks) {
 	return (
 		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
 			<div className="flex min-h-8 items-center gap-3">
@@ -69,34 +210,63 @@ function CodeBlock({ block }: { readonly block: Extract<Block, { type: "code" }>
 			<CodeLines
 				code={block.code}
 				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
+				{...(onLine === undefined ? {} : { onLine: (line, extend) => onLine(line, "new", extend) })}
+				{...(marked === undefined ? {} : { marked: (line) => marked(line, "new") })}
 			/>
 		</figure>
 	);
 }
 
-function BlockView({ block }: { readonly block: Block }) {
+const NO_HOOKS: BlockHooks = {};
+
+/**
+ * One block of what an agent put up for review. `hooks` are a review's comments on it, where the
+ * person can comment.
+ */
+export function BlockView({
+	block,
+	hooks = NO_HOOKS,
+}: {
+	readonly block: Block;
+	readonly hooks?: BlockHooks;
+}) {
+	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
+	const picks = {
+		...(onLine === undefined ? {} : { onLine }),
+		...(marked === undefined ? {} : { marked }),
+	};
+	const quoted = {
+		...(marks === undefined ? {} : { marks }),
+		...(under === undefined ? {} : { under }),
+	};
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (
-				<Prose text={block.text} className={BODY} />
+				<Prose text={block.text} className={BODY} {...quoted} />
 			) : (
 				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line. The file
 				// is named to a screen reader, not on screen.
 				<section aria-label={block.filename} className="flex flex-col gap-4">
 					<hr className="mb-2 border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))" />
-					<Prose text={block.text} className={BODY} />
+					<Prose text={block.text} className={BODY} {...quoted} />
 				</section>
 			);
 		case "code":
-			return <CodeBlock block={block} />;
+			return <CodeBlock block={block} {...picks} />;
 		case "diff":
-			return <DiffBlock block={block} />;
+			return <DiffBlock block={block} {...picks} />;
 		case "image":
-			return <Picture block={block} />;
+			return (
+				<Picture
+					block={block}
+					{...(onSpot === undefined ? {} : { onSpot })}
+					{...(pins === undefined ? {} : { pins })}
+				/>
+			);
 		case "video":
-			return <Video block={block} />;
+			return <Video block={block} {...(onTime === undefined ? {} : { onTime })} />;
 		case "diagram":
-			return <Diagram block={block} />;
+			return <Diagram block={block} {...(onNode === undefined ? {} : { onNode })} />;
 		case "unknown":
 			return (
 				<p className="text-[15px] leading-[22px] text-kumo-subtle">
@@ -104,17 +274,4 @@ function BlockView({ block }: { readonly block: Block }) {
 				</p>
 			);
 	}
-}
-
-/** What an agent put up for review, in order. */
-export function Blocks({ blocks }: { readonly blocks: readonly Block[] }) {
-	return (
-		<div className="flex flex-col gap-4">
-			{blocks.map((block, index) => (
-				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
-				// oxlint-disable-next-line react/no-array-index-key
-				<BlockView key={index} block={block} />
-			))}
-		</div>
-	);
 }

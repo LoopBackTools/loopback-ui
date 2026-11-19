@@ -3,7 +3,7 @@ import { type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { age, useNow } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
-import { useMe, whoIs } from "./people.ts";
+import { useMe, whoIs } from "./people.tsx";
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
@@ -108,26 +108,36 @@ function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
 }
 
+/** Whether a turn is a request for changes that said nothing beyond its comments. */
+const onlyComments = (entry: Entry): boolean =>
+	entry.author === "human" &&
+	entry.reply.outcome === "changes_requested" &&
+	!hasWords(entry.reply.comment);
+
 /**
  * What the person and the agent have said on an ask so far, then, while the agent owes the next move,
  * that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
- * last changed the ask, `changeShown` leaves that turn out, so it isn't said twice.
+ * last changed the ask, `changeShown` leaves that turn out, so it isn't said twice. Where a review's
+ * comments are drawn on it, `notesShown` leaves out a request for changes made of comments alone.
  */
 export function Thread({
 	ask,
 	changeShown = false,
+	notesShown = false,
 }: {
 	readonly ask: KnownAsk;
 	readonly changeShown?: boolean;
+	readonly notesShown?: boolean;
 }) {
 	const now = useNow();
 	const change = changeShown ? lastChange(ask) : undefined;
 	const turns = ask.thread.filter(
 		(entry) =>
-			change === undefined ||
-			entry.author !== "agent" ||
-			entry.replaced === undefined ||
-			entry.at !== change.at,
+			!(notesShown && onlyComments(entry)) &&
+			(change === undefined ||
+				entry.author !== "agent" ||
+				entry.replaced === undefined ||
+				entry.at !== change.at),
 	);
 	return (
 		<>

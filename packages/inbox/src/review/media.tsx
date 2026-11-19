@@ -5,6 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { useClient } from "../context.tsx";
 import { fileAtom } from "../state.ts";
+import { pointOf } from "./anchor.ts";
 
 /** A caption under an image, a video or a diagram, as CBS-0's chart has. */
 export function Caption({ children }: { readonly children: string }) {
@@ -60,14 +61,8 @@ function RegionArea({
 }
 
 /** Where a click fell on an element, as fractions of its width and height. */
-const spotOf = (event: MouseEvent<HTMLElement>): Spot => {
-	const box = event.currentTarget.getBoundingClientRect();
-	const clamp = (value: number) => Math.min(1, Math.max(0, value));
-	return {
-		x: box.width === 0 ? 0 : clamp((event.clientX - box.left) / box.width),
-		y: box.height === 0 ? 0 : clamp((event.clientY - box.top) / box.height),
-	};
-};
+const spotOf = (event: MouseEvent<HTMLElement>): Spot =>
+	pointOf(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
 
 /**
  * An image the agent uploaded, its regions outlined and named as the pointer finds them. `onSpot`
@@ -95,7 +90,9 @@ export function Picture({
 	} else {
 		const drawn = (
 			<div
-				className="relative w-fit max-w-full max-md:w-full"
+				className={`relative w-fit max-w-full max-md:w-full ${
+					onSpot === undefined ? "" : "cursor-crosshair"
+				}`}
 				{...(onSpot === undefined
 					? {}
 					: { onClick: (event: MouseEvent<HTMLDivElement>) => onSpot(spotOf(event)) })}

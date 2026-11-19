@@ -51,6 +51,15 @@
  * tinted green and red (`--loopback-diff-added*`, `--loopback-diff-removed*`). A diagram, as a chart,
  * sits on a darker figure (`--loopback-figure*`), and an image's region is outlined in
  * `--loopback-region` while the pointer is over it.
+ *
+ * A review's comments sit on a faint card (`--loopback-comment*`), a comment being written on a
+ * brighter one with a clearer edge (`--loopback-composer*`), and what one is on is set off by a rule
+ * (`--loopback-quote-edge`) or, in the text, underlined (`--loopback-quoted`). People are drawn as
+ * BGS-0 draws them: the person reading in white (`--loopback-avatar-me*`), anyone else in blue
+ * (`--loopback-avatar`, `--loopback-avatar-text`), the agent on a quiet circle
+ * (`--loopback-avatar-agent`); a comment's pin on an image takes its author's colours, edged in
+ * `--loopback-pin-me-edge` or `--loopback-pin-edge`. The card's Side | Inline switch is
+ * `--loopback-switch`, its choice `--loopback-switch-on`.
  */
 :root,
 :root[data-mode="light"] {
@@ -120,6 +129,22 @@
 	--loopback-figure: #f7f7f6;
 	--loopback-figure-edge: #e4e4e2;
 	--loopback-region: #1c1d22;
+	--loopback-comment: #00000005;
+	--loopback-comment-edge: #e4e4e2;
+	--loopback-comment-text: #262626;
+	--loopback-composer: #ffffff;
+	--loopback-composer-edge: #8a8a8a;
+	--loopback-quote-edge: #d4d4d4;
+	--loopback-quoted: #0000008c;
+	--loopback-avatar: #3b82f6;
+	--loopback-avatar-text: #ffffff;
+	--loopback-avatar-me: #0a0a0a;
+	--loopback-avatar-me-text: #ffffff;
+	--loopback-avatar-agent: #0000000f;
+	--loopback-pin-edge: #ffffff;
+	--loopback-pin-me-edge: #ffffff;
+	--loopback-switch: #0000000a;
+	--loopback-switch-on: #ffffff;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -198,6 +223,22 @@
 	--loopback-figure: #0f1013;
 	--loopback-figure-edge: #ffffff14;
 	--loopback-region: #1c1d22;
+	--loopback-comment: #ffffff08;
+	--loopback-comment-edge: #ffffff14;
+	--loopback-comment-text: #e4e4e7;
+	--loopback-composer: #ffffff0f;
+	--loopback-composer-edge: #ffffff59;
+	--loopback-quote-edge: #ffffff33;
+	--loopback-quoted: #ffffff8c;
+	--loopback-avatar: #3b82f6;
+	--loopback-avatar-text: #ffffff;
+	--loopback-avatar-me: #f5f5f5;
+	--loopback-avatar-me-text: #0a0a0a;
+	--loopback-avatar-agent: #ffffff1a;
+	--loopback-pin-edge: #ffffff;
+	--loopback-pin-me-edge: #1c1d22;
+	--loopback-switch: #ffffff0a;
+	--loopback-switch-on: #ffffff1a;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

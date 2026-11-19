@@ -45,10 +45,10 @@ const CODE_TONE = {
  * a 52-wide column, its sign in a 20-wide one, then its code, in the page's sans font as all code
  * is, with tabs four spaces wide.
  */
-const ROW_BOX =
-	"flex h-7 items-center border-l-[3px] border-transparent text-[14px] leading-5 [tab-size:4]";
+const ROW_BOX = "flex h-7 items-center border-l-[3px] text-[14px] leading-5 [tab-size:4]";
 const NUMBER =
-	"w-[52px] shrink-0 self-stretch flex items-center justify-end pr-[14px] tabular-nums select-none text-(--loopback-diff-number)";
+	"w-[52px] shrink-0 self-stretch flex items-center justify-end pr-[14px] tabular-nums select-none";
+const NUMBER_TONE = "text-(--loopback-diff-number)";
 
 /** "5 lines hidden": the unchanged lines between one hunk and the next, which the diff leaves out. */
 function Hidden({ lines }: { readonly lines: number }) {
@@ -68,11 +68,31 @@ const gapBefore = (file: DiffFile, at: number) => {
 	return hidden === 0 ? null : <Hidden lines={hidden} />;
 };
 
+/** Picking a diff's lines for a comment, by the number each side gives a line. */
+export interface LinePicks {
+	/** A line's number was clicked: with Shift held, `extend` runs on from the last one picked. */
+	readonly onLine?: (line: number, side: "old" | "new", extend: boolean) => void;
+	/** Whether a comment is on a line, by its number on a side. */
+	readonly marked?: (line: number, side: "old" | "new") => boolean;
+}
+
+/** A line's code, number and edge on a line a comment is on: white, as AYI-0 marks lines 23 and 24. */
+const MARKED_ROW =
+	"border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))";
+const MARKED_GUTTER =
+	"[background:linear-gradient(var(--loopback-line-marked),var(--loopback-line-marked)),var(--loopback-diff)]";
+const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
+
+/** How a line is named to a screen reader, by what happened to it: "Removed line 40", "Line 42". */
+const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line" } as const;
+
 /**
  * A file's lines in one column, as AYI-0 draws them: each numbered as the side it is on numbers it
  * (a removed line by the old file, every other by the new), the numbers held still as code scrolls.
+ * Where `onLine` is given, a line's number is a button that picks it for a comment, by that number
+ * and side; a line `marked` is white, as a line a comment is on.
  */
-function Lines({ file }: { readonly file: DiffFile }) {
+function Lines({ file, onLine, marked }: { readonly file: DiffFile } & LinePicks) {
 	return (
 		<div className="overflow-x-auto">
 			<div className="inline-block min-w-full align-top">
@@ -81,29 +101,56 @@ function Lines({ file }: { readonly file: DiffFile }) {
 					// oxlint-disable-next-line react/no-array-index-key
 					<Fragment key={at}>
 						{gapBefore(file, at)}
-						{hunk.lines.map((line, index) => (
-							<div
-								// Lines never move within a hunk: their place is their identity.
-								// oxlint-disable-next-line react/no-array-index-key
-								key={index}
-								className={`${ROW_BOX} ${ROW[line.kind]}`}
-							>
-								<span className={`sticky left-0 flex shrink-0 self-stretch ${GUTTER[line.kind]}`}>
-									<span className={NUMBER}>
-										{(line.kind === "removed" ? line.old : line.new) ?? ""}
-									</span>
+						{hunk.lines.map((line, index) => {
+							const side = line.kind === "removed" ? "old" : "new";
+							const number = line.kind === "removed" ? line.old : line.new;
+							const on = number !== undefined && marked?.(number, side) === true;
+							return (
+								<div
+									// Lines never move within a hunk: their place is their identity.
+									// oxlint-disable-next-line react/no-array-index-key
+									key={index}
+									className={`${ROW_BOX} ${on ? MARKED_ROW : `border-transparent ${ROW[line.kind]}`}`}
+								>
 									<span
-										aria-hidden
-										className={`flex w-5 shrink-0 items-center ${SIGN_TONE[line.kind]}`}
+										className={`sticky left-0 flex shrink-0 self-stretch ${
+											on ? MARKED_GUTTER : GUTTER[line.kind]
+										}`}
 									>
-										{SIGN[line.kind]}
+										{onLine === undefined || number === undefined ? (
+											<span className={`${NUMBER} ${on ? MARKED_TEXT : NUMBER_TONE}`}>
+												{number ?? ""}
+											</span>
+										) : (
+											<button
+												type="button"
+												aria-label={`${LINE_NAME[line.kind]} ${number}`}
+												aria-pressed={on}
+												onClick={(event) => onLine(number, side, event.shiftKey)}
+												className={`${NUMBER} cursor-pointer hover:text-kumo-default ${
+													on ? MARKED_TEXT : NUMBER_TONE
+												}`}
+											>
+												{number}
+											</button>
+										)}
+										<span
+											aria-hidden
+											className={`flex w-5 shrink-0 items-center ${SIGN_TONE[line.kind]}`}
+										>
+											{SIGN[line.kind]}
+										</span>
 									</span>
-								</span>
-								<code className={`loopback-code pr-4 whitespace-pre ${CODE_TONE[line.kind]}`}>
-									{line.text === "" ? " " : line.text}
-								</code>
-							</div>
-						))}
+									<code
+										className={`loopback-code pr-4 whitespace-pre ${
+											on ? MARKED_TEXT : CODE_TONE[line.kind]
+										}`}
+									>
+										{line.text === "" ? " " : line.text}
+									</code>
+								</div>
+							);
+						})}
 					</Fragment>
 				))}
 			</div>
@@ -140,7 +187,11 @@ function Caret({ open }: { readonly open: boolean }) {
  * One file's changes: its path and how much changed, then its lines in a box. It folds by its path.
  * A file after the first sits under a rule, as AYI-0's files do.
  */
-function FileDiff({ file, first }: { readonly file: DiffFile; readonly first: boolean }) {
+function FileDiff({
+	file,
+	first,
+	...picks
+}: { readonly file: DiffFile; readonly first: boolean } & LinePicks) {
 	const [open, setOpen] = useState(true);
 	const { folder, name } = splitPath(file.path);
 	return (
@@ -175,7 +226,7 @@ function FileDiff({ file, first }: { readonly file: DiffFile; readonly first: bo
 					{file.binary ? (
 						<p className="px-4 py-1 text-[15px] text-kumo-subtle">A binary file, not shown.</p>
 					) : (
-						<Lines file={file} />
+						<Lines file={file} {...picks} />
 					)}
 				</div>
 			)}
@@ -185,9 +236,13 @@ function FileDiff({ file, first }: { readonly file: DiffFile; readonly first: bo
 
 /**
  * A diff block, as AYI-0 draws one: each file it changes under its path, its lines in one column. A
- * diff that can't be read as one is shown as it came.
+ * diff that can't be read as one is shown as it came. `onLine` and `marked` number lines as the
+ * contract's `diffLines` does: a removed line by its old number, an added or unchanged one by its new.
  */
-export function DiffBlock({ block }: { readonly block: Extract<Block, { type: "diff" }> }) {
+export function DiffBlock({
+	block,
+	...picks
+}: { readonly block: Extract<Block, { type: "diff" }> } & LinePicks) {
 	const files = useMemo(() => parseDiff(block.diff, block.filename), [block.diff, block.filename]);
 	if (files.length === 0) {
 		return (
@@ -204,7 +259,7 @@ export function DiffBlock({ block }: { readonly block: Extract<Block, { type: "d
 			{files.map((file, at) => (
 				// A block's files never move: their place is their identity.
 				// oxlint-disable-next-line react/no-array-index-key
-				<FileDiff key={at} file={file} first={at === 0} />
+				<FileDiff key={at} file={file} first={at === 0} {...picks} />
 			))}
 		</div>
 	);

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { clientName } from "../src/people.ts";
+import { clientName } from "../src/people.tsx";
 import { Host } from "./host.tsx";
 
 const base = {
@@ -77,12 +77,16 @@ describe("reviewing work", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Ship it" });
 	});
 
-	it("approves with the box's text as a comment, from the keyboard", async () => {
+	it("asks for changes with the box's text, from the keyboard", async () => {
 		const user = userEvent.setup();
 		show(review);
-		await user.type(screen.getByRole("textbox"), "Ship it{Meta>}{Enter}{/Meta}");
+		await user.type(screen.getByRole("textbox"), "Warmer, please{Meta>}{Enter}{/Meta}");
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Ship it" });
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 2,
+			comment: "Warmer, please",
+		});
 	});
 
 	it("approves with ⌘↵ when nothing has focus, as a review that opens by itself has", async () => {
@@ -93,13 +97,16 @@ describe("reviewing work", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2 });
 	});
 
-	it("requests changes only with feedback", async () => {
+	it("requests changes only with feedback, saying so", async () => {
 		const user = userEvent.setup();
 		show(review);
-		const changes = screen.getByRole("button", { name: "Request changes" });
-		expect(changes).toBeDisabled();
+		await user.click(screen.getByRole("button", { name: "Request changes" }));
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Say what to change: a comment, a note, or a reply on a note.",
+		);
+		expect(sent).toHaveLength(0);
 		await user.type(screen.getByRole("textbox"), "Warmer, please");
-		await user.click(changes);
+		await user.click(screen.getByRole("button", { name: /Request changes/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",
@@ -128,17 +135,18 @@ describe("the dock on a wide screen", () => {
 		}
 	});
 
-	it("makes asking for changes the main move once there is feedback, ⌘↵ still approving", async () => {
+	it("makes asking for changes the main move, with ⌘↵, once there is feedback", async () => {
 		const user = userEvent.setup();
 		show(review);
-		const approve = screen.getByRole("button", { name: "Approve" });
-		const changes = screen.getByRole("button", { name: "Request changes" });
-		expect(approve).toHaveAttribute("data-tone", "primary");
-		expect(changes).toHaveAttribute("data-tone", "secondary");
-		await user.type(screen.getByRole("textbox", { name: "Note or feedback" }), "Warmer");
-		expect(changes).toHaveAttribute("data-tone", "primary");
-		expect(approve).toHaveAttribute("data-tone", "secondary");
-		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		const approve = () => screen.getByRole("button", { name: /Approve/ });
+		const changes = () => screen.getByRole("button", { name: /Request changes/ });
+		expect(approve()).toHaveAttribute("data-tone", "primary");
+		expect(changes()).toHaveAttribute("data-tone", "secondary");
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(changes()).toHaveAttribute("data-tone", "primary");
+		expect(changes()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(approve()).toHaveAttribute("data-tone", "secondary");
+		expect(approve()).not.toHaveAttribute("aria-keyshortcuts");
 	});
 
 	it("labels dismissing in words", () => {
@@ -238,9 +246,11 @@ describe("answering on a phone", () => {
 		const user = userEvent.setup();
 		onAPhone();
 		show(review);
+		await user.type(
+			screen.getByRole("textbox", { name: "Comment on the review" }),
+			"Warmer, please",
+		);
 		const changes = screen.getByRole("button", { name: "Request changes" });
-		expect(changes).toBeDisabled();
-		await user.type(screen.getByRole("textbox", { name: "Note or feedback" }), "Warmer, please");
 		expect(changes).toHaveAttribute("data-tone", "primary");
 		await user.click(changes);
 		await waitFor(() => expect(sent).toHaveLength(1));

@@ -4,10 +4,10 @@ import { createContext, type ReactNode, type Ref, use } from "react";
 import { useInboxKeys } from "./context.tsx";
 import { type ButtonTone, buttonTone } from "./tone.ts";
 
-/** What failed when a reply was sent, in the person's terms. */
+/** What failed when a reply was sent, or why it can't be, in the person's terms. */
 export interface Failure {
 	readonly title: string;
-	readonly description: string;
+	readonly description?: string;
 }
 
 function SendError({ error }: { readonly error: Failure | null }) {
@@ -17,7 +17,7 @@ function SendError({ error }: { readonly error: Failure | null }) {
 			variant="error"
 			icon={<WarningCircle />}
 			title={error.title}
-			description={error.description}
+			{...(error.description === undefined ? {} : { description: error.description })}
 		/>
 	);
 }

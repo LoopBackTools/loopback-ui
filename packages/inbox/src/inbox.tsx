@@ -31,7 +31,7 @@ import {
 	useWide,
 } from "./hooks.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
-import { useMe } from "./people.ts";
+import { useMe } from "./people.tsx";
 import { Lane } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
 

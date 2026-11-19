@@ -19,10 +19,15 @@ export interface Board {
 	 * SVG is in a shadow root, out of a selector's reach).
 	 */
 	readonly drawn?: string;
-	/** What to do before the shot: click an element by its accessible name, or type into a field by its label or placeholder. */
+	/**
+	 * What to do before the shot: click an element by its accessible name, at a point of it as
+	 * fractions of its width and height where `at` says (an image takes a comment where it is
+	 * clicked); type into a field by its label or placeholder; or select words where they are written.
+	 */
 	readonly steps?: readonly (
-		| { readonly click: string }
+		| { readonly click: string; readonly at?: { readonly x: number; readonly y: number } }
 		| { readonly type: string; readonly into: string }
+		| { readonly select: string }
 	)[];
 }
 
@@ -40,6 +45,26 @@ const OWN_WORDS = "Answer in your own words, or add a comment";
 
 /** The dock's box. */
 const COMMENT = "Add a comment, or ask a question back";
+
+/** A review's comment box, and its button. */
+const COMMENT_BOX = "Comment";
+
+/**
+ * The person writing on the plan, as BGS-0 and A48-0 show it: a comment saved on the backoff, and
+ * another being written on how long dead letters are kept.
+ */
+const WRITING_ON_THE_PLAN = [
+	{ select: "waiting 2, 4, 8, 16, 32, then 64 seconds" },
+	{ click: "Comment" },
+	{
+		type: "Cap the wait at 30 seconds. Past a minute, Stripe's dashboard shows the event as failed.",
+		into: COMMENT_BOX,
+	},
+	{ click: "Comment" },
+	{ select: "and keep it for 30 days" },
+	{ click: "Comment" },
+	{ type: "Keep them for good. R2 is cheap and we'll want them for audits.", into: COMMENT_BOX },
+] as const;
 
 /** The third of 8FL-0's questions, while it waits to be opened. */
 const OPEN_CHECKS = "Checks: What should run before each deploy? Pick any.";
@@ -182,16 +207,27 @@ export const BOARDS: readonly Board[] = [
 		ready: "export const MAX_ATTEMPTS = 6;",
 		steps: [{ click: "Fold src/webhooks/consumer.ts" }, { click: "Fold cloudflare.config.ts" }],
 	},
-	// A review's document: markdown under its file. Its comments and the Side layout come with
-	// comments.
+	// A review's document: markdown under its file, Sam's comment on it, one of the person's saved
+	// and another being written. Inline until the Side layout comes.
 	{
 		id: "A48-0",
 		page: REQUEST_REVIEW,
 		path: "/w/boards/asks/b-a48",
 		viewport: "desktop",
 		ready: "Delete the old try/catch path in the same change.",
+		steps: WRITING_ON_THE_PLAN,
 	},
-	// A review's image: a design, its parts named as regions. Its pins come with comments.
+	// The same plan with its comments inline, under the passages they are on.
+	{
+		id: "BGS-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-bgs",
+		viewport: "desktop",
+		ready: "Delete the old try/catch path in the same change.",
+		steps: WRITING_ON_THE_PLAN,
+	},
+	// A review's image: a design, its parts named as regions, Sam's comment pinned to the Pro card's
+	// badge and the person's to its button.
 	{
 		id: "B2F-0",
 		page: REQUEST_REVIEW,
@@ -199,6 +235,14 @@ export const BOARDS: readonly Board[] = [
 		viewport: "desktop",
 		ready: "Pro now leads",
 		drawn: "img[src^='blob:']",
+		steps: [
+			{ click: "An image the agent uploaded", at: { x: 0.7955, y: 0.72 } },
+			{
+				type: "Too orange: it reads as a warning. Use the white primary like the rest of the app.",
+				into: COMMENT_BOX,
+			},
+			{ click: "Comment" },
+		],
 	},
 	// A permission to run a command. The sidebar until Task 11 draws the permission.
 	{

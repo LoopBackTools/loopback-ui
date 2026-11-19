@@ -1,0 +1,555 @@
+import type {
+	Anchor,
+	Approved,
+	ChangesRequested,
+	Entry,
+	Reply,
+	ReviewAsk,
+} from "@loopbacktools/client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Host } from "./host.tsx";
+
+/** A PNG's signature: enough of an image for the inbox to take it as one. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** The start of an MP4's first box. */
+const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const PLAN = [
+	"## Steps",
+	"",
+	"1. Add a **RETRIES** queue and a **retrier** consumer Worker.",
+	"2. When applying an event fails, the handler sends it to **RETRIES** and still returns 200, so Stripe stops retrying on its side.",
+	"3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+].join("\n");
+
+const DIFF = `diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts
+--- a/src/webhooks/retry.ts
++++ b/src/webhooks/retry.ts
+@@ -39,3 +39,3 @@ export default {
+ const event = await verify(request);
+-try { await apply(event); } catch {}
++const failed = await apply(event).then(() => false, () => true);
+ return new Response(null, { status: 200 });
+`;
+
+/** A review with a block of each kind: what the person comments on. */
+const review: ReviewAsk = {
+	id: "r-notes",
+	kind: "review",
+	plan: false,
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	thread: [],
+	createdAt: minutesAgo(20),
+	updatedAt: minutesAgo(20),
+	prompt: {
+		title: "Plan: move webhook retries onto a queue",
+		content: [
+			{ type: "markdown", filename: "docs/plan.md", text: PLAN },
+			{
+				type: "code",
+				filename: "src/webhooks/retry.ts",
+				startLine: 42,
+				code: [
+					"/** Seconds before an attempt. */",
+					"export const backoff = (attempt: number) => 2 ** attempt + Math.random();",
+					"export const MAX_ATTEMPTS = 6;",
+				].join("\n"),
+			},
+			{ type: "diff", diff: DIFF },
+			{
+				type: "image",
+				uploadId: "u-pricing",
+				caption: "The pricing page",
+				width: 880,
+				height: 500,
+				regions: [
+					{ id: "3F:2", label: "Pricing card", x: 200, y: 200, width: 400, height: 250 },
+					{ id: "3F:12", label: "Pricing card › CTA", x: 250, y: 280, width: 100, height: 40 },
+				],
+			},
+			{ type: "video", uploadId: "u1", caption: "The queue draining" },
+			{
+				type: "diagram",
+				syntax: "dot",
+				source: "digraph { Stripe -> Worker }",
+				caption: "Where a failed webhook goes",
+			},
+		],
+	},
+};
+
+const SAM = { id: "person-sam", name: "Sam Okafor" };
+
+/** Sam's request for changes on version 1: n1 on "and still returns 200", n2 on the backoff. */
+const samAsked: Entry = {
+	author: "human",
+	by: SAM,
+	at: minutesAgo(30),
+	reply: {
+		outcome: "changes_requested",
+		version: 1,
+		notes: [
+			{
+				on: { block: 1, quote: "and still returns 200" },
+				text: "Does Stripe still get its 200 if the queue is full?",
+			},
+			{
+				on: { block: 1, quote: "waiting 2, 4, 8, 16, 32, then 64 seconds" },
+				text: "Cap the wait at 30 seconds.",
+			},
+		],
+	},
+};
+
+/** The same review with Sam's notes on it, the agent working on them. */
+const withTheAgent: ReviewAsk = {
+	...review,
+	status: "awaiting_agent",
+	waiting: false,
+	thread: [samAsked],
+};
+
+/** Round 2: the agent answered both of Sam's notes, and the review is the person's again. */
+const answered: ReviewAsk = {
+	...review,
+	version: 2,
+	thread: [
+		samAsked,
+		{
+			author: "agent",
+			at: minutesAgo(2),
+			notes: [
+				{ id: "n1", reply: "Yes: the handler answers 200 before it touches the queue." },
+				{ id: "n2", reply: "Capped at 30 seconds." },
+			],
+			replaced: { kind: "review", version: 1, prompt: review.prompt },
+		},
+	],
+};
+
+let sent: { url: string; reply: Reply }[] = [];
+
+/** An upload as Loopback serves it, by its id. */
+const fileFor = (uploadId: string): Response | undefined =>
+	uploadId === "u-pricing"
+		? new Response(PNG, { headers: { "content-type": "image/png" } })
+		: uploadId === "u1"
+			? new Response(MP4, { headers: { "content-type": "video/mp4" } })
+			: undefined;
+
+beforeEach(() => {
+	sent = [];
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		if (url.endsWith("/reply")) {
+			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+			return Response.json({ ...review, status: "awaiting_agent" });
+		}
+		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
+		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));
+		return file ?? Response.json({ code: "not_found", message: "No such file" }, { status: 404 });
+	});
+});
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	document.getSelection()?.removeAllRanges();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: ReviewAsk = review) =>
+	render(
+		<Host>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** Selects `words` where they are written on the page, as a person's drag would. */
+const selectText = (words: string) => {
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		const at = node.textContent?.indexOf(words) ?? -1;
+		if (at === -1) continue;
+		const range = document.createRange();
+		range.setStart(node, at);
+		range.setEnd(node, at + words.length);
+		act(() => {
+			const selection = document.getSelection();
+			selection?.removeAllRanges();
+			selection?.addRange(range);
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+		return;
+	}
+	throw new Error(`"${words}" isn't on the page.`);
+};
+
+/** Writes a comment in the composer that is open, and saves it to the draft. */
+const comment = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
+	await user.type(screen.getByRole("textbox", { name: "Comment" }), words);
+	await user.click(screen.getByRole("button", { name: "Comment" }));
+};
+
+/** Sends what is drafted with Request changes, and waits for it to go. */
+const requestChanges = async (user: ReturnType<typeof userEvent.setup>) => {
+	await user.click(screen.getByRole("button", { name: /Request changes/ }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+};
+
+/** The last note the person sent. */
+const lastNote = (): { readonly on: Anchor; readonly text: string } => {
+	const reply = sent.at(-1)?.reply as Approved | ChangesRequested | undefined;
+	const note = reply?.notes?.at(-1);
+	if (note === undefined) throw new Error("No note was sent.");
+	return note;
+};
+
+/** A comment's card, by its note's id or its draft's key. */
+const noteCard = (id: string): HTMLElement => {
+	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
+	if (card === null) throw new Error(`No comment ${id} is shown.`);
+	return card;
+};
+
+/** The block, counting from 1, an element is drawn under. */
+const blockOf = (element: Element): number =>
+	Number(element.closest("[data-block]")?.getAttribute("data-block"));
+
+describe("commenting on a review", () => {
+	it("comments on selected words and sends them with Request changes", async () => {
+		const user = userEvent.setup();
+		show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200 if the queue is full?");
+		await requestChanges(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{
+					on: { block: 1, quote: "and still returns 200" },
+					text: "Does Stripe still get its 200 if the queue is full?",
+				},
+			],
+		});
+	});
+
+	it("comments on lines of code by the numbers the block shows", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(screen.getByRole("button", { name: "Line 42" }));
+		await user.keyboard("{Shift>}");
+		await user.click(screen.getByRole("button", { name: "Line 44" }));
+		await user.keyboard("{/Shift}");
+		for (const line of ["Line 42", "Line 43", "Line 44"]) {
+			expect(screen.getByRole("button", { name: line })).toHaveAttribute("aria-pressed", "true");
+		}
+		await comment(user, "Cap this at 30 seconds.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 2, lines: { start: 42, end: 44 } });
+	});
+
+	it("comments on a diff's removed line on the old side", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(screen.getByRole("button", { name: "Removed line 40" }));
+		// The old file's line 40, not the new file's.
+		expect(screen.getByRole("button", { name: "Removed line 40" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		expect(screen.getByRole("button", { name: "Added line 40" })).toHaveAttribute(
+			"aria-pressed",
+			"false",
+		);
+		await comment(user, "Keep the log line.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 3, lines: { start: 40, end: 40, side: "old" } });
+	});
+
+	it("comments on a spot of an image, in the smallest region holding it", async () => {
+		const user = userEvent.setup();
+		show();
+		const image = await screen.findByRole("img", { name: "The pricing page" });
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+			left: 100,
+			top: 50,
+			width: 400,
+			height: 200,
+		} as DOMRect);
+		await user.pointer({
+			keys: "[MouseLeft]",
+			target: image,
+			coords: { clientX: 228, clientY: 170 },
+		});
+		await comment(user, "Too orange: it reads as a warning.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 4, point: { x: 0.32, y: 0.6 }, region: "3F:12" });
+	});
+
+	it("pins a comment on an image where it was made, numbered", async () => {
+		const user = userEvent.setup();
+		show();
+		const image = await screen.findByRole("img", { name: "The pricing page" });
+		await user.click(image);
+		await comment(user, "Too orange.");
+		const pin = within(image.parentElement as HTMLElement).getByText("1");
+		expect(pin).toBeVisible();
+		expect(within(noteCard("d1")).getByText("1")).toBeVisible();
+	});
+
+	it("comments at a moment of a video", async () => {
+		const user = userEvent.setup();
+		show();
+		const video = await screen.findByTestId("video");
+		Object.defineProperty(video, "currentTime", { configurable: true, value: 42.4 });
+		fireEvent.timeUpdate(video);
+		await user.click(screen.getByRole("button", { name: "Comment at 0:42" }));
+		await comment(user, "The queue stalls here.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 5, time: 42 });
+	});
+
+	it("comments on a diagram node by its id", async () => {
+		const user = userEvent.setup();
+		show();
+		const drawn = await screen.findByRole(
+			"img",
+			{ name: "Where a failed webhook goes" },
+			{ timeout: 10_000 },
+		);
+		await waitFor(() => expect(drawn.shadowRoot?.querySelector("svg")).toBeTruthy());
+		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
+			(text) => text.textContent === "Stripe",
+		);
+		if (stripe === undefined) throw new Error("No node named Stripe was drawn.");
+		await user.click(stripe);
+		await comment(user, "Name the queue here.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 6, region: "Stripe" });
+	});
+
+	it("comments on a whole part from the keyboard", async () => {
+		const user = userEvent.setup();
+		show();
+		screen.getByRole("button", { name: "Comment on docs/plan.md" }).focus();
+		await user.keyboard("{Enter}");
+		await user.keyboard("Split this into two plans.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on: { block: 1 }, text: "Split this into two plans." });
+	});
+
+	it("saves a comment with ⌘↵ in its box, sending nothing", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(screen.getByRole("button", { name: "Line 43" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Why random?");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+		expect(within(noteCard("d1")).getByText("Why random?")).toBeVisible();
+		expect(sent).toHaveLength(0);
+	});
+
+	it("says where it was clicked why a part can't take a comment there", async () => {
+		const user = userEvent.setup();
+		show({
+			...review,
+			prompt: {
+				title: "A command",
+				content: [
+					{ type: "markdown", text: "Run this:\n\n```sh\nwrangler deploy\n```\n\nThen wait." },
+				],
+			},
+		});
+		// From "Run" across the command's Copy button to "Then": words the markdown doesn't hold.
+		const range = document.createRange();
+		range.setStart(screen.getByText("Run this:").firstChild as Text, 0);
+		range.setEnd(screen.getByText("Then wait.").firstChild as Text, 4);
+		act(() => {
+			document.getSelection()?.removeAllRanges();
+			document.getSelection()?.addRange(range);
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		const problem = screen.getByRole("alert");
+		expect(problem).toHaveTextContent("The quote isn't in block 1.");
+		expect(blockOf(problem)).toBe(1);
+		expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+	});
+});
+
+describe("the review's dock", () => {
+	it("makes Request changes the primary once there is a comment, and approving sends the notes", async () => {
+		const user = userEvent.setup();
+		show();
+		expect(screen.getByRole("button", { name: /Approve/ })).toHaveAttribute("data-tone", "primary");
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"data-tone",
+			"primary",
+		);
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"aria-keyshortcuts",
+			"Meta+Enter Control+Enter",
+		);
+		expect(screen.getByText("1 comment")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: /Approve/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "approved",
+			version: 1,
+			notes: [expect.anything()],
+		});
+	});
+
+	it("replies on one note and resolves another in one request", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(
+			within(noteCard("n1")).getByRole("textbox", { name: "Reply" }),
+			"Keep them for good",
+		);
+		await user.click(within(noteCard("n2")).getByRole("button", { name: "Resolve" }));
+		expect(screen.getByText("2 comments")).toBeVisible();
+		await requestChanges(user);
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "changes_requested",
+			version: 2,
+			replies: [
+				{ note: "n1", text: "Keep them for good" },
+				{ note: "n2", resolved: true },
+			],
+		});
+	});
+
+	it("keeps an approval from losing a reply's words", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(screen.getByRole("button", { name: /Approve/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Your reply on n1 goes with Request changes.",
+		);
+		expect(sent).toHaveLength(0);
+	});
+
+	it("says what a request for changes needs when nothing is written", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(screen.getByRole("button", { name: /Request changes/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Say what to change: a comment, a note, or a reply on a note.",
+		);
+		expect(sent).toHaveLength(0);
+	});
+});
+
+describe("comments inline", () => {
+	it("puts each comment under its passage, with its author, its state and the open count", () => {
+		show(withTheAgent);
+		expect(screen.getByText("2 open comments")).toBeVisible();
+		expect(within(noteCard("n1")).getByText("Sam Okafor")).toBeVisible();
+		expect(within(noteCard("n1")).getByText("With Claude Code")).toBeVisible();
+		expect(blockOf(noteCard("n1"))).toBe(1);
+		expect(noteCard("n1").closest("li")).toHaveTextContent(/and still returns 200/);
+		expect(noteCard("n2").closest("li")).toHaveTextContent(/then 64 seconds/);
+		// Sam's request was comments alone, each drawn where it is: the thread doesn't say it again.
+		expect(screen.queryByText(/asked for changes/)).toBeNull();
+	});
+
+	it("marks the words a comment is on", () => {
+		show(withTheAgent);
+		expect(screen.getByText("and still returns 200")).toHaveAttribute("data-quote", "n1");
+	});
+
+	it("shows the agent's reply on a note, and that the note is the person's again", () => {
+		show(answered);
+		const card = noteCard("n1");
+		expect(within(card).getByText("Claude Code")).toBeVisible();
+		expect(
+			within(card).getByText("Yes: the handler answers 200 before it touches the queue."),
+		).toBeVisible();
+		expect(within(card).getByText("With you")).toBeVisible();
+	});
+
+	it("switches between Side and Inline, remembering the choice", async () => {
+		const user = userEvent.setup();
+		show(withTheAgent);
+		const inline = screen.getByRole("button", { name: "Inline" });
+		expect(inline).toHaveAttribute("aria-pressed", "true");
+		await user.click(screen.getByRole("button", { name: "Side" }));
+		expect(localStorage.getItem("loopback.review.layout")).toBe("side");
+		expect(screen.getByRole("button", { name: "Side" })).toHaveAttribute("aria-pressed", "true");
+	});
+});
+
+describe("a draft across versions", () => {
+	it("keeps a draft comment the new version still holds, and drops one it can't", async () => {
+		const user = userEvent.setup();
+		const view = show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		selectText("waiting 2, 4, 8, 16, 32, then 64 seconds");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Cap it at 30.");
+		// The agent changes the review while the person is writing: step 3 is rewritten.
+		const changed: ReviewAsk = {
+			...review,
+			version: 2,
+			prompt: {
+				...review.prompt,
+				content: [
+					{
+						type: "markdown",
+						filename: "docs/plan.md",
+						text: PLAN.replace("waiting 2, 4, 8, 16, 32, then 64 seconds", "capped at 30 seconds"),
+					},
+					...review.prompt.content.slice(1),
+				],
+			},
+			thread: [
+				{
+					author: "agent",
+					at: new Date().toISOString(),
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+				},
+			],
+		};
+		view.rerender(
+			<Host>
+				<AskDetail ask={changed} />
+			</Host>,
+		);
+		expect(screen.getByText("Does Stripe still get its 200?")).toBeVisible();
+		expect(screen.queryByText("Cap it at 30.")).toBeNull();
+		await requestChanges(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 2,
+			notes: [
+				{
+					on: { block: 1, quote: "and still returns 200" },
+					text: "Does Stripe still get its 200?",
+				},
+			],
+		});
+	});
+});

@@ -1,4 +1,4 @@
-import type { Ask, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import type { Ask, NewNote, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
 import { PRICING_REGIONS } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
@@ -16,6 +16,32 @@ const nextThursdayAtNine = (): string => {
 };
 
 const CLIENT = "claude-code 2.0.31";
+
+/** Sam Okafor, the teammate whose comments the review boards show. */
+const SAM = { id: "person-sam", name: "Sam Okafor" } as const;
+
+/**
+ * A review with Sam's comments on it, sent `minutes` ago and not yet answered: with the agent, as
+ * BGS-0, A48-0 and B2F-0 draw them, while the review waits on the person. The person's own comments
+ * on those boards are drafts, written by the harness's steps.
+ */
+const commentedOn = (ask: ReviewAsk, notes: readonly NewNote[], minutes: number): ReviewAsk => ({
+	...ask,
+	thread: [
+		{
+			author: "human",
+			by: SAM,
+			at: ago(minutes),
+			reply: { outcome: "changes_requested", version: 1, notes: [...notes] },
+		},
+	],
+});
+
+/** Sam's comment on A48-0's and BGS-0's plan. */
+const SAM_ON_THE_PLAN: NewNote = {
+	on: { block: 1, quote: "and still returns 200" },
+	text: "Does Stripe still get its 200 if the queue is full?",
+};
 
 const common = {
 	version: 1,
@@ -202,6 +228,24 @@ A Stripe webhook that fails to apply is retried until it lands, and no event is 
 4. After the sixth attempt, write the event to **DEAD_LETTERS** in R2 and keep it for 30 days, then post to #billing-ops.
 5. Delete the old try/catch path in the same change.`;
 
+/** A48-0's review: a plan's document under the file it is from, waiting on the person. */
+const planReview = (id: string): ReviewAsk => ({
+	...common,
+	id,
+	kind: "review",
+	plan: false,
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: ago(20),
+	updatedAt: ago(20),
+	prompt: {
+		title: "Plan: move webhook retries onto a queue",
+		summary:
+			"Before I write any code. I'm least sure how long dead letters should be kept: 30 days is a guess.",
+		content: [{ type: "markdown", filename: "docs/plan.md", text: PLAN }],
+	},
+});
+
 /** A question ask the person closed by picking `picked`. */
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
 	closed(
@@ -340,50 +384,46 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 				content: [{ type: "diff", diff: `${RETRY_DIFF}${CONSUMER_DIFF}${CONFIG_DIFF}` }],
 			},
 		},
-		// request_review, A48-0: a plan's document, under the file it is from. Its comments, and the
-		// Side layout they sit in, come with comments.
-		{
-			...common,
-			id: "b-a48",
-			kind: "review",
-			plan: false,
-			status: "awaiting_human",
-			waiting: true,
-			createdAt: ago(20),
-			updatedAt: ago(20),
-			prompt: {
-				title: "Plan: move webhook retries onto a queue",
-				summary:
-					"Before I write any code. I'm least sure how long dead letters should be kept: 30 days is a guess.",
-				content: [{ type: "markdown", filename: "docs/plan.md", text: PLAN }],
+		// request_review, A48-0: a plan's document, under the file it is from, with Sam's comment on
+		// it. Inline until the Side layout comes.
+		commentedOn(planReview("b-a48"), [SAM_ON_THE_PLAN], 5),
+		// request_review, BGS-0: the same plan, its comments inline.
+		commentedOn(planReview("b-bgs"), [SAM_ON_THE_PLAN], 5),
+		// request_review, B2F-0: a design exported from a design tool, its parts named as regions, with
+		// Sam's comment pinned to the Pro card's badge.
+		commentedOn(
+			{
+				...common,
+				id: "b-b2f",
+				kind: "review",
+				plan: false,
+				status: "awaiting_human",
+				waiting: true,
+				project: "marketing-site",
+				createdAt: ago(60),
+				updatedAt: ago(60),
+				prompt: {
+					title: "Pricing page, second pass",
+					summary: "Pro now leads, and the yearly saving moved into its badge.",
+					content: [
+						{
+							type: "image",
+							uploadId: "u-pricing",
+							width: 880,
+							height: 500,
+							regions: [...PRICING_REGIONS],
+						},
+					],
+				},
 			},
-		},
-		// request_review, B2F-0: a design exported from a design tool, its parts named as regions.
-		// Its pins come with comments.
-		{
-			...common,
-			id: "b-b2f",
-			kind: "review",
-			plan: false,
-			status: "awaiting_human",
-			waiting: true,
-			project: "marketing-site",
-			createdAt: ago(60),
-			updatedAt: ago(60),
-			prompt: {
-				title: "Pricing page, second pass",
-				summary: "Pro now leads, and the yearly saving moved into its badge.",
-				content: [
-					{
-						type: "image",
-						uploadId: "u-pricing",
-						width: 880,
-						height: 500,
-						regions: [...PRICING_REGIONS],
-					},
-				],
-			},
-		},
+			[
+				{
+					on: { block: 1, point: { x: 0.7955, y: 0.392 }, region: "AML-0" },
+					text: "Can the badge give the saving in pounds? People don't do the maths.",
+				},
+			],
+			5,
+		),
 		{
 			...common,
 			id: "s-pricing",

@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { pointOf } from "../src/review/anchor.ts";
+import {
+	approvalProblem,
+	type DraftNote,
+	keptOnVersion,
+	type ReviewDraft,
+	verdictOf,
+} from "../src/review/draft.ts";
+
+/** A draft on version 1 of a review, with `parts` written. */
+const draft = (parts: Partial<ReviewDraft> = {}): ReviewDraft => ({
+	version: 1,
+	comment: "",
+	notes: [],
+	replies: [],
+	...parts,
+});
+
+/** A draft note on words of the review's first block. */
+const onQuote = (quote: string): DraftNote => ({
+	key: `d-${quote}`,
+	on: { block: 1, quote },
+	text: `About "${quote}"`,
+});
+
+const n1 = onQuote("and still returns 200");
+
+describe("a review's verdict, from the draft", () => {
+	it("makes a request for changes of the comment, the notes and the replies", () =>
+		expect(
+			verdictOf(
+				draft({
+					comment: "Tighten it",
+					notes: [n1],
+					replies: [{ note: "n2", text: "", resolved: true }],
+				}),
+				"changes_requested",
+			),
+		).toEqual({
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Tighten it",
+			notes: [{ on: n1.on, text: n1.text }],
+			replies: [{ note: "n2", resolved: true }],
+		}));
+
+	it("approves with notes and no replies", () =>
+		expect(verdictOf(draft({ notes: [n1] }), "approved")).toEqual({
+			outcome: "approved",
+			version: 1,
+			notes: [{ on: n1.on, text: n1.text }],
+		}));
+
+	it("leaves out a note, a reply and a comment with nothing in them", () =>
+		expect(
+			verdictOf(
+				draft({
+					comment: "  ",
+					notes: [n1, { ...onQuote("gone now"), text: " " }],
+					replies: [
+						{ note: "n2", text: "", resolved: false },
+						{ note: "n3", text: " Keep them ", resolved: false },
+					],
+				}),
+				"changes_requested",
+			),
+		).toEqual({
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: n1.on, text: n1.text }],
+			replies: [{ note: "n3", text: "Keep them" }],
+		}));
+
+	it("won't let an approval drop a reply's words", () =>
+		expect(
+			approvalProblem(draft({ replies: [{ note: "n2", text: "fine", resolved: false }] })),
+		).toBe("Your reply on n2 goes with Request changes."));
+
+	it("names every reply an approval would drop", () =>
+		expect(
+			approvalProblem(
+				draft({
+					replies: [
+						{ note: "n1", text: "fine", resolved: false },
+						{ note: "n2", text: "", resolved: true },
+						{ note: "n3", text: "also", resolved: true },
+					],
+				}),
+			),
+		).toBe("Your replies on n1 and n3 go with Request changes."));
+
+	it("lets an approval go with notes, a comment and resolves alone", () =>
+		expect(
+			approvalProblem(
+				draft({
+					comment: "Ship it",
+					notes: [n1],
+					replies: [{ note: "n2", text: "", resolved: true }],
+				}),
+			),
+		).toBeNull());
+});
+
+describe("a draft on a new version", () => {
+	it("keeps draft comments the new round still holds", () => {
+		const next = keptOnVersion(
+			draft({ notes: [onQuote("and still returns 200"), onQuote("gone now")] }),
+			2,
+			[{ type: "markdown", text: "It sends it to RETRIES and still returns 200." }],
+		);
+		expect(next.version).toBe(2);
+		expect(next.notes.map((n) => n.on.quote)).toEqual(["and still returns 200"]);
+	});
+
+	it("keeps the comment and the replies, and drops a note on a block the new version doesn't have", () => {
+		const kept = keptOnVersion(
+			draft({
+				comment: "Tighten it",
+				notes: [{ key: "d1", on: { block: 2, lines: { start: 1, end: 1 } }, text: "Why?" }],
+				replies: [{ note: "n1", text: "Keep them", resolved: false }],
+			}),
+			3,
+			[{ type: "markdown", text: "Only one block now." }],
+		);
+		expect(kept).toEqual({
+			version: 3,
+			comment: "Tighten it",
+			notes: [],
+			replies: [{ note: "n1", text: "Keep them", resolved: false }],
+		});
+	});
+});
+
+describe("a spot on an image", () => {
+	it("places a spot as fractions of the image", () =>
+		expect(pointOf({ left: 100, top: 50, width: 400, height: 200 }, 228, 170)).toEqual({
+			x: 0.32,
+			y: 0.6,
+		}));
+
+	it("keeps a spot on the image when the pointer is past its edge", () =>
+		expect(pointOf({ left: 100, top: 50, width: 400, height: 200 }, 90, 400)).toEqual({
+			x: 0,
+			y: 1,
+		}));
+});
