@@ -26,13 +26,18 @@ vi.mock("mermaid", () => ({
 let laidOut = 100;
 let own = { a: 1, b: 0, c: 0, d: 1 };
 let laid = true;
+/**
+ * The widest the browser draws anything: Chrome clamps a box past 2^25px, drawing what is in it
+ * smaller than it was sized. Here, a limit as small as a test needs.
+ */
+let widest = Number.POSITIVE_INFINITY;
 
 /** How many pixels one of a drawing's units is drawn at. */
 const drawnAt = (svg: SVGSVGElement) => {
 	const viewBox = svg.getAttribute("viewBox");
 	if (viewBox === null) return 1;
 	const width = Number.parseFloat(svg.style.width);
-	return (Number.isNaN(width) ? laidOut : width) / Number(viewBox.split(" ")[2]);
+	return Math.min(Number.isNaN(width) ? laidOut : width, widest) / Number(viewBox.split(" ")[2]);
 };
 
 /** The `ResizeObserver`s `Diagram` sets on its box, told when the box changes. */
@@ -42,6 +47,7 @@ beforeEach(() => {
 	laidOut = 100;
 	own = { a: 1, b: 0, c: 0, d: 1 };
 	laid = true;
+	widest = Number.POSITIVE_INFINITY;
 	observers = [];
 	vi.stubGlobal(
 		"ResizeObserver",
@@ -248,4 +254,31 @@ it("leaves a diagram drawn while hidden as it is, and measures it once it shows"
 	laid = true;
 	await resized();
 	expect(svg?.style.width).toBe("140px");
+});
+
+it.each([
+	["wider", 'width="100001" height="20" viewBox="0 0 100001 20"'],
+	["taller", 'width="100" height="100001" viewBox="0 0 100 100001"'],
+])(
+	"shows the source of a diagram %s than 100,000px once sized, as an agent's gantt width of 2e8 would be",
+	async (_way, attributes) => {
+		expect(await drawn('<text style="font-size: 15px">fine</text>', attributes)).toBeUndefined();
+		expect(screen.getByText("flowchart LR")).toBeVisible();
+		expect(screen.getByText("Retries")).toBeVisible();
+	},
+);
+
+it("draws a diagram 100,000px wide, the most it may be", async () => {
+	const svg = await drawn(
+		'<text style="font-size: 15px">fine</text>',
+		'width="100000" height="20" viewBox="0 0 100000 20"',
+	);
+	expect(svg?.style.width).toBe("100000px");
+});
+
+it("shows the source of a diagram the browser draws smaller than it was sized, its words under 14px", async () => {
+	// Sized to 140px, so its 10-unit word is 14px; the browser draws it at 120.
+	widest = 120;
+	expect(await drawn('<text style="font-size: 10px">small</text>')).toBeUndefined();
+	expect(screen.getByText("flowchart LR")).toBeVisible();
 });

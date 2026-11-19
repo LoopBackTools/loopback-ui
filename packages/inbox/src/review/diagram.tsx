@@ -224,6 +224,14 @@ const SMALLEST = 14;
  */
 const LEAST = SMALLEST / 4;
 
+/**
+ * The widest and tallest a drawing may be drawn, in pixels: a 300-node chain is 66,000 wide. Far
+ * past that, the browser no longer draws it at the size it is given (Chrome clamps a box at 2^25px),
+ * so its words come out smaller than they were sized, and one line of an agent's source (a gantt's
+ * `useWidth`, an xyChart's `width`, a dot graph's `pad`) can make it that large.
+ */
+const LARGEST = 100_000;
+
 /** What holds a drawing's definitions, which a `use`, a fill, a marker, a mask or a clip draws. */
 const DEFINITIONS = "defs, symbol, marker, pattern, mask, clipPath";
 
@@ -282,6 +290,26 @@ const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 };
 
 /**
+ * The size the smallest shown word of a drawing is drawn at on screen, in pixels: its font size
+ * through every transform down to the page. What the browser drew, not what `legible` asked of it.
+ */
+const smallestDrawn = (svg: SVGSVGElement): number => {
+	const view = svg.ownerDocument.defaultView;
+	let smallest = Number.POSITIVE_INFINITY;
+	if (view === null) return smallest;
+	const page = { a: 1, b: 0, c: 0, d: 1 };
+	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
+		if ((text.textContent ?? "").trim() === "") continue;
+		const matrix = text.getScreenCTM();
+		if (matrix !== null && isShown(text, view)) {
+			const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
+			smallest = Math.min(smallest, size * scaleWithin(page, matrix));
+		}
+	}
+	return smallest;
+};
+
+/**
  * A width in pixels, as a number (as Mermaid writes one), in px, or in pt (as Graphviz does); a
  * percentage or anything else gives nothing.
  */
@@ -324,11 +352,13 @@ const ownBox = (
  * some smaller (a gantt chart's ticks are 10), and so may a `classDef` or a transform. A diagram
  * wider than the card scrolls sideways in its box.
  *
- * Gives the scale it set, a unit to so many pixels, or `null` for a diagram whose source set a word
- * under 3.5 units, or put one in a definition, which it leaves alone: its source is shown instead.
- * That judges the source alone, so a diagram's box, narrow or wide, never changes it, and measuring
- * it again sets the same size. A diagram not laid out yet, hidden as a phone hides the ask behind its
- * list, isn't measured: `Diagram` measures it once it shows.
+ * Gives the scale it set, a unit to so many pixels, or `null` for a diagram it leaves alone, whose
+ * source is shown instead: one whose source set a word under 3.5 units, or put one in a definition;
+ * one that would be wider or taller than 100,000px (`LARGEST`); and one the browser then draws with
+ * a word under 14px all the same. The first two judge the source alone, so a diagram's box, narrow or
+ * wide, never changes them, and measuring it again sets the same size. A diagram not laid out yet,
+ * hidden as a phone hides the ask behind its list, isn't measured: `Diagram` measures it once it
+ * shows.
  */
 export const legible = (svg: SVGSVGElement): number | null => {
 	// jsdom lays nothing out, and has no screen to measure against.
@@ -340,9 +370,15 @@ export const legible = (svg: SVGSVGElement): number | null => {
 	const smallest = smallestWord(svg, drawing);
 	if (!(smallest >= LEAST)) return null;
 	const scale = Math.max(box.pixels, SMALLEST / smallest);
-	svg.style.setProperty("width", `${box.width * scale}px`);
-	svg.style.setProperty("height", `${box.height * scale}px`);
+	const width = box.width * scale;
+	const height = box.height * scale;
+	if (width > LARGEST || height > LARGEST) return null;
+	svg.style.setProperty("width", `${width}px`);
+	svg.style.setProperty("height", `${height}px`);
 	svg.style.setProperty("max-width", "none");
+	// Whatever the size asked for, what counts is what the browser drew. A hundredth of a pixel is
+	// rounding.
+	if (smallestDrawn(svg) < SMALLEST - 0.01) return null;
 	return scale;
 };
 
