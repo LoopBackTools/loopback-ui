@@ -1,7 +1,7 @@
 import type { ApiError, Ask, Block, LoopbackApi, UpdateAsk } from "@loopbacktools/client";
 import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { useClient } from "../context.tsx";
 import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
@@ -112,8 +112,9 @@ function Said({ ask }: { readonly ask: UpdateAsk }) {
 
 /**
  * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
- * it read (⌘↵), or asks the agent a question back, which only an agent that follows the update hears;
- * there is no Dismiss. Once read, or while the agent answers, it is only read.
+ * it read (⌘↵), or asks the agent a question back, which only an agent that follows the update hears,
+ * so Ask back is off while none does; there is no Dismiss. Once read, or while the agent answers, it
+ * is only read.
  */
 export function UpdateView({
 	ask,
@@ -137,15 +138,19 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	const busy = sending !== null;
 	const words = question.trim();
 	const wide = useWide();
-	// No one hears a question back but an agent that follows the update, and an empty one says nothing.
-	const heard = ask.waiting && words !== "";
+	const box = useRef<HTMLTextAreaElement | null>(null);
 
 	const read = () =>
 		void send("read", { outcome: "read", version: ask.version }).then((went) => {
 			if (went) setQuestion("");
 		});
+	// With no words yet, Ask back takes the person to the box to write them, as on every ask.
 	const askBack = () => {
-		if (!heard) return;
+		if (!ask.waiting) return;
+		if (words === "") {
+			box.current?.focus();
+			return;
+		}
 		void send("ask", { outcome: "follow_up", question: words }).then((went) => {
 			if (went) setQuestion("");
 		});
@@ -160,6 +165,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 					error={error}
 					field={
 						<DockField
+							ref={box}
 							label="Ask a question back"
 							placeholder="Ask a question back"
 							value={question}
@@ -182,7 +188,8 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 						tone="secondary"
 						icon={<ChatTeardropText size={16} />}
 						loading={sending === "ask"}
-						disabled={busy || !heard}
+						// No one hears a question back but an agent that follows the update.
+						disabled={busy || !ask.waiting}
 						onClick={askBack}
 					>
 						Ask back

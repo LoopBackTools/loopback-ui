@@ -163,15 +163,21 @@ describe("an update", () => {
 		const user = userEvent.setup();
 		show(retries);
 		const askBack = screen.getByRole("button", { name: /Ask back/ });
-		// Nothing to send yet: no one would hear an empty question.
-		expect(askBack).toBeDisabled();
-		await user.type(box(), "Any of the 3 retries from one customer?");
 		expect(askBack).toBeEnabled();
+		await user.type(box(), "Any of the 3 retries from one customer?");
 		await user.click(askBack);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "follow_up",
 			question: "Any of the 3 retries from one customer?",
 		});
+	});
+
+	it("goes to the box to write the question when Ask back is pressed with it empty, sending nothing", async () => {
+		const user = userEvent.setup();
+		show(retries);
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		expect(box()).toHaveFocus();
+		expect(sent).toEqual([]);
 	});
 
 	it("keeps Ask back off when no agent follows it, the box still there", async () => {
