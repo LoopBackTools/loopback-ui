@@ -218,18 +218,20 @@ const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 /** The smallest size a word is set at anywhere in the inbox. */
 const SMALLEST = 14;
 
-/** The most a diagram is scaled up to bring its words to 14px. One that needs more shows its source. */
-const MOST = 4;
+/**
+ * The smallest word a diagram's source may set, in the drawing's own units: a quarter of 14, so it
+ * reads at 14px drawn at four times its size. A diagram with a smaller one shows its source.
+ */
+const LEAST = SMALLEST / 4;
 
-/** What holds a drawing's definitions, which are drawn only where something uses them. */
+/** What holds a drawing's definitions, which a `use`, a fill, a marker, a mask or a clip draws. */
 const DEFINITIONS = "defs, symbol, marker, pattern, mask, clipPath";
 
 /**
- * Whether a word is drawn where the person can see it: not a definition, not hidden, not inside
- * anything undisplayed or transparent, and with a box of its own.
+ * Whether a word is drawn where the person can see it: not hidden, not inside anything undisplayed or
+ * transparent, and with a box of its own.
  */
 const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
-	if (text.closest(DEFINITIONS) !== null) return false;
 	if (["hidden", "collapse"].includes(view.getComputedStyle(text).visibility)) return false;
 	for (let at: Element | null = text; at !== null; at = at.parentElement) {
 		const style = view.getComputedStyle(at);
@@ -239,49 +241,107 @@ const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
 	return box.width > 0 && box.height > 0;
 };
 
+/** A transform's linear part: what it scales, skews and turns by. */
+type Linear = Pick<DOMMatrixReadOnly, "a" | "b" | "c" | "d">;
+
 /**
- * The size the smallest shown word of a drawn diagram is on screen, in px: what it is set at, as
- * drawn, on the axis it is drawn smaller on.
+ * How much smaller or larger `inner` draws than `outer`, on the axis it draws smaller on: `inner`
+ * taken into `outer`'s space (`outer`⁻¹ × `inner`), so whatever both are drawn through cancels out.
  */
-const smallestWord = (svg: SVGSVGElement): number => {
+const scaleWithin = (outer: Linear, inner: Linear): number => {
+	const det = outer.a * outer.d - outer.b * outer.c;
+	const a = (outer.d * inner.a - outer.c * inner.b) / det;
+	const b = (outer.a * inner.b - outer.b * inner.a) / det;
+	const c = (outer.d * inner.c - outer.c * inner.d) / det;
+	const d = (outer.a * inner.d - outer.b * inner.c) / det;
+	return Math.min(Math.hypot(a, b), Math.hypot(c, d));
+};
+
+/**
+ * The size the smallest shown word of a drawing is set at in the drawing's own units, the units its
+ * `viewBox` counts in: its font size, through every transform between it and the drawing, on the
+ * axis it is drawn smaller on. However its box shows the drawing doesn't count: that is the inbox's
+ * doing, and `legible` sizes it. A word in a definition counts as 0, as no size can be read for it: a
+ * `use`, a pattern, a marker, a mask or a clip draws it at whatever size they set, and neither
+ * Mermaid nor Graphviz puts one there.
+ */
+const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
 	if (view === null) return smallest;
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
+		if ((text.textContent ?? "").trim() === "") continue;
+		if (text.closest(DEFINITIONS) !== null) return 0;
 		const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
-		// jsdom lays nothing out, and has no screen to measure against.
-		const matrix = "getScreenCTM" in text ? text.getScreenCTM() : null;
-		if (
-			(text.textContent ?? "").trim() !== "" &&
-			matrix !== null &&
-			size > 0 &&
-			isShown(text, view)
-		) {
-			const drawnAt = Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
-			smallest = Math.min(smallest, size * drawnAt);
+		const matrix = text.getScreenCTM();
+		if (matrix !== null && isShown(text, view)) {
+			smallest = Math.min(smallest, size * scaleWithin(drawing, matrix));
 		}
 	}
 	return smallest;
 };
 
 /**
- * Scales a drawn diagram so its smallest shown word is 14px on screen, as every word in the inbox
- * is, from whatever set it smaller: Mermaid's own defaults (a gantt chart's 10px), a `classDef`, a
- * transform. A diagram that grows wider than the card scrolls sideways in its box.
+ * A width in pixels, as a number (as Mermaid writes one), in px, or in pt (as Graphviz does); a
+ * percentage or anything else gives nothing.
+ */
+const pixels = (length: string | null): number | undefined => {
+	const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|pt)?\s*$/i.exec(length ?? "");
+	if (match === null) return undefined;
+	const value = Number(match[1]);
+	return match[2]?.toLowerCase() === "pt" ? (value * 4) / 3 : value;
+};
+
+/**
+ * A drawing's own box: its `viewBox`'s size, and the pixels a unit of it is drawn at by the width it
+ * declares (Graphviz declares points, a third more than its units; Mermaid, one each; a width it
+ * doesn't declare in pixels, one each). A drawing with no `viewBox` is given one around what it
+ * draws, and declared at a pixel a unit, as it was drawn: its words then scale with its size, and
+ * measuring it again reads the same box.
+ */
+const ownBox = (
+	svg: SVGSVGElement,
+): { readonly width: number; readonly height: number; readonly pixels: number } | null => {
+	const [, , width = 0, height = 0] = (svg.getAttribute("viewBox") ?? "")
+		.trim()
+		.split(/[\s,]+/)
+		.map(Number);
+	if (width > 0 && height > 0) {
+		const declared = pixels(svg.getAttribute("width"));
+		return { width, height, pixels: declared === undefined ? 1 : declared / width };
+	}
+	const drawn = svg.getBBox();
+	if (!(drawn.width > 0 && drawn.height > 0)) return null;
+	svg.setAttribute("viewBox", `${drawn.x} ${drawn.y} ${drawn.width} ${drawn.height}`);
+	svg.setAttribute("width", `${drawn.width}`);
+	svg.setAttribute("height", `${drawn.height}`);
+	return { width: drawn.width, height: drawn.height, pixels: 1 };
+};
+
+/**
+ * Sizes a drawn diagram from its own words, never from its box: at the size it declares, or larger,
+ * until its smallest shown word is 14px, as every word in the inbox is. Mermaid's own defaults set
+ * some smaller (a gantt chart's ticks are 10), and so may a `classDef` or a transform. A diagram
+ * wider than the card scrolls sideways in its box.
  *
- * Gives the scale it set (1 for none), or `null` for a diagram that would need more than four times
- * its size, which it leaves alone: its source is shown instead. A diagram not laid out yet, hidden as
- * a phone hides the ask behind its list, isn't measured: `Diagram` measures it again once it shows.
+ * Gives the scale it set, a unit to so many pixels, or `null` for a diagram whose source set a word
+ * under 3.5 units, or put one in a definition, which it leaves alone: its source is shown instead.
+ * That judges the source alone, so a diagram's box, narrow or wide, never changes it, and measuring
+ * it again sets the same size. A diagram not laid out yet, hidden as a phone hides the ask behind its
+ * list, isn't measured: `Diagram` measures it once it shows.
  */
 export const legible = (svg: SVGSVGElement): number | null => {
-	if (svg.getClientRects().length === 0) return 1;
-	const smallest = smallestWord(svg);
-	if (!Number.isFinite(smallest) || smallest >= SMALLEST - 0.01) return 1;
-	const scale = SMALLEST / smallest;
-	if (!Number.isFinite(scale) || scale > MOST) return null;
-	const { width, height } = svg.getBoundingClientRect();
-	svg.style.setProperty("width", `${width * scale}px`);
-	svg.style.setProperty("height", `${height * scale}px`);
+	// jsdom lays nothing out, and has no screen to measure against.
+	if (svg.getClientRects().length === 0 || !("getScreenCTM" in svg)) return 1;
+	const drawing = svg.getScreenCTM();
+	if (drawing === null || drawing.a * drawing.d - drawing.b * drawing.c === 0) return 1;
+	const box = ownBox(svg);
+	if (box === null) return 1;
+	const smallest = smallestWord(svg, drawing);
+	if (!(smallest >= LEAST)) return null;
+	const scale = Math.max(box.pixels, SMALLEST / smallest);
+	svg.style.setProperty("width", `${box.width * scale}px`);
+	svg.style.setProperty("height", `${box.height * scale}px`);
 	svg.style.setProperty("max-width", "none");
 	return scale;
 };
@@ -328,16 +388,14 @@ export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | 
 /** The font every diagram is set in: the page's sans, as all its text is. */
 const FONT = "system-ui, sans-serif";
 
-/** A diagram's natural size, never shrunk to fit: shrinking it would set its words under 14px. */
-const NATURAL = { useMaxWidth: false } as const;
-
 /**
  * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than
- * HTML in a `foreignObject` (which `cleanSvg` takes out), flat, at its natural size, and in the
- * inbox's greys. `secure` holds all of that against an agent's `%%{init}%%` or front matter: Mermaid
- * drops those keys from a directive, at any depth, so no source can set the theme's CSS, the
- * colours, HTML labels or a diagram shrunk to fit; `mermaidConfig` adds every font, size and weight.
- * (A source's own `classDef` and `style` still style its nodes; `legible` keeps its words 14px.)
+ * HTML in a `foreignObject` (which `cleanSvg` takes out), flat, and in the inbox's greys
+ * (`mermaidConfig` adds every diagram type at its natural size). `secure` holds all of that against
+ * an agent's `%%{init}%%` or front matter: Mermaid drops those keys from a directive, at any depth,
+ * so no source can set the theme's CSS, the colours, HTML labels or a diagram shrunk to fit;
+ * `mermaidConfig` adds every font, size and weight. (A source's own `classDef` and `style` still
+ * style its nodes; `legible` keeps its words 14px, or shows its source.)
  *
  * What Mermaid fetches while it lays a diagram out is not stopped here. It draws in the page before
  * `cleanSvg` sees the result, and a source can name a picture or a stylesheet in ways no rewriting of
@@ -370,11 +428,6 @@ export const MERMAID: MermaidConfig = {
 	look: "classic",
 	theme: "base",
 	fontFamily: FONT,
-	flowchart: NATURAL,
-	sequence: NATURAL,
-	class: NATURAL,
-	state: NATURAL,
-	er: NATURAL,
 	themeVariables: {
 		darkMode: true,
 		background: "#0f1013",
@@ -406,12 +459,48 @@ export const fontKeys = (config: object): readonly string[] => {
 };
 
 /**
- * `MERMAID` with every font, size and weight Mermaid's own defaults name added to `secure`, so no
- * directive or front matter sets one, in any diagram type, this Mermaid or a later one
- * (`sequence.messageFontSize`, `quadrantChart.xAxisLabelFontSize` and the rest).
+ * The width a gantt chart is laid out at. Mermaid otherwise lays one out as wide as the page it is
+ * drawn in, a phone's 390px or a monitor's 2,560; 1,200 is what it uses when it has no page to
+ * measure.
+ */
+const GANTT_WIDTH = 1200;
+
+/**
+ * Every diagram type at its natural size, never shrunk to fit the box it is drawn in:
+ * `useMaxWidth: false` in every section of Mermaid's config whose defaults name it, at any depth
+ * (`c4.flowchart` too), this Mermaid or a later one, and in the two sections Mermaid reads it from
+ * without naming it, `railroad` and `wardley-beta`. A gantt chart is laid out at `GANTT_WIDTH`.
+ * Each word of a drawing is then drawn at the size its source set, a unit a pixel, until `legible`
+ * sizes it.
+ */
+const naturalSize = (defaults: object): Record<string, unknown> => {
+	const walk = (value: unknown): Record<string, unknown> | undefined => {
+		if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+		const found: Record<string, unknown> = {};
+		for (const [key, inner] of Object.entries(value)) {
+			const within = key === "useMaxWidth" ? false : walk(inner);
+			if (within !== undefined) found[key] = within;
+		}
+		return Object.keys(found).length === 0 ? undefined : found;
+	};
+	const sections = walk(defaults) ?? {};
+	return {
+		...sections,
+		railroad: { useMaxWidth: false },
+		"wardley-beta": { useMaxWidth: false },
+		gantt: { ...(sections.gantt as object | undefined), useMaxWidth: false, useWidth: GANTT_WIDTH },
+	};
+};
+
+/**
+ * `MERMAID` with every diagram type at its natural size (`naturalSize`), and every font, size and
+ * weight Mermaid's own defaults name added to `secure`, so no directive or front matter sets one, in
+ * any diagram type, this Mermaid or a later one (`sequence.messageFontSize`,
+ * `quadrantChart.xAxisLabelFontSize` and the rest).
  */
 export const mermaidConfig = (defaults: object): MermaidConfig => ({
 	...MERMAID,
+	...naturalSize(defaults),
 	secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
 });
 
@@ -498,7 +587,8 @@ export function Diagram({
 			current = false;
 		};
 	}, [of, syntax, source]);
-	// A drawing whose words would need more than four times its size to read: its source shows.
+	// A drawing whose source set a word too small to read at four times its size, or put one in a
+	// definition: its source shows. That is the source's doing, so no box, narrow or wide, draws it.
 	const [unreadable, setUnreadable] = useState<string | null>(null);
 	const svg = result?.of === of && unreadable !== of ? result.svg : null;
 	const pickable = onNode !== undefined;

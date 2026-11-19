@@ -174,6 +174,64 @@ describe("a Mermaid source", () => {
 		expect(config.c4?.personFontSize).not.toBe(9);
 	});
 
+	it("lays every diagram type out at its natural size, a gantt chart at Mermaid's own width, never the page's", async () => {
+		const { default: mermaid } = await import("mermaid");
+		mermaid.initialize(mermaidConfig(mermaid.mermaidAPI.defaultConfig));
+		await mermaid.parse(
+			[
+				'%%{init: {"gantt": {"useMaxWidth": true}, "timeline": {"useMaxWidth": true}}}%%',
+				"gantt",
+				"  section Build",
+				"    Schema :a1, 2024-01-01, 7d",
+			].join("\n"),
+		);
+		const config = mermaid.mermaidAPI.getConfig() as Record<
+			string,
+			{ useMaxWidth?: boolean; useWidth?: number; flowchart?: { useMaxWidth?: boolean } }
+		>;
+		// Every section a diagram type reads `useMaxWidth` from in Mermaid 12.3: class and requirement
+		// diagrams read `state`'s, kanban `mindmap`'s, and the railroad diagrams `railroad`'s.
+		const sections = [
+			"flowchart",
+			"swimlane",
+			"agentflow",
+			"sequence",
+			"gantt",
+			"journey",
+			"state",
+			"er",
+			"pie",
+			"quadrantChart",
+			"xyChart",
+			"requirement",
+			"mindmap",
+			"ishikawa",
+			"kanban",
+			"timeline",
+			"gitGraph",
+			"c4",
+			"sankey",
+			"block",
+			"packet",
+			"treeView",
+			"architecture",
+			"eventmodeling",
+			"radar",
+			"usecase",
+			"venn",
+			"cynefin",
+			"treemap",
+			"railroad",
+			"wardley-beta",
+		];
+		expect(
+			sections.filter((section) => config[section]?.useMaxWidth !== false),
+			"shrunk to fit",
+		).toEqual([]);
+		expect(config.c4?.flowchart?.useMaxWidth).toBe(false);
+		expect(config.gantt?.useWidth).toBe(1200);
+	});
+
 	it.each([
 		[
 			"directive",

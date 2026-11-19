@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Diagram } from "../src/review/diagram.tsx";
+import { Diagram, legible } from "../src/review/diagram.tsx";
 
 /** What the mocked Mermaid draws next. */
 let drawing = "";
@@ -13,44 +13,108 @@ vi.mock("mermaid", () => ({
 }));
 
 /**
- * jsdom lays nothing out, so the geometry a browser gives is stood in for: every element 100 by 20,
- * on screen, drawn at the scale `scale` sets.
+ * jsdom lays nothing out, so the geometry a browser gives is stood in for, as Chrome works it out:
+ *
+ * - `laidOut`: how wide the card's box lays a drawing out until it is sized, as Mermaid's shrink to
+ *   fit did on a phone. A drawing with a `viewBox` is drawn at that width over its own, until its
+ *   style sets one; without a `viewBox`, a unit is a pixel, however wide the drawing is.
+ * - `own`: the transform each word is drawn through inside the drawing, as a `<g transform>` sets.
+ * - `laid`: whether the drawing is laid out at all; hidden, it has no boxes.
+ *
+ * Every word's box is 100 by 20, and the drawing's own box is as wide as its style or its box sets.
  */
-let scale = { a: 1, b: 0, c: 0, d: 1 };
+let laidOut = 100;
+let own = { a: 1, b: 0, c: 0, d: 1 };
+let laid = true;
+
+/** How many pixels one of a drawing's units is drawn at. */
+const drawnAt = (svg: SVGSVGElement) => {
+	const viewBox = svg.getAttribute("viewBox");
+	if (viewBox === null) return 1;
+	const width = Number.parseFloat(svg.style.width);
+	return (Number.isNaN(width) ? laidOut : width) / Number(viewBox.split(" ")[2]);
+};
+
+/** The `ResizeObserver`s `Diagram` sets on its box, told when the box changes. */
+let observers: ResizeObserverCallback[] = [];
+
 beforeEach(() => {
-	scale = { a: 1, b: 0, c: 0, d: 1 };
+	laidOut = 100;
+	own = { a: 1, b: 0, c: 0, d: 1 };
+	laid = true;
+	observers = [];
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			constructor(changed: ResizeObserverCallback) {
+				observers.push(changed);
+			}
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
 	vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
-		() => [{ width: 100, height: 20 }] as unknown as DOMRectList,
+		() => (laid ? [{ width: 100, height: 20 }] : []) as unknown as DOMRectList,
 	);
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		() => ({ width: 100, height: 20, x: 0, y: 0 }) as DOMRect,
-	);
+	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+		if (!laid) return { width: 0, height: 0, x: 0, y: 0 } as DOMRect;
+		if (this.localName !== "svg") return { width: 100, height: 20, x: 0, y: 0 } as DOMRect;
+		const { style } = this as SVGSVGElement;
+		const width = Number.parseFloat(style.width) || laidOut;
+		return { width, height: Number.parseFloat(style.height) || width / 5, x: 0, y: 0 } as DOMRect;
+	});
 	Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
 		configurable: true,
-		value: () => scale,
+		value(this: SVGElement) {
+			const svg = this.closest("svg");
+			const at = svg === null ? 1 : drawnAt(svg);
+			return this === svg
+				? { a: at, b: 0, c: 0, d: at, e: 0, f: 0 }
+				: { a: at * own.a, b: at * own.b, c: at * own.c, d: at * own.d, e: 0, f: 0 };
+		},
+	});
+	Object.defineProperty(SVGElement.prototype, "getBBox", {
+		configurable: true,
+		value: () => ({ x: 0, y: 0, width: 100, height: 20 }),
 	});
 });
 
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	delete (SVGElement.prototype as { getScreenCTM?: unknown }).getScreenCTM;
+	delete (SVGElement.prototype as { getBBox?: unknown }).getBBox;
 });
 
 const SOURCE = "flowchart LR\n  A --> B";
 
-/** A diagram drawn from `markup`, once its drawing has settled. */
-const drawn = async (markup: string) => {
-	drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20" viewBox="0 0 100 20">${markup}</svg>`;
+/** Lets a drawing settle: Mermaid's promise, then a frame for what an observer set off. */
+const settle = () =>
+	act(async () => {
+		await new Promise((done) => setTimeout(done, 40));
+	});
+
+/** A diagram drawn from `markup`, in an SVG with `attributes`, once its drawing has settled. */
+const drawn = async (
+	markup: string,
+	attributes = 'width="100" height="20" viewBox="0 0 100 20"',
+) => {
+	drawing = `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${markup}</svg>`;
 	const view = render(
 		<Diagram block={{ type: "diagram", syntax: "mermaid", source: SOURCE, caption: "Retries" }} />,
 	);
-	await act(async () => {
-		await new Promise((done) => setTimeout(done, 20));
-	});
+	await settle();
 	return view.container
 		.querySelector<HTMLElement>("[data-drawn]")
 		?.shadowRoot?.querySelector("svg");
+};
+
+/** Tells `Diagram` its box changed, as the browser would, and lets it measure again. */
+const resized = async () => {
+	for (const changed of observers) changed([], {} as ResizeObserver);
+	await settle();
 };
 
 it("scales a diagram up until its smallest word is 14px", async () => {
@@ -59,6 +123,37 @@ it("scales a diagram up until its smallest word is 14px", async () => {
 	);
 	expect(svg?.style.width).toBe("140px");
 	expect(svg?.style.height).toBe("28px");
+});
+
+it("sizes a diagram by the sizes its source set, however far its box shrinks it", async () => {
+	// The box shows the drawing at a fifth of its size: its 10-unit word is 2px there.
+	laidOut = 20;
+	const svg = await drawn('<text style="font-size: 10px">small</text>');
+	expect(svg?.style.width).toBe("140px");
+	expect(svg?.style.height).toBe("28px");
+});
+
+it("keeps a diagram drawn, at the same size, as its box narrows and widens", async () => {
+	laidOut = 20;
+	const svg = await drawn('<text style="font-size: 10px">small</text>');
+	for (const width of [1000, 10, 300]) {
+		laidOut = width;
+		await resized();
+		expect(screen.queryByText("flowchart LR")).toBeNull();
+		expect(svg?.isConnected).toBe(true);
+		expect(svg?.style.width).toBe("140px");
+	}
+});
+
+it("shows the source of a diagram whose smallest word is under 3.5 of its own units, however large its box draws it", async () => {
+	// The box draws it three times over: the 3-unit word would be 9px there.
+	laidOut = 300;
+	const svg = await drawn(
+		'<text style="font-size: 3px">tiny</text><text style="font-size: 15px">fine</text>',
+	);
+	expect(svg).toBeUndefined();
+	expect(screen.getByText("flowchart LR")).toBeVisible();
+	expect(screen.getByText("Retries")).toBeVisible();
 });
 
 it("shows the source of a diagram that would need more than four times its size, with its caption", async () => {
@@ -71,14 +166,13 @@ it("shows the source of a diagram that would need more than four times its size,
 });
 
 it("measures a word squashed on one axis by the axis it is squashed on", async () => {
-	scale = { a: 1, b: 0, c: 0, d: 0.1 };
+	own = { a: 1, b: 0, c: 0, d: 0.1 };
 	expect(await drawn('<text style="font-size: 15px">flat</text>')).toBeUndefined();
 });
 
-it("measures only the words it draws: none in definitions, hidden, undisplayed or transparent", async () => {
+it("measures only the words it draws: none hidden, undisplayed or transparent", async () => {
 	const svg = await drawn(
 		[
-			'<defs><text style="font-size: 1px">defined</text></defs>',
 			'<text style="font-size: 1px; visibility: hidden">hidden</text>',
 			'<text style="font-size: 1px; display: none">undisplayed</text>',
 			'<g style="opacity: 0"><text style="font-size: 1px">transparent</text></g>',
@@ -86,19 +180,72 @@ it("measures only the words it draws: none in definitions, hidden, undisplayed o
 		].join(""),
 	);
 	expect(svg).toBeDefined();
-	expect(svg?.style.width).toBe("");
+	expect(svg?.style.width).toBe("100px");
 });
 
-it("leaves a diagram drawn while hidden as it is, to measure once it shows", async () => {
-	// Under display: none a browser gives no client rects and a box of 0 by 0.
-	vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
-		() => [] as unknown as DOMRectList,
+it.each([
+	[
+		"a symbol a use draws",
+		'<defs><symbol id="w"><text style="font-size: 15px">used</text></symbol></defs><use href="#w" transform="scale(0.1)"/>',
+	],
+	[
+		"a group in its definitions a use draws",
+		'<defs><g id="w"><text style="font-size: 15px">used</text></g></defs><use href="#w" transform="scale(0.1)"/>',
+	],
+	[
+		"a pattern a fill draws",
+		'<defs><pattern id="p" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="scale(0.1)"><text style="font-size: 15px">tiled</text></pattern></defs><rect width="100" height="20" fill="url(#p)"/>',
+	],
+	[
+		"a marker a line draws",
+		'<defs><marker id="m" markerWidth="1" markerHeight="1"><text style="font-size: 15px">marked</text></marker></defs><path d="M0 0 L10 0" marker-end="url(#m)"/>',
+	],
+	[
+		"a mask a shape is drawn through",
+		'<defs><mask id="k"><text fill="white" style="font-size: 15px">masked</text></mask></defs><rect width="100" height="20" mask="url(#k)" transform="scale(0.1)"/>',
+	],
+	[
+		"a clip a shape is drawn through",
+		'<defs><clipPath id="c"><text style="font-size: 15px">clipped</text></clipPath></defs><rect width="100" height="20" clip-path="url(#c)" transform="scale(0.1)"/>',
+	],
+])(
+	"shows the source of a diagram with a word in %s, which can draw it at any size",
+	async (_where, markup) => {
+		expect(await drawn(`${markup}<text style="font-size: 15px">fine</text>`)).toBeUndefined();
+		expect(screen.getByText("flowchart LR")).toBeVisible();
+	},
+);
+
+it("keeps a diagram at the size it declares when its words already read there, as Graphviz's points do", async () => {
+	// 62pt is 82.67px: an 11.25pt word is 15px there.
+	laidOut = 62 * (4 / 3);
+	const svg = await drawn(
+		'<text style="font-size: 11.25px">node</text>',
+		'width="62pt" height="116pt" viewBox="0 0 62 116"',
 	);
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		() => ({ width: 0, height: 0, x: 0, y: 0 }) as DOMRect,
-	);
+	expect(Number.parseFloat(svg?.style.width ?? "")).toBeCloseTo(82.67, 1);
+	expect(Number.parseFloat(svg?.style.height ?? "")).toBeCloseTo(154.67, 1);
+});
+
+it("gives a drawing with no viewBox one from what it draws, so measuring it again sizes it the same", async () => {
+	// It declares 300 by 100, and draws 100 by 20 of it (getBBox).
+	const svg = await drawn('<text style="font-size: 10px">small</text>', 'width="300" height="100"');
+	expect(svg?.getAttribute("viewBox")).toBe("0 0 100 20");
+	expect(svg?.style.width).toBe("140px");
+	if (svg === undefined || svg === null) return;
+	for (let again = 0; again < 3; again += 1) legible(svg);
+	await resized();
+	expect(svg.style.width).toBe("140px");
+	expect(svg.style.height).toBe("28px");
+});
+
+it("leaves a diagram drawn while hidden as it is, and measures it once it shows", async () => {
+	laid = false;
 	const svg = await drawn('<text style="font-size: 10px">small</text>');
 	expect(svg).toBeDefined();
 	expect(svg?.style.width).toBe("");
 	expect(svg?.style.height).toBe("");
+	laid = true;
+	await resized();
+	expect(svg?.style.width).toBe("140px");
 });
