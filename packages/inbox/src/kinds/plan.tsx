@@ -323,9 +323,10 @@ function PlanDock(props: VerdictDockProps) {
 
 /**
  * A plan Claude Code finished in plan mode, for the person to approve or keep planning, as the plan
- * boards draw it (CVB-0, D27-0, D7B-0, DDL-0): its file, and the plan Rendered or Raw. A plan with any
- * line that renders to nothing (a comment, a link reference definition) opens in Raw with each such
- * line picked out under a warning, so nothing in it can pass approval unseen.
+ * boards draw it (CVB-0, D27-0, D7B-0, DDL-0): its file, and the plan Rendered or Raw. A plan with
+ * any line holding words its Rendered never draws as text (`hiddenLines`: a comment, a footnote never
+ * drawn, a link's or an image's title, among others) opens in Raw with each such line picked out
+ * under a warning, so nothing in it can pass approval unseen.
  *
  * Its comments are a review's (`Commented`): on words selected in Rendered, kept as a draft, and laid
  * out Inline as the boards open it, or Side as the person chooses with the header's switch.
@@ -341,9 +342,9 @@ export function PlanView({
 	const hidden = useMemo(
 		() =>
 			content.map((block) =>
-				block.type === "markdown" ? new Set(hiddenLines(block.text)) : new Set<number>(),
+				block.type === "markdown" ? new Set(hiddenLines(block.text, title)) : new Set<number>(),
 			),
-		[content],
+		[content, title],
 	);
 	const asPlan = useMemo(() => ({ title }), [title]);
 	const [view, setView] = useState<View>(() =>

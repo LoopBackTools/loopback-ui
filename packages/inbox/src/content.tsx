@@ -5,7 +5,7 @@ import remarkGfm from "remark-gfm";
 import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock, type LinePicks } from "./diff-view.tsx";
 import { elementOf, type HastNode, wordsOf } from "./hast.ts";
-import { isComment } from "./hidden.ts";
+import { planMarkdown } from "./hidden.ts";
 import { type Mark, marking, notesOf } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
@@ -332,58 +332,6 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 /** Markdown's elements where its checklists are live, as an update's progress is. */
 const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
 
-/**
- * Takes every HTML comment out of a plan's markdown, in a block of its own or inside a sentence, so
- * it draws as nothing, as a browser would draw it: exactly what `hiddenLines` picks out of the plan
- * in its Raw, under a warning. Any other HTML is shown as it is written. Markdown elsewhere, which
- * has no Raw to find a comment in, shows comments as written too.
- */
-const withoutComments = () => (tree: object) => {
-	const visit = (node: { children?: HastNode[] }) => {
-		if (node.children === undefined) return;
-		node.children = node.children.filter(
-			(child) => !(child.type === "raw" && isComment(child.value)),
-		);
-		for (const child of node.children) if (child.type === "element") visit(child);
-	};
-	visit(tree as { children?: HastNode[] });
-};
-
-/** An ATX heading's words, as the server reads a plan's title from its first heading. */
-const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
-
-/** A node of markdown's tree, as far as finding a plan's title in it reads it. */
-interface MarkdownNode {
-	readonly type: string;
-	readonly position?: {
-		readonly start: { readonly line: number };
-		readonly end: { readonly line: number };
-	};
-}
-
-/**
- * Leaves out of a plan's markdown the heading its title was taken from, as CVB-0 draws a plan under
- * its title: only a heading on one line that is the plan's first line, whose words are the title to
- * the letter. It takes the heading's node out of the tree it was parsed into, which `hiddenLines`
- * reads too, so nothing around it is parsed again: a comment can't swallow what was after it. A title
- * the server cut short never matches, so a long heading shows whole.
- */
-const withoutTitle =
-	(title: string) =>
-	() =>
-	(tree: { children: MarkdownNode[] }, file: { readonly value: unknown }) => {
-		const heading = tree.children[0];
-		const at = heading?.position?.start.line;
-		if (heading?.type !== "heading" || at === undefined || heading.position?.end.line !== at)
-			return;
-		const lines = String(file.value).split(/\r\n|\r|\n/);
-		if (at !== lines.findIndex((line) => line.trim() !== "") + 1) return;
-		const words = HEADING.exec(lines[at - 1] ?? "")?.[1]
-			?.replace(/\s+/g, " ")
-			.trim();
-		if (words === title) tree.children.splice(0, 1);
-	};
-
 const NO_MARKS: readonly Mark[] = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
@@ -396,8 +344,8 @@ const CHECKING = [checking];
  * to tick, a fenced block a command and a quote a message to pass on, each with Copy. A review's
  * comments are never drawn on steps. With `live`, its task lists are checklists of work under way, as
  * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
- * progress. With `plan`, it is a plan's: an HTML comment in it draws as nothing, as `hiddenLines`
- * flags it, and the heading its title was taken from is left out.
+ * progress. With `plan`, it is a plan's, drawn with `planMarkdown`: an HTML comment in it draws as
+ * nothing, and the heading its title was taken from is left out, exactly as `hiddenLines` measures.
  */
 export function Prose({
 	text,
@@ -446,10 +394,13 @@ export function Prose({
 				: marked.length === 0
 					? NO_PLUGINS
 					: [marking(marked, QUOTED)];
+		// A plan's is drawn as `hiddenLines` measures it, from the one definition both use.
+		const pipeline = title === undefined ? undefined : planMarkdown(title);
 		return (
 			<Markdown
-				remarkPlugins={title === undefined ? REMARK : [remarkGfm, withoutTitle(title)]}
-				rehypePlugins={title === undefined ? rehype : [withoutComments, ...rehype]}
+				remarkPlugins={pipeline?.remarkPlugins ?? REMARK}
+				{...(pipeline === undefined ? {} : { remarkRehypeOptions: pipeline.remarkRehypeOptions })}
+				rehypePlugins={pipeline === undefined ? rehype : [...pipeline.rehypePlugins, ...rehype]}
 				components={
 					steps
 						? stepComponents

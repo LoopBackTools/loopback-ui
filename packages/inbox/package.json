@@ -39,12 +39,12 @@
 	"dependencies": {
 		"@phosphor-icons/react": "catalog:",
 		"@viz-js/viz": "catalog:",
-		"mdast-util-from-markdown": "catalog:",
-		"mdast-util-gfm": "catalog:",
 		"mermaid": "catalog:",
-		"micromark-extension-gfm": "catalog:",
 		"react-markdown": "catalog:",
-		"remark-gfm": "catalog:"
+		"remark-gfm": "catalog:",
+		"remark-parse": "catalog:",
+		"remark-rehype": "catalog:",
+		"unified": "catalog:"
 	},
 	"devDependencies": {
 		"@cloudflare/kumo": "catalog:",

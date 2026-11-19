@@ -38,9 +38,9 @@ catalog:
   "@viz-js/viz": 3.31.0
   react-router: 8.3.0
   remark-gfm: 4.0.1
-  mdast-util-from-markdown: 2.1.0
-  micromark-extension-gfm: 3.0.0
-  mdast-util-gfm: 3.1.0
+  unified: 11.0.5
+  remark-parse: 11.0.0
+  remark-rehype: 11.1.2
   vite: 8.3.5
   "@vitejs/plugin-react": 6.1.2
   jsdom: 30.1.3
