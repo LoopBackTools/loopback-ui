@@ -101,7 +101,9 @@ export function DockButton({
 					? // Each takes an equal share of its row, Dismiss too, as ASS-0 draws them: a row wraps
 						// where its moves' words no longer fit side by side.
 						"h-11 basis-0 grow justify-center px-3 text-[15px] leading-[22px]"
-					: `h-[38px] text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "px-3.5"}`
+					: // Dismiss's icon sits 12 from its edge (BUB-0); every other move's words or icon, 14,
+						// Cancel's among them (C3H-0).
+						`h-[38px] text-[15px] leading-[22px] ${tone === "ghost" && icon !== undefined ? "px-3" : "px-3.5"}`
 			} ${buttonTone[tone]}`}
 		>
 			{loading ? (
@@ -153,7 +155,8 @@ export const fit = (box: HTMLTextAreaElement, max: number) => {
 
 /**
  * The dock's box for words: one line until written in, growing to eight before it scrolls. A
- * phone's is set at 16px, as a phone zooms into a box set smaller.
+ * phone's is set at 16px, as a phone zooms into a box set smaller. A `tall` one starts at two lines'
+ * height and more, as BYP-0's box for why the person can't do an action does.
  */
 export function DockField({
 	value,
@@ -161,6 +164,7 @@ export function DockField({
 	label,
 	placeholder,
 	disabled,
+	tall = false,
 	ref,
 }: {
 	readonly value: string;
@@ -168,6 +172,7 @@ export function DockField({
 	readonly label: string;
 	readonly placeholder: string;
 	readonly disabled: boolean;
+	readonly tall?: boolean;
 	/** The box itself, for a move that takes the person to it. */
 	readonly ref?: Ref<HTMLTextAreaElement>;
 }) {
@@ -189,8 +194,8 @@ export function DockField({
 			disabled={disabled}
 			rows={1}
 			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line disabled:opacity-60 ${
-				phone ? "min-h-12 text-[16px] leading-6" : "min-h-[46px] text-[15px] leading-[22px]"
-			}`}
+				phone ? "text-[16px] leading-6" : "text-[15px] leading-[22px]"
+			} ${tall ? "min-h-[76px]" : phone ? "min-h-12" : "min-h-[46px]"}`}
 		/>
 	);
 }

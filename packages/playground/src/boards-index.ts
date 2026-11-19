@@ -87,6 +87,20 @@ const WRITING_ON_THE_PHONE = [
 /** The third of 8FL-0's questions, while it waits to be opened. */
 const OPEN_CHECKS = "Checks: What should run before each deploy? Pick any.";
 
+const REQUEST_ACTION = "Agent tools · request_action";
+
+/** On screen once BOQ-0's steps have drawn: the command in the third. */
+const STEPS_READY = "wrangler secret put STRIPE_WEBHOOK_SECRET";
+
+/** BOQ-0's first two steps ticked, by the words their boxes are named by. */
+const TICK_TWO = [
+	{
+		click:
+			"In Stripe, open Developers, then Webhooks, and select the billing-api production endpoint.",
+	},
+	{ click: "Reveal its signing secret and copy it." },
+] as const;
+
 // Each review board names its layout as its first step: the harness's browser keeps the person's
 // choice from one board to the next, as a person's would.
 export const BOARDS: readonly Board[] = [
@@ -304,6 +318,58 @@ export const BOARDS: readonly Board[] = [
 			},
 			{ click: "Comment" },
 		],
+	},
+	// An action's steps, the first two ticked, with the command to run in the third.
+	{
+		id: "BOQ-0",
+		page: REQUEST_ACTION,
+		path: "/w/boards/asks/b-boq",
+		viewport: "desktop",
+		ready: STEPS_READY,
+		steps: TICK_TWO,
+	},
+	// Every step ticked, and a secret pasted into the reply: the warning under the box.
+	{
+		id: "BU8-0",
+		page: REQUEST_ACTION,
+		path: "/w/boards/asks/b-bu8",
+		viewport: "desktop",
+		ready: STEPS_READY,
+		steps: [
+			...TICK_TWO,
+			{ click: "From the billing-api folder, run this and paste the secret when it asks." },
+			{ type: "It's in. The secret is whsec_8f3KqP2LmZx9Tn4", into: COMMENT },
+		],
+	},
+	// The person can't: the dock asks why, and they say.
+	{
+		id: "BYP-0",
+		page: REQUEST_ACTION,
+		path: "/w/boards/asks/b-byp",
+		viewport: "desktop",
+		ready: STEPS_READY,
+		steps: [
+			...TICK_TWO,
+			{ click: "Can't do this" },
+			{ type: "I don't have access to production Stripe. Priya does.", into: "Can't do this" },
+		],
+	},
+	// The agent's other way, after the person couldn't: the Changed line, quoting why.
+	{
+		id: "C3K-0",
+		page: REQUEST_ACTION,
+		path: "/w/boards/asks/b-c3k",
+		viewport: "desktop",
+		ready: "Press Done when she says it's in.",
+	},
+	// BOQ-0 on a phone: the command's Copy under it, and the dock's moves on two rows.
+	{
+		id: "C8S-0",
+		page: REQUEST_ACTION,
+		path: "/w/boards/asks/b-c8s",
+		viewport: "phone",
+		ready: STEPS_READY,
+		steps: TICK_TWO,
 	},
 	// A permission to run a command. The sidebar until Task 11 draws the permission.
 	{

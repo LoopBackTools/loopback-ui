@@ -1,5 +1,5 @@
 import { type Entry, hasWords, type QuestionAnswer, type Reply } from "@loopbacktools/client";
-import { type KnownAsk, lastChange } from "./asks.ts";
+import { cantBefore, type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { age, useNow } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
@@ -120,8 +120,9 @@ const onlyComments = (entry: Entry): boolean =>
 /**
  * What the person and the agent have said on an ask so far, then, while the agent owes the next move,
  * that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
- * last changed the ask, `changeShown` leaves that turn out, so it isn't said twice. Where a review's
- * comments are drawn on it, `notesShown` leaves out a request for changes made of comments alone.
+ * last changed the ask, and the person's "can't" that the change answered, `changeShown` leaves those
+ * turns out, so neither is said twice. Where a review's comments are drawn on it, `notesShown` leaves
+ * out a request for changes made of comments alone.
  */
 export function Thread({
 	ask,
@@ -134,10 +135,12 @@ export function Thread({
 }) {
 	const now = useNow();
 	const change = changeShown ? lastChange(ask) : undefined;
+	const cant = changeShown ? cantBefore(ask) : undefined;
 	const turns = ask.thread.filter(
 		(entry) =>
 			(entry.author === "human" || agentSaid(entry) !== "") &&
 			!(notesShown && onlyComments(entry)) &&
+			!(cant !== undefined && entry.author === "human" && entry.at === cant.at) &&
 			(change === undefined ||
 				entry.author !== "agent" ||
 				entry.replaced === undefined ||

@@ -1,0 +1,359 @@
+import type { ActionAsk, Ask, Reply } from "@loopbacktools/client";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Host } from "./host.tsx";
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const STEPS = `1. Open the Loopback vault in 1Password.
+2. Make the item from the Loopback folder:
+
+   \`\`\`
+   op item create --vault Loopback
+   \`\`\`
+3. Tell Sam it's there:
+
+   > The Stripe test key is in the Loopback vault, under Stripe test.
+`;
+
+/** An action of three steps: a command to run in the second, a message to pass on in the third. */
+const action: ActionAsk = {
+	id: "a-vault",
+	kind: "action",
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	blocking: "testing the webhook retries",
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	thread: [],
+	createdAt: minutesAgo(3),
+	updatedAt: minutesAgo(3),
+	prompt: { title: "Add the Stripe test key to the Loopback vault", steps: STEPS },
+};
+
+/**
+ * The same action at version 2, after the person said they couldn't: the agent found another way,
+ * and said why as it changed the steps.
+ */
+const otherWay: ActionAsk = {
+	...action,
+	version: 2,
+	updatedAt: minutesAgo(1),
+	prompt: {
+		title: "Ask Priya to add the Stripe test key",
+		steps:
+			"1. Send Priya this message.\n\n   > Could you add the Stripe test key to the Loopback vault?\n2. Press Done when she says it's in.\n",
+	},
+	thread: [
+		{
+			author: "human",
+			reply: {
+				outcome: "cant_do",
+				version: 1,
+				reason: "I don't have access to that vault. Priya does.",
+			},
+			at: minutesAgo(2),
+		},
+		{
+			author: "agent",
+			message: "You don't have the vault, so this now goes through Priya, who does.",
+			replaced: { kind: "action", version: 1, prompt: action.prompt },
+			at: minutesAgo(1),
+		},
+	],
+};
+
+let calls: string[] = [];
+let sent: { url: string; reply: Reply }[] = [];
+
+beforeEach(() => {
+	calls = [];
+	sent = [];
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		calls.push(url);
+		if (!url.endsWith("/reply")) return new Response(null, { status: 404 });
+		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+		return Response.json({ ...action, status: "closed" });
+	});
+});
+
+afterEach(() => {
+	cleanup();
+	// What the person ticks and writes is kept in this browser; no test's is another's.
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: Ask) =>
+	render(
+		<Host>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** Every request the inbox made but the one asking who is signed in, which any ask makes. */
+const fetches = () => calls.filter((url) => !url.endsWith("/whoami"));
+
+/** A step's box, by the words of its step. */
+const step = (words: RegExp) => screen.getByRole("checkbox", { name: words });
+
+/** The command in the second step. */
+const codeBlock = () => screen.getByRole("figure", { name: "Command" });
+
+/** What the person copied last. */
+const clipboard = () => navigator.clipboard.readText();
+
+/** The dock's box, while it takes a comment or a question back. */
+const comment = () => screen.getByRole("textbox", { name: "Comment" });
+
+describe("the steps", () => {
+	it("ticks steps in this browser alone", async () => {
+		const user = userEvent.setup();
+		show(action);
+		expect(screen.getByText("0 of 3 steps ticked")).toBeVisible();
+		await user.click(step(/Open the Loopback vault/));
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
+		expect(fetches()).toHaveLength(0);
+
+		cleanup();
+		show(action);
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		expect(step(/Make the item from the Loopback folder/)).not.toBeChecked();
+		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("names each step's box by its own words, not by the command or message under it", () => {
+		show(action);
+		expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual([
+			"Open the Loopback vault in 1Password.",
+			"Make the item from the Loopback folder:",
+			"Tell Sam it's there:",
+		]);
+	});
+
+	it("unticks a step ticked by mistake", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(step(/Tell Sam/));
+		await user.click(step(/Tell Sam/));
+		expect(step(/Tell Sam/)).not.toBeChecked();
+		expect(screen.getByText("0 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("starts the ticks afresh on the agent's new steps", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(step(/Open the Loopback vault/));
+		cleanup();
+		show(otherWay);
+		expect(step(/Send Priya this message/)).not.toBeChecked();
+		expect(screen.getByText("0 of 2 steps ticked")).toBeVisible();
+	});
+
+	it("copies a command", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(within(codeBlock()).getByRole("button", { name: /Copy/ }));
+		expect(await clipboard()).toBe("op item create --vault Loopback");
+		expect(within(codeBlock()).getByRole("button", { name: /Copied/ })).toBeVisible();
+	});
+
+	it("copies a message the agent wrote to pass on", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const message = screen.getByRole("figure", { name: "Message" });
+		await user.click(within(message).getByRole("button", { name: /Copy/ }));
+		expect(await clipboard()).toBe(
+			"The Stripe test key is in the Loopback vault, under Stripe test.",
+		);
+	});
+
+	it("copies nothing, and breaks nothing, where the browser has no clipboard", async () => {
+		const user = userEvent.setup();
+		// Outside a secure context, as a self-hosted inbox on plain http is, the browser has none.
+		Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+		const errors: unknown[] = [];
+		const caught = (event: ErrorEvent) => errors.push(event.error);
+		window.addEventListener("error", caught);
+		const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			show(action);
+			await user.click(within(codeBlock()).getByRole("button", { name: /Copy/ }));
+			expect(errors).toEqual([]);
+			expect(within(codeBlock()).getByRole("button", { name: "Copy" })).toBeVisible();
+		} finally {
+			window.removeEventListener("error", caught);
+			quiet.mockRestore();
+		}
+	});
+});
+
+describe("the dock", () => {
+	it("marks it done with a note", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(step(/Open the Loopback vault/));
+		await user.type(comment(), "item Stripe test");
+		await user.click(screen.getByRole("button", { name: /^Done/ }));
+		expect(sent[0]?.reply).toEqual({ outcome: "done", version: 1, note: "item Stripe test" });
+		expect(sent).toHaveLength(1);
+	});
+
+	it("marks it done with ⌘↵, with no note where nothing is written", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent[0]?.reply).toEqual({ outcome: "done", version: 1 });
+	});
+
+	it("asks why when they can't, and sends the reason", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		const why = screen.getByRole("textbox", { name: "Can't do this" });
+		expect(why).toHaveFocus();
+		expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
+		expect(screen.getByRole("button", { name: /^Send/ })).toBeDisabled();
+		await user.type(why, "no access to that vault");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "cant_do",
+			version: 1,
+			reason: "no access to that vault",
+		});
+	});
+
+	it("goes back to Done with Cancel, keeping what was written", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.type(comment(), "no access to that vault");
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		expect(screen.getByRole("textbox", { name: "Can't do this" })).toHaveValue(
+			"no access to that vault",
+		);
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(comment()).toHaveValue("no access to that vault");
+		expect(screen.getByRole("button", { name: /^Done/ })).toBeEnabled();
+		expect(sent).toHaveLength(0);
+	});
+
+	it("asks back with the comment's words", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		expect(comment()).toHaveFocus();
+		expect(sent).toHaveLength(0);
+		await user.type(comment(), "Which vault, the team's or mine?");
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			question: "Which vault, the team's or mine?",
+		});
+	});
+
+	it("dismisses it", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
+	});
+
+	it("warns before a reply that looks like a secret goes", async () => {
+		const user = userEvent.setup();
+		show(action);
+		expect(screen.queryByRole("status")).toBeNull();
+		await user.type(comment(), "sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH");
+		expect(screen.getByRole("status")).toBeVisible(); // the board's warning
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"That looks like a secret. Replies are stored, so it's safer left out.",
+		);
+	});
+
+	it("takes the secret out of the reply with Remove it, keeping the rest", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.type(comment(), "It's in. The secret is whsec_8f3KqP2LmZx9Tn4");
+		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
+		expect(comment()).toHaveValue("It's in. The secret is");
+		expect(screen.queryByRole("status")).toBeNull();
+	});
+
+	it("warns of a secret in the reason too", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		await user.type(screen.getByRole("textbox", { name: "Can't do this" }), "AKIAIOSFODNN7EXAMPLE");
+		expect(screen.getByRole("status")).toBeVisible();
+	});
+});
+
+describe("another way, after can't", () => {
+	it("shows the other way with the Changed line", () => {
+		show(otherWay);
+		expect(screen.getByText(/Changed .* ago/)).toBeVisible();
+		expect(
+			screen.getByText("You don't have the vault, so this now goes through Priya, who does."),
+		).toBeVisible();
+		expect(
+			screen.getByText("You said: I don't have access to that vault. Priya does."),
+		).toBeVisible();
+		// Said once, in the Changed line: not again in the thread under the steps.
+		expect(screen.queryByText(/couldn't do this/)).toBeNull();
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			"Ask Priya to add the Stripe test key",
+		);
+	});
+
+	it("answers the new version", async () => {
+		const user = userEvent.setup();
+		show(otherWay);
+		await user.click(screen.getByRole("button", { name: /^Done/ }));
+		expect(sent[0]?.reply).toEqual({ outcome: "done", version: 2 });
+	});
+});
+
+describe("once it isn't the person's move", () => {
+	it("shows the steps and the thread with no dock while the agent answers", () => {
+		show({
+			...action,
+			status: "awaiting_agent",
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Which vault?" },
+					at: minutesAgo(1),
+				},
+			],
+		});
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			"Add the Stripe test key to the Loopback vault",
+		);
+		expect(screen.getByText("op item create --vault Loopback")).toBeVisible();
+		expect(screen.getByText("Which vault?")).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
+	});
+
+	it("shows what the person said when it closed", () => {
+		show({
+			...action,
+			status: "closed",
+			closedAt: minutesAgo(1),
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "done", version: 1, note: "item Stripe test" },
+					at: minutesAgo(1),
+				},
+			],
+		});
+		expect(screen.getByText("You marked this done")).toBeVisible();
+		expect(screen.getByText("item Stripe test")).toBeVisible();
+		expect(screen.queryByRole("checkbox")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+	});
+});

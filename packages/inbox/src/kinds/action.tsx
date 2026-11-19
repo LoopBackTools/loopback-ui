@@ -1,0 +1,308 @@
+import type { ActionAsk, ReplyBody } from "@loopbacktools/client";
+import { ChatTeardropText, Check, Prohibit, Warning } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lastChange } from "../asks.ts";
+import { BODY, Prose, type Ticks } from "../content.tsx";
+import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { CardHeader, ChangedLine, Frame } from "../frame.tsx";
+import { useWide } from "../hooks.ts";
+import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
+import { useSend } from "../send.ts";
+import { Thread } from "../thread.tsx";
+
+/**
+ * What the agent needs done, at the size of a headline: 34/42 on a wide screen as every card's title,
+ * and 26/32 on a phone, as C8S-0 sets it.
+ */
+const TITLE =
+	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]";
+
+/** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
+const STEPS =
+	"text-[16px] text-kumo-default [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
+
+/** Ticks as this browser keeps them: on the version of the steps they were made on. */
+interface KeptTicks {
+	readonly version: number;
+	readonly items: readonly number[];
+}
+
+/** Ticks as they were kept, for `version`: none, where they were made on other steps. */
+const keptTicks =
+	(version: number) =>
+	(kept: unknown): KeptTicks => {
+		const { version: on, items } = (kept ?? {}) as {
+			readonly version?: unknown;
+			readonly items?: unknown;
+		};
+		return on === version && Array.isArray(items)
+			? {
+					version,
+					items: items.filter((item): item is number => Number.isInteger(item) && item >= 0),
+				}
+			: { version, items: [] };
+	};
+
+/**
+ * The person's ticks on an action's steps, kept in this browser (`useDraft` part `ticks`) and never
+ * sent. They hold for the version they were made on: the agent's new steps start with none ticked.
+ * The second of the pair takes every tick away.
+ */
+const useTicks = (ask: ActionAsk): readonly [Ticks, () => void] => {
+	const empty = useMemo((): KeptTicks => ({ version: ask.version, items: [] }), [ask.version]);
+	const [kept, keep] = useDraft(draftKey(ask, "ticks"), keptTicks(ask.version), empty);
+	const ticked = new Set(kept.items);
+	const toggle = (item: number) =>
+		keep({
+			version: ask.version,
+			items: ticked.has(item)
+				? kept.items.filter((each) => each !== item)
+				: [...kept.items, item].toSorted((a, b) => a - b),
+		});
+	return [{ ticked, toggle }, () => keep(empty)];
+};
+
+/**
+ * The top of an action's card: who asked and whose move it is; what changed, where the agent
+ * changed the steps, above the title as C3K-0 places it; then the title, what to do.
+ */
+function Head({ ask }: { readonly ask: ActionAsk }) {
+	return (
+		<header className="flex flex-col">
+			<CardHeader ask={ask} />
+			{lastChange(ask) === undefined ? null : (
+				<div className="pb-4 md:pb-[22px]">
+					<ChangedLine ask={ask} />
+				</div>
+			)}
+			<h1 className={TITLE}>{ask.prompt.title}</h1>
+		</header>
+	);
+}
+
+/**
+ * How many steps an action has, as they are drawn: every list item of its steps, which is every box
+ * to tick. Counted once they are on screen, before the screen is painted.
+ */
+const useStepCount = (steps: string | undefined) => {
+	const drawn = useRef<HTMLDivElement | null>(null);
+	const [count, setCount] = useState(0);
+	useLayoutEffect(() => {
+		setCount(
+			steps === undefined ? 0 : (drawn.current?.querySelectorAll("[data-step]").length ?? 0),
+		);
+	}, [steps]);
+	return [drawn, count] as const;
+};
+
+/**
+ * An ask to do something outside the inbox. Its steps carry boxes the person ticks as they go, kept
+ * in this browser alone; a command and a message to pass on each have Copy. While it is the person's
+ * move the dock takes a note with Done, or why with Can't do this; Ask back and Dismiss as every ask
+ * has. Once the agent finds another way after a "can't", the Changed line says so, quoting why.
+ */
+export function ActionView({
+	ask,
+	onReplied,
+}: {
+	readonly ask: ActionAsk;
+	readonly onReplied: () => void;
+}) {
+	if (ask.status === "awaiting_human") return <Doing ask={ask} onReplied={onReplied} />;
+	return <Settled ask={ask} />;
+}
+
+/**
+ * An action that isn't the person's move: the agent owes the next one, and the steps still tick
+ * while it does; or it is closed, and its steps are only read.
+ */
+function Settled({ ask }: { readonly ask: ActionAsk }) {
+	const [ticks] = useTicks(ask);
+	const { steps } = ask.prompt;
+	return (
+		<Frame>
+			<Head ask={ask} />
+			{steps === undefined ? null : (
+				<div className="pt-5 md:pt-7">
+					{ask.status === "closed" ? (
+						<Prose text={steps} className={BODY} />
+					) : (
+						<Prose text={steps} className={STEPS} ticks={ticks} />
+					)}
+				</div>
+			)}
+			<Thread ask={ask} changeShown />
+		</Frame>
+	);
+}
+
+function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied: () => void }) {
+	const [ticks, untick] = useTicks(ask);
+	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
+	// Whether the dock asks why the person can't: its box then takes the reason, and Send sends it.
+	const [cant, setCant] = useState(false);
+	const { sending, error, send } = useSend(ask, onReplied);
+	const busy = sending !== null;
+	const words = comment.trim();
+	const wide = useWide();
+	const { steps } = ask.prompt;
+	const [drawn, count] = useStepCount(steps);
+	const ticked = [...ticks.ticked].filter((item) => item < count).length;
+
+	// The box takes focus as the dock turns to asking why and back, and when a move needs words in
+	// it: after the render that turns it, so the box is the one now asking.
+	const box = useRef<HTMLTextAreaElement | null>(null);
+	const focusBox = useRef(false);
+	useEffect(() => {
+		if (!focusBox.current) return;
+		focusBox.current = false;
+		box.current?.focus();
+	});
+	const turn = (asking: boolean) => {
+		focusBox.current = true;
+		setCant(asking);
+	};
+
+	const clear = () => {
+		setComment("");
+		untick();
+	};
+	const reply = async (key: string, body: ReplyBody, after: () => void) => {
+		if (await send(key, body)) after();
+	};
+	const done = () =>
+		void reply(
+			"done",
+			{ outcome: "done", version: ask.version, ...(words === "" ? {} : { note: words }) },
+			clear,
+		);
+	const cantDo = () => {
+		if (words === "") return;
+		void reply("cant", { outcome: "cant_do", version: ask.version, reason: words }, clear);
+	};
+	const askBack = () => {
+		if (words === "") {
+			box.current?.focus();
+			return;
+		}
+		void reply("ask", { outcome: "follow_up", question: words }, () => setComment(""));
+	};
+	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
+	useSendKey(cant ? (words === "" ? null : cantDo) : done, busy);
+
+	const warning = looksLikeSecret(comment) ? (
+		// An output is a status: assistive technology says the warning as it appears.
+		<output className="flex items-center gap-2.5 rounded-[10px] border border-(--loopback-caution-edge,var(--color-kumo-warning)) bg-(--loopback-caution,var(--color-kumo-warning-tint)) px-3 py-2.5">
+			<Warning
+				aria-hidden
+				size={18}
+				weight="bold"
+				className="shrink-0 text-(--loopback-caution-mark,var(--text-color-kumo-warning))"
+			/>
+			<span className="min-w-0 flex-1 text-[15px] leading-[22px] text-(--loopback-caution-text,var(--text-color-kumo-warning))">
+				That looks like a secret. Replies are stored, so it's safer left out.
+			</span>
+			<button
+				type="button"
+				onClick={() => {
+					setComment(withoutSecrets(comment));
+					box.current?.focus();
+				}}
+				className="shrink-0 cursor-pointer text-[15px] leading-[22px] font-semibold text-kumo-default hover:underline"
+			>
+				Remove it
+			</button>
+		</output>
+	) : null;
+
+	return (
+		<Frame
+			dock={
+				<Dock
+					phone={!wide}
+					error={error}
+					aside={
+						cant ? (
+							<span className="text-[15px] leading-5 font-semibold text-kumo-default">
+								Can't do this
+							</span>
+						) : count > 0 ? (
+							`${ticked} of ${count} steps ticked`
+						) : null
+					}
+					field={
+						<>
+							<DockField
+								ref={box}
+								label={cant ? "Can't do this" : "Comment"}
+								placeholder={cant ? "Why can't you?" : "Add a comment, or ask a question back"}
+								value={comment}
+								onChange={setComment}
+								disabled={busy}
+								tall={cant}
+							/>
+							{warning}
+						</>
+					}
+				>
+					{cant ? (
+						<>
+							<DockButton
+								tone="primary"
+								keys
+								loading={sending === "cant"}
+								disabled={busy || words === ""}
+								onClick={cantDo}
+							>
+								Send
+							</DockButton>
+							<DockButton tone="ghost" disabled={busy} onClick={() => turn(false)}>
+								Cancel
+							</DockButton>
+						</>
+					) : (
+						<>
+							<DockButton
+								tone="primary"
+								icon={<Check size={16} weight="bold" />}
+								keys
+								loading={sending === "done"}
+								disabled={busy}
+								onClick={done}
+							>
+								Done
+							</DockButton>
+							<DockButton
+								tone="secondary"
+								icon={<Prohibit size={16} />}
+								disabled={busy}
+								onClick={() => turn(true)}
+							>
+								Can't do this
+							</DockButton>
+							<DockButton
+								tone="secondary"
+								icon={<ChatTeardropText size={16} />}
+								loading={sending === "ask"}
+								disabled={busy}
+								onClick={askBack}
+							>
+								Ask back
+							</DockButton>
+							<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
+						</>
+					)}
+				</Dock>
+			}
+		>
+			<Head ask={ask} />
+			{steps === undefined ? null : (
+				<div ref={drawn} className="pt-5 md:pt-7">
+					<Prose text={steps} className={STEPS} ticks={ticks} />
+				</div>
+			)}
+			<Thread ask={ask} changeShown />
+		</Frame>
+	);
+}

@@ -152,6 +152,23 @@ describe("a review's blocks", () => {
 		expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
 	});
 
+	it("draws a one-line fence with no language as code too, with a Copy button", async () => {
+		const user = userEvent.setup();
+		show({
+			...review,
+			prompt: {
+				title: "A command",
+				content: [
+					{ type: "markdown", text: "Run this:\n\n```\nwrangler deploy\n```\n\nThen `wait`." },
+				],
+			},
+		});
+		expect(screen.getByText("wrangler deploy", { selector: "pre code" })).toBeVisible();
+		expect(screen.getByText("wait", { selector: "p > code" })).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Copy" }));
+		expect(await navigator.clipboard.readText()).toBe("wrangler deploy");
+	});
+
 	it("outlines an image's regions by their labels", async () => {
 		show();
 		expect(await screen.findByRole("img", { name: "Pricing card › CTA" })).toBeInTheDocument();

@@ -8,9 +8,39 @@ import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
 
-/** The text inside a markdown node, which react-markdown hands over as children. */
-const textOf = (node: ReactNode): string =>
-	typeof node === "string" ? node : Array.isArray(node) ? node.map(textOf).join("") : "";
+/** A node of the HTML tree react-markdown draws markdown from, as far as these components read it. */
+interface HastElement {
+	readonly type: "element";
+	tagName: string;
+	properties: Record<string, unknown>;
+	children: HastNode[];
+}
+type HastNode =
+	| HastElement
+	| { readonly type: "text"; readonly value: string }
+	| { readonly type: "comment" | "doctype" | "raw" };
+
+/** The words of a node, as they are written: a line break as a new line. */
+const wordsOf = (node: HastNode): string =>
+	node.type === "text"
+		? node.value
+		: node.type === "element"
+			? node.tagName === "br"
+				? "\n"
+				: node.children.map(wordsOf).join("")
+			: "";
+
+/** The node react-markdown hands a component, as the tree it draws from has it. */
+const elementOf = (node: unknown): HastElement | undefined => {
+	const element = node as Partial<HastElement> | undefined;
+	return element?.type === "element" && Array.isArray(element.children)
+		? (element as HastElement)
+		: undefined;
+};
+
+/** The code a fenced block holds, without the line break the fence ends it with. */
+const fencedOf = (node: unknown): string =>
+	(elementOf(node)?.children ?? []).map(wordsOf).join("").replace(/\n$/, "");
 
 const markdownComponents: Components = {
 	a: ({ href, children }) => (
@@ -18,13 +48,9 @@ const markdownComponents: Components = {
 			{children}
 		</a>
 	),
-	pre: ({ children }) => <>{children}</>,
-	code: ({ className, children }) => {
-		const language = /language-(\S+)/.exec(className ?? "")?.[1];
-		const source = textOf(children).replace(/\n$/, "");
-		if (language === undefined && !source.includes("\n")) return <code>{children}</code>;
-		return <PlainCode code={source} />;
-	},
+	// A fenced block, with or without a language, on one line or several. Code in a sentence stays in
+	// it: only a fence is drawn inside a `pre`.
+	pre: ({ node }) => <PlainCode code={fencedOf(node)} />,
 };
 
 /**
@@ -141,16 +167,205 @@ const passageComponents: Components = {
 /** Markdown's elements where a review's comments are drawn in it. */
 const markedComponents: Components = { ...markdownComponents, ...passageComponents };
 
+/**
+ * Which of an action's steps the person has ticked, by each step's number (its list items counted
+ * in order from 0), and how a tick is made or taken back. Ticks are the person's own: kept in their
+ * browser, never sent.
+ */
+export interface Ticks {
+	readonly ticked: ReadonlySet<number>;
+	readonly toggle: (item: number) => void;
+}
+
+/** The ticks of the steps being drawn, read by each step. */
+const TicksContext = createContext<Ticks | null>(null);
+
+/** Where `stepping` writes a list item's number, and the words its box is named by. */
+const STEP = "dataStep";
+const STEP_NAME = "dataStepName";
+
+/** What stands as a block in a list item: the rest is words, which `stepping` gathers into paragraphs. */
+const BLOCKS = new Set([
+	"p",
+	"pre",
+	"ul",
+	"ol",
+	"blockquote",
+	"table",
+	"h1",
+	"h2",
+	"h3",
+	"h4",
+	"h5",
+	"h6",
+	"hr",
+	"div",
+]);
+
+/** What in a list item is not its own words: a list of steps under it, a command, a message. */
+const NOT_ITS_WORDS = new Set(["ul", "ol", "pre", "blockquote"]);
+
+/** Whitespace as a reader sees it: each run one space, none at the ends. */
+const collapse = (words: string): string => words.replace(/\s+/g, " ").trim();
+
+/**
+ * Numbers an action's steps (every list item, in order, from 0, a step's own steps after it) and
+ * names each by its own words, without the steps, command or message under it. A list item's words
+ * are gathered into paragraphs, so they flow as a line beside its box, and markdown's own task box
+ * gives way to the step's.
+ */
+const stepping = () => (tree: object) => {
+	let next = 0;
+	const visit = (node: HastNode) => {
+		if (node.type !== "element") return;
+		if (node.tagName === "li") {
+			const children = node.children.filter(
+				(child) => !(child.type === "element" && child.tagName === "input"),
+			);
+			node.properties[STEP] = next;
+			node.properties[STEP_NAME] = collapse(
+				children
+					.filter((child) => !(child.type === "element" && NOT_ITS_WORDS.has(child.tagName)))
+					.map(wordsOf)
+					.join(" "),
+			);
+			next += 1;
+			const gathered: HastNode[] = [];
+			let words: HastNode[] = [];
+			const flush = () => {
+				if (words.map(wordsOf).join("").trim() !== "") {
+					gathered.push({ type: "element", tagName: "p", properties: {}, children: words });
+				}
+				words = [];
+			};
+			for (const child of children) {
+				if (child.type === "element" && BLOCKS.has(child.tagName)) {
+					flush();
+					gathered.push(child);
+				} else words.push(child);
+			}
+			flush();
+			node.children = gathered;
+		}
+		for (const child of node.children) visit(child);
+	};
+	for (const child of (tree as { readonly children: HastNode[] }).children) visit(child);
+};
+
+/**
+ * A box of something to copy whole, as BOQ-0 and C3K-0 draw a command and a message: on the figure's
+ * dark ground, with Copy beside it, or under it on a phone (C8S-0).
+ */
+const COPYABLE =
+	"flex flex-col items-start gap-2.5 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-3.5 py-3 md:flex-row md:gap-3 md:pr-3 md:pl-4";
+
+/**
+ * An action's steps, as BOQ-0 sets them: each list item a step under a rule, with a box to tick in
+ * place of its number, its words muted once ticked; a fenced block a command, and a quote a message
+ * to pass on, each with Copy.
+ */
+const stepComponents: Components = {
+	...markdownComponents,
+	ol: ({ children }) => <ol className="loopback-steps">{children}</ol>,
+	ul: ({ children }) => <ul className="loopback-steps">{children}</ul>,
+	li: ({ node, children }) => <Step node={node}>{children}</Step>,
+	pre: ({ node }) => {
+		const command = fencedOf(node);
+		return (
+			<figure aria-label="Command" className={`${COPYABLE} md:items-center`}>
+				<pre className="loopback-code min-w-0 flex-1 text-[15px] leading-[22px] font-medium whitespace-pre-wrap text-kumo-default md:text-[16px] md:leading-6">
+					<code>{command}</code>
+				</pre>
+				<CopyButton text={command} />
+			</figure>
+		);
+	},
+	blockquote: ({ node, children }) => {
+		const message = (elementOf(node)?.children ?? [])
+			.filter((child) => child.type === "element")
+			.map((child) => wordsOf(child).trim())
+			.filter((words) => words !== "")
+			.join("\n\n");
+		return (
+			<figure aria-label="Message" className={`${COPYABLE} md:py-3.5`}>
+				<div className="flex min-w-0 flex-1 flex-col gap-3 text-[15px] leading-[22px] text-(--loopback-comment-text,var(--text-color-kumo-default)) md:text-[16px] md:leading-6">
+					{children}
+				</div>
+				<CopyButton text={message} />
+			</figure>
+		);
+	},
+};
+
+/** One of an action's steps: its box, then its words and whatever is under them. */
+function Step({ node, children }: { readonly node: unknown; readonly children?: ReactNode }) {
+	const ticks = use(TicksContext);
+	const properties = elementOf(node)?.properties ?? {};
+	const step = typeof properties[STEP] === "number" ? properties[STEP] : -1;
+	const name = typeof properties[STEP_NAME] === "string" ? properties[STEP_NAME] : "";
+	const on = ticks?.ticked.has(step) === true;
+	return (
+		<li
+			data-step={step}
+			className={`flex items-start gap-3.5 border-t border-(--loopback-rule,var(--color-kumo-hairline)) py-3 md:gap-4 ${
+				on ? "text-(--loopback-label,var(--text-color-kumo-subtle))" : "text-kumo-default"
+			}`}
+		>
+			<button
+				type="button"
+				// A box to tick is a button, as a question's ticked choices are, so every box in the inbox
+				// works one way: named by its words, and pressed with the pointer, Space or Enter.
+				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+				role="checkbox"
+				aria-checked={on}
+				aria-label={name}
+				onClick={() => ticks?.toggle(step)}
+				className="flex h-[25px] w-6 shrink-0 cursor-pointer items-center justify-center rounded-md md:size-7"
+			>
+				<span
+					aria-hidden
+					className={`flex size-[22px] items-center justify-center rounded-md ${
+						on
+							? "bg-kumo-brand text-kumo-inverse"
+							: "border-[1.5px] border-(--loopback-tick-edge,var(--color-kumo-line))"
+					}`}
+				>
+					{on ? (
+						<svg width="14" height="14" viewBox="0 0 24 24">
+							<path
+								d="M5 12.5l4.5 4.5L19 7.5"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="3"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							/>
+						</svg>
+					) : null}
+				</span>
+			</button>
+			<div className="flex min-w-0 flex-1 flex-col gap-2.5 md:gap-3">{children}</div>
+		</li>
+	);
+}
+
 const NO_MARKS: readonly Mark[] = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
+const STEPPING = [stepping];
 
-/** Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button. */
+/**
+ * Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button.
+ * With `ticks`, it is an action's steps: each list item a step with a box to tick, a fenced block a
+ * command and a quote a message to pass on, each with Copy. A review's comments are never drawn on
+ * steps.
+ */
 export function Prose({
 	text,
 	className = "text-kumo-default",
 	marks = NO_MARKS,
 	under,
+	ticks,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
@@ -162,28 +377,38 @@ export function Prose({
 	 * or else at the block's end.
 	 */
 	readonly under?: Under;
+	/** The ticks on an action's steps, which makes the text its steps. */
+	readonly ticks?: Ticks;
 }) {
-	// What the parse depends on: the text, and the words its comments quote. A comment being written,
-	// or anything else the person types, changes neither, so the markdown is drawn once for them: the
-	// comments under its passages read `under` from context, and redraw on their own.
+	// What the parse depends on: the text, the words its comments quote, and whether it is steps. A
+	// comment being written, a tick, or anything else the person does changes none of them, so the
+	// markdown is drawn once for them: the comments under its passages and the steps' boxes read
+	// theirs from context, and redraw on their own.
+	const steps = ticks !== undefined;
 	const quoted =
-		under === undefined ? "" : JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+		under === undefined || steps ? "" : JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
 	const drawn = useMemo(() => {
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
 		return (
 			<Markdown
 				remarkPlugins={REMARK}
-				rehypePlugins={marked.length === 0 ? NO_PLUGINS : [marking(marked, QUOTED)]}
-				components={marked.length === 0 ? markdownComponents : markedComponents}
+				rehypePlugins={
+					steps ? STEPPING : marked.length === 0 ? NO_PLUGINS : [marking(marked, QUOTED)]
+				}
+				components={
+					steps ? stepComponents : marked.length === 0 ? markdownComponents : markedComponents
+				}
 			>
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted]);
+	}, [text, quoted, steps]);
 	return (
 		<div className={`loopback-markdown ${className}`}>
-			<UnderContext value={under ?? null}>{drawn}</UnderContext>
+			<UnderContext value={under ?? null}>
+				<TicksContext value={ticks ?? null}>{drawn}</TicksContext>
+			</UnderContext>
 		</div>
 	);
 }

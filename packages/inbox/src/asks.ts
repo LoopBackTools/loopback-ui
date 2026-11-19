@@ -1,4 +1,5 @@
 import {
+	type Actor,
 	type Ask,
 	hasWords,
 	type InboxState,
@@ -142,6 +143,30 @@ export const lastChange = (
 	return change.message !== undefined && hasWords(change.message)
 		? { at: change.at, message: change.message }
 		: { at: change.at };
+};
+
+/**
+ * What the person said when they couldn't do what the agent then changed: their "can't", and why,
+ * when it is the last thing they said before the agent's last change, which answers it, as C3K-0
+ * quotes it. `undefined` when the change answered anything else, or the ask is as first sent.
+ */
+export const cantBefore = (
+	ask: Ask,
+): { readonly at: string; readonly reason: string; readonly by?: Actor } | undefined => {
+	if (ask.kind === "unknown") return undefined;
+	const change = ask.thread.findLastIndex(
+		(entry) => entry.author === "agent" && entry.replaced !== undefined,
+	);
+	const said = ask.thread
+		.slice(0, Math.max(change, 0))
+		.findLast((entry) => entry.author === "human");
+	if (said?.author !== "human" || said.reply.outcome !== "cant_do") return undefined;
+	if (!hasWords(said.reply.reason)) return undefined;
+	return {
+		at: said.at,
+		reason: said.reply.reason,
+		...(said.by === undefined ? {} : { by: said.by }),
+	};
 };
 
 /** Whether a review is a plan the agent finished, for approval before it starts. */

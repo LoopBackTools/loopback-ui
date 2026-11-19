@@ -160,3 +160,22 @@
 	border: 0;
 	border-top: 1px solid var(--loopback-rule, var(--color-kumo-line));
 }
+
+/*
+ * An action's steps, as BOQ-0 sets them: each list item a row under a rule, with its box to tick in
+ * place of a number, the rows 6px apart; on a phone, as C8S-0 sets them, with nothing between.
+ */
+.loopback-markdown .loopback-steps {
+	display: flex;
+	flex-direction: column;
+	list-style: none;
+	padding-left: 0;
+}
+.loopback-markdown .loopback-steps > li + li {
+	margin-top: 0;
+}
+@media (min-width: 48rem) {
+	.loopback-markdown .loopback-steps {
+		gap: 6px;
+	}
+}

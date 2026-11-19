@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
+import { cantBefore, isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { age, useNow, useWide } from "./hooks.ts";
 import { WaitingDot } from "./list.tsx";
-import { asker, useMe } from "./people.tsx";
+import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 
 /**
@@ -204,12 +204,16 @@ export function CardHeader({
 
 /**
  * That the agent changed what the ask shows, when, and what it said as it did: "Changed 3 min ago.
- * I added Dublin." Nothing while the ask is as the agent first sent it.
+ * I added Dublin." Where the change answered the person's "can't", what they said under it, as C3K-0
+ * quotes it: "You said: I don't have access to production Stripe." Nothing while the ask is as the
+ * agent first sent it.
  */
 export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
+	const me = useMe();
 	const change = lastChange(ask);
 	if (change === undefined) return null;
+	const cant = cantBefore(ask);
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
 			<svg
@@ -228,17 +232,26 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 					strokeLinejoin="round"
 				/>
 			</svg>
-			<div className="min-w-0 text-[16px] leading-[26px] text-(--loopback-body)">
-				<strong className="font-semibold text-kumo-default">Changed {ago(change.at, now)}.</strong>
-				{change.message === undefined ? null : (
-					<>
-						{" "}
-						{/* The agent's markdown, its first paragraph running on from "Changed". */}
-						<Prose
-							text={change.message}
-							className="inline [--prose-leading:26px] [&>p:first-child]:inline"
-						/>
-					</>
+			<div className="flex min-w-0 flex-col gap-1">
+				<div className="text-[16px] leading-[26px] text-(--loopback-body)">
+					<strong className="font-semibold text-kumo-default">
+						Changed {ago(change.at, now)}.
+					</strong>
+					{change.message === undefined ? null : (
+						<>
+							{" "}
+							{/* The agent's markdown, its first paragraph running on from "Changed". */}
+							<Prose
+								text={change.message}
+								className="inline [--prose-leading:26px] [&>p:first-child]:inline"
+							/>
+						</>
+					)}
+				</div>
+				{cant === undefined ? null : (
+					<p className="text-[15px] leading-[22px] whitespace-pre-line text-(--loopback-label,var(--text-color-kumo-subtle))">
+						{whoIs(cant.by, me)} said: {cant.reason}
+					</p>
 				)}
 			</div>
 		</div>

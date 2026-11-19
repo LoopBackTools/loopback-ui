@@ -63,6 +63,11 @@
  * column's Open | Resolved tabs, are `--loopback-switch`, the choice `--loopback-switch-on`. A phone's
  * sheet of comments rises over a scrim (`--loopback-scrim`), with a handle (`--loopback-handle`) and
  * its own shadow (`--loopback-sheet-shadow`).
+ *
+ * An action's steps are ticked in a box edged in `--loopback-tick-edge`, filled with the contrast
+ * colour once ticked; its commands and messages sit on the figure's ground. A reply that looks like a
+ * secret is warned of in amber, BU8-0's (`--loopback-caution*`): neither the waiting orange nor a
+ * diff's green or red.
  */
 :root,
 :root[data-mode="light"] {
@@ -152,6 +157,11 @@
 	--loopback-scrim: #00000066;
 	--loopback-handle: #d4d4d4;
 	--loopback-sheet-shadow: 0 -12px 40px #0000001f;
+	--loopback-tick-edge: #8a8a8a;
+	--loopback-caution: #b4690e14;
+	--loopback-caution-edge: #b4690e59;
+	--loopback-caution-mark: #9a5a0c;
+	--loopback-caution-text: #6b3f06;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -250,6 +260,11 @@
 	--loopback-scrim: #00000099;
 	--loopback-handle: #ffffff33;
 	--loopback-sheet-shadow: 0 -12px 40px #00000080;
+	--loopback-tick-edge: #ffffff73;
+	--loopback-caution: #f2b65a14;
+	--loopback-caution-edge: #f2b65a40;
+	--loopback-caution-mark: #f2b65a;
+	--loopback-caution-text: #f7d8a0;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

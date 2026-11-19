@@ -1,4 +1,12 @@
-import type { Ask, NewNote, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import type {
+	ActionAsk,
+	Ask,
+	NewNote,
+	Question,
+	QuestionAsk,
+	Reply,
+	ReviewAsk,
+} from "@loopbacktools/client";
 import { ME } from "./client.ts";
 import { PRICING_REGIONS } from "./fixtures.ts";
 
@@ -342,6 +350,71 @@ const phoneReview = (id: string): ReviewAsk =>
 	);
 
 /** A question ask the person closed by picking `picked`. */
+/** The steps of BOQ-0's action: two to follow in Stripe, then a command to run. */
+const WEBHOOK_STEPS = `1. In Stripe, open Developers, then Webhooks, and select the billing-api production endpoint.
+2. Reveal its signing secret and copy it.
+3. From the billing-api folder, run this and paste the secret when it asks.
+
+   \`\`\`
+   wrangler secret put STRIPE_WEBHOOK_SECRET
+   \`\`\`
+`;
+
+/**
+ * request_action's boards' action, sent three minutes ago and blocking the agent: BOQ-0's steps, as
+ * BU8-0, BYP-0 and C8S-0 show them too, each a step further on.
+ */
+const webhookSecret = (id: string): ActionAsk => ({
+	...common,
+	id,
+	kind: "action",
+	status: "awaiting_human",
+	waiting: true,
+	blocking: "deploying the webhook retries",
+	createdAt: ago(3),
+	updatedAt: ago(3),
+	prompt: { title: "Add the Stripe webhook secret to billing-api", steps: WEBHOOK_STEPS },
+});
+
+/**
+ * C3K-0: the same action six minutes on. The person said they couldn't two minutes ago, and a minute
+ * ago the agent found another way, saying why.
+ */
+const anotherWay = (id: string): ActionAsk => {
+	const first = webhookSecret(id);
+	return {
+		...first,
+		version: 2,
+		createdAt: ago(6),
+		updatedAt: ago(1),
+		prompt: {
+			title: "Ask Priya to add the Stripe webhook secret",
+			steps: `1. Send Priya this message.
+
+   > Could you add the production Stripe webhook signing secret to billing-api? From the billing-api folder, run wrangler secret put STRIPE_WEBHOOK_SECRET and paste it when it asks.
+2. Press Done when she says it's in.
+`,
+		},
+		thread: [
+			{
+				author: "human",
+				reply: {
+					outcome: "cant_do",
+					version: 1,
+					reason: "I don't have access to production Stripe. Priya does.",
+				},
+				at: ago(2),
+			},
+			{
+				author: "agent",
+				message: "You don't have production Stripe, so this now goes through Priya, who does.",
+				replaced: { kind: "action", version: 1, prompt: first.prompt },
+				at: ago(1),
+			},
+		],
+	};
+};
+
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
 	closed(
 		{
@@ -524,6 +597,14 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			],
 			5,
 		),
+		// request_action: BOQ-0's steps, two ticked; BU8-0, all three ticked and a secret pasted;
+		// BYP-0, the person saying why they can't; C3K-0, the agent's other way after that; C8S-0,
+		// BOQ-0 on a phone.
+		webhookSecret("b-boq"),
+		webhookSecret("b-bu8"),
+		webhookSecret("b-byp"),
+		anotherWay("b-c3k"),
+		webhookSecret("b-c8s"),
 		{
 			...common,
 			id: "s-pricing",

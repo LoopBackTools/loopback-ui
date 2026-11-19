@@ -85,7 +85,17 @@ export function CodeLines({
 	);
 }
 
-/** A button that copies `text`, as BOQ-0's command has, saying so for a moment once it has. */
+/**
+ * The browser's clipboard, where it gives the page one: never outside a secure context, as on a
+ * self-hosted inbox served over plain http.
+ */
+const clipboard = (): Clipboard | undefined =>
+	(navigator as { readonly clipboard?: Clipboard | undefined }).clipboard;
+
+/**
+ * A button that copies `text`, as BOQ-0's command has, saying so for a moment once it has. Where the
+ * browser has no clipboard, or refuses to write to it, it copies nothing and says nothing.
+ */
 export function CopyButton({ text }: { readonly text: string }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
@@ -97,10 +107,12 @@ export function CopyButton({ text }: { readonly text: string }) {
 		<button
 			type="button"
 			onClick={() => {
-				navigator.clipboard.writeText(text).then(
-					() => setCopied(true),
-					() => {},
-				);
+				clipboard()
+					?.writeText(text)
+					.then(
+						() => setCopied(true),
+						() => {},
+					);
 			}}
 			className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-(--loopback-copy-edge,var(--color-kumo-line)) bg-(--loopback-button,var(--color-kumo-base)) px-2.5 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-on,var(--color-kumo-tint))"
 		>
