@@ -10,7 +10,7 @@ import {
 } from "@loopbacktools/client";
 import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useState } from "react";
 import { fit } from "../dock.tsx";
-import { age, useNow } from "../hooks.ts";
+import { age, useNow, useWide } from "../hooks.ts";
 import { AgentAvatar, Avatar, asker, isMe, personTone, useMe, useMyself } from "../people.tsx";
 import { anchorWords } from "./anchor.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
@@ -53,7 +53,7 @@ export const useReviewLayout = (
 
 /**
  * One way of a two-way switch, with its icon where it has one: Side or Inline as BGS-0 draws them,
- * Rendered or Raw as CVB-0 does.
+ * Rendered or Raw as CVB-0 does. A phone's is 30 high, as BCL-0 draws a phone's Open | Resolved.
  */
 export function SwitchChoice({
 	on,
@@ -66,12 +66,15 @@ export function SwitchChoice({
 	readonly icon?: ReactNode;
 	readonly children: string;
 }) {
+	const wide = useWide();
 	return (
 		<button
 			type="button"
 			aria-pressed={on}
 			onClick={onClick}
-			className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
+			className={`flex items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
+				wide ? "h-7" : "h-[30px]"
+			} ${
 				on
 					? "bg-(--loopback-switch-on,#ffffff1a) font-semibold text-kumo-strong"
 					: "font-medium text-kumo-subtle hover:text-kumo-default"

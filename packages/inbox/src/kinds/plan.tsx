@@ -113,9 +113,27 @@ function FileIcon() {
 	);
 }
 
+/** A path that may break after any of its slashes, where it has to: "~/.claude/plans/" then the file. */
+const breakable = (path: string): ReactNode[] => {
+	const parts = path.split("/");
+	const last = parts.pop() ?? "";
+	let through = "";
+	return [
+		...parts.flatMap((part) => {
+			through += `${part}/`;
+			// Each break is after a different length of the path, which keys it.
+			return [`${part}/`, <wbr key={through} />];
+		}),
+		last,
+	];
+};
+
 /**
  * The plan's file under the title, with the Rendered | Raw switch at its right, as CVB-0 draws it.
- * A phone names the file alone, as DDL-0 does.
+ * A phone names the file as DDL-0 does, without its icon, and keeps the switch at its right too, the
+ * same switch: DDL-0 draws none, but a phone has the same options as a wide screen, and without it a
+ * plan opened in Raw could never be read rendered there. Where the name and the switch don't fit on
+ * one line, the name breaks after a slash.
  */
 function PlanFile({
 	name,
@@ -126,9 +144,24 @@ function PlanFile({
 	readonly view: View;
 	readonly onView: (view: View) => void;
 }) {
+	const views = (
+		<Switch legend="Plan view">
+			<SwitchChoice on={view === "rendered"} onClick={() => onView("rendered")}>
+				Rendered
+			</SwitchChoice>
+			<SwitchChoice on={view === "raw"} onClick={() => onView("raw")}>
+				Raw
+			</SwitchChoice>
+		</Switch>
+	);
 	if (!useWide()) {
-		return name === undefined ? null : (
-			<p className="pt-2.5 text-[15px] leading-[25px] text-kumo-subtle">{name}</p>
+		return (
+			<div className="flex items-center gap-3 pt-2.5 text-kumo-subtle">
+				<span className="min-w-0 flex-1 text-[15px] leading-[25px]">
+					{name === undefined ? null : breakable(name)}
+				</span>
+				{views}
+			</div>
 		);
 	}
 	return (
@@ -140,14 +173,7 @@ function PlanFile({
 				</>
 			)}
 			<span className="flex-1" />
-			<Switch legend="Plan view">
-				<SwitchChoice on={view === "rendered"} onClick={() => onView("rendered")}>
-					Rendered
-				</SwitchChoice>
-				<SwitchChoice on={view === "raw"} onClick={() => onView("raw")}>
-					Raw
-				</SwitchChoice>
-			</Switch>
+			{views}
 		</div>
 	);
 }

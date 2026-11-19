@@ -315,11 +315,26 @@ describe("a plan's text", () => {
 });
 
 describe("a plan on a phone", () => {
-	it("says in its header that Claude Code finished a plan, as DDL-0 does, with no Rendered | Raw switch", () => {
+	it("says in its header that Claude Code finished a plan, as DDL-0 does", () => {
 		phone();
 		show(plan);
 		expect(screen.getByText(/· finished a plan$/)).toBeVisible();
-		expect(screen.queryByRole("button", { name: "Raw" })).toBeNull();
+	});
+
+	it("offers Rendered and Raw, as a wide screen does, and switches between them", async () => {
+		phone();
+		const user = userEvent.setup();
+		show(hiding);
+		const rendered = screen.getByRole("button", { name: "Rendered" });
+		const raw = screen.getByRole("button", { name: "Raw" });
+		expect(raw).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByText(HIDDEN_LINE)).toHaveAttribute("data-hidden");
+		await user.click(rendered);
+		expect(rendered).toHaveAttribute("aria-pressed", "true");
+		expect(screen.queryByText(/webhook-archive/)).toBeNull();
+		expect(screen.getByRole("heading", { name: "Goal" })).toBeVisible();
+		await user.click(raw);
+		expect(screen.getByText("# Plan: move webhook retries onto a queue")).toBeVisible();
 	});
 
 	it("picks the mode in a sheet from the foot of the screen", async () => {
