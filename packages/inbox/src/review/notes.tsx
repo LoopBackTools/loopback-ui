@@ -21,18 +21,25 @@ export type ReviewLayout = "inline" | "side";
 
 const LAYOUT_KEY = "loopback.review.layout";
 
+/** The layout the person chose in this browser, if they have. */
+const keptLayout = (): ReviewLayout | undefined => {
+	try {
+		const kept = localStorage.getItem(LAYOUT_KEY);
+		return kept === "inline" || kept === "side" ? kept : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 /**
- * Where a review's comments sit, as the person last left it in this browser: beside the review by
- * default, as A48-0 lays them out, or inline under what each is on.
+ * Where a review's comments sit, as the person last left it in this browser, for a review and a
+ * plan alike; until they choose, `fallback`: beside a review, as A48-0 lays them out, or inline
+ * under what each is on, as the plan boards (CVB-0) open a plan.
  */
-export const useReviewLayout = (): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
-	const [layout, setLayout] = useState<ReviewLayout>(() => {
-		try {
-			return localStorage.getItem(LAYOUT_KEY) === "inline" ? "inline" : "side";
-		} catch {
-			return "side";
-		}
-	});
+export const useReviewLayout = (
+	fallback: ReviewLayout = "side",
+): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
+	const [layout, setLayout] = useState<ReviewLayout>(() => keptLayout() ?? fallback);
 	const choose = (next: ReviewLayout) => {
 		setLayout(next);
 		try {
@@ -44,8 +51,11 @@ export const useReviewLayout = (): readonly [ReviewLayout, (next: ReviewLayout) 
 	return [layout, choose] as const;
 };
 
-/** One of the switch's two ways, with its icon as BGS-0 draws it. */
-function LayoutChoice({
+/**
+ * One way of a two-way switch, with its icon where it has one: Side or Inline as BGS-0 draws them,
+ * Rendered or Raw as CVB-0 does.
+ */
+export function SwitchChoice({
 	on,
 	onClick,
 	icon,
@@ -53,7 +63,7 @@ function LayoutChoice({
 }: {
 	readonly on: boolean;
 	readonly onClick: () => void;
-	readonly icon: ReactNode;
+	readonly icon?: ReactNode;
 	readonly children: string;
 }) {
 	return (
@@ -63,15 +73,33 @@ function LayoutChoice({
 			onClick={onClick}
 			className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
 				on
-					? "bg-(--loopback-switch-on,var(--color-kumo-tint)) font-semibold text-kumo-strong"
+					? "bg-(--loopback-switch-on,#ffffff1a) font-semibold text-kumo-strong"
 					: "font-medium text-kumo-subtle hover:text-kumo-default"
 			}`}
 		>
-			<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
-				{icon}
-			</svg>
+			{icon === undefined ? null : (
+				<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
+					{icon}
+				</svg>
+			)}
 			{children}
 		</button>
+	);
+}
+
+/** A two-way switch on its track, named for a screen reader by what it switches: "Comments". */
+export function Switch({
+	legend,
+	children,
+}: {
+	readonly legend: string;
+	readonly children: ReactNode;
+}) {
+	return (
+		<fieldset className="flex shrink-0 gap-0.5 rounded-[9px] bg-(--loopback-switch,#ffffff0a) p-[3px]">
+			<legend className="sr-only">{legend}</legend>
+			{children}
+		</fieldset>
 	);
 }
 
@@ -84,9 +112,8 @@ export function LayoutSwitch({
 	readonly onChange: (next: ReviewLayout) => void;
 }) {
 	return (
-		<fieldset className="flex gap-0.5 rounded-[9px] bg-(--loopback-switch,var(--color-kumo-recessed)) p-[3px]">
-			<legend className="sr-only">Comments</legend>
-			<LayoutChoice
+		<Switch legend="Comments">
+			<SwitchChoice
 				on={layout === "side"}
 				onClick={() => onChange("side")}
 				icon={
@@ -106,8 +133,8 @@ export function LayoutSwitch({
 				}
 			>
 				Side
-			</LayoutChoice>
-			<LayoutChoice
+			</SwitchChoice>
+			<SwitchChoice
 				on={layout === "inline"}
 				onClick={() => onChange("inline")}
 				icon={
@@ -133,8 +160,8 @@ export function LayoutSwitch({
 				}
 			>
 				Inline
-			</LayoutChoice>
-		</fieldset>
+			</SwitchChoice>
+		</Switch>
 	);
 }
 

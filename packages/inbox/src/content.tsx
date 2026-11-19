@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock, type LinePicks } from "./diff-view.tsx";
 import { elementOf, type HastNode, wordsOf } from "./hast.ts";
+import { isComment } from "./hidden.ts";
 import { type Mark, marking, notesOf } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
@@ -331,14 +332,31 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 /** Markdown's elements where its checklists are live, as an update's progress is. */
 const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
 
+/**
+ * Takes every HTML comment out of the markdown, in a block of its own or inside a sentence, so it
+ * draws as nothing, as a browser would draw it: what `hiddenLines` picks out of a plan's Raw is
+ * exactly what this leaves out. Any other HTML is shown as it is written.
+ */
+const withoutComments = () => (tree: object) => {
+	const visit = (node: { children?: HastNode[] }) => {
+		if (node.children === undefined) return;
+		node.children = node.children.filter(
+			(child) => !(child.type === "raw" && isComment(child.value)),
+		);
+		for (const child of node.children) if (child.type === "element") visit(child);
+	};
+	visit(tree as { children?: HastNode[] });
+};
+
 const NO_MARKS: readonly Mark[] = [];
 const REMARK = [remarkGfm];
-const NO_PLUGINS: [] = [];
-const STEPPING = [stepping];
-const CHECKING = [checking];
+const PLAIN = [withoutComments];
+const STEPPING = [withoutComments, stepping];
+const CHECKING = [withoutComments, checking];
 
 /**
- * Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button.
+ * Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button;
+ * an HTML comment draws as nothing, as in a browser, and other HTML is shown as written.
  * With `ticks`, it is an action's steps: each list item a step with a box to tick, a fenced block a
  * command and a quote a message to pass on, each with Copy. A review's comments are never drawn on
  * steps. With `live`, its task lists are checklists of work under way, as CH3-0 draws an update's:
@@ -389,8 +407,8 @@ export function Prose({
 						: checklists
 							? CHECKING
 							: marked.length === 0
-								? NO_PLUGINS
-								: [marking(marked, QUOTED)]
+								? PLAIN
+								: [withoutComments, marking(marked, QUOTED)]
 				}
 				components={
 					steps

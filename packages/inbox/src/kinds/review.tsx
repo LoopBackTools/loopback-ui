@@ -7,6 +7,7 @@ import {
 	foldNotes,
 	hasWords,
 	type NoteTree,
+	type PermissionMode,
 	regionAt,
 	type ReplyBody,
 	type ReviewAsk,
@@ -14,8 +15,10 @@ import {
 } from "@loopbacktools/client";
 import { ChatTeardropText, ChatText, Check, WarningCircle } from "@phosphor-icons/react";
 import {
+	type ComponentType,
 	type MouseEvent,
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -26,7 +29,7 @@ import {
 import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
 import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
-import { CardHeader, Frame, HEADLINE } from "../frame.tsx";
+import { CardHeader, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMe } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
@@ -50,6 +53,7 @@ import {
 	LayoutSwitch,
 	NoteCard,
 	Pin,
+	type ReviewLayout,
 	useReviewLayout,
 } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
@@ -197,27 +201,10 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
  * Where a review's comments are drawn: under what each is on (Inline), in a column beside the review
  * (Side), or on a phone, which has room for neither, in a sheet the dock opens.
  */
-type Mode = "inline" | "side" | "phone";
+export type Mode = "inline" | "side" | "phone";
 
-/**
- * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
- * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
- * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
- * it. Each verdict is checked before it goes, and what stops it is the dock's error.
- *
- * On its left it counts what goes with the verdict ("2 comments"); in Side, with nothing drafted,
- * the comments still open ("2 open comments", B6C-0). A phone's has "2 comments" as the way to the
- * review's comments, in their sheet (ASS-0).
- */
-function ReviewDock({
-	ask,
-	tree,
-	draft,
-	mode,
-	comments,
-	onComments,
-	onReplied,
-}: {
+/** What the dock docked over a review or a plan is given: what goes with its verdict, and where. */
+export interface VerdictDockProps {
 	readonly ask: ReviewAsk;
 	readonly tree: NoteTree;
 	readonly draft: ReturnType<typeof useReviewDraft>;
@@ -226,46 +213,103 @@ function ReviewDock({
 	readonly comments: number;
 	readonly onComments: () => void;
 	readonly onReplied: () => void;
-}) {
-	const box = useRef<HTMLTextAreaElement | null>(null);
+}
+
+/**
+ * The moves of a dock that sends a verdict on what is drafted: a review's, and a plan's. Each verdict
+ * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
+ * was. `changing` says whether anything is drafted to go with a request for changes (a comment, a
+ * reply, words in the box), which makes that request the main move, as A48-0 draws it; `count` is how
+ * many comments and replies go with it. Ask back sends the box as a question, or with the box empty,
+ * goes to it. After a verdict or a dismissal that went, the draft is let go.
+ */
+export const useVerdicts = (
+	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
+	/** The dock's box, which Ask back takes the person to while it is empty. */
+	box: RefObject<HTMLTextAreaElement | null>,
+) => {
 	const { sending, error, send } = useSend(ask, onReplied);
-	const busy = sending !== null;
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
-	const changing = count > 0 || drafted.comment !== undefined;
-	const open = tree.open.length;
 	// Why the last verdict the person tried can't go, for as long as the draft is as it was then.
 	const [problem, setProblem] = useState<{ readonly text: string; readonly of: string } | null>(
 		null,
 	);
 	const snapshot = JSON.stringify(draft.draft);
-	const shown = problem !== null && problem.of === snapshot ? { title: problem.text } : error;
-	const decide = (outcome: "approved" | "changes_requested") => {
-		const verdict = verdictOf(draft.draft, outcome);
+	const decide = (verdict: Approved | ChangesRequested) => {
 		const stopped =
-			(outcome === "approved" ? approvalProblem(draft.draft) : null) ??
+			(verdict.outcome === "approved" ? approvalProblem(draft.draft) : null) ??
 			verdictProblem(ask.prompt.content, tree, verdict);
 		if (stopped !== null) {
 			setProblem({ text: stopped, of: snapshot });
 			return;
 		}
 		setProblem(null);
-		void send(outcome, bodyOf(verdict)).then((went) => {
+		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
 			if (went) draft.clear();
 		});
 	};
-	const approve = () => decide("approved");
-	const requestChanges = () => decide("changes_requested");
-	const askBack = () => {
-		const words = draft.draft.comment.trim();
-		if (words === "") {
-			box.current?.focus();
-			return;
-		}
-		void send("ask", { outcome: "follow_up", question: words }).then((went) => {
-			if (went) draft.comment("");
-		});
+	return {
+		sending,
+		busy: sending !== null,
+		error: problem !== null && problem.of === snapshot ? { title: problem.text } : error,
+		changing: count > 0 || drafted.comment !== undefined,
+		count,
+		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
+		approve: (extra?: { readonly mode: PermissionMode }) =>
+			decide({ ...verdictOf(draft.draft, "approved"), ...extra }),
+		requestChanges: () => decide(verdictOf(draft.draft, "changes_requested")),
+		askBack: () => {
+			const words = draft.draft.comment.trim();
+			if (words === "") {
+				box.current?.focus();
+				return;
+			}
+			void send("ask", { outcome: "follow_up", question: words }).then((went) => {
+				if (went) draft.comment("");
+			});
+		},
+		dismiss: () =>
+			void send("dismiss", { outcome: "dismissed" }).then((went) => {
+				if (went) draft.clear();
+			}),
 	};
+};
+
+/**
+ * What the dock says on the left of its moves: what goes with the verdict ("2 comments"); in Side,
+ * with nothing drafted, the comments still open ("2 open comments", B6C-0). A phone's has "2 comments"
+ * as the way to the review's comments, in their sheet (ASS-0).
+ */
+export const dockAside = ({
+	mode,
+	tree,
+	comments,
+	onComments,
+	count,
+}: Pick<VerdictDockProps, "mode" | "tree" | "comments" | "onComments"> & {
+	readonly count: number;
+}): ReactNode => {
+	const open = tree.open.length;
+	if (mode === "phone") {
+		return comments === 0 ? null : <CommentsButton count={comments} onClick={onComments} />;
+	}
+	if (count > 0) return count === 1 ? "1 comment" : `${count} comments`;
+	if (mode === "side" && open > 0) return open === 1 ? "1 open comment" : `${open} open comments`;
+	return null;
+};
+
+/**
+ * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
+ * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
+ * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
+ * it.
+ */
+function ReviewDock(props: VerdictDockProps) {
+	const { draft, mode } = props;
+	const box = useRef<HTMLTextAreaElement | null>(null);
+	const verdicts = useVerdicts(props, box);
+	const { sending, busy, changing, approve, requestChanges } = verdicts;
 	useSendKey(changing ? requestChanges : approve, busy);
 	const approveButton = (
 		<DockButton
@@ -275,7 +319,7 @@ function ReviewDock({
 			keys={!changing}
 			loading={sending === "approved"}
 			disabled={busy}
-			onClick={approve}
+			onClick={() => approve()}
 		>
 			Approve
 		</DockButton>
@@ -292,29 +336,11 @@ function ReviewDock({
 			Request changes
 		</DockButton>
 	);
-	const aside =
-		mode === "phone" ? (
-			comments === 0 ? null : (
-				<CommentsButton count={comments} onClick={onComments} />
-			)
-		) : count > 0 ? (
-			count === 1 ? (
-				"1 comment"
-			) : (
-				`${count} comments`
-			)
-		) : mode === "side" && open > 0 ? (
-			open === 1 ? (
-				"1 open comment"
-			) : (
-				`${open} open comments`
-			)
-		) : null;
 	return (
 		<Dock
 			phone={mode === "phone"}
-			error={shown}
-			aside={aside}
+			error={verdicts.error}
+			aside={dockAside({ ...props, count: verdicts.count })}
 			field={
 				<DockField
 					ref={box}
@@ -327,25 +353,32 @@ function ReviewDock({
 			}
 		>
 			{changing ? [changesButton, approveButton] : [approveButton, changesButton]}
-			<DockButton
-				tone="secondary"
-				icon={<ChatTeardropText size={16} />}
-				loading={sending === "ask"}
-				disabled={busy}
-				onClick={askBack}
-			>
-				Ask back
-			</DockButton>
-			<DismissButton
-				loading={sending === "dismiss"}
-				disabled={busy}
-				onClick={() =>
-					void send("dismiss", { outcome: "dismissed" }).then((went) => {
-						if (went) draft.clear();
-					})
-				}
-			/>
+			<AskBackButton loading={sending === "ask"} disabled={busy} onClick={verdicts.askBack} />
+			<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
 		</Dock>
+	);
+}
+
+/** Ask back: a question to the agent, from the dock's box. */
+export function AskBackButton({
+	loading,
+	disabled,
+	onClick,
+}: {
+	readonly loading: boolean;
+	readonly disabled: boolean;
+	readonly onClick: () => void;
+}) {
+	return (
+		<DockButton
+			tone="secondary"
+			icon={<ChatTeardropText size={16} />}
+			loading={loading}
+			disabled={disabled}
+			onClick={onClick}
+		>
+			Ask back
+		</DockButton>
 	);
 }
 
@@ -379,10 +412,43 @@ export function ReviewView({
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 }) {
+	return <Commented ask={ask} onReplied={onReplied} layoutFallback="side" dock={ReviewDock} />;
+}
+
+/**
+ * What is commented on as a review is, the way `ReviewView` describes, around what draws it: a
+ * review, or a plan (`kinds/plan.tsx`), which brings its own dock and what it draws under the title,
+ * and may draw a block its own way.
+ */
+export function Commented({
+	ask,
+	onReplied,
+	layoutFallback,
+	head,
+	drawnAs,
+	asWritten,
+	dock: VerdictDock,
+}: {
+	readonly ask: ReviewAsk;
+	readonly onReplied: () => void;
+	/** Where the comments sit until the person chooses: beside a review, inline on a plan. */
+	readonly layoutFallback: ReviewLayout;
+	/** Under the title: a plan's file, and its Rendered | Raw switch. */
+	readonly head?: ReactNode;
+	/** A block as it is drawn, where it is drawn other than as sent: a plan without its title. */
+	readonly drawnAs?: (block: Block, number: number) => Block;
+	/**
+	 * Draws a block as it is written, in place of drawing it, as a plan's Raw does: its words can't be
+	 * selected to comment on, so its comments all sit under it. `undefined` draws it as usual.
+	 */
+	readonly asWritten?: (block: Block, number: number) => ReactNode;
+	/** The dock, while the review is the person's to answer. */
+	readonly dock: ComponentType<VerdictDockProps>;
+}) {
 	const live = ask.status === "awaiting_human";
 	const wide = useWide();
 	const me = useMe();
-	const [layout, setLayout] = useReviewLayout();
+	const [layout, setLayout] = useReviewLayout(layoutFallback);
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
 	const [composingAt, setComposing] = useState<Composing | null>(null);
@@ -504,10 +570,12 @@ export function ReviewView({
 
 	const blockAt = (block: Block, index: number): ReactNode => {
 		const number = index + 1;
+		const written = asWritten?.(block, number);
+		// Whether its words are drawn, to select and to underline a comment's quote in.
+		const worded = written === undefined && block.type === "markdown";
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
 		const open = here.filter((comment) => !comment.done);
-		const quoted =
-			block.type === "markdown" ? open.filter((each) => each.on.quote !== undefined) : [];
+		const quoted = worded ? open.filter((each) => each.on.quote !== undefined) : [];
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
 		const pinned = open.filter((each) => each.on.point !== undefined);
 		const byId = new Map(open.map((each) => [each.id, each]));
@@ -558,7 +626,7 @@ export function ReviewView({
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
 				key={index}
 				data-block={number}
-				{...(live && block.type === "markdown" ? { "data-quotable": number } : {})}
+				{...(live && worded ? { "data-quotable": number } : {})}
 				className="relative flex flex-col gap-3"
 			>
 				{live ? (
@@ -573,7 +641,7 @@ export function ReviewView({
 						Comment on {blockName(block, number)}
 					</button>
 				) : null}
-				<BlockView block={block} hooks={hooks} />
+				{written ?? <BlockView block={drawnAs?.(block, number) ?? block} hooks={hooks} />}
 				{live && block.type === "video" ? (
 					<MomentButton
 						moments={moments}
@@ -635,7 +703,7 @@ export function ReviewView({
 				{...(live
 					? {
 							dock: (
-								<ReviewDock
+								<VerdictDock
 									ask={ask}
 									tree={tree}
 									draft={draft}
@@ -656,7 +724,8 @@ export function ReviewView({
 							? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 							: {})}
 					/>
-					<h1 className={HEADLINE}>{ask.prompt.title}</h1>
+					<h1 className={TITLE}>{ask.prompt.title}</h1>
+					{head}
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
 							<Prose text={ask.prompt.summary} className={BODY} />

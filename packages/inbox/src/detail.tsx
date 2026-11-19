@@ -4,9 +4,10 @@ import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useMemo, useState } from "react";
-import { askKey, type KnownAsk } from "./asks.ts";
+import { askKey, isPlan, type KnownAsk } from "./asks.ts";
 import { useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
+import { PlanView } from "./kinds/plan.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
@@ -165,10 +166,10 @@ const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): numbe
 
 /**
  * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
- * what the person wrote is kept as a draft. A plan is drawn as a review until it has its own view.
- * A new version of a question, a review or an action is a turn of its own, which lets go of picks
- * and anchors made on the last; an update's edits are not, so a person writing a question back, a
- * chart, and a clip that is playing all stay as they are while the agent edits it.
+ * what the person wrote is kept as a draft. A plan is a review with a view of its own. A new version
+ * of a question, a review or an action is a turn of its own, which lets go of picks and anchors made
+ * on the last; an update's edits are not, so a person writing a question back, a chart, and a clip
+ * that is playing all stay as they are while the agent edits it.
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
 	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
@@ -176,7 +177,11 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 		case "question":
 			return <QuestionView key={turn} ask={ask} onReplied={onReplied} />;
 		case "review":
-			return <ReviewView key={turn} ask={ask} onReplied={onReplied} />;
+			return isPlan(ask) ? (
+				<PlanView key={turn} ask={ask} onReplied={onReplied} />
+			) : (
+				<ReviewView key={turn} ask={ask} onReplied={onReplied} />
+			);
 		case "action":
 			return <ActionView key={turn} ask={ask} onReplied={onReplied} />;
 		case "update":

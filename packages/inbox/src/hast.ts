@@ -8,7 +8,8 @@ export interface HastElement {
 export type HastNode =
 	| HastElement
 	| { readonly type: "text"; value: string }
-	| { readonly type: "comment" | "doctype" | "raw" };
+	| { readonly type: "raw"; readonly value: string }
+	| { readonly type: "comment" | "doctype" };
 
 /** The words of a node, as they are written: a line break as a new line. */
 export const wordsOf = (node: HastNode): string =>

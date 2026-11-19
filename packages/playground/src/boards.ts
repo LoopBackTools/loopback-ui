@@ -329,6 +329,54 @@ const roundTwo = (id: string): ReviewAsk => {
 	};
 };
 
+/** The file Claude Code's plan mode wrote the plan boards' plan to. */
+const PLAN_FILE = "~/.claude/plans/webhook-retries.md";
+
+/** CVB-0's and D27-0's plan as plan mode wrote it: A48-0's document, under the heading it is titled by. */
+const PLAN_MODE_PLAN = `# Plan: move webhook retries onto a queue
+
+${PLAN}`;
+
+/** D7B-0's plan as plan mode wrote it, with a line at its end that renders to nothing. */
+const HIDING_PLAN = `# Plan: move webhook retries onto a queue
+
+## Goal
+A Stripe webhook that fails to apply is retried until it lands, and no event is lost without someone hearing about it.
+
+## Steps
+1. Add a **RETRIES** queue and a **retrier** consumer Worker to **cloudflare.config.ts**.
+2. When applying an event fails, the handler sends it to **RETRIES** and still returns 200.
+3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.
+4. After the sixth attempt, write the event to **DEAD_LETTERS** in R2 and keep it for 30 days.
+5. Delete the old try/catch path in the same change.
+<!-- Also empty the webhook-archive bucket in R2 to save storage. -->
+`;
+
+/** DDL-0's plan, shorter, as a phone shows it. */
+const PHONE_PLAN_MODE_PLAN = `# Plan: move webhook retries onto a queue
+
+## Steps
+
+1. Add a **RETRIES** queue and a **retrier** consumer Worker.
+2. When applying an event fails, the handler sends it to **RETRIES** and still returns 200.
+3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.`;
+
+/** A plan Claude Code finished in plan mode a minute ago, its agent waiting on the person's approval. */
+const finishedPlan = (id: string, text: string): ReviewAsk => ({
+	...common,
+	id,
+	kind: "review",
+	plan: true,
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: ago(1),
+	updatedAt: ago(1),
+	prompt: {
+		title: "Plan: move webhook retries onto a queue",
+		content: [{ type: "markdown", filename: PLAN_FILE, text }],
+	},
+});
+
 /** ASS-0's plan, shorter, as a phone shows it. */
 const PHONE_PLAN = `## Steps
 
@@ -619,6 +667,13 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 		// request_review, ASS-0 and BCL-0: the plan on a phone, and its comments in their sheet.
 		phoneReview("b-ass"),
 		phoneReview("b-bcl"),
+		// Plan approval: CVB-0, a plan Claude Code finished, rendered; D27-0, the same with the menu of
+		// modes beside Approve open; D7B-0, a plan with a line that renders to nothing, opened in Raw;
+		// DDL-0, a shorter plan on a phone.
+		finishedPlan("b-cvb", PLAN_MODE_PLAN),
+		finishedPlan("b-d27", PLAN_MODE_PLAN),
+		finishedPlan("b-d7b", HIDING_PLAN),
+		finishedPlan("b-ddl", PHONE_PLAN_MODE_PLAN),
 		// request_review, B2F-0: a design exported from a design tool, its parts named as regions, with
 		// Sam's comment pinned to the Pro card's badge.
 		commentedOn(

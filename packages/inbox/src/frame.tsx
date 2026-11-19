@@ -122,7 +122,8 @@ const roundOf = (ask: KnownAsk): number | undefined =>
  * Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago", or for a
  * review's later round, when the agent sent it, "Claude Code in billing-api sent round 2, 2 min ago".
  * An update the agent has edited since says when, as CH3-0 does: "sent an update 14 min ago, edited
- * just now". A phone says it shorter: "Claude Code in billing-api · 2 min ago".
+ * just now". A phone says it shorter: "Claude Code in billing-api · 2 min ago", and for a plan, what
+ * it is, as DDL-0 does: "Claude Code in billing-api · finished a plan".
  */
 function AskedBy({
 	ask,
@@ -150,7 +151,7 @@ function AskedBy({
 					<span className="font-semibold">{ask.project}</span>
 				</>
 			)}
-			{phone ? ` · ${when}` : said}
+			{phone ? ` · ${isPlan(ask) ? verbOf(ask) : when}` : said}
 			{edited === undefined ? null : (
 				<>
 					{", "}

@@ -46,13 +46,15 @@ export function PhoneBar() {
  * A sheet that rises from the foot of a phone's screen over what is open, as BCL-0 draws one: a
  * handle, the title with `actions` beside it, and what it holds, scrolling under them. It is a Kumo
  * dialog: the page behind it is dimmed and out of reach until it closes, by Escape or a tap on the
- * page behind.
+ * page behind. A `fit` sheet is as tall as what it holds, as a menu become a sheet is; otherwise it
+ * stands as tall as BCL-0's.
  */
 export function BottomSheet({
 	open,
 	onClose,
 	title,
 	actions,
+	fit = false,
 	children,
 }: {
 	readonly open: boolean;
@@ -60,6 +62,8 @@ export function BottomSheet({
 	readonly title: string;
 	/** Beside the title, at the right: the tabs of what the sheet holds, say. */
 	readonly actions?: ReactNode;
+	/** Whether it is only as tall as what it holds. */
+	readonly fit?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
@@ -71,7 +75,9 @@ export function BottomSheet({
 		>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-40 bg-(--loopback-scrim,rgb(0_0_0/0.6))" />
-				<Dialog.Popup className="surface-sheet fixed inset-x-0 bottom-0 z-50 flex h-[660px] max-h-[calc(100dvh-48px)] flex-col outline-none">
+				<Dialog.Popup
+					className={`surface-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-48px)] flex-col outline-none ${fit ? "" : "h-[660px]"}`}
+				>
 					<div aria-hidden className="flex shrink-0 justify-center pt-2.5">
 						<span className="h-[5px] w-10 rounded-[3px] bg-(--loopback-handle,var(--color-kumo-line))" />
 					</div>

@@ -51,9 +51,18 @@ catalogs:
     jsdom:
       specifier: 30.1.3
       version: 30.1.3
+    mdast-util-from-markdown:
+      specifier: 2.1.0
+      version: 2.1.0
+    mdast-util-gfm:
+      specifier: 3.1.0
+      version: 3.1.0
     mermaid:
       specifier: 12.3.0
       version: 12.3.0
+    micromark-extension-gfm:
+      specifier: 3.0.0
+      version: 3.0.0
     oxfmt:
       specifier: 0.75.0
       version: 0.75.0
@@ -197,9 +206,18 @@ importers:
       '@viz-js/viz':
         specifier: 'catalog:'
         version: 3.31.0
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0
+      mdast-util-gfm:
+        specifier: 'catalog:'
+        version: 3.1.0
       mermaid:
         specifier: 'catalog:'
         version: 12.3.0
+      micromark-extension-gfm:
+        specifier: 'catalog:'
+        version: 3.0.0
       react-markdown:
         specifier: 'catalog:'
         version: 10.1.0(@types/react@19.3.0)(react@19.3.1)

@@ -67,7 +67,10 @@
  * An action's steps are ticked in a box edged in `--loopback-tick-edge`, filled with the contrast
  * colour once ticked; its commands and messages sit on the figure's ground. A reply that looks like a
  * secret is warned of in amber, BU8-0's (`--loopback-caution*`): neither the waiting orange nor a
- * diff's green or red.
+ * diff's green or red. A plan's lines that render to nothing are warned of in the same amber, and
+ * picked out in its Raw on a stronger tint of it (`--loopback-caution-line*`), as D7B-0 draws them;
+ * the plan as written sits on the figure's ground. The menu of modes beside a plan's Approve is
+ * `--loopback-menu`, edged in `--loopback-menu-edge`, the chosen mode on `--loopback-menu-on` (D27-0).
  *
  * An update the agent is still editing carries a grey Live chip (`--loopback-chip`). Its checklists
  * are rows in a box, each under a faint rule (`--loopback-row-rule`, which a table's rows share, its
@@ -169,6 +172,11 @@
 	--loopback-caution-edge: #b4690e59;
 	--loopback-caution-mark: #9a5a0c;
 	--loopback-caution-text: #6b3f06;
+	--loopback-caution-line: #b4690e1f;
+	--loopback-caution-line-edge: #b4690e73;
+	--loopback-menu: #ffffff;
+	--loopback-menu-edge: #00000026;
+	--loopback-menu-on: #0000000a;
 	--loopback-chip: #0000000a;
 	--loopback-row-rule: #f1f1ef;
 	--loopback-row-current: #00000005;
@@ -280,6 +288,11 @@
 	--loopback-caution-edge: #f2b65a40;
 	--loopback-caution-mark: #f2b65a;
 	--loopback-caution-text: #f7d8a0;
+	--loopback-caution-line: #f2b65a1f;
+	--loopback-caution-line-edge: #f2b65a59;
+	--loopback-menu: #26272d;
+	--loopback-menu-edge: #ffffff26;
+	--loopback-menu-on: #ffffff12;
 	--loopback-chip: #ffffff14;
 	--loopback-row-rule: #ffffff0f;
 	--loopback-row-current: #ffffff06;

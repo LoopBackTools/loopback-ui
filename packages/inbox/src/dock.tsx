@@ -1,7 +1,8 @@
-import { Banner, Loader } from "@cloudflare/kumo";
+import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { WarningCircle, X } from "@phosphor-icons/react";
-import { createContext, type ReactNode, type Ref, use } from "react";
+import { createContext, type ReactNode, type Ref, use, useId, useRef, useState } from "react";
 import { useInboxKeys } from "./context.tsx";
+import { BottomSheet } from "./sheet.tsx";
 import { type ButtonTone, buttonTone } from "./tone.ts";
 
 /** What failed when a reply was sent, or why it can't be, in the person's terms. */
@@ -121,6 +122,257 @@ export function DockButton({
 			)}
 			{keys && !phone ? <Keys /> : null}
 		</button>
+	);
+}
+
+/** One of the choices a split button's menu offers: its name, and a line on what it means. */
+export interface SplitChoice {
+	readonly value: string;
+	readonly label: string;
+	readonly detail?: string;
+}
+
+/** A tick, beside the choice that is made. */
+function ChoiceTick() {
+	return (
+		<svg aria-hidden width="16" height="16" viewBox="0 0 24 24">
+			<path
+				d="m5 12.5 4.5 4.5L19 7.5"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+/** A choice's name and what it means, as D27-0 sets them: the tick's place kept when it has none. */
+function ChoiceWords({
+	choice,
+	chosen,
+	ids,
+}: {
+	readonly choice: SplitChoice;
+	readonly chosen: boolean;
+	readonly ids: { readonly label: string; readonly detail: string };
+}) {
+	return (
+		<>
+			<span className="flex h-[22px] w-[18px] shrink-0 items-center justify-center">
+				{chosen ? <ChoiceTick /> : null}
+			</span>
+			<span className="flex min-w-0 flex-col gap-0.5 text-left">
+				<span id={ids.label} className="text-[15px] leading-[22px] font-semibold text-kumo-strong">
+					{choice.label}
+				</span>
+				{choice.detail === undefined ? null : (
+					<span id={ids.detail} className="text-[14px] leading-5 text-kumo-subtle">
+						{choice.detail}
+					</span>
+				)}
+			</span>
+		</>
+	);
+}
+
+/** The ids a choice is named and described by, made once per choice of the menu. */
+const choiceIds = (base: string, index: number) => ({
+	label: `${base}-${index}-label`,
+	detail: `${base}-${index}-detail`,
+});
+
+/** A choice's row, in the menu or the sheet: as D27-0 draws them, the chosen one on a faint ground. */
+const CHOICE_ROW =
+	"flex cursor-default items-start gap-3 rounded-[10px] p-2.5 text-kumo-strong outline-hidden select-none";
+
+/** The menu's title, at its top: "After you approve". */
+const MENU_TITLE = "px-2.5 pt-2 pb-1.5 text-[14px] leading-5 font-semibold text-kumo-subtle";
+
+/**
+ * A move with a choice that goes with it, as D7B-0's Approve carries the mode: the move on the left,
+ * with its ⌘↵ keycaps where it is the main move, and on the right what is chosen, which opens the
+ * menu of choices above it, at the button's right edge, as D27-0 draws it. On a phone the button
+ * takes a row of its own (DDL-0), and the choices open in a sheet from the foot of the screen, as a
+ * phone's menus do.
+ */
+export function SplitButton({
+	label,
+	icon,
+	keys = false,
+	loading = false,
+	disabled = false,
+	onClick,
+	menu,
+	value,
+	onChange,
+	tone = "primary",
+	title,
+}: {
+	readonly label: string;
+	readonly icon?: ReactNode;
+	/** Whether ⌘↵ presses the move, as `DockButton`'s `keys`. */
+	readonly keys?: boolean;
+	readonly loading?: boolean;
+	readonly disabled?: boolean;
+	readonly onClick: () => void;
+	readonly menu: readonly SplitChoice[];
+	readonly value: string;
+	readonly onChange: (value: string) => void;
+	/** Filled as the main move, or outlined beside the one that is. */
+	readonly tone?: "primary" | "secondary";
+	/** What the choices are, at the top of their menu: "After you approve". */
+	readonly title?: string;
+}) {
+	const phone = use(PhoneContext);
+	const anchor = useRef<HTMLDivElement | null>(null);
+	const ids = useId();
+	const [sheet, setSheet] = useState(false);
+	const chosen = menu.find((choice) => choice.value === value) ?? menu[0];
+	const off = disabled || loading;
+	const half = `inline-flex items-center transition-colors disabled:cursor-not-allowed ${
+		tone === "primary"
+			? "enabled:hover:bg-kumo-brand-hover"
+			: "enabled:hover:bg-(--loopback-row-on,#ffffff17)"
+	}`;
+	const caret = (
+		<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
+			<path
+				d="m6 9 6 6 6-6"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.25"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+	const choiceLabel = <span className="font-medium">{chosen?.label}</span>;
+	const choose = phone ? (
+		<button
+			type="button"
+			disabled={off}
+			aria-haspopup="dialog"
+			onClick={() => setSheet(true)}
+			className={`${half} shrink-0 gap-1.5 px-3.5`}
+		>
+			{choiceLabel}
+			{caret}
+		</button>
+	) : (
+		<DropdownMenu>
+			<DropdownMenu.Trigger>
+				<button type="button" disabled={off} className={`${half} gap-1.5 px-3`}>
+					{choiceLabel}
+					{caret}
+				</button>
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Portal>
+				<DropdownMenu.Positioner anchor={anchor} side="top" align="end" sideOffset={8}>
+					<DropdownMenu.Popup className="flex w-[360px] flex-col gap-0.5 rounded-[14px] border border-(--loopback-menu-edge,#ffffff26) bg-(--loopback-menu,#26272d) p-2 shadow-[0_16px_40px_#00000099] ring-0">
+						<DropdownMenu.RadioGroup
+							className="flex flex-col gap-0.5"
+							value={value}
+							onValueChange={(next: unknown) => {
+								if (typeof next === "string") onChange(next);
+							}}
+						>
+							{title === undefined ? null : (
+								<DropdownMenu.Label className={MENU_TITLE}>{title}</DropdownMenu.Label>
+							)}
+							{menu.map((choice, index) => (
+								<DropdownMenu.RadioItem
+									key={choice.value}
+									value={choice.value}
+									closeOnClick
+									aria-labelledby={choiceIds(ids, index).label}
+									{...(choice.detail === undefined
+										? {}
+										: { "aria-describedby": choiceIds(ids, index).detail })}
+									className={`${CHOICE_ROW} text-[15px] data-highlighted:bg-(--loopback-row-hover,#ffffff0d) aria-checked:bg-(--loopback-menu-on,#ffffff12)`}
+								>
+									<ChoiceWords
+										choice={choice}
+										chosen={choice.value === value}
+										ids={choiceIds(ids, index)}
+									/>
+								</DropdownMenu.RadioItem>
+							))}
+						</DropdownMenu.RadioGroup>
+					</DropdownMenu.Popup>
+				</DropdownMenu.Positioner>
+			</DropdownMenu.Portal>
+		</DropdownMenu>
+	);
+	return (
+		<div
+			ref={anchor}
+			className={`flex shrink-0 overflow-clip rounded-lg text-[15px] leading-[22px] whitespace-nowrap transition-opacity ${
+				phone ? "h-11 basis-full" : "h-[38px]"
+			} ${off ? "opacity-35" : ""} ${tone === "primary" ? "bg-kumo-brand text-kumo-inverse" : "border border-(--loopback-button-edge,#ffffff33) bg-(--loopback-button,#ffffff0d) text-kumo-default"}`}
+		>
+			<button
+				type="button"
+				disabled={off}
+				aria-busy={loading || undefined}
+				aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
+				data-tone={tone}
+				onClick={onClick}
+				className={`${half} gap-2 px-3.5 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
+					phone ? "grow justify-center" : ""
+				}`}
+			>
+				{loading ? (
+					<Loader size="sm" />
+				) : icon === undefined ? null : (
+					<span aria-hidden className="flex">
+						{icon}
+					</span>
+				)}
+				{label}
+				{keys && !phone ? <Keys /> : null}
+			</button>
+			{/* The line between the two halves, in the button's own colour. */}
+			<span
+				aria-hidden
+				className="w-px shrink-0 bg-[color-mix(in_srgb,currentColor_12%,transparent)]"
+			/>
+			{choose}
+			{phone ? (
+				<BottomSheet
+					open={sheet}
+					onClose={() => setSheet(false)}
+					title={title ?? chosen?.label ?? label}
+					fit
+				>
+					<div className="flex flex-col gap-0.5 p-2 pb-4">
+						{menu.map((choice, index) => (
+							<button
+								key={choice.value}
+								type="button"
+								aria-pressed={choice.value === value}
+								aria-labelledby={choiceIds(ids, index).label}
+								{...(choice.detail === undefined
+									? {}
+									: { "aria-describedby": choiceIds(ids, index).detail })}
+								onClick={() => {
+									onChange(choice.value);
+									setSheet(false);
+								}}
+								className={`${CHOICE_ROW} cursor-pointer aria-pressed:bg-(--loopback-menu-on,#ffffff12)`}
+							>
+								<ChoiceWords
+									choice={choice}
+									chosen={choice.value === value}
+									ids={choiceIds(ids, index)}
+								/>
+							</button>
+						))}
+					</div>
+				</BottomSheet>
+			) : null}
+		</div>
 	);
 }
 

@@ -32,7 +32,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
  * What else they may import: what every deployment shares. They are the same for every deployment,
  * so they import nothing of any one: no sign-in library, nothing about accounts. A deployment brings
  * the rest through the app's ports. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
- * rises from the foot of a phone's screen, which Kumo's centred dialog can't be.
+ * rises from the foot of a phone's screen, which Kumo's centred dialog can't be. The markdown parser
+ * and its GFM extension are the ones react-markdown and remark-gfm draw with, parsed again to find a
+ * plan's lines that render to nothing.
  */
 const SHARED = new Set([
 	"react",
@@ -48,6 +50,9 @@ const SHARED = new Set([
 	"@phosphor-icons/react",
 	"mermaid",
 	"@viz-js/viz",
+	"mdast-util-from-markdown",
+	"micromark-extension-gfm",
+	"mdast-util-gfm",
 ]);
 
 const OURS = "@loopbacktools/";
