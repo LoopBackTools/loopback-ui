@@ -13,6 +13,7 @@ import {
 	type RefObject,
 	use,
 	useEffect,
+	useLayoutEffect,
 } from "react";
 import { inboxAtom, updateAtom } from "./state.ts";
 
@@ -108,6 +109,26 @@ export const SidebarContext = createContext<Sidebar>({ collapsed: false, toggle:
  * name; on a rail, the mark and an avatar.
  */
 export const useSidebar = (): Sidebar => use(SidebarContext);
+
+/**
+ * How something open beside the list asks the list to fold to its rail: the call folds it, and what
+ * it gives back unfolds it again. `null` outside an `Inbox`, where there is no list to fold.
+ */
+export const RailContext = createContext<(() => () => void) | null>(null);
+
+/**
+ * Folds the list to its rail while a caller asks it to (`active`), and gives it back after, as it
+ * was: a review's comments in a column of their own need the room. The person's own fold is kept as
+ * they left it, and they can still open the list out while it is asked for.
+ */
+export const useRailWhile = (active: boolean): void => {
+	const fold = use(RailContext);
+	// Before the screen is drawn, so the list never shows in full beside a review that folds it.
+	useLayoutEffect(() => {
+		if (!active || fold === null) return undefined;
+		return fold();
+	}, [active, fold]);
+};
 
 /** The element the inbox is drawn in, so its shortcuts leave the rest of the page alone. */
 export const RootContext = createContext<RefObject<HTMLElement | null> | null>(null);

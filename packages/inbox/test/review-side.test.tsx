@@ -1,0 +1,404 @@
+import { RegistryProvider } from "@effect/atom-react";
+import type {
+	Actor,
+	Ask,
+	Entry,
+	InboxState,
+	LoopbackApi,
+	QuestionAsk,
+	ReviewAsk,
+} from "@loopbacktools/client";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Effect, Stream } from "effect";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Inbox, InboxProvider } from "../src/index.ts";
+import { Host } from "./host.tsx";
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const SAM: Actor = { id: "person-sam", name: "Sam Okafor" };
+
+/** The plan's steps, as round 1 sent them. */
+const ROUND_1 = [
+	"## Steps",
+	"",
+	"1. Add a **RETRIES** queue and a **retrier** consumer Worker.",
+	"2. When applying an event fails, the handler sends it to **RETRIES** and still returns 200, so Stripe stops retrying on its side.",
+	"3. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+	"4. After the sixth attempt, write the event to **DEAD_LETTERS** and keep it for 30 days.",
+	"5. Delete the old try/catch path in the same change.",
+].join("\n");
+
+/** Round 2: the backoff is capped, so the words Sam's comment on it quoted are gone. */
+const ROUND_2 = ROUND_1.replace("waiting 2, 4, 8, 16, 32, then 64 seconds", "capped at 30 seconds");
+
+const TITLE = "Plan: move webhook retries onto a queue";
+
+const firstRoundPrompt: ReviewAsk["prompt"] = {
+	title: TITLE,
+	content: [{ type: "markdown", filename: "docs/plan.md", text: ROUND_1 }],
+};
+
+/** A review waiting on the person, on round 1, with nothing on it yet. */
+const review: ReviewAsk = {
+	id: "r-side",
+	kind: "review",
+	plan: false,
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	thread: [],
+	createdAt: minutesAgo(40),
+	updatedAt: minutesAgo(40),
+	prompt: firstRoundPrompt,
+};
+
+/** Sam's request for changes on round 1, `notes` on its words. */
+const samAsked = (notes: readonly { quote: string; text: string }[]): Entry => ({
+	author: "human",
+	by: SAM,
+	at: minutesAgo(30),
+	reply: {
+		outcome: "changes_requested",
+		version: 1,
+		notes: notes.map(({ quote, text }) => ({ on: { block: 1, quote }, text })),
+	},
+});
+
+/** Round 1 with two of Sam's comments on it, both still with the agent. */
+const firstRound: ReviewAsk = {
+	...review,
+	thread: [
+		samAsked([
+			{
+				quote: "and still returns 200",
+				text: "Does Stripe still get its 200 if the queue is full?",
+			},
+			{ quote: "and keep it for 30 days", text: "Keep them for good." },
+		]),
+	],
+};
+
+/**
+ * Round 2: the agent resolved n1 and n2, answered n3 and n4, and capped the backoff, so the words n4
+ * is on are gone from the plan.
+ */
+const secondRound: ReviewAsk = {
+	...review,
+	version: 2,
+	updatedAt: minutesAgo(2),
+	prompt: {
+		title: TITLE,
+		content: [{ type: "markdown", filename: "docs/plan.md", text: ROUND_2 }],
+	},
+	thread: [
+		samAsked([
+			{
+				quote: "and still returns 200",
+				text: "Does Stripe still get its 200 if the queue is full?",
+			},
+			{ quote: "Delete the old try/catch path", text: "In the same PR, please." },
+			{ quote: "and keep it for 30 days", text: "Keep them for good." },
+			{ quote: "waiting 2, 4, 8, 16, 32, then 64 seconds", text: "Cap the wait at 30 seconds." },
+		]),
+		{
+			author: "agent",
+			at: minutesAgo(2),
+			notes: [
+				{ id: "n1", done: true },
+				{ id: "n2", done: true },
+				{
+					id: "n3",
+					reply: "I kept 30 days for now: keeping them for good costs about £40 a month.",
+				},
+				{ id: "n4", reply: "Capped at 30 seconds." },
+			],
+			replaced: { kind: "review", version: 1, prompt: firstRoundPrompt },
+		},
+	],
+};
+
+const question: QuestionAsk = {
+	id: "q-v1",
+	kind: "question",
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	thread: [],
+	createdAt: minutesAgo(9),
+	updatedAt: minutesAgo(9),
+	prompt: {
+		questions: [
+			{
+				question: "Keep the old /v1 routes for one more release?",
+				options: [{ label: "Keep them" }, { label: "Remove them" }],
+			},
+		],
+	},
+};
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	document.getSelection()?.removeAllRanges();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: ReviewAsk) =>
+	render(
+		<Host>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** A screen too narrow for the list and an ask side by side, as a phone's is. */
+const phone = () =>
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: false,
+		media: query,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+	}));
+
+/** A comment's card, by its note's id or its draft's key. */
+const noteCard = (id: string): HTMLElement => {
+	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
+	if (card === null) throw new Error(`No comment ${id} is shown.`);
+	return card;
+};
+
+/** Selects `words` where they are written on the page, as a person's drag would. */
+const selectText = (words: string) => {
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		const at = node.textContent?.indexOf(words) ?? -1;
+		if (at === -1) continue;
+		const range = document.createRange();
+		range.setStart(node, at);
+		range.setEnd(node, at + words.length);
+		act(() => {
+			const selection = document.getSelection();
+			selection?.removeAllRanges();
+			selection?.addRange(range);
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+		return;
+	}
+	throw new Error(`"${words}" isn't on the page.`);
+};
+
+/** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
+const space = (open: Ask[]): LoopbackApi => {
+	const state: InboxState = { status: "live", open, recent: [] };
+	return {
+		whoami: Effect.succeed({ space: "acme", actor: { id: "person-1", name: "Ada" } }),
+		snapshot: Effect.die("unused"),
+		ask: () => Effect.die("unused"),
+		list: () => Effect.die("unused"),
+		reply: () => Effect.die("unused"),
+		snooze: () => Effect.die("unused"),
+		wake: () => Effect.die("unused"),
+		archive: () => Effect.die("unused"),
+		unarchive: () => Effect.die("unused"),
+		file: () => Effect.die("unused"),
+		agentSignIn: Effect.die("unused"),
+		events: Stream.empty,
+		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
+		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+	};
+};
+
+/** The inbox in a host that keeps which ask is open, as an app's routes would. */
+function Routed({ first }: { readonly first: string }) {
+	const [selectedId, select] = useState<string | null>(first);
+	return (
+		<div style={{ height: 600 }}>
+			<Inbox selectedId={selectedId} onSelect={select} hrefFor={(id) => `/asks/${id}`} />
+		</div>
+	);
+}
+
+describe("a review's comments beside it", () => {
+	it("opens a review in Side by default", () => {
+		show(secondRound);
+		expect(localStorage.getItem("loopback.review.layout")).toBeNull();
+		expect(screen.getByRole("complementary", { name: "Comments" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Side" })).toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("folds the list to its rail while a review is open in Side, and gives it back after", async () => {
+		const user = userEvent.setup();
+		render(
+			<RegistryProvider>
+				<InboxProvider client={space([{ ...secondRound }, question])}>
+					<Routed first="r-side" />
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Side" }));
+		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		await user.click(
+			screen.getByRole("link", { name: "Keep the old /v1 routes for one more release?" }),
+		);
+		expect(await screen.findByRole("button", { name: "Collapse the inbox list" })).toBeVisible();
+		// The fold was asked for, not chosen: the person's own choice is as they left it.
+		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
+	});
+
+	it("lets the person open the list out while a review in Side folds it, and back to its rail", async () => {
+		const user = userEvent.setup();
+		render(
+			<RegistryProvider>
+				<InboxProvider client={space([{ ...secondRound }, question])}>
+					<Routed first="r-side" />
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Expand the inbox list" }));
+		expect(screen.getByRole("button", { name: "Collapse the inbox list" })).toBeVisible();
+		expect(screen.getByRole("complementary", { name: "Comments" })).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
+		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
+	});
+
+	it("says which round the agent sent, and when", () => {
+		show(secondRound);
+		expect(screen.getByText(/^Claude Code in/)).toHaveTextContent(
+			"Claude Code in billing-api sent round 2, 2 min ago",
+		);
+	});
+
+	it("leaves no space in the card for the agent's turn that only moved the comments", () => {
+		show(secondRound);
+		const empty = [...screen.getByRole("article").children].filter(
+			(child) => child.textContent === "" && child.querySelector("img, svg, video") === null,
+		);
+		expect(empty).toEqual([]);
+	});
+
+	it("counts the open comments in the dock while nothing is drafted, as B6C-0 does", async () => {
+		const user = userEvent.setup();
+		show(secondRound);
+		expect(screen.getByText("2 open comments")).toBeVisible();
+		await user.click(within(noteCard("n3")).getByRole("button", { name: "Reply" }));
+		await user.type(screen.getByRole("textbox", { name: "Reply" }), "How long, then?");
+		expect(screen.getByText("1 comment")).toBeVisible();
+		expect(screen.queryByText("2 open comments")).toBeNull();
+	});
+
+	it("keeps the card 960 wide beside a 360 Comments column with Open and Resolved", () => {
+		show(secondRound);
+		expect(screen.getByRole("article")).toHaveClass("max-w-[960px]");
+		expect(screen.getByRole("complementary", { name: "Comments" })).toHaveClass("w-[360px]");
+		expect(screen.getByRole("tab", { name: /Open 2/ })).toBeVisible();
+		expect(screen.getByRole("tab", { name: /Resolved 2/ })).toBeVisible();
+	});
+
+	it("lists open comments under Open, each done one folded after them, and done ones in full under Resolved", async () => {
+		const user = userEvent.setup();
+		show(secondRound);
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		expect(within(column).getByRole("tab", { name: /Open 2/ })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		const open = within(column).getByRole("tabpanel");
+		expect(within(open).getByText("Keep them for good.")).toBeVisible();
+		expect(within(open).getByText("Cap the wait at 30 seconds.")).toBeVisible();
+		const folded = within(open).getByRole("button", {
+			name: "Resolved by Claude Code: Does Stripe still get its 200 if the queue is full?",
+		});
+		expect(folded).toHaveAttribute("aria-expanded", "false");
+		expect(document.querySelector('[data-note="n1"]')).toBeNull();
+
+		await user.click(within(column).getByRole("tab", { name: /Resolved 2/ }));
+		const resolved = within(column).getByRole("tabpanel");
+		expect(
+			within(resolved).getByText("Does Stripe still get its 200 if the queue is full?"),
+		).toBeVisible();
+		expect(within(resolved).getByText("In the same PR, please.")).toBeVisible();
+		expect(within(resolved).queryByText("Keep them for good.")).toBeNull();
+	});
+
+	it("underlines the words of each open comment in the review, and draws no comment under them", () => {
+		show(secondRound);
+		const article = screen.getByRole("article");
+		// n3 is open; n1 and n2 are done, and n4's words are gone.
+		const underlined = [...article.querySelectorAll("[data-quote]")].map(
+			(each) => each.textContent,
+		);
+		expect(underlined).toEqual(["and keep it for 30 days"]);
+		expect(within(article).queryByText("Keep them for good.")).toBeNull();
+		// Nor an empty space where a comment would be drawn under the step.
+		expect(article.querySelectorAll("li > [data-aside]")).toHaveLength(0);
+	});
+
+	it("writes a new comment in the column, with the open ones", async () => {
+		const user = userEvent.setup();
+		show(firstRound);
+		selectText("Delete the old try/catch path");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		await user.type(within(column).getByRole("textbox", { name: "Comment" }), "Do it first.");
+		// A comment being written isn't one yet.
+		expect(within(column).getByRole("tab", { name: /Open 2/ })).toBeVisible();
+		await user.click(within(column).getByRole("button", { name: "Comment" }));
+		expect(within(column).getByText("Do it first.")).toBeVisible();
+		expect(within(column).getByRole("tab", { name: /Open 3/ })).toBeVisible();
+		expect(within(screen.getByRole("article")).queryByText("Do it first.")).toBeNull();
+	});
+});
+
+describe("a review's rounds, inline", () => {
+	it("shows round 2 in Inline with round 1's done comments folded and where each open one stands", async () => {
+		const user = userEvent.setup();
+		show(secondRound);
+		await user.click(screen.getByRole("button", { name: "Inline" })); // in Side, done comments sit under the Resolved tab
+		const resolved = screen.getByRole("button", { name: "2 resolved" });
+		expect(resolved).toHaveAttribute("aria-expanded", "false");
+		expect(within(noteCard("n3")).getByText("With you")).toBeVisible();
+		expect(document.querySelector('[data-note="n1"]')).toBeNull();
+
+		await user.click(resolved);
+		expect(resolved).toHaveAttribute("aria-expanded", "true");
+		expect(within(noteCard("n1")).getByText("Done")).toBeVisible();
+		expect(within(noteCard("n2")).getByText("Done")).toBeVisible();
+	});
+
+	it("names an earlier round's comment, and lists one whose words are gone at the end, under its round", async () => {
+		const user = userEvent.setup();
+		show(secondRound);
+		await user.click(screen.getByRole("button", { name: "Inline" }));
+		expect(within(noteCard("n3")).getByText("Round 1")).toBeVisible();
+		// n3's words are still in the plan: its card sits in the step that holds them.
+		expect(noteCard("n3").closest("li")).toHaveTextContent("and keep it for 30 days");
+		// n4's are gone: it goes at the end, under the round it was made on.
+		const gone = noteCard("n4");
+		expect(gone.closest("li")).toBeNull();
+		const round = screen.getByRole("heading", { name: "On round 1" });
+		expect(round.compareDocumentPosition(gone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(gone).getByText("waiting 2, 4, 8, 16, 32, then 64 seconds")).toBeVisible();
+	});
+});
+
+describe("a review on a phone", () => {
+	it("opens the comments in a bottom sheet on a phone", async () => {
+		const user = userEvent.setup();
+		phone();
+		show(firstRound);
+		expect(screen.queryByRole("button", { name: "Side" })).toBeNull();
+		expect(document.querySelector('[data-note="n1"]')).toBeNull();
+		await user.click(screen.getByRole("button", { name: "2 comments" }));
+		const sheet = screen.getByRole("dialog", { name: "Comments" });
+		expect(sheet).toBeVisible();
+		expect(within(sheet).getByRole("tab", { name: /Open 2/ })).toBeVisible();
+		expect(within(sheet).getByText("Keep them for good.")).toBeVisible();
+	});
+});

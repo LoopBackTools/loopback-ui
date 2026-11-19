@@ -31,7 +31,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 /**
  * What else they may import: what every deployment shares. They are the same for every deployment,
  * so they import nothing of any one: no sign-in library, nothing about accounts. A deployment brings
- * the rest through the app's ports.
+ * the rest through the app's ports. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
+ * rises from the foot of a phone's screen, which Kumo's centred dialog can't be.
  */
 const SHARED = new Set([
 	"react",
@@ -43,6 +44,7 @@ const SHARED = new Set([
 	"effect/reactivity",
 	"@effect/atom-react",
 	"@cloudflare/kumo",
+	"@cloudflare/kumo/primitives/dialog",
 	"@phosphor-icons/react",
 	"mermaid",
 	"@viz-js/viz",

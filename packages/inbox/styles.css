@@ -44,6 +44,14 @@
 	backdrop-filter: blur(24px);
 }
 
+/* A sheet risen from the foot of a phone's screen, over what is open: a review's comments. */
+@utility surface-sheet {
+	background-color: var(--color-kumo-base);
+	border-top: 1px solid var(--loopback-dock-edge, var(--color-kumo-hairline));
+	border-radius: 20px 20px 0 0;
+	box-shadow: var(--loopback-sheet-shadow, 0 -12px 40px rgb(0 0 0 / 0.2));
+}
+
 /* A shortcut's keys on the button it triggers, in the button's own colour. */
 @utility keycap {
 	display: inline-flex;

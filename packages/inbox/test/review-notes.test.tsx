@@ -497,6 +497,9 @@ describe("the review's dock", () => {
 });
 
 describe("comments inline", () => {
+	// The person chose Inline in this browser: a review opens in Side until they do.
+	beforeEach(() => localStorage.setItem("loopback.review.layout", "inline"));
+
 	it("puts each comment under its passage, with its author, its state and the open count", () => {
 		show(withTheAgent);
 		expect(screen.getByText("2 open comments")).toBeVisible();

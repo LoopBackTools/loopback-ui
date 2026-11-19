@@ -1,4 +1,5 @@
 import { Button } from "@cloudflare/kumo";
+import { Dialog } from "@cloudflare/kumo/primitives/dialog";
 import { ArrowLeft } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useNavigation } from "./context.tsx";
@@ -38,6 +39,55 @@ export function PhoneBar() {
 				Inbox
 			</Button>
 		</div>
+	);
+}
+
+/**
+ * A sheet that rises from the foot of a phone's screen over what is open, as BCL-0 draws one: a
+ * handle, the title with `actions` beside it, and what it holds, scrolling under them. It is a Kumo
+ * dialog: the page behind it is dimmed and out of reach until it closes, by Escape or a tap on the
+ * page behind.
+ */
+export function BottomSheet({
+	open,
+	onClose,
+	title,
+	actions,
+	children,
+}: {
+	readonly open: boolean;
+	readonly onClose: () => void;
+	readonly title: string;
+	/** Beside the title, at the right: the tabs of what the sheet holds, say. */
+	readonly actions?: ReactNode;
+	readonly children: ReactNode;
+}) {
+	return (
+		<Dialog.Root
+			open={open}
+			onOpenChange={(next) => {
+				if (!next) onClose();
+			}}
+		>
+			<Dialog.Portal>
+				<Dialog.Backdrop className="fixed inset-0 z-40 bg-(--loopback-scrim,rgb(0_0_0/0.6))" />
+				<Dialog.Popup className="surface-sheet fixed inset-x-0 bottom-0 z-50 flex h-[660px] max-h-[calc(100dvh-48px)] flex-col outline-none">
+					<div aria-hidden className="flex shrink-0 justify-center pt-2.5">
+						<span className="h-[5px] w-10 rounded-[3px] bg-(--loopback-handle,var(--color-kumo-line))" />
+					</div>
+					<div className="flex h-14 shrink-0 items-center gap-3 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5">
+						<Dialog.Title className="text-[17px] leading-6 font-semibold text-kumo-strong">
+							{title}
+						</Dialog.Title>
+						<span className="flex-1" />
+						{actions}
+					</div>
+					<div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+						{children}
+					</div>
+				</Dialog.Popup>
+			</Dialog.Portal>
+		</Dialog.Root>
 	);
 }
 

@@ -41,8 +41,8 @@
  * A question's choices (`--loopback-choice*`, `--loopback-check-edge`), their tags
  * (`--loopback-tag*`), its box for words (`--loopback-box*`, `--loopback-placeholder`), the rules
  * between questions and their labels (`--loopback-rule`, `--loopback-label`, `--loopback-step-edge`)
- * and a changed ask's note (`--loopback-note`) are greys. Green, `--loopback-done`, is only the tick
- * on an answered question.
+ * and a changed ask's note (`--loopback-note`) are greys. Green, `--loopback-done`, is only a tick:
+ * on an answered question, and on a resolved comment.
  *
  * A review's code sits in a quiet box (`--loopback-lines*`), its numbers and code in greys
  * (`--loopback-line-*`), and the lines a comment is on marked in white. Its Copy button is
@@ -58,7 +58,11 @@
  * BGS-0 draws them: the person reading in white (`--loopback-avatar-me*`), anyone else in blue
  * (`--loopback-avatar`, `--loopback-avatar-text`), the agent on a quiet circle
  * (`--loopback-avatar-agent`); a comment's pin on an image takes its author's colours, edged in
- * `--loopback-pin-me-edge` or `--loopback-pin-edge`.
+ * `--loopback-pin-me-edge` or `--loopback-pin-edge`. A comment the person is replying on in the
+ * Comments column is edged in `--loopback-comment-on-edge`. The card's Side | Inline switch, and the
+ * column's Open | Resolved tabs, are `--loopback-switch`, the choice `--loopback-switch-on`. A phone's
+ * sheet of comments rises over a scrim (`--loopback-scrim`), with a handle (`--loopback-handle`) and
+ * its own shadow (`--loopback-sheet-shadow`).
  */
 :root,
 :root[data-mode="light"] {
@@ -142,6 +146,12 @@
 	--loopback-avatar-agent: #0000000f;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #ffffff;
+	--loopback-comment-on-edge: #adadad;
+	--loopback-switch: #0000000a;
+	--loopback-switch-on: #ffffff;
+	--loopback-scrim: #00000066;
+	--loopback-handle: #d4d4d4;
+	--loopback-sheet-shadow: 0 -12px 40px #0000001f;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -234,6 +244,12 @@
 	--loopback-avatar-agent: #ffffff1a;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #1c1d22;
+	--loopback-comment-on-edge: #ffffff40;
+	--loopback-switch: #ffffff0a;
+	--loopback-switch-on: #ffffff1a;
+	--loopback-scrim: #00000099;
+	--loopback-handle: #ffffff33;
+	--loopback-sheet-shadow: 0 -12px 40px #00000080;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

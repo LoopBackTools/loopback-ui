@@ -92,9 +92,12 @@ function NotesUnder({
 	readonly className?: string;
 }) {
 	const under = use(UnderContext);
-	return under === null ? null : (
+	const drawn = under === null ? null : under(keys, placed);
+	// Where the comments are drawn elsewhere (beside the review, or in a phone's sheet), the words are
+	// underlined and nothing is drawn under them, not even an empty space.
+	return drawn === null || (Array.isArray(drawn) && drawn.length === 0) ? null : (
 		<div data-aside="" className={className}>
-			{under(keys, placed)}
+			{drawn}
 		</div>
 	);
 }

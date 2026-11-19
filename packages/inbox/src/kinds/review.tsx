@@ -6,7 +6,6 @@ import {
 	type ChangesRequested,
 	foldNotes,
 	hasWords,
-	type NoteNode,
 	type NoteTree,
 	regionAt,
 	type ReplyBody,
@@ -25,31 +24,36 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
+import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { isMe, useMe } from "../people.tsx";
+import { useMe } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
-import { approvalProblem, type DraftNote, useReviewDraft, verdictOf } from "../review/draft.ts";
+import {
+	CommentsButton,
+	CommentsColumn,
+	CommentsSheet,
+	commentsOf,
+	countsOf,
+	numbered,
+	type Placed,
+	pinsOf,
+	ResolvedFold,
+	RoundHeading,
+} from "../review/comments.tsx";
+import { approvalProblem, useReviewDraft, verdictOf } from "../review/draft.ts";
 import {
 	type Composing,
 	ComposingContext,
 	DroppedNotice,
+	LayoutSwitch,
 	NoteCard,
 	Pin,
+	useReviewLayout,
 } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
-
-/** One comment on the review, sent or the person's own draft, where Inline draws it. */
-interface Comment {
-	/** A sent note's id (`n1`), or a draft's key (`d1`). */
-	readonly id: string;
-	readonly on: Anchor;
-	readonly note: NoteNode | DraftNote;
-	/** Whether the person reading wrote it: their pin is white, anyone else's blue. */
-	readonly mine: boolean;
-}
 
 /**
  * Where each video is, a whole second at a time, for its "Comment at" button: only that button
@@ -190,29 +194,46 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 };
 
 /**
+ * Where a review's comments are drawn: under what each is on (Inline), in a column beside the review
+ * (Side), or on a phone, which has room for neither, in a sheet the dock opens.
+ */
+type Mode = "inline" | "side" | "phone";
+
+/**
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
  * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
  * it. Each verdict is checked before it goes, and what stops it is the dock's error.
+ *
+ * On its left it counts what goes with the verdict ("2 comments"); in Side, with nothing drafted,
+ * the comments still open ("2 open comments", B6C-0). A phone's has "2 comments" as the way to the
+ * review's comments, in their sheet (ASS-0).
  */
 function ReviewDock({
 	ask,
 	tree,
 	draft,
+	mode,
+	comments,
+	onComments,
 	onReplied,
 }: {
 	readonly ask: ReviewAsk;
 	readonly tree: NoteTree;
 	readonly draft: ReturnType<typeof useReviewDraft>;
+	readonly mode: Mode;
+	/** Every comment the review's sheet holds, on a phone. */
+	readonly comments: number;
+	readonly onComments: () => void;
 	readonly onReplied: () => void;
 }) {
-	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
 	const changing = count > 0 || drafted.comment !== undefined;
+	const open = tree.open.length;
 	// Why the last verdict the person tried can't go, for as long as the draft is as it was then.
 	const [problem, setProblem] = useState<{ readonly text: string; readonly of: string } | null>(
 		null,
@@ -271,11 +292,29 @@ function ReviewDock({
 			Request changes
 		</DockButton>
 	);
+	const aside =
+		mode === "phone" ? (
+			comments === 0 ? null : (
+				<CommentsButton count={comments} onClick={onComments} />
+			)
+		) : count > 0 ? (
+			count === 1 ? (
+				"1 comment"
+			) : (
+				`${count} comments`
+			)
+		) : mode === "side" && open > 0 ? (
+			open === 1 ? (
+				"1 open comment"
+			) : (
+				`${open} open comments`
+			)
+		) : null;
 	return (
 		<Dock
-			phone={!wide}
+			phone={mode === "phone"}
 			error={shown}
-			aside={count === 0 ? null : count === 1 ? "1 comment" : `${count} comments`}
+			aside={aside}
 			field={
 				<DockField
 					ref={box}
@@ -320,9 +359,18 @@ function ReviewDock({
  * block before its composer opens, and what stops it shows there. What they write is a draft, kept
  * in this browser until it goes with their verdict, and carried to a new version as far as it fits.
  *
- * Inline, every comment sits under what it is on: a quote under its passage, underlined there; the
- * rest under their block, an image's pinned on it. Side, and the switch between the two, come with
- * Side's own view.
+ * The comments are laid out as the person last chose, with the switch in the card's header:
+ *
+ * - Side, the first way: the list folds to its rail, and the comments sit in a column beside the
+ *   review, under Open and Resolved, while the words of each open one are underlined in the review.
+ * - Inline: every open comment sits under what it is on, a quote under its passage; those resolved
+ *   fold into one "2 resolved" row under their part.
+ *
+ * A phone has room for neither: its words are underlined, a new comment is written where it is on,
+ * and the dock's "2 comments" opens them all in a sheet.
+ *
+ * A comment from an earlier round sits where its words are now (`placeOf`), named by its round; one
+ * whose words are gone is listed after the rest, under "On round 1".
  */
 export function ReviewView({
 	ask,
@@ -332,7 +380,9 @@ export function ReviewView({
 	readonly onReplied: () => void;
 }) {
 	const live = ask.status === "awaiting_human";
+	const wide = useWide();
 	const me = useMe();
+	const [layout, setLayout] = useReviewLayout();
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
 	const [composingAt, setComposing] = useState<Composing | null>(null);
@@ -341,26 +391,29 @@ export function ReviewView({
 	);
 	const [offer, dropOffer] = useSelectionOffer(live);
 	const [moments] = useState(momentsStore);
+	const [sheet, setSheet] = useState(false);
 	const { content } = ask.prompt;
 	const { notes: drafts } = draft.draft;
+	// A review with comments, or open to them: one closed with none has nothing to lay out.
+	const takes = live || tree.notes.length > 0;
+	const mode: Mode = !wide ? "phone" : layout === "side" && takes ? "side" : "inline";
+	useRailWhile(mode === "side");
 	// A composer whose comment the draft no longer has, as a new version drops it, is closed.
 	const composing =
 		composingAt !== null && drafts.some((note) => note.key === composingAt.key)
 			? composingAt
 			: null;
+	const comments = commentsOf(ask, tree, drafts, me);
+	const pins = pinsOf(comments);
+	const counts = countsOf(comments, composing?.key);
 
-	const comments: readonly Comment[] = [
-		...tree.notes.map((note) => {
-			const [first] = note.turns;
-			return {
-				id: note.id,
-				on: note.on,
-				note,
-				mine: isMe(first?.author === "human" ? first.by : undefined, me),
-			};
-		}),
-		...(live ? drafts.map((note) => ({ id: note.key, on: note.on, note, mine: true })) : []),
-	];
+	/**
+	 * Whether the review itself draws an open comment's card where it is on: Inline, every one; a
+	 * phone, only a new one while it is written; Side, none, as the column holds them.
+	 */
+	const onPage = (comment: Placed): boolean =>
+		mode === "inline" ||
+		(mode === "phone" && composing?.key === comment.id && composing.was === null);
 
 	/** Closes the open composer: one never written in is let go, an edit emptied goes back. */
 	const leaveComposer = () => {
@@ -371,6 +424,12 @@ export function ReviewView({
 			else draft.write(open.key, composing.was);
 		}
 		setComposing(null);
+	};
+
+	/** Opens or closes a phone's sheet of comments, letting go of a composer on the way. */
+	const showSheet = (open: boolean) => {
+		leaveComposer();
+		setSheet(open);
 	};
 
 	/**
@@ -422,31 +481,38 @@ export function ReviewView({
 			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
 		};
 
-	const card = (comment: Comment, placed: boolean, number?: number) => (
+	const card = (comment: Placed, placed: boolean) => (
 		<NoteCard
 			key={comment.id}
 			ask={ask}
 			note={comment.note}
 			draft={draft}
 			placed={placed}
-			{...(number === undefined ? {} : { number })}
+			{...numbered(pins, comment.id)}
 		/>
 	);
 
+	/** Resolved comments, folded into one row that opens to them, as Inline draws them. */
+	const folded = (done: readonly Placed[]) =>
+		done.length === 0 ? null : (
+			<div {...{ [ASIDE]: "" }}>
+				<ResolvedFold count={done.length}>
+					<div className="flex flex-col gap-3">{done.map((each) => card(each, false))}</div>
+				</ResolvedFold>
+			</div>
+		);
+
 	const blockAt = (block: Block, index: number): ReactNode => {
 		const number = index + 1;
-		const here = comments.filter((comment) => comment.on.block === number);
+		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
+		const open = here.filter((comment) => !comment.done);
 		const quoted =
-			block.type === "markdown" ? here.filter((each) => each.on.quote !== undefined) : [];
-		const under = here.filter((each) => !quoted.includes(each));
-		const pinned = here.filter((each) => each.on.point !== undefined);
-		const pinOf = (comment: Comment) => {
-			const at = pinned.indexOf(comment);
-			return at === -1 ? undefined : at + 1;
-		};
-		const byId = new Map(here.map((each) => [each.id, each]));
+			block.type === "markdown" ? open.filter((each) => each.on.quote !== undefined) : [];
+		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
+		const pinned = open.filter((each) => each.on.point !== undefined);
+		const byId = new Map(open.map((each) => [each.id, each]));
 		const hooks: BlockHooks = {
-			marked: (line, side) => here.some((each) => covers(each.on, line, side)),
+			marked: (line, side) => open.some((each) => covers(each.on, line, side)),
 			...(quoted.length === 0
 				? {}
 				: {
@@ -454,15 +520,20 @@ export function ReviewView({
 						under: (keys: readonly string[], placed: boolean) =>
 							keys.flatMap((key) => {
 								const comment = byId.get(key);
-								return comment === undefined ? [] : [card(comment, placed, pinOf(comment))];
+								return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
 							}),
 					}),
 			...(pinned.length === 0
 				? {}
 				: {
-						pins: pinned.map((each, at) =>
+						pins: pinned.map((each) =>
 							each.on.point === undefined ? null : (
-								<Pin key={each.id} number={at + 1} mine={each.mine} at={each.on.point} />
+								<Pin
+									key={each.id}
+									number={pins.get(each.id) ?? 0}
+									mine={each.mine}
+									at={each.on.point}
+								/>
 							),
 						),
 					}),
@@ -539,23 +610,52 @@ export function ReviewView({
 				) : null}
 				{under.length === 0 ? null : (
 					<div {...{ [ASIDE]: "" }} className="flex flex-col gap-3">
-						{under.map((each) => card(each, false, pinOf(each)))}
+						{under.map((each) => card(each, false))}
 					</div>
 				)}
+				{mode === "inline" ? folded(here.filter((each) => each.done)) : null}
 			</div>
 		);
 	};
 
+	// Inline, an earlier round's comments whose words the version shown no longer has, by round.
+	const gone = new Map<number, Placed[]>();
+	if (mode === "inline") {
+		for (const each of comments) {
+			if (!each.sits) gone.set(each.round, [...(gone.get(each.round) ?? []), each]);
+		}
+	}
+
 	const open = tree.open.length;
+	// The open comments, counted above the review where Inline draws them in it.
+	const openLine = mode === "inline" && open > 0;
 	return (
 		<ComposingContext value={{ composing, setComposing }}>
 			<Frame
 				{...(live
-					? { dock: <ReviewDock ask={ask} tree={tree} draft={draft} onReplied={onReplied} /> }
+					? {
+							dock: (
+								<ReviewDock
+									ask={ask}
+									tree={tree}
+									draft={draft}
+									mode={mode}
+									comments={counts.open + counts.resolved}
+									onComments={() => showSheet(true)}
+									onReplied={onReplied}
+								/>
+							),
+						}
 					: {})}
+				{...(mode === "side" ? { aside: <CommentsColumn ask={ask} draft={draft} /> } : {})}
 			>
 				<header className="flex flex-col">
-					<CardHeader ask={ask} />
+					<CardHeader
+						ask={ask}
+						{...(wide && takes
+							? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
+							: {})}
+					/>
 					<h1 className={HEADLINE}>{ask.prompt.title}</h1>
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
@@ -568,16 +668,32 @@ export function ReviewView({
 						<DroppedNotice ask={ask} notes={draft.dropped} />
 					</div>
 				) : null}
-				{open === 0 ? null : (
+				{openLine ? (
 					<p className="pt-6 text-[15px] leading-[22px] text-kumo-subtle md:pt-7">
 						{open === 1 ? "1 open comment" : `${open} open comments`}
 					</p>
-				)}
-				<div className={`flex flex-col gap-4 text-[17px] ${open === 0 ? "pt-6 md:pt-7" : "pt-4"}`}>
+				) : null}
+				<div className={`flex flex-col gap-4 text-[17px] ${openLine ? "pt-4" : "pt-6 md:pt-7"}`}>
 					{content.map(blockAt)}
 				</div>
+				{[...gone].map(([round, list]) => (
+					<section key={round} className="flex flex-col gap-3 pt-6">
+						<RoundHeading round={round} level="h2" />
+						{list.filter((each) => !each.done).map((each) => card(each, false))}
+						{folded(list.filter((each) => each.done))}
+					</section>
+				))}
+				{mode === "phone" && !live && counts.open + counts.resolved > 0 ? (
+					// A closed review has no dock to open its comments from.
+					<div className="pt-6">
+						<CommentsButton count={counts.open + counts.resolved} onClick={() => showSheet(true)} />
+					</div>
+				) : null}
 				<Thread ask={ask} notesShown />
 			</Frame>
+			{mode === "phone" ? (
+				<CommentsSheet ask={ask} draft={draft} open={sheet} onClose={() => showSheet(false)} />
+			) : null}
 		</ComposingContext>
 	);
 }

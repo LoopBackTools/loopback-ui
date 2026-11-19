@@ -98,7 +98,9 @@ export function DockButton({
 			onClick={onClick}
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
 				phone
-					? `h-11 justify-center text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "grow px-3"}`
+					? // Each takes an equal share of its row, Dismiss too, as ASS-0 draws them: a row wraps
+						// where its moves' words no longer fit side by side.
+						"h-11 basis-0 grow justify-center px-3 text-[15px] leading-[22px]"
 					: `h-[38px] text-[15px] leading-[22px] ${tone === "ghost" ? "px-3" : "px-3.5"}`
 			} ${buttonTone[tone]}`}
 		>

@@ -12,21 +12,28 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
  * with it: it rides 28px off the bottom while the ask scrolls under it, and rests below the card once
  * the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at
  * the bottom, over a fade.
+ *
+ * `aside` is a column of the ask's own on a wide screen: 360 wide on the right, as tall as the
+ * screen, with the card beside it still 960 and scrolling under its dock on its own, as A48-0 lays a
+ * review's comments out. A phone has no room for one.
  */
 export function Frame({
 	dock,
+	aside,
 	children,
 }: {
 	/** The reply, docked at the bottom of the screen. A closed ask has none. */
 	readonly dock?: ReactNode;
+	/** Beside the card, on the right, on a wide screen: a review's comments. */
+	readonly aside?: ReactNode;
 	readonly children: ReactNode;
 }) {
 	const wide = useWide();
 	const width = useSheetWidth();
 	if (wide) {
-		return (
+		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center px-4 pt-3 ${
+				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -39,6 +46,14 @@ export function Frame({
 						<div className={`sticky bottom-7 z-10 w-full ${width}`}>{dock}</div>
 					</>
 				)}
+			</div>
+		);
+		if (aside === undefined) return card;
+		return (
+			// The card scrolls in its own column, so the comments beside it stay where they are.
+			<div className="flex min-h-0 flex-1 gap-3">
+				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
+				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
 			</div>
 		);
 	}
@@ -83,8 +98,16 @@ const ago = (iso: string, now: number): string => {
 };
 
 /**
- * Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago". A phone
- * says it shorter: "Claude Code in billing-api · 2 min ago".
+ * Which round of a review is shown, from the second on, as B6C-0 counts them: its version. A plan
+ * says what it is in its own words.
+ */
+const roundOf = (ask: KnownAsk): number | undefined =>
+	ask.kind === "review" && !isPlan(ask) && ask.version > 1 ? ask.version : undefined;
+
+/**
+ * Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago", or for a
+ * review's later round, when the agent sent it, "Claude Code in billing-api sent round 2, 2 min ago".
+ * A phone says it shorter: "Claude Code in billing-api · 2 min ago".
  */
 function AskedBy({
 	ask,
@@ -96,6 +119,12 @@ function AskedBy({
 	readonly phone: boolean;
 }) {
 	const me = useMe();
+	const round = roundOf(ask);
+	const when = ago(
+		round === undefined ? ask.createdAt : (lastChange(ask)?.at ?? ask.updatedAt),
+		now,
+	);
+	const said = round === undefined ? ` ${verbOf(ask)} ${when}` : ` sent round ${round}, ${when}`;
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
 			{asker(ask, me)}
@@ -105,7 +134,7 @@ function AskedBy({
 					<span className="font-semibold">{ask.project}</span>
 				</>
 			)}
-			{phone ? ` · ${ago(ask.createdAt, now)}` : ` ${verbOf(ask)} ${ago(ask.createdAt, now)}`}
+			{phone ? ` · ${when}` : said}
 		</span>
 	);
 }

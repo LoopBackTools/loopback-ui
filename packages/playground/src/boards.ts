@@ -1,4 +1,5 @@
 import type { Ask, NewNote, Question, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import { ME } from "./client.ts";
 import { PRICING_REGIONS } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
@@ -246,6 +247,100 @@ const planReview = (id: string): ReviewAsk => ({
 	},
 });
 
+/** B6C-0's plan, round 2: the backoff capped at 30 seconds, as the person asked. */
+const PLAN_ROUND_2 = PLAN.replace(
+	"waiting 2, 4, 8, 16, 32, then 64 seconds: six attempts, a little over two minutes.",
+	"capped at 30 seconds: six attempts in under two minutes.",
+);
+
+/**
+ * B6C-0: round 2 of A48-0's plan. Sam asked whether Stripe still gets its 200, and the person asked
+ * for the wait to be capped and the dead letters kept for good. The agent answered Sam, capped the
+ * wait and resolved that comment, and answered on keeping dead letters; the review is the person's
+ * again.
+ */
+const roundTwo = (id: string): ReviewAsk => {
+	const first = planReview(id);
+	return {
+		...first,
+		version: 2,
+		createdAt: ago(40),
+		updatedAt: ago(2),
+		prompt: {
+			...first.prompt,
+			summary:
+				"Capped the wait at 30 seconds and answered Sam. I kept dead letters for 30 days; my reason is in the comments.",
+			content: [{ type: "markdown", filename: "docs/plan.md", text: PLAN_ROUND_2 }],
+		},
+		thread: [
+			{
+				author: "human",
+				by: SAM,
+				at: ago(30),
+				reply: { outcome: "changes_requested", version: 1, notes: [SAM_ON_THE_PLAN] },
+			},
+			{
+				author: "human",
+				by: ME,
+				at: ago(20),
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [
+						{
+							on: { block: 1, quote: "waiting 2, 4, 8, 16, 32, then 64 seconds" },
+							text: "Cap the wait at 30 seconds",
+						},
+						{
+							on: { block: 1, quote: "and keep it for 30 days" },
+							text: "Keep them for good. R2 is cheap and we'll want them for audits.",
+						},
+					],
+				},
+			},
+			{
+				author: "agent",
+				at: ago(2),
+				notes: [
+					{
+						id: "n1",
+						reply:
+							"Yes. The handler answers 200 before it touches the queue, so a full queue only delays the retry.",
+					},
+					{ id: "n2", done: true },
+					{
+						id: "n3",
+						reply:
+							"I kept 30 days for now, because keeping them for good is about £40 a month at our volume. If audits need longer, say how long and I'll change it.",
+					},
+				],
+				replaced: { kind: "review", version: 1, prompt: first.prompt },
+			},
+		],
+	};
+};
+
+/** ASS-0's plan, shorter, as a phone shows it. */
+const PHONE_PLAN = `## Steps
+
+1. When applying an event fails, the handler sends it to **RETRIES** and still returns 200.
+2. Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds: six attempts.
+3. After the sixth attempt, write the event to **DEAD_LETTERS** and keep it for 30 days.`;
+
+/** ASS-0's and BCL-0's review: the plan on a phone, with Sam's comment on it. */
+const phoneReview = (id: string): ReviewAsk =>
+	commentedOn(
+		{
+			...planReview(id),
+			prompt: {
+				...planReview(id).prompt,
+				content: [{ type: "markdown", filename: "docs/plan.md", text: PHONE_PLAN }],
+			},
+		},
+		[SAM_ON_THE_PLAN],
+		5,
+	);
+
 /** A question ask the person closed by picking `picked`. */
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
 	closed(
@@ -385,10 +480,15 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			},
 		},
 		// request_review, A48-0: a plan's document, under the file it is from, with Sam's comment on
-		// it. Inline until the Side layout comes.
+		// it, its comments in the column beside it.
 		commentedOn(planReview("b-a48"), [SAM_ON_THE_PLAN], 5),
 		// request_review, BGS-0: the same plan, its comments inline.
 		commentedOn(planReview("b-bgs"), [SAM_ON_THE_PLAN], 5),
+		// request_review, B6C-0: the plan's round 2, the agent's answers on its comments.
+		roundTwo("b-b6c"),
+		// request_review, ASS-0 and BCL-0: the plan on a phone, and its comments in their sheet.
+		phoneReview("b-ass"),
+		phoneReview("b-bcl"),
 		// request_review, B2F-0: a design exported from a design tool, its parts named as regions, with
 		// Sam's comment pinned to the Pro card's badge.
 		commentedOn(

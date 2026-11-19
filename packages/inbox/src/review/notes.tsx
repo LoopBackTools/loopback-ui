@@ -1,30 +1,36 @@
 import {
 	type Actor,
+	type Anchor,
+	type Block,
 	hasWords,
 	type NoteNode,
 	type NoteTurn,
 	type ReviewAsk,
 	type Spot,
 } from "@loopbacktools/client";
-import { createContext, type KeyboardEvent, type ReactNode, use, useState } from "react";
+import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useState } from "react";
 import { fit } from "../dock.tsx";
 import { age, useNow } from "../hooks.ts";
 import { AgentAvatar, Avatar, asker, isMe, personTone, useMe, useMyself } from "../people.tsx";
 import { anchorWords } from "./anchor.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
+import { contentAt } from "./rounds.ts";
 
 /** Where a review's comments sit: beside the card, in a column of their own, or under what each is on. */
 export type ReviewLayout = "inline" | "side";
 
 const LAYOUT_KEY = "loopback.review.layout";
 
-/** Where a review's comments sit, as the person last left it in this browser: inline by default. */
+/**
+ * Where a review's comments sit, as the person last left it in this browser: beside the review by
+ * default, as A48-0 lays them out, or inline under what each is on.
+ */
 export const useReviewLayout = (): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
 	const [layout, setLayout] = useState<ReviewLayout>(() => {
 		try {
-			return localStorage.getItem(LAYOUT_KEY) === "side" ? "side" : "inline";
+			return localStorage.getItem(LAYOUT_KEY) === "inline" ? "inline" : "side";
 		} catch {
-			return "inline";
+			return "side";
 		}
 	});
 	const choose = (next: ReviewLayout) => {
@@ -37,6 +43,100 @@ export const useReviewLayout = (): readonly [ReviewLayout, (next: ReviewLayout) 
 	};
 	return [layout, choose] as const;
 };
+
+/** One of the switch's two ways, with its icon as BGS-0 draws it. */
+function LayoutChoice({
+	on,
+	onClick,
+	icon,
+	children,
+}: {
+	readonly on: boolean;
+	readonly onClick: () => void;
+	readonly icon: ReactNode;
+	readonly children: string;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			onClick={onClick}
+			className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
+				on
+					? "bg-(--loopback-switch-on,var(--color-kumo-tint)) font-semibold text-kumo-strong"
+					: "font-medium text-kumo-subtle hover:text-kumo-default"
+			}`}
+		>
+			<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
+				{icon}
+			</svg>
+			{children}
+		</button>
+	);
+}
+
+/** The card header's Side | Inline switch, as A48-0 and BGS-0 draw it. */
+export function LayoutSwitch({
+	layout,
+	onChange,
+}: {
+	readonly layout: ReviewLayout;
+	readonly onChange: (next: ReviewLayout) => void;
+}) {
+	return (
+		<fieldset className="flex gap-0.5 rounded-[9px] bg-(--loopback-switch,var(--color-kumo-recessed)) p-[3px]">
+			<legend className="sr-only">Comments</legend>
+			<LayoutChoice
+				on={layout === "side"}
+				onClick={() => onChange("side")}
+				icon={
+					<>
+						<rect
+							x="3"
+							y="4"
+							width="18"
+							height="16"
+							rx="3"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+						/>
+						<path d="M15 4v16" fill="none" stroke="currentColor" strokeWidth="2" />
+					</>
+				}
+			>
+				Side
+			</LayoutChoice>
+			<LayoutChoice
+				on={layout === "inline"}
+				onClick={() => onChange("inline")}
+				icon={
+					<>
+						<path
+							d="M4 5h16M4 19h16"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+						/>
+						<rect
+							x="7"
+							y="9"
+							width="13"
+							height="6"
+							rx="2"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+						/>
+					</>
+				}
+			>
+				Inline
+			</LayoutChoice>
+		</fieldset>
+	);
+}
 
 /**
  * The draft comment being written in its composer, and its words before, to go back to on Cancel:
@@ -57,10 +157,15 @@ export const ComposingContext = createContext<{
 
 /** A comment's border and ground, as BGS-0 draws one. */
 const CARD =
-	"flex flex-col gap-2 rounded-xl border border-(--loopback-comment-edge,var(--color-kumo-hairline)) bg-(--loopback-comment,var(--color-kumo-elevated)) px-[18px] py-3.5";
-/** What someone wrote on a comment. */
+	"flex flex-col rounded-xl border border-(--loopback-comment-edge,var(--color-kumo-hairline)) bg-(--loopback-comment,var(--color-kumo-elevated))";
+/** A comment the person is writing on, in a column: brighter, with a clearer edge, as B6C-0 has it. */
+const CARD_ON =
+	"flex flex-col rounded-xl border border-(--loopback-comment-on-edge,var(--color-kumo-line)) bg-(--loopback-composer,var(--color-kumo-elevated))";
+/** What someone wrote on a comment, under its passage, and in a column. */
 const WORDS =
 	"text-[16px] leading-6 whitespace-pre-wrap text-(--loopback-comment-text,var(--text-color-kumo-default))";
+const COLUMN_WORDS =
+	"text-[15px] leading-[22px] whitespace-pre-wrap text-(--loopback-comment-text,var(--text-color-kumo-default))";
 /** A comment's quiet text: an age, its state, what it is on. */
 const QUIET = "text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))";
 /** What a comment is on, in words, as A48-0 and B2F-0 set it. */
@@ -68,6 +173,22 @@ const ON = "text-[14px] leading-5 text-kumo-subtle";
 /** A move on a comment, in words: Reply, Resolve, Edit, Delete. */
 const MOVE =
 	"flex h-7 items-center gap-1.5 rounded-md text-[14px] leading-5 font-medium text-kumo-subtle hover:text-kumo-default";
+
+/** A tick, for Resolve. */
+function Tick() {
+	return (
+		<svg aria-hidden width="14" height="14" viewBox="0 0 24 24">
+			<path
+				d="M5 12.5l4.5 4.5L19 7.5"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
 
 /** A comment's number on an image, in its author's colours: the pin's, beside what it is on. */
 function PinNumber({ number, mine }: { readonly number: number; readonly mine: boolean }) {
@@ -83,20 +204,22 @@ function PinNumber({ number, mine }: { readonly number: number; readonly mine: b
 /**
  * What a comment is on, above it where its place doesn't already say: a quote, lines, a region, a
  * moment, a node, set off by a rule on its left as A48-0 sets a quote; or, on an image, its pin's
- * number and the part it is on, as B2F-0 does.
+ * number and the part it is on, as B2F-0 does. `block` is the part as the comment's round showed
+ * it. A comment being written on is set brighter, as A48-0 and B6C-0 set the one in hand.
  */
 function AnchorLine({
-	ask,
+	block,
 	on,
 	number,
 	mine,
+	focused = false,
 }: {
-	readonly ask: ReviewAsk;
-	readonly on: DraftNote["on"];
+	readonly block: Block | undefined;
+	readonly on: Anchor;
 	readonly number: number | undefined;
 	readonly mine: boolean;
+	readonly focused?: boolean;
 }) {
-	const block = ask.prompt.content[on.block - 1];
 	const words = anchorWords(block, on);
 	if (number !== undefined) {
 		return (
@@ -109,27 +232,36 @@ function AnchorLine({
 		);
 	}
 	return words === undefined ? null : (
-		<p className={`border-l-2 border-(--loopback-quote-edge,var(--color-kumo-line)) pl-2.5 ${ON}`}>
+		<p
+			className={`border-l-2 pl-2.5 text-[14px] leading-5 ${
+				focused
+					? "border-(--loopback-quote-on-edge,var(--color-kumo-brand)) text-(--loopback-body,var(--text-color-kumo-default))"
+					: "border-(--loopback-quote-edge,var(--color-kumo-line)) text-kumo-subtle"
+			}`}
+		>
 			{words}
 		</p>
 	);
 }
 
+/** A byline that says nothing of its comment past who wrote it and when. */
+const NOTHING_KNOWN: readonly string[] = [];
+
 /**
- * Who wrote a turn on a comment, and when, then the comment's state where it has one, kept together
- * as the line wraps, and what follows them on the line.
+ * Who wrote a turn on a comment, and when, then what is known of the comment (its round, whose move
+ * it is), kept together as the line wraps, and what follows them on the line.
  */
 function Byline({
 	avatar,
 	name,
 	when,
-	state,
+	states = NOTHING_KNOWN,
 	children,
 }: {
 	readonly avatar: ReactNode;
 	readonly name: string;
 	readonly when: string;
-	readonly state?: string;
+	readonly states?: readonly string[];
 	readonly children?: ReactNode;
 }) {
 	return (
@@ -138,12 +270,12 @@ function Byline({
 			<span className="text-[15px] leading-[22px] font-semibold text-kumo-strong">{name}</span>
 			<span className={`flex items-center gap-2 whitespace-nowrap ${QUIET}`}>
 				<span>{when}</span>
-				{state === undefined ? null : (
-					<>
+				{states.map((state) => (
+					<Fragment key={state}>
 						<span aria-hidden>·</span>
 						<span>{state}</span>
-					</>
-				)}
+					</Fragment>
+				))}
 			</span>
 			{children}
 		</div>
@@ -153,40 +285,47 @@ function Byline({
 /** A person as a comment names them: by their name where the deployment gave one, as BGS-0 does. */
 const nameOf = (actor: Actor | undefined): string => actor?.name ?? "You";
 
-/** One turn after a comment's first: a reply from the agent or the person, or that it was resolved. */
+/**
+ * One turn after a comment's first: a reply from the agent or the person, or that it was resolved.
+ * In a column, set as B6C-0 sets them, a little smaller.
+ */
 function Turn({
 	ask,
 	turn,
 	now,
+	column,
 }: {
 	readonly ask: ReviewAsk;
 	readonly turn: NoteTurn;
 	readonly now: number;
+	readonly column: boolean;
 }) {
 	const me = useMe();
 	const agent = asker(ask, me);
+	const said = column ? "flex flex-col gap-1.5" : "flex flex-col gap-1.5 pt-1";
+	const words = column ? COLUMN_WORDS : WORDS;
 	if (turn.author === "agent") {
 		return turn.done ? (
 			<p className={QUIET}>
 				Resolved by {agent} · {age(turn.at, now)}
 			</p>
 		) : (
-			<div className="flex flex-col gap-1.5 pt-1">
+			<div className={said}>
 				<Byline avatar={<AgentAvatar />} name={agent} when={age(turn.at, now)} />
-				<p className={WORDS}>{turn.reply}</p>
+				<p className={words}>{turn.reply}</p>
 			</div>
 		);
 	}
 	return (
 		<>
 			{hasWords(turn.text) ? (
-				<div className="flex flex-col gap-1.5 pt-1">
+				<div className={said}>
 					<Byline
 						avatar={<Avatar actor={turn.by} me={me} />}
 						name={nameOf(turn.by)}
 						when={age(turn.at, now)}
 					/>
-					<p className={WORDS}>{turn.text}</p>
+					<p className={words}>{turn.text}</p>
 				</div>
 			) : null}
 			{turn.resolved ? (
@@ -210,9 +349,32 @@ const stateOf = (ask: ReviewAsk, note: NoteNode, me: string | undefined): string
 	}
 };
 
+/** Who resolved a comment, by name, where a turn says: the agent, or a person. */
+export const resolverOf = (
+	ask: ReviewAsk,
+	note: NoteNode,
+	me: string | undefined,
+): string | undefined => {
+	const last = note.turns.findLast((turn) => (turn.author === "agent" ? turn.done : turn.resolved));
+	if (last === undefined) return undefined;
+	return last.author === "agent" ? asker(ask, me) : nameOf(last.by);
+};
+
+/** How big a box for words on a comment is drawn. */
+type BoxSize = "comment" | "column" | "reply";
+
+const BOX_SIZE: Record<BoxSize, string> = {
+	// BGS-0's, under a passage.
+	comment: "min-h-[46px] py-2.5 text-[16px] leading-6",
+	// A48-0's, in the column.
+	column: "min-h-[68px] py-2.5 text-[15px] leading-[22px]",
+	// B6C-0's, for a reply.
+	reply: "min-h-10 py-[8px] text-[15px] leading-[22px]",
+};
+
 /**
- * A box for what the person writes on a comment: the comment itself, at BGS-0's size, or a reply, at
- * B6C-0's. It grows with what is written, to eight lines.
+ * A box for what the person writes on a comment: the comment itself, or a reply. It grows with what
+ * is written, to eight lines.
  */
 function CommentBox({
 	label,
@@ -220,7 +382,7 @@ function CommentBox({
 	onChange,
 	onKeyDown,
 	focus,
-	reply = false,
+	size,
 }: {
 	readonly label: string;
 	readonly value: string;
@@ -228,7 +390,7 @@ function CommentBox({
 	readonly onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 	/** Whether it takes focus as it opens: when the person opened it to write in. */
 	readonly focus: boolean;
-	readonly reply?: boolean;
+	readonly size: BoxSize;
 }) {
 	return (
 		<textarea
@@ -244,18 +406,15 @@ function CommentBox({
 			rows={1}
 			onChange={(event) => onChange(event.target.value)}
 			{...(onKeyDown === undefined ? {} : { onKeyDown })}
-			className={`block w-full resize-none rounded-lg border border-(--loopback-field-edge) bg-(--loopback-field) px-3 text-kumo-strong outline-none placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line ${
-				reply
-					? "min-h-10 py-[8px] text-[15px] leading-[22px]"
-					: "min-h-[46px] py-2.5 text-[16px] leading-6"
-			}`}
+			className={`block w-full resize-none rounded-lg border border-(--loopback-field-edge) bg-(--loopback-field) px-3 text-kumo-strong outline-none placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line ${BOX_SIZE[size]}`}
 		/>
 	);
 }
 
 /**
- * A comment being written, as BGS-0 draws one: its box, then Comment, which keeps it in the draft,
- * and Cancel. ⌘↵ in the box is Comment, not the dock's move, and Escape is Cancel.
+ * A comment being written, as BGS-0 draws one under its passage and A48-0 in the column: its box,
+ * then Comment, which keeps it in the draft, and Cancel. ⌘↵ in the box is Comment, not the dock's
+ * move, and Escape is Cancel.
  */
 function Composer({
 	ask,
@@ -263,12 +422,14 @@ function Composer({
 	draft,
 	number,
 	placed,
+	column,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
 	readonly placed: boolean;
+	readonly column: boolean;
 }) {
 	const { composing, setComposing } = use(ComposingContext);
 	const ready = hasWords(note.text);
@@ -283,14 +444,25 @@ function Composer({
 	return (
 		<div
 			data-note={note.key}
-			className="flex flex-col gap-3 rounded-xl border border-(--loopback-composer-edge,var(--color-kumo-line)) bg-(--loopback-composer,var(--color-kumo-elevated)) p-3"
+			className={`flex flex-col gap-3 rounded-xl border border-(--loopback-composer-edge,var(--color-kumo-line)) bg-(--loopback-composer,var(--color-kumo-elevated)) ${
+				column ? "p-3.5" : "p-3"
+			}`}
 		>
-			{placed ? null : <AnchorLine ask={ask} on={note.on} number={number} mine />}
+			{placed ? null : (
+				<AnchorLine
+					block={ask.prompt.content[note.on.block - 1]}
+					on={note.on}
+					number={number}
+					mine
+					focused={column}
+				/>
+			)}
 			<CommentBox
 				label="Comment"
 				value={note.text}
 				onChange={(text) => draft.write(note.key, text)}
 				focus
+				size={column ? "column" : "comment"}
 				onKeyDown={(event) => {
 					if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
 						// The comment's own move, not the dock's.
@@ -299,6 +471,8 @@ function Composer({
 						save();
 					} else if (event.key === "Escape") {
 						event.preventDefault();
+						// The comment's own move: a sheet it is written in stays open.
+						event.stopPropagation();
 						cancel();
 					}
 				}}
@@ -324,50 +498,92 @@ function Composer({
 	);
 }
 
-/** A comment of the person's own, not yet sent: what it is on, their words, and Edit and Delete. */
+/**
+ * A comment of the person's own, not yet sent: what it is on, their words, and Edit and Delete; at
+ * the right of its first line under a passage, under its words in a column.
+ */
 function DraftCard({
 	ask,
 	note,
 	draft,
 	number,
 	placed,
+	column,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
 	readonly placed: boolean;
+	readonly column: boolean;
 }) {
 	const { composing, setComposing } = use(ComposingContext);
 	const myself = useMyself();
 	if (composing?.key === note.key) {
-		return <Composer ask={ask} note={note} draft={draft} number={number} placed={placed} />;
+		return (
+			<Composer
+				ask={ask}
+				note={note}
+				draft={draft}
+				number={number}
+				placed={placed}
+				column={column}
+			/>
+		);
+	}
+	const moves = (
+		<>
+			<button
+				type="button"
+				className={MOVE}
+				onClick={() => setComposing({ key: note.key, was: note.text })}
+			>
+				Edit
+			</button>
+			<button type="button" className={MOVE} onClick={() => draft.drop(note.key)}>
+				Delete
+			</button>
+		</>
+	);
+	const byline = (
+		<Byline avatar={<Avatar actor={myself} me={myself?.id} />} name={nameOf(myself)} when="Draft">
+			{column ? null : (
+				<>
+					<span className="flex-1" />
+					{moves}
+				</>
+			)}
+		</Byline>
+	);
+	const anchor = placed ? null : (
+		<AnchorLine block={ask.prompt.content[note.on.block - 1]} on={note.on} number={number} mine />
+	);
+	if (column) {
+		return (
+			<div data-note={note.key} className={`${CARD} gap-2.5 p-3.5`}>
+				{anchor}
+				{byline}
+				<p className={COLUMN_WORDS}>{note.text}</p>
+				<div className="-my-1 flex items-center gap-4">{moves}</div>
+			</div>
+		);
 	}
 	return (
-		<div data-note={note.key} className={CARD}>
-			{placed ? null : <AnchorLine ask={ask} on={note.on} number={number} mine />}
-			<Byline avatar={<Avatar actor={myself} me={myself?.id} />} name={nameOf(myself)} when="Draft">
-				<span className="flex-1" />
-				<button
-					type="button"
-					className={MOVE}
-					onClick={() => setComposing({ key: note.key, was: note.text })}
-				>
-					Edit
-				</button>
-				<button type="button" className={MOVE} onClick={() => draft.drop(note.key)}>
-					Delete
-				</button>
-			</Byline>
+		<div data-note={note.key} className={`${CARD} gap-2 px-[18px] py-3.5`}>
+			{anchor}
+			{byline}
 			<p className={WORDS}>{note.text}</p>
 		</div>
 	);
 }
 
 /**
- * A comment sent on the review: what it is on, its author, when, whose move it is now, its words,
- * then each turn on it since. While the review is the person's to answer, they can Reply, and Resolve
- * once the agent has answered it; what they write goes with their verdict.
+ * A comment sent on the review: what it is on, its author, when, then its words and each turn on it
+ * since. Under a passage, its first line also says its round, if an earlier one, and whose move it is
+ * now, with Reply and Resolve at its right, as BGS-0 draws it. In a column, as A48-0 and B6C-0 draw
+ * it: Reply and Resolve under its turns, and while the person replies, its box, Resolve beside it,
+ * and the card set brighter. Resolve shows once the agent has answered it; what the person writes
+ * goes with their verdict.
  */
 function SentCard({
 	ask,
@@ -375,12 +591,14 @@ function SentCard({
 	draft,
 	number,
 	placed,
+	column,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
 	readonly placed: boolean;
+	readonly column: boolean;
 }) {
 	const me = useMe();
 	const now = useNow();
@@ -391,16 +609,103 @@ function SentCard({
 	const [replying, setReplying] = useState(false);
 	const writing = live && (replying || (reply !== undefined && reply.text !== ""));
 	const resolved = reply?.resolved === true;
+	const resolvable = live && note.state === "with_person";
+	// The part as the round the comment was made on showed it, which an earlier round's may not be.
+	const block = (contentAt(ask, note.version) ?? ask.prompt.content)[note.on.block - 1];
+	const anchor = placed ? null : (
+		<AnchorLine
+			block={block}
+			on={note.on}
+			number={number}
+			mine={isMe(author, me)}
+			focused={column && writing}
+		/>
+	);
+	const words =
+		first?.author === "human" && hasWords(first.text) ? (
+			<p className={column ? COLUMN_WORDS : WORDS}>{first.text}</p>
+		) : null;
+	const replyBox = writing ? (
+		<CommentBox
+			label="Reply"
+			value={reply?.text ?? ""}
+			onChange={(text) => draft.reply(note.id, text)}
+			focus={replying}
+			size="reply"
+		/>
+	) : null;
+	if (column) {
+		const grouped = turns.length > 0;
+		return (
+			<div
+				data-note={note.id}
+				className={`${writing ? CARD_ON : CARD} p-3.5 ${grouped ? "gap-3" : "gap-2.5"}`}
+			>
+				{anchor}
+				<div className={`flex flex-col ${grouped ? "gap-1.5" : "gap-2.5"}`}>
+					<Byline
+						avatar={<Avatar actor={author} me={me} />}
+						name={nameOf(author)}
+						when={first === undefined ? "" : age(first.at, now)}
+					/>
+					{words}
+				</div>
+				{turns.map((turn) => (
+					<Turn key={`${turn.author}:${turn.at}`} ask={ask} turn={turn} now={now} column />
+				))}
+				{replyBox}
+				{live ? (
+					writing ? (
+						resolvable ? (
+							<div className="flex items-center gap-4">
+								<button
+									type="button"
+									aria-pressed={resolved}
+									className={`flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-[14px] leading-5 font-medium ${
+										resolved
+											? "border-transparent bg-kumo-brand text-kumo-inverse"
+											: "border-(--loopback-button-edge,var(--color-kumo-line)) bg-(--loopback-button,transparent) text-kumo-strong"
+									}`}
+									onClick={() => draft.resolve(note.id)}
+								>
+									<Tick />
+									Resolve
+								</button>
+							</div>
+						) : null
+					) : (
+						<div className="-my-1 flex items-center gap-4">
+							<button type="button" className={MOVE} onClick={() => setReplying(true)}>
+								Reply
+							</button>
+							{resolvable ? (
+								<button
+									type="button"
+									aria-pressed={resolved}
+									className={`${MOVE} ${resolved ? "text-kumo-strong" : ""}`}
+									onClick={() => draft.resolve(note.id)}
+								>
+									{resolved ? <Tick /> : null}
+									Resolve
+								</button>
+							) : null}
+						</div>
+					)
+				) : null}
+			</div>
+		);
+	}
 	return (
-		<div data-note={note.id} className={CARD}>
-			{placed ? null : (
-				<AnchorLine ask={ask} on={note.on} number={number} mine={isMe(author, me)} />
-			)}
+		<div data-note={note.id} className={`${CARD} gap-2 px-[18px] py-3.5`}>
+			{anchor}
 			<Byline
 				avatar={<Avatar actor={author} me={me} />}
 				name={nameOf(author)}
 				when={first === undefined ? "" : age(first.at, now)}
-				state={stateOf(ask, note, me)}
+				states={[
+					...(note.version < ask.version ? [`Round ${note.version}`] : []),
+					stateOf(ask, note, me),
+				]}
 			>
 				<span className="flex-1" />
 				{live ? (
@@ -408,57 +713,34 @@ function SentCard({
 						<button type="button" className={MOVE} onClick={() => setReplying(true)}>
 							Reply
 						</button>
-						{note.state === "with_person" ? (
+						{resolvable ? (
 							<button
 								type="button"
 								aria-pressed={resolved}
 								className={`${MOVE} ${resolved ? "text-kumo-strong" : ""}`}
 								onClick={() => draft.resolve(note.id)}
 							>
-								{resolved ? (
-									<svg aria-hidden width="14" height="14" viewBox="0 0 24 24">
-										<path
-											d="M5 12.5l4.5 4.5L19 7.5"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="2.5"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										/>
-									</svg>
-								) : null}
+								{resolved ? <Tick /> : null}
 								Resolve
 							</button>
 						) : null}
 					</span>
 				) : null}
 			</Byline>
-			{first?.author === "human" && hasWords(first.text) ? (
-				<p className={WORDS}>{first.text}</p>
-			) : null}
+			{words}
 			{turns.map((turn) => (
-				<Turn key={`${turn.author}:${turn.at}`} ask={ask} turn={turn} now={now} />
+				<Turn key={`${turn.author}:${turn.at}`} ask={ask} turn={turn} now={now} column={false} />
 			))}
-			{writing ? (
-				<div className="pt-1">
-					<CommentBox
-						label="Reply"
-						value={reply?.text ?? ""}
-						onChange={(text) => draft.reply(note.id, text)}
-						focus={replying}
-						reply
-					/>
-				</div>
-			) : null}
+			{replyBox === null ? null : <div className="pt-1">{replyBox}</div>}
 		</div>
 	);
 }
 
 /**
- * A comment on a review, as Inline draws it under what it is on: one sent, with its turns, Reply and
- * Resolve; or one of the person's own not yet sent, in its composer while they write it. `number` is
- * its pin's on an image. `placed` says its quote is underlined in the passage it is drawn under, so
- * the card needn't repeat what it is on.
+ * A comment on a review: one sent, with its turns, Reply and Resolve; or one of the person's own not
+ * yet sent, in its composer while they write it. Under what it is on, as Inline draws it, or in the
+ * Comments column or a phone's sheet (`column`). `number` is its pin's on an image. `placed` says its
+ * quote is underlined in the passage it is drawn under, so the card needn't repeat what it is on.
  */
 export function NoteCard({
 	ask,
@@ -466,17 +748,26 @@ export function NoteCard({
 	draft,
 	number,
 	placed = false,
+	column = false,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode | DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number?: number;
 	readonly placed?: boolean;
+	readonly column?: boolean;
 }) {
 	return "key" in note ? (
-		<DraftCard ask={ask} note={note} draft={draft} number={number} placed={placed} />
+		<DraftCard
+			ask={ask}
+			note={note}
+			draft={draft}
+			number={number}
+			placed={placed}
+			column={column}
+		/>
 	) : (
-		<SentCard ask={ask} note={note} draft={draft} number={number} placed={placed} />
+		<SentCard ask={ask} note={note} draft={draft} number={number} placed={placed} column={column} />
 	);
 }
 

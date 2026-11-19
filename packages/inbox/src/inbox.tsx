@@ -5,6 +5,7 @@ import {
 	type KeyboardEvent,
 	type PointerEvent,
 	type ReactNode,
+	useCallback,
 	useRef,
 	useState,
 } from "react";
@@ -12,6 +13,7 @@ import { askKey, needsYou } from "./asks.ts";
 import {
 	type InboxNavigation,
 	NavigationContext,
+	RailContext,
 	RootContext,
 	SidebarContext,
 	useInbox,
@@ -196,8 +198,29 @@ export function Inbox({
 			: [...everything.open, ...everything.recent].find((ask) => askKey(ask) === focusId);
 	const [width, resize] = useSidebarWidth();
 	const [folded, toggleFolded] = useSidebarCollapsed();
+	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
+	// its comments in a column of their own.
+	const [asking, setAsking] = useState(0);
+	const askRail = useCallback(() => {
+		setAsking((count) => count + 1);
+		return () => setAsking((count) => count - 1);
+	}, []);
+	const asked = asking > 0;
+	// Whether the person opened the list out while it was asked to fold: it stays open for as long as
+	// it is asked, and the next ask folds it again.
+	const [openedOut, setOpenedOut] = useState(false);
+	if (openedOut && !asked) setOpenedOut(false);
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
-	const rail = wide && folded;
+	const rail = wide && (folded || (asked && !openedOut));
+	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
+	// because it was asked to be, which they open out for as long as it is asked.
+	const toggle = () => {
+		if (!asked) toggleFolded();
+		else if (rail) {
+			setOpenedOut(true);
+			if (folded) toggleFolded();
+		} else setOpenedOut(false);
+	};
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
@@ -227,90 +250,92 @@ export function Inbox({
 
 	return (
 		<NavigationContext value={{ selectedId, onSelect, hrefFor }}>
-			<RootContext value={root}>
-				<SidebarContext value={{ collapsed: rail, toggle: toggleFolded }}>
-					<div
-						ref={root}
-						className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
-					>
+			<RailContext value={askRail}>
+				<RootContext value={root}>
+					<SidebarContext value={{ collapsed: rail, toggle }}>
 						<div
-							className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-								listShown ? "flex" : "hidden"
-							}`}
+							ref={root}
+							className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
 						>
-							<aside
-								style={{ "--sidebar": `${width}px` } as CSSProperties}
-								className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
-									rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+							<div
+								className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+									listShown ? "flex" : "hidden"
 								}`}
 							>
-								{header === undefined ? null : <div className="shrink-0">{header}</div>}
-								{banner === undefined || wide ? null : (
-									<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
-								)}
-								{rail ? <RailDivider /> : null}
-								{rail ? null : <UpdateBanner />}
-								{choosing && !rail ? (
-									<div className="shrink-0 px-5 pt-3">
-										<Tabs
-											value={filter}
-											onValueChange={(value) => setFilter(value as Filter)}
-											tabs={[
-												{ value: "all", label: "Everyone's" },
-												{ value: "mine", label: "My agents'" },
-											]}
-										/>
-									</div>
-								) : null}
-								<div
-									className={`min-h-0 flex-1 overflow-y-auto ${
-										rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+								<aside
+									style={{ "--sidebar": `${width}px` } as CSSProperties}
+									className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
+										rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 									}`}
 								>
-									{list}
-								</div>
-								{rail ? (
-									<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-										<FoldButton collapsed onToggle={toggleFolded} />
-										{footer}
+									{header === undefined ? null : <div className="shrink-0">{header}</div>}
+									{banner === undefined || wide ? null : (
+										<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
+									)}
+									{rail ? <RailDivider /> : null}
+									{rail ? null : <UpdateBanner />}
+									{choosing && !rail ? (
+										<div className="shrink-0 px-5 pt-3">
+											<Tabs
+												value={filter}
+												onValueChange={(value) => setFilter(value as Filter)}
+												tabs={[
+													{ value: "all", label: "Everyone's" },
+													{ value: "mine", label: "My agents'" },
+												]}
+											/>
+										</div>
+									) : null}
+									<div
+										className={`min-h-0 flex-1 overflow-y-auto ${
+											rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+										}`}
+									>
+										{list}
 									</div>
+									{rail ? (
+										<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+											<FoldButton collapsed onToggle={toggle} />
+											{footer}
+										</div>
+									) : (
+										<div className="flex shrink-0 items-center gap-2 pt-3">
+											<div className="min-w-0 flex-1">{footer}</div>
+											{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
+										</div>
+									)}
+								</aside>
+								{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+							</div>
+							<main
+								className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+							>
+								{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+								{main !== undefined ? (
+									main
+								) : selected !== undefined ? (
+									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+								) : selectedId !== null && inbox.status === "live" ? (
+									<EmptyState
+										title="Not in the inbox"
+										description="This ask is older than the inbox keeps."
+									/>
 								) : (
-									<div className="flex shrink-0 items-center gap-2 pt-3">
-										<div className="min-w-0 flex-1">{footer}</div>
-										{wide ? <FoldButton collapsed={false} onToggle={toggleFolded} /> : null}
+									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
+										{allDone ? (
+											<EmptyState
+												icon={<CheckCircle size={48} weight="duotone" />}
+												title="All done"
+												description="Nothing needs you right now. When an agent asks, it appears here."
+											/>
+										) : null}
 									</div>
 								)}
-							</aside>
-							{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+							</main>
 						</div>
-						<main
-							className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
-						>
-							{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-							{main !== undefined ? (
-								main
-							) : selected !== undefined ? (
-								<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
-							) : selectedId !== null && inbox.status === "live" ? (
-								<EmptyState
-									title="Not in the inbox"
-									description="This ask is older than the inbox keeps."
-								/>
-							) : (
-								<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
-									{allDone ? (
-										<EmptyState
-											icon={<CheckCircle size={48} weight="duotone" />}
-											title="All done"
-											description="Nothing needs you right now. When an agent asks, it appears here."
-										/>
-									) : null}
-								</div>
-							)}
-						</main>
-					</div>
-				</SidebarContext>
-			</RootContext>
+					</SidebarContext>
+				</RootContext>
+			</RailContext>
 		</NavigationContext>
 	);
 }

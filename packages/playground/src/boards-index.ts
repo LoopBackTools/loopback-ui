@@ -20,12 +20,19 @@ export interface Board {
 	 */
 	readonly drawn?: string;
 	/**
-	 * What to do before the shot: click an element by its accessible name, at a point of it as
-	 * fractions of its width and height where `at` says (an image takes a comment where it is
-	 * clicked); type into a field by its label or placeholder; or select words where they are written.
+	 * What to do before the shot: click an element by its accessible name (the `nth` of that name,
+	 * counting from 1, where several share it; with Shift held where `shift` says, as a run of a
+	 * diff's lines is picked), at a point of it as fractions of its width and height where `at` says
+	 * (an image takes a comment where it is clicked); type into a field by its label or placeholder;
+	 * or select words where they are written.
 	 */
 	readonly steps?: readonly (
-		| { readonly click: string; readonly at?: { readonly x: number; readonly y: number } }
+		| {
+				readonly click: string;
+				readonly nth?: number;
+				readonly shift?: boolean;
+				readonly at?: { readonly x: number; readonly y: number };
+		  }
 		| { readonly type: string; readonly into: string }
 		| { readonly select: string }
 	)[];
@@ -66,9 +73,22 @@ const WRITING_ON_THE_PLAN = [
 	{ type: "Keep them for good. R2 is cheap and we'll want them for audits.", into: COMMENT_BOX },
 ] as const;
 
+/** The person's comment on the backoff, written on a phone, as ASS-0 and BCL-0 show it saved. */
+const WRITING_ON_THE_PHONE = [
+	{ select: "waiting 2, 4, 8, 16, 32, then 64 seconds" },
+	{ click: "Comment" },
+	{
+		type: "Cap the wait at 30 seconds. Past a minute, Stripe's dashboard shows the event as failed.",
+		into: COMMENT_BOX,
+	},
+	{ click: "Comment" },
+] as const;
+
 /** The third of 8FL-0's questions, while it waits to be opened. */
 const OPEN_CHECKS = "Checks: What should run before each deploy? Pick any.";
 
+// Each review board names its layout as its first step: the harness's browser keeps the person's
+// choice from one board to the next, as a person's would.
 export const BOARDS: readonly Board[] = [
 	// Not a board: the playground's own inbox, the harness's check on itself.
 	{
@@ -197,25 +217,36 @@ export const BOARDS: readonly Board[] = [
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
 	},
-	// A review's diff: the first file open, the other two folded. Its comment and the lines it is on
-	// come with comments.
+	// A review's diff in Side: the first file open, the other two folded, and the person's comment on
+	// two of its added lines, marked, with the comment saved in the column.
 	{
 		id: "AYI-0",
 		page: REQUEST_REVIEW,
 		path: "/w/boards/asks/b-ayi",
 		viewport: "desktop",
 		ready: "export const MAX_ATTEMPTS = 6;",
-		steps: [{ click: "Fold src/webhooks/consumer.ts" }, { click: "Fold cloudflare.config.ts" }],
+		steps: [
+			{ click: "Side" },
+			{ click: "Fold src/webhooks/consumer.ts" },
+			{ click: "Fold cloudflare.config.ts" },
+			{ click: "Added line 23" },
+			{ click: "Added line 24", shift: true },
+			{
+				type: "Cap this at 30 seconds. Past a minute, Stripe's dashboard shows the event as failed.",
+				into: COMMENT_BOX,
+			},
+			{ click: "Comment" },
+		],
 	},
-	// A review's document: markdown under its file, Sam's comment on it, one of the person's saved
-	// and another being written. Inline until the Side layout comes.
+	// A review's document in Side: markdown under its file, the list folded to its rail, and the
+	// comments in a column beside it: Sam's, one of the person's saved and another being written.
 	{
 		id: "A48-0",
 		page: REQUEST_REVIEW,
 		path: "/w/boards/asks/b-a48",
 		viewport: "desktop",
 		ready: "Delete the old try/catch path in the same change.",
-		steps: WRITING_ON_THE_PLAN,
+		steps: [{ click: "Side" }, ...WRITING_ON_THE_PLAN],
 	},
 	// The same plan with its comments inline, under the passages they are on.
 	{
@@ -224,7 +255,36 @@ export const BOARDS: readonly Board[] = [
 		path: "/w/boards/asks/b-bgs",
 		viewport: "desktop",
 		ready: "Delete the old try/catch path in the same change.",
-		steps: WRITING_ON_THE_PLAN,
+		steps: [{ click: "Inline" }, ...WRITING_ON_THE_PLAN],
+	},
+	// The plan's round 2 in Side: the agent's replies on two comments, the third resolved and folded,
+	// and the step it was on rewritten. The person is replying on the second, on dead letters.
+	{
+		id: "B6C-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-b6c",
+		viewport: "desktop",
+		ready: "capped at 30 seconds: six attempts in under two minutes.",
+		steps: [{ click: "Side" }, { click: "Reply", nth: 2 }],
+	},
+	// The plan on a phone: its comments' words underlined, and "2 comments" in the dock once the
+	// person has written one on the backoff.
+	{
+		id: "ASS-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-ass",
+		viewport: "phone",
+		ready: "and keep it for 30 days.",
+		steps: WRITING_ON_THE_PHONE,
+	},
+	// The same, with the comments open in their sheet.
+	{
+		id: "BCL-0",
+		page: REQUEST_REVIEW,
+		path: "/w/boards/asks/b-bcl",
+		viewport: "phone",
+		ready: "and keep it for 30 days.",
+		steps: [...WRITING_ON_THE_PHONE, { click: "2 comments" }],
 	},
 	// A review's image: a design, its parts named as regions, Sam's comment pinned to the Pro card's
 	// badge and the person's to its button.
@@ -236,6 +296,7 @@ export const BOARDS: readonly Board[] = [
 		ready: "Pro now leads",
 		drawn: "img[src^='blob:']",
 		steps: [
+			{ click: "Side" },
 			{ click: "An image the agent uploaded", at: { x: 0.7955, y: 0.72 } },
 			{
 				type: "Too orange: it reads as a warning. Use the white primary like the rest of the app.",

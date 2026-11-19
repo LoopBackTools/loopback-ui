@@ -9,6 +9,7 @@ import {
 } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
+import { contentAt } from "./rounds.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
@@ -144,20 +145,6 @@ export const keptOnVersion = (
 	version,
 	notes: draft.notes.filter((note) => holds(note, content, before)),
 });
-
-/** What a review showed at `version`, as the agent's turn that replaced it keeps it, if one did. */
-const contentAt = (ask: ReviewAsk, version: number): readonly Block[] | undefined => {
-	for (const entry of ask.thread) {
-		if (
-			entry.author === "agent" &&
-			entry.replaced?.kind === "review" &&
-			entry.replaced.version === version
-		) {
-			return entry.replaced.prompt.content;
-		}
-	}
-	return undefined;
-};
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
