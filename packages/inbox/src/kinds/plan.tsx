@@ -2,7 +2,7 @@ import type { Block, PermissionMode, ReviewAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { DismissButton, Dock, DockButton, DockField, SplitButton, useSendKey } from "../dock.tsx";
-import { hiddenLines, markdownTree } from "../hidden.ts";
+import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import {
@@ -60,32 +60,6 @@ export const usePlanMode = (): readonly [PermissionMode, (mode: PermissionMode) 
 		}
 	};
 	return [mode, choose] as const;
-};
-
-/** What ends a title the server cut short. */
-const ELLIPSIS = "\u2026";
-
-/** An ATX heading's words, as the server reads a plan's title from its first heading. */
-const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\r?$/;
-
-/**
- * A plan's markdown without the heading its title was taken from: the server titles a plan by its
- * first heading, which the card already shows as its title, so CVB-0 draws the plan from what comes
- * after it. Raw shows it as written.
- */
-const withoutTitle = (markdown: string, title: string): string => {
-	const heading = markdownTree(markdown).children.find((node) => node.type === "heading");
-	const at = heading?.position?.start.line;
-	if (at === undefined || heading?.position?.end.line !== at) return markdown;
-	const lines = markdown.split("\n");
-	const words = HEADING.exec(lines[at - 1] ?? "")?.[1]
-		?.replace(/\s+/g, " ")
-		.trim();
-	// A title the server cut to its length ends in an ellipsis.
-	const same =
-		words !== undefined &&
-		(title.endsWith(ELLIPSIS) ? words.startsWith(title.slice(0, -1)) : words === title);
-	return same ? lines.toSpliced(at - 1, 1).join("\n") : markdown;
 };
 
 /** How a plan is shown: drawn, or as it is written, line by line. */
@@ -289,7 +263,7 @@ function Written({
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
-	const verdicts = useVerdicts(props, box);
+	const verdicts = useVerdicts(props, { box, changes: "Keep planning" });
 	const { sending, busy, changing, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
@@ -371,13 +345,7 @@ export function PlanView({
 			),
 		[content],
 	);
-	const rendered = useMemo(
-		() =>
-			content.map((block): Block =>
-				block.type === "markdown" ? { ...block, text: withoutTitle(block.text, title) } : block,
-			),
-		[content, title],
-	);
+	const asPlan = useMemo(() => ({ title }), [title]);
 	const [view, setView] = useState<View>(() =>
 		hidden.some((lines) => lines.size > 0) ? "raw" : "rendered",
 	);
@@ -398,9 +366,8 @@ export function PlanView({
 					onView={setView}
 				/>
 			}
-			{...(view === "raw"
-				? { asWritten: written }
-				: { drawnAs: (block: Block, number: number) => rendered[number - 1] ?? block })}
+			plan={asPlan}
+			{...(view === "raw" ? { asWritten: written } : {})}
 			dock={PlanDock}
 		/>
 	);

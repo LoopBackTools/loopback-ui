@@ -333,9 +333,10 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
 
 /**
- * Takes every HTML comment out of the markdown, in a block of its own or inside a sentence, so it
- * draws as nothing, as a browser would draw it: what `hiddenLines` picks out of a plan's Raw is
- * exactly what this leaves out. Any other HTML is shown as it is written.
+ * Takes every HTML comment out of a plan's markdown, in a block of its own or inside a sentence, so
+ * it draws as nothing, as a browser would draw it: exactly what `hiddenLines` picks out of the plan
+ * in its Raw, under a warning. Any other HTML is shown as it is written. Markdown elsewhere, which
+ * has no Raw to find a comment in, shows comments as written too.
  */
 const withoutComments = () => (tree: object) => {
 	const visit = (node: { children?: HastNode[] }) => {
@@ -348,19 +349,55 @@ const withoutComments = () => (tree: object) => {
 	visit(tree as { children?: HastNode[] });
 };
 
+/** An ATX heading's words, as the server reads a plan's title from its first heading. */
+const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+
+/** A node of markdown's tree, as far as finding a plan's title in it reads it. */
+interface MarkdownNode {
+	readonly type: string;
+	readonly position?: {
+		readonly start: { readonly line: number };
+		readonly end: { readonly line: number };
+	};
+}
+
+/**
+ * Leaves out of a plan's markdown the heading its title was taken from, as CVB-0 draws a plan under
+ * its title: only a heading on one line that is the plan's first line, whose words are the title to
+ * the letter. It takes the heading's node out of the tree it was parsed into, which `hiddenLines`
+ * reads too, so nothing around it is parsed again: a comment can't swallow what was after it. A title
+ * the server cut short never matches, so a long heading shows whole.
+ */
+const withoutTitle =
+	(title: string) =>
+	() =>
+	(tree: { children: MarkdownNode[] }, file: { readonly value: unknown }) => {
+		const heading = tree.children[0];
+		const at = heading?.position?.start.line;
+		if (heading?.type !== "heading" || at === undefined || heading.position?.end.line !== at)
+			return;
+		const lines = String(file.value).split(/\r\n|\r|\n/);
+		if (at !== lines.findIndex((line) => line.trim() !== "") + 1) return;
+		const words = HEADING.exec(lines[at - 1] ?? "")?.[1]
+			?.replace(/\s+/g, " ")
+			.trim();
+		if (words === title) tree.children.splice(0, 1);
+	};
+
 const NO_MARKS: readonly Mark[] = [];
 const REMARK = [remarkGfm];
-const PLAIN = [withoutComments];
-const STEPPING = [withoutComments, stepping];
-const CHECKING = [withoutComments, checking];
+const NO_PLUGINS: [] = [];
+const STEPPING = [stepping];
+const CHECKING = [checking];
 
 /**
  * Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button;
- * an HTML comment draws as nothing, as in a browser, and other HTML is shown as written.
- * With `ticks`, it is an action's steps: each list item a step with a box to tick, a fenced block a
- * command and a quote a message to pass on, each with Copy. A review's comments are never drawn on
- * steps. With `live`, its task lists are checklists of work under way, as CH3-0 draws an update's:
- * what the agent ticked is done, and the first item it hasn't is in progress.
+ * HTML is shown as written. With `ticks`, it is an action's steps: each list item a step with a box
+ * to tick, a fenced block a command and a quote a message to pass on, each with Copy. A review's
+ * comments are never drawn on steps. With `live`, its task lists are checklists of work under way, as
+ * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
+ * progress. With `plan`, it is a plan's: an HTML comment in it draws as nothing, as `hiddenLines`
+ * flags it, and the heading its title was taken from is left out.
  */
 export function Prose({
 	text,
@@ -369,6 +406,7 @@ export function Prose({
 	under,
 	ticks,
 	live = false,
+	plan,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
@@ -384,6 +422,8 @@ export function Prose({
 	readonly ticks?: Ticks;
 	/** Whether its task lists are live checklists, the first item not yet done in progress. */
 	readonly live?: boolean;
+	/** Whether it is a plan's, and the plan's title. */
+	readonly plan?: { readonly title: string } | undefined;
 }) {
 	// What the parse depends on: the text, the words its comments quote, whether it is steps, and
 	// whether its checklists are live. A comment being written, a tick, or anything else the person
@@ -391,6 +431,7 @@ export function Prose({
 	// passages and the steps' boxes read theirs from context, and redraw on their own.
 	const steps = ticks !== undefined;
 	const checklists = live && !steps;
+	const title = plan?.title;
 	const quoted =
 		under === undefined || steps || checklists
 			? ""
@@ -398,18 +439,17 @@ export function Prose({
 	const drawn = useMemo(() => {
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
+		const rehype = steps
+			? STEPPING
+			: checklists
+				? CHECKING
+				: marked.length === 0
+					? NO_PLUGINS
+					: [marking(marked, QUOTED)];
 		return (
 			<Markdown
-				remarkPlugins={REMARK}
-				rehypePlugins={
-					steps
-						? STEPPING
-						: checklists
-							? CHECKING
-							: marked.length === 0
-								? PLAIN
-								: [withoutComments, marking(marked, QUOTED)]
-				}
+				remarkPlugins={title === undefined ? REMARK : [remarkGfm, withoutTitle(title)]}
+				rehypePlugins={title === undefined ? rehype : [withoutComments, ...rehype]}
 				components={
 					steps
 						? stepComponents
@@ -423,7 +463,7 @@ export function Prose({
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted, steps, checklists]);
+	}, [text, quoted, steps, checklists, title]);
 	return (
 		<div className={`loopback-markdown ${className}`}>
 			<UnderContext value={under ?? null}>
@@ -487,9 +527,12 @@ const NO_HOOKS: BlockHooks = {};
 export function BlockView({
 	block,
 	hooks = NO_HOOKS,
+	plan,
 }: {
 	readonly block: Block;
 	readonly hooks?: BlockHooks;
+	/** Whether its markdown is a plan's, and the plan's title (`Prose`'s `plan`). */
+	readonly plan?: { readonly title: string } | undefined;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
 	const picks = {
@@ -503,13 +546,13 @@ export function BlockView({
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (
-				<Prose text={block.text} className={BODY} {...quoted} />
+				<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
 			) : (
 				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line. The file
 				// is named to a screen reader, not on screen.
 				<section aria-label={block.filename} className="flex flex-col gap-4">
 					<hr className="mb-2 border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))" />
-					<Prose text={block.text} className={BODY} {...quoted} />
+					<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
 				</section>
 			);
 		case "code":

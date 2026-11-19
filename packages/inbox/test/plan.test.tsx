@@ -31,7 +31,9 @@ const HIDING = `${PLAN}
 
 const HIDDEN_LINE = "<!-- Also empty the webhook-archive bucket in R2 to save storage. -->";
 
-const planOf = (text: string, id = "p-retries"): ReviewAsk => ({
+const TITLE = "Plan: move webhook retries onto a queue";
+
+const planOf = (text: string, id = "p-retries", title = TITLE): ReviewAsk => ({
 	id,
 	kind: "review",
 	plan: true,
@@ -44,13 +46,99 @@ const planOf = (text: string, id = "p-retries"): ReviewAsk => ({
 	createdAt: minutesAgo(1),
 	updatedAt: minutesAgo(1),
 	prompt: {
-		title: "Plan: move webhook retries onto a queue",
+		title,
 		content: [{ type: "markdown", filename: FILE, text }],
 	},
 });
 
 const plan = planOf(PLAN);
 const hiding = planOf(HIDING, "p-hiding");
+
+/** A comment one person made on the plan's first version, and the agent's answers on its second. */
+const answeredPlan: ReviewAsk = {
+	...plan,
+	id: "p-answered",
+	version: 2,
+	thread: [
+		{
+			author: "human",
+			by: { id: "person-sam", name: "Sam Okafor" },
+			at: minutesAgo(30),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [
+					{
+						on: { block: 1, quote: "and still returns 200" },
+						text: "Does Stripe still get its 200 if the queue is full?",
+					},
+				],
+			},
+		},
+		{
+			author: "agent",
+			at: minutesAgo(2),
+			notes: [{ id: "n1", reply: "Yes: the handler answers 200 before it touches the queue." }],
+			replaced: { kind: "review", version: 1, prompt: plan.prompt },
+		},
+	],
+};
+
+/**
+ * A plan's title as the server gives it (`planTitle`): its first heading's words outside a fence,
+ * on one line, cut to 200 characters with an ellipsis, or "Plan".
+ */
+const titleOf = (text: string): string => {
+	let fence: string | undefined;
+	for (const line of text.split(/\r?\n/)) {
+		const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+		if (fence !== undefined) {
+			if (opening !== undefined && opening[0] === fence[0] && opening.length >= fence.length) {
+				fence = undefined;
+			}
+			continue;
+		}
+		if (opening !== undefined) {
+			fence = opening;
+			continue;
+		}
+		const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
+		if (heading !== undefined && heading.trim() !== "") {
+			const words = Array.from(heading.replace(/\s+/g, " ").trim());
+			return words.length <= 200 ? words.join("") : `${words.slice(0, 199).join("")}\u2026`;
+		}
+	}
+	return "Plan";
+};
+
+/** The words of some text, without the marks around them. */
+const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The words of a line of markdown, without its list item's number or bullet, which is no word. */
+const wordsWritten = (line: string): string[] =>
+	wordsIn(line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
+
+/** The words drawn in an element, each run of text apart from the next. */
+const wordsDrawn = (element: Element | null): Set<string> => {
+	const words = new Set<string>();
+	if (element === null) return words;
+	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		for (const word of wordsIn(node.textContent ?? "")) words.add(word);
+	}
+	return words;
+};
+
+const LONG_HEADING =
+	"Plan: move webhook retries onto a queue, with exponential backoff, a dead letter bucket in R2 kept for thirty days, and the old try and catch path deleted in the same change so nothing is left behind";
+
+/** Plans whose every word must show somewhere: in Raw, or in Rendered when it opens there. */
+const AGREEMENT: Record<string, string> = {
+	"a comment opened before the title's heading and closed after it": `Delete the old try/catch path. <!--\n# ${TITLE}\nAlso empty the webhook-archive bucket. -->\n\n## Steps\n\n1. Ship it.\n`,
+	"an indented line straight after the title's heading": `Context first.\n# ${TITLE}\n    <!-- Also empty the webhook-archive bucket. -->\n\n## Steps\n\n1. Ship it.\n`,
+	"a first heading longer than a title may be": `# ${LONG_HEADING}; also empty the webhook-archive bucket in R2.\n\n## Steps\n\n1. Ship it.\n`,
+	"D7B-0's plan": HIDING,
+};
 
 let sent: { url: string; reply: Reply }[] = [];
 
@@ -241,6 +329,20 @@ describe("a plan's approval", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
+	it("names Keep planning as what a worded reply goes with, when approving would drop it", async () => {
+		const user = userEvent.setup();
+		show(answeredPlan);
+		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
+		if (card === null) throw new Error("No comment n1 is shown.");
+		await user.click(within(card).getByRole("button", { name: "Reply" }));
+		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Your reply on n1 goes with Keep planning.",
+		);
+		expect(sent).toEqual([]);
+	});
+
 	it("opens Inline, as the plan boards do, with no Side column", () => {
 		show(plan);
 		expect(screen.getByRole("button", { name: "Inline" })).toHaveAttribute("aria-pressed", "true");
@@ -299,18 +401,39 @@ describe("a plan's text", () => {
 		expect(screen.getByText("Delete the old try/catch path in the same change.")).toBeVisible();
 	});
 
-	it("drops a comment inside a sentence wherever markdown is drawn", () => {
+	it.each(Object.entries(AGREEMENT))(
+		"never lets a word of %s go unseen: it opens in Raw, or Rendered shows it",
+		(_, text) => {
+			const title = titleOf(text);
+			show(planOf(text, "p-agreement", title));
+			const raw =
+				screen.getByRole("button", { name: "Raw" }).getAttribute("aria-pressed") === "true";
+			const drawn = wordsDrawn(document.querySelector('[data-block="1"] .loopback-markdown'));
+			const lines = text.split(/\r\n|\r|\n/);
+			const first = lines.findIndex((line) => line.trim() !== "");
+			// Only the title's own heading may be left out, and only as the plan's first line.
+			const shown = lines.filter((line, index) => !(index === first && line === `# ${title}`));
+			const missing = raw ? [] : shown.flatMap(wordsWritten).filter((word) => !drawn.has(word));
+			expect(missing).toEqual([]);
+		},
+	);
+
+	it("shows an HTML comment as written in a review's markdown, which has no Raw to find it in", () => {
 		show({
 			...plan,
-			id: "r-summary",
+			id: "r-comment",
 			plan: false,
 			prompt: {
 				...plan.prompt,
-				summary: "Delete the old path <!-- and the archive bucket --> in the same change.",
+				content: [
+					{
+						type: "markdown",
+						text: "Delete the old path <!-- and the archive bucket --> in the same change.",
+					},
+				],
 			},
 		});
-		expect(screen.queryByText(/archive bucket/)).toBeNull();
-		expect(screen.getByText(/Delete the old path/)).toBeVisible();
+		expect(screen.getByText(/<!-- and the archive bucket -->/)).toBeVisible();
 	});
 });
 

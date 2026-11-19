@@ -75,7 +75,10 @@ describe("a review's verdict, from the draft", () => {
 
 	it("won't let an approval drop a reply's words", () =>
 		expect(
-			approvalProblem(draft({ replies: [{ note: "n2", text: "fine", resolved: false }] })),
+			approvalProblem(
+				draft({ replies: [{ note: "n2", text: "fine", resolved: false }] }),
+				"Request changes",
+			),
 		).toBe("Your reply on n2 goes with Request changes."));
 
 	it("names every reply an approval would drop", () =>
@@ -88,6 +91,7 @@ describe("a review's verdict, from the draft", () => {
 						{ note: "n3", text: "also", resolved: true },
 					],
 				}),
+				"Request changes",
 			),
 		).toBe("Your replies on n1 and n3 go with Request changes."));
 
@@ -99,6 +103,7 @@ describe("a review's verdict, from the draft", () => {
 					notes: [n1],
 					replies: [{ note: "n2", text: "", resolved: true }],
 				}),
+				"Request changes",
 			),
 		).toBeNull());
 });

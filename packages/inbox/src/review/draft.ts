@@ -90,15 +90,16 @@ const listed = (ids: readonly string[]): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1) ?? ""}`;
 
 /**
- * Why approving would lose something: a reply with words, which only a request for changes carries.
- * Resolving goes without saying on an approval, which settles every comment.
+ * Why approving would lose something: a reply with words, which only a request for changes carries,
+ * named as the dock names that move (`changes`: "Request changes" on a review, "Keep planning" on a
+ * plan). Resolving goes without saying on an approval, which settles every comment.
  */
-export const approvalProblem = (draft: ReviewDraft): string | null => {
+export const approvalProblem = (draft: ReviewDraft, changes: string): string | null => {
 	const worded = draft.replies.filter((reply) => hasWords(reply.text)).map((reply) => reply.note);
 	if (worded.length === 0) return null;
 	return worded.length === 1
-		? `Your reply on ${listed(worded)} goes with Request changes.`
-		: `Your replies on ${listed(worded)} go with Request changes.`;
+		? `Your reply on ${listed(worded)} goes with ${changes}.`
+		: `Your replies on ${listed(worded)} go with ${changes}.`;
 };
 
 /** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */

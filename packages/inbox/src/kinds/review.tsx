@@ -225,8 +225,15 @@ export interface VerdictDockProps {
  */
 export const useVerdicts = (
 	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
-	/** The dock's box, which Ask back takes the person to while it is empty. */
-	box: RefObject<HTMLTextAreaElement | null>,
+	{
+		box,
+		changes,
+	}: {
+		/** The dock's box, which Ask back takes the person to while it is empty. */
+		readonly box: RefObject<HTMLTextAreaElement | null>;
+		/** What the dock's request for changes is called: "Request changes", "Keep planning". */
+		readonly changes: string;
+	},
 ) => {
 	const { sending, error, send } = useSend(ask, onReplied);
 	const drafted = verdictOf(draft.draft, "changes_requested");
@@ -238,7 +245,7 @@ export const useVerdicts = (
 	const snapshot = JSON.stringify(draft.draft);
 	const decide = (verdict: Approved | ChangesRequested) => {
 		const stopped =
-			(verdict.outcome === "approved" ? approvalProblem(draft.draft) : null) ??
+			(verdict.outcome === "approved" ? approvalProblem(draft.draft, changes) : null) ??
 			verdictProblem(ask.prompt.content, tree, verdict);
 		if (stopped !== null) {
 			setProblem({ text: stopped, of: snapshot });
@@ -308,7 +315,7 @@ export const dockAside = ({
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
-	const verdicts = useVerdicts(props, box);
+	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
 	useSendKey(changing ? requestChanges : approve, busy);
 	const approveButton = (
@@ -425,7 +432,7 @@ export function Commented({
 	onReplied,
 	layoutFallback,
 	head,
-	drawnAs,
+	plan,
 	asWritten,
 	dock: VerdictDock,
 }: {
@@ -435,8 +442,8 @@ export function Commented({
 	readonly layoutFallback: ReviewLayout;
 	/** Under the title: a plan's file, and its Rendered | Raw switch. */
 	readonly head?: ReactNode;
-	/** A block as it is drawn, where it is drawn other than as sent: a plan without its title. */
-	readonly drawnAs?: (block: Block, number: number) => Block;
+	/** Whether its markdown is a plan's, and the plan's title: drawn as `Prose`'s `plan` draws it. */
+	readonly plan?: { readonly title: string };
 	/**
 	 * Draws a block as it is written, in place of drawing it, as a plan's Raw does: its words can't be
 	 * selected to comment on, so its comments all sit under it. `undefined` draws it as usual.
@@ -641,7 +648,7 @@ export function Commented({
 						Comment on {blockName(block, number)}
 					</button>
 				) : null}
-				{written ?? <BlockView block={drawnAs?.(block, number) ?? block} hooks={hooks} />}
+				{written ?? <BlockView block={block} hooks={hooks} plan={plan} />}
 				{live && block.type === "video" ? (
 					<MomentButton
 						moments={moments}
