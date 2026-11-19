@@ -1,3 +1,4 @@
+import type { Block } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { pointOf } from "../src/review/anchor.ts";
 import {
@@ -129,6 +130,71 @@ describe("a draft on a new version", () => {
 			notes: [],
 			replies: [{ note: "n1", text: "Keep them", resolved: false }],
 		});
+	});
+});
+
+describe("a draft's place in a part, on a new version", () => {
+	const code = (startLine: number, lines: readonly string[]): Block => ({
+		type: "code",
+		filename: "src/webhooks/retry.ts",
+		startLine,
+		code: lines.join("\n"),
+	});
+	const v1 = [code(42, ["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"])];
+	const onLines: DraftNote = {
+		key: "d1",
+		on: { block: 1, lines: { start: 42, end: 44 } },
+		text: "Why three?",
+	};
+
+	it("drops a comment on lines the new version shifted, though it still numbers them", () => {
+		// Two lines added above: 42 to 44 now hold other code.
+		const v2 = [
+			code(40, ["// Retries", "", "const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"]),
+		];
+		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v2, v1).notes).toEqual([]);
+	});
+
+	it("keeps a comment on lines of a part the new version left as it was", () => {
+		const v2 = [...v1, { type: "markdown", text: "A note added after it." } as const];
+		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v2, v1).notes).toEqual([onLines]);
+	});
+
+	it("drops a comment on a place in a part when it can't tell what the part was", () =>
+		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v1).notes).toEqual([]));
+
+	it("drops a comment on a spot of an image the new version replaced", () => {
+		const image = (uploadId: string): Block => ({
+			type: "image",
+			uploadId,
+			width: 880,
+			height: 500,
+		});
+		const onSpot: DraftNote = {
+			key: "d1",
+			on: { block: 1, point: { x: 0.3, y: 0.6 } },
+			text: "Too orange.",
+		};
+		expect(
+			keptOnVersion(draft({ notes: [onSpot] }), 2, [image("u-2")], [image("u-1")]).notes,
+		).toEqual([]);
+	});
+
+	it("keeps a comment on a diagram's node while the diagram still names it", () => {
+		const diagram = (source: string): Block => ({ type: "diagram", syntax: "dot", source });
+		const onNode: DraftNote = {
+			key: "d1",
+			on: { block: 1, region: "Stripe" },
+			text: "Name the queue.",
+		};
+		expect(
+			keptOnVersion(
+				draft({ notes: [onNode] }),
+				2,
+				[diagram("digraph { Stripe -> Queue }")],
+				[diagram("digraph { Stripe -> Worker }")],
+			).notes,
+		).toEqual([onNode]);
 	});
 });
 

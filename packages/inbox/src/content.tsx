@@ -1,5 +1,5 @@
 import type { Block, Spot } from "@loopbacktools/client";
-import { createContext, createElement, type ReactNode, use } from "react";
+import { createContext, createElement, type ReactNode, use, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { DiffBlock, type LinePicks } from "./diff-view.tsx";
@@ -139,6 +139,8 @@ const passageComponents: Components = {
 const markedComponents: Components = { ...markdownComponents, ...passageComponents };
 
 const NO_MARKS: readonly Mark[] = [];
+const REMARK = [remarkGfm];
+const NO_PLUGINS: [] = [];
 
 /** Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button. */
 export function Prose({
@@ -158,18 +160,27 @@ export function Prose({
 	 */
 	readonly under?: Under;
 }) {
-	const marked = marks.length > 0 && under !== undefined;
+	// What the parse depends on: the text, and the words its comments quote. A comment being written,
+	// or anything else the person types, changes neither, so the markdown is drawn once for them: the
+	// comments under its passages read `under` from context, and redraw on their own.
+	const quoted =
+		under === undefined ? "" : JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+	const drawn = useMemo(() => {
+		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
+		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
+		return (
+			<Markdown
+				remarkPlugins={REMARK}
+				rehypePlugins={marked.length === 0 ? NO_PLUGINS : [marking(marked, QUOTED)]}
+				components={marked.length === 0 ? markdownComponents : markedComponents}
+			>
+				{text}
+			</Markdown>
+		);
+	}, [text, quoted]);
 	return (
 		<div className={`loopback-markdown ${className}`}>
-			<UnderContext value={under ?? null}>
-				<Markdown
-					remarkPlugins={[remarkGfm]}
-					rehypePlugins={marked ? [marking(marks, QUOTED)] : []}
-					components={marked ? markedComponents : markdownComponents}
-				>
-					{text}
-				</Markdown>
-			</UnderContext>
+			<UnderContext value={under ?? null}>{drawn}</UnderContext>
 		</div>
 	);
 }
@@ -210,7 +221,9 @@ function CodeBlock({
 			<CodeLines
 				code={block.code}
 				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
-				{...(onLine === undefined ? {} : { onLine: (line, extend) => onLine(line, "new", extend) })}
+				{...(onLine === undefined
+					? {}
+					: { onLine: (line, extend) => onLine(line, "new", extend, 0) })}
 				{...(marked === undefined ? {} : { marked: (line) => marked(line, "new") })}
 			/>
 		</figure>

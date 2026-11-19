@@ -70,8 +70,11 @@ const gapBefore = (file: DiffFile, at: number) => {
 
 /** Picking a diff's lines for a comment, by the number each side gives a line. */
 export interface LinePicks {
-	/** A line's number was clicked: with Shift held, `extend` runs on from the last one picked. */
-	readonly onLine?: (line: number, side: "old" | "new", extend: boolean) => void;
+	/**
+	 * A line's number was clicked: with Shift held, `extend` runs on from the last one picked. `file` is
+	 * which of the block's files the line is in, counting from 0, as a run of lines stays in one.
+	 */
+	readonly onLine?: (line: number, side: "old" | "new", extend: boolean, file: number) => void;
 	/** Whether a comment is on a line, by its number on a side. */
 	readonly marked?: (line: number, side: "old" | "new") => boolean;
 }
@@ -92,7 +95,12 @@ const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line
  * Where `onLine` is given, a line's number is a button that picks it for a comment, by that number
  * and side; a line `marked` is white, as a line a comment is on.
  */
-function Lines({ file, onLine, marked }: { readonly file: DiffFile } & LinePicks) {
+function Lines({
+	file,
+	at: fileAt,
+	onLine,
+	marked,
+}: { readonly file: DiffFile; readonly at: number } & LinePicks) {
 	return (
 		<div className="overflow-x-auto">
 			<div className="inline-block min-w-full align-top">
@@ -126,7 +134,7 @@ function Lines({ file, onLine, marked }: { readonly file: DiffFile } & LinePicks
 												type="button"
 												aria-label={`${LINE_NAME[line.kind]} ${number}`}
 												aria-pressed={on}
-												onClick={(event) => onLine(number, side, event.shiftKey)}
+												onClick={(event) => onLine(number, side, event.shiftKey, fileAt)}
 												className={`${NUMBER} cursor-pointer hover:text-kumo-default ${
 													on ? MARKED_TEXT : NUMBER_TONE
 												}`}
@@ -189,9 +197,10 @@ function Caret({ open }: { readonly open: boolean }) {
  */
 function FileDiff({
 	file,
-	first,
+	at,
 	...picks
-}: { readonly file: DiffFile; readonly first: boolean } & LinePicks) {
+}: { readonly file: DiffFile; readonly at: number } & LinePicks) {
+	const first = at === 0;
 	const [open, setOpen] = useState(true);
 	const { folder, name } = splitPath(file.path);
 	return (
@@ -226,7 +235,7 @@ function FileDiff({
 					{file.binary ? (
 						<p className="px-4 py-1 text-[15px] text-kumo-subtle">A binary file, not shown.</p>
 					) : (
-						<Lines file={file} {...picks} />
+						<Lines file={file} at={at} {...picks} />
 					)}
 				</div>
 			)}
@@ -259,7 +268,7 @@ export function DiffBlock({
 			{files.map((file, at) => (
 				// A block's files never move: their place is their identity.
 				// oxlint-disable-next-line react/no-array-index-key
-				<FileDiff key={at} file={file} first={at === 0} {...picks} />
+				<FileDiff key={at} file={file} at={at} {...picks} />
 			))}
 		</div>
 	);

@@ -58,8 +58,7 @@
  * BGS-0 draws them: the person reading in white (`--loopback-avatar-me*`), anyone else in blue
  * (`--loopback-avatar`, `--loopback-avatar-text`), the agent on a quiet circle
  * (`--loopback-avatar-agent`); a comment's pin on an image takes its author's colours, edged in
- * `--loopback-pin-me-edge` or `--loopback-pin-edge`. The card's Side | Inline switch is
- * `--loopback-switch`, its choice `--loopback-switch-on`.
+ * `--loopback-pin-me-edge` or `--loopback-pin-edge`.
  */
 :root,
 :root[data-mode="light"] {
@@ -143,8 +142,6 @@
 	--loopback-avatar-agent: #0000000f;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #ffffff;
-	--loopback-switch: #0000000a;
-	--loopback-switch-on: #ffffff;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -237,8 +234,6 @@
 	--loopback-avatar-agent: #ffffff1a;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #1c1d22;
-	--loopback-switch: #ffffff0a;
-	--loopback-switch-on: #ffffff1a;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

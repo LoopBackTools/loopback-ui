@@ -7,7 +7,7 @@ import {
 	hasWords,
 	type ReviewAsk,
 } from "@loopbacktools/client";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
@@ -100,24 +100,64 @@ export const approvalProblem = (draft: ReviewDraft): string | null => {
 		: `Your replies on ${listed(worded)} go with Request changes.`;
 };
 
+/** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */
+const unchanged = (before: Block | undefined, now: Block): boolean =>
+	before !== undefined && JSON.stringify(before) === JSON.stringify(now);
+
 /**
- * The draft as a new version can hold it: its version moved on, notes whose anchors the new content
- * fails dropped (a quote it no longer shows, lines it no longer numbers, a block it no longer has).
- * The comment and the replies are kept: they are on the review and its comments, which every version
- * has.
+ * Whether a draft comment still fits the new version, as the person meant it.
+ *
+ * - A quote, or a diagram's node, is found by what it says, wherever it has moved to: it holds while
+ *   the new version still has it.
+ * - A comment on a whole part holds while that part is still the same kind of part.
+ * - A place in a part (lines, a spot, a moment, an image's region) holds only where the part is as
+ *   it was in `before`, the content the comment was written on. The new version may still number
+ *   those lines, or have that spot, with other things there. Where `before` isn't known, the place
+ *   can't be checked, and doesn't hold.
+ */
+const holds = (note: DraftNote, content: readonly Block[], before?: readonly Block[]): boolean => {
+	const block = content[note.on.block - 1];
+	if (block === undefined || anchorProblem(block, note.on) !== null) return false;
+	const { quote, lines, point, time, region } = note.on;
+	const was = before?.[note.on.block - 1];
+	if (quote !== undefined) return true;
+	if (region !== undefined && block.type === "diagram") return true;
+	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
+		return before === undefined || was?.type === block.type;
+	}
+	return unchanged(was, block);
+};
+
+/**
+ * The draft as a new version can hold it: its version moved on, and each note the new content can't
+ * hold as the person meant it dropped (`holds`). `before` is what the version the draft was written on
+ * showed, which the agent's turn that replaced it keeps. The comment and the replies are kept: they
+ * are on the review and its comments, which every version has.
  */
 export const keptOnVersion = (
 	draft: ReviewDraft,
 	version: number,
 	content: readonly Block[],
+	before?: readonly Block[],
 ): ReviewDraft => ({
 	...draft,
 	version,
-	notes: draft.notes.filter((note) => {
-		const block = content[note.on.block - 1];
-		return block !== undefined && anchorProblem(block, note.on) === null;
-	}),
+	notes: draft.notes.filter((note) => holds(note, content, before)),
 });
+
+/** What a review showed at `version`, as the agent's turn that replaced it keeps it, if one did. */
+const contentAt = (ask: ReviewAsk, version: number): readonly Block[] | undefined => {
+	for (const entry of ask.thread) {
+		if (
+			entry.author === "agent" &&
+			entry.replaced?.kind === "review" &&
+			entry.replaced.version === version
+		) {
+			return entry.replaced.prompt.content;
+		}
+	}
+	return undefined;
+};
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -210,8 +250,9 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
  *
  * `add` starts a comment on a part of the review and gives its key; `write` and `drop` change and
  * remove it, and `place` moves it, as a pick of lines runs on. `reply` writes on a comment already
- * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of everything, once it has been sent. Several changes
- * in one event build on each other.
+ * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
+ * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
+ * what the move to this version took away, for the person to be told, with their words.
  */
 export const useReviewDraft = (
 	ask: ReviewAsk,
@@ -225,10 +266,17 @@ export const useReviewDraft = (
 	readonly resolve: (note: string) => void;
 	readonly comment: (text: string) => void;
 	readonly clear: () => void;
+	readonly dropped: readonly DraftNote[];
 } => {
 	const { version } = ask;
 	const [kept, keep] = useDraft(draftKey(ask, "review"), keptReview(version), emptyAt(version));
-	const draft = kept.version === version ? kept : keptOnVersion(kept, version, ask.prompt.content);
+	const draft =
+		kept.version === version
+			? kept
+			: keptOnVersion(kept, version, ask.prompt.content, contentAt(ask, kept.version));
+	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
+	// each version, and the move is kept in the browser at once.
+	const [dropped] = useState(() => kept.notes.filter((note) => !draft.notes.includes(note)));
 	// The draft as the latest change left it, so several changes in one event build on each other.
 	const latest = useRef(draft);
 	useLayoutEffect(() => {
@@ -280,5 +328,6 @@ export const useReviewDraft = (
 			}),
 		comment: (text) => change((was) => ({ ...was, comment: text })),
 		clear: () => change(() => emptyAt(version)),
+		dropped,
 	};
 };

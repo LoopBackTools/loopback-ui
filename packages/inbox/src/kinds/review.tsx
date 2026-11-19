@@ -17,6 +17,7 @@ import { ChatTeardropText, ChatText, Check, WarningCircle } from "@phosphor-icon
 import {
 	type MouseEvent,
 	type ReactNode,
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -33,10 +34,9 @@ import { approvalProblem, type DraftNote, useReviewDraft, verdictOf } from "../r
 import {
 	type Composing,
 	ComposingContext,
-	LayoutSwitch,
+	DroppedNotice,
 	NoteCard,
 	Pin,
-	useReviewLayout,
 } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
@@ -117,12 +117,29 @@ const lastLineOf = (range: Range): DOMRect | undefined => {
  */
 const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] => {
 	const [offer, setOffer] = useState<Offer | null>(null);
+	// What is offered now, read by the listener: a selection fires its change on every step of a drag,
+	// and the review is drawn again only when what it offers changes.
+	const shown = useRef<Offer | null>(null);
+	const offerOf = useCallback((next: Offer | null) => {
+		const was = shown.current;
+		const same =
+			was === next ||
+			(was !== null &&
+				next !== null &&
+				was.block === next.block &&
+				was.quote === next.quote &&
+				was.left === next.left &&
+				was.top === next.top);
+		if (same) return;
+		shown.current = next;
+		setOffer(next);
+	}, []);
 	useEffect(() => {
 		if (!live) return undefined;
 		const changed = () => {
 			const selection = document.getSelection();
 			if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
-				setOffer(null);
+				offerOf(null);
 				return;
 			}
 			const range = selection.getRangeAt(0);
@@ -132,12 +149,12 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			);
 			const quote = host == null ? undefined : quoteIn(host, selection);
 			if (host == null || quote === undefined) {
-				setOffer(null);
+				offerOf(null);
 				return;
 			}
 			const box = host.getBoundingClientRect();
 			const line = lastLineOf(range);
-			setOffer({
+			offerOf({
 				block: Number(host.dataset.quotable),
 				quote,
 				left:
@@ -147,8 +164,8 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 		};
 		document.addEventListener("selectionchange", changed);
 		return () => document.removeEventListener("selectionchange", changed);
-	}, [live]);
-	return [offer, () => setOffer(null)];
+	}, [live, offerOf]);
+	return [offer, () => offerOf(null)];
 };
 
 /** Whether a comment's lines take in `line`, on `side` (a code block's are on the new side). */
@@ -304,8 +321,8 @@ function ReviewDock({
  * in this browser until it goes with their verdict, and carried to a new version as far as it fits.
  *
  * Inline, every comment sits under what it is on: a quote under its passage, underlined there; the
- * rest under their block, an image's pinned on it. The layout switch is in the card's header; Side
- * comes with its own view, and draws as Inline until then.
+ * rest under their block, an image's pinned on it. Side, and the switch between the two, come with
+ * Side's own view.
  */
 export function ReviewView({
 	ask,
@@ -315,11 +332,9 @@ export function ReviewView({
 	readonly onReplied: () => void;
 }) {
 	const live = ask.status === "awaiting_human";
-	const wide = useWide();
 	const me = useMe();
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
-	const [layout, setLayout] = useReviewLayout();
 	const [composingAt, setComposing] = useState<Composing | null>(null);
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,
@@ -358,8 +373,11 @@ export function ReviewView({
 		setComposing(null);
 	};
 
-	/** Opens a composer on `on`, once its block can take a comment there; else says why, there. */
-	const begin = (on: Anchor) => {
+	/**
+	 * Opens a composer on `on`, once its block can take a comment there; else says why, there. `file`
+	 * is the diff's file a pick of lines is in.
+	 */
+	const begin = (on: Anchor, file?: number) => {
 		const block = content[on.block - 1];
 		const stopped =
 			block === undefined ? `This review has no block ${on.block}.` : anchorProblem(block, on);
@@ -369,12 +387,17 @@ export function ReviewView({
 			return;
 		}
 		setProblem(null);
-		setComposing({ key: draft.add(on), was: null });
+		setComposing({ key: draft.add(on), was: null, ...(file === undefined ? {} : { file }) });
 	};
 
-	/** A pick of a line: a new comment on it, or with Shift, the open one's lines run on to it. */
+	/**
+	 * A pick of a line: a new comment on it, or with Shift, the open one's lines run on to it, within
+	 * its file. A diff of several files numbers each from its own start, so a run across two would
+	 * name lines of both.
+	 */
 	const onLine =
-		(number: number, block: Block) => (line: number, side: "old" | "new", extend: boolean) => {
+		(number: number, block: Block) =>
+		(line: number, side: "old" | "new", extend: boolean, file: number) => {
 			const sided = block.type === "diff" ? { side } : {};
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
@@ -383,6 +406,7 @@ export function ReviewView({
 				extend &&
 				open !== undefined &&
 				open.on.block === number &&
+				composing?.file === file &&
 				lines !== undefined &&
 				(lines.side ?? "new") === side
 			) {
@@ -395,7 +419,7 @@ export function ReviewView({
 				else setProblem({ block: number, text: stopped });
 				return;
 			}
-			begin({ block: number, lines: { start: line, end: line, ...sided } });
+			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
 		};
 
 	const card = (comment: Comment, placed: boolean, number?: number) => (
@@ -531,10 +555,7 @@ export function ReviewView({
 					: {})}
 			>
 				<header className="flex flex-col">
-					<CardHeader
-						ask={ask}
-						{...(wide ? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> } : {})}
-					/>
+					<CardHeader ask={ask} />
 					<h1 className={HEADLINE}>{ask.prompt.title}</h1>
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
@@ -542,6 +563,11 @@ export function ReviewView({
 						</div>
 					)}
 				</header>
+				{live && draft.dropped.length > 0 ? (
+					<div className="pt-6 md:pt-7">
+						<DroppedNotice ask={ask} notes={draft.dropped} />
+					</div>
+				) : null}
 				{open === 0 ? null : (
 					<p className="pt-6 text-[15px] leading-[22px] text-kumo-subtle md:pt-7">
 						{open === 1 ? "1 open comment" : `${open} open comments`}

@@ -137,6 +137,8 @@ const answered: ReviewAsk = {
 };
 
 let sent: { url: string; reply: Reply }[] = [];
+/** What Loopback answers a reply with. */
+let answer: () => Response;
 
 /** An upload as Loopback serves it, by its id. */
 const fileFor = (uploadId: string): Response | undefined =>
@@ -148,11 +150,12 @@ const fileFor = (uploadId: string): Response | undefined =>
 
 beforeEach(() => {
 	sent = [];
+	answer = () => Response.json({ ...review, status: "awaiting_agent" });
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (url.endsWith("/reply")) {
 			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
-			return Response.json({ ...review, status: "awaiting_agent" });
+			return answer();
 		}
 		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
 		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));
@@ -277,6 +280,38 @@ describe("commenting on a review", () => {
 		await comment(user, "Keep the log line.");
 		await requestChanges(user);
 		expect(lastNote().on).toEqual({ block: 3, lines: { start: 40, end: 40, side: "old" } });
+	});
+
+	it("runs a pick of a diff's lines on with Shift only within its file", async () => {
+		const user = userEvent.setup();
+		const file = (path: string, lines: string) =>
+			`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${lines}`;
+		show({
+			...review,
+			prompt: {
+				title: "Two files",
+				content: [
+					{
+						type: "diff",
+						diff:
+							file("a.ts", "@@ -10,2 +10,3 @@\n const a = 1;\n+const b = 2;\n const c = 3;\n") +
+							file(
+								"b.ts",
+								"@@ -10,2 +10,4 @@\n const x = 1;\n+const y = 2;\n+const z = 3;\n const w = 4;\n",
+							),
+					},
+				],
+			},
+		});
+		const a = screen.getByRole("region", { name: "a.ts" });
+		const b = screen.getByRole("region", { name: "b.ts" });
+		await user.click(within(a).getByRole("button", { name: "Line 10" }));
+		await user.keyboard("{Shift>}");
+		await user.click(within(b).getByRole("button", { name: "Line 13" }));
+		await user.keyboard("{/Shift}");
+		await comment(user, "Keep w last.");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 1, lines: { start: 13, end: 13, side: "new" } });
 	});
 
 	it("comments on a spot of an image, in the smallest region holding it", async () => {
@@ -488,19 +523,87 @@ describe("comments inline", () => {
 		).toBeVisible();
 		expect(within(card).getByText("With you")).toBeVisible();
 	});
-
-	it("switches between Side and Inline, remembering the choice", async () => {
-		const user = userEvent.setup();
-		show(withTheAgent);
-		const inline = screen.getByRole("button", { name: "Inline" });
-		expect(inline).toHaveAttribute("aria-pressed", "true");
-		await user.click(screen.getByRole("button", { name: "Side" }));
-		expect(localStorage.getItem("loopback.review.layout")).toBe("side");
-		expect(screen.getByRole("button", { name: "Side" })).toHaveAttribute("aria-pressed", "true");
-	});
 });
 
 describe("a draft across versions", () => {
+	it("still says the review changed under the verdict once its new version is drawn", async () => {
+		const user = userEvent.setup();
+		answer = () =>
+			Response.json(
+				{ code: "ask.changed", message: "This ask changed while you were answering." },
+				{ status: 409 },
+			);
+		const view = show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		await user.click(screen.getByRole("button", { name: /Request changes/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"It changed before your answer landed",
+		);
+		// The agent's new version arrives after the refusal, and the review is drawn afresh.
+		view.rerender(
+			<Host>
+				<AskDetail
+					ask={{
+						...review,
+						version: 2,
+						thread: [
+							{
+								author: "agent",
+								at: new Date().toISOString(),
+								replaced: { kind: "review", version: 1, prompt: review.prompt },
+							},
+						],
+					}}
+				/>
+			</Host>,
+		);
+		const alert = screen.getByRole("alert");
+		expect(alert).toHaveTextContent("It changed before your answer landed");
+		expect(alert).toHaveTextContent("Look at what changed, then send again.");
+		expect(noteCard("d1")).toHaveTextContent("Does Stripe still get its 200?");
+	});
+
+	it("tells the person, with their words, of a comment on lines the new version moved, and doesn't send it", async () => {
+		const user = userEvent.setup();
+		const view = show();
+		await user.click(screen.getByRole("button", { name: "Line 42" }));
+		await comment(user, "Why random?");
+		const [plan, code, ...rest] = review.prompt.content;
+		if (plan === undefined || code?.type !== "code") throw new Error("The review has no code.");
+		// Two lines added above the excerpt: line 42 is still numbered, with other code on it.
+		const shifted: ReviewAsk = {
+			...review,
+			version: 2,
+			prompt: {
+				...review.prompt,
+				content: [plan, { ...code, startLine: 40, code: `// Backoff\n\n${code.code}` }, ...rest],
+			},
+			thread: [
+				{
+					author: "agent",
+					at: new Date().toISOString(),
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+				},
+			],
+		};
+		view.rerender(
+			<Host>
+				<AskDetail ask={shifted} />
+			</Host>,
+		);
+		expect(document.querySelector('[data-note="d1"]')).toBeNull();
+		const notice = screen.getByRole("status");
+		expect(notice).toHaveTextContent(
+			"The agent changed what your comment was on, so it's no longer on the review.",
+		);
+		expect(notice).toHaveTextContent("retry.ts, line 42");
+		expect(notice).toHaveTextContent("Why random?");
+		await user.click(screen.getByRole("button", { name: /Request changes/ }));
+		expect(sent).toHaveLength(0);
+	});
+
 	it("keeps a draft comment the new version still holds, and drops one it can't", async () => {
 		const user = userEvent.setup();
 		const view = show();
@@ -539,7 +642,10 @@ describe("a draft across versions", () => {
 			</Host>,
 		);
 		expect(screen.getByText("Does Stripe still get its 200?")).toBeVisible();
-		expect(screen.queryByText("Cap it at 30.")).toBeNull();
+		// The comment on words the new version rewrote is no longer a comment; its words are kept to
+		// read, where the person is told why.
+		expect(document.querySelectorAll("[data-note]")).toHaveLength(1);
+		expect(within(screen.getByRole("status")).getByText("Cap it at 30.")).toBeVisible();
 		await requestChanges(user);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",

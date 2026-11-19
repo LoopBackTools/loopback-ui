@@ -38,100 +38,6 @@ export const useReviewLayout = (): readonly [ReviewLayout, (next: ReviewLayout) 
 	return [layout, choose] as const;
 };
 
-/** A choice of the layout switch: its icon and its word, filled while it is the one shown. */
-function LayoutChoice({
-	on,
-	onClick,
-	icon,
-	children,
-}: {
-	readonly on: boolean;
-	readonly onClick: () => void;
-	readonly icon: ReactNode;
-	readonly children: string;
-}) {
-	return (
-		<button
-			type="button"
-			aria-pressed={on}
-			onClick={onClick}
-			className={`flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
-				on
-					? "bg-(--loopback-switch-on,var(--color-kumo-tint)) font-semibold text-kumo-strong"
-					: "font-medium text-kumo-subtle hover:text-kumo-default"
-			}`}
-		>
-			<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
-				{icon}
-			</svg>
-			{children}
-		</button>
-	);
-}
-
-/** The card header's Side | Inline switch, as BGS-0 draws it. */
-export function LayoutSwitch({
-	layout,
-	onChange,
-}: {
-	readonly layout: ReviewLayout;
-	readonly onChange: (next: ReviewLayout) => void;
-}) {
-	return (
-		<fieldset className="flex gap-0.5 rounded-[9px] bg-(--loopback-switch,var(--color-kumo-recessed)) p-[3px]">
-			<legend className="sr-only">Comments</legend>
-			<LayoutChoice
-				on={layout === "side"}
-				onClick={() => onChange("side")}
-				icon={
-					<>
-						<rect
-							x="3"
-							y="4"
-							width="18"
-							height="16"
-							rx="3"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="2"
-						/>
-						<path d="M15 4v16" fill="none" stroke="currentColor" strokeWidth="2" />
-					</>
-				}
-			>
-				Side
-			</LayoutChoice>
-			<LayoutChoice
-				on={layout === "inline"}
-				onClick={() => onChange("inline")}
-				icon={
-					<>
-						<path
-							d="M4 5h16M4 19h16"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="2"
-							strokeLinecap="round"
-						/>
-						<rect
-							x="7"
-							y="9"
-							width="13"
-							height="6"
-							rx="2"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="2"
-						/>
-					</>
-				}
-			>
-				Inline
-			</LayoutChoice>
-		</fieldset>
-	);
-}
-
 /**
  * The draft comment being written in its composer, and its words before, to go back to on Cancel:
  * `null` for a new comment, which Cancel takes away.
@@ -139,6 +45,8 @@ export function LayoutSwitch({
 export interface Composing {
 	readonly key: string;
 	readonly was: string | null;
+	/** For a comment on lines of a diff, which of its files they are in, so Shift stays in it. */
+	readonly file?: number;
 }
 
 /** Which comment's composer is open, for its card to draw the composer in its place. */
@@ -593,5 +501,50 @@ export function Pin({
 		>
 			{number}
 		</span>
+	);
+}
+
+/**
+ * The person's draft comments a new version of the review couldn't hold, as they wrote them: what
+ * each was on, and their words, to write again where they still apply. Nothing is said while there
+ * are none.
+ */
+export function DroppedNotice({
+	ask,
+	notes,
+}: {
+	readonly ask: ReviewAsk;
+	readonly notes: readonly DraftNote[];
+}) {
+	if (notes.length === 0) return null;
+	return (
+		// A notice that the review changed under the person's draft: `output` is for a calculation's
+		// result, which this isn't.
+		<div
+			// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+			role="status"
+			className="flex flex-col gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5"
+		>
+			<p className="text-[16px] leading-[26px] font-semibold text-kumo-default">
+				{notes.length === 1
+					? "The agent changed what your comment was on, so it's no longer on the review."
+					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the review.`}
+			</p>
+			{notes.map((note) => {
+				const words = anchorWords(ask.prompt.content[note.on.block - 1], note.on);
+				return (
+					<div key={note.key} className="flex flex-col gap-1">
+						{words === undefined ? null : (
+							<p
+								className={`border-l-2 border-(--loopback-quote-edge,var(--color-kumo-line)) pl-2.5 ${ON}`}
+							>
+								{words}
+							</p>
+						)}
+						<p className={WORDS}>{note.text}</p>
+					</div>
+				);
+			})}
+		</div>
 	);
 }

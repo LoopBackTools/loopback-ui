@@ -3,12 +3,14 @@ import { useAtomSet } from "@effect/atom-react";
 import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
-import { Component, type ReactNode, useState } from "react";
+import { Component, type ReactNode, useMemo, useState } from "react";
 import { askKey, type KnownAsk } from "./asks.ts";
 import { useClient, useNavigation } from "./context.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
+import type { Failure } from "./dock.tsx";
 import { reloadPage } from "./page.ts";
+import { FailureContext } from "./send.ts";
 import { replyAtom } from "./state.ts";
 
 const nothing = () => {};
@@ -135,9 +137,21 @@ export function AskDetail({
 	if (ask.kind === "unknown") return <CannotShow ask={ask} onReplied={onReplied} newer />;
 	return (
 		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
-			<ByKind ask={ask} onReplied={onReplied} />
+			<KeptFailure>
+				<ByKind ask={ask} onReplied={onReplied} />
+			</KeptFailure>
 		</Drawable>
 	);
+}
+
+/**
+ * Why the last reply to this ask didn't go, kept for as long as the ask is on screen, past the turns
+ * that draw its view afresh (`FailureContext`).
+ */
+function KeptFailure({ children }: { readonly children: ReactNode }) {
+	const [failure, setFailure] = useState<Failure | null>(null);
+	const kept = useMemo(() => [failure, setFailure] as const, [failure]);
+	return <FailureContext value={kept}>{children}</FailureContext>;
 }
 
 /**
