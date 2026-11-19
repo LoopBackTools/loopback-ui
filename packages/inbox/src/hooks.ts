@@ -184,6 +184,12 @@ export const age = (iso: string, now: number): string => {
 	return `${Math.floor(hours / 24)} d`;
 };
 
+/** How long ago something was, in a sentence: "just now", "2 min ago". */
+export const ago = (iso: string, now: number): string => {
+	const when = age(iso, now);
+	return when === "now" ? "just now" : `${when} ago`;
+};
+
 /** The current time, ticking every half minute so ages stay true. */
 export const useNow = (): number => {
 	const [now, setNow] = useState(() => Date.now());

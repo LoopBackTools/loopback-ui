@@ -1,10 +1,23 @@
 import type { ReactNode } from "react";
-import { cantBefore, isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
+import { cantBefore, editedAt, isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
 import { Prose } from "./content.tsx";
-import { age, useNow, useWide } from "./hooks.ts";
-import { WaitingDot } from "./list.tsx";
+import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
+
+/** The dot that means an agent is blocked on the person: the one place orange is used. */
+export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "quiet" }) {
+	return (
+		<span
+			aria-hidden
+			className={`size-2 shrink-0 rounded-full ${
+				tone === "waiting"
+					? "bg-(--loopback-waiting) shadow-[0_0_0_3px_color-mix(in_oklch,var(--loopback-waiting)_20%,transparent)]"
+					: "bg-(--text-color-kumo-inactive)"
+			}`}
+		/>
+	);
+}
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
@@ -77,6 +90,13 @@ export function Frame({
 export const HEADLINE =
 	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.025em] md:[--prose-leading:42px]";
 
+/**
+ * What an action or an update is about, at the size of a headline: 34/42 on a wide screen as every
+ * card's title, and 26/32 on a phone, as C8S-0 and CL3-0 set it.
+ */
+export const TITLE =
+	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]";
+
 /** What the agent did, in the words the card's header uses: "asked", "finished a plan". */
 export const verbOf = (ask: KnownAsk): string => {
 	switch (ask.kind) {
@@ -91,12 +111,6 @@ export const verbOf = (ask: KnownAsk): string => {
 	}
 };
 
-/** How long ago something was: "just now", "2 min ago". */
-const ago = (iso: string, now: number): string => {
-	const when = age(iso, now);
-	return when === "now" ? "just now" : `${when} ago`;
-};
-
 /**
  * Which round of a review is shown, from the second on, as B6C-0 counts them: its version. A plan
  * says what it is in its own words.
@@ -107,7 +121,8 @@ const roundOf = (ask: KnownAsk): number | undefined =>
 /**
  * Who asked, where, and when, as a sentence: "Claude Code in billing-api asked 2 min ago", or for a
  * review's later round, when the agent sent it, "Claude Code in billing-api sent round 2, 2 min ago".
- * A phone says it shorter: "Claude Code in billing-api · 2 min ago".
+ * An update the agent has edited since says when, as CH3-0 does: "sent an update 14 min ago, edited
+ * just now". A phone says it shorter: "Claude Code in billing-api · 2 min ago".
  */
 function AskedBy({
 	ask,
@@ -125,6 +140,7 @@ function AskedBy({
 		now,
 	);
 	const said = round === undefined ? ` ${verbOf(ask)} ${when}` : ` sent round ${round}, ${when}`;
+	const edited = editedAt(ask);
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
 			{asker(ask, me)}
@@ -135,6 +151,41 @@ function AskedBy({
 				</>
 			)}
 			{phone ? ` · ${when}` : said}
+			{edited === undefined ? null : (
+				<>
+					{", "}
+					<span>edited {ago(edited, now)}</span>
+				</>
+			)}
+		</span>
+	);
+}
+
+/** The arrows of a change: on the Changed line, and on the Live chip of an update being edited. */
+function Turning({ size, weight }: { readonly size: number; readonly weight: number }) {
+	return (
+		<svg aria-hidden width={size} height={size} viewBox="0 0 24 24" className="shrink-0">
+			<path
+				d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth={weight}
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+/**
+ * That the agent is still editing an update, as CH3-0 marks a progress update: a quiet grey chip,
+ * never the waiting orange.
+ */
+function LiveChip() {
+	return (
+		<span className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-[13px] bg-(--loopback-chip,#ffffff14) px-[9px] text-[14px] leading-5 font-medium text-(--loopback-body,#d4d4d8)">
+			<Turning size={13} weight={2.2} />
+			Live
 		</span>
 	);
 }
@@ -177,6 +228,7 @@ export function CardHeader({
 }) {
 	const now = useNow();
 	const wide = useWide();
+	const live = editedAt(ask) === undefined ? null : <LiveChip />;
 	const end =
 		actions === undefined ? null : (
 			<div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
@@ -189,7 +241,14 @@ export function CardHeader({
 					<AskedBy ask={ask} now={now} phone />
 					{end}
 				</div>
-				<Status ask={ask} />
+				{live === null ? (
+					<Status ask={ask} />
+				) : (
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+						<Status ask={ask} />
+						{live}
+					</div>
+				)}
 			</div>
 		);
 	}
@@ -197,6 +256,7 @@ export function CardHeader({
 		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-[18px]">
 			<AskedBy ask={ask} now={now} phone={false} />
 			<Status ask={ask} />
+			{live}
 			{end}
 		</div>
 	);
@@ -216,22 +276,9 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const cant = cantBefore(ask);
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
-			<svg
-				aria-hidden
-				width="20"
-				height="20"
-				viewBox="0 0 24 24"
-				className="mt-[3px] shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))"
-			>
-				<path
-					d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-				/>
-			</svg>
+			<span className="mt-[3px] flex shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))">
+				<Turning size={20} weight={2} />
+			</span>
 			<div className="flex min-w-0 flex-col gap-1">
 				<div className="text-[16px] leading-[26px] text-(--loopback-body)">
 					<strong className="font-semibold text-kumo-default">

@@ -146,6 +146,16 @@ export const lastChange = (
 };
 
 /**
+ * When the agent last edited an update the person hasn't read yet, which makes it live, as CH3-0's
+ * "edited just now" and its Live chip say: its newest change, from the second version on.
+ * `undefined` for any other ask, for an update as first sent, and for one that is closed.
+ */
+export const editedAt = (ask: Ask): string | undefined =>
+	ask.kind === "update" && ask.status !== "closed" && ask.version > 1
+		? (lastChange(ask)?.at ?? ask.updatedAt)
+		: undefined;
+
+/**
  * What the person said when they couldn't do what the agent then changed: their "can't", and why,
  * when it is the last thing they said before the agent's last change, which answers it, as C3K-0
  * quotes it. `undefined` when the change answered anything else, or the ask is as first sent.

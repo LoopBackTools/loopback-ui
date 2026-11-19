@@ -5,18 +5,11 @@ import { lastChange } from "../asks.ts";
 import { BODY, Prose, type Ticks } from "../content.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { CardHeader, ChangedLine, Frame } from "../frame.tsx";
+import { CardHeader, ChangedLine, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
-
-/**
- * What the agent needs done, at the size of a headline: 34/42 on a wide screen as every card's title,
- * and 26/32 on a phone, as C8S-0 sets it.
- */
-const TITLE =
-	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]";
 
 /** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
 const STEPS =

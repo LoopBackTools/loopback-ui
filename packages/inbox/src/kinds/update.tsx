@@ -1,0 +1,197 @@
+import type { ApiError, Ask, Block, LoopbackApi, UpdateAsk } from "@loopbacktools/client";
+import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
+import { Effect } from "effect";
+import { useState } from "react";
+import { BlockView, Prose } from "../content.tsx";
+import { useClient } from "../context.tsx";
+import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { CardHeader, Frame, TITLE } from "../frame.tsx";
+import { useWide } from "../hooks.ts";
+import { useSend } from "../send.ts";
+import { Thread } from "../thread.tsx";
+
+/** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
+const WORDS =
+	"text-[16px] text-(--loopback-body,#d4d4d8) [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
+
+const isUpdate = (ask: Ask): ask is UpdateAsk => ask.kind === "update";
+
+/**
+ * Marks every update read, each with a read naming the version it was read at, all sent at once:
+ * what Updates' Mark all read does. It resolves once each has been answered, to the refusals, if any
+ * were refused; the rest are read whatever became of those.
+ */
+export const markAllRead = (
+	client: LoopbackApi,
+	updates: readonly UpdateAsk[],
+): Promise<readonly ApiError[]> =>
+	Effect.runPromise(
+		Effect.map(
+			Effect.partition(
+				updates,
+				(update) =>
+					client.reply(update.id, { outcome: "read", version: update.version }, update.owner),
+				{ concurrency: "unbounded" },
+			),
+			([, refused]) => refused,
+		),
+	);
+
+/**
+ * The Updates section's Mark all read, on the right of its heading, as CBS-0 draws it; under the
+ * heading, how many weren't marked read, if any weren't, which stay in the section to try again.
+ */
+export function MarkAllRead({ updates }: { readonly updates: readonly Ask[] }) {
+	const client = useClient();
+	const [sending, setSending] = useState(false);
+	const [missed, setMissed] = useState(0);
+	const markAll = async () => {
+		setSending(true);
+		setMissed(0);
+		try {
+			setMissed((await markAllRead(client, updates.filter(isUpdate))).length);
+		} finally {
+			setSending(false);
+		}
+	};
+	return (
+		<>
+			<button
+				type="button"
+				disabled={sending}
+				aria-busy={sending || undefined}
+				onClick={() => void markAll()}
+				className="ml-auto cursor-pointer text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:text-kumo-default disabled:cursor-default disabled:opacity-35"
+			>
+				Mark all read
+			</button>
+			{missed === 0 ? null : (
+				<p
+					role="alert"
+					className="order-last flex basis-full items-center gap-2 pt-1 text-[14px] leading-5 text-kumo-default"
+				>
+					<WarningCircle aria-hidden size={16} className="shrink-0" />
+					{missed === 1 ? "1 update wasn't" : `${missed} updates weren't`} marked read. Try again.
+				</p>
+			)}
+		</>
+	);
+}
+
+/** One of an update's parts. */
+const partAt = (block: Block, index: number) => (
+	// The parts are an ordered snapshot of the version shown, with no ids: position is identity.
+	<BlockView key={index} block={block} />
+);
+
+/**
+ * What the update says: who sent it and when (edited since, and Live, while the agent edits it), its
+ * title, then its words and its parts, as CBS-0, CH3-0 and CP7-0 draw them: tables, checklists live
+ * while it is unread, charts as diagrams, and video.
+ */
+function Said({ ask }: { readonly ask: UpdateAsk }) {
+	const { title, body, content = [] } = ask.prompt;
+	return (
+		<>
+			<header className="flex flex-col">
+				<CardHeader ask={ask} />
+				<h1 className={TITLE}>{title}</h1>
+			</header>
+			{body === undefined && content.length === 0 ? null : (
+				<div className="flex flex-col gap-3.5 pt-3 md:gap-4 md:pt-[18px]">
+					{body === undefined ? null : (
+						<Prose text={body} className={WORDS} live={ask.status !== "closed"} />
+					)}
+					{content.map(partAt)}
+				</div>
+			)}
+		</>
+	);
+}
+
+/**
+ * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
+ * it read (⌘↵), or asks the agent a question back, which only an agent that follows the update hears;
+ * there is no Dismiss. Once read, or while the agent answers, it is only read.
+ */
+export function UpdateView({
+	ask,
+	onReplied,
+}: {
+	readonly ask: UpdateAsk;
+	readonly onReplied: () => void;
+}) {
+	if (ask.status === "awaiting_human") return <Unread ask={ask} onReplied={onReplied} />;
+	return (
+		<Frame>
+			<Said ask={ask} />
+			<Thread ask={ask} />
+		</Frame>
+	);
+}
+
+function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+	const [question, setQuestion] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const { sending, error, send } = useSend(ask, onReplied);
+	const busy = sending !== null;
+	const words = question.trim();
+	const wide = useWide();
+	// No one hears a question back but an agent that follows the update, and an empty one says nothing.
+	const heard = ask.waiting && words !== "";
+
+	const read = () =>
+		void send("read", { outcome: "read", version: ask.version }).then((went) => {
+			if (went) setQuestion("");
+		});
+	const askBack = () => {
+		if (!heard) return;
+		void send("ask", { outcome: "follow_up", question: words }).then((went) => {
+			if (went) setQuestion("");
+		});
+	};
+	useSendKey(read, busy);
+
+	return (
+		<Frame
+			dock={
+				<Dock
+					phone={!wide}
+					error={error}
+					field={
+						<DockField
+							label="Ask a question back"
+							placeholder="Ask a question back"
+							value={question}
+							onChange={setQuestion}
+							disabled={busy}
+						/>
+					}
+				>
+					<DockButton
+						tone="primary"
+						icon={<Check size={16} weight="bold" />}
+						keys
+						loading={sending === "read"}
+						disabled={busy}
+						onClick={read}
+					>
+						Mark as read
+					</DockButton>
+					<DockButton
+						tone="secondary"
+						icon={<ChatTeardropText size={16} />}
+						loading={sending === "ask"}
+						disabled={busy || !heard}
+						onClick={askBack}
+					>
+						Ask back
+					</DockButton>
+				</Dock>
+			}
+		>
+			<Said ask={ask} />
+			<Thread ask={ask} />
+		</Frame>
+	);
+}

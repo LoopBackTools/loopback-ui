@@ -9,6 +9,7 @@ import { useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
+import { UpdateView } from "./kinds/update.tsx";
 import type { Failure } from "./dock.tsx";
 import { reloadPage } from "./page.ts";
 import { FailureContext } from "./send.ts";
@@ -158,7 +159,6 @@ function KeptFailure({ children }: { readonly children: ReactNode }) {
 /**
  * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
  * what the person wrote is kept as a draft. A plan is drawn as a review until it has its own view.
- * An update is not drawn yet, and goes to `CannotShow`.
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
 	const turn = `${askKey(ask)}:${ask.thread.length}`;
@@ -169,7 +169,7 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 			return <ReviewView key={turn} ask={ask} onReplied={onReplied} />;
 		case "action":
 			return <ActionView key={turn} ask={ask} onReplied={onReplied} />;
-		default:
-			return <CannotShow ask={ask} onReplied={onReplied} />;
+		case "update":
+			return <UpdateView key={turn} ask={ask} onReplied={onReplied} />;
 	}
 }

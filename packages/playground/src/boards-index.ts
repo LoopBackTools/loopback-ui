@@ -101,6 +101,11 @@ const TICK_TWO = [
 	{ click: "Reveal its signing secret and copy it." },
 ] as const;
 
+const SEND_UPDATE = "Agent tools · send_update";
+
+/** On screen once CBS-0's and CL3-0's update has drawn. */
+const FIRST_HOUR_READY = "capped at 30 seconds";
+
 // Each review board names its layout as its first step: the harness's browser keeps the person's
 // choice from one board to the next, as a person's would.
 export const BOARDS: readonly Board[] = [
@@ -370,6 +375,40 @@ export const BOARDS: readonly Board[] = [
 		viewport: "phone",
 		ready: STEPS_READY,
 		steps: TICK_TWO,
+	},
+	// An update with a table and a chart, unread.
+	{
+		id: "CBS-0",
+		page: SEND_UPDATE,
+		path: "/w/boards/asks/b-cbs",
+		viewport: "desktop",
+		ready: FIRST_HOUR_READY,
+		drawn: "[data-drawn]",
+	},
+	// A progress update the agent is editing: Live, edited just now, its first open step in progress.
+	{
+		id: "CH3-0",
+		page: SEND_UPDATE,
+		path: "/w/boards/asks/b-ch3",
+		viewport: "desktop",
+		ready: "640,000 of 1.2 million",
+	},
+	// An update with a video, its first frame showing.
+	{
+		id: "CP7-0",
+		page: SEND_UPDATE,
+		path: "/w/boards/asks/b-cp7",
+		viewport: "desktop",
+		ready: "You can try it yourself",
+		drawn: "video[src^='blob:']",
+	},
+	// CBS-0's update on a phone: the table, and the dock's two moves sharing its row.
+	{
+		id: "CL3-0",
+		page: SEND_UPDATE,
+		path: "/w/boards/asks/b-cl3",
+		viewport: "phone",
+		ready: FIRST_HOUR_READY,
 	},
 	// A permission to run a command. The sidebar until Task 11 draws the permission.
 	{

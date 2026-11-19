@@ -8,10 +8,12 @@ import {
 	Megaphone,
 	Question,
 } from "@phosphor-icons/react";
-import { Fragment } from "react";
-import { askKey, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
+import { Fragment, type ReactNode } from "react";
+import { askKey, editedAt, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
 import { AskLink } from "./context.tsx";
-import { age, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import { WaitingDot } from "./frame.tsx";
+import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import { MarkAllRead } from "./kinds/update.tsx";
 import { untilLabel } from "./time.ts";
 
 export function KindIcon({
@@ -59,20 +61,6 @@ function SnoozedIcon() {
 	);
 }
 
-/** The dot that means an agent is blocked on the person: the one place orange is used. */
-export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "quiet" }) {
-	return (
-		<span
-			aria-hidden
-			className={`size-2 shrink-0 rounded-full ${
-				tone === "waiting"
-					? "bg-(--loopback-waiting) shadow-[0_0_0_3px_color-mix(in_oklch,var(--loopback-waiting)_20%,transparent)]"
-					: "bg-(--text-color-kumo-inactive)"
-			}`}
-		/>
-	);
-}
-
 /**
  * That an agent is blocked on the ask right now: "Blocking" when it said what blocks it, "Agent
  * waiting" when it didn't. Nothing when no agent waits: only waiting is news.
@@ -117,17 +105,22 @@ function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean
 
 /**
  * Where an ask is from and how long ago: "billing-api · 14 min"; for a snoozed ask, when it wakes:
- * "billing-api · until Thu 09:00".
+ * "billing-api · until Thu 09:00"; for an update the agent is still editing, when it last did:
+ * "billing-api · edited just now".
  */
-const metaOf = (ask: Ask, now: number): string =>
-	[
+const metaOf = (ask: Ask, now: number): string => {
+	const edited = editedAt(ask);
+	return [
 		ask.project,
 		isSnoozed(ask, now) && ask.snoozedUntil !== undefined
 			? `until ${untilLabel(ask.snoozedUntil, new Date(now))}`
-			: age(ask.closedAt ?? ask.updatedAt, now),
+			: edited === undefined
+				? age(ask.closedAt ?? ask.updatedAt, now)
+				: `edited ${ago(edited, now)}`,
 	]
 		.filter((part): part is string => part !== undefined)
 		.join(" · ");
+};
 
 function Row({
 	ask,
@@ -210,6 +203,7 @@ function Section({
 	now,
 	unread = false,
 	collapse,
+	action,
 }: {
 	readonly title: string;
 	readonly asks: readonly Ask[];
@@ -219,12 +213,22 @@ function Section({
 	readonly unread?: boolean;
 	/** Makes the section foldable: its heading opens and closes it. */
 	readonly collapse?: { readonly open: boolean; readonly toggle: () => void };
+	/** What the section's heading offers on its right: Updates' Mark all read. */
+	readonly action?: ReactNode;
 }) {
 	if (asks.length === 0) return null;
 	const open = collapse?.open ?? true;
 	return (
 		<section className="flex flex-col gap-0.5">
-			{collapse === undefined ? (
+			{action !== undefined ? (
+				<div className="flex flex-wrap items-baseline gap-x-2 px-5 pb-1.5">
+					<h2 className="flex items-baseline gap-2 text-left">
+						<span className={TITLE}>{title}</span>
+						<span className={COUNT}>{asks.length}</span>
+					</h2>
+					{action}
+				</div>
+			) : collapse === undefined ? (
 				<h2 className="flex items-baseline gap-2 px-5 pb-1.5 text-left">
 					<span className={TITLE}>{title}</span>
 					<span className={COUNT}>{asks.length}</span>
@@ -283,7 +287,14 @@ export function AskList({
 				</p>
 			) : null}
 			<Section title="Your turn" asks={yours} selected={selected} now={now} />
-			<Section title="Updates" asks={updates} selected={selected} now={now} unread />
+			<Section
+				title="Updates"
+				asks={updates}
+				selected={selected}
+				now={now}
+				unread
+				action={<MarkAllRead updates={updates} />}
+			/>
 			<Section title="Waiting on the agent" asks={theirs} selected={selected} now={now} />
 			<Section
 				title="Snoozed"

@@ -2,41 +2,13 @@ import type { Block, Spot } from "@loopbacktools/client";
 import { createContext, createElement, type ReactNode, use, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock, type LinePicks } from "./diff-view.tsx";
+import { elementOf, type HastNode, wordsOf } from "./hast.ts";
 import { type Mark, marking, notesOf } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
-
-/** A node of the HTML tree react-markdown draws markdown from, as far as these components read it. */
-interface HastElement {
-	readonly type: "element";
-	tagName: string;
-	properties: Record<string, unknown>;
-	children: HastNode[];
-}
-type HastNode =
-	| HastElement
-	| { readonly type: "text"; readonly value: string }
-	| { readonly type: "comment" | "doctype" | "raw" };
-
-/** The words of a node, as they are written: a line break as a new line. */
-const wordsOf = (node: HastNode): string =>
-	node.type === "text"
-		? node.value
-		: node.type === "element"
-			? node.tagName === "br"
-				? "\n"
-				: node.children.map(wordsOf).join("")
-			: "";
-
-/** The node react-markdown hands a component, as the tree it draws from has it. */
-const elementOf = (node: unknown): HastElement | undefined => {
-	const element = node as Partial<HastElement> | undefined;
-	return element?.type === "element" && Array.isArray(element.children)
-		? (element as HastElement)
-		: undefined;
-};
 
 /** The code a fenced block holds, without the line break the fence ends it with. */
 const fencedOf = (node: unknown): string =>
@@ -51,6 +23,13 @@ const markdownComponents: Components = {
 	// A fenced block, with or without a language, on one line or several. Code in a sentence stays in
 	// it: only a fence is drawn inside a `pre`.
 	pre: ({ node }) => <PlainCode code={fencedOf(node)} />,
+	// A table in a box of its own, as CBS-0 boxes one, which scrolls sideways where the table is wider
+	// than the card.
+	table: ({ children }) => (
+		<div className="loopback-table">
+			<table>{children}</table>
+		</div>
+	),
 };
 
 /**
@@ -349,16 +328,21 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 	);
 }
 
+/** Markdown's elements where its checklists are live, as an update's progress is. */
+const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
+
 const NO_MARKS: readonly Mark[] = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
 const STEPPING = [stepping];
+const CHECKING = [checking];
 
 /**
  * Markdown an agent wrote. Links open in a new tab; fenced code is shown plain, with a Copy button.
  * With `ticks`, it is an action's steps: each list item a step with a box to tick, a fenced block a
  * command and a quote a message to pass on, each with Copy. A review's comments are never drawn on
- * steps.
+ * steps. With `live`, its task lists are checklists of work under way, as CH3-0 draws an update's:
+ * what the agent ticked is done, and the first item it hasn't is in progress.
  */
 export function Prose({
 	text,
@@ -366,6 +350,7 @@ export function Prose({
 	marks = NO_MARKS,
 	under,
 	ticks,
+	live = false,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
@@ -379,14 +364,19 @@ export function Prose({
 	readonly under?: Under;
 	/** The ticks on an action's steps, which makes the text its steps. */
 	readonly ticks?: Ticks;
+	/** Whether its task lists are live checklists, the first item not yet done in progress. */
+	readonly live?: boolean;
 }) {
-	// What the parse depends on: the text, the words its comments quote, and whether it is steps. A
-	// comment being written, a tick, or anything else the person does changes none of them, so the
-	// markdown is drawn once for them: the comments under its passages and the steps' boxes read
-	// theirs from context, and redraw on their own.
+	// What the parse depends on: the text, the words its comments quote, whether it is steps, and
+	// whether its checklists are live. A comment being written, a tick, or anything else the person
+	// does changes none of them, so the markdown is drawn once for them: the comments under its
+	// passages and the steps' boxes read theirs from context, and redraw on their own.
 	const steps = ticks !== undefined;
+	const checklists = live && !steps;
 	const quoted =
-		under === undefined || steps ? "" : JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+		under === undefined || steps || checklists
+			? ""
+			: JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
 	const drawn = useMemo(() => {
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
@@ -394,16 +384,28 @@ export function Prose({
 			<Markdown
 				remarkPlugins={REMARK}
 				rehypePlugins={
-					steps ? STEPPING : marked.length === 0 ? NO_PLUGINS : [marking(marked, QUOTED)]
+					steps
+						? STEPPING
+						: checklists
+							? CHECKING
+							: marked.length === 0
+								? NO_PLUGINS
+								: [marking(marked, QUOTED)]
 				}
 				components={
-					steps ? stepComponents : marked.length === 0 ? markdownComponents : markedComponents
+					steps
+						? stepComponents
+						: checklists
+							? liveComponents
+							: marked.length === 0
+								? markdownComponents
+								: markedComponents
 				}
 			>
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted, steps]);
+	}, [text, quoted, steps, checklists]);
 	return (
 		<div className={`loopback-markdown ${className}`}>
 			<UnderContext value={under ?? null}>

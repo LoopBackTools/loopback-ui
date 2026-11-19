@@ -6,6 +6,7 @@ import type {
 	QuestionAsk,
 	Reply,
 	ReviewAsk,
+	UpdateAsk,
 } from "@loopbacktools/client";
 import { ME } from "./client.ts";
 import { PRICING_REGIONS } from "./fixtures.ts";
@@ -415,6 +416,62 @@ const anotherWay = (id: string): ActionAsk => {
 	};
 };
 
+const FIRST_HOUR =
+	"Failed Stripe events now retry with backoff, capped at 30 seconds. Here's the first hour.";
+
+/**
+ * CBS-0's update: the first hour of webhook retries, as a table and as a chart of every 10 minutes,
+ * sent two minutes ago and followed by its agent. The chart is a Mermaid chart of the webhooks in each
+ * 10 minutes, 215 in all, as the table counts them. Mermaid stacks no bars, so the board's retried
+ * caps are left to the table.
+ */
+const firstHour = (id: string): UpdateAsk => ({
+	...common,
+	id,
+	kind: "update",
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: ago(2),
+	updatedAt: ago(2),
+	prompt: {
+		title: "Webhook retries are live in production",
+		body: `${FIRST_HOUR}
+
+| Outcome | Webhooks | Share |
+| --- | ---: | ---: |
+| Landed first time | 212 | 98.6% |
+| Landed on a retry | 3 | 1.4% |
+| Dead letters | 0 | 0% |
+`,
+		content: [
+			{
+				type: "diagram",
+				syntax: "mermaid",
+				source: `xychart-beta
+  title "Webhooks every 10 minutes"
+  x-axis ["14:10", "14:20", "14:30", "14:40", "14:50", "15:00"]
+  y-axis 0 --> 45
+  bar [32, 37, 43, 39, 29, 35]`,
+				caption: "From the Workers dashboard, 15:12",
+			},
+		],
+	},
+});
+
+/** CH3-0's checklist as it stands at version `version`, ticked up to the step it has reached. */
+const migration = (version: number): UpdateAsk["prompt"] => ({
+	title: "Migrating customer records to the new schema",
+	body: `Writes still go to the old table, so nothing is waiting on you. About ${
+		version === 3 ? 20 : 30
+	} minutes to go.
+
+- [${version > 1 ? "x" : " "}] Copy 1.2 million rows to the new table${version > 1 ? " · 12 min" : ""}
+- [ ] Check every row's checksum${version === 3 ? " · 640,000 of 1.2 million" : ""}
+- [ ] Switch writes to the new table
+- [ ] Drop the old table after a day
+`,
+});
+
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
 	closed(
 		{
@@ -605,6 +662,71 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 		webhookSecret("b-byp"),
 		anotherWay("b-c3k"),
 		webhookSecret("b-c8s"),
+		// send_update, CBS-0: a table and a chart, unread. CL3-0: the same update on a phone, its table
+		// the two columns the board has room for, and no chart.
+		firstHour("b-cbs"),
+		{
+			...firstHour("b-cl3"),
+			prompt: {
+				title: "Webhook retries are live in production",
+				body: `${FIRST_HOUR}
+
+| Outcome | Webhooks |
+| --- | ---: |
+| Landed first time | 212 |
+| Landed on a retry | 3 |
+| Dead letters | 0 |
+`,
+			},
+		},
+		// send_update, CH3-0: progress the agent has edited twice since it sent it 14 minutes ago, the
+		// last edit just now: Live, its checklist's first open step in progress.
+		{
+			...common,
+			id: "b-ch3",
+			kind: "update",
+			status: "awaiting_human",
+			waiting: true,
+			version: 3,
+			createdAt: ago(14),
+			updatedAt: ago(0),
+			prompt: migration(3),
+			thread: [
+				{
+					author: "agent",
+					replaced: { kind: "update", version: 1, prompt: migration(1) },
+					at: ago(12),
+				},
+				{
+					author: "agent",
+					replaced: { kind: "update", version: 2, prompt: migration(2) },
+					at: ago(0),
+				},
+			],
+		},
+		// send_update, CP7-0: a clip of the new checkout on staging, from five minutes ago. The
+		// playground's clip is its pricing page prototype.
+		{
+			...common,
+			id: "b-cp7",
+			kind: "update",
+			status: "awaiting_human",
+			waiting: true,
+			project: "marketing-site",
+			createdAt: ago(5),
+			updatedAt: ago(5),
+			prompt: {
+				title: "The new checkout is on staging",
+				body: "Here's a run through it at phone size, from the pricing page to the receipt. You can try it yourself at staging.acme.dev/checkout.",
+				content: [
+					{
+						type: "video",
+						uploadId: "u-pricing-clip",
+						caption: "Checkout on staging, recorded at phone size",
+					},
+				],
+			},
+		},
 		{
 			...common,
 			id: "s-pricing",

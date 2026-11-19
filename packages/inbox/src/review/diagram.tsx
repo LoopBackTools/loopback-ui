@@ -477,7 +477,26 @@ export const MERMAID: MermaidConfig = {
 		lineColor: "#8b8b93",
 		textColor: "#d4d4d8",
 		edgeLabelBackground: "#0f1013",
+		// A chart in CBS-0's colours: its words in the meta greys, its axes hairlines, and its series a
+		// grey, then the board's amber, then greys. Mermaid's own palette is peach and salmon, and orange
+		// means only that an agent is waiting.
+		xyChart: {
+			backgroundColor: "#0f1013",
+			titleColor: "#e4e4e7",
+			xAxisTitleColor: "#8b8b93",
+			xAxisLabelColor: "#8b8b93",
+			xAxisTickColor: "#ffffff1f",
+			xAxisLineColor: "#ffffff1f",
+			yAxisTitleColor: "#8b8b93",
+			yAxisLabelColor: "#8b8b93",
+			yAxisTickColor: "#ffffff1f",
+			yAxisLineColor: "#ffffff1f",
+			plotColorPalette: "#c4c4c8, #f2b65a, #8b8b93, #e4e4e7, #6b6b72",
+		},
 	},
+	// A chart as wide as a card's diagram box (880, less its edges and 24px sides), and as short as
+	// CBS-0's, its title at the board's 15px.
+	xyChart: { width: 830, height: 220, titleFontSize: 15 },
 };
 
 /** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
@@ -534,11 +553,15 @@ const naturalSize = (defaults: object): Record<string, unknown> => {
  * any diagram type, this Mermaid or a later one (`sequence.messageFontSize`,
  * `quadrantChart.xAxisLabelFontSize` and the rest).
  */
-export const mermaidConfig = (defaults: object): MermaidConfig => ({
-	...MERMAID,
-	...naturalSize(defaults),
-	secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
-});
+export const mermaidConfig = (defaults: object): MermaidConfig => {
+	const natural = naturalSize(defaults);
+	return {
+		...MERMAID,
+		...natural,
+		xyChart: { ...MERMAID.xyChart, ...(natural["xyChart"] as object | undefined) },
+		secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
+	};
+};
 
 /**
  * Dot's defaults, as Mermaid's: a source's own attributes still win. Graphviz sizes in points, which

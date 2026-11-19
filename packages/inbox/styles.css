@@ -146,15 +146,69 @@
 	border-radius: 4px;
 	background: var(--color-kumo-recessed);
 }
+/*
+ * A table, as CBS-0 sets one: in a box with round corners, which scrolls sideways where the table is
+ * wider than it; the head on a faint fill, each row under a hairline, no lines between columns. A
+ * column the agent aligned right, as numbers are (GFM's `---:`, drawn as an inline text-align), is
+ * 120px wide and its figures in the strong colour. On a phone, as CL3-0 sets it, smaller and closer.
+ */
+.loopback-markdown .loopback-table {
+	overflow-x: auto;
+	border: 1px solid var(--loopback-field-edge, #ffffff1a);
+	border-radius: 12px;
+}
 .loopback-markdown table {
+	width: 100%;
 	border-collapse: collapse;
-	font-size: 0.875rem;
 }
 .loopback-markdown th,
 .loopback-markdown td {
-	border: 1px solid var(--color-kumo-line);
-	padding: 0.35rem 0.6rem;
+	padding: 11px 14px;
 	text-align: left;
+	vertical-align: top;
+}
+.loopback-markdown th {
+	background-color: var(--loopback-table-head, #ffffff08);
+	border-bottom: 1px solid var(--loopback-rule, #ffffff14);
+	font-size: 14px;
+	line-height: 20px;
+	font-weight: 600;
+	color: var(--text-color-kumo-subtle);
+}
+.loopback-markdown td {
+	border-bottom: 1px solid var(--loopback-row-rule, #ffffff0f);
+	font-size: 15px;
+	line-height: 22px;
+	color: var(--loopback-comment-text, #e4e4e7);
+}
+.loopback-markdown tbody tr:last-child td {
+	border-bottom: 0;
+}
+.loopback-markdown th[style*="right"],
+.loopback-markdown td[style*="right"] {
+	width: 80px;
+	white-space: nowrap;
+}
+.loopback-markdown td[style*="right"] {
+	color: var(--text-color-kumo-strong);
+}
+@media (min-width: 48rem) {
+	.loopback-markdown th,
+	.loopback-markdown td {
+		padding: 12px 18px;
+	}
+	.loopback-markdown th {
+		font-size: 15px;
+		line-height: 22px;
+	}
+	.loopback-markdown td {
+		font-size: 16px;
+		line-height: 24px;
+	}
+	.loopback-markdown th[style*="right"],
+	.loopback-markdown td[style*="right"] {
+		width: 120px;
+	}
 }
 .loopback-markdown hr {
 	border: 0;
@@ -178,4 +232,19 @@
 	.loopback-markdown .loopback-steps {
 		gap: 6px;
 	}
+}
+
+/*
+ * A live checklist, as CH3-0 draws an update's progress: its items rows in one box with round
+ * corners, each under a hairline (`checklist.tsx` draws the rows).
+ */
+.loopback-markdown .loopback-checklist {
+	list-style: none;
+	padding-left: 0;
+	overflow: hidden;
+	border: 1px solid var(--loopback-field-edge, #ffffff1a);
+	border-radius: 12px;
+}
+.loopback-markdown .loopback-checklist > li + li {
+	margin-top: 0;
 }

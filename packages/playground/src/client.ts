@@ -24,6 +24,10 @@ const AGENT_SAYS: Readonly<Record<"follow_up" | "changes_requested" | "cant_do",
 	cant_do: "Understood. I've found another way: this one needs nothing from you but a check.",
 };
 
+/** What the agent says to a question back on an update: about the boards' webhook retries. */
+const AGENT_SAYS_ON_AN_UPDATE =
+	"No: three customers, one retry each, and each landed on its second attempt.";
+
 /** Questions an agent raises in the playground when told to, in turn. */
 const ARRIVALS = [
 	"Ship the retry queue behind a flag first?",
@@ -48,10 +52,10 @@ const matches = (ask: Ask, words: readonly string[]): number => {
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
- * few seconds later and hands it back. Snoozing, archiving and search work on what it holds. `raise`
- * has an agent ask something new, as one would while the person is elsewhere: what the tab's count
- * and notifications are for. `files` are the uploads it holds, each the path the playground serves it
- * at, by its upload id.
+ * few seconds later and hands it back, with a message: on an update as on any other kind. Snoozing,
+ * archiving and search work on what it holds. `raise` has an agent ask something new, as one would
+ * while the person is elsewhere: what the tab's count and notifications are for. `files` are the
+ * uploads it holds, each the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
 	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
@@ -140,7 +144,14 @@ export const playgroundClient = (
 				thread: [...ask.thread, entry],
 				...(handed ? {} : { closedAt: at }),
 			});
-			if (handed) agentAnswers(id, AGENT_SAYS[body.outcome]);
+			if (handed) {
+				agentAnswers(
+					id,
+					ask.kind === "update" && body.outcome === "follow_up"
+						? AGENT_SAYS_ON_AN_UPDATE
+						: AGENT_SAYS[body.outcome],
+				);
+			}
 			return Effect.succeed(next);
 		});
 

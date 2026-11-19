@@ -1,8 +1,8 @@
 import { type Entry, hasWords, type QuestionAnswer, type Reply } from "@loopbacktools/client";
 import { cantBefore, type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
+import { WaitingDot } from "./frame.tsx";
 import { age, useNow } from "./hooks.ts";
-import { WaitingDot } from "./list.tsx";
 import { useMe, whoIs } from "./people.tsx";
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
