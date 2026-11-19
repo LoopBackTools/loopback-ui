@@ -180,6 +180,67 @@ describe("an update", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("makes Ask back the main move, with ⌘↵, once a question is written for the agent following it", async () => {
+		const user = userEvent.setup();
+		show(retries);
+		const askBack = screen.getByRole("button", { name: /Ask back/ });
+		const read = screen.getByRole("button", { name: /Mark as read/ });
+		expect(read).toHaveAttribute("aria-keyshortcuts");
+		expect(askBack).not.toHaveAttribute("aria-keyshortcuts");
+		await user.type(box(), "Any of the 3 retries from one customer?");
+		expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(within(askBack).getByText("↵")).toBeInTheDocument();
+		expect(read).not.toHaveAttribute("aria-keyshortcuts");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent.map((each) => each.reply)).toEqual([
+			{ outcome: "follow_up", question: "Any of the 3 retries from one customer?" },
+		]);
+	});
+
+	it("still marks it read with ⌘↵ when no agent follows it, whatever is written", async () => {
+		const user = userEvent.setup();
+		show({ ...retries, waiting: false });
+		await user.type(box(), "From one customer?");
+		expect(screen.getByRole("button", { name: /Mark as read/ })).toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
+	});
+
+	it("keeps the person in the box while the agent edits the update", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(progress);
+		await user.type(box(), "Which bucket is left?");
+		const edited: UpdateAsk = {
+			...progress,
+			version: 4,
+			updatedAt: minutesAgo(0),
+			prompt: {
+				...progress.prompt,
+				body: progressOf(
+					"- [x] Queue in front of the handler\n- [x] Retries with backoff · 6 attempts\n- [ ] Dead letters to R2 · 3 of 3 buckets\n- [ ] Alert on a full queue\n",
+				),
+			},
+			thread: [
+				...progress.thread,
+				{
+					author: "agent",
+					replaced: { kind: "update", version: 3, prompt: progress.prompt },
+					at: minutesAgo(0),
+				},
+			],
+		};
+		rerender(
+			<Host>
+				<AskDetail ask={edited} />
+			</Host>,
+		);
+		expect(screen.getByText("3 of 3 buckets")).toBeVisible();
+		expect(box()).toHaveFocus();
+		expect(box()).toHaveValue("Which bucket is left?");
+	});
+
 	it("keeps Ask back off when no agent follows it, the box still there", async () => {
 		const user = userEvent.setup();
 		show({ ...retries, waiting: false });

@@ -157,11 +157,21 @@ function KeptFailure({ children }: { readonly children: ReactNode }) {
 }
 
 /**
+ * The turns taken on an update: every entry of its thread but the agent's edits of what it says,
+ * which a live update has many of, and which redraw it in place.
+ */
+const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): number =>
+	ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined)).length;
+
+/**
  * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
  * what the person wrote is kept as a draft. A plan is drawn as a review until it has its own view.
+ * A new version of a question, a review or an action is a turn of its own, which lets go of picks
+ * and anchors made on the last; an update's edits are not, so a person writing a question back, a
+ * chart, and a clip that is playing all stay as they are while the agent edits it.
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
-	const turn = `${askKey(ask)}:${ask.thread.length}`;
+	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
 	switch (ask.kind) {
 		case "question":
 			return <QuestionView key={turn} ask={ask} onReplied={onReplied} />;

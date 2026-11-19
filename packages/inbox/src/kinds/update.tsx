@@ -112,9 +112,10 @@ function Said({ ask }: { readonly ask: UpdateAsk }) {
 
 /**
  * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
- * it read (⌘↵), or asks the agent a question back, which only an agent that follows the update hears,
- * so Ask back is off while none does; there is no Dismiss. Once read, or while the agent answers, it
- * is only read.
+ * it read, or asks the agent a question back, which only an agent that follows the update hears,
+ * so Ask back is off while none does; there is no Dismiss. ⌘↵ presses the main move: Mark as read,
+ * or Ask back once a question is written for an agent that follows. Once read, or while the agent
+ * answers, it is only read.
  */
 export function UpdateView({
 	ask,
@@ -139,6 +140,10 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	const words = question.trim();
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
+	// A question written for an agent that follows the update makes Ask back the main move, with
+	// ⌘↵, so the keys never mark it read and drop the question, as A48-0 makes Request changes the
+	// main move once something is drafted. Otherwise Mark as read is.
+	const asking = ask.waiting && words !== "";
 
 	const read = () =>
 		void send("read", { outcome: "read", version: ask.version }).then((went) => {
@@ -155,7 +160,34 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 			if (went) setQuestion("");
 		});
 	};
-	useSendKey(read, busy);
+	useSendKey(asking ? askBack : read, busy);
+	const readButton = (
+		<DockButton
+			key="read"
+			tone={asking ? "secondary" : "primary"}
+			icon={<Check size={16} weight="bold" />}
+			keys={!asking}
+			loading={sending === "read"}
+			disabled={busy}
+			onClick={read}
+		>
+			Mark as read
+		</DockButton>
+	);
+	const askButton = (
+		<DockButton
+			key="ask"
+			tone={asking ? "primary" : "secondary"}
+			icon={<ChatTeardropText size={16} />}
+			keys={asking}
+			loading={sending === "ask"}
+			// No one hears a question back but an agent that follows the update.
+			disabled={busy || !ask.waiting}
+			onClick={askBack}
+		>
+			Ask back
+		</DockButton>
+	);
 
 	return (
 		<Frame
@@ -174,26 +206,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 						/>
 					}
 				>
-					<DockButton
-						tone="primary"
-						icon={<Check size={16} weight="bold" />}
-						keys
-						loading={sending === "read"}
-						disabled={busy}
-						onClick={read}
-					>
-						Mark as read
-					</DockButton>
-					<DockButton
-						tone="secondary"
-						icon={<ChatTeardropText size={16} />}
-						loading={sending === "ask"}
-						// No one hears a question back but an agent that follows the update.
-						disabled={busy || !ask.waiting}
-						onClick={askBack}
-					>
-						Ask back
-					</DockButton>
+					{asking ? [askButton, readButton] : [readButton, askButton]}
 				</Dock>
 			}
 		>
