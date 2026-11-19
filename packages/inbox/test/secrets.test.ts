@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeSecret, withoutSecrets } from "../src/secrets.ts";
 
+/**
+ * Replies a person writes every day, long runs of a key's characters among them: a branch, a path, a
+ * link, a variable's name, a commit, and a dashboard's link with an account's id in it.
+ */
+const ORDINARY = [
+	"Merged it on feature/add-stripe-webhook-secret-rotation",
+	"It's in packages/inbox/src/kinds/action-view-component",
+	"See https://dash.cloudflare.com/7f3a9b2c/workers/services/view/billing-api/production",
+	"I set STRIPE_WEBHOOK_SECRET_PRODUCTION_BILLING",
+	"Fixed in a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
+	"https://dash.cloudflare.com/9f86d081884c7d659a2feaa0c55ad015/workers/overview",
+];
+
 describe("looksLikeSecret", () => {
 	it.each([
 		"sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
@@ -45,9 +58,26 @@ describe("looksLikeSecret", () => {
 		"AKIA is how an access key starts",
 		"I don't have access to production Stripe. Priya does.",
 	])("doesn't read %s as one", (text) => expect(looksLikeSecret(text)).toBe(false));
+
+	it.each(ORDINARY)("doesn't read the ordinary reply %s as one", (text) =>
+		expect(looksLikeSecret(text)).toBe(false),
+	);
+
+	it.each([
+		// A 64-character hex key.
+		"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+		// A base64 key, with its + and /.
+		"dGhpcyBpcyBh+IHNlY3JldCBrZXkgZm9y/IHRlc3Rpbmc9OTk=",
+		// A known shape is a key wherever it is, in a link too.
+		"https://hooks.example.com/in?key=sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
+	])("reads the key %s as a secret", (text) => expect(looksLikeSecret(text)).toBe(true));
 });
 
 describe("withoutSecrets", () => {
+	it.each(ORDINARY)("leaves the ordinary reply %s as it is", (text) =>
+		expect(withoutSecrets(text)).toBe(text),
+	);
+
 	it("takes out what looks like a secret and keeps the rest of the words", () => {
 		expect(withoutSecrets("It's in. The secret is whsec_8f3KqP2LmZx9Tn4")).toBe(
 			"It's in. The secret is",

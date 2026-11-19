@@ -193,14 +193,14 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 
 	const warning = looksLikeSecret(comment) ? (
 		// An output is a status: assistive technology says the warning as it appears.
-		<output className="flex items-center gap-2.5 rounded-[10px] border border-(--loopback-caution-edge,var(--color-kumo-warning)) bg-(--loopback-caution,var(--color-kumo-warning-tint)) px-3 py-2.5">
+		<output className="flex items-center gap-2.5 rounded-[10px] border border-(--loopback-caution-edge,#f2b65a40) bg-(--loopback-caution,#f2b65a14) px-3 py-2.5">
 			<Warning
 				aria-hidden
 				size={18}
 				weight="bold"
-				className="shrink-0 text-(--loopback-caution-mark,var(--text-color-kumo-warning))"
+				className="shrink-0 text-(--loopback-caution-mark,#f2b65a)"
 			/>
-			<span className="min-w-0 flex-1 text-[15px] leading-[22px] text-(--loopback-caution-text,var(--text-color-kumo-warning))">
+			<span className="min-w-0 flex-1 text-[15px] leading-[22px] text-(--loopback-caution-text,#f7d8a0)">
 				That looks like a secret. Replies are stored, so it's safer left out.
 			</span>
 			<button

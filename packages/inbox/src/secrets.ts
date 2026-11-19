@@ -15,8 +15,23 @@ const SHAPES: readonly RegExp[] = [
 	/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
 ];
 
+/** A link: the entropy rule leaves it alone, as its paths and ids are long runs that aren't keys. */
+const LINK = /https?:\/\/\S+/g;
+
 /** A run long enough to be a key and made only of what keys are made of. */
 const RUN = /[A-Za-z0-9+/=_-]{32,}/g;
+
+/** A git commit's id, forty lowercase hex characters: long and random, and no secret. */
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether a run holds what a key holds and a name or a path doesn't: 12 characters or more with no
+ * `/`, `_` or `-` among them, mixing letters and digits.
+ */
+const keyLike = (run: string): boolean =>
+	run
+		.split(/[/_-]/)
+		.some((piece) => piece.length >= 12 && /[A-Za-z]/.test(piece) && /[0-9]/.test(piece));
 
 /** How many bits a character of `run` carries, by how often each of its characters comes up. */
 const entropy = (run: string): number => {
@@ -37,21 +52,32 @@ const secretsIn = (text: string): readonly (readonly [number, number])[] => {
 		for (const match of text.matchAll(shape))
 			found.push([match.index, match.index + match[0].length]);
 	}
-	for (const match of text.matchAll(RUN)) {
-		if (entropy(match[0]) >= 3.5) found.push([match.index, match.index + match[0].length]);
+	// Links blanked out, each character for a space, so a run's place is still its place in `text`.
+	const unlinked = text.replace(LINK, (link) => " ".repeat(link.length));
+	for (const match of unlinked.matchAll(RUN)) {
+		const run = match[0];
+		if (COMMIT.test(run) || !keyLike(run) || entropy(run) < 3.5) continue;
+		found.push([match.index, match.index + run.length]);
 	}
 	return found;
 };
 
 /**
- * Whether text holds something that reads as a secret: a known key's shape, a private key, or a long
- * run of high-entropy characters (32 or more of a key's characters, at 3.5 bits a character or more).
+ * Whether text holds something that reads as a secret:
+ * - a known key's shape, anywhere in it, links included: a Stripe key or webhook secret, a GitHub
+ *   token, an AWS access key, a Slack token, a private key or a JWT;
+ * - or, outside a link, a run of 32 or more of a key's characters (`[A-Za-z0-9+/=_-]`) that holds 12
+ *   or more in a row with no `/`, `_` or `-`, mixing letters and digits, and carries 3.5 bits a
+ *   character or more. A git commit's id, forty lowercase hex characters, is not one.
+ *
+ * So a branch, a path, a variable's name or a dashboard's link reads as the words it is.
  */
 export const looksLikeSecret = (text: string): boolean => secretsIn(text).length > 0;
 
 /**
- * `text` with every stretch that reads as a secret taken out, and the spaces it leaves closed up:
- * what is left of a reply once the person takes a pasted key out of it.
+ * `text` with every stretch that reads as a secret taken out, by `looksLikeSecret`'s rule, and the
+ * spaces it leaves closed up: what is left of a reply once the person takes a pasted key out of it.
+ * Only what the warning flagged goes.
  */
 export const withoutSecrets = (text: string): string => {
 	const stretches = secretsIn(text).toSorted(([a], [b]) => a - b);

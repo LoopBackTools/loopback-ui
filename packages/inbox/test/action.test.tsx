@@ -274,6 +274,22 @@ describe("the dock", () => {
 		);
 	});
 
+	it("warns in BU8-0's amber, falling back to no orange", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.type(comment(), "sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH");
+		const warning = screen.getByRole("status");
+		const classes = [warning, ...warning.querySelectorAll("*")]
+			.map((element) => element.getAttribute("class") ?? "")
+			.join(" ");
+		expect(classes).toContain("border-(--loopback-caution-edge,#f2b65a40)");
+		expect(classes).toContain("bg-(--loopback-caution,#f2b65a14)");
+		expect(classes).toContain("text-(--loopback-caution-mark,#f2b65a)");
+		expect(classes).toContain("text-(--loopback-caution-text,#f7d8a0)");
+		// Kumo's warning colours are orange, which means only that an agent is waiting.
+		expect(classes).not.toMatch(/brand|waiting|orange|kumo-warning/);
+	});
+
 	it("takes the secret out of the reply with Remove it, keeping the rest", async () => {
 		const user = userEvent.setup();
 		show(action);
