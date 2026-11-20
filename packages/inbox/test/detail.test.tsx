@@ -174,7 +174,17 @@ describe("whose move it is", () => {
 	});
 
 	it("says when the agent has the next move, and offers no reply", () => {
-		show({ ...question, status: "awaiting_agent" });
+		show({
+			...question,
+			status: "awaiting_agent",
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Which region is cheaper?" },
+					at: "2026-10-27T10:01:00.000Z",
+				},
+			],
+		});
 		expect(screen.getByText("Waiting on the agent")).toBeInTheDocument();
 		expect(
 			screen.getByText("The agent has your question and will answer here."),
@@ -353,6 +363,57 @@ describe("the thread", () => {
 		expect(screen.getByText("Two clients still do.")).toBeVisible();
 	});
 
+	it("says the agent has the person's question only once they asked one back", () => {
+		show({
+			...review,
+			status: "awaiting_agent",
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "changes_requested", version: 2, comment: "Shorter, please." },
+					at: "2026-10-27T10:01:00.000Z",
+				},
+			],
+		});
+		expect(screen.getByText("Shorter, please.")).toBeVisible();
+		expect(screen.queryByText(/has your question/)).toBeNull();
+		cleanup();
+		show({
+			...base,
+			id: "a1",
+			kind: "action",
+			version: 1,
+			status: "awaiting_agent",
+			prompt: { title: "Add the Stripe key", steps: "1. Open the vault." },
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "cant_do", version: 1, reason: "No access to the vault." },
+					at: "2026-10-27T10:01:00.000Z",
+				},
+			],
+		});
+		expect(screen.getByText("No access to the vault.")).toBeVisible();
+		expect(screen.queryByText(/has your question/)).toBeNull();
+	});
+
+	it("heads what the agent said as it changed the ask as a change, not an answer", () => {
+		show({
+			...review,
+			thread: [
+				{
+					author: "agent",
+					message: "Shortened the second paragraph.",
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+					at: new Date(Date.now() - 3 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getByText("Shortened the second paragraph.")).toBeVisible();
+		expect(screen.getByText("Changed 3 min ago")).toBeVisible();
+		expect(screen.queryByText(/The agent answered/)).toBeNull();
+	});
+
 	it("gives the agent's reason when it closed the ask", () => {
 		show({
 			...review,
@@ -405,7 +466,17 @@ describe("moving on", () => {
 
 describe("an ask that is not the person's move", () => {
 	it("offers no reply while the agent owes an answer", () => {
-		show({ ...question, status: "awaiting_agent" });
+		show({
+			...question,
+			status: "awaiting_agent",
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Which region is cheaper?" },
+					at: "2026-10-27T10:01:00.000Z",
+				},
+			],
+		});
 		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(
 			screen.getByText("The agent has your question and will answer here."),

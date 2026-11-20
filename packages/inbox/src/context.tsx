@@ -69,6 +69,13 @@ export const NavigationContext = createContext<InboxNavigation | null>(null);
  */
 export const ShownAsk = createContext<KnownAsk | null>(null);
 
+/**
+ * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it
+ * nowhere they chose, as `AskDetail` keeps it: until they click or focus something, a key typed then
+ * is no answer of theirs (a digit picks no choice). `current` is read as a key comes.
+ */
+export const FocusTaken = createContext<{ readonly current: boolean }>({ current: false });
+
 export const useNavigation = (): InboxNavigation => {
 	const navigation = use(NavigationContext);
 	if (navigation === null) throw new Error("Loopback's inbox needs its navigation.");

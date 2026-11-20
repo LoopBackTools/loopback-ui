@@ -7,6 +7,7 @@ import {
 	type PointerEvent,
 	type ReactNode,
 	useCallback,
+	useEffect,
 	useRef,
 	useState,
 } from "react";
@@ -23,6 +24,7 @@ import {
 	useInbox,
 } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
+import { sweepDrafts } from "./drafts.ts";
 import {
 	type Filter,
 	focusOf,
@@ -47,8 +49,8 @@ import { queryStems } from "./words.ts";
 
 /**
  * The list card's right edge, to drag or to focus and move with the arrow keys. It shows itself on
- * hover: an orange edge and a grip, and the width while it is dragged. A double click sets the
- * width back.
+ * hover: an edge and a grip in the label grey (orange means only an agent waiting), and the width
+ * while it is dragged. A double click sets the width back.
  */
 function ResizeHandle({
 	width,
@@ -102,11 +104,11 @@ function ResizeHandle({
 		>
 			<span
 				aria-hidden
-				className="absolute inset-y-5 left-0 w-0.5 rounded-full bg-(--loopback-waiting) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
+				className="absolute inset-y-5 left-0 w-0.5 rounded-full bg-(--loopback-label,var(--text-color-kumo-subtle)) opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
 			/>
 			<span
 				aria-hidden
-				className="absolute top-1/2 -left-[3px] h-14 w-2 -translate-y-1/2 rounded-full bg-(--loopback-waiting) opacity-0 shadow-[0_0_0_3px_var(--loopback-ground,var(--color-kumo-canvas)),0_2px_8px_rgb(0_0_0/0.12)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
+				className="absolute top-1/2 -left-[3px] h-14 w-2 -translate-y-1/2 rounded-full bg-(--loopback-label,var(--text-color-kumo-subtle)) opacity-0 shadow-[0_0_0_3px_var(--loopback-ground,var(--color-kumo-canvas)),0_2px_8px_rgb(0_0_0/0.12)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-data-dragging:opacity-100"
 			/>
 			{dragging ? (
 				<output className="absolute top-1/2 left-4 flex h-7 -translate-y-1/2 items-center rounded-lg bg-kumo-brand px-2.5 text-[14px] font-medium whitespace-nowrap text-kumo-inverse tabular-nums">
@@ -194,6 +196,8 @@ export function Inbox({
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself.
 	const now = useNow(inbox.open);
+	// What was kept for an ask that has closed, however it closed, is let go.
+	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
 	const focused = main === undefined ? focusOf(inbox, picked, now) : null;

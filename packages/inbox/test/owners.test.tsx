@@ -1,4 +1,5 @@
 import type {
+	ActionAsk,
 	Actor,
 	Ask,
 	AskRef,
@@ -6,6 +7,7 @@ import type {
 	InboxState,
 	QuestionAsk,
 	ReviewAsk,
+	UpdateAsk,
 } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -14,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InboxNavigation } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
+import { AskList } from "../src/list.tsx";
 import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host } from "./host.tsx";
 
@@ -210,6 +213,77 @@ describe("asks named by owner and id", () => {
 	});
 });
 
+describe("what is kept for an ask that closes", () => {
+	/** An action in Bea's store, open, whose reply the person was writing. */
+	const keys = ['loopback.draft.["bea","a1"].comment', 'loopback.draft.["bea","a1"].ticks'];
+	const action = (status: "awaiting_human" | "closed"): Ask => ({
+		id: "a1",
+		kind: "action",
+		status,
+		version: 1,
+		waiting: status !== "closed",
+		project: "billing-api",
+		raisedBy: BEA,
+		owner: BEA.id,
+		audience: SHARED,
+		thread: [],
+		createdAt: minutesAgo(5),
+		updatedAt: minutesAgo(status === "closed" ? 0 : 5),
+		...(status === "closed" ? { closedAt: minutesAgo(0) } : {}),
+		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
+	});
+	const keep = () => {
+		localStorage.setItem(keys[0] ?? "", JSON.stringify("sk_test_51Hx9fKz8"));
+		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));
+		localStorage.setItem('loopback.draft.["bea","q1"].comment', JSON.stringify("Another ask's"));
+	};
+	const states = (...open: (readonly Ask[])[]) =>
+		Stream.fromIterable(
+			open.map((asks): InboxState => ({
+				status: "live",
+				open: asks.filter((ask) => ask.status !== "closed"),
+				recent: asks.filter((ask) => ask.status === "closed"),
+			})),
+		).pipe(Stream.concat(Stream.never));
+
+	it("keeps an open ask's draft", async () => {
+		keep();
+		render(
+			<Host inbox={states([action("awaiting_human")])}>
+				<div style={{ height: 600 }}>
+					<Inbox selected={null} onSelect={() => {}} hrefFor={hrefFor} />
+				</div>
+			</Host>,
+		);
+		await screen.findAllByText("Add the Stripe test key to the vault");
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		expect(keys.map((key) => localStorage.getItem(key) !== null)).toEqual([true, true]);
+	});
+
+	it("lets go of everything kept for an ask once it closes, however it closed, a secret included", async () => {
+		keep();
+		render(
+			<Host inbox={states([action("awaiting_human")], [action("closed")])}>
+				<div style={{ height: 600 }}>
+					<Inbox selected={null} onSelect={() => {}} hrefFor={hrefFor} />
+				</div>
+			</Host>,
+		);
+		await waitFor(() => expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null]));
+		expect(localStorage.getItem('loopback.draft.["bea","q1"].comment')).not.toBeNull();
+	});
+
+	it("lets go of what is kept for a closed ask opened from outside the lists", async () => {
+		keep();
+		render(
+			<Host>
+				<AskDetail ask={action("closed")} />
+			</Host>,
+		);
+		await waitFor(() => expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null]));
+	});
+});
+
 describe("a list that comes back short", () => {
 	/** The inbox, live on the real client, as a host draws it. */
 	const showLive = () => {
@@ -384,6 +458,151 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("button", { name: /Request changes/ })).toBeVisible();
 		expect(screen.getByRole("button", { name: "Line 42" })).toBeVisible();
 		expect(screen.getByRole("button", { name: /^Comment on part 1/ })).toBeInTheDocument();
+	});
+
+	/** An action in Bea's store, shared with the workspace as `audience` says. */
+	const action = (audience: Audience): ActionAsk => ({
+		id: "a1",
+		kind: "action",
+		status: "awaiting_human",
+		version: 1,
+		waiting: true,
+		project: "billing-api",
+		raisedBy: BEA,
+		owner: BEA.id,
+		audience,
+		thread: [],
+		createdAt: minutesAgo(5),
+		updatedAt: minutesAgo(5),
+		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
+	});
+
+	/** An update in `owner`'s store, unread, shared with the workspace as `audience` says. */
+	const update = (owner: Actor, id: string, audience: Audience = SHARED): UpdateAsk => ({
+		id,
+		kind: "update",
+		status: "awaiting_human",
+		version: 1,
+		waiting: true,
+		project: "billing-api",
+		raisedBy: owner,
+		owner: owner.id,
+		audience,
+		thread: [],
+		createdAt: minutesAgo(5),
+		updatedAt: minutesAgo(5),
+		prompt: { title: `${owner.name}'s retries are live`, body: "Landing first time." },
+	});
+
+	it("offers a colleague only Ask back and the box on an action that doesn't let them decide", async () => {
+		show(action({ ...SHARED, canDecide: false }));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull());
+		expect(screen.queryByRole("button", { name: /Can't do this/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
+		expect(screen.getByRole("textbox", { name: "Comment" })).toBeVisible();
+	});
+
+	it("lets a colleague mark an update read only where it lets them decide", async () => {
+		const view = show(update(BEA, "u1", { ...SHARED, canDecide: false }));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Mark as read/ })).toBeNull());
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
+		view.unmount();
+		show(update(BEA, "u2"));
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		expect(screen.getByRole("button", { name: /Mark as read/ })).toBeVisible();
+	});
+
+	it.each([
+		[
+			"a question",
+			() => question(BEA, "Keep dead letters?", { audience: { ...SHARED, canDecide: false } }),
+			"Comment",
+		],
+		["a review", () => review({ ...SHARED, canDecide: false }), "Comment on the review"],
+		["an action", () => action({ ...SHARED, canDecide: false }), "Comment"],
+		["an update", () => update(BEA, "u1", { ...SHARED, canDecide: false }), "Ask a question back"],
+		[
+			"a plan",
+			(): ReviewAsk => ({
+				...shot(BEA),
+				id: "p1",
+				plan: true,
+				audience: { workspace: true, groups: [], canDecide: false },
+				prompt: {
+					title: "Plan: move webhook retries onto a queue",
+					content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],
+				},
+			}),
+			"Comment on the plan",
+		],
+	] as const)(
+		"makes Ask back a colleague's main move on %s, with ⌘↵, once they write",
+		async (_, ask, label) => {
+			const user = userEvent.setup();
+			answers.set(`POST /asks/${ask().id}/reply`, () =>
+				Response.json({ ...ask(), status: "awaiting_agent" }),
+			);
+			show(ask());
+			const askBack = await screen.findByRole("button", { name: /Ask back/ });
+			await waitFor(() => expect(askBack).not.toHaveAttribute("aria-keyshortcuts"));
+			await user.type(screen.getByRole("textbox", { name: label }), "Who decides this?");
+			expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+			expect(askBack).toHaveAttribute("data-tone", "primary");
+			await user.keyboard("{Meta>}{Enter}{/Meta}");
+			await waitFor(() =>
+				expect(requests).toContainEqual({
+					method: "POST",
+					url: `/asks/${ask().id}/reply?owner=bea`,
+				}),
+			);
+		},
+	);
+
+	it("marks read with Mark all read only the updates the person may mark read: one POST", async () => {
+		const user = userEvent.setup();
+		answers.set("POST /asks/u-own/reply", () =>
+			Response.json({ ...update(ADA, "u-own"), status: "closed", closedAt: minutesAgo(0) }),
+		);
+		render(
+			<Host>
+				<AskList
+					inbox={live([
+						update(ADA, "u-own"),
+						update(BEA, "u-shared", { ...SHARED, canDecide: false }),
+					])}
+					selected={null}
+				/>
+			</Host>,
+		);
+		// Long enough for whoami to have answered, which says whose each update is.
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await user.click(screen.getByRole("button", { name: "Mark all read" }));
+		await waitFor(() => expect(requests.filter((each) => each.method === "POST")).toHaveLength(1));
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		expect(requests.filter((each) => each.method === "POST")).toEqual([
+			{ method: "POST", url: "/asks/u-own/reply?owner=ada" },
+		]);
+	});
+
+	it("lets only the owner dismiss an ask this page can't show", async () => {
+		const unknown = (owner: Actor): Ask => ({
+			kind: "unknown",
+			was: "poll",
+			id: "x1",
+			status: "awaiting_human",
+			waiting: true,
+			owner: owner.id,
+			createdAt: minutesAgo(5),
+			updatedAt: minutesAgo(5),
+		});
+		const view = show(unknown(BEA));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull());
+		expect(screen.getByText("This ask can't be shown")).toBeVisible();
+		view.unmount();
+		show(unknown(ADA));
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		expect(screen.getByRole("button", { name: /Dismiss/ })).toBeVisible();
 	});
 
 	it("keeps every move for the ask's owner, whoever it is shared with", async () => {

@@ -48,6 +48,15 @@
 - An image on a phone is drawn at its own shape, as tall as it is; only a wide screen caps its height.
 - An Edit that changes only line endings shows its lines as changed: CRLF to LF with each carriage return drawn (␍), and a last line break added or taken away marked "No newline at end of file", as git marks it.
 - The inbox README says that only a page-wide Content-Security-Policy keeps agent content from fetching outside, with the policy hosted Loopback serves.
+- When the agent changes an ask while the person is typing, they stay in the box they were writing in, caret and all, so a digit they type goes into their words rather than picking a choice. Where the change took focus somewhere they didn't put it, a digit picks nothing until they click or focus something.
+- Mark as read won't drop words written in an update's box: it says they go with Ask back, or, with no agent following the update, to clear the box first.
+- Every dock says what went wrong one way: a refused move (Allow with words in the box, an approval that would drop a reply, Mark as read with words) is said until the next move, and a move that then fails says why it failed, never the old refusal.
+- The thread says the agent has the person's question only after they asked one back, as the waiting-on-the-agent board does; after a request for changes or a "can't" it says nothing more. What the agent said as it changed an ask is headed "Changed 3 min ago", not "The agent answered".
+- Someone an ask is shared with who can't answer it gets Ask back as the main move, with ⌘↵, once they write, on every kind of ask, as an update already did.
+- Only an ask's owner dismisses it, by one rule everywhere: an ask with an owner and no audience is no longer offered to anyone else to dismiss.
+- What is kept in the browser for an ask (its draft words, picks, comments and ticks, a reply flagged as a secret included) is let go once the ask closes, however it closed.
+- An action with one step counts "0 of 1 step ticked".
+- The list's resize handle is drawn in the label grey: orange means only an agent waiting.
 
 ### Breaking
 

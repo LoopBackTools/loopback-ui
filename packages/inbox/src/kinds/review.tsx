@@ -13,7 +13,7 @@ import {
 	type ReviewAsk,
 	verdictProblem,
 } from "@loopbacktools/client";
-import { ChatTeardropText, ChatText, Check, WarningCircle } from "@phosphor-icons/react";
+import { ChatText, Check, WarningCircle } from "@phosphor-icons/react";
 import {
 	type ComponentType,
 	type MouseEvent,
@@ -31,7 +31,7 @@ import {
 import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
-import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { diffFiles } from "../diff.ts";
 import { useWide } from "../hooks.ts";
@@ -262,23 +262,18 @@ export const useVerdicts = (
 		readonly changes: string;
 	},
 ) => {
-	const { sending, error, send } = useSend(ask, onReplied);
+	// Why the last verdict the person tried can't go is said for as long as the draft is as it was then.
+	const { sending, error, send, refuse } = useSend(ask, onReplied, JSON.stringify(draft.draft));
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
-	// Why the last verdict the person tried can't go, for as long as the draft is as it was then.
-	const [problem, setProblem] = useState<{ readonly text: string; readonly of: string } | null>(
-		null,
-	);
-	const snapshot = JSON.stringify(draft.draft);
 	const decide = (verdict: Approved | ChangesRequested) => {
 		const stopped =
 			(verdict.outcome === "approved" ? approvalProblem(draft.draft, changes) : null) ??
 			verdictProblem(ask.prompt.content, tree, verdict);
 		if (stopped !== null) {
-			setProblem({ text: stopped, of: snapshot });
+			refuse(stopped);
 			return;
 		}
-		setProblem(null);
 		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
 			if (went) draft.clear();
 		});
@@ -286,7 +281,9 @@ export const useVerdicts = (
 	return {
 		sending,
 		busy: sending !== null,
-		error: problem !== null && problem.of === snapshot ? { title: problem.text } : error,
+		error,
+		/** Whether the box has words to ask back with. */
+		worded: drafted.comment !== undefined,
 		changing: count > 0 || drafted.comment !== undefined,
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
@@ -346,7 +343,12 @@ function ReviewDock(props: VerdictDockProps) {
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
 	const { decide, dismiss } = useMoves(props.ask);
-	useSendKey(decide ? (changing ? requestChanges : approve) : null, busy);
+	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
+	const asking = !decide && verdicts.worded;
+	useSendKey(
+		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		busy,
+	);
 	const approveButton = (
 		<DockButton
 			key="approve"
@@ -389,34 +391,16 @@ function ReviewDock(props: VerdictDockProps) {
 			}
 		>
 			{!decide ? null : changing ? [changesButton, approveButton] : [approveButton, changesButton]}
-			<AskBackButton loading={sending === "ask"} disabled={busy} onClick={verdicts.askBack} />
+			<AskBackButton
+				main={asking}
+				loading={sending === "ask"}
+				disabled={busy}
+				onClick={verdicts.askBack}
+			/>
 			{dismiss ? (
 				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
 			) : null}
 		</Dock>
-	);
-}
-
-/** Ask back: a question to the agent, from the dock's box. */
-export function AskBackButton({
-	loading,
-	disabled,
-	onClick,
-}: {
-	readonly loading: boolean;
-	readonly disabled: boolean;
-	readonly onClick: () => void;
-}) {
-	return (
-		<DockButton
-			tone="secondary"
-			icon={<ChatTeardropText size={16} />}
-			loading={loading}
-			disabled={disabled}
-			onClick={onClick}
-		>
-			Ask back
-		</DockButton>
 	);
 }
 

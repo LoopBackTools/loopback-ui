@@ -155,6 +155,14 @@ describe("the steps", () => {
 		expect(screen.getByText("0 of 2 steps ticked")).toBeVisible();
 	});
 
+	it("counts one step as one step", async () => {
+		const user = userEvent.setup();
+		show({ ...action, id: "a-one", prompt: { ...action.prompt, steps: "1. Open the vault." } });
+		expect(screen.getByText("0 of 1 step ticked")).toBeVisible();
+		await user.click(step(/Open the vault/));
+		expect(screen.getByText("1 of 1 step ticked")).toBeVisible();
+	});
+
 	it("copies a command", async () => {
 		const user = userEvent.setup();
 		show(action);

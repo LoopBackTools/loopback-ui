@@ -409,6 +409,25 @@ describe("a plan's approval", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("shows why a move after a refused approval failed, never the refusal", async () => {
+		const user = userEvent.setup();
+		show(answeredPlan);
+		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
+		if (card === null) throw new Error("No comment n1 is shown.");
+		await user.click(within(card).getByRole("button", { name: "Reply" }));
+		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("goes with Keep planning");
+		vi.stubGlobal("fetch", async () =>
+			Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 }),
+		);
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
+		);
+		expect(screen.getByRole("alert")).not.toHaveTextContent("goes with Keep planning");
+	});
+
 	it("opens Inline, as the plan boards do, with no Side column", () => {
 		show(plan);
 		expect(screen.getByRole("button", { name: "Inline" })).toHaveAttribute("aria-pressed", "true");

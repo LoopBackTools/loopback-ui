@@ -2,25 +2,37 @@ import { type Entry, hasWords, type QuestionAnswer, type Reply } from "@loopback
 import { cantBefore, type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { WaitingDot } from "./waiting.tsx";
-import { age, useNow } from "./hooks.ts";
+import { age, ago, useNow } from "./hooks.ts";
 import { useMe, whoIs } from "./people.tsx";
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
-/** A turn the agent took in a thread: what it said. */
-export function AgentSaid({
+/**
+ * A turn the agent took in a thread: what it said, headed as an answer, or where the turn changed
+ * the ask, as the change `ChangedLine` words it ("Changed 3 min ago").
+ */
+function AgentSaid({
 	message,
 	at,
 	now,
+	changed,
 }: {
 	readonly message: string;
 	readonly at: string;
 	readonly now: number;
+	readonly changed: boolean;
 }) {
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border border-(--loopback-edge) bg-kumo-elevated px-[18px] py-4">
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
-				The agent answered <span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
+				{changed ? (
+					`Changed ${ago(at, now)}`
+				) : (
+					<>
+						The agent answered{" "}
+						<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
+					</>
+				)}
 			</p>
 			<Prose text={message} className={SAID} />
 		</div>
@@ -28,7 +40,7 @@ export function AgentSaid({
 }
 
 /** A turn the person took in a thread: what they did, and their words when they gave any. */
-export function PersonSaid({
+function PersonSaid({
 	title,
 	body,
 	at,
@@ -103,7 +115,9 @@ function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
 	const me = useMe();
 	if (entry.author === "agent") {
 		const message = agentSaid(entry);
-		return message === "" ? null : <AgentSaid message={message} at={entry.at} now={now} />;
+		return message === "" ? null : (
+			<AgentSaid message={message} at={entry.at} now={now} changed={entry.replaced !== undefined} />
+		);
 	}
 	const { title, body } = said(entry.reply, whoIs(entry.by, me));
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
@@ -116,8 +130,16 @@ const onlyComments = (entry: Entry): boolean =>
 	!hasWords(entry.reply.comment);
 
 /**
- * What the person and the agent have said on an ask so far, then, while the agent owes the next move,
- * that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
+ * Whether the person's last turn asked the agent a question back: the one turn after which a board
+ * (the waiting-on-the-agent inbox) says the agent will answer. After a request for changes or a
+ * "can't", the agent owes a new version, and the header's "Waiting on the agent" says enough.
+ */
+const askedBack = (ask: KnownAsk): boolean =>
+	ask.thread.findLast((entry) => entry.author === "human")?.reply.outcome === "follow_up";
+
+/**
+ * What the person and the agent have said on an ask so far, then, while the agent owes an answer to
+ * a question the person asked back, that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
  * last changed the ask, and the person's "can't" that the change answered, `changeShown` leaves those
  * turns out, so neither is said twice. Where a review's comments are drawn on it, `notesShown` leaves
  * out a request for changes made of comments alone.
@@ -153,7 +175,7 @@ export function Thread({
 					))}
 				</div>
 			)}
-			{ask.status === "awaiting_agent" ? (
+			{ask.status === "awaiting_agent" && askedBack(ask) ? (
 				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
 					<span className="flex h-[26px] items-center">
 						<WaitingDot tone="quiet" />

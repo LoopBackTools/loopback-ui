@@ -1,13 +1,20 @@
 import type { Block, PermissionMode, ReviewAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import { DismissButton, Dock, DockButton, DockField, SplitButton, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	SplitButton,
+	useSendKey,
+} from "../dock.tsx";
 import { codePoint, hiddenLines, UNSEEN } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import {
-	AskBackButton,
 	type ClosedParts,
 	Commented,
 	dockAside,
@@ -301,7 +308,12 @@ function PlanDock(props: VerdictDockProps) {
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone to decide: one shared with someone lets them ask back.
 	const { decide, dismiss } = useMoves(props.ask);
-	useSendKey(decide ? (changing ? requestChanges : approve) : null, busy);
+	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
+	const asking = !decide && verdicts.worded;
+	useSendKey(
+		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		busy,
+	);
 	const approveButton = (
 		<SplitButton
 			key="approve"
@@ -349,7 +361,12 @@ function PlanDock(props: VerdictDockProps) {
 			}
 		>
 			{!decide ? null : changing ? [keepButton, approveButton] : [approveButton, keepButton]}
-			<AskBackButton loading={sending === "ask"} disabled={busy} onClick={verdicts.askBack} />
+			<AskBackButton
+				main={asking}
+				loading={sending === "ask"}
+				disabled={busy}
+				onClick={verdicts.askBack}
+			/>
 			{dismiss ? (
 				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
 			) : null}

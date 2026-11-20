@@ -1,11 +1,37 @@
+import type { Ask } from "@loopbacktools/client";
 import { useState } from "react";
 import { askKey } from "./asks.ts";
+
+/** Where every draft is kept in this browser: under this, then the ask's key, then the part. */
+const DRAFTS = "loopback.draft.";
 
 /** Where one part of the reply to an ask is kept in this browser until it is sent. */
 export const draftKey = (
 	ask: { readonly id: string; readonly owner?: string | undefined },
 	part: string,
-): string => `loopback.draft.${askKey(ask)}.${part}`;
+): string => `${DRAFTS}${askKey(ask)}.${part}`;
+
+/**
+ * Lets go of everything kept in this browser for each of `asks` that is closed: every part of its
+ * draft, a reply flagged as looking like a secret included. A closed ask takes no reply, so nothing
+ * kept for one would ever be sent, however it closed: answered here, by its agent, in the terminal or
+ * from another device.
+ */
+export const sweepDrafts = (asks: readonly Ask[]): void => {
+	const closed = new Set(asks.filter((ask) => ask.status === "closed").map((ask) => askKey(ask)));
+	if (closed.size === 0) return;
+	try {
+		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
+		for (const key of kept) {
+			if (key === null || !key.startsWith(DRAFTS)) continue;
+			// `loopback.draft.<askKey>.<part>`: the part is a word, the key whatever lies before it.
+			const of = key.slice(DRAFTS.length, key.lastIndexOf("."));
+			if (closed.has(of)) localStorage.removeItem(key);
+		}
+	} catch {
+		// Storage can be unavailable; there is then nothing kept to let go of.
+	}
+};
 
 /** A draft as it was kept, read as leniently as another version of this page may have left it. */
 const readDraft = <T>(key: string, decode: (kept: unknown) => T, empty: T): T => {

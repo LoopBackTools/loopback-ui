@@ -111,10 +111,13 @@ const HOOK_AUDIENCE: Audience = { workspace: true, groups: [], canDecide: false 
 /** Who `whoami` says is reading, or nobody, which offers every move. */
 let reader: Actor | undefined;
 let sent: { url: string; reply: Reply }[] = [];
+/** Whether Loopback is down, answering every reply 503. */
+let down = false;
 
 beforeEach(() => {
 	reader = undefined;
 	sent = [];
+	down = false;
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (url.endsWith("/whoami")) {
@@ -124,6 +127,9 @@ beforeEach(() => {
 		}
 		if (!url.includes("/reply")) return new Response(null, { status: 404 });
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+		if (down) {
+			return Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 });
+		}
 		return Response.json({ ...deploy, status: "closed" });
 	});
 });
@@ -441,6 +447,21 @@ describe("its dock", () => {
 		});
 	});
 
+	it("says a Deny after a refused Allow didn't go, rather than the refusal", async () => {
+		const user = userEvent.setup();
+		show(deploy);
+		await user.type(screen.getByRole("textbox"), "Not on a Friday");
+		await user.click(screen.getByRole("button", { name: /Allow/ }));
+		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Deny or Ask back.");
+		down = true;
+		await user.click(screen.getByRole("button", { name: /Deny/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
+		);
+		expect(screen.getByRole("alert")).not.toHaveTextContent("Your words go with");
+	});
+
 	it("puts the primary first, Allow and then Deny, or Deny and then Allow once there are words", async () => {
 		const user = userEvent.setup();
 		show(deploy);
@@ -495,7 +516,7 @@ describe("its dock", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("offers a colleague the box and Ask back, with no Allow, no Deny and no Dismiss", async () => {
+	it("offers a colleague the box and Ask back, with no Allow, no Deny and no Dismiss, and Ask back ⌘↵ once they write", async () => {
 		const user = userEvent.setup();
 		reader = ME;
 		show({ ...deploy, owner: BEA.id, raisedBy: BEA, audience: HOOK_AUDIENCE });
@@ -504,9 +525,17 @@ describe("its dock", () => {
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
 		expect(screen.getByRole("textbox")).toBeVisible();
+		// ⌘↵ answers nothing; once there are words, it asks them back, the colleague's one move.
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		await user.type(screen.getByRole("textbox"), "Not on a Friday{Meta>}{Enter}{/Meta}");
 		expect(sent).toHaveLength(0);
+		await user.type(screen.getByRole("textbox"), "Not on a Friday");
+		expect(screen.getByRole("button", { name: /Ask back/ })).toHaveAttribute(
+			"data-tone",
+			"primary",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "Not on a Friday" });
 	});
 
 	it("keeps every move for the prompt's owner, whoever it is shared with", async () => {

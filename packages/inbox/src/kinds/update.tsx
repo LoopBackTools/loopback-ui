@@ -1,11 +1,11 @@
 import type { ApiError, Ask, Block, UpdateAsk } from "@loopbacktools/client";
-import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
+import { Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
 import { type ReactNode, useRef, useState } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { type InboxClient, useClient } from "../context.tsx";
-import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import { AskBackButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { movesOf } from "../asks.ts";
@@ -132,10 +132,11 @@ export function Said({
 /**
  * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
  * it read, or asks the agent a question back, which only an agent that follows the update hears,
- * so Ask back is off while none does; there is no Dismiss. Someone it is shared with marks it read
- * only where its audience lets them decide. ⌘↵ presses the main move: Mark as read, or Ask back
- * once a question is written for an agent that follows. While the agent answers, it is only read;
- * once read, it is `ClosedView`'s.
+ * so Ask back is off while none does; there is no Dismiss. Mark as read won't drop words written in
+ * the box: it says they go with Ask back, or, with no agent following, to clear the box. Someone it
+ * is shared with marks it read only where its audience lets them decide. ⌘↵ presses the main move:
+ * Mark as read, or Ask back once a question is written for an agent that follows. While the agent
+ * answers, it is only read; once read, it is `ClosedView`'s.
  */
 export function UpdateView({
 	ask,
@@ -157,7 +158,8 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	const [question, setQuestion] = useDraft(draftKey(ask, "comment"), keptText, "");
 	// Someone it is shared with marks it read only where its audience lets them decide.
 	const { decide } = useMoves(ask);
-	const { sending, error, send } = useSend(ask, onReplied);
+	// What Mark as read refuses is said for as long as the words it refused are in the box.
+	const { sending, error, send, refuse } = useSend(ask, onReplied, question);
 	const busy = sending !== null;
 	const words = question.trim();
 	const wide = useWide();
@@ -167,10 +169,19 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	// main move once something is drafted. Otherwise Mark as read is.
 	const asking = ask.waiting && words !== "";
 
-	const read = () =>
-		void send("read", { outcome: "read", version: ask.version }).then((went) => {
-			if (went) setQuestion("");
-		});
+	// Marking it read closes it, and would drop what is written: the words go with Ask back while an
+	// agent follows the update, and while none does, there is no one to hear them.
+	const read = () => {
+		if (words !== "") {
+			refuse(
+				ask.waiting
+					? "Your words go with Ask back."
+					: "No agent is following this update. Clear the box to mark it read.",
+			);
+			return;
+		}
+		void send("read", { outcome: "read", version: ask.version });
+	};
 	// With no words yet, Ask back takes the person to the box to write them, as on every ask.
 	const askBack = () => {
 		if (!ask.waiting) return;
@@ -197,18 +208,14 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 		</DockButton>
 	);
 	const askButton = (
-		<DockButton
+		<AskBackButton
 			key="ask"
-			tone={asking ? "primary" : "secondary"}
-			icon={<ChatTeardropText size={16} />}
-			keys={asking}
+			main={asking}
 			loading={sending === "ask"}
 			// No one hears a question back but an agent that follows the update.
 			disabled={busy || !ask.waiting}
 			onClick={askBack}
-		>
-			Ask back
-		</DockButton>
+		/>
 	);
 
 	return (

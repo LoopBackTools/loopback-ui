@@ -1,5 +1,5 @@
 import { type Ask, type InboxState, make, type Reply, type UpdateAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -197,15 +197,43 @@ describe("an update", () => {
 		]);
 	});
 
-	it("still marks it read with ⌘↵ when no agent follows it, whatever is written", async () => {
+	it("won't mark it read while a question for the agent following it is written, and keeps it", async () => {
+		const user = userEvent.setup();
+		show(retries);
+		await user.type(box(), "From one customer?");
+		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
+		expect(sent).toEqual([]);
+		expect(box()).toHaveValue("From one customer?");
+		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
+	});
+
+	it("won't mark it read while the box has words and no agent follows it, saying to clear the box", async () => {
 		const user = userEvent.setup();
 		show({ ...retries, waiting: false });
 		await user.type(box(), "From one customer?");
-		expect(screen.getByRole("button", { name: /Mark as read/ })).toHaveAttribute(
-			"aria-keyshortcuts",
-		);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		expect(box()).toHaveValue("From one customer?");
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"No agent is following this update. Clear the box to mark it read.",
+		);
+		await user.clear(box());
+		expect(screen.queryByRole("alert")).toBeNull();
+		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
 		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
+	});
+
+	it("says an Ask back after a refused Mark as read didn't go, rather than the refusal", async () => {
+		const user = userEvent.setup();
+		refused = new Set([retries.id]);
+		show(retries);
+		await user.type(box(), "From one customer?");
+		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
+		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed"),
+		);
 	});
 
 	it("keeps the person in the box while the agent edits the update", async () => {

@@ -1,5 +1,5 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
-import { WarningCircle, X } from "@phosphor-icons/react";
+import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
 import { createContext, type ReactNode, type Ref, use, useId, useRef, useState } from "react";
 import { useInboxKeys } from "./context.tsx";
 import { BottomSheet } from "./sheet.tsx";
@@ -31,7 +31,7 @@ const apple = (): boolean =>
  * ⌘↵, or Ctrl↵ off Apple's keyboards, as keycaps on the button the shortcut presses, so the
  * shortcut is learnt where it is used. The button names the shortcut to assistive technology itself.
  */
-export function Keys() {
+function Keys() {
 	return (
 		<span aria-hidden className="flex items-center gap-[3px] pl-1">
 			<kbd className="keycap font-sans">{apple() ? "⌘" : "Ctrl"}</kbd>
@@ -70,7 +70,6 @@ export function DockButton({
 	loading = false,
 	disabled = false,
 	keys = false,
-	count,
 	onClick,
 	children,
 }: {
@@ -83,8 +82,6 @@ export function DockButton({
 	 * phone has no keyboard to learn it on.
 	 */
 	readonly keys?: boolean;
-	/** How many things go with it, in an orange badge: line notes on a review, say. */
-	readonly count?: number;
 	readonly onClick: () => void;
 	readonly children: ReactNode;
 }) {
@@ -115,13 +112,39 @@ export function DockButton({
 				</span>
 			)}
 			{children}
-			{count === undefined || count === 0 ? null : (
-				<span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-(--loopback-waiting) px-1.5 text-[14px] leading-4 font-bold text-[#0a0a0a] tabular-nums">
-					{count}
-				</span>
-			)}
 			{keys && !phone ? <Keys /> : null}
 		</button>
+	);
+}
+
+/**
+ * Ask back, on every ask's dock: a question to the agent from the dock's box, or with the box empty,
+ * the way to it. It is the main move, with ⌘↵, where it is the only move that can carry the box's
+ * words and there are words: for someone an ask is shared with who can't answer it, and on an update
+ * an agent follows.
+ */
+export function AskBackButton({
+	main = false,
+	loading,
+	disabled,
+	onClick,
+}: {
+	readonly main?: boolean;
+	readonly loading: boolean;
+	readonly disabled: boolean;
+	readonly onClick: () => void;
+}) {
+	return (
+		<DockButton
+			tone={main ? "primary" : "secondary"}
+			icon={<ChatTeardropText size={16} />}
+			keys={main}
+			loading={loading}
+			disabled={disabled}
+			onClick={onClick}
+		>
+			Ask back
+		</DockButton>
 	);
 }
 

@@ -363,6 +363,80 @@ describe("a change the agent made while the person answers", () => {
 	});
 });
 
+describe("an agent's change while the person types", () => {
+	const keep = (version: number, last: string): QuestionAsk => ({
+		...base,
+		id: "q-keep",
+		kind: "question",
+		version,
+		prompt: {
+			questions: [
+				{
+					question: "How long should dead letters be kept?",
+					options: [{ label: "1 week" }, { label: "2 weeks" }, { label: last }],
+				},
+			],
+		},
+		thread:
+			version === 1
+				? []
+				: [
+						{
+							author: "agent",
+							message: "Swapped For good for 30 days.",
+							replaced: {
+								kind: "question",
+								version: 1,
+								prompt: {
+									questions: [
+										{
+											question: "How long should dead letters be kept?",
+											options: [{ label: "1 week" }, { label: "2 weeks" }, { label: "For good" }],
+										},
+									],
+								},
+							},
+							at: minutesAgo(0),
+						},
+					],
+	});
+
+	it("keeps the person in the box they were writing in, so a digit they type is a word, not an answer", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(keep(1, "For good"));
+		await user.click(comment());
+		await user.keyboard("Keep them for ");
+		rerender(
+			<Host>
+				<AskDetail ask={keep(2, "30 days")} />
+			</Host>,
+		);
+		expect(comment()).toHaveFocus();
+		await user.keyboard("2 weeks");
+		expect(comment()).toHaveValue("Keep them for 2 weeks");
+		expect(comment()).toHaveFocus();
+		expect(sent).toEqual([]);
+	});
+
+	it("picks nothing by a digit typed where the change, not the person, left focus", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(keep(1, "For good"));
+		screen.getByRole("button", { name: /Ask back/ }).focus();
+		rerender(
+			<Host>
+				<AskDetail ask={keep(2, "30 days")} />
+			</Host>,
+		);
+		await user.keyboard("2");
+		await new Promise((done) => setTimeout(done, 20));
+		expect(sent).toEqual([]);
+		// Once the person puts focus somewhere, a digit picks again.
+		await user.click(screen.getByText("How long should dead letters be kept?"));
+		await user.keyboard("2");
+		await waitFor(() => expect(sent).toHaveLength(1));
+	});
+});
+
 describe("one question", () => {
 	it("sends a one-question ask the moment a choice is picked, with its own words and the comment", async () => {
 		const user = userEvent.setup();

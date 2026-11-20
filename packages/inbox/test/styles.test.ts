@@ -95,3 +95,12 @@ it("sets no text smaller than what holds it without 14px as its floor", async ()
 
 it("writes no dashes, curly quotes or ellipsis characters in copy", async () =>
 	expect(await offenders(/[–—‘’“”…]/u, { stripComments: true })).toEqual([]));
+
+// Orange means only that an agent is waiting: the waiting dot, and a row's "Agent waiting" or
+// "Blocking" and its dot on the rail. Nothing else draws in it, a count or a handle included.
+it("draws in the waiting orange only what says an agent is waiting", async () =>
+	expect(
+		(await offenders(/--loopback-waiting/, { stripComments: true })).filter(
+			(line) => !/^(inbox\/src\/waiting\.tsx|inbox\/src\/list\.tsx|app\/styles\.css):/.test(line),
+		),
+	).toEqual([]));

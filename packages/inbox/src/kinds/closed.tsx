@@ -1,9 +1,10 @@
 import { type QuestionAsk, questionKey } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { endingOf, isPermission, isPlan, type KnownAsk, lastWords, outcomeOf } from "../asks.ts";
 import { Prose } from "../content.tsx";
+import { sweepDrafts } from "../drafts.ts";
 import { useClient } from "../context.tsx";
 import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
@@ -277,6 +278,8 @@ function ClosedPermission({
  * Each kind draws its content with its own view's parts.
  */
 export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
+	// Nothing kept for a closed ask will be sent, as one opened from search or a link shows.
+	useEffect(() => sweepDrafts([ask]), [ask]);
 	const ending = endingOf(ask);
 	const reason =
 		ending?.by === "agent" && ending.reason !== undefined ? (

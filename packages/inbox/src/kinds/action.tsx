@@ -1,10 +1,10 @@
 import type { ActionAsk, ReplyBody } from "@loopbacktools/client";
-import { ChatTeardropText, Check, Prohibit, Warning } from "@phosphor-icons/react";
+import { Check, Prohibit, Warning } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lastChange } from "../asks.ts";
 import { BODY, Prose, type Ticks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
@@ -205,7 +205,12 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		void reply("ask", { outcome: "follow_up", question: words }, () => setComment(""));
 	};
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
-	useSendKey(!decide ? null : cant ? (words === "" ? null : cantDo) : done, busy);
+	// Someone who can't say Done asks back with ⌘↵ once they've written something to ask.
+	const asking = !decide && words !== "";
+	useSendKey(
+		!decide ? (asking ? askBack : null) : cant ? (words === "" ? null : cantDo) : done,
+		busy,
+	);
 
 	const warning = looksLikeSecret(comment) ? (
 		// An output is a status: assistive technology says the warning as it appears.
@@ -244,7 +249,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 								Can't do this
 							</span>
 						) : count > 0 ? (
-							`${ticked} of ${count} steps ticked`
+							`${ticked} of ${count} ${count === 1 ? "step" : "steps"} ticked`
 						) : null
 					}
 					field={
@@ -301,15 +306,12 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 									</DockButton>
 								</>
 							) : null}
-							<DockButton
-								tone="secondary"
-								icon={<ChatTeardropText size={16} />}
+							<AskBackButton
+								main={asking}
 								loading={sending === "ask"}
 								disabled={busy}
 								onClick={askBack}
-							>
-								Ask back
-							</DockButton>
+							/>
 							{dismissable ? (
 								<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
 							) : null}

@@ -3,9 +3,18 @@ import { useAtomSet } from "@effect/atom-react";
 import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Exit } from "effect";
-import { Component, type ReactNode, useMemo, useState } from "react";
-import { askKey, isPermission, isPlan, type KnownAsk } from "./asks.ts";
-import { ShownAsk, useClient, useNavigation } from "./context.tsx";
+import {
+	Component,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { askKey, isPermission, isPlan, type KnownAsk, mayDismiss } from "./asks.ts";
+import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
@@ -13,10 +22,9 @@ import { PlanView } from "./kinds/plan.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
-import type { Failure } from "./dock.tsx";
 import { reloadPage } from "./page.ts";
 import { useMe } from "./people.tsx";
-import { FailureContext } from "./send.ts";
+import { FailureContext, type Shown } from "./send.ts";
 import { replyAtom } from "./state.ts";
 
 const nothing = () => {};
@@ -36,10 +44,7 @@ function CannotShow({
 	readonly newer?: boolean;
 }) {
 	const { onSelect } = useNavigation();
-	const me = useMe();
-	// Only an ask's owner may dismiss it, or anyone where it is from before owners. Its audience
-	// can't be read here, and no audience lets anyone else dismiss it anyway.
-	const dismissable = ask.owner === undefined || me === undefined || ask.owner === me;
+	const dismissable = mayDismiss(ask, useMe());
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
@@ -157,12 +162,12 @@ export function AskDetail({
 }
 
 /**
- * Why the last reply to this ask didn't go, kept for as long as the ask is on screen, past the turns
- * that draw its view afresh (`FailureContext`).
+ * What went wrong with the last move on this ask, kept for as long as the ask is on screen, past the
+ * turns that draw its view afresh (`FailureContext`).
  */
 function KeptFailure({ children }: { readonly children: ReactNode }) {
-	const [failure, setFailure] = useState<Failure | null>(null);
-	const kept = useMemo(() => [failure, setFailure] as const, [failure]);
+	const [shown, setShown] = useState<Shown | null>(null);
+	const kept = useMemo(() => [shown, setShown] as const, [shown]);
 	return <FailureContext value={kept}>{children}</FailureContext>;
 }
 
@@ -173,6 +178,102 @@ function KeptFailure({ children }: { readonly children: ReactNode }) {
 const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): number =>
 	ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined)).length;
 
+/** A box the person was writing in, as the next view can find its counterpart, and their caret. */
+interface Held {
+	readonly tag: string;
+	readonly label: string;
+	readonly nth: number;
+	readonly start: number | null;
+	readonly end: number | null;
+}
+
+/** What names a box: its label, else its placeholder. */
+const labelOf = (field: Element): string =>
+	field.getAttribute("aria-label") ?? field.getAttribute("placeholder") ?? "";
+
+/** The boxes in `within` named as `held` was. */
+const boxesLike = (within: Element, tag: string, label: string): readonly Element[] =>
+	[...within.querySelectorAll(tag)].filter((each) => labelOf(each) === label);
+
+/** The box with focus in `within`, as `Held`; `null` where focus is on anything else. */
+const holding = (within: Element | null): Held | "elsewhere" | null => {
+	const active = document.activeElement;
+	if (within === null || active === null || !within.contains(active)) return null;
+	if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
+		return "elsewhere";
+	}
+	const tag = active.tagName.toLowerCase();
+	const label = labelOf(active);
+	return {
+		tag,
+		label,
+		nth: boxesLike(within, tag, label).indexOf(active),
+		start: active.selectionStart,
+		end: active.selectionEnd,
+	};
+};
+
+/**
+ * Notes where the person's focus is as the view it is drawn with is let go: its layout effect's
+ * cleanup runs while that view, and the focus in it, are still on the page.
+ */
+function Leaving({ onLeave }: { readonly onLeave: () => void }) {
+	useLayoutEffect(() => onLeave, [onLeave]);
+	return null;
+}
+
+/**
+ * Keeps the person where they were across a turn that draws the ask's view afresh: focus in a box
+ * moves to the same box in the new view, its caret where it was, so what they go on typing goes on
+ * into it. Focus on anything else, or in a box the new view hasn't, is taken by the turn: `FocusTaken`
+ * says so until the person clicks or focuses something, so a key typed meanwhile, a digit above all,
+ * answers nothing.
+ */
+function KeepsFocus({ turn, children }: { readonly turn: string; readonly children: ReactNode }) {
+	const boxRef = useRef<HTMLDivElement | null>(null);
+	const heldRef = useRef<Held | "elsewhere" | null>(null);
+	const takenRef = useRef(false);
+	const note = useCallback(() => {
+		heldRef.current = holding(boxRef.current);
+	}, []);
+	// Once a turn's new view is on the page: what `Leaving` noted is put back.
+	useLayoutEffect(() => {
+		const held = heldRef.current;
+		heldRef.current = null;
+		const box = boxRef.current;
+		if (held === null || box === null) return;
+		if (held !== "elsewhere" && box.contains(document.activeElement)) return;
+		const field = held === "elsewhere" ? undefined : boxesLike(box, held.tag, held.label)[held.nth];
+		if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
+			takenRef.current = true;
+			return;
+		}
+		field.focus({ preventScroll: true });
+		if (held !== "elsewhere" && held.start !== null && held.end !== null) {
+			field.setSelectionRange(held.start, held.end);
+		}
+	});
+	useEffect(() => {
+		const given = () => {
+			takenRef.current = false;
+		};
+		document.addEventListener("pointerdown", given, true);
+		document.addEventListener("focusin", given, true);
+		return () => {
+			document.removeEventListener("pointerdown", given, true);
+			document.removeEventListener("focusin", given, true);
+		};
+	}, []);
+	return (
+		<FocusTaken value={takenRef}>
+			<div ref={boxRef} className="contents">
+				<Leaving key={turn} onLeave={note} />
+				{children}
+			</div>
+		</FocusTaken>
+	);
+}
+
 /**
  * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
  * what the person wrote is kept as a draft. A plan is a review with a view of its own, and a
@@ -180,10 +281,27 @@ const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): numbe
  * turn of its own, which lets go of picks and anchors made on the last; an update's edits are not,
  * so a person writing a question back, a chart, and a clip that is playing all stay as they are
  * while the agent edits it. A closed ask of any kind is drawn as it ended, with no dock
- * (`ClosedView`).
+ * (`ClosedView`). The person's focus is kept across a turn (`KeepsFocus`).
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
 	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
+	return (
+		<KeepsFocus turn={turn}>
+			<Turn ask={ask} turn={turn} onReplied={onReplied} />
+		</KeepsFocus>
+	);
+}
+
+/** The ask's view for this turn (`ByKind`). */
+function Turn({
+	ask,
+	turn,
+	onReplied,
+}: {
+	readonly ask: KnownAsk;
+	readonly turn: string;
+	readonly onReplied: () => void;
+}) {
 	if (ask.status === "closed") return <ClosedView key={turn} ask={ask} />;
 	switch (ask.kind) {
 		case "question":

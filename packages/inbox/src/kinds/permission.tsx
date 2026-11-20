@@ -4,11 +4,18 @@ import {
 	questionKey,
 	type ReplyBody,
 } from "@loopbacktools/client";
-import { ChatTeardropText } from "@phosphor-icons/react";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef } from "react";
 import { ALLOW, DENY, headline } from "../asks.ts";
 import { DiffBlock } from "../diff-view.tsx";
-import { DismissButton, Dock, DockButton, DockField, DockRow, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	DockRow,
+	useSendKey,
+} from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
@@ -434,7 +441,8 @@ function Answering({
 	readonly onReplied: () => void;
 }) {
 	const [words, setWords] = useDraft(draftKey(ask, "comment"), keptText, "");
-	const { sending, error, send } = useSend(ask, onReplied);
+	// What Allow refuses is said for as long as the words it refused are in the box.
+	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;
 	const { decide, dismiss: dismissable } = useMoves(ask);
 	const wide = useWide();
@@ -453,13 +461,11 @@ function Answering({
 	const reply = async (move: string, body: ReplyBody) => {
 		if (await send(move, body)) setWords("");
 	};
-	// The words in the box when Allow last refused them: what it says of them holds until they change.
-	const [refused, setRefused] = useState<string | null>(null);
 	// An allow carries no message to Claude Code, so it won't go while the box has words it would
 	// drop, as an approval won't drop a reply's (`approvalProblem`): they go with Deny or Ask back.
 	const allow = () => {
 		if (said !== "") {
-			setRefused(words);
+			refuse("Your words go with Deny or Ask back.");
 			return;
 		}
 		void reply("allow", answer(ALLOW, ""));
@@ -473,7 +479,8 @@ function Answering({
 		void reply("ask", { outcome: "follow_up", question: said });
 	};
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" });
-	useSendKey(decide ? (denying ? deny : allow) : null, busy);
+	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
+	useSendKey(decide ? (denying ? deny : allow) : denying ? askBack : null, busy);
 
 	const allowButton = (
 		<DockButton
@@ -506,11 +513,7 @@ function Answering({
 			dock={
 				<Dock
 					phone={!wide}
-					error={
-						refused !== null && refused === words
-							? { title: "Your words go with Deny or Ask back." }
-							: error
-					}
+					error={error}
 					field={
 						<DockField
 							ref={box}
@@ -526,15 +529,12 @@ function Answering({
 						<DockRow>{denying ? [denyButton, allowButton] : [allowButton, denyButton]}</DockRow>
 					) : null}
 					<DockRow>
-						<DockButton
-							tone="secondary"
-							icon={<ChatTeardropText size={16} />}
+						<AskBackButton
+							main={!decide && denying}
 							loading={sending === "ask"}
 							disabled={busy}
 							onClick={askBack}
-						>
-							Ask back
-						</DockButton>
+						/>
 						{dismissable ? (
 							<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
 						) : null}

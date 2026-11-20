@@ -29,43 +29,63 @@ const failureOf = (failure: unknown): Failure => {
 };
 
 /**
- * Why the last reply to the ask on screen didn't go, held above the view that sent it. That view is
+ * What the dock says went wrong: why the last reply didn't go, or why the last move the person made
+ * can't (a refusal), with what the refusal was about, as `useSend`'s `about` names it.
+ */
+export interface Shown {
+	readonly failure: Failure;
+	/** What the dock held when the move was refused: the refusal holds while it still does. */
+	readonly about?: string;
+}
+
+/**
+ * What the dock of the ask on screen says went wrong, held above the view that sent it. That view is
  * drawn afresh for each of the agent's turns, and the turn that made a reply fail (a new version, as
  * a 409 says) is what draws it afresh: the person must still read why, there.
  */
 export const FailureContext = createContext<
-	readonly [Failure | null, (failure: Failure | null) => void] | null
+	readonly [Shown | null, (shown: Shown | null) => void] | null
 >(null);
 
 /**
- * Sending a reply to an ask: which move is on its way (by the key it was sent under), what failed
- * if it didn't go (kept by `FailureContext` where an ask's view is drawn in one), and `send`, which
- * resolves to whether it went. `onSent` follows a reply that went.
+ * Sending a reply to an ask: which move is on its way (by the key it was sent under), what went
+ * wrong, and `send`, which resolves to whether it went. `onSent` follows a reply that went.
+ *
+ * Every dock says what went wrong one way, in its message slot (`error`): `refuse` says why a move
+ * won't go (an Allow, an approval or a Mark as read that would drop the box's words), for as long as
+ * `about`, what the dock holds, is as it was then; a reply that fails says why it failed. Each move
+ * sent clears what was said, and a failure replaces it, so an old refusal never hides a failure.
  */
 export const useSend = (
 	ask: KnownAsk,
 	onSent: () => void,
+	about?: string,
 ): {
 	readonly sending: string | null;
 	readonly error: Failure | null;
 	readonly send: (key: string, reply: ReplyBody) => Promise<boolean>;
+	readonly refuse: (title: string) => void;
 } => {
 	const post = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const [sending, setSending] = useState<string | null>(null);
 	const held = use(FailureContext);
-	const [own, setOwn] = useState<Failure | null>(null);
-	const [error, setError] = held ?? [own, setOwn];
+	const [own, setOwn] = useState<Shown | null>(null);
+	const [shown, setShown] = held ?? [own, setOwn];
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
 		setSending(key);
-		setError(null);
+		setShown(null);
 		const exit = await post({ ask, reply });
 		setSending(null);
 		if (Exit.isSuccess(exit)) {
 			onSent();
 			return true;
 		}
-		setError(failureOf(Cause.squash(exit.cause)));
+		setShown({ failure: failureOf(Cause.squash(exit.cause)) });
 		return false;
 	};
-	return { sending, error, send };
+	const refuse = (title: string) =>
+		setShown({ failure: { title }, ...(about === undefined ? {} : { about }) });
+	const error =
+		shown === null || (shown.about !== undefined && shown.about !== about) ? null : shown.failure;
+	return { sending, error, send, refuse };
 };

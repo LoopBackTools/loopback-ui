@@ -9,14 +9,22 @@ import {
 	questionKey,
 	type ReplyBody,
 } from "@loopbacktools/client";
-import { ChatTeardropText, PaperPlaneRight } from "@phosphor-icons/react";
+import { PaperPlaneRight } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, use, useEffect, useId, useRef, useState } from "react";
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useInboxKeys } from "../context.tsx";
-import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
+import { FocusTaken, useInboxKeys } from "../context.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	fit,
+	useSendKey,
+} from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
@@ -768,9 +776,12 @@ function Answering({
 	});
 
 	// 1 to 6 pick a choice of the open question by the number it shows: on a wide screen, where the
-	// question takes one choice, and while no box for words has focus.
+	// question takes one choice, while no box for words has focus, and never while focus is where an
+	// agent's change left it rather than where the person put it.
+	const taken = use(FocusTaken);
 	useInboxKeys((event) => {
 		if (
+			taken.current ||
 			busy ||
 			!decide ||
 			event.metaKey ||
@@ -792,7 +803,12 @@ function Answering({
 		event.preventDefault();
 		pick(index, option.label);
 	});
-	useSendKey(ready && decide ? () => void sendAll() : null, busy);
+	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
+	const asking = !decide && words !== "";
+	useSendKey(
+		decide ? (ready ? () => void sendAll() : null) : asking ? () => void askBack() : null,
+		busy,
+	);
 
 	const [only] = questions;
 	const aside = !decide
@@ -851,15 +867,12 @@ function Answering({
 							Send
 						</DockButton>
 					) : null}
-					<DockButton
-						tone="secondary"
-						icon={<ChatTeardropText size={16} />}
+					<AskBackButton
+						main={asking}
 						loading={sending === "ask"}
 						disabled={busy}
 						onClick={() => void askBack()}
-					>
-						Ask back
-					</DockButton>
+					/>
 					{dismissable ? (
 						<DismissButton
 							loading={sending === "dismiss"}
