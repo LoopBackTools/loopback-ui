@@ -8,7 +8,10 @@ export interface Board {
 	readonly id: string;
 	/** The Paper page it is on, for the reviewer: "Agent tools · ask_question". */
 	readonly page: string;
-	/** Where the playground shows it: "/w/boards/asks/b-8kz". */
+	/**
+	 * Where the playground shows it: "/w/boards/asks/b-8kz". A board whose sidebar matters adds
+	 * `?sidebar=<its id>`, so the list holds only the asks it draws there (`SIDEBARS` in boards.ts).
+	 */
 	readonly path: string;
 	readonly viewport: "desktop" | "phone";
 	/** Text on screen once it has drawn. */
@@ -184,7 +187,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "8FL-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8fl",
+		path: "/w/boards/asks/b-8fl?sidebar=8FL-0",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [
@@ -255,7 +258,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "DXI-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-dxi",
+		path: "/w/boards/asks/b-dxi?sidebar=DXI-0",
 		viewport: "desktop",
 		ready: "Keep everything in the EU.",
 		steps: [{ click: "Recent 12" }],
@@ -263,7 +266,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "E40-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-e40",
+		path: "/w/boards/asks/b-e40?sidebar=E40-0",
 		viewport: "desktop",
 		ready: "Replaced by a queue-based retry",
 	},
@@ -281,7 +284,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "EDG-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-edg",
+		path: "/w/boards/asks/b-edg?sidebar=EDG-0",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
 	},
@@ -462,7 +465,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "CBS-0",
 		page: SEND_UPDATE,
-		path: "/w/boards/asks/b-cbs",
+		path: "/w/boards/asks/b-cbs?sidebar=CBS-0",
 		viewport: "desktop",
 		ready: FIRST_HOUR_READY,
 		drawn: "[data-drawn]",
@@ -531,7 +534,7 @@ export const BOARDS: readonly Board[] = [
 	{
 		id: "DG8-0",
 		page: PERMISSION,
-		path: "/w/boards/asks/b-dg8",
+		path: "/w/boards/asks/b-dg8?sidebar=DG8-0",
 		viewport: "desktop",
 		ready: DEPLOY_READY,
 	},

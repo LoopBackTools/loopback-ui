@@ -957,6 +957,27 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 				],
 			},
 		},
+		// What 8FL-0's and DG8-0's sidebars list last in Your turn, a briefing on revision 3's boards and
+		// a review on revision 4.
+		{
+			...common,
+			id: "s-space-rename",
+			kind: "review",
+			plan: false,
+			status: "awaiting_human",
+			project: "loopback",
+			createdAt: ago(180),
+			updatedAt: ago(180),
+			prompt: {
+				title: "What changed in the Space rename",
+				content: [
+					{
+						type: "markdown",
+						text: "Spaces are workspaces everywhere now, in the API and the UI.",
+					},
+				],
+			},
+		},
 		{
 			...common,
 			id: "s-v1-routes",
@@ -982,7 +1003,15 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 		},
 	],
 	// Twelve, as the boards' Recent counts.
-	recent: [
+	recent: recentFixtures(),
+});
+
+/**
+ * The twelve closed asks the boards' Recent lists. A function, so the times are made when the
+ * workspace is.
+ */
+function recentFixtures(): Ask[] {
+	return [
 		// Closed, DXI-0: 8FL-0's questions, answered with a comment an hour ago.
 		answeredSeveral("b-dxi"),
 		// A permission prompt allowed two hours ago, as DXI-0's and E40-0's Recent lists it.
@@ -1057,8 +1086,45 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			2880,
 		),
 		answered("s-recent-region", "Which region first?", "Frankfurt", 4320),
-	],
-});
+	];
+}
+
+/** The ids of the closed asks the boards' Recent lists. */
+const RECENT = [
+	"b-dxi",
+	"s-recent-migrate",
+	"s-recent-pricing",
+	"b-e40",
+	"s-recent-bucket",
+	"s-recent-rotate",
+	"s-recent-schema",
+	"s-recent-split",
+	"s-recent-node",
+	"s-recent-signing",
+	"s-recent-vault",
+	"s-recent-region",
+] as const;
+
+/** The two asks in every sidebar board's Your turn under its own: AYI-0's review, and the copy's. */
+const BELOW = ["b-ayi", "s-pricing"] as const;
+
+/**
+ * The asks each board whose subject is the sidebar lists in it, by the board's id, as Paper draws
+ * each: the Boards workspace shows only these where the playground is opened with `?sidebar=<id>`
+ * (`boards-index.ts` does for these boards), and every board ask otherwise.
+ */
+export const SIDEBARS: Readonly<Record<string, readonly string[]>> = {
+	// Your turn 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
+	"EDG-0": [...BELOW, "s-v1-routes", "b-edg", ...RECENT],
+	// Your turn 2, Recent 12 open to its first four, with Show all 12.
+	"DXI-0": [...BELOW, ...RECENT],
+	"E40-0": [...BELOW, ...RECENT],
+	// Your turn 3, Updates 2 (this one and the migration), Waiting on the agent 1, Recent 12 folded.
+	"CBS-0": ["b-8kz", ...BELOW, "b-cbs", "b-ch3", "s-v1-routes", ...RECENT],
+	// Your turn 4 (this ask first, the Space rename last), Waiting on the agent 1, Recent 12 folded.
+	"8FL-0": ["b-8fl", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+	"DG8-0": ["b-dg8", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+};
 
 /** A day in minutes, for the search boards' dates. */
 const DAY = 24 * 60;

@@ -2,9 +2,10 @@ import { RegistryProvider } from "@effect/atom-react";
 import { Action, createLoopbackApp, Notice, type WorkspaceSummary } from "@loopbacktools/app";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
+import { Stream } from "effect";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { boardFixtures, searchFixtures } from "./boards.ts";
+import { boardFixtures, SIDEBARS, searchFixtures } from "./boards.ts";
 import { ME, playgroundClient } from "./client.ts";
 import { emptyFixtures, fixtures, soloFixtures, uploads } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
@@ -61,7 +62,33 @@ const useList = () =>
 		() => snapshot,
 	);
 
+/**
+ * The Boards workspace's client where the playground is opened with `?sidebar=<board id>`: its inbox
+ * holds only the asks that board's sidebar lists (`SIDEBARS`), so a board whose subject is the
+ * sidebar, Snoozed or Recent's Show all, is drawn as Paper draws it. Made once, as a client is.
+ */
+const sidebar = SIDEBARS[new URLSearchParams(location.search).get("sidebar") ?? ""];
+const boardsSpace = spaces.find((each) => each.summary.id === "boards");
+const sidebarClient: InboxClient | undefined =
+	sidebar === undefined || boardsSpace === undefined
+		? undefined
+		: (() => {
+				const listed = new Set(sidebar);
+				const { client } = boardsSpace.playground;
+				return {
+					...client,
+					inbox: client.inbox.pipe(
+						Stream.map((state) => ({
+							...state,
+							open: state.open.filter((ask) => listed.has(ask.id)),
+							recent: state.recent.filter((ask) => listed.has(ask.id)),
+						})),
+					),
+				};
+			})();
+
 const clientOf = (workspace: string): InboxClient => {
+	if (workspace === "boards" && sidebarClient !== undefined) return sidebarClient;
 	const space = spaces.find((each) => each.summary.id === workspace) ?? spaces[0];
 	if (space === undefined) throw new Error("The playground has no workspaces.");
 	return space.playground.client;
