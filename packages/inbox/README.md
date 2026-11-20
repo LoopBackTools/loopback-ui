@@ -146,16 +146,16 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   title counts what needs them, as Your turn lists it (`needsYou`): no update to read and no snoozed
   ask. A new ask raises a notification while they're looking elsewhere, in another tab or another
   app; clicking it opens the ask, and it goes once the ask no longer needs them. A snoozed ask counts
-  and notifies the moment it wakes, on the page's clock, which an `Inbox` on the page ticks then;
-  drawn without one, call `useNow(inbox.open)` beside it.
+  and notifies the moment it wakes. A browser that only notifies through a service worker, as Chrome
+  on Android does, gets the title alone. `useNotifications()` asks the browser's permission once,
+  remembers the person's choice, and says when the browser has blocked notifications, which only its
+  settings can undo.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's.
   `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and the tab's
   count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the inbox's
-  words; `initials(name)` is an avatar's. A browser that only notifies through a service worker, as Chrome on Android does, gets the
-  title alone. `useNotifications()` asks the browser's permission once, remembers the person's
-  choice, and says when the browser has blocked notifications, which only its settings can undo.
+  words; `initials(name)` is an avatar's.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', where the server says.

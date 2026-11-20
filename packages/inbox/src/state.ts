@@ -43,19 +43,24 @@ export const unloadedAtom = Atom.family((_client: InboxClient) =>
 export type Unloaded = { readonly [list in List]: boolean };
 
 /**
- * Loads the next page of the inbox's lists, once for each place a list carries on from. The open
- * list is followed to its end, whatever the length of its first page: every open ask counts, in Your
- * turn, the tab's title and what wakes from a snooze. Recent loads its next page only while it came
- * back short, as a page the server cut short, past asks the person archived or a scan's bound, or a
- * merge of the two feeds that stopped early, would leave it; Show all searches the rest. The client's
- * `more` carries on until a page's worth has come or the list ends. A page that fails is tried
- * again (`AGAIN`); one that still fails is `told` and left for the inbox's next change, or the
- * person's Try again, to ask for afresh.
+ * Loads the next page of the inbox's lists wherever the inbox carries on from a place no page is
+ * loading from. The open list is followed to its end, whatever the length of its first page: every
+ * open ask counts, in Your turn, the tab's title and what wakes from a snooze. Recent loads its next
+ * page only while it came back short, as a page the server cut short, past asks the person archived
+ * or a scan's bound, or a merge of the two feeds that stopped early, would leave it; Show all
+ * searches the rest. The client's `more` carries on until a page's worth has come or the list ends,
+ * and the inbox then carries on from further along.
+ *
+ * A snapshot, which the server sends first on every socket it opens (a reconnect, a deploy), lets go
+ * of every page loaded before it, so the inbox carries on from its first page's place again: that
+ * place is loaded again, as nothing is loading from it any more. A place is never asked for twice at
+ * once (`loading`). A page that fails is tried again (`AGAIN`); one that still fails is `told`, and
+ * left for the inbox's next change, or the person's Try again, to ask for afresh.
  */
 const fillShort = (
 	client: InboxClient,
 	state: InboxState,
-	asked: Set<string>,
+	loading: Set<string>,
 	told: (list: List, unloaded: boolean) => void,
 ): Effect.Effect<void> =>
 	Effect.forEach(
@@ -64,19 +69,17 @@ const fillShort = (
 			const before = state.more?.[list];
 			const place = `${list} ${before}`;
 			const wanted = list === "open" || state[list].length < PAGE;
-			if (before === undefined || !wanted || asked.has(place)) return Effect.void;
-			asked.add(place);
+			if (before === undefined || !wanted || loading.has(place)) return Effect.void;
+			loading.add(place);
 			return Effect.asVoid(
 				Effect.forkChild(
 					client.more(list).pipe(
 						Effect.retry(AGAIN),
 						Effect.match({
 							onSuccess: () => told(list, false),
-							onFailure: () => {
-								asked.delete(place);
-								told(list, true);
-							},
+							onFailure: () => told(list, true),
 						}),
+						Effect.ensuring(Effect.sync(() => loading.delete(place))),
 					),
 				),
 			);
@@ -88,12 +91,12 @@ const fillShort = (
 export const inboxAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		(get) => {
-			const asked = new Set<string>();
+			const loading = new Set<string>();
 			const told = (list: List, unloaded: boolean) => {
 				const was = get.once(unloadedAtom(client));
 				if (was[list] !== unloaded) get.set(unloadedAtom(client), { ...was, [list]: unloaded });
 			};
-			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, asked, told)));
+			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, loading, told)));
 		},
 		{ initialValue: initialInbox },
 	),

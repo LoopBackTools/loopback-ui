@@ -362,6 +362,29 @@ describe("a list that comes back short", () => {
 		);
 	});
 
+	it("loads the open asks past the first page again after a reconnect's snapshot lets them go", async () => {
+		const first = opens(50);
+		const last = first.at(-1);
+		const cursor = `${Date.parse(last?.createdAt ?? "")}_${last?.id}`;
+		answers.set("GET /asks", () => Response.json({ items: opens(1, 50) }));
+		showLive();
+		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		await waitFor(() =>
+			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+		);
+		// The feed reconnects: the server sends the same snapshot again, its first page and its place.
+		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		await waitFor(() =>
+			expect(requests).toEqual([
+				{ method: "GET", url: `/asks?open=true&before=${cursor}&limit=50` },
+				{ method: "GET", url: `/asks?open=true&before=${cursor}&limit=50` },
+			]),
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+		);
+	});
+
 	it("tries a page that failed again, and says so while it hasn't loaded", async () => {
 		const user = userEvent.setup();
 		const first = opens(50);

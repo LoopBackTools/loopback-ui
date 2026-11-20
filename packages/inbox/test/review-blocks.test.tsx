@@ -291,6 +291,29 @@ describe("a dot diagram", () => {
 		expect(screen.getByText(source)).toBeVisible();
 	});
 
+	it("stops a worker whose Graphviz never loads, after the same two seconds, showing the source", async () => {
+		const made: Silent[] = [];
+		class Silent extends EventTarget {
+			stopped = false;
+			constructor() {
+				super();
+				made.push(this);
+			}
+			postMessage() {}
+			terminate() {
+				this.stopped = true;
+			}
+		}
+		vi.stubGlobal("Worker", Silent);
+		const source = "digraph { Never -> Loads }";
+		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
+		await waitFor(() => expect(made).toHaveLength(1));
+		await act(async () => new Promise((done) => setTimeout(done, 2_100)));
+		expect(made[0]?.stopped).toBe(true);
+		expect(container.querySelector("[data-drawn]")).toBeNull();
+		expect(screen.getByText(source)).toBeVisible();
+	});
+
 	it("draws a source once, however often it is shown", async () => {
 		const made = vi.fn<() => void>();
 		const InPage = globalThis.Worker;

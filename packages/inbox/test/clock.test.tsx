@@ -43,3 +43,21 @@ it("ticks every caller at once, each reading the same time", async () => {
 	const times = [...container.querySelectorAll("span")].map((each) => Number(each.textContent));
 	expect(times).toEqual([Date.now(), Date.now()]);
 });
+
+it("gives something mounted between ticks the time it mounts, not the last tick's", () => {
+	vi.useFakeTimers();
+	vi.setSystemTime(new Date(2026, 10, 19, 9, 0, 0));
+	const { container, rerender } = render(<Age />);
+	act(() => {
+		vi.advanceTimersByTime(29_000);
+	});
+	rerender(
+		<>
+			<Age />
+			<Age />
+		</>,
+	);
+	const times = [...container.querySelectorAll("span")].map((each) => Number(each.textContent));
+	// Both read the same time, the one it was when the second mounted.
+	expect(times).toEqual([Date.now(), Date.now()]);
+});

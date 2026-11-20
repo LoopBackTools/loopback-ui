@@ -224,15 +224,16 @@ const tick = () => {
 };
 
 /**
- * Draws with the clock: the half-minute tick runs while anything does. The first to draw with it
- * moves it to now, as nothing kept it current while nothing drew with it.
+ * Draws with the clock: the half-minute tick runs while anything does. The first to draw with it, as
+ * nothing kept it current before, and anything that starts drawing with it while it is more than a
+ * second behind, move it, and everything drawn with it, to now: a card opened between ticks shows
+ * its ages and snooze times from when it opened, not from the last tick, and every reader still
+ * reads the same time.
  */
 const subscribe = (listener: () => void) => {
 	clock.listeners.add(listener);
-	if (clock.ticking === undefined) {
-		clock.now = Date.now();
-		clock.ticking = setInterval(tick, 30_000);
-	}
+	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1_000) tick();
+	if (clock.ticking === undefined) clock.ticking = setInterval(tick, 30_000);
 	return () => {
 		clock.listeners.delete(listener);
 		if (clock.listeners.size > 0) return;

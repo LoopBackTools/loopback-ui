@@ -225,6 +225,8 @@
  * its own, 24 wide and set to its left, the item's words 16 after it. On a phone, as DDL-0 sets it:
  * the words 16/25, the number's column 20 wide with 12 after it, blocks and items 14 apart, and its
  * headings 19/26. The numbers are the list's own (`list-item`), its start and every item's included.
+ * A number wider than its column grows leftwards from the column's right, on one line, so it never
+ * sits over the item's words, which a plan's guarantee counts as shown.
  */
 .loopback-markdown.loopback-plan ol {
 	list-style: none;
@@ -236,8 +238,9 @@
 .loopback-markdown.loopback-plan ol > li::before {
 	content: counter(list-item) ".";
 	position: absolute;
-	left: -32px;
-	width: 20px;
+	right: calc(100% + 12px);
+	min-width: 20px;
+	white-space: nowrap;
 	color: var(--loopback-label, var(--text-color-kumo-subtle));
 }
 .loopback-markdown.loopback-plan {
@@ -259,8 +262,8 @@
 		padding-left: 40px;
 	}
 	.loopback-markdown.loopback-plan ol > li::before {
-		left: -40px;
-		width: 24px;
+		right: calc(100% + 16px);
+		min-width: 24px;
 	}
 	.loopback-markdown.loopback-plan {
 		--prose-leading: 28px;

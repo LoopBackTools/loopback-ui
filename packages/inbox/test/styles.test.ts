@@ -104,3 +104,27 @@ it("draws in the waiting orange only what says an agent is waiting", async () =>
 			(line) => !/^(inbox\/src\/waiting\.tsx|inbox\/src\/list\.tsx|app\/styles\.css):/.test(line),
 		),
 	).toEqual([]));
+
+/** The declarations of each rule in the inbox's stylesheet with exactly `selector`, comments out. */
+const rulesFor = async (selector: string): Promise<readonly string[]> => {
+	const css = withoutComments(await readFile(join(folder, "styles.css"), "utf8"));
+	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+		.filter(([, selectors]) => selectors?.split(",").some((each) => each.trim() === selector))
+		.map(([, , body]) => body ?? "");
+};
+
+// jsdom lays nothing out, so this holds a plan's list number to the rules that keep it off its
+// item's words; a headless Chrome measured "2026." and "123456789." against them (the follow-up's
+// report). A number wider than its column grows leftwards, on one line, from 16px (12px on a phone)
+// before the words.
+it("sets a plan's list number off its item's words however wide it is, growing leftwards on one line", async () => {
+	const rules = await rulesFor(".loopback-markdown.loopback-plan ol > li::before");
+	expect(rules.length).toBeGreaterThan(0);
+	const all = rules.join(";");
+	expect(all).not.toMatch(/(^|[;\s])(left|width)\s*:/);
+	expect(all).toMatch(/white-space:\s*nowrap/);
+	expect(rules.map((rule) => /right:\s*([^;]+);/.exec(rule)?.[1]?.trim())).toEqual([
+		"calc(100% + 12px)",
+		"calc(100% + 16px)",
+	]);
+});

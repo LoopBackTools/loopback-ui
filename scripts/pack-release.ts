@@ -12,19 +12,30 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { PackRefusal, packRelease } from "@loopbacktools/server/release";
+import { type PackOptions, PackRefusal, packRelease } from "@loopbacktools/server/release";
 import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
 
-const root = resolve(import.meta.dirname, "..");
-
-try {
+/**
+ * Packs the release of the workspace at `root` with `pack`, refusing with a `PackRefusal` before
+ * anything is packed while the server line its `vendor/SOURCE` pins is unreleased.
+ */
+export const packReleaseAt = async (
+	root: string,
+	pack: (options: PackOptions) => Promise<unknown> = packRelease,
+): Promise<void> => {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
 	if (server === undefined) throw new PackRefusal("vendor/SOURCE pins no server line");
 	const refused = releaseRefusal(server);
 	if (refused !== undefined) throw new PackRefusal(refused);
-	await packRelease(uiLine(root));
-} catch (error) {
-	if (!(error instanceof PackRefusal)) throw error;
-	console.error(`pack-release: ${error.message}`);
-	process.exitCode = 1;
+	await pack(uiLine(root));
+};
+
+if (import.meta.main) {
+	try {
+		await packReleaseAt(resolve(import.meta.dirname, ".."));
+	} catch (error) {
+		if (!(error instanceof PackRefusal)) throw error;
+		console.error(`pack-release: ${error.message}`);
+		process.exitCode = 1;
+	}
 }

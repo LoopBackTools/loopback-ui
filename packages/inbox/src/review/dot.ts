@@ -29,7 +29,8 @@ export interface DotAsked {
 
 /**
  * What it answers: that it has started laying the source out, Graphviz loaded, which starts the
- * page's deadline; then the SVG drawn, or that Graphviz refused the source.
+ * page's deadline for the layout; then the SVG drawn, or that Graphviz refused the source or could
+ * not be loaded.
  */
 export type DotAnswer =
 	| { readonly type: "started" }
@@ -49,7 +50,15 @@ export const answerDot = async (
 	answer: (message: DotAnswer) => void,
 ): Promise<void> => {
 	graphviz ??= import("@viz-js/viz").then(({ instance }) => instance());
-	const loaded = await graphviz;
+	let loaded: Awaited<typeof graphviz>;
+	try {
+		loaded = await graphviz;
+	} catch {
+		// Graphviz couldn't be loaded here (its chunk failed, or the page's policy forbids compiling
+		// its WebAssembly): the source can't be laid out, and the page stops this worker.
+		answer({ type: "refused" });
+		return;
+	}
 	answer({ type: "started" });
 	try {
 		answer({ type: "drawn", svg: loaded.renderString(source, DOT) });

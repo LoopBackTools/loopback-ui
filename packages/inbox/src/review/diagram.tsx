@@ -574,28 +574,32 @@ const loadMermaid = () => {
 };
 
 /**
- * How long Graphviz may take over a dot source, once it has started on it, before its source shows
- * instead: dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a
- * minute or more.
+ * How long Graphviz may take to load, and then over a dot source, before its source shows instead:
+ * dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a minute or
+ * more; a worker whose Graphviz never loads is stopped too.
  */
 export const DOT_DEADLINE = 2_000;
 
 /**
  * A dot source laid out as SVG, in a worker of its own (`dot-worker.ts`), so the page never waits on
- * Graphviz: past `DOT_DEADLINE` the worker is stopped, and it fails, as a source that can't be drawn
- * does.
+ * Graphviz: past `DOT_DEADLINE` for loading Graphviz, or then for laying the source out, the worker
+ * is stopped, and it fails, as a source that can't be drawn does.
  */
 const layOutDot = (source: string): Promise<string> =>
 	new Promise((resolve, reject) => {
 		const worker = new Worker(new URL("./dot-worker.js", import.meta.url), { type: "module" });
-		let deadline: ReturnType<typeof setTimeout> | undefined;
 		const settle = (done: () => void) => {
 			clearTimeout(deadline);
 			worker.terminate();
 			done();
 		};
+		let deadline = setTimeout(
+			() => settle(() => reject(new Error("Graphviz didn't load."))),
+			DOT_DEADLINE,
+		);
 		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
 			if (data.type === "started") {
+				clearTimeout(deadline);
 				deadline = setTimeout(
 					() => settle(() => reject(new Error("Graphviz took too long."))),
 					DOT_DEADLINE,
