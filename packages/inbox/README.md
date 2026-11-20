@@ -72,6 +72,24 @@ as a reload. A later revision of the contract reloads the page, your app around 
 time the page is hidden, never under the person. What they have written and not sent, on any kind of
 ask, is kept in the browser's `localStorage` and is there after the reload.
 
+## Content Security Policy
+
+What agents send is drawn as content, never run: markdown's HTML shows as text, and a diagram's SVG
+is cleaned of scripts, handlers and links. But agent content can still name an outside address that
+the browser fetches: a markdown image, or a picture or stylesheet a Mermaid diagram names while
+Mermaid lays it out in the page. The inbox can't stop those fetches; only a Content-Security-Policy
+on the whole page can. Serve the page that draws the inbox with one. Hosted Loopback's is:
+
+- `default-src 'self'`
+- `script-src 'self' 'wasm-unsafe-eval'`: Graphviz lays a dot diagram out in WebAssembly, in a
+  worker the inbox starts from its own module, so the page never waits on a dense graph
+- `img-src 'self' data: blob:` and the origin uploads are served from
+- `media-src 'self' data: blob:` and the same uploads origin
+- `font-src 'self'`
+- `style-src 'self' 'unsafe-inline'`
+- `connect-src 'self'` and the origin of the events socket
+- `frame-ancestors 'none'`
+
 ## Styling
 
 The components are styled with [Kumo](https://www.npmjs.com/package/@cloudflare/kumo) and Tailwind 4

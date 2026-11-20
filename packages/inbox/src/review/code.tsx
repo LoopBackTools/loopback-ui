@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /**
  * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column
@@ -21,8 +21,10 @@ const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-def
  * given: a click picks the line, and with Shift held runs on from the last one picked. `marked` says
  * which lines a comment is on. Lines too long for the box scroll it sideways, or with `wrap` wrap
  * inside it, as a permission prompt's Write shows its file: whole, and never wider than the card.
+ * Drawn again only when what it is given changes: thousands of lines aren't drawn again for each key
+ * the person types beside them.
  */
-export function CodeLines({
+export const CodeLines = memo(function CodeLines({
 	code,
 	startLine = 1,
 	gutter,
@@ -99,7 +101,7 @@ export function CodeLines({
 			</div>
 		</div>
 	);
-}
+});
 
 /**
  * The browser's clipboard, where it gives the page one: never outside a secure context, as on a
@@ -157,13 +159,25 @@ export function CopyButton({ text }: { readonly text: string }) {
 
 /**
  * Code with no file and no lines to number, shown as it came: a snippet in markdown, or a diff that
- * can't be read as one. Plain, in the code box's greys, with a Copy button beside it.
+ * can't be read as one. Plain, in the code box's greys, with a Copy button beside it. Lines too long
+ * for the box scroll it sideways, or with `wrap` wrap inside it, as a plan's must: words scrolled past
+ * the box's edge are words the person approving it never sees.
  */
-export function PlainCode({ code }: { readonly code: string }) {
+export function PlainCode({
+	code,
+	wrap = false,
+}: {
+	readonly code: string;
+	readonly wrap?: boolean;
+}) {
 	const text = code.replace(/\n$/, "");
 	return (
 		<div className="flex items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
-			<pre className="loopback-code min-w-0 flex-1 overflow-x-auto py-1.5 text-[14px] leading-5 [tab-size:4]">
+			<pre
+				className={`loopback-code min-w-0 flex-1 py-1.5 text-[14px] leading-5 [tab-size:4] ${
+					wrap ? "whitespace-pre-wrap wrap-anywhere" : "overflow-x-auto"
+				}`}
+			>
 				<code className="loopback-code text-(--loopback-line-text,var(--text-color-kumo-default))">
 					{text}
 				</code>

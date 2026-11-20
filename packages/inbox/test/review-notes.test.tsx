@@ -653,6 +653,51 @@ describe("a draft across versions", () => {
 		expect(sent).toHaveLength(0);
 	});
 
+	it("keeps a draft comment whose words the new version moved to another part, and sends it there", async () => {
+		const user = userEvent.setup();
+		const view = show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		// The agent puts a paragraph first: the quoted words are unchanged, now in the second part.
+		const moved: ReviewAsk = {
+			...review,
+			version: 2,
+			prompt: {
+				...review.prompt,
+				content: [
+					{ type: "markdown", text: "Context added in round 2." },
+					...review.prompt.content,
+				],
+			},
+			thread: [
+				{
+					author: "agent",
+					at: new Date().toISOString(),
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+				},
+			],
+		};
+		view.rerender(
+			<Host>
+				<AskDetail ask={moved} />
+			</Host>,
+		);
+		expect(screen.getByText("Does Stripe still get its 200?")).toBeVisible();
+		expect(screen.queryByRole("status")).toBeNull();
+		await requestChanges(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 2,
+			notes: [
+				{
+					on: { block: 2, quote: "and still returns 200" },
+					text: "Does Stripe still get its 200?",
+				},
+			],
+		});
+	});
+
 	it("keeps a draft comment the new version still holds, and drops one it can't", async () => {
 		const user = userEvent.setup();
 		const view = show();

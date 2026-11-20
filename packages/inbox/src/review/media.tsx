@@ -107,7 +107,7 @@ export function Picture({
 				<img
 					src={result.value}
 					alt={block.caption ?? "An image the agent uploaded"}
-					className="block max-h-[70vh] max-w-full rounded-xl max-md:w-full max-md:max-w-none max-md:rounded-none"
+					className="block max-w-full rounded-xl max-md:w-full max-md:max-w-none max-md:rounded-none md:max-h-[70vh]"
 				/>
 				{sized === undefined
 					? null

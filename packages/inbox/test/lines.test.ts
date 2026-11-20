@@ -19,10 +19,33 @@ describe("an edit as a diff", () => {
 			"--- a/f\n+++ b/f\n@@ -1,5 +1,5 @@\n a\n-b\n+B\n keep\n-c\n+C\n d\n",
 		));
 
-	it("reads a line ending in CRLF as the same line ending in LF", () =>
-		expect(replaceDiff("a\r\nb\r\n", "a\nb\nc\n", "f")).toBe(
-			"--- a/f\n+++ b/f\n@@ -1,2 +1,3 @@\n a\n b\n+c\n",
+	it("marks a line whose only change is its CRLF ending, showing the carriage return", () =>
+		expect(replaceDiff("a\r\nb\r\n", "a\nb\n", "f")).toBe(
+			"--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n-a\u240D\n-b\u240D\n+a\n+b\n",
 		));
+
+	it("leaves the CRLF endings of unchanged lines out of sight, as both sides have them", () =>
+		expect(replaceDiff("a\r\nb\r\n", "a\r\nB\r\n", "f")).toBe(
+			"--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\u240D\n+B\u240D\n",
+		));
+
+	it("marks a last line whose only change is the line break after it, as git does", () => {
+		expect(replaceDiff("a\nb", "a\nb\n", "f")).toBe(
+			"--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n",
+		);
+		expect(replaceDiff("a\nb\n", "a\nb", "f")).toBe(
+			"--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n",
+		);
+	});
+
+	it("reads a line git marks as having no line break after it", () => {
+		const [file] = parseDiff(replaceDiff("a\nb", "a\nb\n", "f"));
+		expect(file?.hunks[0]?.lines).toEqual([
+			{ kind: "context", old: 1, new: 1, text: "a" },
+			{ kind: "removed", old: 2, text: "b", noNewline: true },
+			{ kind: "added", new: 2, text: "b" },
+		]);
+	});
 
 	it("reads back as the edit it is, a line starting with a sign included", () => {
 		const [file] = parseDiff(replaceDiff("-- a\n++ b\nsame", "-- a\n++ c\nsame", "f"));

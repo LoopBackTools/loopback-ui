@@ -1,11 +1,35 @@
 /**
- * Text as its lines: none for no text, and no empty line after a final line break. A CRLF ends a
- * line as an LF does.
+ * Stands after a last line no line break ends, so it differs from the same words ended by one, as
+ * git tells them apart. No line can hold it: lines are split at it.
  */
-const linesOf = (text: string): readonly string[] => {
+const UNENDED = "\n";
+
+/**
+ * Text as its lines, each as written up to its LF, a CRLF's carriage return kept: none for no text,
+ * and no empty line after a final line break. With `marked`, a last line no line break ends is marked
+ * `UNENDED`: an edit's strings are pieces of a file, which seldom end in a line break, so the mark is
+ * made only where one side ends in one and the other doesn't.
+ */
+const linesOf = (text: string, marked: boolean): readonly string[] => {
 	if (text === "") return [];
-	const lines = text.replace(/\r\n/g, "\n").split("\n");
-	return lines.at(-1) === "" ? lines.slice(0, -1) : lines;
+	const lines = text.split("\n");
+	if (lines.at(-1) === "") return lines.slice(0, -1);
+	return marked ? [...lines.slice(0, -1), `${lines.at(-1) ?? ""}${UNENDED}`] : lines;
+};
+
+/** A carriage return, drawn: a line break's other half is otherwise drawn as nothing at all. */
+const CARRIAGE_RETURN = "\u240D";
+
+/**
+ * A line as the diff writes it, then git's mark after a last line no line break ends. A changed
+ * line's carriage returns are drawn, so a change of line endings alone shows; an unchanged line's
+ * ending is the same on both sides, and is left out of sight.
+ */
+const written = ([sign, line]: Row): readonly string[] => {
+	const unended = line.endsWith(UNENDED);
+	const text = unended ? line.slice(0, -UNENDED.length) : line;
+	const drawn = (sign === " " ? text.replace(/\r$/, "") : text).replaceAll("\r", CARRIAGE_RETURN);
+	return unended ? [`${sign}${drawn}`, "\\ No newline at end of file"] : [`${sign}${drawn}`];
 };
 
 /**
@@ -68,14 +92,20 @@ const rangeOf = (count: number): string => `${count === 0 ? 0 : 1},${count}`;
 
 /**
  * An edit as a unified diff of one file: the common lines at either end kept as context, the middle
- * diffed line by line (longest common subsequence), so only what changes is marked.
+ * diffed line by line (longest common subsequence), so only what changes is marked. A line whose
+ * ending alone changed is marked too, as git marks it: CRLF to LF with its carriage return drawn, and
+ * the line break after a last line added or taken away with "\ No newline at end of file" after the
+ * side without it.
  *
  * It is one hunk of the whole of both sides, numbered from 1 as the strings are, not as the file is:
  * an Edit's strings carry no place in their file, so its lines are drawn unnumbered.
  */
 export const replaceDiff = (before: string, after: string, path: string): string => {
-	const old = linesOf(before);
-	const next = linesOf(after);
+	// The line break after the last line matters only where both sides have a last line, and one has
+	// it and the other doesn't.
+	const breaks = before !== "" && after !== "" && before.endsWith("\n") !== after.endsWith("\n");
+	const old = linesOf(before, breaks);
+	const next = linesOf(after, breaks);
 	let start = 0;
 	while (start < old.length && start < next.length && old[start] === next[start]) start++;
 	let end = 0;
@@ -95,7 +125,7 @@ export const replaceDiff = (before: string, after: string, path: string): string
 		`--- a/${path}`,
 		`+++ b/${path}`,
 		`@@ -${rangeOf(old.length)} +${rangeOf(next.length)} @@`,
-		...rows.map(([sign, line]) => `${sign}${line}`),
+		...rows.flatMap(written),
 		"",
 	].join("\n");
 };

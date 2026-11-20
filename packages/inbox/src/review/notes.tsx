@@ -11,7 +11,16 @@ import {
 import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useState } from "react";
 import { fit } from "../dock.tsx";
 import { age, useNow, useWide } from "../hooks.ts";
-import { AgentAvatar, Avatar, asker, isMe, personTone, useMe, useMyself } from "../people.tsx";
+import {
+	AgentAvatar,
+	Avatar,
+	asker,
+	isMe,
+	personTone,
+	useMe,
+	useMoves,
+	useMyself,
+} from "../people.tsx";
 import { anchorWords } from "./anchor.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 import { contentAt } from "./rounds.ts";
@@ -634,7 +643,9 @@ function SentCard({
 	const now = useNow();
 	const [first, ...turns] = note.turns;
 	const author = first?.author === "human" ? first.by : undefined;
-	const live = ask.status === "awaiting_human";
+	// A reply goes only with a request for changes: someone who can't give one has nothing to write.
+	const { decide } = useMoves(ask);
+	const live = ask.status === "awaiting_human" && decide;
 	const reply = draft.draft.replies.find((each) => each.note === note.id);
 	const [replying, setReplying] = useState(false);
 	const writing = live && (replying || (reply !== undefined && reply.text !== ""));

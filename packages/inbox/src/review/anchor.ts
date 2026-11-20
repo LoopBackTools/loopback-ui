@@ -1,5 +1,5 @@
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
-import { parseDiff, splitPath } from "../diff.ts";
+import { diffFiles, splitPath } from "../diff.ts";
 
 /** A fraction from 0 to 1, to four places: as finely as a pointer can place a spot. */
 const fraction = (value: number, of: number): number =>
@@ -91,7 +91,7 @@ const diffFileOf = (
 	line: number,
 	side: "old" | "new",
 ): string | undefined =>
-	parseDiff(block.diff, block.filename).find((file) =>
+	diffFiles(block.diff, block.filename).find((file) =>
 		file.hunks.some((hunk) =>
 			hunk.lines.some((each) =>
 				side === "old"

@@ -1,5 +1,5 @@
 import type { ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -169,6 +169,16 @@ describe("a review's blocks", () => {
 		expect(await navigator.clipboard.readText()).toBe("wrangler deploy");
 	});
 
+	// jsdom lays nothing out, so this holds the image to the rules that size it; a headless Chrome at
+	// 390 wide drew a 1170 by 2532 screenshot 390 by 591, 30% squashed, under the old ones.
+	it("draws an image at its own shape on a phone, as tall as it is, capping its height only on a wide screen", async () => {
+		show();
+		const picture = await screen.findByRole("img", { name: "The pricing page" });
+		expect(picture.tagName).toBe("IMG");
+		expect(picture).toHaveClass("max-md:w-full", "md:max-h-[70vh]");
+		expect(picture).not.toHaveClass("max-h-[70vh]");
+	});
+
 	it("outlines an image's regions by their labels", async () => {
 		show();
 		expect(await screen.findByRole("img", { name: "Pricing card › CTA" })).toBeInTheDocument();
@@ -238,7 +248,70 @@ describe("a review's blocks", () => {
 	});
 });
 
+/** A worker that starts laying a source out and never finishes, as Graphviz on a dense graph. */
+class Stuck extends EventTarget {
+	static made: Stuck[] = [];
+	stopped = false;
+	constructor() {
+		super();
+		Stuck.made.push(this);
+	}
+	postMessage() {
+		queueMicrotask(() => this.answer({ type: "started" }));
+	}
+	answer(data: unknown) {
+		this.dispatchEvent(new MessageEvent("message", { data }));
+	}
+	terminate() {
+		this.stopped = true;
+	}
+}
+
 describe("a dot diagram", () => {
+	it("is laid out away from the page, and shows its source once Graphviz takes over two seconds, stopping it", async () => {
+		Stuck.made = [];
+		vi.stubGlobal("Worker", Stuck);
+		const source = "digraph { Dense -> Graph }";
+		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
+		await waitFor(() => expect(Stuck.made).toHaveLength(1));
+		const [worker] = Stuck.made;
+		await act(async () => new Promise((done) => setTimeout(done, 1_900)));
+		expect(worker?.stopped).toBe(false);
+		await act(async () => new Promise((done) => setTimeout(done, 200)));
+		expect(worker?.stopped).toBe(true);
+		// What it might still answer comes too late to be drawn.
+		act(() =>
+			worker?.answer({
+				type: "drawn",
+				svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>late</text></svg>',
+			}),
+		);
+		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		expect(container.querySelector("[data-drawn]")).toBeNull();
+		expect(screen.getByText(source)).toBeVisible();
+	});
+
+	it("draws a source once, however often it is shown", async () => {
+		const made = vi.fn<() => void>();
+		const InPage = globalThis.Worker;
+		vi.stubGlobal(
+			"Worker",
+			class extends InPage {
+				constructor(...args: ConstructorParameters<typeof Worker>) {
+					super(...args);
+					made();
+				}
+			},
+		);
+		const block = { type: "diagram", syntax: "dot", source: "digraph { Once -> Drawn }" } as const;
+		const first = render(<Diagram block={block} />);
+		await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
+		first.unmount();
+		render(<Diagram block={block} />);
+		await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
+		expect(made).toHaveBeenCalledTimes(1);
+	});
+
 	it("is drawn in place of its source, and names the node the person picks", async () => {
 		const user = userEvent.setup();
 		const picked = vi.fn<(id: string) => void>();

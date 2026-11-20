@@ -94,7 +94,13 @@ afterEach(() => {
 	delete (SVGElement.prototype as { getBBox?: unknown }).getBBox;
 });
 
-const SOURCE = "flowchart LR\n  A --> B";
+/**
+ * A source for each drawing: the inbox draws a source once (`drawOnce`), and each test's drawing is
+ * another.
+ */
+let drawings = 0;
+const sourceOf = (drawing: string) =>
+	`flowchart LR\n  A --> B\n  %% ${(drawings += 1)} ${drawing.length}`;
 
 /** Lets a drawing settle: Mermaid's promise, then a frame for what an observer set off. */
 const settle = () =>
@@ -109,7 +115,9 @@ const drawn = async (
 ) => {
 	drawing = `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${markup}</svg>`;
 	const view = render(
-		<Diagram block={{ type: "diagram", syntax: "mermaid", source: SOURCE, caption: "Retries" }} />,
+		<Diagram
+			block={{ type: "diagram", syntax: "mermaid", source: sourceOf(drawing), caption: "Retries" }}
+		/>,
 	);
 	await settle();
 	return view.container

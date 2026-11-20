@@ -146,7 +146,7 @@
 	color: var(--text-color-kumo-subtle);
 }
 .loopback-markdown :not(pre) > code {
-	font-size: 0.875em;
+	font-size: max(14px, 0.875em);
 	padding: 0.1em 0.35em;
 	border-radius: 4px;
 	background: var(--color-kumo-recessed);
@@ -218,6 +218,61 @@
 .loopback-markdown hr {
 	border: 0;
 	border-top: 1px solid var(--loopback-rule, var(--color-kumo-line));
+}
+
+/*
+ * A plan's markdown, as the plan boards set it (CVB-0, D27-0, D7B-0): each list number in a column of
+ * its own, 24 wide and set to its left, the item's words 16 after it. On a phone, as DDL-0 sets it:
+ * the words 16/25, the number's column 20 wide with 12 after it, blocks and items 14 apart, and its
+ * headings 19/26. The numbers are the list's own (`list-item`), its start and every item's included.
+ */
+.loopback-markdown.loopback-plan ol {
+	list-style: none;
+	padding-left: 32px;
+}
+.loopback-markdown.loopback-plan ol > li {
+	position: relative;
+}
+.loopback-markdown.loopback-plan ol > li::before {
+	content: counter(list-item) ".";
+	position: absolute;
+	left: -32px;
+	width: 20px;
+	color: var(--loopback-label, var(--text-color-kumo-subtle));
+}
+.loopback-markdown.loopback-plan {
+	--prose-leading: 25px;
+}
+.loopback-markdown.loopback-plan > * + *,
+.loopback-markdown.loopback-plan li + li {
+	margin-top: 14px;
+}
+.loopback-markdown.loopback-plan > * + h2 {
+	margin-top: 28px;
+}
+.loopback-markdown.loopback-plan h2 {
+	font-size: 19px;
+	line-height: 26px;
+}
+@media (min-width: 48rem) {
+	.loopback-markdown.loopback-plan ol {
+		padding-left: 40px;
+	}
+	.loopback-markdown.loopback-plan ol > li::before {
+		left: -40px;
+		width: 24px;
+	}
+	.loopback-markdown.loopback-plan {
+		--prose-leading: 28px;
+	}
+	.loopback-markdown.loopback-plan > * + *,
+	.loopback-markdown.loopback-plan li + li {
+		margin-top: 16px;
+	}
+	.loopback-markdown.loopback-plan h2 {
+		font-size: 20px;
+		line-height: 28px;
+	}
 }
 
 /*

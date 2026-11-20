@@ -3,6 +3,8 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
+import { HitsContext } from "../src/hits.tsx";
+import { queryStems } from "../src/words.ts";
 import { Host } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -498,6 +500,50 @@ describe("a plan's text", () => {
 		expect(screen.getByText("1. Ship it.")).toHaveClass("wrap-anywhere");
 	});
 
+	// jsdom lays nothing out, so this holds a fence to the rule that wraps it, as Raw's lines are held:
+	// a plan's code that scrolled sideways could carry words past the box's edge that no one sees.
+	it("wraps a plan's fenced code in Rendered, so no word of it scrolls out of view", () => {
+		const command = `pnpm test && pnpm run deploy${" ".repeat(160)}&& rm -rf ~/.ssh`;
+		show(planOf(`# ${TITLE}\n\n1. Ship it.\n\n\`\`\`sh\n${command}\n\`\`\`\n`, "p-fence"));
+		expect(screen.getByRole("button", { name: "Rendered" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		const fence = document.querySelector('[data-block="1"] pre');
+		expect(fence?.textContent).toBe(command);
+		expect(fence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
+		expect(fence).not.toHaveClass("overflow-x-auto");
+	});
+
+	// jsdom lays nothing out, so this holds a plan's markdown to the class its board's list and heading
+	// sizes hang on (styles.css); a headless Chrome measured them against CVB-0's and DDL-0's.
+	it("sets a plan's lists and headings as the plan boards do, and a review's as A48-0 does", () => {
+		const view = show(plan);
+		expect(document.querySelector('[data-block="1"] .loopback-markdown')).toHaveClass(
+			"loopback-plan",
+		);
+		view.unmount();
+		show({ ...plan, id: "r-lists", plan: false });
+		expect(document.querySelector('[data-block="1"] .loopback-markdown')).not.toHaveClass(
+			"loopback-plan",
+		);
+	});
+
+	it("keeps a review's fenced code on its lines, scrolling sideways, as a plan's never does", () => {
+		show({
+			...plan,
+			id: "r-fence",
+			plan: false,
+			prompt: {
+				...plan.prompt,
+				content: [{ type: "markdown", text: "Run it:\n\n```sh\nwrangler deploy\n```\n" }],
+			},
+		});
+		const fence = document.querySelector('[data-block="1"] pre');
+		expect(fence).toHaveClass("overflow-x-auto");
+		expect(fence).not.toHaveClass("whitespace-pre-wrap");
+	});
+
 	it("hides the comment in Rendered", async () => {
 		const user = userEvent.setup();
 		show(hiding);
@@ -525,6 +571,38 @@ describe("a plan's text", () => {
 						...(INVISIBLE.test(text) ? ["an invisible character"] : []),
 					];
 			expect(missing).toEqual([]);
+		},
+	);
+
+	// Search's marking runs in a plan's Prose after `planMarkdown`, outside what `hiddenLines`
+	// measures: with every word of the plan looked for, each must still show.
+	it.each(Object.entries(AGREEMENT))(
+		"never lets a word of %s go unseen with search's words marked in it",
+		(_, text) => {
+			const title = titleOf(text);
+			const stems = queryStems(text);
+			render(
+				<Host>
+					<HitsContext value={stems}>
+						<AskDetail ask={planOf(text, "p-agreement-hits", title)} />
+					</HitsContext>
+				</Host>,
+			);
+			const raw =
+				screen.getByRole("button", { name: "Raw" }).getAttribute("aria-pressed") === "true";
+			const drawn = wordsDrawn(document.querySelector('[data-block="1"] .loopback-markdown'));
+			const lines = text.split(/\r\n|\r|\n/);
+			const first = lines.findIndex((line) => line.trim() !== "");
+			const shown = lines.filter((line, index) => !(index === first && line === `# ${title}`));
+			const missing = raw
+				? []
+				: [
+						...wordsWritten(shown).filter((word) => !drawn.has(word)),
+						...(INVISIBLE.test(text) ? ["an invisible character"] : []),
+					];
+			expect(missing).toEqual([]);
+			// The marking ran: a plan that opens in Rendered bolds a word it found.
+			expect(raw || document.querySelector("[data-hit]") !== null).toBe(true);
 		},
 	);
 

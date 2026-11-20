@@ -1,14 +1,13 @@
 import {
 	type Anchor,
 	type Block,
-	foldNotes,
 	hasWords,
 	type NoteNode,
 	type NoteTree,
 	plainText,
 	type ReviewAsk,
 } from "@loopbacktools/client";
-import { Fragment, type KeyboardEvent, type ReactNode, use, useId, useMemo, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, use, useId, useState } from "react";
 import { isMe, useMe } from "../people.tsx";
 import { BottomSheet } from "../sheet.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
@@ -38,6 +37,21 @@ export interface Placed {
 export const isDraft = (comment: Placed): comment is Placed & { readonly note: DraftNote } =>
 	"key" in comment.note;
 
+/** Markdown's words as the reader sees them (`plainText`), read once for each text. */
+const readText = new Map<string, string>();
+
+/** How many texts' words are kept: the markdown of the asks on screen, and a few more. */
+const KEPT = 32;
+
+const wordsOf = (text: string): string => {
+	const kept = readText.get(text);
+	if (kept !== undefined) return kept;
+	const words = plainText(text);
+	readText.set(text, words);
+	if (readText.size > KEPT) readText.delete(readText.keys().next().value ?? text);
+	return words;
+};
+
 /**
  * How far into its block a comment is, to list comments as the review reads: a quote by where its
  * words are, lines by the first, a moment by its time, a spot by how far down it is. A comment on a
@@ -45,7 +59,7 @@ export const isDraft = (comment: Placed): comment is Placed & { readonly note: D
  */
 const depthIn = (block: Block | undefined, on: Anchor): number => {
 	if (on.quote !== undefined && block?.type === "markdown") {
-		return Math.max(plainText(block.text).indexOf(on.quote.replace(/\s+/g, " ").trim()), 0);
+		return Math.max(wordsOf(block.text).indexOf(on.quote.replace(/\s+/g, " ").trim()), 0);
 	}
 	if (on.lines !== undefined) return on.lines.start;
 	if (on.time !== undefined) return on.time;
@@ -138,16 +152,6 @@ export const countsOf = (
 	).length,
 	resolved: comments.filter((each) => each.done).length,
 });
-
-/** The comments on a review and the person's draft ones, where each sits, as the review reads. */
-export const useComments = (
-	ask: ReviewAsk,
-	draft: ReturnType<typeof useReviewDraft>,
-): readonly Placed[] => {
-	const me = useMe();
-	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
-	return commentsOf(ask, tree, draft.draft.notes, me);
-};
 
 /** That a comment is resolved: a tick in a soft circle, as B6C-0 marks one. */
 function DoneMark() {
@@ -286,9 +290,9 @@ type Tab = "open" | "resolved";
 const useCommentTabs = (
 	ask: ReviewAsk,
 	draft: ReturnType<typeof useReviewDraft>,
+	comments: readonly Placed[],
 ): { readonly tabs: ReactNode; readonly panel: ReactNode } => {
 	const ids = useId();
-	const comments = useComments(ask, draft);
 	const { composing } = use(ComposingContext);
 	const counts = countsOf(comments, composing?.key);
 	const pins = pinsOf(comments);
@@ -384,12 +388,15 @@ const useCommentTabs = (
 export function CommentsColumn({
 	ask,
 	draft,
+	comments,
 }: {
 	readonly ask: ReviewAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
+	/** The review's comments, as `commentsOf` places them. */
+	readonly comments: readonly Placed[];
 }) {
 	const heading = useId();
-	const { tabs, panel } = useCommentTabs(ask, draft);
+	const { tabs, panel } = useCommentTabs(ask, draft, comments);
 	return (
 		<aside
 			aria-labelledby={heading}
@@ -411,15 +418,18 @@ export function CommentsColumn({
 export function CommentsSheet({
 	ask,
 	draft,
+	comments,
 	open,
 	onClose,
 }: {
 	readonly ask: ReviewAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
+	/** The review's comments, as `commentsOf` places them. */
+	readonly comments: readonly Placed[];
 	readonly open: boolean;
 	readonly onClose: () => void;
 }) {
-	const { tabs, panel } = useCommentTabs(ask, draft);
+	const { tabs, panel } = useCommentTabs(ask, draft, comments);
 	return (
 		<BottomSheet open={open} onClose={onClose} title="Comments" actions={tabs}>
 			{panel}

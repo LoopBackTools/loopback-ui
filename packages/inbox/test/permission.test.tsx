@@ -228,6 +228,39 @@ describe("a permission prompt", () => {
 		expect(rows()).toEqual([["replace_all", "false"]]);
 	});
 
+	it("shows an edit that only adds the line break at the end of a file, as git marks it", () => {
+		show(
+			prompt("p-newline", "Edit src/webhooks/retry.ts?", {
+				tool: "Edit",
+				input: JSON.stringify({
+					file_path: `${CWD}/src/webhooks/retry.ts`,
+					old_string: BACKOFF,
+					new_string: `${BACKOFF}\n`,
+				}),
+				cwd: CWD,
+			}),
+		);
+		expect(removed()).toEqual([BACKOFF]);
+		expect(added()).toEqual([BACKOFF]);
+		expect(screen.getByText("No newline at end of file")).toBeVisible();
+	});
+
+	it("shows an edit that only turns CRLF line endings into LF, each carriage return drawn", () => {
+		show(
+			prompt("p-crlf", "Edit src/webhooks/retry.ts?", {
+				tool: "Edit",
+				input: JSON.stringify({
+					file_path: `${CWD}/src/webhooks/retry.ts`,
+					old_string: "const a = 1;\r\nconst b = 2;\r\n",
+					new_string: "const a = 1;\nconst b = 2;\n",
+				}),
+				cwd: CWD,
+			}),
+		);
+		expect(removed()).toEqual(["const a = 1;\u240D", "const b = 2;\u240D"]);
+		expect(added()).toEqual(["const a = 1;", "const b = 2;"]);
+	});
+
 	it("shows a Write's whole file, every line of it, under its path", () => {
 		show(write);
 		expect(screen.getByText("billing-api/src/lines.ts")).toBeVisible();

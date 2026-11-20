@@ -119,6 +119,29 @@ describe("a draft on a new version", () => {
 		expect(next.notes.map((n) => n.on.quote)).toEqual(["and still returns 200"]);
 	});
 
+	it("follows a draft quote to the block that holds its words now", () => {
+		const before: Block[] = [
+			{ type: "markdown", text: "It sends it to RETRIES and still returns 200." },
+		];
+		// Round 2 puts a paragraph first: the quoted words are unchanged, in block 2.
+		const after: Block[] = [{ type: "markdown", text: "Context added in round 2." }, ...before];
+		expect(keptOnVersion(draft({ notes: [n1] }), 2, after, before).notes).toEqual([
+			{ ...n1, on: { block: 2, quote: "and still returns 200" } },
+		]);
+	});
+
+	it("keeps a draft quote where it was while that block still holds it", () => {
+		const twice: Block[] = [
+			{ type: "markdown", text: "It still returns 200." },
+			{ type: "markdown", text: "And here it still returns 200 too." },
+		];
+		const onSecond: DraftNote = {
+			...onQuote("still returns 200"),
+			on: { block: 2, quote: "still returns 200" },
+		};
+		expect(keptOnVersion(draft({ notes: [onSecond] }), 2, twice, twice).notes).toEqual([onSecond]);
+	});
+
 	it("keeps the comment and the replies, and drops a note on a block the new version doesn't have", () => {
 		const kept = keptOnVersion(
 			draft({
@@ -163,6 +186,21 @@ describe("a draft's place in a part, on a new version", () => {
 	it("keeps a comment on lines of a part the new version left as it was", () => {
 		const v2 = [...v1, { type: "markdown", text: "A note added after it." } as const];
 		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v2, v1).notes).toEqual([onLines]);
+	});
+
+	it("follows a comment on lines of a part that only moved", () => {
+		const v2 = [{ type: "markdown", text: "A note added before it." } as const, ...v1];
+		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v2, v1).notes).toEqual([
+			{ ...onLines, on: { ...onLines.on, block: 2 } },
+		]);
+	});
+
+	it("follows a comment on a whole part that only moved", () => {
+		const onPart: DraftNote = { key: "d1", on: { block: 1 }, text: "Split this file." };
+		const v2 = [{ type: "markdown", text: "A note added before it." } as const, ...v1];
+		expect(keptOnVersion(draft({ notes: [onPart] }), 2, v2, v1).notes).toEqual([
+			{ ...onPart, on: { block: 2 } },
+		]);
 	});
 
 	it("drops a comment on a place in a part when it can't tell what the part was", () =>

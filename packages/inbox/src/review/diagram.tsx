@@ -2,6 +2,7 @@ import type { DiagramBlock } from "@loopbacktools/client";
 import type { MermaidConfig } from "mermaid";
 import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CodeLines } from "./code.tsx";
+import { type DotAnswer, type DotAsked, FONT } from "./dot.ts";
 import { Caption } from "./media.tsx";
 
 /**
@@ -421,9 +422,6 @@ export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | 
 	return MERMAID_NODE.exec(node.id)?.[1];
 };
 
-/** The font every diagram is set in: the page's sans, as all its text is. */
-const FONT = "system-ui, sans-serif";
-
 /**
  * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than
  * HTML in a `foreignObject` (which `cleanSvg` takes out), flat, and in the inbox's greys
@@ -563,29 +561,8 @@ export const mermaidConfig = (defaults: object): MermaidConfig => {
 	};
 };
 
-/**
- * Dot's defaults, as Mermaid's: a source's own attributes still win. Graphviz sizes in points, which
- * the page draws at 4/3 of a pixel: 11.25 is 15px, and 10.5 is 14px.
- */
-const DOT = {
-	graphAttributes: { bgcolor: "transparent", fontname: FONT, fontcolor: "#d4d4d8" },
-	nodeAttributes: {
-		fontname: FONT,
-		fontsize: 11.25,
-		fontcolor: "#f5f5f5",
-		color: "#6b6b72",
-		style: "filled",
-		fillcolor: "#1c1d22",
-	},
-	edgeAttributes: { fontname: FONT, fontsize: 10.5, fontcolor: "#a1a1a6", color: "#8b8b93" },
-};
-
-/**
- * Mermaid and Graphviz, loaded the first time a diagram needs them, so the inbox carries neither
- * until one shows.
- */
+/** Mermaid, loaded the first time a diagram needs it, so the inbox carries it only once one shows. */
 let mermaid: Promise<typeof import("mermaid").default> | undefined;
-let graphviz: Promise<Awaited<ReturnType<typeof import("@viz-js/viz").instance>>> | undefined;
 let drawn = 0;
 
 const loadMermaid = () => {
@@ -596,10 +573,42 @@ const loadMermaid = () => {
 	return mermaid;
 };
 
-const loadGraphviz = () => {
-	graphviz ??= import("@viz-js/viz").then(({ instance }) => instance());
-	return graphviz;
-};
+/**
+ * How long Graphviz may take over a dot source, once it has started on it, before its source shows
+ * instead: dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a
+ * minute or more.
+ */
+export const DOT_DEADLINE = 2_000;
+
+/**
+ * A dot source laid out as SVG, in a worker of its own (`dot-worker.ts`), so the page never waits on
+ * Graphviz: past `DOT_DEADLINE` the worker is stopped, and it fails, as a source that can't be drawn
+ * does.
+ */
+const layOutDot = (source: string): Promise<string> =>
+	new Promise((resolve, reject) => {
+		const worker = new Worker(new URL("./dot-worker.js", import.meta.url), { type: "module" });
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		const settle = (done: () => void) => {
+			clearTimeout(deadline);
+			worker.terminate();
+			done();
+		};
+		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
+			if (data.type === "started") {
+				deadline = setTimeout(
+					() => settle(() => reject(new Error("Graphviz took too long."))),
+					DOT_DEADLINE,
+				);
+			} else if (data.type === "drawn") settle(() => resolve(data.svg));
+			else settle(() => reject(new Error("Graphviz refused it.")));
+		});
+		worker.addEventListener("error", () =>
+			settle(() => reject(new Error("Graphviz couldn't be started."))),
+		);
+		const asked: DotAsked = { source };
+		worker.postMessage(asked, []);
+	});
 
 /** A diagram's source drawn as SVG, cleaned; it fails if the source can't be drawn. */
 const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
@@ -608,10 +617,31 @@ const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGEl
 	const svg =
 		syntax === "mermaid"
 			? (await (await loadMermaid()).render(`loopback-diagram-${(drawn += 1)}`, source)).svg
-			: (await loadGraphviz()).renderString(source, { format: "svg", engine: "dot", ...DOT });
+			: await layOutDot(source);
 	const cleaned = cleanSvgElement(svg);
 	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) throw new Error("Not an SVG.");
 	return cleaned;
+};
+
+/** Each source drawn, or failing to be, by its syntax and its text. */
+const drawings = new Map<string, Promise<SVGSVGElement>>();
+
+/** How many drawings are kept: those of the asks on screen, and a few more. */
+const DRAWINGS_KEPT = 32;
+
+/**
+ * A diagram's source drawn once, however often it is shown: a turn of the ask draws its view afresh,
+ * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn,
+ * or took too long, isn't tried again either.
+ */
+const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
+	const key = `${syntax}\n${source}`;
+	const kept = drawings.get(key);
+	if (kept !== undefined) return kept;
+	const drawing = draw(syntax, source);
+	drawings.set(key, drawing);
+	if (drawings.size > DRAWINGS_KEPT) drawings.delete(drawings.keys().next().value ?? key);
+	return drawing;
 };
 
 /**
@@ -635,7 +665,7 @@ export function Diagram({
 	const of = `${syntax}\n${source}`;
 	useEffect(() => {
 		let current = true;
-		draw(syntax, source).then(
+		drawOnce(syntax, source).then(
 			(svg) => {
 				if (current) setResult({ of, svg });
 			},

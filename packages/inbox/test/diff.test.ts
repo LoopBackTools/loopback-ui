@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDiff, splitPath } from "../src/diff.ts";
+import { diffFiles, parseDiff, splitPath } from "../src/diff.ts";
 
 const TWO_FILES = `diff --git a/src/retry.ts b/src/retry.ts
 index 3b18e51..a9f2c07 100644
@@ -20,15 +20,30 @@ new file mode 100644
 +export default {};
 `;
 
+describe("a diff's files, read once", () => {
+	it("reads a diff's text once, however often its files are asked for", () => {
+		const first = diffFiles(TWO_FILES);
+		expect(first).toEqual(parseDiff(TWO_FILES));
+		expect(diffFiles(TWO_FILES)).toBe(first);
+		// The same text, read from another string, as a refetched ask carries it.
+		expect(diffFiles(TWO_FILES.split("\n").join("\n"))).toBe(first);
+	});
+
+	it("reads it again for another filename, which may name its one file", () => {
+		const one = "@@ -1 +1 @@\n-a\n+b\n";
+		expect(diffFiles(one, "x.ts")[0]?.path).toBe("x.ts");
+		expect(diffFiles(one, "y.ts")[0]?.path).toBe("y.ts");
+	});
+});
+
 describe("reading a diff", () => {
 	it("reads each file of a git diff: its path, its hunks, and every line numbered on its sides", () => {
 		const [retry, consumer, ...rest] = parseDiff(TWO_FILES);
 		expect(rest).toEqual([]);
-		expect(retry).toMatchObject({ path: "src/retry.ts", change: "modified", added: 2, removed: 1 });
-		expect(retry?.hunks[0]).toMatchObject({
-			range: "@@ -14,4 +14,5 @@",
-			section: "export default {",
-		});
+		expect(retry).toMatchObject({ path: "src/retry.ts", added: 2, removed: 1 });
+		expect(retry).not.toHaveProperty("change");
+		expect(retry?.hunks[0]).toMatchObject({ range: "@@ -14,4 +14,5 @@" });
+		expect(retry?.hunks[0]).not.toHaveProperty("section");
 		expect(retry?.hunks[0]?.lines.map(({ kind, old, new: next }) => [kind, old, next])).toEqual([
 			["context", 14, 14],
 			["removed", 15, undefined],
@@ -38,7 +53,6 @@ describe("reading a diff", () => {
 		]);
 		expect(consumer).toMatchObject({
 			path: "src/consumer.ts",
-			change: "added",
 			added: 2,
 			removed: 0,
 		});
@@ -88,8 +102,8 @@ rename to b.ts
 +export const b = 1;
 `;
 		const [deleted, renamed] = parseDiff(diff);
-		expect(deleted).toMatchObject({ path: "old.ts", change: "deleted", removed: 1 });
-		expect(renamed).toMatchObject({ path: "b.ts", from: "a.ts", change: "renamed" });
+		expect(deleted).toMatchObject({ path: "old.ts", removed: 1 });
+		expect(renamed).toMatchObject({ path: "b.ts", from: "a.ts" });
 	});
 
 	it("keeps numbering a hunk whose range says too few lines, as an agent's own can", () => {

@@ -1,6 +1,6 @@
 import type { Block } from "@loopbacktools/client";
-import { Fragment, useMemo, useState } from "react";
-import { type DiffFile, hiddenBetween, parseDiff, splitPath } from "./diff.ts";
+import { Fragment, memo, useState } from "react";
+import { type DiffFile, diffFiles, hiddenBetween, splitPath } from "./diff.ts";
 import { PlainCode } from "./review/code.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
@@ -267,6 +267,7 @@ const EDIT_TEXT = {
  * and no numbers, as an edit's strings carry no place in their file. Each line is 30 high, its sign
  * in a 44-wide column, then its words at 15/22, wrapping where they run past the box, as nothing of a
  * tool call is cut. A removed line is a deletion and an added one an insertion, to a screen reader.
+ * A line no line break ends says so under it, as git does.
  */
 function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
 	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
@@ -277,19 +278,27 @@ function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
 				return (
 					// Lines never move within an edit: their place is their identity.
 					// oxlint-disable-next-line react/no-array-index-key
-					<div key={at} className={`flex min-h-[30px] items-start ${EDIT_ROW[line.kind]}`}>
-						<span
-							aria-hidden
-							className={`w-11 shrink-0 py-1 text-center text-[15px] leading-[22px] ${EDIT_SIGN[line.kind]}`}
-						>
-							{SIGN[line.kind]}
-						</span>
-						<Words
-							className={`loopback-code min-w-0 flex-1 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
-						>
-							{line.text === "" ? " " : line.text}
-						</Words>
-					</div>
+					<Fragment key={at}>
+						<div className={`flex min-h-[30px] items-start ${EDIT_ROW[line.kind]}`}>
+							<span
+								aria-hidden
+								className={`w-11 shrink-0 py-1 text-center text-[15px] leading-[22px] ${EDIT_SIGN[line.kind]}`}
+							>
+								{SIGN[line.kind]}
+							</span>
+							<Words
+								className={`loopback-code min-w-0 flex-1 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
+							>
+								{line.text === "" ? " " : line.text}
+							</Words>
+						</div>
+						{line.noNewline === true ? (
+							// As git marks the line before: the edit adds or takes away the file's last line break.
+							<p className="py-1 pl-11 text-[14px] leading-5 text-(--loopback-diff-number,#8b8b93)">
+								No newline at end of file
+							</p>
+						) : null}
+					</Fragment>
 				);
 			})}
 		</div>
@@ -300,9 +309,10 @@ function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
  * A diff block, as AYI-0 draws one: each file it changes under its path, its lines in one column. A
  * diff that can't be read as one is shown as it came. `onLine` and `marked` number lines as the
  * contract's `diffLines` does: a removed line by its old number, an added or unchanged one by its new.
- * An `edit` is drawn as DLN-0 draws one.
+ * An `edit` is drawn as DLN-0 draws one. Drawn again only when one of those changes: a diff of
+ * thousands of lines isn't drawn again for each key the person types beside it.
  */
-export function DiffBlock({
+export const DiffBlock = memo(function DiffBlock({
 	block,
 	edit = false,
 	...picks
@@ -311,7 +321,7 @@ export function DiffBlock({
 	/** Whether it is an edit's diff, drawn as DLN-0 draws one (`EditLines`), with no picks. */
 	readonly edit?: boolean;
 } & LinePicks) {
-	const files = useMemo(() => parseDiff(block.diff, block.filename), [block.diff, block.filename]);
+	const files = diffFiles(block.diff, block.filename);
 	if (edit) return <EditLines files={files} />;
 	if (files.length === 0) {
 		return (
@@ -332,4 +342,4 @@ export function DiffBlock({
 			))}
 		</div>
 	);
-}
+});

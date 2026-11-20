@@ -110,6 +110,15 @@ function NotesUnder({
 }
 
 /**
+ * A plan's elements: its fenced code wraps, so every word of a command it hands Claude Code shows
+ * inside the box, as Raw's lines do.
+ */
+const planComponents: Components = {
+	...markdownComponents,
+	pre: ({ node }) => <PlainCode code={fencedOf(node)} wrap />,
+};
+
+/**
  * The markdown's elements with what `marking` hangs on them: each passage a comment quotes, with its
  * comments drawn under it (inside it, for a list item or a cell), and the comments no passage holds
  * whole at the block's end. Made once, so each render keeps the same elements, and a comment being
@@ -145,8 +154,9 @@ const passageComponents: Components = {
 	aside: ({ node }) => <NotesUnder keys={notesOf(node)} placed={false} />,
 };
 
-/** Markdown's elements where a review's comments are drawn in it. */
+/** Markdown's elements where a review's comments are drawn in it, and a plan's. */
 const markedComponents: Components = { ...markdownComponents, ...passageComponents };
+const markedPlanComponents: Components = { ...planComponents, ...passageComponents };
 
 /**
  * Which of an action's steps the person has ticked, by each step's number (its list items counted
@@ -347,8 +357,9 @@ const CHECKING = [checking];
  * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
  * progress. With `plan`, it is a plan's, drawn with `planMarkdown`: an HTML comment in it draws as
  * nothing, the heading its title was taken from is left out, and each link keeps the href its URL
- * transform leaves, exactly as `hiddenLines` measures. In an ask opened from search, the words it
- * looked for are bold (`useHits`), outside code, as a last step `planMarkdown` never takes.
+ * transform leaves, exactly as `hiddenLines` measures; its fenced code wraps, so none of it scrolls
+ * out of view. In an ask opened from search, the words it looked for are bold (`useHits`), outside
+ * code, as a last step `planMarkdown` never takes.
  */
 export function Prose({
 	text,
@@ -419,9 +430,13 @@ export function Prose({
 						? stepComponents
 						: checklists
 							? liveComponents
-							: marked.length === 0
-								? markdownComponents
-								: markedComponents
+							: pipeline !== undefined
+								? marked.length === 0
+									? planComponents
+									: markedPlanComponents
+								: marked.length === 0
+									? markdownComponents
+									: markedComponents
 				}
 			>
 				{text}
@@ -429,7 +444,7 @@ export function Prose({
 		);
 	}, [text, quoted, steps, checklists, title, looked]);
 	return (
-		<div className={`loopback-markdown ${className}`}>
+		<div className={`loopback-markdown ${title === undefined ? "" : "loopback-plan"} ${className}`}>
 			<UnderContext value={under ?? null}>
 				<TicksContext value={ticks ?? null}>{drawn}</TicksContext>
 			</UnderContext>
@@ -462,6 +477,19 @@ function CodeBlock({
 	onLine,
 	marked,
 }: { readonly block: Extract<Block, { type: "code" }> } & LinePicks) {
+	// A code block's lines are all on the new side of one file. Made again only when the picks are, so
+	// its lines are drawn again only then.
+	const pick = useMemo(
+		() =>
+			onLine === undefined
+				? {}
+				: { onLine: (line: number, extend: boolean) => onLine(line, "new", extend, 0) },
+		[onLine],
+	);
+	const marks = useMemo(
+		() => (marked === undefined ? {} : { marked: (line: number) => marked(line, "new", 0) }),
+		[marked],
+	);
 	return (
 		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
 			<div className="flex min-h-8 items-center gap-3">
@@ -473,10 +501,8 @@ function CodeBlock({
 			<CodeLines
 				code={block.code}
 				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
-				{...(onLine === undefined
-					? {}
-					: { onLine: (line, extend) => onLine(line, "new", extend, 0) })}
-				{...(marked === undefined ? {} : { marked: (line) => marked(line, "new", 0) })}
+				{...pick}
+				{...marks}
 			/>
 		</figure>
 	);
@@ -512,10 +538,15 @@ export function BlockView({
 			return block.filename === undefined ? (
 				<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
 			) : (
-				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line. The file
-				// is named to a screen reader, not on screen.
-				<section aria-label={block.filename} className="flex flex-col gap-4">
-					<hr className="mb-2 border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))" />
+				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line, or a
+				// plan's on a phone 20, as DDL-0 sets it. The file is named to a screen reader, not on screen.
+				<section
+					aria-label={block.filename}
+					className={`flex flex-col ${plan === undefined ? "gap-4" : "gap-3.5 md:gap-4"}`}
+				>
+					<hr
+						className={`${plan === undefined ? "mb-2" : "mb-1.5 md:mb-2"} border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))`}
+					/>
 					<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
 				</section>
 			);

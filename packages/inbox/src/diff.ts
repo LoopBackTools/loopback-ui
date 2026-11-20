@@ -6,14 +6,14 @@ export interface DiffLine {
 	/** Its number in the new file; none for a removed line, or where the diff gave no numbers. */
 	readonly new?: number;
 	readonly text: string;
+	/** That no line break ends it: git's "\ No newline at end of file" follows it. */
+	readonly noNewline?: true;
 }
 
 /** A run of changed lines and the context around them. */
 export interface Hunk {
 	/** `@@ -14,9 +14,13 @@`, or empty for changes the diff gave without one. */
 	readonly range: string;
-	/** What git names the hunk by, after its range: the enclosing function, say. */
-	readonly section?: string;
 	readonly lines: readonly DiffLine[];
 }
 
@@ -23,7 +23,6 @@ export interface DiffFile {
 	readonly path: string;
 	/** Where it was, for one renamed. */
 	readonly from?: string;
-	readonly change: "modified" | "added" | "deleted" | "renamed";
 	readonly binary: boolean;
 	readonly hunks: readonly Hunk[];
 	readonly added: number;
@@ -33,12 +32,11 @@ export interface DiffFile {
 interface Building {
 	path: string | undefined;
 	from: string | undefined;
-	change: DiffFile["change"];
 	binary: boolean;
-	hunks: { range: string; section: string | undefined; lines: DiffLine[] }[];
+	hunks: { range: string; lines: DiffLine[] }[];
 }
 
-const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
+const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 /** A path as git writes it: without its `a/` or `b/`, and nothing for `/dev/null`. */
 const pathOf = (raw: string): string | undefined => {
@@ -52,13 +50,8 @@ const finish = (file: Building, fallback: string | undefined): DiffFile => {
 	return {
 		path: file.path ?? file.from ?? fallback ?? "",
 		...(file.from !== undefined && file.from !== file.path ? { from: file.from } : {}),
-		change: file.change,
 		binary: file.binary,
-		hunks: file.hunks.map(({ range, section, lines: hunkLines }) => ({
-			range,
-			...(section === undefined || section === "" ? {} : { section }),
-			lines: hunkLines,
-		})),
+		hunks: file.hunks.map(({ range, lines: hunkLines }) => ({ range, lines: hunkLines })),
 		added: lines.filter((line) => line.kind === "added").length,
 		removed: lines.filter((line) => line.kind === "removed").length,
 	};
@@ -85,7 +78,6 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 		const made: Building = {
 			path: undefined,
 			from: undefined,
-			change: "modified",
 			binary: false,
 			hunks: [],
 		};
@@ -114,40 +106,32 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 		if (raw.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true && done) {
 			const current = file !== undefined && file.hunks.length === 0 ? file : start();
 			const from = pathOf(raw.slice(4));
-			if (from === undefined) current.change = "added";
-			else current.from = from;
+			if (from !== undefined) current.from = from;
 			continue;
 		}
 		if (raw.startsWith("+++ ") && file !== undefined && file.hunks.length === 0) {
 			const path = pathOf(raw.slice(4));
-			if (path === undefined) file.change = "deleted";
-			else file.path = path;
+			if (path !== undefined) file.path = path;
 			continue;
 		}
 		if (file !== undefined && hunk === undefined) {
-			if (raw.startsWith("new file mode")) {
-				file.change = "added";
-				continue;
-			}
-			if (raw.startsWith("deleted file mode")) {
-				file.change = "deleted";
-				continue;
-			}
 			if (raw.startsWith("rename from ")) {
 				file.from = raw.slice("rename from ".length);
-				file.change = "renamed";
 				continue;
 			}
 			if (raw.startsWith("rename to ")) {
 				file.path = raw.slice("rename to ".length);
-				file.change = "renamed";
 				continue;
 			}
 			if (raw.startsWith("Binary files ") || raw === "GIT binary patch") {
 				file.binary = true;
 				continue;
 			}
-			if (/^(index |similarity index |dissimilarity index |old mode |new mode |copy )/.test(raw)) {
+			if (
+				/^(index |similarity index |dissimilarity index |old mode |new mode |new file mode|deleted file mode|copy )/.test(
+					raw,
+				)
+			) {
 				continue;
 			}
 		}
@@ -159,15 +143,18 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 			next = Number(range[3]);
 			newLeft = range[4] === undefined ? 1 : Number(range[4]);
 			numbered = true;
-			hunk = {
-				range: raw.slice(0, raw.indexOf("@@", 2) + 2),
-				section: range[5]?.trim(),
-				lines: [],
-			};
+			hunk = { range: raw.slice(0, raw.indexOf("@@", 2) + 2), lines: [] };
 			current.hunks.push(hunk);
 			continue;
 		}
-		if (raw.startsWith("\\")) continue; // "\ No newline at end of file"
+		if (raw.startsWith("\\")) {
+			// "\ No newline at end of file", after the line it is about.
+			const last = hunk?.lines.at(-1);
+			if (hunk !== undefined && last !== undefined) {
+				hunk.lines[hunk.lines.length - 1] = { ...last, noNewline: true };
+			}
+			continue;
+		}
 		const sign = raw.charAt(0);
 		if (sign !== "+" && sign !== "-" && sign !== " " && raw !== "") continue;
 		if (hunk === undefined) {
@@ -175,7 +162,7 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 			if (raw === "") continue;
 			const current = file ?? start();
 			numbered = false;
-			hunk = { range: "", section: undefined, lines: [] };
+			hunk = { range: "", lines: [] };
 			current.hunks.push(hunk);
 		}
 		const text = raw.slice(1);
@@ -209,6 +196,30 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 		.filter((built) => built.binary || built.hunks.some((each) => each.lines.length > 0));
 	const single = read.length === 1 ? filename : undefined;
 	return read.map((built) => finish(built, single ?? filename));
+};
+
+/** Diffs' files as read, by the diff's text and then the filename it was given. */
+const read = new Map<string, Map<string | undefined, readonly DiffFile[]>>();
+
+/** How many diffs' files are kept: those of the asks on screen, and a few more. */
+const KEPT = 32;
+
+/**
+ * A diff's files (`parseDiff`), read once for its text however often they are asked for: by its
+ * view, by the comments on its lines, and on every keystroke the person types beside it.
+ */
+export const diffFiles = (diff: string, filename?: string): readonly DiffFile[] => {
+	let named = read.get(diff);
+	if (named === undefined) {
+		named = new Map();
+		read.set(diff, named);
+		if (read.size > KEPT) read.delete(read.keys().next().value ?? diff);
+	}
+	const kept = named.get(filename);
+	if (kept !== undefined) return kept;
+	const files = parseDiff(diff, filename);
+	named.set(filename, files);
+	return files;
 };
 
 /**

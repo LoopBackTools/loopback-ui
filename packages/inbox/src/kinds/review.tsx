@@ -22,6 +22,7 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -32,7 +33,7 @@ import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
-import { parseDiff } from "../diff.ts";
+import { diffFiles } from "../diff.ts";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
@@ -179,26 +180,33 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 	return [offer, () => offerOf(null)];
 };
 
+/** The lines a comment is on, as its anchor names them. */
+type Lines = NonNullable<Anchor["lines"]>;
+
 /**
  * Whether a comment's lines take in `line`, on `side` (a code block's are on the new side), in the
  * file `file` of a diff of several, which a comment on one names (`filesOf`). One that names no
  * file, as none did before notes could, takes in that line of every file.
  */
-const covers = (on: Anchor, line: number, side: "old" | "new", file: string | undefined): boolean =>
-	on.lines !== undefined &&
-	(on.lines.side ?? "new") === side &&
-	(on.lines.file === undefined || on.lines.file === file) &&
-	line >= on.lines.start &&
-	line <= on.lines.end;
+const covers = (
+	lines: Lines,
+	line: number,
+	side: "old" | "new",
+	file: string | undefined,
+): boolean =>
+	(lines.side ?? "new") === side &&
+	(lines.file === undefined || lines.file === file) &&
+	line >= lines.start &&
+	line <= lines.end;
 
 /**
  * The files lines of a block can be in, as a comment on them names each, by its place: in a diff of
  * several files, which number their lines each from its own start, the path of each, as the diff
- * names it now (`parseDiff`); in a diff of one file, or any other block, none.
+ * names it now (`diffFiles`); in a diff of one file, or any other block, none.
  */
 const filesOf = (block: Block): readonly string[] => {
 	if (block.type !== "diff") return [];
-	const files = parseDiff(block.diff, block.filename);
+	const files = diffFiles(block.diff, block.filename);
 	return files.length > 1 ? files.map((file) => file.path) : [];
 };
 
@@ -545,6 +553,10 @@ export function Commented({
 	readonly closed?: ClosedParts;
 }) {
 	const live = ask.status === "awaiting_human";
+	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
+	// has nothing to comment on, only the dock's box to ask back with.
+	const { decide } = useMoves(ask);
+	const commenting = live && decide;
 	const snapshotId = useId();
 	// Whether a closed review's comments, folded into the line that counts them, are opened out.
 	const [unfolded, setUnfolded] = useState(false);
@@ -557,7 +569,7 @@ export function Commented({
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,
 	);
-	const [offer, dropOffer] = useSelectionOffer(live);
+	const [offer, dropOffer] = useSelectionOffer(commenting);
 	const [moments] = useState(momentsStore);
 	const [sheet, setSheet] = useState(false);
 	const { content } = ask.prompt;
@@ -578,7 +590,8 @@ export function Commented({
 	// A closed review's comments are drawn, all in full as they are all done, once the line that
 	// counts them is opened; a phone opens them in their sheet instead.
 	const drawnClosed = closed !== undefined && mode !== "phone" && unfolded;
-	const comments = commentsOf(ask, tree, drafts, me);
+	// Placed once for what they depend on: a key typed in the dock's box moves none of them.
+	const comments = useMemo(() => commentsOf(ask, tree, drafts, me), [ask, tree, drafts, me]);
 	// A closed review pins every comment with a spot, done as they all are.
 	const pins = pinsOf(
 		closed === undefined ? comments : comments.map((each) => ({ ...each, done: false })),
@@ -661,6 +674,45 @@ export function Commented({
 			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
 		};
 
+	/**
+	 * The comments drawn as open on block `number`: a closed review's are all done, and all drawn as an
+	 * open one is, once opened out.
+	 */
+	const openAt = (number: number): readonly Placed[] => {
+		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
+		return closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
+	};
+
+	// Each block's lines are marked where its open comments are on them, and picked for a new one, by
+	// functions made again only when those lines or the content change: a block of thousands of lines
+	// is then drawn again only when its marks do, not for each key the person types.
+	const lineKey = JSON.stringify(
+		content.map((_, index) =>
+			openAt(index + 1).flatMap((each) => (each.on.lines === undefined ? [] : [each.on.lines])),
+		),
+	);
+	const lineMarks = useMemo(() => {
+		const marked = JSON.parse(lineKey) as readonly (readonly Lines[])[];
+		return content.map((block, index) => {
+			const files = filesOf(block);
+			const on = marked[index] ?? [];
+			return (line: number, side: "old" | "new", file: number) =>
+				on.some((lines) => covers(lines, line, side, files[file]));
+		});
+	}, [content, lineKey]);
+	const picking = useRef(onLine);
+	useLayoutEffect(() => {
+		picking.current = onLine;
+	});
+	const linePicks = useMemo(
+		() =>
+			content.map(
+				(block, index) => (line: number, side: "old" | "new", extend: boolean, file: number) =>
+					picking.current(index + 1, block)(line, side, extend, file),
+			),
+		[content],
+	);
+
 	const card = (comment: Placed, placed: boolean) => (
 		<NoteCard
 			key={comment.id}
@@ -688,16 +740,15 @@ export function Commented({
 		// Whether its words are drawn, to select and to underline a comment's quote in.
 		const worded = written === undefined && block.type === "markdown";
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
-		// A closed review's comments are all done, and all drawn as an open one is, once opened out.
-		const open =
-			closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
+		const open = openAt(number);
 		const quoted = worded ? open.filter((each) => each.on.quote !== undefined) : [];
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
 		const pinned = open.filter((each) => each.on.point !== undefined);
 		const byId = new Map(open.map((each) => [each.id, each]));
-		const files = filesOf(block);
+		const marked = lineMarks[index];
+		const picked = linePicks[index];
 		const hooks: BlockHooks = {
-			marked: (line, side, file) => open.some((each) => covers(each.on, line, side, files[file])),
+			...(marked === undefined ? {} : { marked }),
 			...(quoted.length === 0
 				? {}
 				: {
@@ -722,9 +773,9 @@ export function Commented({
 							),
 						),
 					}),
-			...(live
+			...(commenting
 				? {
-						onLine: onLine(number, block),
+						...(picked === undefined ? {} : { onLine: picked }),
 						onSpot: (spot) => {
 							const region = block.type === "image" ? regionAt(block, spot) : undefined;
 							begin({
@@ -743,10 +794,10 @@ export function Commented({
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
 				key={index}
 				data-block={number}
-				{...(live && worded ? { "data-quotable": number } : {})}
+				{...(commenting && worded ? { "data-quotable": number } : {})}
 				className="relative flex flex-col gap-3"
 			>
-				{live ? (
+				{commenting ? (
 					// For the keyboard, which can't select words or point at a spot: a comment on the whole
 					// part, its button shown only while it has focus.
 					<button
@@ -759,7 +810,7 @@ export function Commented({
 					</button>
 				) : null}
 				{written ?? <BlockView block={block} hooks={hooks} plan={plan} />}
-				{live && block.type === "video" ? (
+				{commenting && block.type === "video" ? (
 					<MomentButton
 						moments={moments}
 						block={number}
@@ -880,7 +931,9 @@ export function Commented({
 							),
 						}
 					: {})}
-				{...(mode === "side" ? { aside: <CommentsColumn ask={ask} draft={draft} /> } : {})}
+				{...(mode === "side"
+					? { aside: <CommentsColumn ask={ask} draft={draft} comments={comments} /> }
+					: {})}
 			>
 				<header className="flex flex-col">
 					<CardHeader
@@ -946,7 +999,13 @@ export function Commented({
 				{closed === undefined ? <Thread ask={ask} notesShown /> : closed.after}
 			</Frame>
 			{mode === "phone" ? (
-				<CommentsSheet ask={ask} draft={draft} open={sheet} onClose={() => showSheet(false)} />
+				<CommentsSheet
+					ask={ask}
+					draft={draft}
+					comments={comments}
+					open={sheet}
+					onClose={() => showSheet(false)}
+				/>
 			) : null}
 		</ComposingContext>
 	);

@@ -107,34 +107,55 @@ const unchanged = (before: Block | undefined, now: Block): boolean =>
 	before !== undefined && JSON.stringify(before) === JSON.stringify(now);
 
 /**
- * Whether a draft comment still fits the new version, as the person meant it.
+ * Where a draft comment sits on the new version, as the person meant it, or `undefined` where the new
+ * version can't hold it.
  *
- * - A quote, or a diagram's node, is found by what it says, wherever it has moved to: it holds while
- *   the new version still has it.
- * - A comment on a whole part holds while that part is still the same kind of part.
- * - A place in a part (lines, a spot, a moment, an image's region) holds only where the part is as
- *   it was in `before`, the content the comment was written on. The new version may still number
- *   those lines, or have that spot, with other things there. Where `before` isn't known, the place
- *   can't be checked, and doesn't hold.
+ * - A quote is found by what it says, wherever it has moved to: in the part it was on while that
+ *   part still holds it, else in the first part that does.
+ * - A place in a part (lines, a spot, a moment, an image's region, a diagram's node) holds where the
+ *   part is as it was in `before`, the content the comment was written on: in its place, or wherever
+ *   that same part has moved to. The new version may still number those lines, or have that spot,
+ *   with other things there. A diagram's node also holds while the diagram in its place still names
+ *   it. Where `before` isn't known, the place can't be checked, and doesn't hold.
+ * - A comment on a whole part follows that part where it only moved, and otherwise holds while the
+ *   part in its place is still the same kind of part.
  */
-const holds = (note: DraftNote, content: readonly Block[], before?: readonly Block[]): boolean => {
-	const block = content[note.on.block - 1];
-	if (block === undefined || anchorProblem(block, note.on) !== null) return false;
+const heldAt = (
+	note: DraftNote,
+	content: readonly Block[],
+	before?: readonly Block[],
+): Anchor | undefined => {
+	const fits = (block: number): boolean => {
+		const now = content[block - 1];
+		return now !== undefined && anchorProblem(now, { ...note.on, block }) === null;
+	};
+	const at = (block: number): Anchor | undefined =>
+		fits(block) ? (block === note.on.block ? note.on : { ...note.on, block }) : undefined;
 	const { quote, lines, point, time, region } = note.on;
-	const was = before?.[note.on.block - 1];
-	if (quote !== undefined) return true;
-	if (region !== undefined && block.type === "diagram") return true;
-	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
-		return before === undefined || was?.type === block.type;
+	if (quote !== undefined) {
+		if (fits(note.on.block)) return note.on;
+		const found = content.findIndex((_, index) => fits(index + 1));
+		return found === -1 ? undefined : at(found + 1);
 	}
-	return unchanged(was, block);
+	const was = before?.[note.on.block - 1];
+	const here = content[note.on.block - 1];
+	// The part as it was, wherever it is now: in its place first.
+	if (here !== undefined && unchanged(was, here)) return at(note.on.block);
+	const moved = content.findIndex((block) => unchanged(was, block));
+	if (moved !== -1) return at(moved + 1);
+	if (region !== undefined && here?.type === "diagram") return at(note.on.block);
+	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
+		return before === undefined || was?.type === here?.type ? at(note.on.block) : undefined;
+	}
+	return undefined;
 };
 
 /**
- * The draft as a new version can hold it: its version moved on, and each note the new content can't
- * hold as the person meant it dropped (`holds`). `before` is what the version the draft was written on
- * showed, which the agent's turn that replaced it keeps. The comment and the replies are kept: they
- * are on the review and its comments, which every version has.
+ * The draft as a new version can hold it: its version moved on, each note moved to where it sits on
+ * the new content, and each the new content can't hold as the person meant it dropped (`heldAt`).
+ * `before` is what the version the draft was written on showed, which the agent's turn that replaced
+ * it keeps. The comment and the replies are kept: they are on the review and its comments, which
+ * every version has.
  */
 export const keptOnVersion = (
 	draft: ReviewDraft,
@@ -144,7 +165,10 @@ export const keptOnVersion = (
 ): ReviewDraft => ({
 	...draft,
 	version,
-	notes: draft.notes.filter((note) => holds(note, content, before)),
+	notes: draft.notes.flatMap((note) => {
+		const on = heldAt(note, content, before);
+		return on === undefined ? [] : [on === note.on ? note : { ...note, on }];
+	}),
 });
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -264,7 +288,9 @@ export const useReviewDraft = (
 			: keptOnVersion(kept, version, ask.prompt.content, contentAt(ask, kept.version));
 	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
 	// each version, and the move is kept in the browser at once.
-	const [dropped] = useState(() => kept.notes.filter((note) => !draft.notes.includes(note)));
+	const [dropped] = useState(() =>
+		kept.notes.filter((note) => !draft.notes.some((each) => each.key === note.key)),
+	);
 	// The draft as the latest change left it, so several changes in one event build on each other.
 	const latest = useRef(draft);
 	useLayoutEffect(() => {

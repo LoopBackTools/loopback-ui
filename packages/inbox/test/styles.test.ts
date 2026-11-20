@@ -84,5 +84,14 @@ it("uses no monospace anywhere", async () =>
 
 it("sets no text under 14px", async () => expect(await sizesUnder14()).toEqual([]));
 
+// A size relative to its text's comes out under 14px in a 15px table cell or a 14px head, unless
+// 14px is its floor.
+it("sets no text smaller than what holds it without 14px as its floor", async () =>
+	expect(
+		await offenders(/font-size:(?!\s*max\(14px,)[^;]*(?<![\d.])0?\.\d+r?em/, {
+			stripComments: true,
+		}),
+	).toEqual([]));
+
 it("writes no dashes, curly quotes or ellipsis characters in copy", async () =>
 	expect(await offenders(/[–—‘’“”…]/u, { stripComments: true })).toEqual([]));

@@ -347,6 +347,43 @@ describe("an ask shared with the person", () => {
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
 		expect(screen.getByRole("textbox", { name: "Comment on the plan" })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Comment on/ })).toBeNull();
+		expect(document.querySelector("[data-quotable]")).toBeNull();
+	});
+
+	/** A review in Bea's store of a plan's words and a file's lines, shared with the workspace. */
+	const review = (audience: Audience): ReviewAsk => ({
+		...shot(BEA),
+		audience,
+		prompt: {
+			title: "Retry webhooks from a queue",
+			content: [
+				{ type: "markdown", text: "The handler sends a failed event to RETRIES." },
+				{ type: "code", filename: "src/retry.ts", startLine: 42, code: "export const MAX = 6;" },
+			],
+		},
+	});
+
+	it("offers a colleague only Ask back on a review that doesn't let them decide, and nothing to comment on", async () => {
+		show(review({ ...SHARED, canDecide: false }));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull());
+		expect(screen.queryByRole("button", { name: /Request changes/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
+		expect(screen.getByRole("textbox", { name: "Comment on the review" })).toBeVisible();
+		// A comment on a part would go only with a verdict the colleague may not give.
+		expect(screen.queryByRole("button", { name: /^Comment on/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Line 42" })).toBeNull();
+		expect(document.querySelector("[data-quotable]")).toBeNull();
+	});
+
+	it("lets a colleague give a review either verdict where it lets them decide, and comment on it, but never dismiss it", async () => {
+		show(review(SHARED));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull());
+		expect(screen.getByRole("button", { name: /^Approve/ })).toBeVisible();
+		expect(screen.getByRole("button", { name: /Request changes/ })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Line 42" })).toBeVisible();
+		expect(screen.getByRole("button", { name: /^Comment on part 1/ })).toBeInTheDocument();
 	});
 
 	it("keeps every move for the ask's owner, whoever it is shared with", async () => {
