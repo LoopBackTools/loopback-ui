@@ -54,6 +54,12 @@ catalogs:
     mermaid:
       specifier: 12.3.0
       version: 12.3.0
+    micromark:
+      specifier: 4.0.3
+      version: 4.0.3
+    micromark-util-decode-string:
+      specifier: 2.0.1
+      version: 2.0.1
     oxfmt:
       specifier: 0.75.0
       version: 0.75.0
@@ -209,6 +215,12 @@ importers:
       mermaid:
         specifier: 'catalog:'
         version: 12.3.0
+      micromark:
+        specifier: 'catalog:'
+        version: 4.0.3
+      micromark-util-decode-string:
+        specifier: 'catalog:'
+        version: 2.0.1
       react-markdown:
         specifier: 'catalog:'
         version: 10.1.0(@types/react@19.3.0)(react@19.3.1)

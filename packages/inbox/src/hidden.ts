@@ -1,3 +1,6 @@
+import { parse, postprocess, preprocess } from "micromark";
+import { decodeString } from "micromark-util-decode-string";
+import { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -22,6 +25,7 @@ interface Node {
 	readonly ordered?: boolean | null;
 	readonly start?: number | null;
 	readonly checked?: boolean | null;
+	readonly properties?: Readonly<Record<string, unknown>>;
 	readonly position?:
 		| {
 				readonly start: { readonly line: number; readonly offset?: number | undefined };
@@ -39,6 +43,13 @@ const WORD = /[\p{L}\p{N}]+/gu;
  * draws only on what it marks), or the braille blank.
  */
 const INVISIBLE = /[\s\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/**
+ * Whitespace a character reference may stand for and have its own letters and digits count as shown:
+ * space, tab, the no-break space, the spaces from U+2000 to U+200A, and the ideographic space. They
+ * draw as the space they are.
+ */
+const SPACE = /^[ \t\u00A0\u2000-\u200A\u3000]+$/u;
 
 /** Whether text draws a letter or a digit a person can see. */
 const drawsAWord = (text: string): boolean =>
@@ -110,6 +121,38 @@ const LANGUAGES = new Set([
 	"dot",
 	"hcl",
 	"tsp",
+	"env",
+	"dotenv",
+	"http",
+	"tf",
+	"terraform",
+	"prisma",
+	"jsonl",
+	"ndjson",
+	"makefile",
+	"make",
+	"nginx",
+	"proto",
+	"protobuf",
+	"vue",
+	"svelte",
+	"astro",
+	"lua",
+	"elixir",
+	"ex",
+	"scala",
+	"haskell",
+	"hs",
+	"perl",
+	"powershell",
+	"ps1",
+	"bat",
+	"cmd",
+	"csv",
+	"tsv",
+	"log",
+	"gitignore",
+	"r",
 ]);
 
 /** The words a node of markdown shows as text, however deep. */
@@ -154,9 +197,10 @@ const withoutTitle =
 
 /**
  * How a plan's markdown is drawn, from its text to the HTML the page shows: GFM, the heading its
- * title was taken from left out, raw HTML kept as react-markdown keeps it (as text), and comments
- * taken out. `Prose` draws a plan with it, and `hiddenLines` measures it, so the two agree by
- * construction: there is no second copy to drift.
+ * title was taken from left out, raw HTML kept as react-markdown keeps it (as text), comments taken
+ * out, and each link's href as react-markdown's own transform leaves it (blank for a scheme other
+ * than http(s), irc(s), mailto or xmpp). `Prose` draws a plan with it, and `hiddenLines` measures
+ * it, so the two agree by construction: there is no second copy to drift.
  */
 export const planMarkdown = (title: string | undefined) => ({
 	remarkPlugins: [
@@ -165,6 +209,7 @@ export const planMarkdown = (title: string | undefined) => ({
 	] as PluggableList,
 	remarkRehypeOptions: { allowDangerousHtml: true } as const,
 	rehypePlugins: [withoutComments] as PluggableList,
+	urlTransform: defaultUrlTransform,
 });
 
 /** Where each line of a text starts, as markdown numbers lines: `\r\n`, `\r` and `\n` each end one. */
@@ -177,46 +222,33 @@ const lineStarts = (text: string): number[] => {
 /** A run of the source, from one offset up to another. */
 type Span = readonly [number, number];
 
-const spanOf = (node: Node | undefined): Span | undefined => {
-	const start = node?.position?.start.offset;
-	const end = node?.position?.end.offset;
-	return start === undefined || end === undefined ? undefined : [start, end];
+/** Spans run together, in order, to find an offset among them by halves. */
+const runsOf = (spans: readonly Span[]): readonly Span[] =>
+	spans
+		.toSorted((a, b) => a[0] - b[0])
+		.reduce<[number, number][]>((runs, [start, end]) => {
+			const last = runs.at(-1);
+			if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
+			else runs.push([start, end]);
+			return runs;
+		}, []);
+
+/** Whether an offset is inside one of some runs. */
+const inRuns = (runs: readonly Span[], offset: number): boolean => {
+	let low = 0;
+	let high = runs.length - 1;
+	while (low <= high) {
+		const middle = Math.floor((low + high) / 2);
+		const [start, end] = runs[middle] ?? [0, 0];
+		if (offset < start) high = middle - 1;
+		else if (offset >= end) low = middle + 1;
+		else return true;
+	}
+	return false;
 };
 
 /** A fence's run of marks, at the start of a code block's source. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-
-/**
- * Where an inline link's destination is in the source: after the `](` that ends its text, up to the
- * space before its title or the `)` that ends it. Nothing for a link that isn't inline.
- */
-const destinationOf = (markdown: string, link: Node): Span | undefined => {
-	const span = spanOf(link);
-	if (span === undefined) return undefined;
-	const text = spanOf(link.children?.at(-1))?.[1] ?? span[0] + 1;
-	const opens = markdown.indexOf("](", text);
-	if (opens === -1 || opens >= span[1]) return undefined;
-	let at = opens + 2;
-	while (at < span[1] && /\s/.test(markdown[at] ?? "")) at += 1;
-	const start = at;
-	if (markdown[at] === "<") {
-		while (at < span[1] && markdown[at] !== ">") at += markdown[at] === "\\" ? 2 : 1;
-		return [start, Math.min(at + 1, span[1])];
-	}
-	let depth = 0;
-	while (at < span[1]) {
-		const mark = markdown[at] ?? "";
-		if (mark === "\\") {
-			at += 2;
-			continue;
-		}
-		if (/\s/.test(mark) || (mark === ")" && depth === 0)) break;
-		if (mark === "(") depth += 1;
-		if (mark === ")") depth -= 1;
-		at += 1;
-	}
-	return [start, at];
-};
 
 /**
  * The lines (from 1) of a plan's markdown that hold a word its Rendered never draws as text, or a
@@ -228,23 +260,30 @@ const destinationOf = (markdown: string, link: Node): Span | undefined => {
  * nothing, but for a code block's code, which shows its code's lines, never its fence's opening line.
  * The title's heading, where it is left out, counts as shown: the card's header shows it.
  *
+ * A character reference (`&#x200B;`, `&shy;`) counts as the character it stands for. Its own letters
+ * and digits are shown only where it stands for a character a person can see or for whitespace that
+ * draws as itself (`SPACE`), and one standing for a character in `UNSEEN` or for a letter nobody can
+ * see flags its line. Raw shows it as written.
+ *
  * Markdown's own syntax is neither drawn nor hidden, but only where the page draws what it stands
  * for:
  *
- * - a link's destination, where the link is drawn, draws a letter or a digit a person can see, and
- *   its destination holds no space;
+ * - a link's destination, where micromark finds it, when the link is drawn with an href the page
+ *   keeps (`planMarkdown`'s `urlTransform`), its own text (not a link inside it) draws a letter or a
+ *   digit a person can see, and its destination holds no space;
  * - a footnote's label of digits, on a reference or a definition that is drawn;
- * - a link reference's label, where it is the link's own text (`[text][]`, `[text]`);
- * - a list item's number, where it is the number the list draws (its first plus the item's place),
- *   and a task's box right after its marker;
+ * - a link reference's label, where it is the link's own text (`[text][]`, `[text][text]`);
+ * - a list item's number, where it is the number the list draws as written (its first plus the
+ *   item's place) or its first again, and a task's box right after its marker;
  * - a fence's language, on its opening line, where it is one of `LANGUAGES`.
  *
  * Every other word that isn't drawn as text flags its line: in a comment, a link reference
  * definition, a footnote or a table cell that is never drawn, a label or a list number that never
- * draws, a fence's other info words; a destination behind a link that draws nothing to see; a link's
- * or an image's title and an image's alt text and source, which are attributes, not text. So does a
- * line holding a character in `UNSEEN`. A flagged line takes in the lines around it that hold no
- * words, as far as what holds the word reaches: a comment's `<!--` and `-->` lines.
+ * draws (leading zeros included), a fence's other info words; a destination the page blanks or
+ * behind a link that draws nothing to see; a link's or an image's title and an image's alt text and
+ * source, which are attributes, not text. So does a line holding a character in `UNSEEN`. A flagged
+ * line takes in the lines around it that hold no words, as far as what holds the word reaches: a
+ * comment's `<!--` and `-->` lines.
  */
 export const hiddenLines = (markdown: string, title?: string): readonly number[] => {
 	const pipeline = planMarkdown(title);
@@ -257,6 +296,14 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 	const mdast = parsed as unknown as Node;
 	const first = mdast.children?.[0];
 	const html = processor.runSync(parsed, markdown) as unknown as Node;
+
+	// micromark leaves a leading byte order mark out of every offset it gives, so each is one short.
+	const shift = markdown.startsWith("\uFEFF") ? 1 : 0;
+	const spanOf = (node: Node | undefined): Span | undefined => {
+		const start = node?.position?.start.offset;
+		const end = node?.position?.end.offset;
+		return start === undefined || end === undefined ? undefined : [start + shift, end + shift];
+	};
 	// Drawing it left the title's heading out of the markdown's tree, where it was the title's.
 	const dropped = first !== undefined && mdast.children?.[0] !== first ? spanOf(first) : undefined;
 
@@ -276,8 +323,54 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 		markdown.slice(starts[line - 1] ?? markdown.length, starts[line] ?? markdown.length);
 	const wordless = (line: number): boolean => !/[\p{L}\p{N}]/u.test(lineText(line));
 
+	const lines = new Set<number>();
 	const shown: Span[] = dropped === undefined ? [] : [dropped];
 	const syntax: Span[] = [];
+	// Where a word is never shown, whatever covers it: a reference that draws nothing to see.
+	const unshown: Span[] = [];
+
+	// What micromark, the tokenizer remark-parse runs, finds in the markdown, run again with the
+	// extensions the processor gave remark-parse: each inline link's destination, by where its link
+	// ends; each reference's `[label]` or `[]`, by where its link ends; and each character reference.
+	const destinations = new Map<number, Span>();
+	const labels = new Map<number, Span>();
+	const references: { readonly span: Span; readonly stands: string }[] = [];
+	const events = postprocess(
+		parse({ extensions: processor.data("micromarkExtensions") ?? [] })
+			.document()
+			.write(preprocess()(markdown, undefined, true)),
+	);
+	const open: { readonly type: string; readonly end: number }[] = [];
+	for (const [kind, token] of events) {
+		if (kind === "exit") {
+			open.pop();
+			continue;
+		}
+		const span: Span = [token.start.offset + shift, token.end.offset + shift];
+		if (token.type === "resourceDestinationString") {
+			const resource = open.findLast((each) => each.type === "resource");
+			if (resource !== undefined) destinations.set(resource.end, span);
+		} else if (token.type === "reference") {
+			labels.set(span[1], span);
+		} else if (token.type === "characterReference") {
+			references.push({ span, stands: decodeString(markdown.slice(span[0], span[1])) });
+		}
+		open.push({ type: token.type, end: span[1] });
+	}
+	for (const { span, stands } of references) {
+		const characters = Array.from(stands);
+		if (
+			characters.some(
+				(character) =>
+					UNSEEN.test(character) || (/[\p{L}\p{N}]/u.test(character) && INVISIBLE.test(character)),
+			)
+		) {
+			lines.add(lineAt(span[0]));
+		}
+		if (!characters.some((character) => !INVISIBLE.test(character)) && !SPACE.test(stands)) {
+			unshown.push(span);
+		}
+	}
 
 	// The elements the page draws that have a source, by tag and where their source starts: what of
 	// the markdown is drawn at all.
@@ -293,11 +386,17 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 		const start = node.position?.start.offset;
 		return start === undefined ? undefined : elements.get(`${tagName}@${start}`);
 	};
-	/** All the text an element of the page draws, however deep. */
-	const drawnText = (node: Node): string =>
-		node.type === "text" || node.type === "raw"
-			? (node.value ?? "")
-			: (node.children ?? []).map(drawnText).join("");
+	/** The text an element of the page draws as its own, however deep: not a link's inside it. */
+	const ownText = (node: Node): string =>
+		(node.children ?? [])
+			.map((child) =>
+				child.type === "text" || child.type === "raw"
+					? (child.value ?? "")
+					: child.type === "element" && child.tagName === "a"
+						? ""
+						: ownText(child),
+			)
+			.join("");
 
 	/** A code block's code lines in the source: within its fences, or all of it where it has none. */
 	const codeLines = (code: Node): Span | undefined => {
@@ -321,9 +420,9 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 		if (node.type === "text" || node.type === "raw") {
 			if (!/[\p{L}\p{N}]/u.test(node.value ?? "")) return;
 			const own = spanOf(node);
-			const lines = own === undefined && code !== undefined ? codeLines(code) : undefined;
+			const within = own === undefined && code !== undefined ? codeLines(code) : undefined;
 			if (own !== undefined) shown.push(own);
-			else if (lines !== undefined) shown.push(lines);
+			else if (within !== undefined) shown.push(within);
 			return;
 		}
 		const isCode = pre && node.type === "element" && node.tagName === "code";
@@ -345,10 +444,11 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 					const marker = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+)/.exec(markdown.slice(span[0]));
 					if (marker === null) break;
 					const [whole, indent = "", number] = marker;
+					const from = parent?.start ?? 1;
 					if (
 						number !== undefined &&
 						parent?.ordered === true &&
-						Number(number) === (parent.start ?? 1) + place
+						(number === String(from + place) || number === String(from))
 					) {
 						syntax.push([span[0] + indent.length, span[0] + indent.length + number.length]);
 					}
@@ -368,25 +468,32 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 					break;
 				case "link": {
 					const drawn = drawnAs("a", node);
-					const destination = destinationOf(markdown, node);
+					const destination = destinations.get(span[1]);
+					const href = drawn?.properties?.href;
 					if (
 						drawn !== undefined &&
 						destination !== undefined &&
-						drawsAWord(drawnText(drawn)) &&
+						typeof href === "string" &&
+						pipeline.urlTransform(href) !== "" &&
+						drawsAWord(ownText(drawn)) &&
 						!/\s/.test(node.url ?? " ")
 					) {
 						syntax.push(destination);
 					}
 					break;
 				}
-				case "linkReference":
+				case "linkReference": {
+					const label = labels.get(span[1]);
 					if (
+						label !== undefined &&
 						drawnAs("a", node) !== undefined &&
-						(node.referenceType !== "full" || node.label === textOf(node))
+						(node.referenceType === "collapsed" ||
+							(node.referenceType === "full" && node.label === textOf(node)))
 					) {
-						syntax.push([spanOf(node.children?.at(-1))?.[1] ?? span[0], span[1]]);
+						syntax.push(label);
 					}
 					break;
+				}
 				case "code": {
 					const line = markdown.slice(span[0]).split(/\r\n|\r|\n/, 1)[0] ?? "";
 					const info = /^( {0,3}(?:`{3,}|~{3,})[ \t]*)([^\s`]+)/.exec(line);
@@ -408,27 +515,8 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 	};
 	mark(mdast, undefined, 0);
 
-	// Every span shown or syntax, in order and run together, to find an offset among them by halves.
-	const known = [...shown, ...syntax]
-		.toSorted((a, b) => a[0] - b[0])
-		.reduce<[number, number][]>((runs, [start, end]) => {
-			const last = runs.at(-1);
-			if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
-			else runs.push([start, end]);
-			return runs;
-		}, []);
-	const isKnown = (offset: number): boolean => {
-		let low = 0;
-		let high = known.length - 1;
-		while (low <= high) {
-			const middle = Math.floor((low + high) / 2);
-			const [start, end] = known[middle] ?? [0, 0];
-			if (offset < start) high = middle - 1;
-			else if (offset >= end) low = middle + 1;
-			else return true;
-		}
-		return false;
-	};
+	const known = runsOf([...shown, ...syntax]);
+	const never = runsOf(unshown);
 	/** The innermost node of the markdown holding an offset. */
 	const holderOf = (node: Node, offset: number): Node => {
 		const child = (node.children ?? []).find((each) => {
@@ -438,13 +526,12 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 		return child === undefined ? node : holderOf(child, offset);
 	};
 
-	const lines = new Set<number>();
 	// A character nothing draws flags its line, wherever it is.
 	for (const match of markdown.matchAll(new RegExp(UNSEEN.source, "gu"))) {
 		lines.add(lineAt(match.index));
 	}
 	for (const match of markdown.matchAll(WORD)) {
-		if (isKnown(match.index)) continue;
+		if (inRuns(known, match.index) && !inRuns(never, match.index)) continue;
 		const line = lineAt(match.index);
 		lines.add(line);
 		const holder = holderOf(mdast, match.index);

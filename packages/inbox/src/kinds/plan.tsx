@@ -180,8 +180,11 @@ function WarningMark() {
 	);
 }
 
-/** One line of the plan as written, in the page's sans font as everything is (D7B-0). */
-const LINE = "text-[15px] leading-6 whitespace-pre-wrap";
+/**
+ * One line of the plan as written, in the page's sans font as everything is (D7B-0). A token too long
+ * for the card breaks where it has to, so no line runs past the card.
+ */
+const LINE = "text-[15px] leading-6 whitespace-pre-wrap wrap-anywhere";
 
 /**
  * A line as written, each character that draws nothing (`UNSEEN`: a tag character, a zero-width

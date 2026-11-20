@@ -34,7 +34,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
  * the rest through the app's ports. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
  * rises from the foot of a phone's screen, which Kumo's centred dialog can't be. unified, remark-parse
  * and remark-rehype are the pipeline react-markdown draws with, run again to measure what a plan's
- * Rendered draws.
+ * Rendered draws. micromark is the tokenizer remark-parse runs, run again with the same extensions
+ * for where a plan's link destinations and character references are, and
+ * micromark-util-decode-string decodes a reference as remark-parse does.
  */
 const SHARED = new Set([
 	"react",
@@ -53,6 +55,8 @@ const SHARED = new Set([
 	"unified",
 	"remark-parse",
 	"remark-rehype",
+	"micromark",
+	"micromark-util-decode-string",
 ]);
 
 const OURS = "@loopbacktools/";

@@ -345,7 +345,8 @@ const CHECKING = [checking];
  * comments are never drawn on steps. With `live`, its task lists are checklists of work under way, as
  * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
  * progress. With `plan`, it is a plan's, drawn with `planMarkdown`: an HTML comment in it draws as
- * nothing, and the heading its title was taken from is left out, exactly as `hiddenLines` measures.
+ * nothing, the heading its title was taken from is left out, and each link keeps the href its URL
+ * transform leaves, exactly as `hiddenLines` measures.
  */
 export function Prose({
 	text,
@@ -399,7 +400,12 @@ export function Prose({
 		return (
 			<Markdown
 				remarkPlugins={pipeline?.remarkPlugins ?? REMARK}
-				{...(pipeline === undefined ? {} : { remarkRehypeOptions: pipeline.remarkRehypeOptions })}
+				{...(pipeline === undefined
+					? {}
+					: {
+							remarkRehypeOptions: pipeline.remarkRehypeOptions,
+							urlTransform: pipeline.urlTransform,
+						})}
 				rehypePlugins={pipeline === undefined ? rehype : [...pipeline.rehypePlugins, ...rehype]}
 				components={
 					steps
