@@ -18,7 +18,7 @@ const collected = async () => {
 
 it("keeps an upload's atom for as long as its client, so a render after a collection doesn't load it again", async () => {
 	const client = make({ baseUrl: "http://loopback.test", token: "token" });
-	const first = fileAtom(client)("u-pricing");
+	const first = fileAtom(client)("u-pricing", { id: "r1", owner: "ada" });
 	await collected();
-	expect(fileAtom(client)("u-pricing")).toBe(first);
+	expect(fileAtom(client)("u-pricing", { id: "r1", owner: "ada" })).toBe(first);
 });

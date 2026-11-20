@@ -5,7 +5,7 @@ import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/rea
 import { Cause, Exit } from "effect";
 import { Component, type ReactNode, useMemo, useState } from "react";
 import { askKey, isPlan, type KnownAsk } from "./asks.ts";
-import { useClient, useNavigation } from "./context.tsx";
+import { ShownAsk, useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { PlanView } from "./kinds/plan.tsx";
@@ -13,8 +13,8 @@ import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import type { Failure } from "./dock.tsx";
-import { ShownAsk } from "./frame.tsx";
 import { reloadPage } from "./page.ts";
+import { useMe } from "./people.tsx";
 import { FailureContext } from "./send.ts";
 import { replyAtom } from "./state.ts";
 
@@ -35,13 +35,17 @@ function CannotShow({
 	readonly newer?: boolean;
 }) {
 	const { onSelect } = useNavigation();
+	const me = useMe();
+	// Only an ask's owner may dismiss it, or anyone where it is from before owners. Its audience
+	// can't be read here, and no audience lets anyone else dismiss it anyway.
+	const dismissable = ask.owner === undefined || me === undefined || ask.owner === me;
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 	const dismiss = async () => {
 		setSending(true);
 		setFailed(null);
-		const exit = await send({ askId: ask.id, reply: { outcome: "dismissed" } });
+		const exit = await send({ ask, reply: { outcome: "dismissed" } });
 		setSending(false);
 		if (Exit.isSuccess(exit)) {
 			onReplied();
@@ -90,7 +94,7 @@ function CannotShow({
 						Reload
 					</Button>
 				) : null}
-				{ask.status === "closed" ? null : (
+				{ask.status === "closed" || !dismissable ? null : (
 					<Button
 						className="w-fit"
 						variant="ghost"

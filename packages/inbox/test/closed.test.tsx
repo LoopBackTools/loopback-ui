@@ -2,6 +2,7 @@ import type {
 	ActionAsk,
 	Actor,
 	Ask,
+	AskRef,
 	InboxState,
 	QuestionAsk,
 	ReviewAsk,
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
 import { dayLabel } from "../src/time.ts";
+import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
@@ -219,6 +221,8 @@ const read: UpdateAsk = {
 
 /** What the person sent that changes something: every request but a read. */
 let sent: { url: string; method: string }[] = [];
+/** Every read but `whoami` and a feed's ticket. */
+let asked: { url: string; method: string }[] = [];
 /** How Loopback answers each request but `whoami`, by its method and path: else a 404. */
 let answers = new Map<string, () => Response | Promise<Response>>();
 
@@ -232,59 +236,11 @@ const stubFetch = () =>
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
 		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
 		// A ticket for a feed's socket, named by the feed, so the socket says which it follows.
-		if (path === "/events/tickets") {
-			const feed = new URL(url).searchParams.get("feed") ?? "own";
-			return Response.json({ ticket: feed, expiresAt: minutesAgo(-5) });
-		}
+		if (path === "/events/tickets") return ticketFor(url);
 		if (method !== "GET") sent.push({ url, method });
+		else asked.push({ url, method });
 		return await (answers.get(`${method} ${path}`) ?? notFound)();
 	});
-
-/**
- * A feed's socket, as the real client opens one through the global `WebSocket`: a test sends it
- * frames as Loopback would.
- */
-class FeedSocket {
-	static readonly OPEN = 1;
-	static opened: FeedSocket[] = [];
-	readyState = FeedSocket.OPEN;
-	private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
-	/** The feed it follows, by the ticket it offered. */
-	readonly feed: string;
-
-	constructor(_url: string, protocols: readonly string[]) {
-		this.feed =
-			protocols.find((each) => each.startsWith("loopback.ticket."))?.slice(16) ?? "unknown";
-		FeedSocket.opened.push(this);
-	}
-
-	addEventListener(type: string, listener: (event: unknown) => void) {
-		this.listeners.set(type, new Set([...(this.listeners.get(type) ?? []), listener]));
-	}
-
-	removeEventListener(type: string, listener: (event: unknown) => void) {
-		this.listeners.get(type)?.delete(listener);
-	}
-
-	send() {}
-
-	close() {
-		this.readyState = 3;
-		for (const listener of this.listeners.get("close") ?? []) listener({});
-	}
-
-	frame(value: unknown) {
-		for (const listener of this.listeners.get("message") ?? []) {
-			listener({ data: JSON.stringify(value) });
-		}
-	}
-
-	static of(feed: string): FeedSocket {
-		const socket = FeedSocket.opened.findLast((each) => each.feed === feed);
-		if (socket === undefined) throw new Error(`No socket follows the ${feed} feed.`);
-		return socket;
-	}
-}
 
 /** A screen too narrow for the list and an ask side by side, as a phone's is. */
 const phone = () =>
@@ -297,6 +253,7 @@ const phone = () =>
 
 beforeEach(() => {
 	sent = [];
+	asked = [];
 	answers = new Map();
 	FeedSocket.opened = [];
 	stubFetch();
@@ -321,14 +278,14 @@ const feed = (recent: readonly Ask[]) =>
 		SubscriptionRef.make<InboxState>({ status: "live", open: [], recent: [...recent] }),
 	);
 
-const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selectedId: string | null) =>
+const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selected: string | null) =>
 	render(
 		<Host inbox={SubscriptionRef.changes(inbox)}>
 			<div style={{ height: 600 }}>
 				<Inbox
-					selectedId={selectedId}
+					selected={selected === null ? null : { id: selected }}
 					onSelect={() => {}}
-					hrefFor={(askId) => `/w/acme/asks/${askId}`}
+					hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 				/>
 			</div>
 		</Host>,
@@ -528,14 +485,14 @@ describe("an ask the inbox doesn't hold", () => {
 		const user = userEvent.setup();
 		let answer = (_response: Response) => {};
 		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
-		const chosen: (string | null)[] = [];
+		const chosen: (AskRef | null)[] = [];
 		render(
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selectedId="q9"
-						onSelect={(askId) => chosen.push(askId)}
-						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+						selected={{ id: "q9" }}
+						onSelect={(ask) => chosen.push(ask)}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
 				</div>
 			</Host>,
@@ -554,9 +511,9 @@ describe("an ask the inbox doesn't hold", () => {
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selectedId="q9"
-						onSelect={(askId) => chosen.push(askId)}
-						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+						selected={{ id: "q9" }}
+						onSelect={(ask) => chosen.push(ask)}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
 				</div>
 			</Host>,
@@ -566,18 +523,55 @@ describe("an ask the inbox doesn't hold", () => {
 		expect(chosen).toEqual([null, null, null]);
 	});
 
-	it("says an ask open when it is removed from the inbox is gone, once Loopback can't find it", async () => {
+	it("says an ask open when Loopback takes it out of the inbox is gone, once it can't find it", async () => {
+		vi.stubGlobal("WebSocket", FeedSocket);
+		// Priya's, shared with the workspace.
+		const shared: QuestionAsk = {
+			...answered,
+			owner: "person-priya",
+			audience: { workspace: true, groups: [], canDecide: false },
+		};
 		let answer = (_response: Response) => {};
 		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
-		const inbox = feed([answered]);
-		showInbox(inbox, "q9");
+		render(
+			<Host>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selected={{ id: "q9", owner: "person-priya" }}
+						onSelect={() => {}}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+					/>
+				</div>
+			</Host>,
+		);
+		await waitFor(() =>
+			expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
+		);
+		act(() => {
+			FeedSocket.of("own").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
+			FeedSocket.of("workspace").frame({
+				type: "snapshot",
+				snapshot: { open: [], recent: [shared] },
+			});
+		});
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
 			"Which Postgres host",
 		);
-		// Its owner left the space: the feed takes it out of the inbox, as `ask.removed` does.
-		act(() => Effect.runSync(SubscriptionRef.set(inbox, { status: "live", open: [], recent: [] })));
-		// It stays as it was while Loopback is asked for it.
-		await act(async () => {});
+		// Priya stopped sharing it: the workspace's feed says it left the inbox.
+		act(() =>
+			FeedSocket.of("workspace").frame({
+				type: "ask.removed",
+				askId: "q9",
+				owner: "person-priya",
+			}),
+		);
+		// It stays as it was while Loopback is asked for it, by its owner and id.
+		await waitFor(() =>
+			expect(sent.concat(asked)).toContainEqual({
+				url: "http://loopback.test/api/v1/asks/q9?owner=person-priya",
+				method: "GET",
+			}),
+		);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
 		act(() => answer(notFound()));
 		expect(await screen.findByText("This ask is gone")).toBeVisible();
@@ -632,9 +626,9 @@ describe("an open ask older than the inbox's first page", () => {
 			<Host>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selectedId="q-old"
+						selected={{ id: "q-old" }}
 						onSelect={() => {}}
-						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
 				</div>
 			</Host>,

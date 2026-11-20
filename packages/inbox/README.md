@@ -17,13 +17,18 @@ how your app moves between asks:
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
 import { Inbox, InboxProvider } from "@loopbacktools/inbox";
-import { make } from "@loopbacktools/client";
+import { type AskRef, make } from "@loopbacktools/client";
 import { useMemo } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
 function Asks({ workspace }: { readonly workspace: string }) {
 	const { askId } = useParams();
+	const [search] = useSearchParams();
+	const owner = search.get("owner");
 	const navigate = useNavigate();
+	// An ask by its id and its owner, the person whose store holds it: ids are unique only there.
+	const pathOf = (ask: AskRef) =>
+		`/w/${workspace}/asks/${ask.id}${ask.owner === undefined ? "" : `?owner=${ask.owner}`}`;
 	// A client per workspace: hand over another, and the inbox follows that one instead.
 	const client = useMemo(
 		() => make({ baseUrl: location.origin, token: () => tokenFor(workspace) }),
@@ -32,9 +37,9 @@ function Asks({ workspace }: { readonly workspace: string }) {
 	return (
 		<InboxProvider client={client}>
 			<Inbox
-				selectedId={askId ?? null}
-				onSelect={(id) => navigate(id === null ? `/w/${workspace}` : `/w/${workspace}/asks/${id}`)}
-				hrefFor={(id) => `/w/${workspace}/asks/${id}`}
+				selected={askId === undefined ? null : { id: askId, ...(owner === null ? {} : { owner }) }}
+				onSelect={(ask) => navigate(ask === null ? `/w/${workspace}` : pathOf(ask))}
+				hrefFor={pathOf}
 			/>
 		</InboxProvider>
 	);
@@ -120,6 +125,12 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   title alone. `useNotifications()` asks the browser's permission once, remembers the person's
   choice, and says when the browser has blocked notifications, which only its settings can undo.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
+  `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
+  the person's own or one of their agents', where the server says.
+- Asks are named by their owner and id (`AskRef`), as two people's asks can share an id: `selected`,
+  `onSelect` and `hrefFor` take one, and `askKey(ask)`, the contract's, is the one string to key an
+  ask by. Someone an ask is shared with is offered only the moves Loopback lets them make: Ask back,
+  a final answer only where the ask's audience lets them decide, and never Dismiss.
 
 ## Stability
 

@@ -34,8 +34,12 @@ const reviewAsk = ({ plan }: { readonly plan: boolean }): ReviewAsk => ({
 });
 
 describe("asks", () => {
-	it("keys an ask by its id until asks are named by owner", () =>
-		expect(askKey({ id: "qa7mzdab", owner: "p1" })).toBe("qa7mzdab"));
+	it("keys an ask by its owner and id, as two people's asks can share an id", () => {
+		expect(askKey({ id: "qa7mzdab", owner: "p1" })).not.toBe(
+			askKey({ id: "qa7mzdab", owner: "p2" }),
+		);
+		expect(askKey({ id: "qa7mzdab" })).not.toBe(askKey({ id: "qa7mzdab", owner: "p1" }));
+	});
 
 	it("names a question ask by its headers, listed", () =>
 		expect(

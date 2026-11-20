@@ -311,7 +311,53 @@ describe("commenting on a review", () => {
 		await user.keyboard("{/Shift}");
 		await comment(user, "Keep w last.");
 		await requestChanges(user);
-		expect(lastNote().on).toEqual({ block: 1, lines: { start: 13, end: 13, side: "new" } });
+		expect(lastNote().on).toEqual({
+			block: 1,
+			lines: { start: 13, end: 13, side: "new", file: "b.ts" },
+		});
+	});
+
+	it("names the file of a diff of several files that lines are in, as the diff names it now", async () => {
+		const user = userEvent.setup();
+		show({
+			...review,
+			prompt: {
+				title: "Two files",
+				content: [
+					{
+						type: "diff",
+						diff: [
+							"diff --git a/src/a.ts b/src/a.ts",
+							"--- a/src/a.ts",
+							"+++ b/src/a.ts",
+							"@@ -10,2 +10,3 @@",
+							" const a = 1;",
+							"+const b = 2;",
+							" const c = 3;",
+							"diff --git a/src/old-retry.ts b/src/webhooks/retry.ts",
+							"similarity index 90%",
+							"rename from src/old-retry.ts",
+							"rename to src/webhooks/retry.ts",
+							"--- a/src/old-retry.ts",
+							"+++ b/src/webhooks/retry.ts",
+							"@@ -20,2 +20,2 @@",
+							" export const MAX = 6;",
+							"-export const WAIT = 1;",
+							"+export const WAIT = 2;",
+							"",
+						].join("\n"),
+					},
+				],
+			},
+		});
+		const renamed = screen.getByRole("region", { name: /retry\.ts/ });
+		await user.click(within(renamed).getByRole("button", { name: "Removed line 21" }));
+		await comment(user, "Why wait longer?");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({
+			block: 1,
+			lines: { start: 21, end: 21, side: "old", file: "src/webhooks/retry.ts" },
+		});
 	});
 
 	it("comments on a spot of an image, in the smallest region holding it", async () => {

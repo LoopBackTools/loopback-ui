@@ -82,8 +82,9 @@ const linesWords = (start: number, end: number): string =>
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 /**
- * The file in a diff a line is in, by the number its side gives it: the first file with that line.
- * A diff of several files numbers each from its own start, so a number can be in more than one.
+ * The file in a diff a line is in, by the number its side gives it: the file a comment on it names,
+ * or else the first file with that line. A diff of several files numbers each from its own start,
+ * so a number can be in more than one.
  */
 const diffFileOf = (
 	block: Extract<Block, { type: "diff" }>,
@@ -114,7 +115,7 @@ export const anchorWords = (block: Block | undefined, on: Anchor): string | unde
 			block?.type === "code"
 				? block.filename
 				: block?.type === "diff"
-					? diffFileOf(block, start, side ?? "new")
+					? (on.lines.file ?? diffFileOf(block, start, side ?? "new"))
 					: undefined;
 		const named = side === "old" ? `removed ${lines}` : lines;
 		return file === undefined ? capital(named) : `${splitPath(file).name}, ${named}`;

@@ -18,21 +18,21 @@ describe("after answering, the inbox opens", () => {
 	const queue = [ask("a"), ask("b"), ask("c")];
 
 	it("the ask below the one answered", () => {
-		expect(nextAfter(queue, "a")).toBe("b");
-		expect(nextAfter(queue, "b")).toBe("c");
+		expect(nextAfter(queue, { id: "a" })).toEqual({ id: "b" });
+		expect(nextAfter(queue, { id: "b" })).toEqual({ id: "c" });
 	});
 
 	it("the one above when the answered ask was last", () => {
-		expect(nextAfter(queue, "c")).toBe("b");
+		expect(nextAfter(queue, { id: "c" })).toEqual({ id: "b" });
 	});
 
 	it("the first waiting ask when the answered one had already left the list", () => {
-		expect(nextAfter(queue, "gone")).toBe("a");
+		expect(nextAfter(queue, { id: "gone" })).toEqual({ id: "a" });
 	});
 
 	it("nothing when nothing else awaits the person", () => {
-		expect(nextAfter([ask("a")], "a")).toBeNull();
-		expect(nextAfter([], "a")).toBeNull();
+		expect(nextAfter([ask("a")], { id: "a" })).toBeNull();
+		expect(nextAfter([], { id: "a" })).toBeNull();
 	});
 });
 
@@ -41,11 +41,11 @@ describe("the inbox shows", () => {
 	const now = Date.parse("2026-11-18T14:30:00.000Z");
 
 	it("the ask the person picked", () => {
-		expect(focusOf(live([ask("a"), ask("b")]), "b", now)).toBe("b");
+		expect(focusOf(live([ask("a"), ask("b")]), { id: "b" }, now)).toEqual({ id: "b" });
 	});
 
 	it("the top waiting ask when nothing is picked", () => {
-		expect(focusOf(live([ask("a"), ask("b")]), null, now)).toBe("a");
+		expect(focusOf(live([ask("a"), ask("b")]), null, now)).toEqual({ id: "a" });
 	});
 
 	it("nothing when nothing is picked or waiting", () => {
@@ -55,10 +55,12 @@ describe("the inbox shows", () => {
 
 	it("never opens a snoozed ask by itself", () => {
 		const snoozed: Ask = { ...ask("a"), snoozedUntil: "2026-11-19T09:00:00.000Z" };
-		expect(focusOf(live([snoozed, ask("b")]), null, now)).toBe("b");
+		expect(focusOf(live([snoozed, ask("b")]), null, now)).toEqual({ id: "b" });
 		expect(focusOf(live([snoozed]), null, now)).toBeNull();
 		// Once it wakes, it is the person's turn again.
-		expect(focusOf(live([snoozed]), null, Date.parse("2026-11-19T09:00:01.000Z"))).toBe("a");
+		expect(focusOf(live([snoozed]), null, Date.parse("2026-11-19T09:00:01.000Z"))).toEqual({
+			id: "a",
+		});
 	});
 
 	it("never opens an update by itself", () => {
@@ -73,7 +75,7 @@ describe("the inbox shows", () => {
 			createdAt: "2026-11-18T14:00:00.000Z",
 			updatedAt: "2026-11-18T14:00:00.000Z",
 		};
-		expect(focusOf(live([update, ask("b")]), null, now)).toBe("b");
+		expect(focusOf(live([update, ask("b")]), null, now)).toEqual({ id: "b" });
 		expect(focusOf(live([update]), null, now)).toBeNull();
 	});
 });

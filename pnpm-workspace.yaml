@@ -3,9 +3,9 @@ packages:
 
 # The server build the UI is tested against, vendored from loopback-server (see vendor/SOURCE).
 overrides:
-  "@loopbacktools/contract": file:./vendor/loopbacktools-contract-0.8.0-dev.0.tgz
-  "@loopbacktools/server": file:./vendor/loopbacktools-server-0.8.0-dev.0.tgz
-  "@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.tgz
+  "@loopbacktools/contract": file:./vendor/loopbacktools-contract-0.8.0-dev.0.r4.gce6683f.tgz
+  "@loopbacktools/server": file:./vendor/loopbacktools-server-0.8.0-dev.0.r4.gce6683f.tgz
+  "@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.gce6683f.tgz
 
 allowBuilds:
   esbuild: true

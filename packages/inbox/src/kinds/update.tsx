@@ -1,14 +1,16 @@
-import type { ApiError, Ask, Block, LoopbackApi, UpdateAsk } from "@loopbacktools/client";
+import type { ApiError, Ask, Block, UpdateAsk } from "@loopbacktools/client";
 import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
 import { type ReactNode, useRef, useState } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useClient } from "../context.tsx";
+import { type InboxClient, useClient } from "../context.tsx";
 import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
+import { movesOf } from "../asks.ts";
 import { useWide } from "../hooks.ts";
+import { useMe, useMoves } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 
@@ -24,15 +26,14 @@ const isUpdate = (ask: Ask): ask is UpdateAsk => ask.kind === "update";
  * were refused; the rest are read whatever became of those.
  */
 export const markAllRead = (
-	client: LoopbackApi,
+	client: InboxClient,
 	updates: readonly UpdateAsk[],
 ): Promise<readonly ApiError[]> =>
 	Effect.runPromise(
 		Effect.map(
 			Effect.partition(
 				updates,
-				(update) =>
-					client.reply(update.id, { outcome: "read", version: update.version }, update.owner),
+				(update) => client.reply(update, { outcome: "read", version: update.version }),
 				{ concurrency: "unbounded" },
 			),
 			([, refused]) => refused,
@@ -42,16 +43,21 @@ export const markAllRead = (
 /**
  * The Updates section's Mark all read, on the right of its heading, as CBS-0 draws it; under the
  * heading, how many weren't marked read, if any weren't, which stay in the section to try again.
+ * It marks those the person may mark read (`movesOf`).
  */
 export function MarkAllRead({ updates }: { readonly updates: readonly Ask[] }) {
 	const client = useClient();
+	const me = useMe();
 	const [sending, setSending] = useState(false);
 	const [missed, setMissed] = useState(0);
 	const markAll = async () => {
 		setSending(true);
 		setMissed(0);
 		try {
-			setMissed((await markAllRead(client, updates.filter(isUpdate))).length);
+			// Only those the person may mark read: an update someone shares without letting them decide
+			// stays for its owner to read.
+			const theirs = updates.filter(isUpdate).filter((update) => movesOf(update, me).decide);
+			setMissed((await markAllRead(client, theirs)).length);
 		} finally {
 			setSending(false);
 		}
@@ -126,9 +132,10 @@ export function Said({
 /**
  * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
  * it read, or asks the agent a question back, which only an agent that follows the update hears,
- * so Ask back is off while none does; there is no Dismiss. ⌘↵ presses the main move: Mark as read,
- * or Ask back once a question is written for an agent that follows. While the agent answers, it is
- * only read; once read, it is `ClosedView`'s.
+ * so Ask back is off while none does; there is no Dismiss. Someone it is shared with marks it read
+ * only where its audience lets them decide. ⌘↵ presses the main move: Mark as read, or Ask back
+ * once a question is written for an agent that follows. While the agent answers, it is only read;
+ * once read, it is `ClosedView`'s.
  */
 export function UpdateView({
 	ask,
@@ -148,6 +155,8 @@ export function UpdateView({
 
 function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
 	const [question, setQuestion] = useDraft(draftKey(ask, "comment"), keptText, "");
+	// Someone it is shared with marks it read only where its audience lets them decide.
+	const { decide } = useMoves(ask);
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	const words = question.trim();
@@ -173,7 +182,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 			if (went) setQuestion("");
 		});
 	};
-	useSendKey(asking ? askBack : read, busy);
+	useSendKey(asking ? askBack : decide ? read : null, busy);
 	const readButton = (
 		<DockButton
 			key="read"
@@ -219,7 +228,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 						/>
 					}
 				>
-					{asking ? [askButton, readButton] : [readButton, askButton]}
+					{!decide ? askButton : asking ? [askButton, readButton] : [readButton, askButton]}
 				</Dock>
 			}
 		>

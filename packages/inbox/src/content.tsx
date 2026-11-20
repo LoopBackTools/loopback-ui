@@ -476,7 +476,7 @@ function CodeBlock({
 				{...(onLine === undefined
 					? {}
 					: { onLine: (line, extend) => onLine(line, "new", extend, 0) })}
-				{...(marked === undefined ? {} : { marked: (line) => marked(line, "new") })}
+				{...(marked === undefined ? {} : { marked: (line) => marked(line, "new", 0) })}
 			/>
 		</figure>
 	);

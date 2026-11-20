@@ -1,5 +1,5 @@
 import type { Reply } from "@loopbacktools/client";
-import { createContext, type ReactNode, use } from "react";
+import { type ReactNode, use } from "react";
 import {
 	cantBefore,
 	editedAt,
@@ -10,18 +10,13 @@ import {
 	waitingOf,
 } from "./asks.ts";
 import { Prose } from "./content.tsx";
+import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { WaitingDot } from "./waiting.tsx";
-
-/**
- * The ask a card on screen shows (`AskDetail` says which), for what its frame draws of it outside
- * the card: on a phone, its snooze in the bar at the top, as EPD-0 puts it.
- */
-export const ShownAsk = createContext<KnownAsk | null>(null);
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside

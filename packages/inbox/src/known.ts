@@ -1,17 +1,18 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { ApiError, type Ask, type LoopbackApi } from "@loopbacktools/client";
+import { ApiError, type Ask, type AskRef } from "@loopbacktools/client";
 import { Cause, Effect, Exit } from "effect";
 import { Atom } from "effect/reactivity";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { askKey } from "./asks.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askKey, refOfKey } from "./asks.ts";
 import { useClient, useInbox } from "./context.tsx";
+import type { InboxClient } from "./state.ts";
 
 /**
  * Asks the page has met outside the inbox's lists (search results, a mark's answer, a fetch by id),
  * by askKey. Kept per client for as long as it is, past the moments nothing reads them: an ask the
  * person archived stays known after it leaves Recent, and opens again from it.
  */
-export const knownAtom = Atom.family((_client: LoopbackApi) =>
+export const knownAtom = Atom.family((_client: InboxClient) =>
 	Atom.keepAlive(Atom.make<ReadonlyMap<string, Ask>>(new Map())),
 );
 
@@ -41,7 +42,7 @@ export const useRemember = (): ((asks: readonly Ask[]) => void) => {
 	);
 };
 
-/** What an ask fetched by its id came to, while it isn't held anywhere else. */
+/** What an ask fetched by its owner and id came to, while it isn't held anywhere else. */
 type Fetched =
 	| { readonly key: string; readonly missing: true }
 	| { readonly key: string; readonly failure: string };
@@ -51,15 +52,15 @@ export interface AskFor {
 	readonly ask?: Ask;
 	/** Loopback has no such ask, or none the person may read any more: it answered 404. */
 	readonly missing: boolean;
-	/** Being fetched by its id. */
+	/** Being fetched by its owner and id. */
 	readonly loading: boolean;
-	/** Why fetching it by its id failed, where Loopback didn't answer that it has none. */
+	/** Why fetching it failed, where Loopback didn't answer that it has none. */
 	readonly failure?: string;
 }
 
 /**
- * The ask open beside the list: the inbox's copy, else the newer of a known copy, else fetched by id
- * once.
+ * The ask open beside the list, named by its owner and id: the inbox's copy, else the newer of a
+ * known copy, else fetched by its owner and id once.
  *
  * A known copy and the inbox's that last changed at once differ only in the person's marks, which
  * leave an ask's `updatedAt` as it was: the known copy is the newer while the inbox's is still the
@@ -75,7 +76,10 @@ export interface AskFor {
  * at a time for it, and one more where the inbox changed while that was on its way; a 404 lets go of
  * the copy, so it is fetched as any unknown ask is, and said to be gone.
  */
-export const useAskFor = (key: string | null): AskFor => {
+export const useAskFor = (ref: AskRef | null): AskFor => {
+	const key = ref === null ? null : askKey(ref);
+	// The ask as its key names it, the same for as long as the key is, however a host names it.
+	const wantedRef = useMemo(() => (key === null ? null : refOfKey(key)), [key]);
 	const client = useClient();
 	const inbox = useInbox();
 	const known = useAtomValue(knownAtom(client));
@@ -107,9 +111,9 @@ export const useAskFor = (key: string | null): AskFor => {
 	// Only once the inbox has its lists can it say an ask isn't in them.
 	const wanted = key !== null && found === undefined && inbox.status !== "connecting";
 	useEffect(() => {
-		if (!wanted || key === null) return undefined;
+		if (!wanted || key === null || wantedRef === null) return undefined;
 		let current = true;
-		void Effect.runPromiseExit(client.ask(key)).then((exit) => {
+		void Effect.runPromiseExit(client.ask(wantedRef)).then((exit) => {
 			if (!current) return;
 			if (Exit.isSuccess(exit)) {
 				remember([exit.value]);
@@ -125,13 +129,14 @@ export const useAskFor = (key: string | null): AskFor => {
 		return () => {
 			current = false;
 		};
-	}, [wanted, key, client, remember]);
+	}, [wanted, key, wantedRef, client, remember]);
 
 	// An open ask shown from a known copy, outside the lists, follows the inbox by being fetched again.
 	const followed =
 		key !== null && listed === undefined && held !== undefined && held.status !== "closed";
 	const refresh = useCallback(
-		(of: string) => {
+		(asked: AskRef) => {
+			const of = askKey(asked);
 			const flights = refreshing.current;
 			if (flights.has(of)) {
 				flights.set(of, true);
@@ -139,7 +144,7 @@ export const useAskFor = (key: string | null): AskFor => {
 			}
 			flights.set(of, false);
 			const run = (): void => {
-				void Effect.runPromiseExit(client.ask(of)).then((exit) => {
+				void Effect.runPromiseExit(client.ask(asked)).then((exit) => {
 					if (Exit.isSuccess(exit)) remember([exit.value]);
 					else {
 						const failure = Cause.squash(exit.cause);
@@ -164,8 +169,8 @@ export const useAskFor = (key: string | null): AskFor => {
 	useEffect(() => {
 		const changed = seenInbox.current !== inbox;
 		seenInbox.current = inbox;
-		if (changed && followed && key !== null) refresh(key);
-	}, [inbox, followed, key, refresh]);
+		if (changed && followed && wantedRef !== null) refresh(wantedRef);
+	}, [inbox, followed, wantedRef, refresh]);
 
 	if (found !== undefined && key !== null) {
 		if (shown?.key !== key || shown.ask !== found) setShown({ key, ask: found });

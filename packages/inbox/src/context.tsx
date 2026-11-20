@@ -1,10 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-	initialInbox,
-	type InboxState,
-	type LoopbackApi,
-	type Update,
-} from "@loopbacktools/client";
+import { type AskRef, initialInbox, type InboxState, type Update } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
 import {
 	type ComponentProps,
@@ -15,9 +10,12 @@ import {
 	useEffect,
 	useLayoutEffect,
 } from "react";
-import { inboxAtom, updateAtom } from "./state.ts";
+import { type KnownAsk, refOf } from "./asks.ts";
+import { type InboxClient, inboxAtom, updateAtom } from "./state.ts";
 
-const ClientContext = createContext<LoopbackApi | null>(null);
+export type { InboxClient };
+
+const ClientContext = createContext<InboxClient | null>(null);
 
 /**
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
@@ -27,14 +25,14 @@ export function InboxProvider({
 	client,
 	children,
 }: {
-	readonly client: LoopbackApi;
+	readonly client: InboxClient;
 	readonly children: ReactNode;
 }) {
 	return <ClientContext value={client}>{children}</ClientContext>;
 }
 
 /** The client the nearest `InboxProvider` holds. */
-export const useClient = (): LoopbackApi => {
+export const useClient = (): InboxClient => {
 	const client = use(ClientContext);
 	if (client === null) throw new Error("Loopback's inbox renders inside an <InboxProvider>.");
 	return client;
@@ -48,17 +46,28 @@ export const useInbox = (): InboxState =>
 export const useUpdate = (): Update =>
 	AsyncResult.getOrElse(useAtomValue(updateAtom(useClient())), () => "none" as const);
 
-/** Where the inbox moves between asks: in the host's own routes, or anywhere else it likes. */
+/**
+ * Where the inbox moves between asks: in the host's own routes, or anywhere else it likes. An ask
+ * is named by its id and its owner, the person whose store holds it, as ids are unique only within
+ * a store: a host keeps both, as the app keeps `/w/<space>/asks/<id>?owner=<owner>`.
+ */
 export interface InboxNavigation {
 	/** The ask the person opened, or `null` for none. */
-	readonly selectedId: string | null;
+	readonly selected: AskRef | null;
 	/** Opens an ask, or with `null` goes back to the list. */
-	readonly onSelect: (askId: string | null) => void;
+	readonly onSelect: (ask: AskRef | null) => void;
 	/** The address of an ask, for links opened in a new tab. */
-	readonly hrefFor: (askId: string) => string;
+	readonly hrefFor: (ask: AskRef) => string;
 }
 
 export const NavigationContext = createContext<InboxNavigation | null>(null);
+
+/**
+ * The ask a card on screen shows (`AskDetail` says which), for what is drawn of it outside the card,
+ * as on a phone its snooze in the bar at the top, as EPD-0 puts it, and for what is read from its
+ * owner's store: the uploads it shows.
+ */
+export const ShownAsk = createContext<KnownAsk | null>(null);
 
 export const useNavigation = (): InboxNavigation => {
 	const navigation = use(NavigationContext);
@@ -71,22 +80,22 @@ export const useNavigation = (): InboxNavigation => {
  * middle click is left to the browser, so the ask opens in a new tab at its own address.
  */
 export function AskLink({
-	askId,
+	ask,
 	onClick,
 	children,
 	...props
-}: ComponentProps<"a"> & { readonly askId: string }) {
+}: ComponentProps<"a"> & { readonly ask: AskRef }) {
 	const { hrefFor, onSelect } = useNavigation();
 	return (
 		<a
 			{...props}
-			href={hrefFor(askId)}
+			href={hrefFor(refOf(ask))}
 			onClick={(event) => {
 				onClick?.(event);
 				const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 				if (event.defaultPrevented || event.button !== 0 || modified) return;
 				event.preventDefault();
-				onSelect(askId);
+				onSelect(refOf(ask));
 			}}
 		>
 			{children}

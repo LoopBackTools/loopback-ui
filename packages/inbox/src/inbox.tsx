@@ -1,4 +1,5 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
+import type { Ask } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import {
 	type CSSProperties,
@@ -155,7 +156,8 @@ function FoldButton({
 /**
  * The inbox: every ask in a list, and the one open beside it, answered in place. It fills the
  * element it is drawn in, which needs a height. Which ask is open is the host's to keep, in its
- * own routes or anywhere else, through `selectedId`, `onSelect` and `hrefFor`.
+ * own routes or anywhere else, through `selected`, `onSelect` and `hrefFor`, each naming an ask by
+ * its owner and id.
  *
  * On a wide screen the list and the ask are cards on a canvas. The list can be resized by its edge
  * or folded to a rail of icons. `header` sits at the top of the list and `footer` at its foot: the
@@ -163,7 +165,7 @@ function FoldButton({
  * on the rail. On a phone the list and the ask take the screen in turn.
  */
 export function Inbox({
-	selectedId,
+	selected: picked,
 	onSelect,
 	hrefFor,
 	header,
@@ -194,14 +196,15 @@ export function Inbox({
 	const now = useNow(inbox.open);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
-	const focusId = main === undefined ? focusOf(inbox, selectedId, now) : null;
-	// The list marks the ask on screen: on a phone, only one the person opened.
-	const marked = wide ? focusId : main === undefined ? selectedId : null;
+	const focused = main === undefined ? focusOf(inbox, picked, now) : null;
+	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
+	const markedAsk = wide ? focused : main === undefined ? picked : null;
+	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
-	const listShown = selectedId === null && main === undefined;
+	const listShown = picked === null && main === undefined;
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
-	// archived, found by a search or linked to, is loaded by its id.
-	const { ask: selected, missing, loading, failure } = useAskFor(focusId);
+	// archived, found by a search or linked to, is loaded by its owner and id.
+	const { ask: selected, missing, loading, failure } = useAskFor(focused);
 	const [width, resize] = useSidebarWidth();
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
@@ -276,7 +279,7 @@ export function Inbox({
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
-	const advance = (answered: string) => onSelect(nextAfter(yours, answered));
+	const advance = (answered: Ask) => onSelect(nextAfter(yours, answered));
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
@@ -309,7 +312,7 @@ export function Inbox({
 		);
 
 	return (
-		<NavigationContext value={{ selectedId, onSelect, hrefFor }}>
+		<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
 			<RailContext value={askRail}>
 				<RootContext value={root}>
 					<SidebarContext value={{ collapsed: rail, toggle }}>
@@ -382,7 +385,7 @@ export function Inbox({
 										main
 									) : selected !== undefined ? (
 										<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
-											<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+											<AskDetail ask={selected} onReplied={() => advance(selected)} />
 										</HitsContext>
 									) : missing ? (
 										<InsteadOfAsk>

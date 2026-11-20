@@ -1,15 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Actor, Ask } from "@loopbacktools/client";
+import type { Actor, Ask, Whoami } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
+import { type Moves, movesOf, type Shared } from "./asks.ts";
 import { useClient } from "./context.tsx";
-import { meAtom } from "./state.ts";
+import { whoamiAtom } from "./state.ts";
+
+/**
+ * Who the inbox is signed in as, with their role and the kind of credential they signed in with,
+ * once Loopback says: `undefined` until then, or when it couldn't.
+ */
+export const useWhoami = (): Whoami | undefined =>
+	AsyncResult.getOrElse(useAtomValue(whoamiAtom(useClient())), () => undefined);
 
 /** Who the inbox is signed in as, as the deployment names them, once it knows. */
-export const useMyself = (): Actor | undefined =>
-	AsyncResult.getOrElse(useAtomValue(meAtom(useClient())), () => undefined);
+export const useMyself = (): Actor | undefined => useWhoami()?.actor;
 
 /** Who the inbox is signed in as, by their id, once it knows. */
 export const useMe = (): string | undefined => useMyself()?.id;
+
+/** What the person reading may reply to an ask with (`movesOf`): what its dock offers them. */
+export const useMoves = (ask: Shared): Moves => movesOf(ask, useMe());
 
 /**
  * Someone the deployment named, as the person reading sees them: "You" for themselves, and for anyone

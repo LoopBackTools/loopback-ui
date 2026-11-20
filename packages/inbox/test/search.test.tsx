@@ -1,4 +1,4 @@
-import type { Ask, AskPage, InboxState, ReviewAsk } from "@loopbacktools/client";
+import type { Ask, AskPage, AskRef, InboxState, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
@@ -119,13 +119,15 @@ afterEach(() => {
 
 /** The inbox in a host that keeps which ask is open, with Search in its header, as the app's is. */
 function Navigated({ initial }: { readonly initial: string | null }) {
-	const [selected, setSelected] = useState(initial);
+	const [selected, setSelected] = useState<AskRef | null>(
+		initial === null ? null : { id: initial },
+	);
 	return (
 		<div style={{ height: 600 }}>
 			<Inbox
-				selectedId={selected}
+				selected={selected}
 				onSelect={setSelected}
-				hrefFor={(id) => `/w/acme/asks/${id}`}
+				hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 				header={<SearchButton />}
 			/>
 		</div>

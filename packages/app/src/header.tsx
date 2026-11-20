@@ -1,4 +1,5 @@
 import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
+import type { AskRef } from "@loopbacktools/client";
 import {
 	SearchButton,
 	useAttention,
@@ -340,7 +341,7 @@ export function Header({
 	const notifications = useNotifications();
 	const { collapsed } = useSidebar();
 	const open = useCallback(
-		(askId: string) => void navigate(workspacePath(workspace, askId)),
+		(ask: AskRef) => void navigate(workspacePath(workspace, ask)),
 		[navigate, workspace],
 	);
 	useAttention(inbox, notifications.enabled, open);

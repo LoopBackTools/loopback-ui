@@ -467,7 +467,7 @@ function Result({
 	if (!wide) {
 		return (
 			<li className="border-b border-(--loopback-rule,#ffffff14) last:border-b-0">
-				<AskLink askId={askKey(ask)} onClick={onOpen} {...named} className="flex py-3.5">
+				<AskLink ask={ask} onClick={onOpen} {...named} className="flex py-3.5">
 					{text}
 				</AskLink>
 			</li>
@@ -476,7 +476,7 @@ function Result({
 	return (
 		<li>
 			<AskLink
-				askId={askKey(ask)}
+				ask={ask}
 				onClick={onOpen}
 				{...named}
 				aria-current={selected ? "page" : undefined}
@@ -515,7 +515,8 @@ export function SearchPanel() {
 	const wide = useWide();
 	const inbox = useInbox();
 	const now = useNow();
-	const { selectedId } = useNavigation();
+	const { selected } = useNavigation();
+	const selectedKey = selected === null ? null : askKey(selected);
 	const known = useAtomValue(knownAtom(useClient()));
 	const field = useRef<HTMLInputElement>(null);
 	const [text, setText] = useState(from.query ?? "");
@@ -662,7 +663,7 @@ export function SearchPanel() {
 									key={askKey(ask)}
 									ask={ask}
 									query={query}
-									selected={askKey(ask) === selectedId}
+									selected={askKey(ask) === selectedKey}
 									now={now}
 									wide={wide}
 									onOpen={() => setOpened(askKey(ask))}

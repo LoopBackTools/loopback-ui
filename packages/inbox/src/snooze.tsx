@@ -141,8 +141,8 @@ const useMoves = (ask: KnownAsk): Moves => {
 	return {
 		busy,
 		failed,
-		snooze: (until) => run(client.snooze(ask.id, until.toISOString(), ask.owner), "snoozed"),
-		wake: () => run(client.wake(ask.id, ask.owner), "unsnoozed"),
+		snooze: (until) => run(client.snooze(ask, until.toISOString()), "snoozed"),
+		wake: () => run(client.wake(ask), "unsnoozed"),
 	};
 };
 

@@ -13,8 +13,11 @@ packages are optional layers on it.
 
 The client and the contract come from [loopback-server](https://github.com/LoopBackTools/loopback-server).
 Until the packages are published, this repository installs the build in `vendor/`: the tarballs
-`pnpm pack:release` writes there, at the commit and pin recorded in `vendor/SOURCE`. The `overrides`
-in `pnpm-workspace.yaml` point each `@loopbacktools/{contract,server,client}` at its tarball.
+`pnpm pack:unreleased` writes there, at the commit and pin recorded in `vendor/SOURCE`. The server
+line packs that way while its contract's revision is open: each package at a prerelease naming the
+revision and the commit (`0.8.0-dev.0.r4.gce6683f`), and private, so it is never published. The
+`overrides` in `pnpm-workspace.yaml` point each `@loopbacktools/{contract,server,client}` at its
+tarball, named for that version.
 
 To take a new server build:
 

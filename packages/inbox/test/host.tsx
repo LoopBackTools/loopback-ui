@@ -1,14 +1,29 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { type InboxState, make } from "@loopbacktools/client";
-import type { Stream } from "effect";
+import { type AudienceApi, type InboxState, make } from "@loopbacktools/client";
+import { Effect, type Stream } from "effect";
 import { type ReactNode, useState } from "react";
 import { type InboxNavigation, InboxProvider, NavigationContext } from "../src/context.tsx";
 
+/**
+ * What a test's own client answers of what revision 4 adds beside `LoopbackApi`: no page more to
+ * load for either list, and none of the calls on groups and sharing, which no page makes yet.
+ */
+export const noAudience: AudienceApi = {
+	more: () => Effect.void,
+	groups: Effect.die("unused"),
+	createGroup: () => Effect.die("unused"),
+	renameGroup: () => Effect.die("unused"),
+	removeGroup: () => Effect.die("unused"),
+	setMembers: () => Effect.die("unused"),
+	people: Effect.die("unused"),
+	setAudience: () => Effect.die("unused"),
+};
+
 /** Where a component drawn on its own is told to go; nowhere, unless a test says. */
 export const stayPut: InboxNavigation = {
-	selectedId: null,
+	selected: null,
 	onSelect: () => {},
-	hrefFor: (askId) => `/asks/${askId}`,
+	hrefFor: (ask) => `/asks/${ask.id}`,
 };
 
 /**

@@ -162,8 +162,8 @@ export const BOARDS: readonly Board[] = [
 		path: "/w/playground/asks/x-diagram",
 		viewport: "desktop",
 		ready: "Where it starts as Mermaid",
-		drawn:
-			"figure:has([aria-label='As Mermaid'][data-drawn]) ~ figure [aria-label='As dot'][data-drawn]",
+		// Each block sits in a wrapper of its own, so the two figures are not siblings.
+		drawn: "body:has([aria-label='As Mermaid'][data-drawn]) [aria-label='As dot'][data-drawn]",
 	},
 	// One question, blocking the agent: picking a choice sends it.
 	{

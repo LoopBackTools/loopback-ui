@@ -1,6 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { Action, createLoopbackApp, Notice, type WorkspaceSummary } from "@loopbacktools/app";
-import type { LoopbackApi } from "@loopbacktools/client";
+import type { InboxClient } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -61,7 +61,7 @@ const useList = () =>
 		() => snapshot,
 	);
 
-const clientOf = (workspace: string): LoopbackApi => {
+const clientOf = (workspace: string): InboxClient => {
 	const space = spaces.find((each) => each.summary.id === workspace) ?? spaces[0];
 	if (space === undefined) throw new Error("The playground has no workspaces.");
 	return space.playground.client;

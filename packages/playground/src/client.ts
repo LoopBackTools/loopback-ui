@@ -2,17 +2,27 @@ import {
 	ApiError,
 	type Ask,
 	type AskPage,
+	type AskRef,
+	askKey,
+	type Audience,
 	type Entry,
+	type Group,
 	type InboxState,
-	type LoopbackApi,
 	type ReplyBody,
 } from "@loopbacktools/client";
-import { needsYou } from "@loopbacktools/inbox";
+import { type InboxClient, needsYou } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import { fixtures as teamFixtures } from "./fixtures.ts";
 
 /** The person signed in to the playground. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
+
+/** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
+const PEOPLE = [
+	ME,
+	{ id: "person-2", name: "Priya Shah" },
+	{ id: "person-3", name: "Marcus Lee" },
+] as const;
 
 /** How long the playground's agent takes to take its turn. */
 const AGENT_THINKS = 4_000;
@@ -53,23 +63,24 @@ const matches = (ask: Ask, words: readonly string[]): number => {
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
  * few seconds later and hands it back, with a message: on an update as on any other kind. Snoozing,
- * archiving and search work on what it holds. `raise` has an agent ask something new, as one would
- * while the person is elsewhere: what the tab's count and notifications are for. `files` are the
- * uploads it holds, each the path the playground serves it at, by its upload id.
+ * archiving and search work on what it holds, and so do groups and sharing, Sam being the
+ * workspace's owner, though no page draws them yet. `raise` has an agent ask something new, as one
+ * would while the person is elsewhere: what the tab's count and notifications are for. `files` are
+ * the uploads it holds, each the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
 	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
 	files: Readonly<Record<string, string>> = {},
 ): {
-	readonly client: LoopbackApi;
+	readonly client: InboxClient;
 	readonly raise: (afterSeconds?: number) => void;
 	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
 	readonly waiting: () => number;
 	readonly onChange: (listener: () => void) => () => void;
 } => {
 	const { open, recent } = fixtures();
-	/** Every ask, archived ones too: what `ask` and search read. */
-	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [ask.id, ask]));
+	/** Every ask, archived ones too, by its owner and id: what `ask` and search read. */
+	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [askKey(ask), ask]));
 
 	/** The inbox as the person sees it: open asks, and closed ones they haven't archived. */
 	const inboxOf = (): InboxState => {
@@ -85,21 +96,23 @@ export const playgroundClient = (
 	const state = Effect.runSync(SubscriptionRef.make(inboxOf()));
 
 	const put = (ask: Ask): Ask => {
-		asks.set(ask.id, ask);
+		asks.set(askKey(ask), ask);
 		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
 		return ask;
 	};
 
-	const found = (id: string) =>
+	const found = (ref: AskRef) =>
 		Effect.suspend(() => {
-			const ask = asks.get(id);
-			return ask === undefined ? refuse(404, "not_found", `No ask ${id}.`) : Effect.succeed(ask);
+			const ask = asks.get(askKey(ref));
+			return ask === undefined
+				? refuse(404, "ask.not_found", `No ask ${ref.id}.`)
+				: Effect.succeed(ask);
 		});
 
 	/** The agent takes its turn on an ask it holds, and hands it back with a message. */
-	const agentAnswers = (id: string, message: string) =>
+	const agentAnswers = (ref: AskRef, message: string) =>
 		setTimeout(() => {
-			const ask = asks.get(id);
+			const ask = asks.get(askKey(ref));
 			if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") return;
 			const at = new Date().toISOString();
 			const entry: Entry = { author: "agent", message, at };
@@ -112,8 +125,8 @@ export const playgroundClient = (
 			});
 		}, AGENT_THINKS);
 
-	const reply = (id: string, body: ReplyBody) =>
-		Effect.flatMap(found(id), (ask) => {
+	const reply = (ref: AskRef, body: ReplyBody) =>
+		Effect.flatMap(found(ref), (ask) => {
 			if (ask.kind === "unknown") {
 				return refuse(422, "reply.invalid", "This ask can't be answered.");
 			}
@@ -146,7 +159,7 @@ export const playgroundClient = (
 			});
 			if (handed) {
 				agentAnswers(
-					id,
+					ref,
 					ask.kind === "update" && body.outcome === "follow_up"
 						? AGENT_SAYS_ON_AN_UPDATE
 						: AGENT_SAYS[body.outcome],
@@ -168,7 +181,7 @@ export const playgroundClient = (
 			: { items: page };
 	};
 
-	const list: LoopbackApi["list"] = (page = {}) =>
+	const list: InboxClient["list"] = (page = {}) =>
 		Effect.sync((): AskPage => {
 			const all = [...asks.values()];
 			const { query, project, open: wantOpen, before, limit } = page;
@@ -195,8 +208,8 @@ export const playgroundClient = (
 			return words.length > 0 ? { items } : pageOf(items, before, limit);
 		});
 
-	const snooze = (id: string, until: string) =>
-		Effect.flatMap(found(id), (ask) => {
+	const snooze = (ref: AskRef, until: string) =>
+		Effect.flatMap(found(ref), (ask) => {
 			if (ask.status === "closed") {
 				return refuse(409, "ask.closed", "Only an open ask can be snoozed.");
 			}
@@ -206,15 +219,15 @@ export const playgroundClient = (
 			return Effect.succeed(put({ ...ask, snoozedUntil: new Date(until).toISOString() }));
 		});
 
-	const wake = (id: string) =>
-		Effect.map(found(id), (ask) => {
+	const wake = (ref: AskRef) =>
+		Effect.map(found(ref), (ask) => {
 			if (ask.snoozedUntil === undefined) return ask;
 			const { snoozedUntil: _, ...awake } = ask;
 			return put(awake as Ask);
 		});
 
-	const archive = (id: string) =>
-		Effect.flatMap(found(id), (ask) => {
+	const archive = (ref: AskRef) =>
+		Effect.flatMap(found(ref), (ask) => {
 			if (ask.status !== "closed") {
 				return refuse(409, "ask.open", "Only a closed ask can be archived.");
 			}
@@ -222,8 +235,8 @@ export const playgroundClient = (
 			return Effect.succeed(put({ ...ask, archivedAt: new Date().toISOString() }));
 		});
 
-	const unarchive = (id: string) =>
-		Effect.map(found(id), (ask) => {
+	const unarchive = (ref: AskRef) =>
+		Effect.map(found(ref), (ask) => {
 			if (ask.archivedAt === undefined) return ask;
 			const { archivedAt: _, ...kept } = ask;
 			return put(kept as Ask);
@@ -250,19 +263,53 @@ export const playgroundClient = (
 			});
 		}, afterSeconds * 1000);
 
-	const client: LoopbackApi = {
-		whoami: Effect.succeed({ space: "playground", actor: ME }),
+	/** The workspace's groups, by id, made, renamed and filled as an owner would. */
+	const groups = new Map<string, Group>();
+	let made = 0;
+	const groupOf = (id: string) =>
+		Effect.suspend(() => {
+			const group = groups.get(id);
+			return group === undefined
+				? refuse(404, "group.not_found", `No group ${id}.`)
+				: Effect.succeed(group);
+		});
+	const keep = (group: Group): Group => {
+		groups.set(group.id, group);
+		return group;
+	};
+
+	/** Shares one of Sam's own asks, as only its owner may; one from before owners is no one's. */
+	const setAudience = (ref: AskRef, audience: Audience) =>
+		Effect.flatMap(found(ref), (ask) => {
+			if (ask.kind === "unknown" || ask.owner !== ME.id) {
+				return refuse(404, "ask.not_found", `No ask ${ref.id} of yours.`);
+			}
+			const unknown = audience.groups.find((id) => !groups.has(id));
+			if (unknown !== undefined) {
+				return refuse(422, "audience.unknown_group", `The workspace has no group ${unknown}.`);
+			}
+			return Effect.succeed(put({ ...ask, audience, updatedAt: new Date().toISOString() }));
+		});
+
+	const client: InboxClient = {
+		whoami: Effect.succeed({
+			space: "playground",
+			actor: ME,
+			role: "owner",
+			credential: "person",
+		}),
 		snapshot: Effect.sync(() => {
 			const { open: o, recent: r } = inboxOf();
 			return { open: [...o], recent: [...r] };
 		}),
-		ask: (id) => found(id),
+		ask: found,
 		list,
 		reply,
 		snooze,
 		wake,
 		archive,
 		unarchive,
+		// Every upload is the playground's own, whichever ask shows it.
 		file: (uploadId) => {
 			const path = files[uploadId];
 			if (path === undefined) return refuse(404, "not_found", `No upload ${uploadId}.`);
@@ -276,6 +323,23 @@ export const playgroundClient = (
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		// Every list is held whole: there is never a page more to load.
+		more: () => Effect.void,
+		groups: Effect.sync(() => ({ groups: [...groups.values()] })),
+		createGroup: (name) =>
+			Effect.sync(() => {
+				made += 1;
+				return keep({ id: `group-${made}`, name, members: [] });
+			}),
+		renameGroup: (id, name) => Effect.map(groupOf(id), (group) => keep({ ...group, name })),
+		removeGroup: (id) =>
+			Effect.map(groupOf(id), () => {
+				groups.delete(id);
+			}),
+		setMembers: (id, members) =>
+			Effect.map(groupOf(id), (group) => keep({ ...group, members: [...new Set(members)] })),
+		people: Effect.succeed({ people: [...PEOPLE] }),
+		setAudience,
 	};
 	const waiting = () => inboxOf().open.filter((ask) => needsYou(ask, Date.now())).length;
 	const listeners = new Set<() => void>();

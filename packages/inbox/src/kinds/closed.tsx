@@ -61,7 +61,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 		setBusy(true);
 		setFailed(null);
 		const exit = await Effect.runPromiseExit(
-			archived ? client.unarchive(ask.id, ask.owner) : client.archive(ask.id, ask.owner),
+			archived ? client.unarchive(ask) : client.archive(ask),
 		);
 		setBusy(false);
 		if (Exit.isSuccess(exit)) {

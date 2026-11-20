@@ -1,7 +1,7 @@
 import type { Ask, Choice, Question, QuestionAsk, Reply } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host } from "./host.tsx";
 
@@ -360,6 +360,37 @@ describe("a change the agent made while the person answers", () => {
 		expect(alert).toHaveTextContent("It changed before your answer landed");
 		expect(alert).toHaveTextContent("Look at what changed, then send again.");
 		expect(alert).not.toHaveTextContent("not accepted");
+	});
+});
+
+describe("a permission prompt's question", () => {
+	it("draws as the same question without the tool call it carries, until it has a view of its own", () => {
+		// One moment for both, so how long ago it was asked reads the same.
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(Date.now());
+		onTestFinished(() => void vi.useRealTimers());
+		const prompt: QuestionAsk = {
+			...one,
+			id: "q-allow",
+			prompt: {
+				questions: [
+					{
+						question: "Allow Bash to run `pnpm test`?",
+						header: "Bash",
+						options: [{ label: "Allow" }, { label: "Deny" }],
+					},
+				],
+			},
+		};
+		const { container } = show(prompt);
+		const without = container.textContent;
+		cleanup();
+		const shown = show({
+			...prompt,
+			permission: { tool: "Bash", input: '{"command":"pnpm test"}', cwd: "/repo" },
+		});
+		expect(shown.container.textContent).toBe(without);
+		expect(screen.getByRole("button", { name: /Allow/ })).toBeEnabled();
 	});
 });
 

@@ -1,11 +1,18 @@
 import { RegistryProvider } from "@effect/atom-react";
-import type { Actor, Ask, InboxState, LoopbackApi, Reply, Update } from "@loopbacktools/client";
+import type { Actor, Ask, AskRef, InboxState, Reply, Update } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Inbox, type InboxNavigation, InboxProvider, Sheet } from "../src/index.ts";
+import {
+	Inbox,
+	type InboxClient,
+	type InboxNavigation,
+	InboxProvider,
+	Sheet,
+} from "../src/index.ts";
 import { reloadPage } from "../src/page.ts";
+import { noAudience } from "./host.tsx";
 
 vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
 
@@ -28,17 +35,18 @@ const question = (id: string, text: string, raisedBy?: Actor): Ask => ({
 
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
 const space = (me: Actor, open: Ask[], update: Update = "none") => {
-	const replies: { askId: string; reply: Reply }[] = [];
+	const replies: { ask: AskRef; reply: Reply }[] = [];
 	const state: InboxState = { status: "live", open, recent: [] };
-	const client: LoopbackApi = {
+	const client: InboxClient = {
+		...noAudience,
 		whoami: Effect.succeed({ space: "acme", actor: me }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
-		reply: (askId, reply) =>
+		reply: (ref, reply) =>
 			Effect.sync(() => {
-				replies.push({ askId, reply });
-				return { ...open.find((ask) => ask.id === askId)!, status: "closed" as const };
+				replies.push({ ask: { id: ref.id }, reply });
+				return { ...open.find((ask) => ask.id === ref.id)!, status: "closed" as const };
 			}),
 		snooze: () => Effect.die("unused"),
 		wake: () => Effect.die("unused"),
@@ -53,13 +61,13 @@ const space = (me: Actor, open: Ask[], update: Update = "none") => {
 	return { client, replies };
 };
 
-const navigation = (selectedId: string | null = null) => ({
-	selectedId,
+const navigation = (selected: string | null = null) => ({
+	selected: selected === null ? null : { id: selected },
 	onSelect: vi.fn<InboxNavigation["onSelect"]>(),
-	hrefFor: (askId: string) => `/w/acme/asks/${askId}`,
+	hrefFor: (ask: AskRef) => `/w/acme/asks/${ask.id}`,
 });
 
-const show = (client: LoopbackApi, nav: InboxNavigation) =>
+const show = (client: InboxClient, nav: InboxNavigation) =>
 	render(
 		<RegistryProvider>
 			<InboxProvider client={client}>
@@ -86,7 +94,7 @@ describe("an inbox inside a host's app", () => {
 		expect(row).toHaveAttribute("href", "/w/acme/asks/q2");
 
 		await user.click(row);
-		expect(nav.onSelect).toHaveBeenLastCalledWith("q2");
+		expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2" });
 		expect(window.location.hash).toBe("");
 
 		nav.onSelect.mockClear();
@@ -108,10 +116,10 @@ describe("an inbox inside a host's app", () => {
 		await user.keyboard("1");
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]).toEqual({
-			askId: "q1",
+			ask: { id: "q1" },
 			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 		});
-		await waitFor(() => expect(nav.onSelect).toHaveBeenLastCalledWith("q2"));
+		await waitFor(() => expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2" }));
 	});
 
 	it("leaves keys pressed in the host's own controls to the host", async () => {
@@ -197,7 +205,7 @@ describe("the list beside the ask", () => {
 });
 
 describe("a host's own page and notice", () => {
-	const page = (client: LoopbackApi, wideScreen: boolean) => {
+	const page = (client: InboxClient, wideScreen: boolean) => {
 		if (!wideScreen) {
 			vi.stubGlobal("matchMedia", (query: string) => ({
 				matches: false,
@@ -282,7 +290,7 @@ describe("switching spaces", () => {
 		const acme = space(ADA, [question("a1", "Acme's ask?", ADA)]);
 		const globex = space(ADA, [question("g1", "Globex's ask?", ADA)]);
 		const nav = navigation();
-		const view = (client: LoopbackApi) => (
+		const view = (client: InboxClient) => (
 			<RegistryProvider>
 				<InboxProvider client={client}>
 					<Inbox {...nav} />

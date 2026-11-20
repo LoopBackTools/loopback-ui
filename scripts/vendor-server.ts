@@ -5,10 +5,11 @@
  *     pnpm vendor:server <path to a clean loopback-server checkout>
  *
  * A checkout with uncommitted changes is refused: its commit wouldn't say what was vendored. The
- * script runs `pnpm pack:release` there, clears `vendor/` of every earlier tarball, copies the three
- * the pin names, writes `vendor/SOURCE` as hosted's `scripts/vendor.sh` writes its server line (the
- * repository, the commit packed and the pin), points the overrides in `pnpm-workspace.yaml` at the
- * tarballs, and installs.
+ * script runs `pnpm pack:unreleased` there, clears `vendor/` of every earlier tarball, copies the
+ * three the pin names, writes `vendor/SOURCE` as hosted's `scripts/vendor.sh` writes its server line
+ * (the repository, the commit packed and the pin), points the overrides in `pnpm-workspace.yaml` at
+ * the tarballs, and installs. The tarballs are named for the version the pin names, which changes
+ * with every commit packed.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -27,7 +28,7 @@ const PACKAGES = ["contract", "server", "client"] as const;
 /** Why the script stopped, said without a stack: nothing in `vendor/` has changed. */
 class Refusal extends Error {}
 
-/** The pin `pack:release` prints last: `{ version: "…", commit: "…", manifest: "…" }`. */
+/** The pin `pack:unreleased` prints last: `{ version: "…", commit: "…", manifest: "…" }`. */
 export const pinOf = (packOutput: string): string | undefined =>
 	packOutput
 		.split("\n")
@@ -69,6 +70,18 @@ export const dirtyProblem = (porcelain: string, checkout: string): string | unde
 		? undefined
 		: `${checkout} has uncommitted changes: commit them first, so vendor/SOURCE names what was vendored.\n${porcelain.trimEnd()}`;
 
+/**
+ * The call that packs the checkout's server line into its `release/`, printing the pin last. Its
+ * contract's revision is open until it is released, so the line is packed unreleased: at a prerelease
+ * naming the revision and the commit (`0.8.0-dev.0.r4.gce6683f`), private, so it is never published.
+ */
+export const packArgs = (checkout: string): readonly string[] => [
+	"--dir",
+	checkout,
+	"--silent",
+	"pack:unreleased",
+];
+
 const run = (command: string, args: readonly string[]): string =>
 	execFileSync(command, args, { encoding: "utf8" });
 
@@ -81,14 +94,14 @@ const vendorServer = (checkout: string): void => {
 
 	let packed: string;
 	try {
-		packed = run("pnpm", ["--dir", checkout, "--silent", "pack:release"]);
+		packed = run("pnpm", packArgs(checkout));
 	} catch (error) {
 		const output = (error as { stdout?: string }).stdout ?? "";
-		throw new Refusal(`pnpm pack:release failed in ${checkout}:\n${output}`);
+		throw new Refusal(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}
 	const pin = pinOf(packed);
 	if (pin === undefined)
-		throw new Refusal(`pnpm pack:release in ${checkout} printed no pin:\n${packed}`);
+		throw new Refusal(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
 	const version = versionOf(pin);
 	if (version === undefined) throw new Refusal(`The pin names no version: ${pin}`);
 

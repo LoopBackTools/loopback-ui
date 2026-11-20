@@ -1,6 +1,6 @@
-import type { Ask, InboxState } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askKey, isSnoozed, needsYou } from "./asks.ts";
+import { askKey, isSnoozed, needsYou, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -28,11 +28,12 @@ export const useWide = (): boolean =>
  * The ask to open once `current` has been answered: the next one awaiting the person, below it in
  * the list, or above it if it was last. `null` when nothing else awaits them.
  */
-export const nextAfter = (queue: readonly Ask[], current: string): string | null => {
-	const position = queue.findIndex((ask) => askKey(ask) === current);
-	const rest = queue.filter((ask) => askKey(ask) !== current);
+export const nextAfter = (queue: readonly Ask[], current: AskRef): AskRef | null => {
+	const key = askKey(current);
+	const position = queue.findIndex((ask) => askKey(ask) === key);
+	const rest = queue.filter((ask) => askKey(ask) !== key);
 	const next = rest[Math.max(position, 0)] ?? rest.at(-1);
-	return next === undefined ? null : askKey(next);
+	return next === undefined ? null : refOf(next);
 };
 
 /**
@@ -40,10 +41,10 @@ export const nextAfter = (queue: readonly Ask[], current: string): string | null
  * something that needs them is never hidden behind a "pick one" screen. Neither an update nor a
  * snoozed ask opens by itself.
  */
-export const focusOf = (inbox: InboxState, picked: string | null, now: number): string | null => {
+export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): AskRef | null => {
 	if (picked !== null) return picked;
 	const top = inbox.open.find((ask) => needsYou(ask, now));
-	return top === undefined ? null : askKey(top);
+	return top === undefined ? null : refOf(top);
 };
 
 /** The asks the person's own agents raised: what "Mine" shows. */

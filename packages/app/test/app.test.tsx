@@ -1,7 +1,7 @@
 import { RegistryProvider } from "@effect/atom-react";
-import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
+import type { Ask, AudienceApi, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { useSyncExternalStore } from "react";
@@ -31,15 +31,31 @@ const ask = (id: string, question: string): Ask => ({
 	updatedAt: "2026-11-01T10:00:00.000Z",
 });
 
-/** A workspace's space as its client sees it: the asks it holds, live unless a test says. */
+/**
+ * A workspace's space as its client sees it: the asks it holds, live unless a test says, signed in
+ * with a credential of the kind `credential` names, or one the server doesn't name.
+ */
 const clientWith = (
 	open: Ask[],
 	agentSignIn: "oauth" | "token" = "oauth",
 	status: InboxState["status"] = "live",
-): LoopbackApi => {
+	credential?: "person" | "agent",
+): LoopbackApi & AudienceApi => {
 	const state: InboxState = { status, open, recent: [] };
 	return {
-		whoami: Effect.succeed({ space: "acme", actor: { id: "ada" } }),
+		more: () => Effect.void,
+		groups: Effect.die("unused"),
+		createGroup: () => Effect.die("unused"),
+		renameGroup: () => Effect.die("unused"),
+		removeGroup: () => Effect.die("unused"),
+		setMembers: () => Effect.die("unused"),
+		people: Effect.die("unused"),
+		setAudience: () => Effect.die("unused"),
+		whoami: Effect.succeed({
+			space: "acme",
+			actor: { id: "ada" },
+			...(credential === undefined ? {} : { credential }),
+		}),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
@@ -89,8 +105,13 @@ const deployment = ({
 	connection = "live",
 	extensions,
 	continueAt,
+	asks,
+	credential,
 }: {
 	continueAt?: (search: URLSearchParams) => string | undefined;
+	/** The asks each workspace holds: one question of its own unless a test says. */
+	asks?: Ask[];
+	credential?: "person" | "agent";
 	connection?: InboxState["status"];
 	signedIn?: SignedIn | null;
 	workspaces?: WorkspaceSummary[];
@@ -100,11 +121,16 @@ const deployment = ({
 	extensions?: Extensions;
 } = {}) => {
 	const session = held<SignedIn | null | undefined>(signedIn);
-	const clients = new Map<string, LoopbackApi>();
-	const clientFor = vi.fn<(workspace: string) => LoopbackApi>((workspace) => {
+	const clients = new Map<string, LoopbackApi & AudienceApi>();
+	const clientFor = vi.fn<(workspace: string) => LoopbackApi & AudienceApi>((workspace) => {
 		const client =
 			clients.get(workspace) ??
-			clientWith([ask(`${workspace}-1`, `A question in ${workspace}?`)], agents, connection);
+			clientWith(
+				asks ?? [ask(`${workspace}-1`, `A question in ${workspace}?`)],
+				agents,
+				connection,
+				credential,
+			);
 		clients.set(workspace, client);
 		return client;
 	});
@@ -140,7 +166,7 @@ const open = (options: LoopbackAppOptions, path: string) => {
 	);
 };
 
-const here = () => `${window.location.pathname}${window.location.hash}`;
+const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
 /** The header's buttons, in order, by their names. */
 const headerButtons = () =>
@@ -185,7 +211,7 @@ describe("the app", () => {
 			),
 		);
 		expect(loadPage).toHaveBeenCalledOnce();
-		expect(here()).toBe("/sign-in");
+		expect(here()).toBe("/sign-in?client_id=agent&sig=signed");
 	});
 
 	it("loads it at once for someone already signed in", async () => {
@@ -193,7 +219,7 @@ describe("the app", () => {
 			search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined;
 		open(deployment({ continueAt: authorize }).options, "/sign-in?client_id=agent&sig=signed");
 		await waitFor(() => expect(loadPage).toHaveBeenCalledOnce());
-		expect(here()).toBe("/sign-in");
+		expect(here()).toBe("/sign-in?client_id=agent&sig=signed");
 	});
 
 	it("opens the workspace the person prefers at the front door", async () => {
@@ -206,6 +232,23 @@ describe("the app", () => {
 	it("follows a link from before links had paths to its ask", async () => {
 		open(deployment().options, "/#/acme-1");
 		await waitFor(() => expect(here()).toBe("/w/acme/asks/acme-1"));
+	});
+
+	it("opens the ask a link names by its owner and id, and links each ask so", async () => {
+		const user = userEvent.setup();
+		const asks = [
+			{ ...ask("q1", "Ada's question?"), owner: "ada" },
+			{ ...ask("q1", "Bea's question?"), owner: "bea" },
+		];
+		open(deployment({ asks }).options, "/w/acme/asks/q1?owner=bea");
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Bea's question?");
+		const row = screen.getByRole("link", { name: /Ada's question\?/ });
+		expect(row).toHaveAttribute("href", "/w/acme/asks/q1?owner=ada");
+		await user.click(row);
+		await waitFor(() => expect(here()).toBe("/w/acme/asks/q1?owner=ada"));
+		await waitFor(() =>
+			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Ada's question?"),
+		);
 	});
 
 	it("offers a new workspace to someone in none, named and with the deployment's choices", async () => {
@@ -603,6 +646,38 @@ describe("a deployment's cover", () => {
 		open(deployment({ extensions }).options, "/w/acme");
 		await screen.findByRole("heading", { name: "A question in acme?" });
 		expect(new Set(asked)).toEqual(new Set(["acme"]));
+	});
+});
+
+describe("a credential the server names", () => {
+	it("refuses an agent's token, naming the inbox token as the one to sign in with", async () => {
+		const user = userEvent.setup();
+		const signOut = vi.fn<() => void>();
+		open(
+			deployment({ credential: "agent", signedIn: { name: "Ada", signOut } }).options,
+			"/w/acme",
+		);
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "That's an agent's token" }),
+		).toBeInTheDocument();
+		expect(screen.getByText(/Sign in with your inbox token instead/)).toBeVisible();
+		expect(screen.queryByText("A question in acme?")).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Sign out" }));
+		expect(signOut).toHaveBeenCalledOnce();
+	});
+
+	it("opens the inbox for the person's own", async () => {
+		open(deployment({ credential: "person" }).options, "/w/acme");
+		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
+		await act(async () => {});
+		expect(screen.queryByText("That's an agent's token")).toBeNull();
+	});
+
+	it("opens the inbox as it always has where the server doesn't say whose it is", async () => {
+		open(deployment().options, "/w/acme");
+		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
+		await act(async () => {});
+		expect(screen.queryByText("That's an agent's token")).toBeNull();
 	});
 });
 

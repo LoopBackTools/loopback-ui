@@ -1,4 +1,4 @@
-import type { Actor, InboxState, QuestionAsk } from "@loopbacktools/client";
+import type { Actor, AskRef, InboxState, QuestionAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
@@ -134,9 +134,11 @@ function Attention() {
 
 /** The inbox, with the ask the person opens kept as a host keeps it. */
 function Navigated({ initial }: { readonly initial: string | null }) {
-	const [selected, setSelected] = useState(initial);
+	const [selected, setSelected] = useState<AskRef | null>(
+		initial === null ? null : { id: initial },
+	);
 	return (
-		<Inbox selectedId={selected} onSelect={setSelected} hrefFor={(id) => `/w/acme/asks/${id}`} />
+		<Inbox selected={selected} onSelect={setSelected} hrefFor={(ask) => `/w/acme/asks/${ask.id}`} />
 	);
 }
 

@@ -137,7 +137,7 @@ function Row({
 	const closed = ask.status === "closed";
 	return (
 		<AskLink
-			askId={askKey(ask)}
+			ask={ask}
 			aria-current={selected ? "page" : undefined}
 			className={`flex gap-3 rounded-xl px-5 py-3.5 transition-colors ${
 				selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
@@ -373,7 +373,7 @@ function RailItem({
 			}
 			render={
 				<AskLink
-					askId={askKey(ask)}
+					ask={ask}
 					aria-current={selected ? "page" : undefined}
 					aria-label={headline(ask)}
 					className={`relative flex size-12 shrink-0 items-center justify-center rounded-xl text-(--loopback-body) transition-colors ${

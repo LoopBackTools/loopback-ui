@@ -1,8 +1,12 @@
 import {
 	type Actor,
 	type Ask,
+	type AskRef,
+	askKey,
+	type Audience,
 	hasWords,
 	type InboxState,
+	permissionsOf,
 	type Reply,
 	type ReviewAsk,
 	type UnknownAsk,
@@ -13,10 +17,61 @@ export type KnownAsk = Exclude<Ask, UnknownAsk>;
 
 /**
  * The one key an ask goes by in the inbox: in lists, selections, React keys, drafts and
- * notifications. Its id, until asks are named by their owner too.
+ * notifications. The contract's, by its owner and id, as two people's asks can share an id.
  */
-export const askKey = (ask: { readonly id: string; readonly owner?: string | undefined }): string =>
-	ask.id;
+export { askKey };
+
+/**
+ * An ask as the inbox names it to its host and to Loopback: its id, and its owner when it has one,
+ * and nothing else of it.
+ */
+export const refOf = (ask: AskRef): AskRef =>
+	ask.owner === undefined ? { id: ask.id } : { id: ask.id, owner: ask.owner };
+
+/**
+ * The ask a key names (`askKey`): its owner, or none, and its id, as the JSON array the contract
+ * writes holds them.
+ */
+export const refOfKey = (key: string): AskRef => {
+	const [owner, id] = JSON.parse(key) as [string | null, string];
+	return owner === null ? { id } : { id, owner };
+};
+
+/** What the person reading may reply to an ask with: a question back, a final answer, a dismissal. */
+export interface Moves {
+	readonly askBack: boolean;
+	readonly decide: boolean;
+	readonly dismiss: boolean;
+}
+
+const EVERY_MOVE: Moves = { askBack: true, decide: true, dismiss: true };
+
+/** Whose an ask is and who it is shared with, as an ask carries them. */
+export interface Shared {
+	readonly owner?: string | undefined;
+	readonly audience?: Audience | undefined;
+}
+
+/**
+ * What the person reading, `me` by their id, may reply to an ask with, by the rule Loopback refuses
+ * replies by (`permissionsOf`): its owner anything; someone it is shared with a question back, a
+ * final answer only where its audience lets them decide, and never a dismissal. An ask from before
+ * audiences, with no owner or no audience, offers every move, as it always has; so does any ask
+ * until the inbox knows who is reading. The inbox holds only asks shared with the person, so they
+ * are taken to be in the groups it is shared with.
+ */
+export const movesOf = (ask: Shared, me: string | undefined): Moves => {
+	const { owner, audience } = ask;
+	if (owner === undefined || audience === undefined || me === undefined || owner === me) {
+		return EVERY_MOVE;
+	}
+	const groups = [...audience.groups];
+	const { askBack, decide, dismiss } = permissionsOf(
+		{ owner, audience: { ...audience, groups } },
+		{ id: me, groups },
+	);
+	return { askBack, decide, dismiss };
+};
 
 /** "A", "A and B", "A, B and C". */
 const listed = (words: readonly string[]): string =>

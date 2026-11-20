@@ -1,7 +1,7 @@
 import { type LinkComponentProps, LinkProvider, Loader } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
-import { Inbox, InboxProvider } from "@loopbacktools/inbox";
-import type { LoopbackApi } from "@loopbacktools/client";
+import type { AskRef, AudienceApi, LoopbackApi } from "@loopbacktools/client";
+import { Inbox, InboxProvider, useWhoami } from "@loopbacktools/inbox";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
 	type ComponentType,
@@ -11,6 +11,7 @@ import {
 	use,
 	useCallback,
 	useEffect,
+	useMemo,
 	useState,
 } from "react";
 import {
@@ -83,11 +84,43 @@ function NotFound() {
 	);
 }
 
+/**
+ * The inbox for someone signed in with a person's own credential; for one of their agents', a page
+ * saying so instead, with the way to sign out and back in with the inbox token, as an agent's token
+ * answers nothing. A server that doesn't say which kind of credential it is opens the inbox, as it
+ * always has.
+ */
+function PersonOnly({
+	signedIn,
+	children,
+}: {
+	readonly signedIn: Signed;
+	readonly children: ReactNode;
+}) {
+	const whoami = useWhoami();
+	if (whoami?.credential !== "agent") return children;
+	const { signOut } = signedIn;
+	return (
+		<CardPage
+			title="That's an agent's token"
+			description="Agents ask with it, and only you can answer. Sign in with your inbox token instead."
+		>
+			{signOut === undefined ? null : (
+				<Action tone="primary" wide onClick={() => void signOut()}>
+					Sign out
+				</Action>
+			)}
+		</CardPage>
+	);
+}
+
 /** Installs the Claude Code plugin, which holds only hooks: one command for every deployment. */
 const PLUGIN_INSTALL = "claude plugin install loopback --marketplace LoopBackTools/loopback";
 
 /** How agents sign in to a client's deployment, as its server says. */
-const agentSignInAtom = Atom.family((client: LoopbackApi) => Atom.make(client.agentSignIn));
+const agentSignInAtom = Atom.family((client: LoopbackApi & AudienceApi) =>
+	Atom.make(client.agentSignIn),
+);
 
 /** A line of help under something to copy. */
 function Hint({ children }: { readonly children: ReactNode }) {
@@ -104,7 +137,7 @@ function Connect({
 	client,
 }: {
 	readonly workspace: string;
-	readonly client: LoopbackApi;
+	readonly client: LoopbackApi & AudienceApi;
 }) {
 	const signIn = useAtomValue(agentSignInAtom(client));
 	if (AsyncResult.isInitial(signIn)) return <Waiting />;
@@ -271,35 +304,45 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedInHere();
 		const client = useClient(workspace);
 		const { askId } = useParams();
+		// The ask open, by its id and, from `?owner=`, the person whose store holds it.
+		const [search] = useSearchParams();
+		const owner = search.get("owner");
+		const selected = useMemo(
+			(): AskRef | null =>
+				askId === undefined ? null : owner === null ? { id: askId } : { id: askId, owner },
+			[askId, owner],
+		);
 		const cover = useCover(workspace);
 		// A page, or an ask the person opened, comes before the deployment's cover.
 		const main = page ?? (askId === undefined ? cover : undefined);
 		const navigate = useNavigate();
 		const onSelect = useCallback(
-			(id: string | null) => void navigate(workspacePath(workspace, id ?? undefined)),
+			(ask: AskRef | null) => void navigate(workspacePath(workspace, ask ?? undefined)),
 			[navigate, workspace],
 		);
-		const hrefFor = useCallback((id: string) => workspacePath(workspace, id), [workspace]);
+		const hrefFor = useCallback((ask: AskRef) => workspacePath(workspace, ask), [workspace]);
 		return (
 			<InboxProvider client={client}>
-				<Inbox
-					selectedId={askId ?? null}
-					onSelect={onSelect}
-					hrefFor={hrefFor}
-					{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
-					{...(main === undefined
-						? {}
-						: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}
-					header={
-						<Header
-							workspace={workspace}
-							workspaces={list}
-							workspaceItems={workspaceMenu?.(workspace) ?? []}
-							create={create}
-						/>
-					}
-					footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
-				/>
+				<PersonOnly signedIn={signedIn}>
+					<Inbox
+						selected={selected}
+						onSelect={onSelect}
+						hrefFor={hrefFor}
+						{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
+						{...(main === undefined
+							? {}
+							: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}
+						header={
+							<Header
+								workspace={workspace}
+								workspaces={list}
+								workspaceItems={workspaceMenu?.(workspace) ?? []}
+								create={create}
+							/>
+						}
+						footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+					/>
+				</PersonOnly>
 			</InboxProvider>
 		);
 	}

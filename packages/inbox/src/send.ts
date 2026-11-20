@@ -58,7 +58,7 @@ export const useSend = (
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
 		setSending(key);
 		setError(null);
-		const exit = await post({ askId: ask.id, reply });
+		const exit = await post({ ask, reply });
 		setSending(null);
 		if (Exit.isSuccess(exit)) {
 			onSent();

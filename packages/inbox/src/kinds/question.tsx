@@ -1,5 +1,4 @@
 import { Loader, Text } from "@cloudflare/kumo";
-import { useAtomValue } from "@effect/atom-react";
 import {
 	type Choice,
 	hasWords,
@@ -16,13 +15,14 @@ import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "re
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useClient, useInboxKeys } from "../context.tsx";
+import { useInboxKeys } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
+import { useMoves } from "../people.tsx";
 import { useSend } from "../send.ts";
-import { fileAtom } from "../state.ts";
+import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
 import { buttonTone } from "../tone.ts";
 
@@ -140,7 +140,7 @@ export const labelOf = (question: Question, index: number): string =>
 
 /** A choice's picture, under its description. */
 function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
-	const result = useAtomValue(fileAtom(useClient())(uploadId));
+	const result = useUpload(uploadId);
 	if (AsyncResult.isFailure(result)) {
 		return <Text variant="error">This picture could not be loaded.</Text>;
 	}
@@ -631,6 +631,9 @@ function Answering({
 	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
+	// Someone it is shared with answers only where its audience lets them decide, and never
+	// dismisses it: their choices are then shown, not picked.
+	const { decide, dismiss: dismissable } = useMoves(ask);
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
@@ -767,7 +770,14 @@ function Answering({
 	// 1 to 6 pick a choice of the open question by the number it shows: on a wide screen, where the
 	// question takes one choice, and while no box for words has focus.
 	useInboxKeys((event) => {
-		if (busy || event.metaKey || event.ctrlKey || event.altKey || !/^[1-6]$/.test(event.key))
+		if (
+			busy ||
+			!decide ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			!/^[1-6]$/.test(event.key)
+		)
 			return;
 		if (
 			event.target instanceof Element &&
@@ -782,14 +792,16 @@ function Answering({
 		event.preventDefault();
 		pick(index, option.label);
 	});
-	useSendKey(ready ? () => void sendAll() : null, busy);
+	useSendKey(ready && decide ? () => void sendAll() : null, busy);
 
 	const [only] = questions;
-	const aside = several
-		? `${answers.length} of ${questions.length} answered`
-		: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
-			? "Picking a choice sends it, with any comment you've written"
-			: null;
+	const aside = !decide
+		? null
+		: several
+			? `${answers.length} of ${questions.length} answered`
+			: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
+				? "Picking a choice sends it, with any comment you've written"
+				: null;
 
 	const answersFor = (index: number, className: string) => {
 		const question = questions[index];
@@ -800,7 +812,7 @@ function Answering({
 				questionKey={key}
 				draft={drafts[key] ?? NO_ANSWER}
 				fresh={fresh}
-				busy={busy}
+				busy={busy || !decide}
 				sending={sending}
 				onPick={(label) => pick(index, label)}
 				onWords={(text) => write(key, text)}
@@ -827,16 +839,18 @@ function Answering({
 						/>
 					}
 				>
-					<DockButton
-						tone="primary"
-						icon={<PaperPlaneRight size={16} />}
-						keys
-						loading={sending === "send"}
-						disabled={busy || !ready}
-						onClick={() => void sendAll()}
-					>
-						Send
-					</DockButton>
+					{decide ? (
+						<DockButton
+							tone="primary"
+							icon={<PaperPlaneRight size={16} />}
+							keys
+							loading={sending === "send"}
+							disabled={busy || !ready}
+							onClick={() => void sendAll()}
+						>
+							Send
+						</DockButton>
+					) : null}
 					<DockButton
 						tone="secondary"
 						icon={<ChatTeardropText size={16} />}
@@ -846,11 +860,13 @@ function Answering({
 					>
 						Ask back
 					</DockButton>
-					<DismissButton
-						loading={sending === "dismiss"}
-						disabled={busy}
-						onClick={() => void dismiss()}
-					/>
+					{dismissable ? (
+						<DismissButton
+							loading={sending === "dismiss"}
+							disabled={busy}
+							onClick={() => void dismiss()}
+						/>
+					) : null}
 				</Dock>
 			}
 		>

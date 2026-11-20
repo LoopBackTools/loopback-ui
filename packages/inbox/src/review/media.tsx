@@ -1,9 +1,9 @@
 import { Loader, Text } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
-import type { ImageBlock, Spot, VideoBlock } from "@loopbacktools/client";
+import type { ApiError, ImageBlock, Spot, VideoBlock } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
-import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
-import { useClient } from "../context.tsx";
+import { type MouseEvent, type ReactNode, type SyntheticEvent, use } from "react";
+import { ShownAsk, useClient } from "../context.tsx";
 import { fileAtom } from "../state.ts";
 import { pointOf } from "./anchor.ts";
 
@@ -16,8 +16,15 @@ export function Caption({ children }: { readonly children: string }) {
 	);
 }
 
-/** An upload, as an object URL once it has loaded. */
-const useUpload = (uploadId: string) => useAtomValue(fileAtom(useClient())(uploadId));
+/**
+ * An upload, as an object URL once it has loaded: read from the store of the ask that shows it
+ * (`ShownAsk`), as the same id in two people's asks is two uploads.
+ */
+export const useUpload = (uploadId: string): AsyncResult.AsyncResult<string, ApiError> => {
+	const shownBy = use(ShownAsk);
+	if (shownBy === null) throw new Error("An upload is drawn inside the ask that shows it.");
+	return useAtomValue(fileAtom(useClient())(uploadId, shownBy));
+};
 
 /** Where an upload goes while it loads. */
 function Loading() {

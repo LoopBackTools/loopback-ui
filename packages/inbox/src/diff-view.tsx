@@ -75,8 +75,8 @@ export interface LinePicks {
 	 * which of the block's files the line is in, counting from 0, as a run of lines stays in one.
 	 */
 	readonly onLine?: (line: number, side: "old" | "new", extend: boolean, file: number) => void;
-	/** Whether a comment is on a line, by its number on a side. */
-	readonly marked?: (line: number, side: "old" | "new") => boolean;
+	/** Whether a comment is on a line, by its number on a side, in the block's file `file`. */
+	readonly marked?: (line: number, side: "old" | "new", file: number) => boolean;
 }
 
 /** A line's code, number and edge on a line a comment is on: white, as AYI-0 marks lines 23 and 24. */
@@ -112,7 +112,7 @@ function Lines({
 						{hunk.lines.map((line, index) => {
 							const side = line.kind === "removed" ? "old" : "new";
 							const number = line.kind === "removed" ? line.old : line.new;
-							const on = number !== undefined && marked?.(number, side) === true;
+							const on = number !== undefined && marked?.(number, side, fileAt) === true;
 							return (
 								<div
 									// Lines never move within a hunk: their place is their identity.

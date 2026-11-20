@@ -1,6 +1,6 @@
-import type { Ask, InboxState } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { askKey, headline, needsYou } from "./asks.ts";
+import { askKey, headline, needsYou, refOf } from "./asks.ts";
 import { useNow } from "./hooks.ts";
 
 const NOTIFY_KEY = "loopback.notify";
@@ -88,7 +88,7 @@ const away = () => document.hidden || !document.hasFocus();
  * A notification for an ask, or `null` where the browser won't make one from the page: Chrome on
  * Android only notifies through a service worker, and throws for any other way.
  */
-const raise = (ask: Ask, open: (askId: string) => void): Notification | null => {
+const raise = (ask: Ask, open: (ask: AskRef) => void): Notification | null => {
 	try {
 		const note = new Notification(ask.project ?? "Loopback", {
 			body: headline(ask),
@@ -97,7 +97,7 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
 		});
 		note.addEventListener("click", () => {
 			window.focus();
-			open(askKey(ask));
+			open(refOf(ask));
 			note.close();
 		});
 		return note;
@@ -113,7 +113,7 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
  * looking elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no
  * longer needs them, answered here or anywhere else, its notification goes.
  */
-export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: string) => void) => {
+export const useAttention = (inbox: InboxState, notify: boolean, open: (ask: AskRef) => void) => {
 	const seen = useRef<Set<string> | null>(null);
 	const shown = useRef(new Map<string, Notification>());
 	// Ticking the moment a snoozed ask wakes, so the title counts it and its notification is raised then.

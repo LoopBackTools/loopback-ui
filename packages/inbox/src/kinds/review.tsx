@@ -32,8 +32,9 @@ import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
+import { parseDiff } from "../diff.ts";
 import { useWide } from "../hooks.ts";
-import { useMe } from "../people.tsx";
+import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
 import {
 	CommentsButton,
@@ -178,12 +179,28 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 	return [offer, () => offerOf(null)];
 };
 
-/** Whether a comment's lines take in `line`, on `side` (a code block's are on the new side). */
-const covers = (on: Anchor, line: number, side: "old" | "new"): boolean =>
+/**
+ * Whether a comment's lines take in `line`, on `side` (a code block's are on the new side), in the
+ * file `file` of a diff of several, which a comment on one names (`filesOf`). One that names no
+ * file, as none did before notes could, takes in that line of every file.
+ */
+const covers = (on: Anchor, line: number, side: "old" | "new", file: string | undefined): boolean =>
 	on.lines !== undefined &&
 	(on.lines.side ?? "new") === side &&
+	(on.lines.file === undefined || on.lines.file === file) &&
 	line >= on.lines.start &&
 	line <= on.lines.end;
+
+/**
+ * The files lines of a block can be in, as a comment on them names each, by its place: in a diff of
+ * several files, which number their lines each from its own start, the path of each, as the diff
+ * names it now (`parseDiff`); in a diff of one file, or any other block, none.
+ */
+const filesOf = (block: Block): readonly string[] => {
+	if (block.type !== "diff") return [];
+	const files = parseDiff(block.diff, block.filename);
+	return files.length > 1 ? files.map((file) => file.path) : [];
+};
 
 /** A verdict as a reply's body is written: its notes and replies in lists of their own. */
 const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
@@ -312,14 +329,16 @@ export const dockAside = ({
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
  * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
- * it.
+ * it. Someone the review is shared with gives a verdict only where its audience lets them decide,
+ * and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
-	useSendKey(changing ? requestChanges : approve, busy);
+	const { decide, dismiss } = useMoves(props.ask);
+	useSendKey(decide ? (changing ? requestChanges : approve) : null, busy);
 	const approveButton = (
 		<DockButton
 			key="approve"
@@ -361,9 +380,11 @@ function ReviewDock(props: VerdictDockProps) {
 				/>
 			}
 		>
-			{changing ? [changesButton, approveButton] : [approveButton, changesButton]}
+			{!decide ? null : changing ? [changesButton, approveButton] : [approveButton, changesButton]}
 			<AskBackButton loading={sending === "ask"} disabled={busy} onClick={verdicts.askBack} />
-			<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
+			{dismiss ? (
+				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
+			) : null}
 		</Dock>
 	);
 }
@@ -614,7 +635,9 @@ export function Commented({
 	const onLine =
 		(number: number, block: Block) =>
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
-			const sided = block.type === "diff" ? { side } : {};
+			const path = filesOf(block)[file];
+			const sided =
+				block.type === "diff" ? { side, ...(path === undefined ? {} : { file: path }) } : {};
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
 			const lines = open?.on.lines;
@@ -672,8 +695,9 @@ export function Commented({
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
 		const pinned = open.filter((each) => each.on.point !== undefined);
 		const byId = new Map(open.map((each) => [each.id, each]));
+		const files = filesOf(block);
 		const hooks: BlockHooks = {
-			marked: (line, side) => open.some((each) => covers(each.on, line, side)),
+			marked: (line, side, file) => open.some((each) => covers(each.on, line, side, files[file])),
 			...(quoted.length === 0
 				? {}
 				: {

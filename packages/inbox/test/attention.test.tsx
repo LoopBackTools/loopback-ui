@@ -1,4 +1,4 @@
-import type { Ask, InboxState, UpdateAsk } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState, UpdateAsk } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttention, useNotifications } from "../src/attention.ts";
@@ -68,7 +68,7 @@ function Attention({
 }: {
 	readonly inbox: InboxState;
 	readonly notify?: boolean;
-	readonly open?: (askId: string) => void;
+	readonly open?: (ask: AskRef) => void;
 }) {
 	useAttention(inbox, notify, open);
 	return null;
@@ -118,7 +118,7 @@ describe("the tab", () => {
 describe("notifications", () => {
 	it("tells a person looking elsewhere of a new ask, and opens it when they click", () => {
 		looking(false);
-		const open = vi.fn<(askId: string) => void>();
+		const open = vi.fn<(ask: AskRef) => void>();
 		const { rerender } = render(<Attention inbox={live(ask("q1", "First?"))} open={open} />);
 		expect(Shown.made).toEqual([]);
 
@@ -126,9 +126,10 @@ describe("notifications", () => {
 		expect(Shown.made).toHaveLength(1);
 		const [note] = Shown.made;
 		expect(note?.title).toBe("billing-api");
-		expect(note?.options).toMatchObject({ body: "Second?", tag: "q2" });
+		// Tagged by its key, as two people's asks can share an id.
+		expect(note?.options).toMatchObject({ body: "Second?", tag: '[null,"q2"]' });
 		for (const listener of note?.listeners ?? []) listener();
-		expect(open).toHaveBeenCalledWith("q2");
+		expect(open).toHaveBeenCalledWith({ id: "q2" });
 		expect(note?.closed).toBe(true);
 	});
 

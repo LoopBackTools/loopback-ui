@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
 	dirtyProblem,
+	packArgs,
 	pinOf,
 	sourceLine,
 	tarballsOf,
@@ -10,32 +11,34 @@ import {
 } from "./vendor-server.ts";
 
 describe("vendor:server", () => {
-	it("takes the pin pack:release prints last", () => {
-		expect(pinOf('packing…\n  { version: "0.8.0-dev.0", commit: "abc", manifest: "f00" }\n')).toBe(
-			'{ version: "0.8.0-dev.0", commit: "abc", manifest: "f00" }',
-		);
+	const PIN = '{ version: "0.8.0-dev.0.r4.gce6683f", commit: "ce6683f", manifest: "f00" }';
+
+	it("packs the checkout as an unreleased line, as its contract's revision is still open", () => {
+		expect(packArgs("/s")).toEqual(["--dir", "/s", "--silent", "pack:unreleased"]);
+	});
+
+	it("takes the pin pack:unreleased prints last", () => {
+		expect(
+			pinOf(`packing…\n  { version: "0.8.0-dev.0", commit: "x", manifest: "0" }\n  ${PIN}\n`),
+		).toBe(PIN);
 		expect(pinOf("nothing here")).toBeUndefined();
 	});
 
-	it("reads the version out of a pin", () => {
-		expect(versionOf('{ version: "0.8.0-dev.0", commit: "abc", manifest: "f00" }')).toBe(
-			"0.8.0-dev.0",
-		);
+	it("reads the version out of a pin, its prerelease stamp included", () => {
+		expect(versionOf(PIN)).toBe("0.8.0-dev.0.r4.gce6683f");
 		expect(versionOf('{ commit: "abc" }')).toBeUndefined();
 	});
 
-	it("names the three tarballs of the server line", () => {
-		expect(tarballsOf("0.8.0-dev.0")).toEqual([
-			"loopbacktools-contract-0.8.0-dev.0.tgz",
-			"loopbacktools-server-0.8.0-dev.0.tgz",
-			"loopbacktools-client-0.8.0-dev.0.tgz",
+	it("names the three tarballs of the server line at the version the pin names", () => {
+		expect(tarballsOf("0.8.0-dev.0.r4.gce6683f")).toEqual([
+			"loopbacktools-contract-0.8.0-dev.0.r4.gce6683f.tgz",
+			"loopbacktools-server-0.8.0-dev.0.r4.gce6683f.tgz",
+			"loopbacktools-client-0.8.0-dev.0.r4.gce6683f.tgz",
 		]);
 	});
 
 	it("writes SOURCE as hosted writes it, one line", () => {
-		expect(sourceLine("abc", '{ version: "0.8.0-dev.0", commit: "abc", manifest: "f00" }')).toBe(
-			'loopback-server abc { version: "0.8.0-dev.0", commit: "abc", manifest: "f00" }',
-		);
+		expect(sourceLine("ce6683f", PIN)).toBe(`loopback-server ce6683f ${PIN}`);
 	});
 
 	it("points each override at its tarball and leaves the rest of the file alone", () => {

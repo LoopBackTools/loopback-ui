@@ -1,73 +1,119 @@
 import {
-	type Actor,
 	type ApiError,
+	type AskRef,
+	type AudienceApi,
 	initialInbox,
+	type InboxState,
 	type LoopbackApi,
+	RECENT_LIMIT,
 	type ReplyBody,
+	type Whoami,
 } from "@loopbacktools/client";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import { Atom, type AsyncResult } from "effect/reactivity";
+import { askKey, refOfKey } from "./asks.ts";
+
+/** The client the inbox reads and answers through: revision 4's, with the pages of its lists. */
+export type InboxClient = LoopbackApi & AudienceApi;
 
 /**
  * Everything here is kept per client, so a host that switches the inbox to another space, by
  * handing over another client, starts afresh, and what the last one held is released.
  */
 
-/** The inbox a client opens, followed live while anything renders it. */
-export const inboxAtom = Atom.family((client: LoopbackApi) =>
-	Atom.make(() => client.inbox, { initialValue: initialInbox }),
+/** How many asks a list's first page holds: fewer, with more to come, and the list came back short. */
+const PAGE = RECENT_LIMIT;
+
+/**
+ * Loads the next page of each list that came back short with more to come, once for each place it
+ * carries on from: a page the server cut short, past asks the person archived or a scan's bound, or
+ * a list the two feeds' merge stopped early, would otherwise leave the list showing a few asks with
+ * more behind them until something scrolls. The client's `more` carries on until a page's worth has
+ * come or the list ends; a page that fails is left for the next place the list carries on from.
+ */
+const fillShort = (
+	client: InboxClient,
+	state: InboxState,
+	asked: Set<string>,
+): Effect.Effect<void> =>
+	Effect.forEach(
+		["open", "recent"] as const,
+		(list) => {
+			const before = state.more?.[list];
+			const place = `${list} ${before}`;
+			if (before === undefined || state[list].length >= PAGE || asked.has(place)) {
+				return Effect.void;
+			}
+			asked.add(place);
+			return Effect.asVoid(Effect.forkChild(Effect.ignore(client.more(list))));
+		},
+		{ discard: true },
+	);
+
+/** The inbox a client opens, followed live while anything renders it, its short lists filled. */
+export const inboxAtom = Atom.family((client: InboxClient) =>
+	Atom.make(
+		() => {
+			const asked = new Set<string>();
+			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, asked)));
+		},
+		{ initialValue: initialInbox },
+	),
 );
 
 /** Whether Loopback has been updated under the page a client is in. */
-export const updateAtom = Atom.family((client: LoopbackApi) =>
+export const updateAtom = Atom.family((client: InboxClient) =>
 	Atom.make(() => client.update, { initialValue: "none" as const }),
 );
 
-/** Who a client is signed in as, by their id and name: the person whose replies read as "you". */
-export const meAtom = Atom.family((client: LoopbackApi) =>
+/** Who a client is signed in as, and with what kind of credential, once Loopback says. */
+export const whoamiAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
-		client.whoami.pipe(
-			Effect.map((whoami): Actor | undefined => whoami.actor),
-			Effect.catch(() => Effect.succeed(undefined)),
-		),
+		client.whoami.pipe(Effect.catch(() => Effect.succeed(undefined as Whoami | undefined))),
 	),
 );
 
-/** Sends a reply to an ask. */
-export const replyAtom = Atom.family((client: LoopbackApi) =>
+/** Sends a reply to an ask, named by its owner and id. */
+export const replyAtom = Atom.family((client: InboxClient) =>
 	Atom.fn(
 		(input: {
-			readonly askId: string;
+			readonly ask: AskRef;
 			readonly reply: ReplyBody;
-		}): Effect.Effect<unknown, ApiError> => client.reply(input.askId, input.reply),
+		}): Effect.Effect<unknown, ApiError> => client.reply(input.ask, input.reply),
 	),
 );
 
+/** An upload, by its id, and the ask that shows it, whose owner's store holds it. */
+type Shown = (
+	uploadId: string,
+	shownBy: AskRef,
+) => Atom.Atom<AsyncResult.AsyncResult<string, ApiError>>;
+
 /** Each client's uploads, held for as long as the client is. */
-const uploads = new WeakMap<
-	LoopbackApi,
-	(uploadId: string) => Atom.Atom<AsyncResult.AsyncResult<string, ApiError>>
->();
+const uploads = new WeakMap<InboxClient, Shown>();
 
 /**
  * An uploaded file as an object URL, released when nothing shows it any more: an image, a choice's
- * picture or a video alike. A client's uploads are held for as long as the client is, not weakly as
- * `Atom.family` holds what it makes: a family of families would lose its inner one to the next
- * collection, and the next render would load every image again, drawing a new one in its place.
+ * picture or a video alike. Each is read from the store of the ask that shows it, so it is kept by
+ * both: the same upload id in two people's asks is two uploads. A client's uploads are held for as
+ * long as the client is, not weakly as `Atom.family` holds what it makes: a family of families would
+ * lose its inner one to the next collection, and the next render would load every image again,
+ * drawing a new one in its place.
  */
-export const fileAtom = (
-	client: LoopbackApi,
-): ((uploadId: string) => Atom.Atom<AsyncResult.AsyncResult<string, ApiError>>) => {
+export const fileAtom = (client: InboxClient): Shown => {
 	const held = uploads.get(client);
 	if (held !== undefined) return held;
-	const family = Atom.family((uploadId: string) =>
-		Atom.make(
+	const family = Atom.family((key: string) => {
+		const [ask, uploadId] = JSON.parse(key) as [string, string];
+		const shownBy = refOfKey(ask);
+		return Atom.make(
 			Effect.acquireRelease(
-				Effect.map(client.file(uploadId), (blob) => URL.createObjectURL(blob)),
+				Effect.map(client.file(uploadId, shownBy), (blob) => URL.createObjectURL(blob)),
 				(url) => Effect.sync(() => URL.revokeObjectURL(url)),
 			),
-		),
-	);
-	uploads.set(client, family);
-	return family;
+		);
+	});
+	const shown: Shown = (uploadId, shownBy) => family(JSON.stringify([askKey(shownBy), uploadId]));
+	uploads.set(client, shown);
+	return shown;
 };

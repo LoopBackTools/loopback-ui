@@ -2,9 +2,9 @@ import { RegistryProvider } from "@effect/atom-react";
 import type {
 	Actor,
 	Ask,
+	AskRef,
 	Entry,
 	InboxState,
-	LoopbackApi,
 	QuestionAsk,
 	ReviewAsk,
 } from "@loopbacktools/client";
@@ -14,8 +14,8 @@ import { Effect, Stream } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Inbox, InboxProvider } from "../src/index.ts";
-import { Host } from "./host.tsx";
+import { Inbox, type InboxClient, InboxProvider } from "../src/index.ts";
+import { Host, noAudience } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -194,9 +194,10 @@ const selectText = (words: string) => {
 };
 
 /** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
-const space = (open: Ask[]): LoopbackApi => {
+const space = (open: Ask[]): InboxClient => {
 	const state: InboxState = { status: "live", open, recent: [] };
 	return {
+		...noAudience,
 		whoami: Effect.succeed({ space: "acme", actor: { id: "person-1", name: "Ada" } }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
@@ -216,10 +217,10 @@ const space = (open: Ask[]): LoopbackApi => {
 
 /** The inbox in a host that keeps which ask is open, as an app's routes would. */
 function Routed({ first }: { readonly first: string }) {
-	const [selectedId, select] = useState<string | null>(first);
+	const [selected, select] = useState<AskRef | null>({ id: first });
 	return (
 		<div style={{ height: 600 }}>
-			<Inbox selectedId={selectedId} onSelect={select} hrefFor={(id) => `/asks/${id}`} />
+			<Inbox selected={selected} onSelect={select} hrefFor={(ask) => `/asks/${ask.id}`} />
 		</div>
 	);
 }

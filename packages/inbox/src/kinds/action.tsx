@@ -8,6 +8,7 @@ import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
+import { useMoves } from "../people.tsx";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
@@ -156,6 +157,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	const [cant, setCant] = useState(false);
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
+	// Someone it is shared with says Done or can't only where its audience lets them decide, and
+	// never dismisses it.
+	const { decide, dismiss: dismissable } = useMoves(ask);
 	const words = comment.trim();
 	const wide = useWide();
 	const { steps } = ask.prompt;
@@ -201,7 +205,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		void reply("ask", { outcome: "follow_up", question: words }, () => setComment(""));
 	};
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
-	useSendKey(cant ? (words === "" ? null : cantDo) : done, busy);
+	useSendKey(!decide ? null : cant ? (words === "" ? null : cantDo) : done, busy);
 
 	const warning = looksLikeSecret(comment) ? (
 		// An output is a status: assistive technology says the warning as it appears.
@@ -275,24 +279,28 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 						</>
 					) : (
 						<>
-							<DockButton
-								tone="primary"
-								icon={<Check size={16} weight="bold" />}
-								keys
-								loading={sending === "done"}
-								disabled={busy}
-								onClick={done}
-							>
-								Done
-							</DockButton>
-							<DockButton
-								tone="secondary"
-								icon={<Prohibit size={16} />}
-								disabled={busy}
-								onClick={() => turn(true)}
-							>
-								Can't do this
-							</DockButton>
+							{decide ? (
+								<>
+									<DockButton
+										tone="primary"
+										icon={<Check size={16} weight="bold" />}
+										keys
+										loading={sending === "done"}
+										disabled={busy}
+										onClick={done}
+									>
+										Done
+									</DockButton>
+									<DockButton
+										tone="secondary"
+										icon={<Prohibit size={16} />}
+										disabled={busy}
+										onClick={() => turn(true)}
+									>
+										Can't do this
+									</DockButton>
+								</>
+							) : null}
 							<DockButton
 								tone="secondary"
 								icon={<ChatTeardropText size={16} />}
@@ -302,7 +310,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 							>
 								Ask back
 							</DockButton>
-							<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
+							{dismissable ? (
+								<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
+							) : null}
 						</>
 					)}
 				</Dock>

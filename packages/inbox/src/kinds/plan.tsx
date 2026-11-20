@@ -4,6 +4,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { DismissButton, Dock, DockButton, DockField, SplitButton, useSendKey } from "../dock.tsx";
 import { codePoint, hiddenLines, UNSEEN } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
+import { useMoves } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import {
 	AskBackButton,
@@ -298,7 +299,9 @@ function PlanDock(props: VerdictDockProps) {
 	const { sending, busy, changing, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
-	useSendKey(changing ? requestChanges : approve, busy);
+	// A plan's review is its owner's alone to decide: one shared with someone lets them ask back.
+	const { decide, dismiss } = useMoves(props.ask);
+	useSendKey(decide ? (changing ? requestChanges : approve) : null, busy);
 	const approveButton = (
 		<SplitButton
 			key="approve"
@@ -345,9 +348,11 @@ function PlanDock(props: VerdictDockProps) {
 				/>
 			}
 		>
-			{changing ? [keepButton, approveButton] : [approveButton, keepButton]}
+			{!decide ? null : changing ? [keepButton, approveButton] : [approveButton, keepButton]}
 			<AskBackButton loading={sending === "ask"} disabled={busy} onClick={verdicts.askBack} />
-			<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
+			{dismiss ? (
+				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
+			) : null}
 		</Dock>
 	);
 }
