@@ -280,6 +280,41 @@ describe("search", () => {
 		]);
 	});
 
+	it("drops a page of an earlier run that lands late, though the same list is asked for again", async () => {
+		vi.stubGlobal("IntersectionObserver", OnScreen);
+		const user = await showInbox();
+		// Next pages wait until the test lets them land; each first page of closed asks is shorter
+		// than the one before, so the screen says which it shows.
+		const held: (() => void)[] = [];
+		let closedFirstPages = 0;
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			const path = url.pathname.replace(/^\/api\/v1/, "");
+			if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+			lists.push(`${url.pathname}${url.search}`);
+			if (url.searchParams.has("before")) {
+				await new Promise<void>((land) => held.push(land));
+				return Response.json({ items: [recentAsk(40)] });
+			}
+			const closed = url.searchParams.get("open") === "false";
+			const items = closed ? RECENT.slice(0, RECENT.length - closedFirstPages++) : RECENT;
+			return Response.json({ items: [...items], nextBefore: "1763000000000_q7" });
+		});
+		await showAll(user);
+		// Closed's first page, and its next page on its way.
+		expect(await screen.findByText("12 results")).toBeVisible();
+		await waitFor(() => expect(held).toHaveLength(1));
+		await user.click(screen.getByRole("radio", { name: "Open" }));
+		await waitFor(() => expect(held).toHaveLength(2));
+		await user.click(screen.getByRole("radio", { name: "Closed" }));
+		expect(await screen.findByText("11 results")).toBeVisible();
+		// The first run's next page lands now: it is of a run gone by.
+		act(() => held[0]?.());
+		await new Promise((done) => setTimeout(done, 50));
+		expect(screen.getByText("11 results")).toBeVisible();
+		expect(screen.queryByText("13 results")).toBeNull();
+	});
+
 	it("opens Recent's Show all as closed asks with no query", async () => {
 		const user = await showInbox();
 		await showAll(user);

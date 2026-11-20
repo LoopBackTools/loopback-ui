@@ -1,7 +1,7 @@
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { fold, marked, type Matched, matchedLine, queryStems, splitWords } from "../src/words.ts";
-import { answeredHost, answeredMany, before, ME, neonAction, titleOnly } from "./neon.ts";
+import { answeredHost, answeredMany, before, ME, neonAction, neonPlan, titleOnly } from "./neon.ts";
 
 /** A matched line as it reads. */
 const text = (line: Matched | undefined): string | undefined =>
@@ -131,6 +131,55 @@ describe("the line a result shows", () => {
 		};
 		expect(text(matchedLine(update, "neon", "me"))).toBe("Moved to Neon, on the Scale plan");
 	});
+
+	it("never takes a line from a comment the plan hides, which the server never indexes", () =>
+		expect(
+			matchedLine(
+				neonPlan("p-comment", "1. Copy the URL.\n\n<!--\nAlso drop the neon database.\n-->\n"),
+				"neon",
+				"me",
+			),
+		).toBeUndefined());
+
+	it("reads a hard-wrapped link and emphasis as the words they show, on one line", () => {
+		const line = matchedLine(
+			neonPlan(
+				"p-wrapped",
+				"Point the app at the [Neon\nconsole](https://console.neon.tech) and run the **migrations\nagainst Neon** first.",
+			),
+			"neon",
+			"me",
+		);
+		expect(text(line)).toBe(
+			"Point the app at the Neon console and run the migrations against Neon first.",
+		);
+		expect(hits(line)).toEqual(["Neon", "Neon"]);
+	});
+
+	it("reads hard-wrapped emphasis as the words it shows", () =>
+		expect(
+			text(
+				matchedLine(
+					neonPlan("p-emphasis", "Keep the *old\nNeon branch* for a week,\nthen _drop\nit_."),
+					"neon",
+					"me",
+				),
+			),
+		).toBe("Keep the old Neon branch for a week, then drop it."));
+
+	it("keeps a list's items apart, each its own line", () =>
+		expect(
+			text(
+				matchedLine(
+					neonPlan(
+						"p-list",
+						"- Open the dashboard\n- Copy the Neon URL\n  from the console\n- Save it",
+					),
+					"neon",
+					"me",
+				),
+			),
+		).toBe("Copy the Neon URL from the console"));
 
 	it("keeps a long line to 120 characters, ending at a word, the word it found in it", () => {
 		const long =

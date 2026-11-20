@@ -121,6 +121,11 @@ const requestOf = (
 /** What a search brought, page by page, for the request it was made for. */
 interface Found {
 	readonly request: string;
+	/**
+	 * Which run of the request's first page it carries on from: the same request asked for again is
+	 * another run, which a page of an earlier one never joins.
+	 */
+	readonly run: number;
 	readonly items: readonly Ask[];
 	/** Where its list carries on: only a list without words has more pages. */
 	readonly next?: string;
@@ -149,19 +154,22 @@ const useFound = (request: Request | null) => {
 	const remember = useRemember();
 	const key = request === null ? null : JSON.stringify(request);
 	const [found, setFound] = useState<Found | null>(null);
+	// Each first page asked for is a run of its own.
+	const runs = useRef(0);
 
 	useEffect(() => {
 		if (key === null) return undefined;
 		let current = true;
+		const run = ++runs.current;
 		void Effect.runPromiseExit(client.list({ ...(JSON.parse(key) as Request), limit: PAGE })).then(
 			(exit) => {
 				if (!current) return;
 				if (Exit.isFailure(exit)) {
-					setFound({ request: key, items: [], failure: reasonOf(exit.cause) });
+					setFound({ request: key, run, items: [], failure: reasonOf(exit.cause) });
 					return;
 				}
 				remember(exit.value.items);
-				setFound({ request: key, items: exit.value.items, ...nextOf(exit.value) });
+				setFound({ request: key, run, items: exit.value.items, ...nextOf(exit.value) });
 			},
 		);
 		return () => {
@@ -171,21 +179,22 @@ const useFound = (request: Request | null) => {
 
 	const more = useCallback(() => {
 		if (found?.request !== key || found.paging === true || found.next === undefined) return;
-		const { request: asked, items, next: before } = found;
-		setFound({ request: asked, items, next: before, paging: true });
+		const { request: asked, run, items, next: before } = found;
+		setFound({ request: asked, run, items, next: before, paging: true });
 		void Effect.runPromiseExit(
 			client.list({ ...(JSON.parse(asked) as Request), before, limit: PAGE }),
 		).then((exit) => {
 			if (Exit.isSuccess(exit)) remember(exit.value.items);
 			setFound((was) => {
-				// The person has searched for something else since.
-				if (was?.request !== asked) return was;
+				// The person has searched again since, for something else or for the same.
+				if (was?.run !== run) return was;
 				if (Exit.isFailure(exit)) {
-					return { request: asked, items, next: before, failure: reasonOf(exit.cause) };
+					return { request: asked, run, items, next: before, failure: reasonOf(exit.cause) };
 				}
 				const held = new Set(items.map(askKey));
 				return {
 					request: asked,
+					run,
 					items: [...items, ...exit.value.items.filter((ask) => !held.has(askKey(ask)))],
 					...nextOf(exit.value),
 				};

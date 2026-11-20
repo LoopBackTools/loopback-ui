@@ -3,11 +3,13 @@ import {
 	type Block,
 	type Entry,
 	hasWords,
-	plainText,
 	type Question,
 	questionKey,
 } from "@loopbacktools/client";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
 import { stemmer } from "stemmer";
+import { unified } from "unified";
 
 /**
  * Words as the server's search finds them (loopback-server's `core/domain/search.ts`): split where
@@ -66,14 +68,83 @@ export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
 	return { parts };
 };
 
-/** Markdown as it reads, a line at a time, as `plainText` reads it: lines with nothing left out. */
-const prose = (markdown: string | undefined): string[] =>
-	markdown === undefined || !hasWords(markdown)
-		? []
-		: markdown
-				.split(/\r?\n/)
-				.map(plainText)
-				.filter((line) => line !== "");
+/** A node of markdown's tree, as far as reading its words goes. */
+interface MarkdownNode {
+	readonly type: string;
+	readonly value?: string;
+	readonly alt?: string | null;
+	readonly children?: readonly MarkdownNode[];
+}
+
+/** Markdown's parser, as the inbox draws markdown: CommonMark with GitHub's tables and the rest. */
+const parser = unified().use(remarkParse).use(remarkGfm);
+
+/**
+ * The words a node shows, as markdown draws it: its text and code, a link's words, an image's alt,
+ * a line break as a space. HTML shows none: the server's `plainText` drops comments and tags, so no
+ * word a comment hides is a line, and a tag's words between its two halves stay.
+ */
+const shownOf = (node: MarkdownNode): string => {
+	switch (node.type) {
+		case "text":
+		case "inlineCode":
+			return node.value ?? "";
+		case "html":
+		case "footnoteReference":
+			return "";
+		case "break":
+			return " ";
+		case "image":
+		case "imageReference":
+			return node.alt ?? "";
+		default:
+			return (node.children ?? []).map(shownOf).join("");
+	}
+};
+
+/** Whitespace as a reader sees it: each run one space, none at either end. */
+const collapsed = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
+ * The lines markdown reads as, block by block, as it is drawn: each paragraph and heading one line,
+ * however its source is wrapped, so each list item is one; a table a line a row; code a line a line.
+ * HTML, definitions and footnotes, which `plainText` leaves out, give none.
+ */
+const blocksOf = (node: MarkdownNode): string[] => {
+	switch (node.type) {
+		case "paragraph":
+		case "heading":
+			return [collapsed(shownOf(node))];
+		case "tableRow":
+			return [collapsed((node.children ?? []).map(shownOf).join(" "))];
+		case "code":
+			return (node.value ?? "").split("\n");
+		case "html":
+		case "definition":
+		case "footnoteDefinition":
+		case "thematicBreak":
+			return [];
+		default:
+			return (node.children ?? []).flatMap(blocksOf);
+	}
+};
+
+/** The lines of markdown already read, by its text: a result reads the same asks on every key. */
+const read = new Map<string, readonly string[]>();
+
+/** How many markdown texts `read` holds before it starts again. */
+const READ_HELD = 500;
+
+/** Markdown as it reads, a block at a time, as it is drawn: its lines with words in them. */
+const prose = (markdown: string | undefined): readonly string[] => {
+	if (markdown === undefined || !hasWords(markdown)) return [];
+	const held = read.get(markdown);
+	if (held !== undefined) return held;
+	const lines = blocksOf(parser.parse(markdown) as unknown as MarkdownNode).filter(hasWords);
+	if (read.size >= READ_HELD) read.clear();
+	read.set(markdown, lines);
+	return lines;
+};
 
 /** Whether a reply is the person's own: theirs by name, or in an inbox that names no one. */
 const isMine = (entry: Entry, me: string | undefined): boolean =>
@@ -83,7 +154,7 @@ const isMine = (entry: Entry, me: string | undefined): boolean =>
  * The person's answers as EJ6-0 phrases them: in an ask of one question, "You chose <labels>" and
  * their own words; in one of several, each under its question, "Database: Neon, on the Scale plan".
  */
-const answersOf = (ask: Ask, me: string | undefined): string[] => {
+const answersOf = (ask: Ask, me: string | undefined): readonly string[] => {
 	if (ask.kind !== "question") return [];
 	const entry = ask.thread.findLast(
 		(each) => isMine(each, me) && each.author === "human" && each.reply.outcome === "answered",
@@ -114,7 +185,7 @@ const answersOf = (ask: Ask, me: string | undefined): string[] => {
 };
 
 /** What one turn of the thread says, as the index holds it: every reply, note and message in it. */
-const turnWords = (entry: Entry): string[] => {
+const turnWords = (entry: Entry): readonly string[] => {
 	if (entry.author === "agent") {
 		return [
 			...prose(entry.message),
@@ -149,7 +220,7 @@ const turnWords = (entry: Entry): string[] => {
 };
 
 /** What a block shows that the index finds by words: markdown as it reads, captions, region labels. */
-const blockWords = (block: Block): string[] => {
+const blockWords = (block: Block): readonly string[] => {
 	switch (block.type) {
 		case "markdown":
 			return prose(block.text);
@@ -164,7 +235,7 @@ const blockWords = (block: Block): string[] => {
 };
 
 /** What an ask shows, in the index's order, its title left out: the title carries its own bold. */
-const shownWords = (ask: Ask): string[] => {
+const shownWords = (ask: Ask): readonly string[] => {
 	switch (ask.kind) {
 		case "question":
 			return [
@@ -224,8 +295,9 @@ const cut = (sentence: string, hit: { readonly start: number; readonly end: numb
  *
  * The candidates, in order: the person's answers as EJ6-0 phrases them; then every reply's words,
  * notes and the agent's messages in the thread, newest first; then what the ask shows, as the server
- * indexes it (context, questions, choices, summary, markdown as plain text, steps, body, captions and
- * region labels), the title left out. Each is read a line, then a sentence, at a time. A word is a
+ * indexes it (context, questions, choices, summary, markdown, steps, body, captions and region
+ * labels), the title left out. Markdown is read block by block as it is drawn, never a comment it
+ * hides; each block, and each line of anything else, is then read a sentence at a time. A word is a
  * hit where it stems as one of the query's words does. With no hit anywhere, there is no line: the
  * title carries the bold.
  */
