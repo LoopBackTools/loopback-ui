@@ -245,7 +245,8 @@ const endedWith = (ask: KnownAsk, reply: Reply): string => {
 
 /**
  * How a closed ask ended, and when, as DXI-0 and E40-0 say it beside who asked: a tick and "You
- * answered at 14:10", or a closed circle and "Closed by Claude Code at 09:12"; then, where the person
+ * answered at 14:10", a barred circle and "You denied this at 14:10" on a permission prompt, or a
+ * closed circle and "Closed by Claude Code at 09:12"; then, where the person
  * archived it, "Archived" in a quiet chip, as EJ6-0 marks it. Quiet greys, never a colour of its own.
  */
 function Ended({ ask }: { readonly ask: KnownAsk }) {
@@ -254,7 +255,14 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 	const ending = endingOf(ask);
 	if (ending === null) return null;
 	const when = whenLabel(ending.at, new Date(now));
-	const ticked = ending.by === "person" && ending.reply.outcome !== "dismissed";
+	// A permission prompt denied is no success: it is marked with Deny's barred circle, as its
+	// answer is under the call.
+	const denied =
+		ending.by === "person" &&
+		ending.reply.outcome === "answered" &&
+		isPermission(ask) &&
+		!allowsCall(ending.reply);
+	const ticked = ending.by === "person" && ending.reply.outcome !== "dismissed" && !denied;
 	return (
 		<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-(--loopback-ended,#c4c4c8)">
@@ -274,6 +282,11 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 							strokeLinecap="round"
 							strokeLinejoin="round"
 						/>
+					) : denied ? (
+						<>
+							<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="2" />
+							<path d="M6 18 18 6" fill="none" stroke="currentColor" strokeWidth="2" />
+						</>
 					) : (
 						<>
 							<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="2" />

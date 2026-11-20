@@ -5,7 +5,7 @@ import {
 	type ReplyBody,
 } from "@loopbacktools/client";
 import { ChatTeardropText } from "@phosphor-icons/react";
-import { type ReactNode, useId, useMemo, useRef } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { ALLOW, DENY, headline } from "../asks.ts";
 import { DiffBlock } from "../diff-view.tsx";
 import { DismissButton, Dock, DockButton, DockField, DockRow, useSendKey } from "../dock.tsx";
@@ -394,8 +394,8 @@ export function DenyIcon() {
 /**
  * Claude Code's permission prompt, answered from the inbox, as the permission prompt boards draw it:
  * the whole tool call (`ToolCall`), then, while it is the person's move, the dock. Allow is the main
- * move, with ⌘↵; once the box has words, Deny is, and carries them as the deny's message. Ask back and
- * Dismiss are as on every ask. Someone the prompt is shared with may never decide it, as a hook's ask
+ * move, with ⌘↵; once the box has words, Deny is, and carries them as the deny's message, and Allow,
+ * which can't carry them, says so rather than drop them. Ask back and Dismiss are as on every ask. Someone the prompt is shared with may never decide it, as a hook's ask
  * lets no one but its owner, so they have the box and Ask back alone. A closed prompt is
  * `ClosedView`'s.
  */
@@ -453,8 +453,17 @@ function Answering({
 	const reply = async (move: string, body: ReplyBody) => {
 		if (await send(move, body)) setWords("");
 	};
-	// An allow carries no message to Claude Code, so it sends no words.
-	const allow = () => void reply("allow", answer(ALLOW, ""));
+	// The words in the box when Allow last refused them: what it says of them holds until they change.
+	const [refused, setRefused] = useState<string | null>(null);
+	// An allow carries no message to Claude Code, so it won't go while the box has words it would
+	// drop, as an approval won't drop a reply's (`approvalProblem`): they go with Deny or Ask back.
+	const allow = () => {
+		if (said !== "") {
+			setRefused(words);
+			return;
+		}
+		void reply("allow", answer(ALLOW, ""));
+	};
 	const deny = () => void reply("deny", answer(DENY, said));
 	const askBack = () => {
 		if (said === "") {
@@ -497,7 +506,11 @@ function Answering({
 			dock={
 				<Dock
 					phone={!wide}
-					error={error}
+					error={
+						refused !== null && refused === words
+							? { title: "Your words go with Deny or Ask back." }
+							: error
+					}
 					field={
 						<DockField
 							ref={box}

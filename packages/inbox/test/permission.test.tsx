@@ -7,7 +7,7 @@ import type {
 	QuestionAsk,
 	Reply,
 } from "@loopbacktools/client";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPermission, outcomeOf } from "../src/asks.ts";
@@ -160,6 +160,16 @@ const rows = () => {
 const removed = () => screen.getAllByRole("deletion").map((line) => line.textContent);
 const added = () => screen.getAllByRole("insertion").map((line) => line.textContent);
 
+/**
+ * Whether an element breaks a word too long for its line, as the card's text does: set
+ * `overflow-wrap: anywhere` itself or under a part of the call that is. jsdom lays nothing out, so
+ * this reads the class that says it.
+ */
+const wraps = (element: Element) => element.closest('[class~="[overflow-wrap:anywhere]"]') !== null;
+
+/** Whether an element sits in a box that scrolls sideways, where what is too long would hide. */
+const scrolls = (element: Element) => element.closest(".overflow-x-auto") !== null;
+
 const TERMINAL = "Claude Code is asking in your terminal too. Whichever you answer first counts.";
 
 describe("a permission prompt", () => {
@@ -270,6 +280,61 @@ describe("a permission prompt", () => {
 		});
 	});
 
+	it("wraps every part of the call inside the card, never cutting it or scrolling it sideways", () => {
+		const token = "x".repeat(400);
+		const key = "a_really_long_key_name_that_runs_past_two_hundred_and_forty_pixels_easily";
+		show(
+			prompt("p-wide", `Run "echo ${token}"?`, {
+				tool: "Bash",
+				input: JSON.stringify({
+					command: `echo ${token}`,
+					[key]: "z".repeat(400),
+					env: { STRIPE_KEY: `sk_test_${"k".repeat(150)}`, NESTED: { deeper: [1, 2, 3] } },
+				}),
+				cwd: CWD,
+			}),
+		);
+		const command = screen.getByText(`echo ${token}`);
+		expect(command).toHaveClass("whitespace-pre-wrap");
+		expect(wraps(command)).toBe(true);
+		for (const part of [...screen.getAllByRole("term"), ...screen.getAllByRole("definition")]) {
+			expect(wraps(part)).toBe(true);
+			expect(scrolls(part)).toBe(false);
+		}
+		for (const value of screen.getAllByRole("definition")) {
+			expect(value).toHaveClass("whitespace-pre-wrap");
+		}
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title).toHaveClass("whitespace-pre-wrap");
+		expect(wraps(title)).toBe(true);
+	});
+
+	it("wraps a Write's long lines and an edit's inside their boxes", () => {
+		const long = `// ${"long line ".repeat(30)}end`;
+		show(
+			prompt("p-long", "Write src/long.ts?", {
+				tool: "Write",
+				input: JSON.stringify({
+					file_path: `${CWD}/src/long.ts`,
+					content: `${long}\nconst token = '${"q".repeat(250)}';`,
+				}),
+				cwd: CWD,
+			}),
+		);
+		for (const line of [screen.getByText(long), screen.getByText(/^const token = 'q+';$/)]) {
+			expect(line).toHaveClass("whitespace-pre-wrap");
+			expect(wraps(line)).toBe(true);
+			expect(scrolls(line)).toBe(false);
+		}
+		cleanup();
+		show(edit);
+		for (const line of [...screen.getAllByRole("deletion"), ...screen.getAllByRole("insertion")]) {
+			expect(line).toHaveClass("whitespace-pre-wrap");
+			expect(wraps(line)).toBe(true);
+			expect(scrolls(line)).toBe(false);
+		}
+	});
+
 	it("draws a prompt that came without its call, too large to carry it, as the question it is", () => {
 		const { permission: _, ...plain } = deploy;
 		show(plain);
@@ -322,10 +387,19 @@ describe("its dock", () => {
 		});
 	});
 
-	it("allows without the box's words, as an allow carries no message to Claude Code", async () => {
+	it("won't allow while the box has words, which an allow can't carry, and keeps them", async () => {
 		const user = userEvent.setup();
 		show(deploy);
 		await user.type(screen.getByRole("textbox"), "Fine, but watch the error rate");
+		await user.click(screen.getByRole("button", { name: /Allow/ }));
+		expect(sent).toHaveLength(0);
+		expect(screen.getByRole("textbox")).toHaveValue("Fine, but watch the error rate");
+		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Deny or Ask back.");
+		// Allow stays a move the person can make, as DQ0-0 draws it beside Deny.
+		expect(screen.getByRole("button", { name: /Allow/ })).toBeEnabled();
+		// Once the words change, so does what is said of them; with none, Allow sends Allow alone.
+		await user.clear(screen.getByRole("textbox"));
+		expect(screen.queryByRole("alert")).toBeNull();
 		await user.click(screen.getByRole("button", { name: /Allow/ }));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
@@ -405,8 +479,11 @@ describe("its dock", () => {
 	it("keeps every move for the prompt's owner, whoever it is shared with", async () => {
 		reader = ME;
 		show({ ...deploy, owner: ME.id, raisedBy: ME, audience: HOOK_AUDIENCE });
-		// Long enough for whoami to have answered, which says the prompt is the person's own.
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		// Until whoami answers, the prompt is someone's ("Zane Brooks's agent") and every move is
+		// offered anyway; once it has, the header names the person's own agent by its client.
+		expect(await screen.findByText(/^Claude Code in/)).toHaveTextContent(
+			"Claude Code in billing-api asked for permission just now",
+		);
 		expect(screen.getByRole("button", { name: /Allow/ })).toHaveAttribute("data-tone", "primary");
 		expect(screen.getByRole("button", { name: /Deny/ })).toBeVisible();
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
@@ -536,6 +613,21 @@ describe("a closed permission prompt", () => {
 			screen.getByText("Not on a Friday. Deploy to staging first and send me the link."),
 		).toBeVisible();
 		expect(await screen.findByText(/^You denied this at \d\d:\d\d$/)).toBeVisible();
+	});
+
+	it("marks a denied prompt's header with the deny's barred circle, never a tick", async () => {
+		/** The marks drawn beside how it ended, by their paths. */
+		const marks = async (said: RegExp) =>
+			[...(await screen.findByText(said)).querySelectorAll("svg path")].map((path) =>
+				path.getAttribute("d"),
+			);
+		show(allowed);
+		expect(await marks(/^You allowed this at \d\d:\d\d$/)).toContain("M5 12.5l4.5 4.5L19 7.5");
+		cleanup();
+		show(denied);
+		const denying = await marks(/^You denied this at \d\d:\d\d$/);
+		expect(denying).not.toContain("M5 12.5l4.5 4.5L19 7.5");
+		expect(denying).toContain("M6 18 18 6");
 	});
 
 	it("puts Claude Code's reason first when the terminal answered first, then the call", () => {
