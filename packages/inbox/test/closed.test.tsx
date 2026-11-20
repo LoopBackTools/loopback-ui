@@ -7,7 +7,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -230,10 +230,61 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-		if (method !== "GET") sent.push({ url, method });
 		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		// A ticket for a feed's socket, named by the feed, so the socket says which it follows.
+		if (path === "/events/tickets") {
+			const feed = new URL(url).searchParams.get("feed") ?? "own";
+			return Response.json({ ticket: feed, expiresAt: minutesAgo(-5) });
+		}
+		if (method !== "GET") sent.push({ url, method });
 		return await (answers.get(`${method} ${path}`) ?? notFound)();
 	});
+
+/**
+ * A feed's socket, as the real client opens one through the global `WebSocket`: a test sends it
+ * frames as Loopback would.
+ */
+class FeedSocket {
+	static readonly OPEN = 1;
+	static opened: FeedSocket[] = [];
+	readyState = FeedSocket.OPEN;
+	private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+	/** The feed it follows, by the ticket it offered. */
+	readonly feed: string;
+
+	constructor(_url: string, protocols: readonly string[]) {
+		this.feed =
+			protocols.find((each) => each.startsWith("loopback.ticket."))?.slice(16) ?? "unknown";
+		FeedSocket.opened.push(this);
+	}
+
+	addEventListener(type: string, listener: (event: unknown) => void) {
+		this.listeners.set(type, new Set([...(this.listeners.get(type) ?? []), listener]));
+	}
+
+	removeEventListener(type: string, listener: (event: unknown) => void) {
+		this.listeners.get(type)?.delete(listener);
+	}
+
+	send() {}
+
+	close() {
+		this.readyState = 3;
+		for (const listener of this.listeners.get("close") ?? []) listener({});
+	}
+
+	frame(value: unknown) {
+		for (const listener of this.listeners.get("message") ?? []) {
+			listener({ data: JSON.stringify(value) });
+		}
+	}
+
+	static of(feed: string): FeedSocket {
+		const socket = FeedSocket.opened.findLast((each) => each.feed === feed);
+		if (socket === undefined) throw new Error(`No socket follows the ${feed} feed.`);
+		return socket;
+	}
+}
 
 /** A screen too narrow for the list and an ask side by side, as a phone's is. */
 const phone = () =>
@@ -247,6 +298,7 @@ const phone = () =>
 beforeEach(() => {
 	sent = [];
 	answers = new Map();
+	FeedSocket.opened = [];
 	stubFetch();
 });
 
@@ -471,6 +523,49 @@ describe("an ask the inbox doesn't hold", () => {
 		expect(screen.queryByText("This ask is gone")).toBeNull();
 	});
 
+	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
+		phone();
+		const user = userEvent.setup();
+		let answer = (_response: Response) => {};
+		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
+		const chosen: (string | null)[] = [];
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([]))}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selectedId="q9"
+						onSelect={(askId) => chosen.push(askId)}
+						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+					/>
+				</div>
+			</Host>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Inbox" }));
+		expect(chosen).toEqual([null]);
+		act(() => answer(notFound()));
+		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Inbox" }));
+		expect(chosen).toEqual([null, null]);
+		cleanup();
+		answers.set("GET /asks/q9", () =>
+			Response.json({ code: "internal", message: "The store didn't answer." }, { status: 500 }),
+		);
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([]))}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selectedId="q9"
+						onSelect={(askId) => chosen.push(askId)}
+						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+					/>
+				</div>
+			</Host>,
+		);
+		expect(await screen.findByText("This ask didn't load")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Inbox" }));
+		expect(chosen).toEqual([null, null, null]);
+	});
+
 	it("says an ask open when it is removed from the inbox is gone, once Loopback can't find it", async () => {
 		let answer = (_response: Response) => {};
 		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
@@ -487,5 +582,142 @@ describe("an ask the inbox doesn't hold", () => {
 		act(() => answer(notFound()));
 		expect(await screen.findByText("This ask is gone")).toBeVisible();
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+	});
+});
+
+/** An open question, raised `minutes` ago: one of the open page the feed starts with. */
+const openQuestion = (id: string, minutes: number, question: string): QuestionAsk => ({
+	id,
+	kind: "question",
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	createdAt: minutesAgo(minutes),
+	updatedAt: minutesAgo(minutes),
+	prompt: { questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }] },
+	thread: [],
+});
+
+describe("an open ask older than the inbox's first page", () => {
+	/** Fifty open asks newer than it, a page's worth, and where the open list carries on from them. */
+	const page = Array.from({ length: 50 }, (_, index) =>
+		openQuestion(`q-new-${index}`, 10 + index, `Newer question ${index}?`),
+	);
+	const oldest = page.at(-1)!;
+	const older = openQuestion("q-old", 600, "Which region first?");
+
+	/** The inbox, live on the real client: the person's own feed past the page, the space's empty. */
+	const goLive = async () => {
+		await waitFor(() =>
+			expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
+		);
+		act(() => {
+			FeedSocket.of("own").frame({
+				type: "snapshot",
+				snapshot: {
+					open: page,
+					recent: [],
+					nextOpen: `${Date.parse(oldest.createdAt)}_${oldest.id}`,
+				},
+			});
+			FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		});
+	};
+
+	const showLive = () => {
+		vi.stubGlobal("WebSocket", FeedSocket);
+		render(
+			<Host>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selectedId="q-old"
+						onSelect={() => {}}
+						hrefFor={(askId) => `/w/acme/asks/${askId}`}
+					/>
+				</div>
+			</Host>,
+		);
+	};
+
+	it("shows the agent's new version once the feed hears of it, though the lists leave it out", async () => {
+		let held: Ask = older;
+		let fetched = 0;
+		answers.set("GET /asks/q-old", () => {
+			fetched += 1;
+			return Response.json(held);
+		});
+		showLive();
+		await goLive();
+		expect(await screen.findByText("Which region first?")).toBeVisible();
+
+		const changed: QuestionAsk = {
+			...older,
+			version: 2,
+			updatedAt: minutesAgo(0),
+			prompt: {
+				questions: [
+					{
+						question: "Which region first, now Dublin is open?",
+						options: [{ label: "Dublin" }, { label: "Frankfurt" }],
+					},
+				],
+			},
+			thread: [
+				{
+					author: "agent",
+					message: "Neon opened Dublin.",
+					replaced: { kind: "question", version: 1, prompt: older.prompt },
+					at: minutesAgo(0),
+				},
+			],
+		};
+		held = changed;
+		act(() => FeedSocket.of("own").frame({ type: "ask.updated", ask: changed }));
+		expect(await screen.findByText("Which region first, now Dublin is open?")).toBeVisible();
+		expect(screen.queryByText("Which region first?")).toBeNull();
+		// Once to open it, and once for the change the feed heard.
+		expect(fetched).toBe(2);
+	});
+
+	it("shows it closed, with no dock, once the agent closes it, and fetches it no more", async () => {
+		let held: Ask = older;
+		let fetched = 0;
+		answers.set("GET /asks/q-old", () => {
+			fetched += 1;
+			return Response.json(held);
+		});
+		showLive();
+		await goLive();
+		expect(await screen.findByText("Which region first?")).toBeVisible();
+		expect(screen.getAllByRole("textbox").length).toBeGreaterThan(0);
+
+		const closed: QuestionAsk = {
+			...older,
+			status: "closed",
+			waiting: false,
+			updatedAt: minutesAgo(0),
+			closedAt: minutesAgo(0),
+			thread: [
+				{ author: "agent", closed: "Frankfurt it is: staging runs there.", at: minutesAgo(0) },
+			],
+		};
+		held = closed;
+		act(() => FeedSocket.of("own").frame({ type: "ask.updated", ask: closed }));
+		expect(await screen.findByRole("region", { name: "Claude Code's reason" })).toHaveTextContent(
+			"Frankfurt it is: staging runs there.",
+		);
+		expect(screen.queryByRole("textbox")).toBeNull();
+		// Closed, it changes no more: another ask's change fetches nothing.
+		const before = fetched;
+		act(() =>
+			FeedSocket.of("own").frame({
+				type: "ask.updated",
+				ask: { ...page[0]!, version: 2, updatedAt: minutesAgo(0) },
+			}),
+		);
+		await act(async () => {});
+		expect(fetched).toBe(before);
 	});
 });

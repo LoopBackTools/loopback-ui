@@ -124,8 +124,8 @@ export function Said({
  * Something an agent wants the person to know, needing no answer. While it is unread the dock marks
  * it read, or asks the agent a question back, which only an agent that follows the update hears,
  * so Ask back is off while none does; there is no Dismiss. ⌘↵ presses the main move: Mark as read,
- * or Ask back once a question is written for an agent that follows. Once read, or while the agent
- * answers, it is only read.
+ * or Ask back once a question is written for an agent that follows. While the agent answers, it is
+ * only read; once read, it is `ClosedView`'s.
  */
 export function UpdateView({
 	ask,

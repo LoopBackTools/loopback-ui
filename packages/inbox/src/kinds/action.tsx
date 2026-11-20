@@ -127,8 +127,8 @@ export function ActionView({
 }
 
 /**
- * An action that isn't the person's move: the agent owes the next one, and the steps still tick
- * while it does; or it is closed, and its steps are only read.
+ * An action that is the agent's move: the steps still tick while it owes the next one. A closed
+ * action is `ClosedView`'s.
  */
 function Settled({ ask }: { readonly ask: ActionAsk }) {
 	const [ticks] = useTicks(ask);
@@ -136,9 +136,7 @@ function Settled({ ask }: { readonly ask: ActionAsk }) {
 	return (
 		<Frame>
 			<ActionHead ask={ask} />
-			{steps === undefined ? null : ask.status === "closed" ? (
-				<ClosedSteps steps={steps} />
-			) : (
+			{steps === undefined ? null : (
 				<div className="pt-5 md:pt-7">
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>

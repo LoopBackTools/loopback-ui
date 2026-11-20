@@ -35,7 +35,7 @@ import {
 import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.tsx";
-import { Lane } from "./sheet.tsx";
+import { Lane, PhoneBar } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
 
 /**
@@ -315,13 +315,19 @@ export function Inbox({
 								) : selected !== undefined ? (
 									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
 								) : missing ? (
-									<EmptyState title="This ask is gone" />
+									<InsteadOfAsk>
+										<EmptyState title="This ask is gone" />
+									</InsteadOfAsk>
 								) : failure !== undefined ? (
-									<EmptyState title="This ask didn't load" description={failure} />
+									<InsteadOfAsk>
+										<EmptyState title="This ask didn't load" description={failure} />
+									</InsteadOfAsk>
 								) : loading ? (
-									<div className="flex flex-1 justify-center p-8">
-										<Loader />
-									</div>
+									<InsteadOfAsk>
+										<div className="flex flex-1 justify-center p-8">
+											<Loader />
+										</div>
+									</InsteadOfAsk>
 								) : (
 									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
 										{allDone ? (
@@ -339,6 +345,21 @@ export function Inbox({
 				</RootContext>
 			</RailContext>
 		</NavigationContext>
+	);
+}
+
+/**
+ * What stands where an ask would be while it loads, or once it can't be shown: on a phone, under the
+ * way back to the list that an ask's own view has (`PhoneBar`), as the phone's list is out of sight.
+ */
+function InsteadOfAsk({ children }: { readonly children: ReactNode }) {
+	const wide = useWide();
+	if (wide) return children;
+	return (
+		<div className="flex w-full flex-1 flex-col px-5">
+			<PhoneBar />
+			{children}
+		</div>
 	);
 }
 

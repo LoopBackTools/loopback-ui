@@ -2,7 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { ApiError, type Ask, type LoopbackApi } from "@loopbacktools/client";
 import { Cause, Effect, Exit } from "effect";
 import { Atom } from "effect/reactivity";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { askKey } from "./asks.ts";
 import { useClient, useInbox } from "./context.tsx";
 
@@ -67,6 +67,13 @@ export interface AskFor {
  * of it; once the inbox's copy changes, the inbox's is, as it is after an unarchive on another
  * device. While the ask is fetched, the copy last shown stays on screen, so an ask that leaves the
  * lists, archived or taken away, doesn't blink out before Loopback says where it went.
+ *
+ * An open ask shown from a known copy, outside the lists, is fetched again each time the inbox
+ * changes, while it stays open and unlisted: the feed hears the agent change an ask past the loaded
+ * pages, but the inbox leaves it out of its lists (`mergeInboxes` stops each list where its pages
+ * do), and the client says which ask a frame named only on a stream of its own sockets. One fetch
+ * at a time for it, and one more where the inbox changed while that was on its way; a 404 lets go of
+ * the copy, so it is fetched as any unknown ask is, and said to be gone.
  */
 export const useAskFor = (key: string | null): AskFor => {
 	const client = useClient();
@@ -77,6 +84,10 @@ export const useAskFor = (key: string | null): AskFor => {
 	const [firstSeen] = useState(() => new WeakMap<Ask, Ask | undefined>());
 	const [shown, setShown] = useState<{ readonly key: string; readonly ask: Ask } | null>(null);
 	const [fetched, setFetched] = useState<Fetched | null>(null);
+	const setKnown = useAtomSet(knownAtom(client));
+	// Each ask being fetched again, by key, and whether the inbox changed while it was on its way.
+	const refreshing = useRef(new Map<string, boolean>());
+	const seenInbox = useRef(inbox);
 
 	const listed =
 		key === null
@@ -115,6 +126,46 @@ export const useAskFor = (key: string | null): AskFor => {
 			current = false;
 		};
 	}, [wanted, key, client, remember]);
+
+	// An open ask shown from a known copy, outside the lists, follows the inbox by being fetched again.
+	const followed =
+		key !== null && listed === undefined && held !== undefined && held.status !== "closed";
+	const refresh = useCallback(
+		(of: string) => {
+			const flights = refreshing.current;
+			if (flights.has(of)) {
+				flights.set(of, true);
+				return;
+			}
+			flights.set(of, false);
+			const run = (): void => {
+				void Effect.runPromiseExit(client.ask(of)).then((exit) => {
+					if (Exit.isSuccess(exit)) remember([exit.value]);
+					else {
+						const failure = Cause.squash(exit.cause);
+						if (failure instanceof ApiError && failure.status === 404) {
+							setKnown((all) => {
+								const next = new Map(all);
+								next.delete(of);
+								return next;
+							});
+						}
+					}
+					if (flights.get(of) === true) {
+						flights.set(of, false);
+						run();
+					} else flights.delete(of);
+				});
+			};
+			run();
+		},
+		[client, remember, setKnown],
+	);
+	useEffect(() => {
+		const changed = seenInbox.current !== inbox;
+		seenInbox.current = inbox;
+		if (changed && followed && key !== null) refresh(key);
+	}, [inbox, followed, key, refresh]);
 
 	if (found !== undefined && key !== null) {
 		if (shown?.key !== key || shown.ask !== found) setShown({ key, ask: found });

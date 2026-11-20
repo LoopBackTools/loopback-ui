@@ -93,13 +93,11 @@ const said = (reply: Reply, who: string): { readonly title: string; readonly bod
 };
 
 /**
- * What an agent's turn says in the thread: its message, and why it closed the ask. A turn that only
- * changed the ask, or moved its notes, says nothing.
+ * What an agent's turn says in the thread: its message. A turn that only changed the ask, or moved
+ * its notes, says nothing. Why it closed an ask is `ClosedView`'s to say, first.
  */
 const agentSaid = (entry: Extract<Entry, { readonly author: "agent" }>): string =>
-	[entry.message, entry.closed === undefined ? undefined : `Closed: ${entry.closed}`]
-		.filter(hasWords)
-		.join("\n\n");
+	entry.message !== undefined && hasWords(entry.message) ? entry.message : "";
 
 function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
 	const me = useMe();
