@@ -198,9 +198,10 @@ function ClosedQuestion({
  *
  * - a question's chosen answers, each under its question's header, and the person's comment, as
  *   DXI-0 draws them;
- * - a review's or a plan's content and every comment on it, the done ones too, in full under what
- *   each is on, or on a phone in the sheet its "N comments" opens; where the agent closed it, under
- *   "The review when it closed", its round and comments counted beside;
+ * - a review's or a plan's content, its comments, all done, folded into the line that counts them
+ *   ("2 comments, both resolved"), which opens them out in full under what each is on, or on a phone
+ *   in the sheet its "N comments" opens; where the agent closed it, under "The review when it
+ *   closed", that line beside;
  * - an action's steps, and the person's done note or why they couldn't;
  * - an update as it was read.
  *

@@ -454,13 +454,17 @@ export interface ClosedParts {
 }
 
 /**
- * A review's round and its comments, beside its content as it closed, as E40-0 counts them: "Round 2
- * · 2 comments, both resolved". Nothing is owed on a closed review, so its comments are all done.
+ * A closed review's round and its comments, as E40-0 counts them beside its content: "Round 2" and
+ * "2 comments, both resolved" (E40-0's words; one is "1 comment, resolved", more "N comments, all
+ * resolved"). Nothing is owed on a closed review, so its comments are all done.
  */
-const roundAndComments = (ask: ReviewAsk, tree: NoteTree): string => {
+const roundAndComments = (
+	ask: ReviewAsk,
+	tree: NoteTree,
+): { readonly round?: string; readonly comments?: string } => {
 	const total = tree.notes.length;
 	const resolved = tree.notes.filter((note) => note.state === "done").length;
-	const counted =
+	const comments =
 		total === 0
 			? undefined
 			: `${total === 1 ? "1 comment" : `${total} comments`}${
@@ -474,9 +478,10 @@ const roundAndComments = (ask: ReviewAsk, tree: NoteTree): string => {
 									? ", both resolved"
 									: ", all resolved"
 				}`;
-	return [ask.version > 1 ? `Round ${ask.version}` : undefined, counted]
-		.filter((part): part is string => part !== undefined)
-		.join(" · ");
+	return {
+		...(ask.version > 1 ? { round: `Round ${ask.version}` } : {}),
+		...(comments === undefined ? {} : { comments }),
+	};
 };
 
 /**
@@ -510,14 +515,17 @@ export function Commented({
 	/** The dock, while the review is the person's to answer. */
 	readonly dock: ComponentType<VerdictDockProps>;
 	/**
-	 * What a closed review's card adds (`ClosedView`). Its comments are all drawn in full, the done
-	 * ones too, under what each is on: nothing is open on it to set them apart from, and there is no
-	 * column to hold them; a phone still opens them in their sheet.
+	 * What a closed review's card adds (`ClosedView`). Its comments, all done, fold into the line that
+	 * counts them ("2 comments, both resolved", E40-0), which opens them out in full under what each is
+	 * on, as Inline's "2 resolved" row does; there is no column to hold them. A phone opens them in
+	 * their sheet.
 	 */
 	readonly closed?: ClosedParts;
 }) {
 	const live = ask.status === "awaiting_human";
 	const snapshotId = useId();
+	// Whether a closed review's comments, folded into the line that counts them, are opened out.
+	const [unfolded, setUnfolded] = useState(false);
 	const wide = useWide();
 	const me = useMe();
 	const [layout, setLayout] = useReviewLayout(layoutFallback);
@@ -545,6 +553,9 @@ export function Commented({
 		composingAt !== null && drafts.some((note) => note.key === composingAt.key)
 			? composingAt
 			: null;
+	// A closed review's comments are drawn, all in full as they are all done, once the line that
+	// counts them is opened; a phone opens them in their sheet instead.
+	const drawnClosed = closed !== undefined && mode !== "phone" && unfolded;
 	const comments = commentsOf(ask, tree, drafts, me);
 	// A closed review pins every comment with a spot, done as they all are.
 	const pins = pinsOf(
@@ -653,8 +664,9 @@ export function Commented({
 		// Whether its words are drawn, to select and to underline a comment's quote in.
 		const worded = written === undefined && block.type === "markdown";
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
-		// A closed review's comments are all done, and all drawn as an open one is.
-		const open = closed === undefined ? here.filter((comment) => !comment.done) : here;
+		// A closed review's comments are all done, and all drawn as an open one is, once opened out.
+		const open =
+			closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
 		const quoted = worded ? open.filter((each) => each.on.quote !== undefined) : [];
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
 		const pinned = open.filter((each) => each.on.point !== undefined);
@@ -779,25 +791,52 @@ export function Commented({
 	const open = tree.open.length;
 	// The open comments, counted above the review where Inline draws them in it.
 	const openLine = mode === "inline" && open > 0;
+	const earlier =
+		closed !== undefined && !drawnClosed
+			? null
+			: [...gone].map(([round, list]) => (
+					<section key={round} className="flex flex-col gap-3 pt-6">
+						<RoundHeading round={round} level="h2" />
+						{(closed === undefined ? list.filter((each) => !each.done) : list).map((each) =>
+							card(each, false),
+						)}
+						{closed === undefined ? folded(list.filter((each) => each.done)) : null}
+					</section>
+				));
+	// A closed review's round and comments: E40-0's line, its comments' part opening them out on a wide
+	// screen, as Inline's "2 resolved" row does; a phone's, which opens them in their sheet, only says.
+	const { round: roundWords, comments: commentWords } =
+		closed === undefined ? {} : roundAndComments(ask, tree);
+	const countLine =
+		roundWords === undefined && commentWords === undefined ? null : (
+			<p className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
+				{roundWords}
+				{roundWords !== undefined && commentWords !== undefined ? " · " : null}
+				{commentWords === undefined ? null : mode === "phone" ? (
+					commentWords
+				) : (
+					<button
+						type="button"
+						aria-expanded={unfolded}
+						onClick={() => setUnfolded(!unfolded)}
+						className="rounded-sm hover:text-kumo-default"
+					>
+						{commentWords}
+					</button>
+				)}
+			</p>
+		);
+	// Where the agent didn't close it, the line sits over the content, as Inline counts open comments.
+	const lineOver = closed?.snapshot === undefined && mode !== "phone" && commentWords !== undefined;
 	const blocks = (
 		<div
 			className={`flex flex-col gap-4 text-[17px] ${
-				closed?.snapshot !== undefined ? "" : openLine ? "pt-4" : "pt-6 md:pt-7"
+				closed?.snapshot !== undefined ? "" : openLine || lineOver ? "pt-4" : "pt-6 md:pt-7"
 			}`}
 		>
 			{content.map(blockAt)}
 		</div>
 	);
-	const earlier = [...gone].map(([round, list]) => (
-		<section key={round} className="flex flex-col gap-3 pt-6">
-			<RoundHeading round={round} level="h2" />
-			{(closed === undefined ? list.filter((each) => !each.done) : list).map((each) =>
-				card(each, false),
-			)}
-			{closed === undefined ? folded(list.filter((each) => each.done)) : null}
-		</section>
-	));
-	const counted = closed?.snapshot === undefined ? "" : roundAndComments(ask, tree);
 	return (
 		<ComposingContext value={{ composing, setComposing }}>
 			<Frame
@@ -846,6 +885,7 @@ export function Commented({
 						{open === 1 ? "1 open comment" : `${open} open comments`}
 					</p>
 				) : null}
+				{lineOver ? <div className="pt-6 md:pt-7">{countLine}</div> : null}
 				{closed?.snapshot === undefined ? (
 					<>
 						{blocks}
@@ -862,11 +902,7 @@ export function Commented({
 							>
 								{closed.snapshot}
 							</h2>
-							{counted === "" ? null : (
-								<p className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
-									{counted}
-								</p>
-							)}
+							{countLine}
 						</div>
 						<div className="flex flex-col rounded-xl border border-(--loopback-rule,#ffffff14) px-5 py-5 [--loopback-body:var(--loopback-closed-text,#a1a1a6)] [--text-color-kumo-strong:var(--loopback-closed-strong,#e4e4e7)] md:px-6 md:py-[22px]">
 							{blocks}

@@ -322,17 +322,39 @@ describe("a closed ask", () => {
 			),
 		).toBeVisible();
 		expect(screen.getByText("Closed by Claude Code at", { exact: false })).toBeVisible();
-		expect(screen.getByText("Round 2 · 2 comments, both resolved")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "2 comments, both resolved" }).closest("p"),
+		).toHaveTextContent("Round 2 · 2 comments, both resolved");
 	});
 
-	it("keeps an approval's comments in view, though they are done", () => {
+	it("folds a closed review's comments into the line that counts them, and opens them from it", async () => {
+		const user = userEvent.setup();
+		show(sweep);
+		const line = screen.getByRole("button", { name: "2 comments, both resolved" });
+		expect(line).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText("Every minute, not every five.")).toBeNull();
+		expect(screen.queryByText("Keep a week of them.")).toBeNull();
+		await user.click(line);
+		expect(line).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByText("Every minute, not every five.")).toBeVisible();
+		expect(screen.getByText("Keep a week of them.")).toBeVisible();
+		await user.click(line);
+		expect(line).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText("Every minute, not every five.")).toBeNull();
+	});
+
+	it("keeps an approval's comments in view, though they are done", async () => {
+		const user = userEvent.setup();
 		show(approvedReview);
+		await user.click(screen.getByRole("button", { name: "1 comment, resolved" }));
 		expect(screen.getByText(CAP)).toBeVisible();
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 
-	it("keeps a closed plan's comments in view, though they are done", () => {
+	it("keeps a closed plan's comments in view, though they are done", async () => {
+		const user = userEvent.setup();
 		show(approvedPlan);
+		await user.click(screen.getByRole("button", { name: "1 comment, resolved" }));
 		expect(screen.getByText(CAP)).toBeVisible();
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});
