@@ -8,6 +8,7 @@ import {
 	tarballsOf,
 	versionOf,
 	withOverrides,
+	withServerPeer,
 } from "./vendor-server.ts";
 
 describe("vendor:server", () => {
@@ -45,6 +46,18 @@ describe("vendor:server", () => {
 		const out = withOverrides(readFileSync("pnpm-workspace.yaml", "utf8"), "0.9.0");
 		expect(out).toContain('"@loopbacktools/client": file:./vendor/loopbacktools-client-0.9.0.tgz');
 		expect(out).toContain("catalog:");
+	});
+
+	it("sets the packages' peer on the server line in the catalog: exact while unreleased, a range once released", () => {
+		const yaml = readFileSync("pnpm-workspace.yaml", "utf8");
+		expect(withServerPeer(yaml, "0.8.0-dev.0.r5.gabc1234")).toContain(
+			'  "@loopbacktools/client": 0.8.0-dev.0.r5.gabc1234\n',
+		);
+		expect(withServerPeer(yaml, "0.9.0")).toContain('  "@loopbacktools/client": ^0.9.0\n');
+		expect(withServerPeer(yaml, "0.9.0")).toContain(
+			'"@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.gce6683f.tgz',
+		);
+		expect(() => withServerPeer("catalog:\n  react: 19.3.1\n", "0.9.0")).toThrow(/catalog/);
 	});
 
 	it("refuses a checkout with changes", () => {

@@ -6,31 +6,23 @@
  *     pnpm pack:release
  *
  * The tarballs are written to `release/`, from a clean checkout only. The last line printed is the
- * pin a deployment holds its install to: the version, the commit, and the sha256 of the manifest.
+ * pin a deployment holds its install to: the version, the commit, and the sha256 of the manifest. It
+ * refuses while the server line vendored in `vendor/` is unreleased: this line is then packed with
+ * `pnpm pack:unreleased`.
  */
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PackRefusal, packRelease } from "@loopbacktools/server/release";
+import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
 
 const root = resolve(import.meta.dirname, "..");
 
 try {
-	await packRelease({
-		root,
-		out: join(root, "release"),
-		carrier: "@loopbacktools/app",
-		// In the order they depend on each other.
-		folders: {
-			"@loopbacktools/inbox": "packages/inbox",
-			"@loopbacktools/app": "packages/app",
-		},
-		// What is built from the commit is not committed, so a change to what a package ships could
-		// leave it behind without anything failing.
-		mustShip: {
-			"@loopbacktools/inbox": ["dist/src/", "styles.css"],
-			"@loopbacktools/app": ["dist/src/", "styles.css"],
-		},
-		superseded: [],
-	});
+	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
+	if (server === undefined) throw new PackRefusal("vendor/SOURCE pins no server line");
+	const refused = releaseRefusal(server);
+	if (refused !== undefined) throw new PackRefusal(refused);
+	await packRelease(uiLine(root));
 } catch (error) {
 	if (!(error instanceof PackRefusal)) throw error;
 	console.error(`pack-release: ${error.message}`);

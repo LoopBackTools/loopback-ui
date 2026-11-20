@@ -11,6 +11,11 @@ allowBuilds:
   esbuild: true
 
 catalog:
+  # The server line's client, as the inbox and the app take it as a peer (`catalog:`): the version
+  # vendored exactly while that line is unreleased, a range from it once released. `pnpm pack` writes
+  # it into their tarballs; `pnpm vendor:server` writes it here.
+  "@loopbacktools/client": 0.8.0-dev.0.r4.gce6683f
+
   # toolchain
   typescript: 7.1.0-beta
   oxlint: 1.94.0

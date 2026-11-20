@@ -28,13 +28,21 @@ pnpm vendor:server <path to a clean loopback-server checkout>
 The checkout is packed at its HEAD, so a checkout with uncommitted changes is refused. Give it a
 checkout of your own, never one another session works in. The script replaces the tarballs in
 `vendor/`, writes `vendor/SOURCE` (the repository, the commit packed and the pin), points the
-overrides at the new tarballs and runs `pnpm install`.
+overrides at the new tarballs, sets the catalog's `@loopbacktools/client`, the range the packages
+take the client at as a peer (the vendored version exactly while it is unreleased, a range from it
+once released), and runs `pnpm install`.
 
 ## Releasing
 
-Commit everything first, then run `pnpm pack:release` from a clean tree. The pin it prints names that
-commit and is valid only for it: any later commit means packing again. A deployment holds its install
-to the pin with `checkReleases` from `@loopbacktools/server/release`, together with the server line.
+Commit everything first, then pack from a clean tree. While the server line in `vendor/` is
+unreleased, this line is too: `pnpm pack:unreleased` packs it for vendoring into hosted, never for
+publishing, each package at a prerelease naming the server line's open revision and this line's
+commit (`0.8.0-dev.0.r4.g<short sha>`), the app's peer on the inbox stamped the same way, and private,
+so it can't be published; `pnpm pack:release` refuses. Once a released server line is vendored,
+`pnpm pack:release` packs a release, and `pnpm pack:unreleased` refuses. The pin either prints names
+that commit and is valid only for it: any later commit means packing again. A deployment holds its
+install to the pin with `checkReleases` from `@loopbacktools/server/release`, together with the
+server line.
 
 ## Playground
 

@@ -73,7 +73,17 @@ wants our inbox's state without our markup uses `InboxProvider` and the hooks, a
 
 `pnpm pack:release` (`scripts/pack-release.ts`) packs both packages with `packRelease` from
 `@loopbacktools/server/release`. The manifest, `release.json`, travels in the app's tarball. The line
-is `@loopbacktools/inbox` and `@loopbacktools/app`, at one version and one commit.
+is `@loopbacktools/inbox` and `@loopbacktools/app`, at one version and one commit (`scripts/ui-line.ts`).
+
+While the server line vendored in `vendor/` is unreleased (its version stamped `r<revision>.g<sha>`),
+this line can't be released: `pnpm pack:release` refuses, and `pnpm pack:unreleased`
+(`scripts/pack-unreleased.ts`) packs it as the server line packs itself then, `packRelease`'s
+`unreleased` at the server line's open revision: every package at the line's version with
+`r<revision>.g<short sha>` appended (`0.8.0-dev.0.r4.g1a2b3c4`), private, so `npm publish` and
+`pnpm publish` refuse it, and the app's peer on the inbox stamped the same way. The packages take the
+server line's client as a peer from the workspace's catalog (`catalog:`), which `pnpm vendor:server`
+sets to the vendored version exactly while it is unreleased, so an unreleased UI line accepts no other
+build of the client than the one it was tested with, and to a range from it once it is released.
 
 A deployment holds its install to the pin the script prints with `checkReleases`, from the same
 module, together with the server line: one call checks both lines. A peer one line takes from the other

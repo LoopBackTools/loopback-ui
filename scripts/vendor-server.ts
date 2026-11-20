@@ -8,7 +8,8 @@
  * script runs `pnpm pack:unreleased` there, clears `vendor/` of every earlier tarball, copies the
  * three the pin names, writes `vendor/SOURCE` as hosted's `scripts/vendor.sh` writes its server line
  * (the repository, the commit packed and the pin), points the overrides in `pnpm-workspace.yaml` at
- * the tarballs, and installs. The tarballs are named for the version the pin names, which changes
+ * the tarballs, sets the catalog's entry the packages take the client as a peer at (`withServerPeer`),
+ * and installs. The tarballs are named for the version the pin names, which changes
  * with every commit packed.
  */
 import { execFileSync } from "node:child_process";
@@ -21,6 +22,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { peerRange } from "./ui-line.ts";
 
 /** The packages of the server line, in the order they depend on each other. */
 const PACKAGES = ["contract", "server", "client"] as const;
@@ -63,6 +65,19 @@ export const withOverrides = (workspaceYaml: string, version: string): string =>
 			`$1"@loopbacktools/${name}": file:./vendor/loopbacktools-${name}-${version}.tgz`,
 		);
 	}, workspaceYaml);
+
+/**
+ * The workspace file with the catalog's entry for the server line's client, which the UI's packages
+ * take as their peer (`catalog:`), set to the range `pnpm pack` writes into their tarballs: the
+ * vendored version exactly while it is unreleased, from it on once it is released (`peerRange`).
+ */
+export const withServerPeer = (workspaceYaml: string, version: string): string => {
+	const line = /^ {2}"@loopbacktools\/client": (?!file:).*$/m;
+	if (!line.test(workspaceYaml)) {
+		throw new Refusal(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
+	}
+	return workspaceYaml.replace(line, `  "@loopbacktools/client": ${peerRange(version)}`);
+};
 
 /** Why a checkout can't be packed, given what `git status --porcelain` printed there. */
 export const dirtyProblem = (porcelain: string, checkout: string): string | undefined =>
@@ -114,7 +129,10 @@ const vendorServer = (checkout: string): void => {
 		}
 	}
 	const workspace = join(root, "pnpm-workspace.yaml");
-	const overridden = withOverrides(readFileSync(workspace, "utf8"), version);
+	const overridden = withServerPeer(
+		withOverrides(readFileSync(workspace, "utf8"), version),
+		version,
+	);
 	const source = `${sourceLine(run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim(), pin)}\n`;
 
 	for (const name of readdirSync(vendor)) {
