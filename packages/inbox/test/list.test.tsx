@@ -264,6 +264,29 @@ describe("the sections", () => {
 		expect(within(section("Your turn")).queryByText(name)).toBeNull();
 	});
 
+	it("shows Recent's first four rows open, then Show all for every one, as DXI-0 and E40-0 draw it", async () => {
+		const user = userEvent.setup();
+		const twelve = Array.from({ length: 12 }, (_, at) => ({
+			...ask(`closed-${at + 1}`, "closed"),
+			closedAt: new Date(Date.UTC(2026, 9, 28, 9, 59 - at)).toISOString(),
+		}));
+		show([], twelve);
+		await user.click(screen.getByRole("button", { name: /Recent/ }));
+		const recent = section("Recent");
+		expect(within(recent).getByRole("heading", { level: 2 })).toHaveTextContent("Recent12");
+		expect(
+			within(recent)
+				.getAllByRole("link")
+				.map((link) => link.textContent),
+		).toEqual([
+			expect.stringMatching(/^Question closed-1\?/),
+			expect.stringMatching(/^Question closed-2\?/),
+			expect.stringMatching(/^Question closed-3\?/),
+			expect.stringMatching(/^Question closed-4\?/),
+		]);
+		expect(within(recent).getByRole("button", { name: "Show all 12" })).toBeVisible();
+	});
+
 	it("gives a closed ask its outcome word", async () => {
 		const user = userEvent.setup();
 		show([], [shipped, landing, oldPlan, deployed]);

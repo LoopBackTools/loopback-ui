@@ -228,6 +228,7 @@ function Section({
 	collapse,
 	action,
 	footer,
+	shown,
 }: {
 	readonly title: string;
 	readonly asks: readonly Ask[];
@@ -241,6 +242,8 @@ function Section({
 	readonly action?: ReactNode;
 	/** The section's last line while it is open: Recent's Show all. */
 	readonly footer?: ReactNode;
+	/** How many of its asks it lists while open, where not every one: Recent's first four. */
+	readonly shown?: number;
 }) {
 	if (asks.length === 0) return null;
 	const open = collapse?.open ?? true;
@@ -276,20 +279,28 @@ function Section({
 				</h2>
 			)}
 			{open
-				? asks.map((ask) => (
-						<Row
-							key={askKey(ask)}
-							ask={ask}
-							selected={askKey(ask) === selected}
-							unread={unread}
-							now={now}
-						/>
-					))
+				? asks
+						.slice(0, shown)
+						.map((ask) => (
+							<Row
+								key={askKey(ask)}
+								ask={ask}
+								selected={askKey(ask) === selected}
+								unread={unread}
+								now={now}
+							/>
+						))
 				: null}
 			{open ? footer : null}
 		</section>
 	);
 }
+
+/**
+ * How many rows Recent lists while open, as DXI-0 and E40-0 draw it: its first four, the rest a
+ * search away through Show all.
+ */
+const RECENT_ROWS = 4;
 
 /**
  * Recent's last line while it is open, as DXI-0 and E40-0 draw it: every closed ask in search, Closed
@@ -346,7 +357,8 @@ function Unloaded() {
 
 /**
  * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's, those
- * snoozed until later, and those closed. A section with nothing in it is left out.
+ * snoozed until later, and those closed, Recent open to its first four and Show all. A section with
+ * nothing in it is left out.
  */
 export function AskList({
 	inbox,
@@ -390,6 +402,7 @@ export function AskList({
 				selected={selected}
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
+				shown={RECENT_ROWS}
 				footer={<ShowAll count={recent.length} />}
 			/>
 			<Unloaded />

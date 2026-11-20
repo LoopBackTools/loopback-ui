@@ -67,6 +67,7 @@
 - The playground ranks search results as FTS5's bm25 does, so EJ6-0's come in the board's order.
 - `pnpm pack:unreleased` packs the UI line while the server line vendored in `vendor/` is unreleased, for vendoring into hosted, never for publishing: the same tarballs, manifest and pin as `pnpm pack:release`, every package at a prerelease naming the server line's open revision and this line's commit (`0.8.0-dev.0.r4.g<short sha>`), the app's peer on the inbox stamped the same way, and private. `pnpm pack:release` refuses while the vendored server line is unreleased.
 - The packages' peer on `@loopbacktools/client` comes from the workspace's catalog, which `pnpm vendor:server` sets to the vendored server version exactly while it is unreleased (`0.8.0-dev.0.r4.gce6683f` now), so this line no longer accepts a revision 3 client, and to a range from it once released.
+- Recent, opened, lists its four most recent asks, then "Show all N" for every one, as DXI-0 and E40-0 draw it; Show all still opens search on Closed with no words.
 
 ### Breaking
 
