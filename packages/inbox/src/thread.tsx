@@ -1,7 +1,7 @@
 import { type Entry, hasWords, type QuestionAnswer, type Reply } from "@loopbacktools/client";
 import { cantBefore, type KnownAsk, lastChange } from "./asks.ts";
 import { Prose } from "./content.tsx";
-import { WaitingDot } from "./frame.tsx";
+import { WaitingDot } from "./waiting.tsx";
 import { age, useNow } from "./hooks.ts";
 import { useMe, whoIs } from "./people.tsx";
 

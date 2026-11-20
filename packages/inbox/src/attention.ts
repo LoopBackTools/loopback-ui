@@ -116,7 +116,8 @@ const raise = (ask: Ask, open: (askId: string) => void): Notification | null => 
 export const useAttention = (inbox: InboxState, notify: boolean, open: (askId: string) => void) => {
 	const seen = useRef<Set<string> | null>(null);
 	const shown = useRef(new Map<string, Notification>());
-	const now = useNow();
+	// Ticking the moment a snoozed ask wakes, so the title counts it and its notification is raised then.
+	const now = useNow(inbox.open);
 	const waiting = inbox.open.filter((ask) => needsYou(ask, now));
 	useEffect(() => {
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;

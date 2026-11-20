@@ -238,8 +238,6 @@ export const BOARDS: readonly Board[] = [
 		ready: SEVERAL_READY,
 		steps: [{ click: "Neon, on the Scale plan" }],
 	},
-	// A snoozed ask, open from Snoozed: one question, its choices and its own box. Task 13 draws the
-	// snooze.
 	{
 		id: "DXI-0",
 		page: CLOSED,
@@ -255,12 +253,32 @@ export const BOARDS: readonly Board[] = [
 		viewport: "desktop",
 		ready: "Replaced by a queue-based retry",
 	},
+	// 8KZ-0's question with its Snooze menu open: the board's times, Pick a date and time, and the
+	// note that Claude Code keeps waiting.
+	{
+		id: "E8Q-0",
+		page: CLOSED,
+		path: "/w/boards/asks/b-e8q",
+		viewport: "desktop",
+		ready: "narrowed it to three",
+		steps: [{ click: "Snooze" }],
+	},
+	// A snoozed ask, open from Snoozed: its full view and dock, and "Until Thu 09:00" in its header.
 	{
 		id: "EDG-0",
 		page: CLOSED,
 		path: "/w/boards/asks/b-edg",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
+	},
+	// The Snooze menu on a phone: a sheet from the foot of the screen, with the same items.
+	{
+		id: "EPD-0",
+		page: CLOSED,
+		path: "/w/boards/asks/b-epd",
+		viewport: "phone",
+		ready: "Production needs point-in-time recovery and a region in the EU.",
+		steps: [{ click: "Snooze" }],
 	},
 	// A review's diff in Side: the first file open, the other two folded, and the person's comment on
 	// two of its added lines, marked, with the comment saved in the column.

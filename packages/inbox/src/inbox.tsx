@@ -179,12 +179,13 @@ export function Inbox({
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();
-	const now = useNow();
 	const [filter, setFilter] = useFilter();
 	// "Mine" is a choice only where other people's agents ask too.
 	const choosing = shared(everything, me);
 	const inbox =
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
+	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself.
+	const now = useNow(inbox.open);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
 	const focusId = main === undefined ? focusOf(inbox, selectedId, now) : null;

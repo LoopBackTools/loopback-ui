@@ -83,8 +83,9 @@ Kumo themes by `data-mode="light"` or `"dark"` on the root element, which your a
 its cards, the dock, and a review's diffs, code, diagrams, image regions, comments, avatars and pins,
 its Side | Inline switch and a phone's sheet of comments, an action's boxes to tick and the warning on
 a reply that looks like a secret, an update's Live chip, checklists and tables, a plan's Raw, its
-warning and hidden lines, and the menu of modes beside its Approve, and a closed ask's ending, its
-Archived chip, its Archive button and its content as it closed take their colours
+warning and hidden lines, and the menu of modes beside its Approve, a closed ask's ending, its
+Archived chip, its Archive button and its content as it closed, and Snooze, its menu and its phone
+sheet take their colours
 from `--loopback-*` custom properties, falling back to Kumo's or to the boards' own values;
 `@loopbacktools/app/styles.css` sets them all, in both modes.
 

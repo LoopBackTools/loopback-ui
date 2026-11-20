@@ -32,7 +32,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
  * What else they may import: what every deployment shares. They are the same for every deployment,
  * so they import nothing of any one: no sign-in library, nothing about accounts. A deployment brings
  * the rest through the app's ports. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
- * rises from the foot of a phone's screen, which Kumo's centred dialog can't be. unified, remark-parse
+ * rises from the foot of a phone's screen, which Kumo's centred dialog can't be; its popover primitive
+ * likewise, for the snooze menu's date and time picker, on the menu's own surface with no arrow, where
+ * Kumo's styled popover draws one. unified, remark-parse
  * and remark-rehype are the pipeline react-markdown draws with, run again to measure what a plan's
  * Rendered draws. micromark is the tokenizer remark-parse runs, run again with the same extensions
  * for where a plan's link destinations and character references are, and
@@ -49,6 +51,7 @@ const SHARED = new Set([
 	"@effect/atom-react",
 	"@cloudflare/kumo",
 	"@cloudflare/kumo/primitives/dialog",
+	"@cloudflare/kumo/primitives/popover",
 	"@phosphor-icons/react",
 	"mermaid",
 	"@viz-js/viz",

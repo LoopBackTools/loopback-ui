@@ -131,6 +131,10 @@ const severalQuestions = (regions: readonly { label: string; description: string
 const SEVERAL_CONTEXT =
 	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. Everything here works with the current Drizzle setup, so switching later is a connection string.";
 
+/** EPD-0's context: the first two sentences of 8KZ-0's, as the phone board shows it. */
+const PHONE_CONTEXT =
+	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU.";
+
 const NARROWED_CONTEXT =
 	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup, so switching later is a connection string.";
 
@@ -719,7 +723,32 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 				},
 			],
 		},
-		// Snooze, EDG-0: snoozed until Thursday morning, its agent still blocked (Task 13).
+		// Snooze, E8Q-0: 8KZ-0's question, its Snooze menu open over it.
+		{
+			...common,
+			id: "b-e8q",
+			kind: "question",
+			status: "awaiting_human",
+			waiting: true,
+			blocking: "creating the production database",
+			createdAt: ago(2),
+			updatedAt: ago(2),
+			prompt: { questions: [HOST], context: NARROWED_CONTEXT },
+		},
+		// Snooze, EPD-0: the same question on a phone, with the shorter context the phone board shows,
+		// its Snooze menu open as a sheet.
+		{
+			...common,
+			id: "b-epd",
+			kind: "question",
+			status: "awaiting_human",
+			waiting: true,
+			blocking: "creating the production database",
+			createdAt: ago(2),
+			updatedAt: ago(2),
+			prompt: { questions: [HOST], context: PHONE_CONTEXT },
+		},
+		// Snooze, EDG-0: snoozed until Thursday morning, its agent still blocked, open from Snoozed.
 		{
 			...common,
 			id: "b-edg",

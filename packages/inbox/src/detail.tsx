@@ -13,6 +13,7 @@ import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import type { Failure } from "./dock.tsx";
+import { ShownAsk } from "./frame.tsx";
 import { reloadPage } from "./page.ts";
 import { FailureContext } from "./send.ts";
 import { replyAtom } from "./state.ts";
@@ -142,7 +143,9 @@ export function AskDetail({
 	return (
 		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
 			<KeptFailure>
-				<ByKind ask={ask} onReplied={onReplied} />
+				<ShownAsk value={ask}>
+					<ByKind ask={ask} onReplied={onReplied} />
+				</ShownAsk>
 			</KeptFailure>
 		</Drawable>
 	);

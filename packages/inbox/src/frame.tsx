@@ -1,5 +1,5 @@
 import type { Reply } from "@loopbacktools/client";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use } from "react";
 import {
 	cantBefore,
 	editedAt,
@@ -13,21 +13,15 @@ import { Prose } from "./content.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
+import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
+import { WaitingDot } from "./waiting.tsx";
 
-/** The dot that means an agent is blocked on the person: the one place orange is used. */
-export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "quiet" }) {
-	return (
-		<span
-			aria-hidden
-			className={`size-2 shrink-0 rounded-full ${
-				tone === "waiting"
-					? "bg-(--loopback-waiting) shadow-[0_0_0_3px_color-mix(in_oklch,var(--loopback-waiting)_20%,transparent)]"
-					: "bg-(--text-color-kumo-inactive)"
-			}`}
-		/>
-	);
-}
+/**
+ * The ask a card on screen shows (`AskDetail` says which), for what its frame draws of it outside
+ * the card: on a phone, its snooze in the bar at the top, as EPD-0 puts it.
+ */
+export const ShownAsk = createContext<KnownAsk | null>(null);
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
@@ -53,6 +47,7 @@ export function Frame({
 }) {
 	const wide = useWide();
 	const width = useSheetWidth();
+	const shown = use(ShownAsk);
 	if (wide) {
 		const card = (
 			<div
@@ -82,7 +77,11 @@ export function Frame({
 	}
 	return (
 		<article className="mx-auto flex w-full flex-1 flex-col px-5">
-			<PhoneBar />
+			<PhoneBar
+				{...(shown === null || shown.status === "closed"
+					? {}
+					: { end: <SnoozeButton ask={shown} /> })}
+			/>
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
 				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)]">
@@ -318,22 +317,27 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 
 /**
  * The top of an ask's card: who asked, where and when, then whose move it is, with the card's own
- * actions at the far right.
+ * actions at the far right: on a wide screen an open ask's Snooze first, as E8Q-0 draws it (a phone
+ * has it in the bar above, `Frame`), then `actions`.
  */
 export function CardHeader({
 	ask,
 	actions,
 }: {
 	readonly ask: KnownAsk;
-	/** Snooze, Archive or Unarchive, a review's layout: at the far right. */
+	/** Archive or Unarchive, a review's layout: at the far right, after Snooze. */
 	readonly actions?: ReactNode;
 }) {
 	const now = useNow();
 	const wide = useWide();
 	const live = editedAt(ask) === undefined ? null : <LiveChip />;
+	const snooze = wide && ask.status !== "closed" ? <SnoozeButton ask={ask} /> : null;
 	const end =
-		actions === undefined ? null : (
-			<div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
+		snooze === null && actions === undefined ? null : (
+			<div className="ml-auto flex shrink-0 items-center gap-2">
+				{snooze}
+				{actions}
+			</div>
 		);
 	if (!wide) {
 		// A phone has no room for both on one line: whose move it is goes under who asked.

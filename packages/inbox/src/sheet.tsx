@@ -24,8 +24,11 @@ export function Lane({ children }: { readonly children: ReactNode }) {
 	);
 }
 
-/** The top of something open on a phone: the way back to the list. */
-export function PhoneBar() {
+/**
+ * The top of something open on a phone: the way back to the list, and at the right what the ask
+ * offers there (`end`), as EPD-0 puts its snooze.
+ */
+export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
 	return (
 		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5">
@@ -38,6 +41,7 @@ export function PhoneBar() {
 			>
 				Inbox
 			</Button>
+			{end === undefined ? null : <div className="ml-auto flex shrink-0 pr-0.5">{end}</div>}
 		</div>
 	);
 }
@@ -47,7 +51,9 @@ export function PhoneBar() {
  * handle, the title with `actions` beside it, and what it holds, scrolling under them. It is a Kumo
  * dialog: the page behind it is dimmed and out of reach until it closes, by Escape or a tap on the
  * page behind. A `fit` sheet is as tall as what it holds, as a menu become a sheet is; otherwise it
- * stands as tall as BCL-0's.
+ * stands as tall as BCL-0's. A `menu` sheet is a menu become a sheet as EPD-0 draws one: as tall as
+ * what it holds, on its own lighter surface, rounder, its title the first line of what it holds,
+ * with no rule under it.
  */
 export function BottomSheet({
 	open,
@@ -55,6 +61,7 @@ export function BottomSheet({
 	title,
 	actions,
 	fit = false,
+	menu = false,
 	children,
 }: {
 	readonly open: boolean;
@@ -64,15 +71,33 @@ export function BottomSheet({
 	readonly actions?: ReactNode;
 	/** Whether it is only as tall as what it holds. */
 	readonly fit?: boolean;
+	/** Whether it is drawn as EPD-0's menu, as tall as what it holds. */
+	readonly menu?: boolean;
 	readonly children: ReactNode;
 }) {
+	const shut = (next: boolean) => {
+		if (!next) onClose();
+	};
+	if (menu) {
+		return (
+			<Dialog.Root open={open} onOpenChange={shut}>
+				<Dialog.Portal>
+					<Dialog.Backdrop className="fixed inset-0 z-40 bg-(--loopback-scrim,rgb(0_0_0/0.6))" />
+					<Dialog.Popup className="fixed inset-x-0 bottom-0 z-50 flex max-h-[calc(100dvh-48px)] flex-col rounded-t-3xl border-t border-(--loopback-menu-sheet-edge,#ffffff1f) bg-(--loopback-menu-sheet,#222328) px-3 pt-2 pb-[max(env(safe-area-inset-bottom),34px)] outline-none">
+						<div aria-hidden className="flex shrink-0 justify-center pt-1 pb-2.5">
+							<span className="h-[5px] w-10 rounded-[3px] bg-(--loopback-menu-sheet-handle,#ffffff40)" />
+						</div>
+						<Dialog.Title className="shrink-0 px-3 pt-1 pb-2.5 text-[17px] leading-6 font-bold text-kumo-strong">
+							{title}
+						</Dialog.Title>
+						<div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+					</Dialog.Popup>
+				</Dialog.Portal>
+			</Dialog.Root>
+		);
+	}
 	return (
-		<Dialog.Root
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) onClose();
-			}}
-		>
+		<Dialog.Root open={open} onOpenChange={shut}>
 			<Dialog.Portal>
 				<Dialog.Backdrop className="fixed inset-0 z-40 bg-(--loopback-scrim,rgb(0_0_0/0.6))" />
 				<Dialog.Popup

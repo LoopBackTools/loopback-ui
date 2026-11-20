@@ -1,6 +1,6 @@
 import type { Ask, InboxState } from "@loopbacktools/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askKey, needsYou } from "./asks.ts";
+import { askKey, isSnoozed, needsYou } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -190,12 +190,47 @@ export const ago = (iso: string, now: number): string => {
 	return when === "now" ? "just now" : `${when} ago`;
 };
 
-/** The current time, ticking every half minute so ages stay true. */
-export const useNow = (): number => {
+/** The longest a browser's timer waits: past it, the timer fires at once. */
+const LONGEST_WAIT = 2_147_483_647;
+
+/** When the first of `asks` the person snoozed wakes, after `now`; `undefined` while none is. */
+const nextWake = (asks: readonly Ask[], now: number): number | undefined => {
+	let soonest: number | undefined;
+	for (const ask of asks) {
+		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) continue;
+		const wakes = Date.parse(ask.snoozedUntil);
+		if (soonest === undefined || wakes < soonest) soonest = wakes;
+	}
+	return soonest;
+};
+
+/**
+ * The current time, ticking every half minute so ages stay true, and again the moment the first of
+ * `asks` wakes from a snooze, so it is back where it belongs then, not up to half a minute late.
+ */
+export const useNow = (asks: readonly Ask[] = []): number => {
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
 		const timer = setInterval(() => setNow(Date.now()), 30_000);
 		return () => clearInterval(timer);
 	}, []);
+	const wakes = nextWake(asks, now);
+	useEffect(() => {
+		if (wakes === undefined) return undefined;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		// Waits in turns until the moment has come: a timer can fire early, and can't wait longer than
+		// LONGEST_WAIT in one go.
+		const wait = () => {
+			timer = setTimeout(
+				() => {
+					if (Date.now() < wakes) wait();
+					else setNow(Date.now());
+				},
+				Math.min(Math.max(wakes - Date.now(), 0), LONGEST_WAIT),
+			);
+		};
+		wait();
+		return () => clearTimeout(timer);
+	}, [wakes]);
 	return now;
 };

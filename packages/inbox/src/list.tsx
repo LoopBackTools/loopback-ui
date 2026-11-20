@@ -11,7 +11,7 @@ import {
 import { Fragment, type ReactNode } from "react";
 import { askKey, editedAt, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
 import { AskLink } from "./context.tsx";
-import { WaitingDot } from "./frame.tsx";
+import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import { MarkAllRead } from "./kinds/update.tsx";
 import { untilLabel } from "./time.ts";
@@ -275,7 +275,7 @@ export function AskList({
 	readonly inbox: InboxState;
 	readonly selected: string | null;
 }) {
-	const now = useNow();
+	const now = useNow(inbox.open);
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
@@ -383,7 +383,7 @@ export function AskRail({
 	readonly inbox: InboxState;
 	readonly selected: string | null;
 }) {
-	const now = useNow();
+	const now = useNow(inbox.open);
 	const { yours, updates, theirs } = sectionsOf(inbox, now);
 	const groups = (
 		[

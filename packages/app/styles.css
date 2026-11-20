@@ -84,6 +84,13 @@
  * words are `--loopback-header-button`. Where the agent closed a review, its content as it closed
  * sits in a box, its words quieter (`--loopback-closed-text`) and its headings too
  * (`--loopback-closed-strong`), as DXI-0, E40-0 and EJ6-0 draw them.
+ *
+ * An open ask's Snooze is drawn as Archive is, and while its menu is open on a stronger fill with a
+ * clearer edge (`--loopback-header-open*`). Its menu is a surface of its own (`--loopback-snooze`,
+ * edged in `--loopback-snooze-edge`), the time under the pointer on `--loopback-snooze-on`, its note
+ * that the agent keeps waiting in `--loopback-snooze-note` beside the waiting orange, as E8Q-0 draws
+ * them. On a phone the snooze sits in the bar on a quiet fill (`--loopback-bar-button`), and its menu
+ * is a sheet on a lighter surface (`--loopback-menu-sheet*`), as EPD-0 draws it.
  */
 :root,
 :root[data-mode="light"] {
@@ -196,6 +203,16 @@
 	--loopback-header-button: #262626;
 	--loopback-closed-text: #5c5c5c;
 	--loopback-closed-strong: #262626;
+	--loopback-header-open: #0000000a;
+	--loopback-header-open-edge: #0000004d;
+	--loopback-snooze: #ffffff;
+	--loopback-snooze-edge: #00000026;
+	--loopback-snooze-on: #0000000a;
+	--loopback-snooze-note: #404040;
+	--loopback-bar-button: #0000000a;
+	--loopback-menu-sheet: #ffffff;
+	--loopback-menu-sheet-edge: #00000026;
+	--loopback-menu-sheet-handle: #d4d4d4;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -317,6 +334,16 @@
 	--loopback-header-button: #e4e4e7;
 	--loopback-closed-text: #a1a1a6;
 	--loopback-closed-strong: #e4e4e7;
+	--loopback-header-open: #ffffff1f;
+	--loopback-header-open-edge: #ffffff4d;
+	--loopback-snooze: #25262c;
+	--loopback-snooze-edge: #ffffff1f;
+	--loopback-snooze-on: #ffffff14;
+	--loopback-snooze-note: #c4c4c8;
+	--loopback-bar-button: #ffffff1f;
+	--loopback-menu-sheet: #222328;
+	--loopback-menu-sheet-edge: #ffffff1f;
+	--loopback-menu-sheet-handle: #ffffff40;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

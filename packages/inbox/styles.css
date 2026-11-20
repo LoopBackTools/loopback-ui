@@ -248,3 +248,28 @@
 .loopback-markdown .loopback-checklist > li + li {
 	margin-top: 0;
 }
+
+/*
+ * The calendar "Pick a date and time" opens (Kumo's DatePicker, react-day-picker under it), at the
+ * inbox's sizes: nothing under 14px, days big enough to tap, today marked in bold alone where Kumo
+ * marks it in blue, a day under the pointer on the snooze menu's own highlight. Unlayered, as Kumo's
+ * calendar styles are, and after them, so these win.
+ */
+.loopback-calendar.rdp-root {
+	--rdp-day-width: 40px;
+	--rdp-day-height: 40px;
+	--rdp-day_button-width: 36px;
+	--rdp-day_button-height: 36px;
+	--rdp-day_button-border-radius: 8px;
+	--rdp-today-color: var(--text-color-kumo-default, #f5f5f5);
+	--rdp-hover-bg: var(--loopback-snooze-on, #ffffff14);
+	font-size: 15px;
+	line-height: 22px;
+}
+.loopback-calendar .rdp-day_button,
+.loopback-calendar .rdp-caption_label {
+	font-size: 15px;
+}
+.loopback-calendar .rdp-weekday {
+	font-size: 14px;
+}
