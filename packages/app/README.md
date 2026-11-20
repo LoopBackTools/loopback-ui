@@ -84,8 +84,7 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
   authorization an agent started, say.
-- `/`: the workspace the person prefers (`usePreferred`), or their first. An old link, `/#/<id>`, is
-  followed to that ask.
+- `/`: the workspace the person prefers (`usePreferred`), or their first.
 - The deployment's pages, drawn with `Page` and `Section`. One marked `inApp` sits inside the app, a
   card beside the list of the workspace its path names or the one the person prefers; any other
   stands alone, with the wordmark above it and its way back.

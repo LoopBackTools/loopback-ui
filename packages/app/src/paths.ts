@@ -23,9 +23,3 @@ export const safeNext = (next: string | null): string =>
 	next !== null && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")
 		? next
 		: "/";
-
-/** The ask an old link names, from before links had paths or owners: `/#/<id>`. */
-export const askInOldLink = (hash: string): AskRef | undefined => {
-	const id = /^#\/(.+)$/.exec(hash)?.[1];
-	return id === undefined ? undefined : { id: decodeURIComponent(id) };
-};

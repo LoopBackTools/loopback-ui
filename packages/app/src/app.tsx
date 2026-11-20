@@ -31,7 +31,7 @@ import { CardPage } from "./card-page.tsx";
 import { Action, ActionLink } from "./controls.tsx";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
-import { askInOldLink, safeNext, workspacePath } from "./paths.ts";
+import { safeNext, workspacePath } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
 
 function Waiting() {
@@ -244,19 +244,18 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	}
 
 	/**
-	 * The app's front door: the workspace the person prefers, or their first, and the ask an old link
-	 * names in it. Someone in no workspace is offered a new one, where the deployment makes them.
+	 * The app's front door: the workspace the person prefers, or their first. Someone in no workspace
+	 * is offered a new one, where the deployment makes them.
 	 */
 	function Home() {
 		const navigate = useNavigate();
-		const location = useLocation();
 		const list = useList();
 		const preferred = usePreferred();
 		const [making, setMaking] = useState(false);
 		if (list === undefined) return <Waiting />;
 		const workspace = list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id;
 		if (workspace !== undefined) {
-			return <Navigate to={workspacePath(workspace, askInOldLink(location.hash))} replace />;
+			return <Navigate to={workspacePath(workspace)} replace />;
 		}
 		return (
 			<>

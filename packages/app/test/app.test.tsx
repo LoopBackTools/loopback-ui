@@ -229,9 +229,14 @@ describe("the app", () => {
 		expect(clientFor).toHaveBeenLastCalledWith("beta");
 	});
 
-	it("follows a link from before links had paths to its ask", async () => {
-		open(deployment().options, "/#/acme-1");
-		await waitFor(() => expect(here()).toBe("/w/acme/asks/acme-1"));
+	it("opens the preferred workspace at the front door, and no ask its hash names", async () => {
+		const { options, clientFor } = deployment({ workspaces: [ACME, BETA], preferred: "beta" });
+		open(options, "/#/beta-1");
+		await waitFor(() => expect(here()).toBe("/w/beta"));
+		expect(await screen.findAllByText("A question in beta?")).not.toHaveLength(0);
+		await act(async () => {});
+		expect(here()).toBe("/w/beta");
+		expect(clientFor).toHaveBeenLastCalledWith("beta");
 	});
 
 	it("opens the ask a link names by its owner and id, and links each ask so", async () => {
