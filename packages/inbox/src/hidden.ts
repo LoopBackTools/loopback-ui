@@ -17,7 +17,11 @@ interface Node {
 	readonly value?: string;
 	readonly lang?: string | null;
 	readonly label?: string | null;
+	readonly url?: string;
 	readonly referenceType?: string;
+	readonly ordered?: boolean | null;
+	readonly start?: number | null;
+	readonly checked?: boolean | null;
 	readonly position?:
 		| {
 				readonly start: { readonly line: number; readonly offset?: number | undefined };
@@ -30,8 +34,83 @@ interface Node {
 /** The words of some text: each run of letters and numbers. */
 const WORD = /[\p{L}\p{N}]+/gu;
 
-/** Whether text draws anything a person can see: a character that is neither space nor format. */
-const drawsSomething = (text: string): boolean => /[^\s\p{Cf}]/u.test(text);
+/**
+ * A character a person can't see: space, a format or default-ignorable character, a mark (which
+ * draws only on what it marks), or the braille blank.
+ */
+const INVISIBLE = /[\s\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** Whether text draws a letter or a digit a person can see. */
+const drawsAWord = (text: string): boolean =>
+	Array.from(text).some(
+		(character) => /[\p{L}\p{N}]/u.test(character) && !INVISIBLE.test(character),
+	);
+
+/**
+ * A character that draws nothing and that nothing needs: default-ignorable, but for the joiner and
+ * the selectors that shape an emoji. A line holding one flags, and Raw shows each as its code point.
+ */
+export const UNSEEN = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
+
+/** A code point as Raw names it: "U+E0041". */
+export const codePoint = (character: string): string =>
+	`U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
+
+/**
+ * The languages a fence may name and have its name taken as syntax: the first word of its info
+ * string, on its opening line. Any other word there flags the line, as the page never draws it.
+ */
+const LANGUAGES = new Set([
+	"ts",
+	"tsx",
+	"typescript",
+	"js",
+	"jsx",
+	"javascript",
+	"json",
+	"jsonc",
+	"bash",
+	"sh",
+	"shell",
+	"zsh",
+	"console",
+	"diff",
+	"md",
+	"markdown",
+	"yaml",
+	"yml",
+	"toml",
+	"ini",
+	"sql",
+	"html",
+	"css",
+	"scss",
+	"python",
+	"py",
+	"go",
+	"rust",
+	"rs",
+	"ruby",
+	"rb",
+	"java",
+	"kotlin",
+	"swift",
+	"c",
+	"cpp",
+	"csharp",
+	"cs",
+	"php",
+	"text",
+	"txt",
+	"plaintext",
+	"dockerfile",
+	"graphql",
+	"xml",
+	"mermaid",
+	"dot",
+	"hcl",
+	"tsp",
+]);
 
 /** The words a node of markdown shows as text, however deep. */
 const textOf = (node: Node): string =>
@@ -140,25 +219,32 @@ const destinationOf = (markdown: string, link: Node): Span | undefined => {
 };
 
 /**
- * The lines (from 1) of a plan's markdown that hold a word its Rendered never draws as text.
+ * The lines (from 1) of a plan's markdown that hold a word its Rendered never draws as text, or a
+ * character nothing draws.
  *
- * It draws the markdown with `planMarkdown`, as `Prose` draws a plan, and measures what it drew, so
- * it agrees with Rendered by construction. A word of the source is shown where it lies inside the
- * source of a text node of the HTML tree. A text node with no source of its own shows the words it
- * holds inside its nearest element that has one; a code block's code, its code's lines alone, never
- * the words after its fence's language. The title's heading, where it is left out, counts as shown:
- * the card's header shows it.
+ * It draws the markdown with `planMarkdown`, as `Prose` draws a plan, and measures what it drew. A
+ * word of the source is shown where it lies inside the source of a text node of the HTML tree. Text
+ * with no source of its own (a footnote's number, a back-reference, GFM's quoted `www.` links) shows
+ * nothing, but for a code block's code, which shows its code's lines, never its fence's opening line.
+ * The title's heading, where it is left out, counts as shown: the card's header shows it.
  *
- * Some words are markdown's own syntax, neither drawn nor hidden: a link's destination, where the
- * link draws something to see; the labels of link and image references, and of footnote references
- * and definitions; a fence's language; a list item's number and a task's box.
+ * Markdown's own syntax is neither drawn nor hidden, but only where the page draws what it stands
+ * for:
+ *
+ * - a link's destination, where the link is drawn, draws a letter or a digit a person can see, and
+ *   its destination holds no space;
+ * - a footnote's label of digits, on a reference or a definition that is drawn;
+ * - a link reference's label, where it is the link's own text (`[text][]`, `[text]`);
+ * - a list item's number, where it is the number the list draws (its first plus the item's place),
+ *   and a task's box right after its marker;
+ * - a fence's language, on its opening line, where it is one of `LANGUAGES`.
  *
  * Every other word that isn't drawn as text flags its line: in a comment, a link reference
- * definition, a footnote that is never drawn, a table cell past its header's columns; a link's
- * destination where the link draws nothing to see, or only a zero-width character; a link's or an
- * image's title and an image's alt text and source, which are attributes, not text. A flagged line
- * takes in the lines around it that hold no words, as far as what holds the word reaches: a comment's
- * `<!--` and `-->` lines.
+ * definition, a footnote or a table cell that is never drawn, a label or a list number that never
+ * draws, a fence's other info words; a destination behind a link that draws nothing to see; a link's
+ * or an image's title and an image's alt text and source, which are attributes, not text. So does a
+ * line holding a character in `UNSEEN`. A flagged line takes in the lines around it that hold no
+ * words, as far as what holds the word reaches: a comment's `<!--` and `-->` lines.
  */
 export const hiddenLines = (markdown: string, title?: string): readonly number[] => {
 	const pipeline = planMarkdown(title);
@@ -193,6 +279,26 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 	const shown: Span[] = dropped === undefined ? [] : [dropped];
 	const syntax: Span[] = [];
 
+	// The elements the page draws that have a source, by tag and where their source starts: what of
+	// the markdown is drawn at all.
+	const elements = new Map<string, Node>();
+	const index = (node: Node) => {
+		const start = node.position?.start.offset;
+		if (node.type === "element" && start !== undefined)
+			elements.set(`${node.tagName}@${start}`, node);
+		for (const child of node.children ?? []) index(child);
+	};
+	index(html);
+	const drawnAs = (tagName: string, node: Node): Node | undefined => {
+		const start = node.position?.start.offset;
+		return start === undefined ? undefined : elements.get(`${tagName}@${start}`);
+	};
+	/** All the text an element of the page draws, however deep. */
+	const drawnText = (node: Node): string =>
+		node.type === "text" || node.type === "raw"
+			? (node.value ?? "")
+			: (node.children ?? []).map(drawnText).join("");
+
 	/** A code block's code lines in the source: within its fences, or all of it where it has none. */
 	const codeLines = (code: Node): Span | undefined => {
 		const span = spanOf(code);
@@ -209,81 +315,98 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 		return start < end ? [start, end] : undefined;
 	};
 
-	// What the HTML tree draws as text: raw HTML that isn't a comment is drawn as text too.
-	const draw = (node: Node, holder: Node | undefined, code: Node | undefined, pre: boolean) => {
+	// What the HTML tree draws as text: raw HTML that isn't a comment is drawn as text too. Text with
+	// no source of its own covers nothing, but for a code block's code.
+	const draw = (node: Node, code: Node | undefined, pre: boolean) => {
 		if (node.type === "text" || node.type === "raw") {
-			const text = node.value ?? "";
-			if (!/[\p{L}\p{N}]/u.test(text)) return;
+			if (!/[\p{L}\p{N}]/u.test(node.value ?? "")) return;
 			const own = spanOf(node);
-			if (own !== undefined) {
-				shown.push(own);
-				return;
-			}
-			if (code !== undefined) {
-				const lines = codeLines(code);
-				if (lines !== undefined) shown.push(lines);
-				return;
-			}
-			const within = spanOf(holder);
-			if (within === undefined) return;
-			let from = within[0];
-			for (const match of text.matchAll(WORD)) {
-				const at = markdown.indexOf(match[0], from);
-				if (at === -1 || at + match[0].length > within[1]) break;
-				shown.push([at, at + match[0].length]);
-				from = at + match[0].length;
-			}
+			const lines = own === undefined && code !== undefined ? codeLines(code) : undefined;
+			if (own !== undefined) shown.push(own);
+			else if (lines !== undefined) shown.push(lines);
 			return;
 		}
-		// The root's source is the whole plan: it shows none of it.
-		const holds = node.type !== "root" && spanOf(node) !== undefined ? node : holder;
 		const isCode = pre && node.type === "element" && node.tagName === "code";
 		for (const child of node.children ?? []) {
-			draw(child, holds, isCode ? node : code, node.type === "element" && node.tagName === "pre");
+			draw(child, isCode ? node : code, node.type === "element" && node.tagName === "pre");
 		}
 	};
-	draw(html, undefined, undefined, false);
+	draw(html, undefined, false);
 
-	// What of the source is markdown's own syntax.
-	const mark = (node: Node) => {
+	// What of the source is markdown's own syntax, where the page draws what it stands for.
+	const mark = (node: Node, parent: Node | undefined, place: number) => {
 		const span = spanOf(node);
 		if (span !== undefined) {
 			const opening = spanOf(node.children?.[0])?.[0] ?? span[1];
+			const digits = typeof node.label === "string" && /^\d+$/.test(node.label);
 			switch (node.type) {
-				case "listItem":
-				case "footnoteDefinition":
-					syntax.push([span[0], opening]);
+				case "listItem": {
+					if (drawnAs("li", node) === undefined) break;
+					const marker = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+)/.exec(markdown.slice(span[0]));
+					if (marker === null) break;
+					const [whole, indent = "", number] = marker;
+					if (
+						number !== undefined &&
+						parent?.ordered === true &&
+						Number(number) === (parent.start ?? 1) + place
+					) {
+						syntax.push([span[0] + indent.length, span[0] + indent.length + number.length]);
+					}
+					if (
+						typeof node.checked === "boolean" &&
+						/^\[[ xX]\]/.test(markdown.slice(span[0] + whole.length))
+					) {
+						syntax.push([span[0] + whole.length, span[0] + whole.length + 3]);
+					}
 					break;
+				}
 				case "footnoteReference":
-					syntax.push(span);
+					if (digits && drawnAs("sup", node) !== undefined) syntax.push(span);
+					break;
+				case "footnoteDefinition":
+					if (digits && drawnAs("li", node) !== undefined) syntax.push([span[0], opening]);
 					break;
 				case "link": {
+					const drawn = drawnAs("a", node);
 					const destination = destinationOf(markdown, node);
-					if (destination !== undefined && drawsSomething(textOf(node))) syntax.push(destination);
+					if (
+						drawn !== undefined &&
+						destination !== undefined &&
+						drawsAWord(drawnText(drawn)) &&
+						!/\s/.test(node.url ?? " ")
+					) {
+						syntax.push(destination);
+					}
 					break;
 				}
 				case "linkReference":
-					syntax.push([spanOf(node.children?.at(-1))?.[1] ?? span[0], span[1]]);
-					break;
-				case "imageReference":
-					if (node.referenceType === "full" && typeof node.label === "string") {
-						syntax.push([span[1] - node.label.length - 2, span[1]]);
+					if (
+						drawnAs("a", node) !== undefined &&
+						(node.referenceType !== "full" || node.label === textOf(node))
+					) {
+						syntax.push([spanOf(node.children?.at(-1))?.[1] ?? span[0], span[1]]);
 					}
 					break;
 				case "code": {
-					const fence = FENCE.exec(markdown.slice(span[0]));
-					if (fence !== null && typeof node.lang === "string" && node.lang !== "") {
-						const at = markdown.indexOf(node.lang, span[0] + fence[0].length);
-						if (at !== -1) syntax.push([at, at + node.lang.length]);
+					const line = markdown.slice(span[0]).split(/\r\n|\r|\n/, 1)[0] ?? "";
+					const info = /^( {0,3}(?:`{3,}|~{3,})[ \t]*)([^\s`]+)/.exec(line);
+					if (
+						info !== null &&
+						info[2] !== undefined &&
+						LANGUAGES.has(info[2].toLowerCase()) &&
+						drawnAs("code", node) !== undefined
+					) {
+						const at = span[0] + (info[1]?.length ?? 0);
+						syntax.push([at, at + info[2].length]);
 					}
 					break;
 				}
 				default:
 			}
 		}
-		for (const child of node.children ?? []) mark(child);
+		(node.children ?? []).forEach((child, at) => mark(child, node, at));
 	};
-	mark(mdast);
+	mark(mdast, undefined, 0);
 
 	// Every span shown or syntax, in order and run together, to find an offset among them by halves.
 	const known = [...shown, ...syntax]
@@ -316,6 +439,10 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 	};
 
 	const lines = new Set<number>();
+	// A character nothing draws flags its line, wherever it is.
+	for (const match of markdown.matchAll(new RegExp(UNSEEN.source, "gu"))) {
+		lines.add(lineAt(match.index));
+	}
 	for (const match of markdown.matchAll(WORD)) {
 		if (isKnown(match.index)) continue;
 		const line = lineAt(match.index);

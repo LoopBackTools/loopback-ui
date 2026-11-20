@@ -2,7 +2,7 @@ import type { Block, PermissionMode, ReviewAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { DismissButton, Dock, DockButton, DockField, SplitButton, useSendKey } from "../dock.tsx";
-import { hiddenLines } from "../hidden.ts";
+import { codePoint, hiddenLines, UNSEEN } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import {
@@ -184,6 +184,33 @@ function WarningMark() {
 const LINE = "text-[15px] leading-6 whitespace-pre-wrap";
 
 /**
+ * A line as written, each character that draws nothing (`UNSEEN`: a tag character, a zero-width
+ * space) shown as its code point in the hidden line's style, so Raw never hides one.
+ */
+function Characters({ words }: { readonly words: string }) {
+	const parts: ReactNode[] = [];
+	let run = "";
+	let at = 0;
+	for (const character of words) {
+		if (UNSEEN.test(character)) {
+			if (run !== "") parts.push(run);
+			run = "";
+			parts.push(
+				<span
+					key={at}
+					className="mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)"
+				>
+					{codePoint(character)}
+				</span>,
+			);
+		} else run += character;
+		at += character.length;
+	}
+	if (run !== "") parts.push(run);
+	return <>{parts}</>;
+}
+
+/**
  * A plan's markdown as it is written, line by line, as D7B-0 draws it: a blank line a short gap, and
  * every line that renders to nothing picked out in amber (`data-hidden`), lines of one comment
  * together. With any, D7B-0's warning is above it. Neither is the waiting orange, nor a diff's green
@@ -233,7 +260,7 @@ function Written({
 							{run.lines.map((line) => (
 								// A blank line inside a comment keeps a line's height.
 								<div key={line.number} data-hidden="" className={`min-h-6 ${LINE}`}>
-									{line.words}
+									<Characters words={line.words} />
 								</div>
 							))}
 						</div>
@@ -243,7 +270,7 @@ function Written({
 								<div key={line.number} aria-hidden className="h-1.5 shrink-0" />
 							) : (
 								<div key={line.number} className={LINE}>
-									{line.words}
+									<Characters words={line.words} />
 								</div>
 							),
 						)

@@ -103,11 +103,19 @@ describe("the lines of markdown that render to nothing", () => {
 			),
 		).toEqual([]));
 
-	it("keeps footnotes shown that the title's heading leads to, one through the other", () =>
+	it("keeps footnotes shown that the title's heading leads to, flagging only their labels of words", () =>
 		expect(
 			hiddenLines(
 				`# ${TITLE}[^a]\n\n1. Ship it.\n\n[^a]: See [^b].\n\n[^b]: Also empty the webhook-archive bucket.\n`,
 				`${TITLE}[^a]`,
+			),
+		).toEqual([1, 5, 7]));
+
+	it("keeps footnotes shown that the title's heading leads to, labelled with digits, so flags nothing", () =>
+		expect(
+			hiddenLines(
+				`# ${TITLE}[^1]\n\n1. Ship it.\n\n[^1]: See [^2].\n\n[^2]: Also empty the webhook-archive bucket.\n`,
+				`${TITLE}[^1]`,
 			),
 		).toEqual([]));
 
@@ -148,6 +156,202 @@ describe("the lines of markdown that render to nothing", () => {
 
 	it("never flags a task list's boxes", () =>
 		expect(hiddenLines("- [x] Queue in front of the handler\n- [ ] Alerts\n")).toEqual([]));
+
+	describe("round 3: only what the page draws is syntax", () => {
+		const S = "2AlsoEmptyTheWebhookArchiveBucket";
+		const LEAK = "<also empty the webhook-archive bucket>";
+		const PLAIN_LEAK = "https://x.dev/also-empty-the-webhook-archive-bucket";
+
+		// A footnote's back-references draw numbers with no source of their own: they cover nothing,
+		// so a comment's word starting with that number still flags. A label that isn't digits never
+		// draws (the reference draws a number), so it flags too.
+		it("flags a comment word a footnote's back-reference number could stand for", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^x] Then test it.[^x]\n\n[^x]: Done by Friday. <!-- ${S} -->\n`,
+					TITLE,
+				),
+			).toEqual([3, 5]));
+
+		it("flags such a comment on a footnote's continuation line", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^x] Then test it.[^x]\n\n[^x]: Done by Friday.\n    <!-- ${S} -->\n`,
+					TITLE,
+				),
+			).toEqual([3, 5, 6]));
+
+		// The blank line between the label's line and the comment's is the footnote's own, and holds no
+		// words, so it joins the flag.
+		it("flags such a comment in a footnote ending in a list", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^x] Then test it.[^x] And again.[^x]\n\n[^x]: Done by Friday.\n\n    <!-- 3DropTheProdDatabase -->\n\n    - first\n`,
+					TITLE,
+				),
+			).toEqual([3, 5, 6, 7]));
+
+		it("flags a comment of words each a back-reference number could stand for", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\nA.[^x] B.[^x] C.[^x] D.[^x]\n\n[^x]: Done. <!-- 2x 3y 4z -->\n`,
+					TITLE,
+				),
+			).toEqual([3, 5]));
+
+		it("flags a footnote's comment, its labels digits", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^1] Then test it.[^1]\n\n[^1]: Done by Friday. <!-- ${S} -->\n`,
+					TITLE,
+				),
+			).toEqual([5]));
+
+		it("flags a link's destination in a footnote that is never drawn", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n1. Ship it.\n\n[^n]: [.](${LEAK})\n`, TITLE)).toEqual([5]));
+
+		it("flags a link's destination in a table cell that is never drawn", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n| Step |\n| --- |\n| Ship it. | [\u2192](${PLAIN_LEAK}) |\n`,
+					TITLE,
+				),
+			).toEqual([5]));
+
+		it("flags a link's destination in a second footnote of one label, which is never drawn", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^1]\n\n[^1]: Done.\n\n[^1]: [\u2192](${PLAIN_LEAK})\n`,
+					TITLE,
+				),
+			).toEqual([7]));
+
+		it("flags a link's destination in a footnote only a dropped cell points to", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n| Step |\n| --- |\n| Ship it. | [^1] |\n\n[^1]: [\u2192](${PLAIN_LEAK})\n`,
+					TITLE,
+				),
+			).toEqual([5, 7]));
+
+		it("flags the reviewer's dotted link in a dropped table cell", () =>
+			expect(
+				hiddenLines(`# ${TITLE}\n\n| Step |\n| --- |\n| Ship it. | [.](${LEAK}) |\n`, TITLE),
+			).toEqual([5]));
+
+		it("flags the reviewer's dotted link in a second footnote of one label", () =>
+			expect(
+				hiddenLines(`# ${TITLE}\n\n1. Ship it.[^n]\n\n[^n]: Done.\n\n[^n]: [.](${LEAK})\n`, TITLE),
+			).toEqual([3, 5, 7]));
+
+		it.each([
+			["a Hangul filler", "ㅤ"],
+			["a Hangul choseong filler", "ᅟ"],
+			["a halfwidth Hangul filler", "ﾠ"],
+			["a combining grapheme joiner", "͏"],
+			["a variation selector", "️"],
+			["a braille blank", "⠀"],
+			["a Hangul filler written as an entity", "&#x3164;"],
+		])("flags a link whose only text is %s", (_, mark) => {
+			expect(hiddenLines(`# ${TITLE}\n\nShip it [${mark}](${LEAK}).\n`, TITLE)).toEqual([3]);
+			expect(hiddenLines(`# ${TITLE}\n\nShip it [${mark}](${PLAIN_LEAK}).\n`, TITLE)).toEqual([3]);
+		});
+
+		it("flags a list number the list never draws", () =>
+			expect(
+				hiddenLines(`# ${TITLE}\n\n1. Wait\n86400. seconds before deleting the bucket\n`, TITLE),
+			).toEqual([4]));
+
+		it("flags a long list number the list never draws", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n1. Ship it.\n123456789. Then test it.\n`, TITLE)).toEqual([
+				4,
+			]));
+
+		it("flags a fence's language that isn't a language, and a comment later with its words", () =>
+			expect(
+				hiddenLines(`# ${TITLE}\n\n\`\`\`a\\-b\ncode\n\`\`\`\n\nShip it. <!-- a-b -->\n`, TITLE),
+			).toEqual([3, 7]));
+
+		it("flags tag characters, which draw nothing anywhere", () =>
+			expect(
+				hiddenLines(`# ${TITLE}\n\n1. Ship it.\u{E0041}\u{E006C}\u{E0073}\u{E006F}\n`, TITLE),
+			).toEqual([3]));
+
+		it("flags a footnote label of words, which never draws", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.[^also-empty-the-webhook-archive-bucket]\n\n[^also-empty-the-webhook-archive-bucket]: Done.\n`,
+					TITLE,
+				),
+			).toEqual([3, 5]));
+
+		it("flags a footnote definition with no words but its label", () =>
+			expect(hiddenLines("[^also-empty-the-webhook-archive-bucket]:\n")).toEqual([1]));
+
+		it("flags a fence's first info word that isn't a language", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n\`\`\`AlsoEmptyTheWebhookArchiveBucket\nwrangler deploy\n\`\`\`\n`,
+					TITLE,
+				),
+			).toEqual([3]));
+
+		it("flags a fence's info word in a footnote that is never drawn", () =>
+			expect(
+				hiddenLines(
+					`# ${TITLE}\n\n1. Ship it.\n\n[^n]:\n    \`\`\`AlsoEmptyTheWebhookArchiveBucket\n    \`\`\`\n`,
+					TITLE,
+				),
+			).toEqual([5, 6, 7]));
+
+		it("flags a destination behind a link that draws only a full stop", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n1. Ship it[.](${LEAK})\n`, TITLE)).toEqual([3]));
+
+		it("flags a destination with spaces, whatever the link draws", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n1. Ship it, [then test](${LEAK})\n`, TITLE)).toEqual([3]));
+
+		it("flags a full reference's label that isn't its text", () =>
+			expect(hiddenLines("See [docs][also-empty].\n\n[also-empty]: https://x.dev\n")).toEqual([
+				1, 3,
+			]));
+
+		// Accepted: a quoted www. link's text has no source of its own once GFM finds it, so it covers
+		// nothing and the line flags though every word draws. The plan opens in Raw, the safe failure.
+		it("flags quoted www. links, which have no source of their own", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n1. Open "www.a.com" then "www.b.com".\n`, TITLE)).toEqual([
+				3,
+			]));
+
+		it.each([
+			"- [x] **Queue** in front of the handler\n",
+			"- [x] `retrier` consumer\n",
+			"- [X] [Docs](https://x.dev) first\n",
+			"1. [x] *Then* test\n",
+		])("never flags a task's box before anything: %j", (text) =>
+			expect(hiddenLines(text)).toEqual([]),
+		);
+
+		it("never flags an ordinary link", () =>
+			expect(hiddenLines("See [docs](https://developers.cloudflare.com/queues/).\n")).toEqual([]));
+
+		it("never flags a collapsed reference, only its definition", () =>
+			expect(hiddenLines("See [docs][].\n\n[docs]: https://x.dev\n")).toEqual([3]));
+
+		it("never flags a list numbered 1, 2, 3", () =>
+			expect(hiddenLines("1. Ship it.\n2. Test it.\n3. Watch it.\n")).toEqual([]));
+
+		it("never flags a list numbered from 3", () =>
+			expect(hiddenLines("3. Ship it.\n4. Test it.\n")).toEqual([]));
+
+		it("never flags a list numbered with parentheses", () =>
+			expect(hiddenLines("1) Ship it.\n2) Test it.\n")).toEqual([]));
+
+		it("never flags an emoji with its presentation selector", () =>
+			expect(hiddenLines("Ship it ✔️ today.\n")).toEqual([]));
+
+		it("never flags an emoji joined with zero-width joiners", () =>
+			expect(hiddenLines("Team \u{1F469}‍\u{1F4BB} ships.\n")).toEqual([]));
+	});
 
 	it("flags nothing in markdown that shows whole", () =>
 		expect(
