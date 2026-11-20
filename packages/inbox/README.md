@@ -49,8 +49,8 @@ function Asks({ workspace }: { readonly workspace: string }) {
 <RegistryProvider>{/* your app */}</RegistryProvider>;
 ```
 
-`tokenFor` stands for however your app gets a fresh token; the SDK calls it for every request, so a
-short-lived JWT is never sent stale.
+`tokenFor` stands for however your app gets a fresh token; the client calls it for every request, so
+a short-lived JWT is never sent stale.
 
 `Inbox` fills the element it is drawn in, which needs a height. Its shortcuts (digits to pick a
 choice, ⌘↵ or Ctrl↵ to send) work from anywhere on the page except your own controls. Where other

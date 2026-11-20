@@ -678,7 +678,7 @@ describe("a credential the server names", () => {
 		expect(screen.queryByText("That's an agent's token")).toBeNull();
 	});
 
-	it("opens the inbox as it always has where the server doesn't say whose it is", async () => {
+	it("opens the inbox where the server doesn't say which kind of credential it is", async () => {
 		open(deployment().options, "/w/acme");
 		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
 		await act(async () => {});

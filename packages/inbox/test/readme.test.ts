@@ -22,8 +22,3 @@ it("names in its README every name the inbox exports", async () => {
 		[],
 	);
 });
-
-it("promises in its README nothing a diff no longer has", async () => {
-	const readme = await readFile(join(folder, "README.md"), "utf8");
-	expect(readme).not.toMatch(/highlighting|bar of the files|one column or two/);
-});

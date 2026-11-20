@@ -957,8 +957,7 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 				],
 			},
 		},
-		// What 8FL-0's and DG8-0's sidebars list last in Your turn, a briefing on revision 3's boards and
-		// a review on revision 4.
+		// What 8FL-0's and DG8-0's sidebars list last in Your turn: a review.
 		{
 			...common,
 			id: "s-space-rename",

@@ -87,8 +87,8 @@ function NotFound() {
 /**
  * The inbox for someone signed in with a person's own credential; for one of their agents', a page
  * saying so instead, with the way to sign out and back in with the inbox token, as an agent's token
- * answers nothing. A server that doesn't say which kind of credential it is opens the inbox, as it
- * always has.
+ * answers nothing. Where the server doesn't say which kind of credential it is, as the contract lets
+ * it (`Whoami.credential` is optional), the inbox opens.
  */
 function PersonOnly({
 	signedIn,
@@ -196,7 +196,7 @@ function Connect({
 
 const noPreference = (): string | undefined => undefined;
 
-/** A deployment that covers nothing: the ask opens by itself, as it always has. */
+/** A deployment that covers nothing: the ask opens by itself. */
 const noCover = (): ReactNode | undefined => undefined;
 
 /**
