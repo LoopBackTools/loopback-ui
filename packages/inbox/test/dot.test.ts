@@ -7,10 +7,10 @@ vi.mock("@viz-js/viz", () => ({
 	instance: () => Promise.reject(new Error("WebAssembly.instantiate(): Refused to compile")),
 }));
 
-it("answers that it can't lay a source out when Graphviz won't load, so the page stops the worker", async () => {
+it("answers that Graphviz didn't load, apart from a source it refuses, so the page stops the worker", async () => {
 	const answers: DotAnswer[] = [];
 	await answerDot({ source: "digraph { A -> B }" }, (answer) => answers.push(answer)).catch(
 		() => undefined,
 	);
-	expect(answers).toEqual([{ type: "refused" }]);
+	expect(answers).toEqual([{ type: "unloaded" }]);
 });

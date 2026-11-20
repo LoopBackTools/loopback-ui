@@ -574,16 +574,27 @@ const loadMermaid = () => {
 };
 
 /**
- * How long Graphviz may take to load, and then over a dot source, before its source shows instead:
+ * How long Graphviz may take over a dot source, once it has loaded, before its source shows instead:
  * dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a minute or
- * more; a worker whose Graphviz never loads is stopped too.
+ * more.
  */
 export const DOT_DEADLINE = 2_000;
 
 /**
+ * How long Graphviz may take to load in its worker, a megabyte and more on a first visit, before the
+ * worker is stopped: its source shows, and the next time the diagram is shown it is tried again.
+ */
+export const DOT_LOAD_DEADLINE = 30_000;
+
+/** That Graphviz didn't load: nothing about the source, so the drawing is tried again next time. */
+class Unloaded extends Error {}
+
+/**
  * A dot source laid out as SVG, in a worker of its own (`dot-worker.ts`), so the page never waits on
- * Graphviz: past `DOT_DEADLINE` for loading Graphviz, or then for laying the source out, the worker
- * is stopped, and it fails, as a source that can't be drawn does.
+ * Graphviz. Graphviz has `DOT_LOAD_DEADLINE` to load, and then `DOT_DEADLINE` to lay the source out;
+ * past either, the worker is stopped. A source Graphviz refuses, or took too long over, fails as a
+ * source that can't be drawn does; Graphviz that didn't load, or the worker that failed to start,
+ * fails with `Unloaded`.
  */
 const layOutDot = (source: string): Promise<string> =>
 	new Promise((resolve, reject) => {
@@ -594,8 +605,8 @@ const layOutDot = (source: string): Promise<string> =>
 			done();
 		};
 		let deadline = setTimeout(
-			() => settle(() => reject(new Error("Graphviz didn't load."))),
-			DOT_DEADLINE,
+			() => settle(() => reject(new Unloaded("Graphviz didn't load."))),
+			DOT_LOAD_DEADLINE,
 		);
 		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
 			if (data.type === "started") {
@@ -605,10 +616,12 @@ const layOutDot = (source: string): Promise<string> =>
 					DOT_DEADLINE,
 				);
 			} else if (data.type === "drawn") settle(() => resolve(data.svg));
+			else if (data.type === "unloaded")
+				settle(() => reject(new Unloaded("Graphviz didn't load.")));
 			else settle(() => reject(new Error("Graphviz refused it.")));
 		});
 		worker.addEventListener("error", () =>
-			settle(() => reject(new Error("Graphviz couldn't be started."))),
+			settle(() => reject(new Unloaded("Graphviz couldn't be started."))),
 		);
 		const asked: DotAsked = { source };
 		worker.postMessage(asked, []);
@@ -636,7 +649,8 @@ const DRAWINGS_KEPT = 32;
 /**
  * A diagram's source drawn once, however often it is shown: a turn of the ask draws its view afresh,
  * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn,
- * or took too long, isn't tried again either.
+ * or took too long, isn't tried again either. Graphviz that didn't load is no fault of the source:
+ * that failure isn't kept, and the next time the diagram is shown it is drawn afresh.
  */
 const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
 	const key = `${syntax}\n${source}`;
@@ -644,6 +658,9 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 	if (kept !== undefined) return kept;
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
+	drawing.catch((failure: unknown) => {
+		if (failure instanceof Unloaded && drawings.get(key) === drawing) drawings.delete(key);
+	});
 	if (drawings.size > DRAWINGS_KEPT) drawings.delete(drawings.keys().next().value ?? key);
 	return drawing;
 };

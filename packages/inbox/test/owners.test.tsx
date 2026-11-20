@@ -385,6 +385,26 @@ describe("a list that comes back short", () => {
 		);
 	});
 
+	it("never follows a place a page leaves the open list carrying on from again", async () => {
+		const first = opens(50);
+		const last = first.at(-1);
+		const cursor = `${Date.parse(last?.createdAt ?? "")}_${last?.id}`;
+		// A server at fault: every page brings one ask and says the list carries on from where it was.
+		answers.set("GET /asks", () =>
+			requests.length > 400
+				? Response.json({ items: [] })
+				: Response.json({ items: opens(1, 50 + requests.length), nextBefore: cursor }),
+		);
+		showLive();
+		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		await act(async () => new Promise((done) => setTimeout(done, 1_000)));
+		const settled = requests.length;
+		await act(async () => new Promise((done) => setTimeout(done, 1_000)));
+		expect(requests.length).toBe(settled);
+		// The client's own `more` reads on to a page's worth; the inbox asks for that place no more.
+		expect(settled).toBeLessThanOrEqual(60);
+	});
+
 	it("tries a page that failed again, and says so while it hasn't loaded", async () => {
 		const user = userEvent.setup();
 		const first = opens(50);

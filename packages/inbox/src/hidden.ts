@@ -250,6 +250,9 @@ const inRuns = (runs: readonly Span[], offset: number): boolean => {
 /** A fence's run of marks, at the start of a code block's source. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
+/** How many digits a list number has that a plan draws wider than its column: from 1000 on. */
+const WIDEST_NUMBER = 4;
+
 /**
  * The lines (from 1) of a plan's markdown that hold a word its Rendered never draws as text, or a
  * character nothing draws.
@@ -279,7 +282,8 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
  *
  * Every other word that isn't drawn as text flags its line: in a comment, a link reference
  * definition, a footnote or a table cell that is never drawn, a label or a list number that never
- * draws (leading zeros included), a fence's other info words; a destination the page blanks or
+ * draws (leading zeros included) or that draws with four digits or more (it hangs past a phone's
+ * edge, which clips it), a fence's other info words; a destination the page blanks or
  * behind a link that draws nothing to see; a link's or an image's title and an image's alt text and
  * source, which are attributes, not text. So does a line holding a character in `UNSEEN`. A flagged
  * line takes in the lines around it that hold no words, as far as what holds the word reaches: a
@@ -445,6 +449,11 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 					if (marker === null) break;
 					const [whole, indent = "", number] = marker;
 					const from = parent?.start ?? 1;
+					// A number of four digits or more is drawn wider than its column, and on a phone past
+					// the card's edge, where it is clipped: its line shows in Raw.
+					if (parent?.ordered === true && String(from + place).length >= WIDEST_NUMBER) {
+						lines.add(lineAt(span[0]));
+					}
 					if (
 						number !== undefined &&
 						parent?.ordered === true &&

@@ -267,6 +267,19 @@ describe("the lines of markdown that render to nothing", () => {
 				4,
 			]));
 
+		// A number of four digits or more hangs past a phone's edge, where the card clips it: its line
+		// shows in Raw, where it is written whole.
+		it("flags each line whose list number is drawn with four digits or more", () => {
+			expect(hiddenLines(`# ${TITLE}\n\n2026. Ship it.\n2027. Watch it.\n`, TITLE)).toEqual([3, 4]);
+			expect(hiddenLines(`# ${TITLE}\n\n123456789. Then run the tests.\n`, TITLE)).toEqual([3]);
+			expect(
+				hiddenLines(`# ${TITLE}\n\n998. Ship it.\n999. Test it.\n1000. Watch it.\n`, TITLE),
+			).toEqual([5]);
+		});
+
+		it("never flags a list number of three digits", () =>
+			expect(hiddenLines(`# ${TITLE}\n\n999. Ship it.\n`, TITLE)).toEqual([]));
+
 		it("flags a fence's language that isn't a language, and a comment later with its words", () =>
 			expect(
 				hiddenLines(`# ${TITLE}\n\n\`\`\`a\\-b\ncode\n\`\`\`\n\nShip it. <!-- a-b -->\n`, TITLE),

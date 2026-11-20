@@ -54,13 +54,16 @@ export type Unloaded = { readonly [list in List]: boolean };
  * A snapshot, which the server sends first on every socket it opens (a reconnect, a deploy), lets go
  * of every page loaded before it, so the inbox carries on from its first page's place again: that
  * place is loaded again, as nothing is loading from it any more. A place is never asked for twice at
- * once (`loading`). A page that fails is tried again (`AGAIN`); one that still fails is `told`, and
- * left for the inbox's next change, or the person's Try again, to ask for afresh.
+ * once (`loading`), nor again until the list has carried on from somewhere else (`asked`): a page
+ * whose cursor doesn't advance, a server's fault, leaves the list carrying on from where it was, and
+ * would otherwise be asked for without end. A page that fails is tried again (`AGAIN`); one that
+ * still fails is `told`, and left for the inbox's next change, or the person's Try again, to ask for
+ * afresh.
  */
 const fillShort = (
 	client: InboxClient,
 	state: InboxState,
-	loading: Set<string>,
+	{ loading, asked }: Places,
 	told: (list: List, unloaded: boolean) => void,
 ): Effect.Effect<void> =>
 	Effect.forEach(
@@ -69,15 +72,25 @@ const fillShort = (
 			const before = state.more?.[list];
 			const place = `${list} ${before}`;
 			const wanted = list === "open" || state[list].length < PAGE;
-			if (before === undefined || !wanted || loading.has(place)) return Effect.void;
+			// The list carries on from elsewhere now, as after a page that advanced it: the place it was
+			// asked from may be asked from again, as after a snapshot that lets the pages go.
+			if (asked.get(list) !== place) asked.delete(list);
+			if (before === undefined || !wanted || loading.has(place) || asked.has(list)) {
+				return Effect.void;
+			}
 			loading.add(place);
+			asked.set(list, place);
 			return Effect.asVoid(
 				Effect.forkChild(
 					client.more(list).pipe(
 						Effect.retry(AGAIN),
 						Effect.match({
 							onSuccess: () => told(list, false),
-							onFailure: () => told(list, true),
+							onFailure: () => {
+								// Asked for again on the inbox's next change.
+								if (asked.get(list) === place) asked.delete(list);
+								told(list, true);
+							},
 						}),
 						Effect.ensuring(Effect.sync(() => loading.delete(place))),
 					),
@@ -87,16 +100,25 @@ const fillShort = (
 		{ discard: true },
 	);
 
+/**
+ * The places of the inbox's lists a page is loading from, and the place each list was last asked to
+ * carry on from, while it still carries on from there.
+ */
+interface Places {
+	readonly loading: Set<string>;
+	readonly asked: Map<List, string>;
+}
+
 /** The inbox a client opens, followed live while anything renders it, its lists filled. */
 export const inboxAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		(get) => {
-			const loading = new Set<string>();
+			const places: Places = { loading: new Set(), asked: new Map() };
 			const told = (list: List, unloaded: boolean) => {
 				const was = get.once(unloadedAtom(client));
 				if (was[list] !== unloaded) get.set(unloadedAtom(client), { ...was, [list]: unloaded });
 			};
-			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, loading, told)));
+			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, places, told)));
 		},
 		{ initialValue: initialInbox },
 	),

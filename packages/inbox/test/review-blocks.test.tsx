@@ -291,7 +291,7 @@ describe("a dot diagram", () => {
 		expect(screen.getByText(source)).toBeVisible();
 	});
 
-	it("stops a worker whose Graphviz never loads, after the same two seconds, showing the source", async () => {
+	it("gives Graphviz thirty seconds to load, apart from the layout's two, then stops the worker", async () => {
 		const made: Silent[] = [];
 		class Silent extends EventTarget {
 			stopped = false;
@@ -304,14 +304,74 @@ describe("a dot diagram", () => {
 				this.stopped = true;
 			}
 		}
-		vi.stubGlobal("Worker", Silent);
-		const source = "digraph { Never -> Loads }";
-		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
-		await waitFor(() => expect(made).toHaveLength(1));
-		await act(async () => new Promise((done) => setTimeout(done, 2_100)));
-		expect(made[0]?.stopped).toBe(true);
-		expect(container.querySelector("[data-drawn]")).toBeNull();
-		expect(screen.getByText(source)).toBeVisible();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			vi.stubGlobal("Worker", Silent);
+			const source = "digraph { Slowly -> Loads }";
+			const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
+			await act(async () => {});
+			expect(made).toHaveLength(1);
+			await act(() => vi.advanceTimersByTimeAsync(2_100));
+			expect(made[0]?.stopped).toBe(false);
+			await act(() => vi.advanceTimersByTimeAsync(28_000));
+			expect(made[0]?.stopped).toBe(true);
+			expect(container.querySelector("[data-drawn]")).toBeNull();
+			expect(screen.getByText(source)).toBeVisible();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("tries Graphviz again on the next mount after a load that failed or timed out, never keeping it", async () => {
+		/** A worker whose Graphviz can't load: it says so, as `answerDot` does. */
+		let made = 0;
+		class Unloading extends EventTarget {
+			constructor() {
+				super();
+				made += 1;
+			}
+			postMessage() {
+				queueMicrotask(() =>
+					this.dispatchEvent(new MessageEvent("message", { data: { type: "unloaded" } })),
+				);
+			}
+			terminate() {}
+		}
+		vi.stubGlobal("Worker", Unloading);
+		const block = { type: "diagram", syntax: "dot", source: "digraph { Load -> Again }" } as const;
+		const first = render(<Diagram block={block} />);
+		await waitFor(() => expect(made).toBe(1));
+		await act(async () => new Promise((done) => setTimeout(done, 20)));
+		expect(screen.getByText(block.source)).toBeVisible();
+		first.unmount();
+		render(<Diagram block={block} />);
+		await waitFor(() => expect(made).toBe(2));
+	});
+
+	it("tries Graphviz again on the next mount after its load timed out", async () => {
+		let made = 0;
+		class Silent extends EventTarget {
+			constructor() {
+				super();
+				made += 1;
+			}
+			postMessage() {}
+			terminate() {}
+		}
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			vi.stubGlobal("Worker", Silent);
+			const block = { type: "diagram", syntax: "dot", source: "digraph { Timed -> Out }" } as const;
+			const first = render(<Diagram block={block} />);
+			await act(async () => {});
+			await act(() => vi.advanceTimersByTimeAsync(30_100));
+			first.unmount();
+			render(<Diagram block={block} />);
+			await act(async () => {});
+			expect(made).toBe(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("draws a source once, however often it is shown", async () => {

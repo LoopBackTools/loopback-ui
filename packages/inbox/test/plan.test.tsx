@@ -119,8 +119,9 @@ const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 /**
  * The words each line of markdown must show, less what is drawn other than as text: a bullet; a
  * list's number where the list draws it as written, its first plus the item's place, or its first
- * again; a footnote's label of digits, which draws as a number. Any other list number or label must
- * show among the drawn words, so must a number's leading zeros.
+ * again, and draws it with fewer than four digits (a wider one hangs past a phone's edge, where the
+ * card clips it); a footnote's label of digits, which draws as a number. Any other list number or
+ * label must show among the drawn words, so must a number's leading zeros.
  */
 const wordsWritten = (lines: readonly string[]): string[] => {
 	let list: { readonly start: number; place: number } | undefined;
@@ -130,7 +131,10 @@ const wordsWritten = (lines: readonly string[]): string[] => {
 		if (number !== undefined) {
 			if (list === undefined) list = { start: Number(number), place: 0 };
 			else list.place += 1;
-			if (number === String(list.start + list.place) || number === String(list.start)) {
+			if (
+				(number === String(list.start + list.place) || number === String(list.start)) &&
+				String(list.start + list.place).length < 4
+			) {
 				words = words.replace(/^\s*\d+[.)]\s+/, "");
 			}
 		} else if (line.trim() !== "" && !/^\s/.test(line)) list = undefined;
@@ -204,6 +208,9 @@ const AGREEMENT: Record<string, string> = {
 	"a javascript: destination (B3)": `# ${TITLE}\n\n1. Read the [Docs](javascript:AlsoEmptyTheWebhookArchiveBucket) first.\n`,
 	"a destination whose only text is a footnote's own link inside it (B5)": `# ${TITLE}\n\n1. Ship it [[^1]](also-empty-the-webhook-archive-bucket).\n\n[^1]: Done.\n`,
 	"list numbers with leading zeros (D2)": `# ${TITLE}\n\n1. Ship it.\n0002. Test it.\n00000003. Watch it.\n`,
+	"list numbers of four digits, which a phone's edge cuts": `# ${TITLE}\n\n2026. Ship it.\n2027. Watch it.\n`,
+	"a list number of nine digits": `# ${TITLE}\n\n123456789. Then run the tests.\n`,
+	"a list number of three digits": `# ${TITLE}\n\n999. Ship it.\n`,
 };
 
 let sent: { url: string; reply: Reply }[] = [];
