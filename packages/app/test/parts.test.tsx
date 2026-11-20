@@ -19,6 +19,7 @@ import {
 	Select,
 	Switch,
 } from "../src/index.ts";
+import { CopyBox } from "../src/page.tsx";
 
 afterEach(cleanup);
 
@@ -333,5 +334,28 @@ describe("options", () => {
 		expect(screen.getByRole("group", { name: "Workspaces" })).toBeInTheDocument();
 		expect(screen.getByText("Workspaces")).toHaveClass("sr-only");
 		expect(screen.getByRole("radio", { name: /Bison Labs/ })).not.toBeChecked();
+	});
+});
+
+describe("a box to copy from", () => {
+	it("copies nothing, and breaks nothing, where the browser has no clipboard", async () => {
+		const user = userEvent.setup();
+		// Outside a secure context, as a self-hosted inbox on plain http is, the browser has none.
+		const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+		Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+		const failures: unknown[] = [];
+		const failed = (reason: unknown) => failures.push(reason);
+		process.on("unhandledRejection", failed);
+		try {
+			render(<CopyBox text="claude mcp add loopback" command />);
+			await user.click(screen.getByRole("button", { name: "Copy" }));
+			await new Promise((done) => setTimeout(done, 20));
+			expect(failures).toEqual([]);
+			expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
+		} finally {
+			process.off("unhandledRejection", failed);
+			if (had === undefined) Reflect.deleteProperty(navigator, "clipboard");
+			else Object.defineProperty(navigator, "clipboard", had);
+		}
 	});
 });

@@ -1,5 +1,6 @@
 import {
 	type ApiError,
+	type Ask,
 	type AskRef,
 	type AudienceApi,
 	initialInbox,
@@ -9,7 +10,7 @@ import {
 	type ReplyBody,
 	type Whoami,
 } from "@loopbacktools/client";
-import { Effect, Stream } from "effect";
+import { Effect, Schedule, Stream } from "effect";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { askKey, refOfKey } from "./asks.ts";
 
@@ -24,38 +25,75 @@ export type InboxClient = LoopbackApi & AudienceApi;
 /** How many asks a list's first page holds: fewer, with more to come, and the list came back short. */
 const PAGE = RECENT_LIMIT;
 
+/** One of the inbox's lists, as the client's `more` names it. */
+export type List = "open" | "recent";
+
+/** How a page that fails is tried again before the list says so: twice more, half a second apart. */
+const AGAIN = { schedule: Schedule.spaced("500 millis"), times: 2 };
+
 /**
- * Loads the next page of each list that came back short with more to come, once for each place it
- * carries on from: a page the server cut short, past asks the person archived or a scan's bound, or
- * a list the two feeds' merge stopped early, would otherwise leave the list showing a few asks with
- * more behind them until something scrolls. The client's `more` carries on until a page's worth has
- * come or the list ends; a page that fails is left for the next place the list carries on from.
+ * Which of a client's lists have a page that didn't load, after its tries: what the list says, with
+ * Try again. Kept while anything is in the inbox, as the inbox's own pages are.
+ */
+export const unloadedAtom = Atom.family((_client: InboxClient) =>
+	Atom.keepAlive(Atom.make<Unloaded>({ open: false, recent: false })),
+);
+
+/** Whether each list has a page that didn't load. */
+export type Unloaded = { readonly [list in List]: boolean };
+
+/**
+ * Loads the next page of the inbox's lists, once for each place a list carries on from. The open
+ * list is followed to its end, whatever the length of its first page: every open ask counts, in Your
+ * turn, the tab's title and what wakes from a snooze. Recent loads its next page only while it came
+ * back short, as a page the server cut short, past asks the person archived or a scan's bound, or a
+ * merge of the two feeds that stopped early, would leave it; Show all searches the rest. The client's
+ * `more` carries on until a page's worth has come or the list ends. A page that fails is tried
+ * again (`AGAIN`); one that still fails is `told` and left for the inbox's next change, or the
+ * person's Try again, to ask for afresh.
  */
 const fillShort = (
 	client: InboxClient,
 	state: InboxState,
 	asked: Set<string>,
+	told: (list: List, unloaded: boolean) => void,
 ): Effect.Effect<void> =>
 	Effect.forEach(
 		["open", "recent"] as const,
 		(list) => {
 			const before = state.more?.[list];
 			const place = `${list} ${before}`;
-			if (before === undefined || state[list].length >= PAGE || asked.has(place)) {
-				return Effect.void;
-			}
+			const wanted = list === "open" || state[list].length < PAGE;
+			if (before === undefined || !wanted || asked.has(place)) return Effect.void;
 			asked.add(place);
-			return Effect.asVoid(Effect.forkChild(Effect.ignore(client.more(list))));
+			return Effect.asVoid(
+				Effect.forkChild(
+					client.more(list).pipe(
+						Effect.retry(AGAIN),
+						Effect.match({
+							onSuccess: () => told(list, false),
+							onFailure: () => {
+								asked.delete(place);
+								told(list, true);
+							},
+						}),
+					),
+				),
+			);
 		},
 		{ discard: true },
 	);
 
-/** The inbox a client opens, followed live while anything renders it, its short lists filled. */
+/** The inbox a client opens, followed live while anything renders it, its lists filled. */
 export const inboxAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
-		() => {
+		(get) => {
 			const asked = new Set<string>();
-			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, asked)));
+			const told = (list: List, unloaded: boolean) => {
+				const was = get.once(unloadedAtom(client));
+				if (was[list] !== unloaded) get.set(unloadedAtom(client), { ...was, [list]: unloaded });
+			};
+			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, asked, told)));
 		},
 		{ initialValue: initialInbox },
 	),
@@ -76,10 +114,8 @@ export const whoamiAtom = Atom.family((client: InboxClient) =>
 /** Sends a reply to an ask, named by its owner and id. */
 export const replyAtom = Atom.family((client: InboxClient) =>
 	Atom.fn(
-		(input: {
-			readonly ask: AskRef;
-			readonly reply: ReplyBody;
-		}): Effect.Effect<unknown, ApiError> => client.reply(input.ask, input.reply),
+		(input: { readonly ask: AskRef; readonly reply: ReplyBody }): Effect.Effect<Ask, ApiError> =>
+			client.reply(input.ask, input.reply),
 	),
 );
 

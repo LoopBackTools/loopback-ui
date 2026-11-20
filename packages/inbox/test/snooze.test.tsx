@@ -191,6 +191,12 @@ describe("the snooze menu", () => {
 		expect(snoozeChoices(new Date(2026, 10, 18, 19, 0)).map((c) => c.label)).not.toContain(
 			"This evening",
 		);
+		// On a Sunday, tomorrow morning is next week's Monday morning: offered once, as tomorrow.
+		expect(snoozeChoices(new Date(2026, 10, 22, 14, 30)).map((c) => c.label)).toEqual([
+			"In an hour",
+			"This evening",
+			"Tomorrow morning",
+		]);
 		expect(snoozeChoices(new Date(2026, 10, 23, 8, 0)).at(-1)?.until).toEqual(
 			new Date(2026, 10, 30, 9, 0),
 		); // a Monday
@@ -360,6 +366,19 @@ describe("a snoozed ask", () => {
 	it("wakes on time, back in Your turn, without a reload", async () => {
 		// snoozedUntil 09:00:10; rendered at 08:59:59, the 30-second tick next lands at 09:00:29, so
 		// only the snoozedUntil tick can wake it by 09:00:11.
+		const raised: string[] = [];
+		vi.stubGlobal(
+			"Notification",
+			class {
+				static permission = "granted";
+				constructor(_title: string, options: { readonly body: string }) {
+					raised.push(options.body);
+				}
+				addEventListener() {}
+				close() {}
+			},
+		);
+		vi.spyOn(document, "hasFocus").mockReturnValue(false);
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date(2026, 10, 19, 8, 59, 59));
 		const ask = postgres(new Date(2026, 10, 19, 8, 59, 59), {
@@ -369,9 +388,13 @@ describe("a snoozed ask", () => {
 		await act(() => vi.advanceTimersByTimeAsync(0));
 		expect(section("Snoozed")).toContainElement(row(HOST_QUESTION));
 		expect(document.title).toBe("Loopback");
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 		await act(() => vi.advanceTimersByTimeAsync(12_000));
 		expect(section("Your turn")).toContainElement(row(HOST_QUESTION));
 		expect(screen.queryByRole("heading", { level: 2, name: /^Snoozed/ })).toBeNull();
 		expect(document.title).toBe("(1) Loopback");
+		// Woken, it opens by itself on a wide screen, and the person away hears of it.
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+		expect(raised).toEqual([HOST_QUESTION]);
 	});
 });

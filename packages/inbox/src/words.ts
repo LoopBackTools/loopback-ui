@@ -7,6 +7,7 @@ import {
 	questionKey,
 } from "@loopbacktools/client";
 import remarkGfm from "remark-gfm";
+import { headline } from "./asks.ts";
 import remarkParse from "remark-parse";
 import { stemmer } from "stemmer";
 import { unified } from "unified";
@@ -234,21 +235,26 @@ const blockWords = (block: Block): readonly string[] => {
 	}
 };
 
-/** What an ask shows, in the index's order, its title left out: the title carries its own bold. */
+/**
+ * What an ask shows, in the index's order, its title left out: the title carries its own bold. A
+ * question ask is titled by its question where it has one (`headline`), which is then left out too.
+ */
 const shownWords = (ask: Ask): readonly string[] => {
 	switch (ask.kind) {
-		case "question":
+		case "question": {
+			const title = headline(ask);
 			return [
 				...prose(ask.prompt.context),
 				...ask.prompt.questions.flatMap((question) => [
 					...(question.header === undefined ? [] : [question.header]),
-					...prose(question.question),
+					...(question.question === title ? [] : prose(question.question)),
 					...(question.options ?? []).flatMap((option) => [
 						option.label,
 						...prose(option.description),
 					]),
 				]),
 			];
+		}
 		case "review":
 			return [...prose(ask.prompt.summary), ...ask.prompt.content.flatMap(blockWords)];
 		case "action":

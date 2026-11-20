@@ -1,7 +1,9 @@
 # Playground
 
-The app and the inbox in a browser, on an in-memory client: one workspace, signed in, with the asks
-from the design to answer. For working on the UI without a server. Not published.
+The app and the inbox in a browser, on in-memory clients, signed in: four workspaces to switch
+between. Bison Labs, a team's, holds the asks from the design to answer; Sam's workspace is one
+person's; Boards holds one ask for each approved board, and Search the asks the search boards find,
+for the board harness to screenshot. For working on the UI without a server. Not published.
 
 ```sh
 pnpm --filter @loopbacktools/playground dev

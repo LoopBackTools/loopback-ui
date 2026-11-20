@@ -5,6 +5,7 @@ import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
+import { useRemember } from "./known.ts";
 import { replyAtom } from "./state.ts";
 
 /**
@@ -67,6 +68,7 @@ export const useSend = (
 	readonly refuse: (title: string) => void;
 } => {
 	const post = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
+	const remember = useRemember();
 	const [sending, setSending] = useState<string | null>(null);
 	const held = use(FailureContext);
 	const [own, setOwn] = useState<Shown | null>(null);
@@ -77,6 +79,9 @@ export const useSend = (
 		const exit = await post({ ask, reply });
 		setSending(null);
 		if (Exit.isSuccess(exit)) {
+			// The ask as the reply left it, for search's rows and a card shown outside the lists, before
+			// the feed hears of it.
+			remember([exit.value]);
 			onSent();
 			return true;
 		}

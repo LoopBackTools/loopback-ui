@@ -111,13 +111,16 @@ const raise = (ask: Ask, open: (ask: AskRef) => void): Notification | null => {
  * turn lists it: no update and no snoozed ask. The page's icon is the deployment's, left alone, as a
  * count drawn on a tab's icon is too small to read. A new ask raises a notification while they're
  * looking elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no
- * longer needs them, answered here or anywhere else, its notification goes.
+ * longer needs them, answered here or anywhere else, its notification goes. A snoozed ask counts and
+ * notifies the moment it wakes, on the page's clock, which an `Inbox` on the page ticks then
+ * (`useNow`); drawn without one, call `useNow(inbox.open)` beside it.
  */
 export const useAttention = (inbox: InboxState, notify: boolean, open: (ask: AskRef) => void) => {
 	const seen = useRef<Set<string> | null>(null);
 	const shown = useRef(new Map<string, Notification>());
-	// Ticking the moment a snoozed ask wakes, so the title counts it and its notification is raised then.
-	const now = useNow(inbox.open);
+	// The page's clock, which the inbox ticks the moment a snoozed ask wakes (`Inbox`'s `useNow`), so
+	// the title counts it and its notification is raised then.
+	const now = useNow();
 	const waiting = inbox.open.filter((ask) => needsYou(ask, now));
 	useEffect(() => {
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;

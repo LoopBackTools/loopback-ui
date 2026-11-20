@@ -76,7 +76,7 @@ export const stampLabel = (iso: string, now: Date): string => dayOrTime(iso, now
 /**
  * The times the snooze menu offers from `now`, as E8Q-0 lists them: in an hour; this evening at
  * 18:00, while it is before 18:00; tomorrow at 09:00; and next Monday at 09:00, a week on when today
- * is Monday. Each by the board's word for it; the menu shows its time beside it (`untilLabel`).
+ * is Monday, and left out on a Sunday, when it is tomorrow morning. Each by the board's word for it; the menu shows its time beside it (`untilLabel`).
  */
 export const snoozeChoices = (
 	now: Date,
@@ -85,10 +85,13 @@ export const snoozeChoices = (
 	const at = (days: number, hours: number) =>
 		new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hours);
 	const evening = at(0, 18);
+	const tomorrow = at(1, 9);
+	const monday = at((8 - now.getDay()) % 7 || 7, 9);
 	return [
 		{ label: "In an hour", until: new Date(now.getTime() + 3_600_000) },
 		...(now < evening ? [{ label: "This evening", until: evening }] : []),
-		{ label: "Tomorrow morning", until: at(1, 9) },
-		{ label: "Next week", until: at((8 - now.getDay()) % 7 || 7, 9) },
+		{ label: "Tomorrow morning", until: tomorrow },
+		// On a Sunday, next week's Monday morning is tomorrow morning: offered once, as tomorrow.
+		...(monday.getTime() === tomorrow.getTime() ? [] : [{ label: "Next week", until: monday }]),
 	];
 };

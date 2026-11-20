@@ -206,32 +206,87 @@ const nextWake = (asks: readonly Ask[], now: number): number | undefined => {
 };
 
 /**
- * The current time, ticking every half minute so ages stay true, and again the moment the first of
- * `asks` wakes from a snooze, so it is back where it belongs then, not up to half a minute late.
+ * The page's one clock, which every `useNow` reads: the time it last ticked, those drawing with it,
+ * the half-minute tick that runs while any do, and each caller's soonest wake from a snooze.
+ */
+const clock = {
+	now: Date.now(),
+	listeners: new Set<() => void>(),
+	ticking: undefined as ReturnType<typeof setInterval> | undefined,
+	wakes: new Map<object, number>(),
+	waking: undefined as ReturnType<typeof setTimeout> | undefined,
+};
+
+/** Moves the clock to now, and everything drawn with it. */
+const tick = () => {
+	clock.now = Date.now();
+	for (const listener of clock.listeners) listener();
+};
+
+/**
+ * Draws with the clock: the half-minute tick runs while anything does. The first to draw with it
+ * moves it to now, as nothing kept it current while nothing drew with it.
+ */
+const subscribe = (listener: () => void) => {
+	clock.listeners.add(listener);
+	if (clock.ticking === undefined) {
+		clock.now = Date.now();
+		clock.ticking = setInterval(tick, 30_000);
+	}
+	return () => {
+		clock.listeners.delete(listener);
+		if (clock.listeners.size > 0) return;
+		clearInterval(clock.ticking);
+		clock.ticking = undefined;
+	};
+};
+
+/**
+ * Sets the clock to tick the moment the soonest wake comes, waiting in turns: a timer can fire early,
+ * and can't wait longer than LONGEST_WAIT in one go.
+ */
+const scheduleWake = () => {
+	clearTimeout(clock.waking);
+	clock.waking = undefined;
+	if (clock.wakes.size === 0) return;
+	const soonest = Math.min(...clock.wakes.values());
+	const wait = () => {
+		clock.waking = setTimeout(
+			() => {
+				if (Date.now() < soonest) wait();
+				else {
+					clock.waking = undefined;
+					tick();
+				}
+			},
+			Math.min(Math.max(soonest - Date.now(), 0), LONGEST_WAIT),
+		);
+	};
+	wait();
+};
+
+/**
+ * The current time, from the page's one clock: it ticks every half minute so ages stay true, and
+ * again the moment the first of `asks` the person snoozed wakes, so it is back where it belongs then,
+ * not up to half a minute late. Every caller reads the same time, so one caller's `asks` move every
+ * other's: the inbox passes its open asks, and whatever is drawn in it follows.
  */
 export const useNow = (asks: readonly Ask[] = []): number => {
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 30_000);
-		return () => clearInterval(timer);
-	}, []);
+	const now = useSyncExternalStore(
+		subscribe,
+		() => clock.now,
+		() => clock.now,
+	);
 	const wakes = nextWake(asks, now);
 	useEffect(() => {
 		if (wakes === undefined) return undefined;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		// Waits in turns until the moment has come: a timer can fire early, and can't wait longer than
-		// LONGEST_WAIT in one go.
-		const wait = () => {
-			timer = setTimeout(
-				() => {
-					if (Date.now() < wakes) wait();
-					else setNow(Date.now());
-				},
-				Math.min(Math.max(wakes - Date.now(), 0), LONGEST_WAIT),
-			);
+		const caller = {};
+		clock.wakes.set(caller, wakes);
+		scheduleWake();
+		return () => {
+			clock.wakes.delete(caller);
+			scheduleWake();
 		};
-		wait();
-		return () => clearTimeout(timer);
 	}, [wakes]);
 	return now;
 };

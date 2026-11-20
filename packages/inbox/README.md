@@ -64,8 +64,9 @@ the screen in turn. Pass `header` and `footer` to put your own controls at the t
 list, such as your name, notifications and the person's menu; they read `useSidebar()` to draw
 themselves compact on the rail.
 
-A review's diffs are shown file by file, with line numbers, highlighting and a bar of the files
-changed, in one column or two.
+A review's diffs are shown file by file in one column, as the boards draw them: each file under its
+path, folding by it, its lines numbered as each side numbers them, added and removed lines tinted, the
+code plain.
 
 When Loopback is updated under the page, the inbox says so above the list. A later deploy is offered
 as a reload. A later revision of the contract reloads the page, your app around it included, the next
@@ -114,9 +115,14 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
 
 ## Around it
 
+- `InboxProvider` takes the client (`InboxClient`, revision 4's whole, as `make` gives it) and holds
+  the inbox for everything inside it; `useClient()` is that client. `InboxNavigation` is what
+  `Inbox`'s `selected`, `onSelect` and `hrefFor` make. `KnownAsk` is an ask of a kind this inbox
+  knows how to draw. `buttonTone` and its `ButtonTone` are the inbox's button colours, for a host's
+  own buttons beside them.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
-- `useSidebar()` says whether the list is folded to a rail, and folds or opens it, for a header or
-  footer that draws itself compact there.
+- `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
+  a header or footer that draws itself compact there.
 - `SearchButton` is the magnifier that opens search, for your `header`: put it before your
   notifications, as on the boards, in full and on the rail. Search takes the list's place, opening
   the list out from its rail while it is open, and on a phone takes the screen, with Cancel. It
@@ -137,9 +143,17 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what awaits them. A new ask raises a notification while they're looking elsewhere, in
-  another tab or another app; clicking it opens the ask, and it goes once the ask no longer waits on
-  them. A browser that only notifies through a service worker, as Chrome on Android does, gets the
+  title counts what needs them, as Your turn lists it (`needsYou`): no update to read and no snoozed
+  ask. A new ask raises a notification while they're looking elsewhere, in another tab or another
+  app; clicking it opens the ask, and it goes once the ask no longer needs them. A snoozed ask counts
+  and notifies the moment it wakes, on the page's clock, which an `Inbox` on the page ticks then;
+  drawn without one, call `useNow(inbox.open)` beside it.
+- `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
+  is: every caller reads the same time, ticking every half minute, and again the moment the first of
+  `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's.
+  `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and the tab's
+  count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the inbox's
+  words; `initials(name)` is an avatar's. A browser that only notifies through a service worker, as Chrome on Android does, gets the
   title alone. `useNotifications()` asks the browser's permission once, remembers the person's
   choice, and says when the browser has blocked notifications, which only its settings can undo.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.

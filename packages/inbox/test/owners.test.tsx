@@ -9,7 +9,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -335,6 +335,58 @@ describe("a list that comes back short", () => {
 		// The page ends the list: nothing more is asked for.
 		await act(async () => new Promise((done) => setTimeout(done, 50)));
 		expect(requests).toHaveLength(1);
+	});
+
+	/** `count` open questions of Ada's, the newest first, a minute apart. */
+	const opens = (count: number, from = 0): QuestionAsk[] =>
+		Array.from({ length: count }, (_, at) => ({
+			...question(ADA, `Open question ${from + at + 1}?`, { id: `q-${from + at + 1}` }),
+			createdAt: minutesAgo(from + at + 1),
+			updatedAt: minutesAgo(from + at + 1),
+		}));
+
+	it("follows the open asks past the snapshot's first page to the end, whatever its length", async () => {
+		const first = opens(50);
+		const last = first.at(-1);
+		const cursor = `${Date.parse(last?.createdAt ?? "")}_${last?.id}`;
+		answers.set("GET /asks", () => Response.json({ items: opens(1, 50) }));
+		showLive();
+		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		await waitFor(() =>
+			expect(requests).toEqual([
+				{ method: "GET", url: `/asks?open=true&before=${cursor}&limit=50` },
+			]),
+		);
+		expect(await screen.findByRole("heading", { name: /Your turn/ })).toHaveTextContent(
+			"Your turn51",
+		);
+	});
+
+	it("tries a page that failed again, and says so while it hasn't loaded", async () => {
+		const user = userEvent.setup();
+		const first = opens(50);
+		const last = first.at(-1);
+		const cursor = `${Date.parse(last?.createdAt ?? "")}_${last?.id}`;
+		let up = false;
+		answers.set("GET /asks", () =>
+			up
+				? Response.json({ items: opens(1, 50) })
+				: Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 }),
+		);
+		showLive();
+		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		// Tried more than once before it says so.
+		const alert = await screen.findByRole("alert", {}, { timeout: 5_000 });
+		expect(alert).toHaveTextContent("Some asks didn't load.");
+		expect(
+			requests.filter((each) => each.url.startsWith("/asks?open=true")).length,
+		).toBeGreaterThan(1);
+		up = true;
+		await user.click(within(alert).getByRole("button", { name: "Try again" }));
+		await waitFor(() =>
+			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	it("loads the next page of the open asks once when its snapshot has few and more to come", async () => {

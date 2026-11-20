@@ -178,9 +178,13 @@ export function CopyBox({
 		const timer = setTimeout(() => setCopied(false), 2000);
 		return () => clearTimeout(timer);
 	}, [copied]);
-	const copy = async () => {
-		await navigator.clipboard.writeText(text);
-		setCopied(true);
+	// Where the browser has no clipboard, outside a secure context as a self-hosted inbox on plain
+	// http is, or refuses to write to it, it copies nothing and says nothing, as the inbox's Copy does.
+	const copy = () => {
+		(navigator as { readonly clipboard?: Clipboard | undefined }).clipboard?.writeText(text).then(
+			() => setCopied(true),
+			() => {},
+		);
 	};
 	return (
 		<div className="flex items-start gap-3 rounded-lg border border-(--loopback-edge,var(--color-kumo-line)) bg-kumo-elevated py-2 pr-2 pl-4 md:py-3 md:pr-3 md:pl-[18px]">
@@ -206,7 +210,7 @@ export function CopyBox({
 				size="lg"
 				aria-label={copied ? "Copied" : "Copy"}
 				icon={copied ? <Check /> : <Copy />}
-				onClick={() => void copy()}
+				onClick={copy}
 				className="shrink-0"
 			>
 				<span className="hidden md:inline">{copied ? "Copied" : "Copy"}</span>

@@ -6,6 +6,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
+import { ChatCircle, ChatCircleDots } from "@phosphor-icons/react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,7 +34,28 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+/** A Phosphor icon's path, as it draws in the weight given. */
+const pathOf = (icon: ReturnType<typeof render>) =>
+	icon.container.querySelector("svg path:last-of-type")?.getAttribute("d");
+
 describe("the ask list", () => {
+	it("draws a closed question's kind as Paper's ChatCircle, an open one's as ChatCircleDots", async () => {
+		const user = userEvent.setup();
+		render(
+			<AskList
+				inbox={inbox([ask("open", "awaiting_human")], [ask("done", "closed")])}
+				selected={null}
+			/>,
+			{ wrapper: Host },
+		);
+		await user.click(screen.getByRole("button", { name: /Recent/ }));
+		const [open, closed] = screen.getAllByLabelText("Question");
+		const circle = pathOf(render(<ChatCircle weight="regular" />));
+		const dots = pathOf(render(<ChatCircleDots weight="duotone" />));
+		expect(closed?.querySelector("path:last-of-type")?.getAttribute("d")).toBe(circle);
+		expect(open?.querySelector("path:last-of-type")?.getAttribute("d")).toBe(dots);
+	});
+
 	it("keeps answered asks folded away until asked for", async () => {
 		const user = userEvent.setup();
 		const { rerender } = render(

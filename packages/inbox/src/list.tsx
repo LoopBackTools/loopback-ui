@@ -1,6 +1,7 @@
 import { Tooltip } from "@cloudflare/kumo";
 import type { Ask, InboxState } from "@loopbacktools/client";
 import {
+	ChatCircle,
 	ChatCircleDots,
 	CheckSquare,
 	Eye,
@@ -8,8 +9,11 @@ import {
 	Megaphone,
 	Question,
 	Shield,
+	WarningCircle,
 } from "@phosphor-icons/react";
-import { Fragment, type ReactNode } from "react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Effect, Exit } from "effect";
+import { Fragment, type ReactNode, useState } from "react";
 import {
 	askKey,
 	editedAt,
@@ -20,7 +24,8 @@ import {
 	sectionsOf,
 	waitingOf,
 } from "./asks.ts";
-import { AskLink, useSearch } from "./context.tsx";
+import { AskLink, useClient, useSearch } from "./context.tsx";
+import { unloadedAtom } from "./state.ts";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import { MarkAllRead } from "./kinds/update.tsx";
@@ -40,6 +45,10 @@ export function KindIcon({
 		case "question":
 			return isPermission(ask) ? (
 				<Shield size={size} weight={weight} aria-label="Permission" />
+			) : ask.status === "closed" ? (
+				// A closed question is Paper's plain ChatCircle (DXI-0's Recent, EJ6-0's results); an open
+				// one keeps its dots (EDG-0).
+				<ChatCircle size={size} weight={weight} aria-label="Question" />
 			) : (
 				<ChatCircleDots size={size} weight={weight} aria-label="Question" />
 			);
@@ -300,6 +309,42 @@ function ShowAll({ count }: { readonly count: number }) {
 }
 
 /**
+ * That a page of the inbox's lists didn't load after its tries, with Try again, as Mark all read
+ * says what it couldn't mark: asks would otherwise be missing from the list with nothing to say so.
+ */
+function Unloaded() {
+	const client = useClient();
+	const unloaded = useAtomValue(unloadedAtom(client));
+	const set = useAtomSet(unloadedAtom(client));
+	const [trying, setTrying] = useState(false);
+	const lists = (["open", "recent"] as const).filter((list) => unloaded[list]);
+	if (lists.length === 0) return null;
+	const again = async () => {
+		setTrying(true);
+		const exits = await Promise.all(lists.map((list) => Effect.runPromiseExit(client.more(list))));
+		setTrying(false);
+		if (exits.every(Exit.isSuccess)) set({ open: false, recent: false });
+	};
+	return (
+		<p
+			role="alert"
+			className="flex items-center gap-2 px-5 text-[14px] leading-5 text-kumo-default"
+		>
+			<WarningCircle aria-hidden size={16} className="shrink-0" />
+			Some asks didn't load.
+			<button
+				type="button"
+				disabled={trying}
+				onClick={() => void again()}
+				className="cursor-pointer font-medium text-kumo-subtle hover:text-kumo-default disabled:cursor-default disabled:opacity-35"
+			>
+				Try again
+			</button>
+		</p>
+	);
+}
+
+/**
  * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's, those
  * snoozed until later, and those closed. A section with nothing in it is left out.
  */
@@ -310,7 +355,8 @@ export function AskList({
 	readonly inbox: InboxState;
 	readonly selected: string | null;
 }) {
-	const now = useNow(inbox.open);
+	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
+	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
@@ -346,6 +392,7 @@ export function AskList({
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
 				footer={<ShowAll count={recent.length} />}
 			/>
+			<Unloaded />
 		</nav>
 	);
 }
@@ -419,7 +466,8 @@ export function AskRail({
 	readonly inbox: InboxState;
 	readonly selected: string | null;
 }) {
-	const now = useNow(inbox.open);
+	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
+	const now = useNow();
 	const { yours, updates, theirs } = sectionsOf(inbox, now);
 	const groups = (
 		[

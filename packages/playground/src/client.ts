@@ -58,6 +58,31 @@ const matches = (ask: Ask, words: readonly string[]): number => {
 	return words.filter((word) => text.includes(word)).length;
 };
 
+/** An ask's words, as a rough index holds them: every run of letters and digits in it. */
+const indexed = (ask: Ask): readonly string[] =>
+	JSON.stringify(ask)
+		.toLowerCase()
+		.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * How well each ask matches the words, as FTS5's bm25 ranks what the server's index finds (k1 1.2,
+ * b 0.75, every word weighted alike): a word met more often scores higher, in a longer ask lower. So
+ * EJ6-0's results come in the board's order.
+ */
+const ranked = (asks: readonly Ask[], words: readonly string[]): ReadonlyMap<Ask, number> => {
+	const held = asks.map((ask) => [ask, indexed(ask)] as const);
+	const average = held.reduce((sum, [, all]) => sum + all.length, 0) / Math.max(held.length, 1);
+	return new Map(
+		held.map(([ask, all]) => {
+			const score = words.reduce((sum, word) => {
+				const often = all.filter((each) => each.startsWith(word)).length;
+				return sum + (often * 2.2) / (often + 1.2 * (0.25 + (0.75 * all.length) / average));
+			}, 0);
+			return [ask, score] as const;
+		}),
+	);
+};
+
 /**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
@@ -193,16 +218,17 @@ export const playgroundClient = (
 				// Without words or a project, one of the inbox's lists, a page at a time.
 				return pageOf(wantOpen === true ? inboxOf().open : inboxOf().recent, before, limit);
 			}
-			const items = all
-				.filter(
-					(ask) =>
-						(project === undefined || ask.project === project) &&
-						(wantOpen === undefined || (ask.status !== "closed") === wantOpen) &&
-						(words.length === 0 || matches(ask, words) > 0),
-				)
-				.toSorted(
-					(a, b) => matches(b, words) - matches(a, words) || b.updatedAt.localeCompare(a.updatedAt),
-				);
+			const kept = all.filter(
+				(ask) =>
+					(project === undefined || ask.project === project) &&
+					(wantOpen === undefined || (ask.status !== "closed") === wantOpen) &&
+					(words.length === 0 || matches(ask, words) > 0),
+			);
+			const scores = ranked(kept, words);
+			const items = kept.toSorted(
+				(a, b) =>
+					(scores.get(b) ?? 0) - (scores.get(a) ?? 0) || b.updatedAt.localeCompare(a.updatedAt),
+			);
 			// A search by words comes in one page, as the server's does; a project's asks without words
 			// come a page at a time.
 			return words.length > 0 ? { items } : pageOf(items, before, limit);

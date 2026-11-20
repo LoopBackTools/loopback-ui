@@ -21,6 +21,7 @@ import {
 	type SearchFrom,
 	type SearchState,
 	SidebarContext,
+	useClient,
 	useInbox,
 } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
@@ -194,7 +195,8 @@ export function Inbox({
 	const choosing = shared(everything, me);
 	const inbox =
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
-	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself.
+	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
+	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
 	const now = useNow(inbox.open);
 	// What was kept for an ask that has closed, however it closed, is let go.
 	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
@@ -250,6 +252,15 @@ export function Inbox({
 		(opened: string) => setSearch((was) => (was === null ? was : { ...was, opened })),
 		[],
 	);
+	// Another workspace, as the host hands over another client, starts without the last one's search:
+	// its words, filter and projects were the last workspace's.
+	const client = useClient();
+	const [searchedIn, setSearchedIn] = useState(client);
+	if (searchedIn !== client) {
+		setSearchedIn(client);
+		setSearch(null);
+		setOpenedOut(false);
+	}
 	const searching = search !== null;
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
 	const folds = wide && (folded || (asked && !openedOut));
@@ -336,8 +347,14 @@ export function Inbox({
 											rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 										}`}
 									>
-										{header === undefined || fullScreen ? null : (
-											<div className="shrink-0">{header}</div>
+										{/*
+										 * The host's header stays mounted while search has a phone's screen, only hidden:
+										 * what it runs, the tab's count and notifications (`useAttention`), keeps running.
+										 */}
+										{header === undefined ? null : (
+											<div className="shrink-0" hidden={fullScreen}>
+												{header}
+											</div>
 										)}
 										{banner === undefined || wide || fullScreen ? null : (
 											<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>

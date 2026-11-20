@@ -42,6 +42,36 @@ export const useRemember = (): ((asks: readonly Ask[]) => void) => {
 	);
 };
 
+/** Each known copy, by the inbox's copy of it when the page first met it there: written once. */
+const firstSeen = new WeakMap<Ask, Ask | undefined>();
+
+/**
+ * The copy of an ask to show, of the inbox's (`listed`) and a known one (`held`): whichever there
+ * is, else the newer. A known copy and the inbox's that last changed at once differ only in the
+ * person's marks, which leave an ask's `updatedAt` as it was: the known copy is the newer while the
+ * inbox's is still the one it was when the known copy was first met, as an archive's answer is until
+ * the feed hears of it; once the inbox's copy changes, the inbox's is, as it is after an unarchive on
+ * another device. The card (`useAskFor`) and search's rows both show what this picks, so a row and
+ * its card never disagree.
+ */
+export const shownCopy = (listed: Ask | undefined, held: Ask | undefined): Ask | undefined => {
+	if (held !== undefined && !firstSeen.has(held)) firstSeen.set(held, listed);
+	if (listed === undefined) return held;
+	if (held === undefined) return listed;
+	return newer(listed, held) || (!newer(held, listed) && firstSeen.get(held) !== listed)
+		? listed
+		: held;
+};
+
+/** The inbox's copy of each ask its lists hold, by key. */
+export const useListed = (): ReadonlyMap<string, Ask> => {
+	const { open, recent } = useInbox();
+	return useMemo(
+		() => new Map([...open, ...recent].map((ask) => [askKey(ask), ask] as const)),
+		[open, recent],
+	);
+};
+
 /** What an ask fetched by its owner and id came to, while it isn't held anywhere else. */
 type Fetched =
 	| { readonly key: string; readonly missing: true }
@@ -59,14 +89,8 @@ export interface AskFor {
 }
 
 /**
- * The ask open beside the list, named by its owner and id: the inbox's copy, else the newer of a
- * known copy, else fetched by its owner and id once.
- *
- * A known copy and the inbox's that last changed at once differ only in the person's marks, which
- * leave an ask's `updatedAt` as it was: the known copy is the newer while the inbox's is still the
- * one it was when the known copy was first seen here, as an archive's answer is until the feed hears
- * of it; once the inbox's copy changes, the inbox's is, as it is after an unarchive on another
- * device. While the ask is fetched, the copy last shown stays on screen, so an ask that leaves the
+ * The ask open beside the list, named by its owner and id: the inbox's copy or a known one, as
+ * `shownCopy` picks, else fetched by its owner and id once. While the ask is fetched, the copy last shown stays on screen, so an ask that leaves the
  * lists, archived or taken away, doesn't blink out before Loopback says where it went.
  *
  * An open ask shown from a known copy, outside the lists, is fetched again each time the inbox
@@ -84,8 +108,6 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 	const inbox = useInbox();
 	const known = useAtomValue(knownAtom(client));
 	const remember = useRemember();
-	// Each known copy, by the inbox's copy of it when this first saw it: a cache, written once.
-	const [firstSeen] = useState(() => new WeakMap<Ask, Ask | undefined>());
 	const [shown, setShown] = useState<{ readonly key: string; readonly ask: Ask } | null>(null);
 	const [fetched, setFetched] = useState<Fetched | null>(null);
 	const setKnown = useAtomSet(knownAtom(client));
@@ -98,15 +120,7 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 			? undefined
 			: [...inbox.open, ...inbox.recent].find((each) => askKey(each) === key);
 	const held = key === null ? undefined : known.get(key);
-	if (held !== undefined && !firstSeen.has(held)) firstSeen.set(held, listed);
-	const found =
-		listed === undefined
-			? held
-			: held === undefined
-				? listed
-				: newer(listed, held) || (!newer(held, listed) && firstSeen.get(held) !== listed)
-					? listed
-					: held;
+	const found = shownCopy(listed, held);
 
 	// Only once the inbox has its lists can it say an ask isn't in them.
 	const wanted = key !== null && found === undefined && inbox.status !== "connecting";

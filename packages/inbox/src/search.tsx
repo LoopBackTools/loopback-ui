@@ -16,7 +16,7 @@ import {
 } from "./context.tsx";
 import { placed } from "./hits.tsx";
 import { useNow, useWide } from "./hooks.ts";
-import { knownAtom, useRemember } from "./known.ts";
+import { knownAtom, shownCopy, useListed, useRemember } from "./known.ts";
 import { KindIcon, Waiting } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
@@ -518,6 +518,7 @@ export function SearchPanel() {
 	const { selected } = useNavigation();
 	const selectedKey = selected === null ? null : askKey(selected);
 	const known = useAtomValue(knownAtom(useClient()));
+	const listed = useListed();
 	const field = useRef<HTMLInputElement>(null);
 	const [text, setText] = useState(from.query ?? "");
 	const [filter, setFilter] = useState<SearchFilter>(from.filter ?? "all");
@@ -598,8 +599,11 @@ export function SearchPanel() {
 		</div>
 	);
 
-	// Each result as the page last met it: a result archived since it came says so.
-	const results = (found?.items ?? []).map((ask) => known.get(askKey(ask)) ?? ask);
+	// Each result as its card would show it (`shownCopy`): the inbox's copy as the feed moves it, or
+	// the copy the page last met, as a reply's answer or an archive since the result came.
+	const results = (found?.items ?? []).map(
+		(ask) => shownCopy(listed.get(askKey(ask)), known.get(askKey(ask)) ?? ask) ?? ask,
+	);
 	// A page on its way: the request's first, while the last request's results stay, or its next.
 	const loading = request !== null && (!fresh || found?.paging === true);
 	const failure = fresh ? found?.failure : undefined;
