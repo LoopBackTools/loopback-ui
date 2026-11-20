@@ -4,7 +4,7 @@ import type { LoopbackApi } from "@loopbacktools/client";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { boardFixtures } from "./boards.ts";
+import { boardFixtures, searchFixtures } from "./boards.ts";
 import { ME, playgroundClient } from "./client.ts";
 import { emptyFixtures, fixtures, soloFixtures, uploads } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
@@ -30,7 +30,15 @@ const spaces: Space[] = [
 		summary: { id: "boards", name: "Boards", people: 3 },
 		playground: playgroundClient(boardFixtures, uploads),
 	},
+	// The asks the search boards find, and nothing else that their words find.
+	{
+		summary: { id: "search", name: "Search", people: 1 },
+		playground: playgroundClient(searchFixtures),
+	},
 ];
+
+/** The workspaces the board harness screenshots, against boards that draw no banner. */
+const BOARD_WORKSPACES: ReadonlySet<string> = new Set(["boards", "search"]);
 
 /** The workspaces as the switcher shows them, each with what waits in it now. */
 const read = (): readonly WorkspaceSummary[] =>
@@ -67,11 +75,11 @@ Object.assign(window, { loopbackPlayground: { raise: spaces[0]?.playground.raise
 
 /**
  * The passkey prompt hosted shows, as a banner above the ask until it is answered. Not in the Boards
- * workspace, whose asks are screenshotted against boards that have no banner.
+ * and Search workspaces, whose asks are screenshotted against boards that have no banner.
  */
 function Passkey({ workspace }: { readonly workspace: string }) {
 	const [shown, setShown] = useState(true);
-	if (!shown || workspace === "boards") return null;
+	if (!shown || BOARD_WORKSPACES.has(workspace)) return null;
 	return (
 		<Notice
 			icon={<Key size={18} />}
@@ -89,7 +97,7 @@ function Passkey({ workspace }: { readonly workspace: string }) {
 }
 
 /**
- * The app as a deployment composes it, on in-memory clients: three workspaces and a way to make more,
+ * The app as a deployment composes it, on in-memory clients: four workspaces and a way to make more,
  * hosted's settings and account pages in outline, and its passkey prompt. It's dark, as Loopback
  * is; `?mode=light` shows the light theme.
  */

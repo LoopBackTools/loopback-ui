@@ -1,0 +1,349 @@
+import type { Ask, AskPage, InboxState, ReviewAsk } from "@loopbacktools/client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Effect, SubscriptionRef } from "effect";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Inbox, SearchButton } from "../src/index.ts";
+import { Host } from "./host.tsx";
+import {
+	answeredHost,
+	answeredMany,
+	before,
+	ME,
+	neonAction,
+	previewReview,
+	WEDNESDAY,
+} from "./neon.ts";
+
+/** What a search for "neon" finds, as EJ6-0 lists it. */
+const FOUND: readonly Ask[] = [answeredHost, answeredMany, neonAction, previewReview];
+
+/** A closed ask of Recent's, `days` before WEDNESDAY. */
+const recentAsk = (index: number, project = "billing-api"): Ask => ({
+	...neonAction,
+	id: `a-recent-${index}`,
+	project,
+	createdAt: before(index + 1),
+	updatedAt: before(index),
+	closedAt: before(index),
+	prompt: { title: `Rotate secret number ${index + 1}` },
+});
+
+/** Recent's twelve, as the boards count them, one of them in another project. */
+const RECENT: readonly Ask[] = Array.from({ length: 12 }, (_, index) =>
+	recentAsk(index, index === 3 ? "marketing-site" : "billing-api"),
+);
+
+/** Each list request the client made, by its path and query, in order. */
+let lists: string[] = [];
+/** Every request but `whoami`, by its path. */
+let requested: string[] = [];
+
+/** How Loopback answers a list request: a search by words in one page, a list page by page. */
+const answer = (params: URLSearchParams): AskPage => {
+	if (params.has("query")) return { items: [...FOUND] };
+	if (params.get("before") === "1763000000000_q7") return { items: [recentAsk(40)] };
+	return { items: [...RECENT], nextBefore: "1763000000000_q7" };
+};
+
+const notFound = () =>
+	Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
+
+const stubFetch = () =>
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		const url = new URL(String(input instanceof Request ? input.url : input));
+		const path = url.pathname.replace(/^\/api\/v1/, "");
+		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		requested.push(path);
+		if (path === "/asks") {
+			lists.push(`${url.pathname}${url.search}`);
+			return Response.json(answer(url.searchParams));
+		}
+		return notFound();
+	});
+
+const fetched = () => lists;
+
+/** A screen too narrow for the list and an ask side by side, as a phone's is. */
+const phone = () =>
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: false,
+		media: query,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+	}));
+
+/**
+ * The browser seeing whatever is observed, at once, as it does an element already on screen: the
+ * end of a list the person has scrolled to.
+ */
+class OnScreen {
+	constructor(private readonly seen: IntersectionObserverCallback) {}
+	observe(target: Element) {
+		queueMicrotask(() =>
+			this.seen(
+				[{ isIntersecting: true, target } as IntersectionObserverEntry],
+				this as unknown as IntersectionObserver,
+			),
+		);
+	}
+	unobserve() {}
+	disconnect() {}
+	takeRecords() {
+		return [];
+	}
+}
+
+beforeEach(() => {
+	lists = [];
+	requested = [];
+	stubFetch();
+	// The boards' own day, so dates read as EJ6-0's; every timer runs in real time.
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(WEDNESDAY);
+});
+
+afterEach(() => {
+	cleanup();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	localStorage.clear();
+});
+
+/** The inbox in a host that keeps which ask is open, with Search in its header, as the app's is. */
+function Navigated({ initial }: { readonly initial: string | null }) {
+	const [selected, setSelected] = useState(initial);
+	return (
+		<div style={{ height: 600 }}>
+			<Inbox
+				selectedId={selected}
+				onSelect={setSelected}
+				hrefFor={(id) => `/w/acme/asks/${id}`}
+				header={<SearchButton />}
+			/>
+		</div>
+	);
+}
+
+const draw = (state: InboxState, selected: string | null) =>
+	render(
+		<Host inbox={SubscriptionRef.changes(Effect.runSync(SubscriptionRef.make(state)))}>
+			<Navigated initial={selected} />
+		</Host>,
+	);
+
+const showInbox = async (
+	state: InboxState = { status: "live", open: [], recent: [...RECENT] },
+	selected: string | null = null,
+) => {
+	const user = userEvent.setup();
+	draw(state, selected);
+	await screen.findByRole("button", { name: "Search" });
+	return user;
+};
+
+/** Opens search from the header and searches for `words`, once the person stops typing. */
+const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
+	await user.click(screen.getByRole("button", { name: "Search" }));
+	await user.type(screen.getByRole("searchbox"), words);
+	await screen.findByRole("list", { name: "Results" });
+};
+
+/** The `n`th result, counting from 1. */
+const result = (n: number): HTMLElement => {
+	const found = within(screen.getByRole("list", { name: "Results" })).getAllByRole("listitem")[
+		n - 1
+	];
+	if (found === undefined) throw new Error(`There is no result ${n}.`);
+	return found;
+};
+
+/** Opens Recent, folded by default, and presses its Show all. */
+const showAll = async (user: ReturnType<typeof userEvent.setup>) => {
+	await user.click(screen.getByRole("button", { name: /^Recent/ }));
+	await user.click(screen.getByRole("button", { name: "Show all 12" }));
+	await screen.findByRole("list", { name: "Results" });
+};
+
+describe("search", () => {
+	it("searches as the person types, waiting for them to stop", async () => {
+		// Every timer under the test's hand, so the wait is measured, not raced.
+		vi.useFakeTimers();
+		vi.setSystemTime(WEDNESDAY);
+		draw({ status: "live", open: [], recent: [...RECENT] }, null);
+		await act(() => vi.advanceTimersByTimeAsync(0));
+		fireEvent.click(screen.getByRole("button", { name: "Search" }));
+		// A key every 50 ms: each one starts the wait again.
+		for (const typed of ["n", "ne", "neo", "neon"]) {
+			fireEvent.change(screen.getByRole("searchbox"), { target: { value: typed } });
+			await act(() => vi.advanceTimersByTimeAsync(50));
+		}
+		await act(() => vi.advanceTimersByTimeAsync(149));
+		expect(fetched()).toEqual([]);
+		await act(() => vi.advanceTimersByTimeAsync(1));
+		for (let turn = 0; turn < 5; turn++) await act(() => vi.advanceTimersByTimeAsync(0));
+		expect(fetched()).toEqual(["/api/v1/asks?query=neon&limit=50"]);
+		expect(screen.getByText("4 results")).toBeVisible();
+	});
+
+	it("narrows to closed asks of one project", async () => {
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		await user.click(screen.getByRole("button", { name: "All projects" }));
+		await user.click(await screen.findByRole("menuitemradio", { name: "billing-api" }));
+		await waitFor(() =>
+			expect(fetched().at(-1)).toBe("/api/v1/asks?query=neon&project=billing-api&limit=50"),
+		);
+		await user.click(screen.getByRole("radio", { name: "Closed" }));
+		await waitFor(() =>
+			expect(fetched().at(-1)).toBe(
+				"/api/v1/asks?query=neon&project=billing-api&open=false&limit=50",
+			),
+		);
+		await user.click(screen.getByRole("radio", { name: "Open" }));
+		await waitFor(() =>
+			expect(fetched().at(-1)).toBe(
+				"/api/v1/asks?query=neon&project=billing-api&open=true&limit=50",
+			),
+		);
+	});
+
+	it("offers every project the inbox and the results know", async () => {
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		await user.click(screen.getByRole("button", { name: "All projects" }));
+		await screen.findByRole("menu");
+		expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([
+			"All projects",
+			"billing-api",
+			"marketing-site",
+		]);
+	});
+
+	it("shows each result's line, place, date and outcome, or Archived", async () => {
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		expect(within(result(1)).getByText("Neon", { selector: "strong" })).toBeVisible();
+		expect(result(1)).toHaveTextContent("You chose Neon, on the Scale plan");
+		expect(within(result(1)).getByText("billing-api · 12 Nov")).toBeVisible();
+		expect(within(result(1)).getByText("Archived")).toBeVisible();
+		expect(within(result(2)).getByText("Answered")).toBeVisible();
+		expect(result(2)).toHaveTextContent("Database: Neon, on the Scale plan");
+		expect(within(result(2)).getByText("billing-api · today")).toBeVisible();
+		// The title carries its own bold words.
+		expect(
+			within(result(3))
+				.getAllByText("Neon", { selector: "strong" })
+				.map((bold) => bold.parentElement?.textContent),
+		).toEqual([
+			"Add the Neon connection string to the vault",
+			"Copy the pooled URL from the Neon console",
+		]);
+		expect(within(result(3)).getByText("Done")).toBeVisible();
+		expect(within(result(4)).getByText("Approved")).toBeVisible();
+	});
+
+	it("opens a result, archived and out of the inbox, from what the search brought", async () => {
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		await user.click(within(result(1)).getByRole("link"));
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+			"Which Postgres host should billing-api use in production?",
+		);
+		expect(requested.filter((path) => path !== "/asks")).toEqual([]);
+		expect(within(result(1)).getByRole("link")).toHaveAttribute("aria-current", "page");
+	});
+
+	it("loads the next page at the end of a list without words", async () => {
+		vi.stubGlobal("IntersectionObserver", OnScreen);
+		const user = await showInbox();
+		await showAll(user);
+		expect(await screen.findByText("13 results")).toBeVisible();
+		expect(fetched()).toEqual([
+			"/api/v1/asks?open=false&limit=50",
+			"/api/v1/asks?open=false&before=1763000000000_q7&limit=50",
+		]);
+	});
+
+	it("opens Recent's Show all as closed asks with no query", async () => {
+		const user = await showInbox();
+		await showAll(user);
+		expect(screen.getByRole("radio", { name: "Closed" })).toBeChecked();
+		expect(screen.getByRole("searchbox")).toHaveValue("");
+		expect(fetched().at(-1)).toBe("/api/v1/asks?open=false&limit=50");
+	});
+
+	it("shows nothing under All until something is typed", async () => {
+		const user = await showInbox();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await new Promise((done) => setTimeout(done, 300));
+		expect(fetched()).toEqual([]);
+		expect(screen.queryByRole("list", { name: "Results" })).toBeNull();
+		await user.click(screen.getByRole("radio", { name: "Open" }));
+		await waitFor(() => expect(fetched().at(-1)).toBe("/api/v1/asks?open=true&limit=50"));
+		expect(fetched()).toEqual(["/api/v1/asks?open=true&limit=50"]);
+	});
+
+	it("closes from the header's Search, the list back in its place", async () => {
+		const user = await showInbox();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("aria-pressed", "true");
+		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.queryByRole("searchbox")).toBeNull();
+		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+	});
+
+	it("opens full screen with Cancel on a phone", async () => {
+		phone();
+		const user = await showInbox();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+		expect(screen.getByRole("searchbox")).toBeVisible();
+		// Full screen: neither the header nor the list beside it.
+		expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+	});
+
+	it("keeps ⌘↵ in the search field from answering the ask open beside it", async () => {
+		const { closedAt: _, ...done } = neonAction;
+		const action: Ask = {
+			...done,
+			id: "a-open",
+			status: "awaiting_human",
+			waiting: true,
+			thread: [],
+		};
+		const user = await showInbox({ status: "live", open: [action], recent: [...RECENT] }, "a-open");
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+			"Add the Neon connection string to the vault",
+		);
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.type(screen.getByRole("searchbox"), "neon{Meta>}{Enter}{/Meta}");
+		await screen.findByRole("list", { name: "Results" });
+		expect(requested.filter((path) => path !== "/asks")).toEqual([]);
+	});
+
+	it("unfolds the rail a review in Side holds while search is open, and gives it back after", async () => {
+		const review: ReviewAsk = {
+			...previewReview,
+			id: "r-open",
+			status: "awaiting_human",
+			waiting: true,
+			thread: [],
+		};
+		const user = await showInbox({ status: "live", open: [review], recent: [...RECENT] }, "r-open");
+		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.getByRole("searchbox")).toBeVisible();
+		expect(screen.getByRole("button", { name: "Collapse the inbox list" })).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.queryByRole("searchbox")).toBeNull();
+		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		// The fold was the review's, not the person's.
+		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
+	});
+});

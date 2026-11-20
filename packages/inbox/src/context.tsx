@@ -130,6 +130,46 @@ export const useRailWhile = (active: boolean): void => {
 	}, [active, fold]);
 };
 
+/** Which asks a search lists: all of them, the open ones, or the closed ones. */
+export type SearchFilter = "all" | "open" | "closed";
+
+/** Where a search starts: its filter and its words, All with none unless a caller says. */
+export interface SearchFrom {
+	readonly filter?: SearchFilter;
+	readonly query?: string;
+}
+
+/** Search in the list's place, for whatever opens it: the host's header, Recent's Show all. */
+export interface Search {
+	/** Whether search has the list's place. */
+	readonly open: boolean;
+	/** Opens search afresh, filtered and with words where `from` says. */
+	readonly start: (from?: SearchFrom) => void;
+	/** Gives the list its place back. */
+	readonly close: () => void;
+}
+
+/** Search as the inbox holds it, with where it last started from, for the panel it draws. */
+export interface SearchState extends Search {
+	readonly from: SearchFrom;
+}
+
+export const SearchContext = createContext<SearchState>({
+	open: false,
+	start: () => {},
+	close: () => {},
+	from: {},
+});
+
+/**
+ * Search, for a host's header and the list's own controls: whether it is open, and the way to open
+ * it, filtered and with words, or to close it. Outside an `Inbox` it is closed and does nothing.
+ */
+export const useSearch = (): Search => {
+	const { open, start, close } = use(SearchContext);
+	return { open, start, close };
+};
+
 /** The element the inbox is drawn in, so its shortcuts leave the rest of the page alone. */
 export const RootContext = createContext<RefObject<HTMLElement | null> | null>(null);
 

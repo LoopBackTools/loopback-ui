@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { Fragment, type ReactNode } from "react";
 import { askKey, editedAt, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
-import { AskLink } from "./context.tsx";
+import { AskLink, useSearch } from "./context.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import { MarkAllRead } from "./kinds/update.tsx";
@@ -204,6 +204,7 @@ function Section({
 	unread = false,
 	collapse,
 	action,
+	footer,
 }: {
 	readonly title: string;
 	readonly asks: readonly Ask[];
@@ -215,6 +216,8 @@ function Section({
 	readonly collapse?: { readonly open: boolean; readonly toggle: () => void };
 	/** What the section's heading offers on its right: Updates' Mark all read. */
 	readonly action?: ReactNode;
+	/** The section's last line while it is open: Recent's Show all. */
+	readonly footer?: ReactNode;
 }) {
 	if (asks.length === 0) return null;
 	const open = collapse?.open ?? true;
@@ -260,7 +263,25 @@ function Section({
 						/>
 					))
 				: null}
+			{open ? footer : null}
 		</section>
+	);
+}
+
+/**
+ * Recent's last line while it is open, as DXI-0 and E40-0 draw it: every closed ask in search, Closed
+ * with no words. It counts the closed asks the inbox holds, as no total is told.
+ */
+function ShowAll({ count }: { readonly count: number }) {
+	const { start } = useSearch();
+	return (
+		<button
+			type="button"
+			onClick={() => start({ filter: "closed", query: "" })}
+			className="flex h-10 shrink-0 items-center rounded-xl px-5 text-left text-[15px] leading-[22px] font-medium text-(--loopback-ghost,#c4c4c8) transition-colors hover:bg-(--loopback-row-hover,#ffffff0d)"
+		>
+			Show all {count}
+		</button>
 	);
 }
 
@@ -309,6 +330,7 @@ export function AskList({
 				selected={selected}
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
+				footer={<ShowAll count={recent.length} />}
 			/>
 		</nav>
 	);

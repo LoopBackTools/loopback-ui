@@ -8,6 +8,7 @@ export {
 } from "./context.tsx";
 export { askKey, headline, type KnownAsk, needsYou } from "./asks.ts";
 export { Inbox } from "./inbox.tsx";
+export { type SearchFilter, SearchButton, useSearch } from "./search.tsx";
 export { Lane, Sheet } from "./sheet.tsx";
 export { useAttention, useNotifications } from "./attention.ts";
 export { asker, initials, useMe, whoIs } from "./people.tsx";

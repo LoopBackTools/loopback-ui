@@ -38,7 +38,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
  * and remark-rehype are the pipeline react-markdown draws with, run again to measure what a plan's
  * Rendered draws. micromark is the tokenizer remark-parse runs, run again with the same extensions
  * for where a plan's link destinations and character references are, and
- * micromark-util-decode-string decodes a reference as remark-parse does.
+ * micromark-util-decode-string decodes a reference as remark-parse does. stemmer is the Porter
+ * stemmer FTS5's porter tokenizer stems by, so search bolds the words the server's index matched.
  */
 const SHARED = new Set([
 	"react",
@@ -60,6 +61,7 @@ const SHARED = new Set([
 	"remark-rehype",
 	"micromark",
 	"micromark-util-decode-string",
+	"stemmer",
 ]);
 
 const OURS = "@loopbacktools/";

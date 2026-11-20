@@ -15,6 +15,9 @@ import {
 	NavigationContext,
 	RailContext,
 	RootContext,
+	SearchContext,
+	type SearchFrom,
+	type SearchState,
 	SidebarContext,
 	useInbox,
 } from "./context.tsx";
@@ -35,6 +38,7 @@ import {
 import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.tsx";
+import { SearchPanel } from "./search.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
 
@@ -210,22 +214,43 @@ export function Inbox({
 	// it is asked, and the next ask folds it again.
 	const [openedOut, setOpenedOut] = useState(false);
 	if (openedOut && !asked) setOpenedOut(false);
+	// Search in the list's place, and where it last started from: each start draws it afresh.
+	const [search, setSearch] = useState<{ readonly from: SearchFrom; readonly run: number } | null>(
+		null,
+	);
+	const start = useCallback(
+		(from: SearchFrom = {}) => setSearch((was) => ({ from, run: (was?.run ?? 0) + 1 })),
+		[],
+	);
+	const close = useCallback(() => setSearch(null), []);
+	const searching = search !== null;
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
-	const rail = wide && (folded || (asked && !openedOut));
+	const folds = wide && (folded || (asked && !openedOut));
+	// Search takes the list's place, so it opens the list out from its rail while it is open, the
+	// person's own fold and a review's ask for the rail kept for when it closes.
+	const rail = folds && !searching;
 	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
-	// because it was asked to be, which they open out for as long as it is asked.
+	// because it was asked to be, which they open out for as long as it is asked. Folding while search
+	// is open closes it, and folds the list where closing it doesn't.
 	const toggle = () => {
+		if (searching) {
+			close();
+			if (folds) return;
+		}
 		if (!asked) toggleFolded();
-		else if (rail) {
+		else if (folds) {
 			setOpenedOut(true);
 			if (folded) toggleFolded();
 		} else setOpenedOut(false);
 	};
+	const searchState: SearchState = { open: searching, start, close, from: search?.from ?? {} };
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
 	const advance = (answered: string) => onSelect(nextAfter(yours, answered));
 	const allDone = inbox.status === "live" && yours.length === 0;
+	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
+	const fullScreen = searching && !wide;
 
 	const list =
 		inbox.status === "connecting" ? (
@@ -253,95 +278,103 @@ export function Inbox({
 			<RailContext value={askRail}>
 				<RootContext value={root}>
 					<SidebarContext value={{ collapsed: rail, toggle }}>
-						<div
-							ref={root}
-							className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
-						>
+						<SearchContext value={searchState}>
 							<div
-								className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-									listShown ? "flex" : "hidden"
-								}`}
+								ref={root}
+								className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
 							>
-								<aside
-									style={{ "--sidebar": `${width}px` } as CSSProperties}
-									className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
-										rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+								<div
+									className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+										listShown ? "flex" : "hidden"
 									}`}
 								>
-									{header === undefined ? null : <div className="shrink-0">{header}</div>}
-									{banner === undefined || wide ? null : (
-										<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
-									)}
-									{rail ? <RailDivider /> : null}
-									{rail ? null : <UpdateBanner />}
-									{choosing && !rail ? (
-										<div className="shrink-0 px-5 pt-3">
-											<Tabs
-												value={filter}
-												onValueChange={(value) => setFilter(value as Filter)}
-												tabs={[
-													{ value: "all", label: "Everyone's" },
-													{ value: "mine", label: "My agents'" },
-												]}
-											/>
-										</div>
-									) : null}
-									<div
-										className={`min-h-0 flex-1 overflow-y-auto ${
-											rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+									<aside
+										style={{ "--sidebar": `${width}px` } as CSSProperties}
+										className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
+											rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 										}`}
 									>
-										{list}
-									</div>
-									{rail ? (
-										<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-											<FoldButton collapsed onToggle={toggle} />
-											{footer}
-										</div>
+										{header === undefined || fullScreen ? null : (
+											<div className="shrink-0">{header}</div>
+										)}
+										{banner === undefined || wide || fullScreen ? null : (
+											<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
+										)}
+										{rail ? <RailDivider /> : null}
+										{rail ? null : <UpdateBanner />}
+										{search !== null ? (
+											<SearchPanel key={search.run} />
+										) : choosing && !rail ? (
+											<div className="shrink-0 px-5 pt-3">
+												<Tabs
+													value={filter}
+													onValueChange={(value) => setFilter(value as Filter)}
+													tabs={[
+														{ value: "all", label: "Everyone's" },
+														{ value: "mine", label: "My agents'" },
+													]}
+												/>
+											</div>
+										) : null}
+										{search !== null ? null : (
+											<div
+												className={`min-h-0 flex-1 overflow-y-auto ${
+													rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+												}`}
+											>
+												{list}
+											</div>
+										)}
+										{fullScreen ? null : rail ? (
+											<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+												<FoldButton collapsed onToggle={toggle} />
+												{footer}
+											</div>
+										) : (
+											<div className="flex shrink-0 items-center gap-2 pt-3">
+												<div className="min-w-0 flex-1">{footer}</div>
+												{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
+											</div>
+										)}
+									</aside>
+									{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+								</div>
+								<main
+									className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+								>
+									{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+									{main !== undefined ? (
+										main
+									) : selected !== undefined ? (
+										<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+									) : missing ? (
+										<InsteadOfAsk>
+											<EmptyState title="This ask is gone" />
+										</InsteadOfAsk>
+									) : failure !== undefined ? (
+										<InsteadOfAsk>
+											<EmptyState title="This ask didn't load" description={failure} />
+										</InsteadOfAsk>
+									) : loading ? (
+										<InsteadOfAsk>
+											<div className="flex flex-1 justify-center p-8">
+												<Loader />
+											</div>
+										</InsteadOfAsk>
 									) : (
-										<div className="flex shrink-0 items-center gap-2 pt-3">
-											<div className="min-w-0 flex-1">{footer}</div>
-											{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
+										<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
+											{allDone ? (
+												<EmptyState
+													icon={<CheckCircle size={48} weight="duotone" />}
+													title="All done"
+													description="Nothing needs you right now. When an agent asks, it appears here."
+												/>
+											) : null}
 										</div>
 									)}
-								</aside>
-								{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+								</main>
 							</div>
-							<main
-								className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
-							>
-								{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-								{main !== undefined ? (
-									main
-								) : selected !== undefined ? (
-									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
-								) : missing ? (
-									<InsteadOfAsk>
-										<EmptyState title="This ask is gone" />
-									</InsteadOfAsk>
-								) : failure !== undefined ? (
-									<InsteadOfAsk>
-										<EmptyState title="This ask didn't load" description={failure} />
-									</InsteadOfAsk>
-								) : loading ? (
-									<InsteadOfAsk>
-										<div className="flex flex-1 justify-center p-8">
-											<Loader />
-										</div>
-									</InsteadOfAsk>
-								) : (
-									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
-										{allDone ? (
-											<EmptyState
-												icon={<CheckCircle size={48} weight="duotone" />}
-												title="All done"
-												description="Nothing needs you right now. When an agent asks, it appears here."
-											/>
-										) : null}
-									</div>
-								)}
-							</main>
-						</div>
+						</SearchContext>
 					</SidebarContext>
 				</RootContext>
 			</RailContext>

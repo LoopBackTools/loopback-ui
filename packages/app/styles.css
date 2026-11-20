@@ -91,6 +91,14 @@
  * that the agent keeps waiting in `--loopback-snooze-note` beside the waiting orange, as E8Q-0 draws
  * them. On a phone the snooze sits in the bar on a quiet fill (`--loopback-bar-button`), and its menu
  * is a sheet on a lighter surface (`--loopback-menu-sheet*`), as EPD-0 draws it.
+ *
+ * Search, as EJ6-0 and ESD-0 draw it: the header's magnifier (`--loopback-search-button`), on the
+ * row's fill while search is open; its field on a faint fill with a clear edge
+ * (`--loopback-search-field*`); All | Open | Closed on a track (`--loopback-search-track*`), the
+ * choice on a lighter fill (`--loopback-search-on`); "All projects" edged in
+ * `--loopback-search-menu-edge`, its words `--loopback-search-menu-text`, its menu the menu beside a
+ * plan's Approve. The words a search found are bold in `--loopback-hit`, white, never the waiting
+ * orange. Recent's Show all is in the ghost button's grey.
  */
 :root,
 :root[data-mode="light"] {
@@ -213,6 +221,15 @@
 	--loopback-menu-sheet: #ffffff;
 	--loopback-menu-sheet-edge: #00000026;
 	--loopback-menu-sheet-handle: #d4d4d4;
+	--loopback-search-button: #262626;
+	--loopback-search-field: #00000008;
+	--loopback-search-field-edge: #00000040;
+	--loopback-search-track: #0000000a;
+	--loopback-search-track-edge: #00000014;
+	--loopback-search-on: #ffffff;
+	--loopback-search-menu-edge: #00000026;
+	--loopback-search-menu-text: #262626;
+	--loopback-hit: #000000;
 
 	--loopback-diff: #fafaf9;
 	--loopback-diff-text: #24292f;
@@ -344,6 +361,15 @@
 	--loopback-menu-sheet: #222328;
 	--loopback-menu-sheet-edge: #ffffff1f;
 	--loopback-menu-sheet-handle: #ffffff40;
+	--loopback-search-button: #e4e4e7;
+	--loopback-search-field: #ffffff0f;
+	--loopback-search-field-edge: #ffffff40;
+	--loopback-search-track: #ffffff0a;
+	--loopback-search-track-edge: #ffffff14;
+	--loopback-search-on: #ffffff1f;
+	--loopback-search-menu-edge: #ffffff1f;
+	--loopback-search-menu-text: #e4e4e7;
+	--loopback-hit: #ffffff;
 
 	--loopback-diff: #1d1e22;
 	--loopback-diff-text: #c4c4c8;

@@ -46,6 +46,7 @@
 		"remark-gfm": "catalog:",
 		"remark-parse": "catalog:",
 		"remark-rehype": "catalog:",
+		"stemmer": "catalog:",
 		"unified": "catalog:"
 	},
 	"devDependencies": {

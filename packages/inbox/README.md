@@ -84,8 +84,8 @@ its cards, the dock, and a review's diffs, code, diagrams, image regions, commen
 its Side | Inline switch and a phone's sheet of comments, an action's boxes to tick and the warning on
 a reply that looks like a secret, an update's Live chip, checklists and tables, a plan's Raw, its
 warning and hidden lines, and the menu of modes beside its Approve, a closed ask's ending, its
-Archived chip, its Archive button and its content as it closed, and Snooze, its menu and its phone
-sheet take their colours
+Archived chip, its Archive button and its content as it closed, Snooze, its menu and its phone
+sheet, and search, its field, filters and the words it found, take their colours
 from `--loopback-*` custom properties, falling back to Kumo's or to the boards' own values;
 `@loopbacktools/app/styles.css` sets them all, in both modes.
 
@@ -94,6 +94,19 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it, for a header or
   footer that draws itself compact there.
+- `SearchButton` is the magnifier that opens search, for your `header`: put it before your
+  notifications, as on the boards, in full and on the rail. Search takes the list's place, opening
+  the list out from its rail while it is open, and on a phone takes the screen, with Cancel. It
+  searches everything the person was asked and answered, through the client's `list`: a field that
+  searches 200 ms after the last key, All, Open or Closed, any one project, "N results", and each
+  result with the line that matched, its words in bold as the server's index found them (split,
+  folded and stemmed as its FTS5 `porter unicode61` tokenizer is), its project, date and how it
+  ended, or Archived. A search by words comes in one page, the best matches first; a list without
+  words, as Recent's "Show all N" opens (Closed, no words), comes a page at a time as the person
+  scrolls. A result opens by its id, though the inbox's lists don't hold it.
+- `useSearch()` is that search's state, for controls of your own: `open`, `start(from?)` to open it
+  afresh, filtered (`"all"`, `"open"` or `"closed"`, `SearchFilter`) and with words, and `close()`.
+  Outside an `Inbox` it is closed and does nothing.
 - `Inbox`'s `main` opens a page of yours beside the list in place of an ask; draw it in a `Sheet`, a
   card at the ask's width that takes the screen on a phone, with the way back to the list. `banner`
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;

@@ -155,20 +155,31 @@ export const playgroundClient = (
 			return Effect.succeed(next);
 		});
 
+	/**
+	 * A page of `items` after the cursor `before`, the id of the last ask of the page before, and
+	 * where the next carries on while more are left.
+	 */
+	const pageOf = (items: readonly Ask[], before: string | undefined, limit = 50): AskPage => {
+		const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
+		const page = items.slice(from, from + limit);
+		const last = page.at(-1);
+		return from + limit < items.length && last !== undefined
+			? { items: page, nextBefore: last.id }
+			: { items: page };
+	};
+
 	const list: LoopbackApi["list"] = (page = {}) =>
 		Effect.sync((): AskPage => {
 			const all = [...asks.values()];
-			const { query, project, open: wantOpen } = page;
-			if (query === undefined && project === undefined) {
-				// Without words or a project, a page of one of the inbox's lists, all of it.
-				return wantOpen === true
-					? { items: inboxOf().open.slice() }
-					: { items: inboxOf().recent.slice() };
-			}
+			const { query, project, open: wantOpen, before, limit } = page;
 			const words = (query ?? "")
 				.toLowerCase()
 				.split(/\s+/)
 				.filter((word) => word !== "");
+			if (words.length === 0 && project === undefined) {
+				// Without words or a project, one of the inbox's lists, a page at a time.
+				return pageOf(wantOpen === true ? inboxOf().open : inboxOf().recent, before, limit);
+			}
 			const items = all
 				.filter(
 					(ask) =>
@@ -179,7 +190,9 @@ export const playgroundClient = (
 				.toSorted(
 					(a, b) => matches(b, words) - matches(a, words) || b.updatedAt.localeCompare(a.updatedAt),
 				);
-			return { items };
+			// A search by words comes in one page, as the server's does; a project's asks without words
+			// come a page at a time.
+			return words.length > 0 ? { items } : pageOf(items, before, limit);
 		});
 
 	const snooze = (id: string, until: string) =>

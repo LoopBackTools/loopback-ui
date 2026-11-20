@@ -1,5 +1,11 @@
 import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
-import { useAttention, useInbox, useNotifications, useSidebar } from "@loopbacktools/inbox";
+import {
+	SearchButton,
+	useAttention,
+	useInbox,
+	useNotifications,
+	useSidebar,
+} from "@loopbacktools/inbox";
 import {
 	ArrowClockwise,
 	Bell as BellIcon,
@@ -314,7 +320,8 @@ function Bell({
 
 /**
  * The top of the list: Loopback's wordmark, the workspace where there is a choice, the connection
- * while it's down, and notifications. On the rail, the mark and notifications, one above the other.
+ * while it's down, then Search and notifications, as EJ6-0 draws them. On the rail, the mark, Search
+ * and notifications, one above the other.
  */
 export function Header({
 	workspace,
@@ -372,6 +379,7 @@ export function Header({
 						<ArrowClockwise size={20} />
 					</output>
 				)}
+				<SearchButton />
 				{bell}
 			</header>
 		);
@@ -393,7 +401,10 @@ export function Header({
 						{connection}
 					</output>
 				)}
-				<span className="ml-auto flex shrink-0 items-center gap-1">{bell}</span>
+				<span className="ml-auto flex shrink-0 items-center gap-1">
+					<SearchButton />
+					{bell}
+				</span>
 			</div>
 			{switcher}
 		</header>

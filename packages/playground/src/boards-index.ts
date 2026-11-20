@@ -24,7 +24,8 @@ export interface Board {
 	 * counting from 1, where several share it; with Shift held where `shift` says, as a run of a
 	 * diff's lines is picked), at a point of it as fractions of its width and height where `at` says
 	 * (an image takes a comment where it is clicked); type into a field by its label or placeholder;
-	 * or select words where they are written.
+	 * select words where they are written; or wait for text that an earlier step brings, as a
+	 * search's results come once its typing has waited.
 	 */
 	readonly steps?: readonly (
 		| {
@@ -35,6 +36,7 @@ export interface Board {
 		  }
 		| { readonly type: string; readonly into: string }
 		| { readonly select: string }
+		| { readonly wait: string }
 	)[];
 }
 
@@ -94,6 +96,13 @@ const REQUEST_ACTION = "Agent tools · request_action";
  * shot after it, E40-0 among them, as the person's own fold would.
  */
 const CLOSED = "Inbox · closed, snooze, search";
+
+/** Opening search from the header, typing "neon" into its field, and its results once they come. */
+const SEARCH_NEON = [
+	{ click: "Search" },
+	{ type: "neon", into: "Search" },
+	{ wait: "4 results" },
+] as const;
 
 /** On screen once BOQ-0's steps have drawn: the command in the third. */
 const STEPS_READY = "wrangler secret put STRIPE_WEBHOOK_SECRET";
@@ -279,6 +288,26 @@ export const BOARDS: readonly Board[] = [
 		viewport: "phone",
 		ready: "Production needs point-in-time recovery and a region in the EU.",
 		steps: [{ click: "Snooze" }],
+	},
+	// Search, from the header's magnifier, for "neon": its four results in the list's place, beside
+	// the archived ask the first of them is, open. In the Search workspace, where nothing else names
+	// Neon.
+	{
+		id: "EJ6-0",
+		page: CLOSED,
+		path: "/w/search/asks/b-ej6",
+		viewport: "desktop",
+		ready: "Which Postgres host should billing-api use in production?",
+		steps: SEARCH_NEON,
+	},
+	// The same search on a phone: full screen, with Cancel.
+	{
+		id: "ESD-0",
+		page: CLOSED,
+		path: "/w/search",
+		viewport: "phone",
+		ready: "Nothing needs you right now.",
+		steps: SEARCH_NEON,
 	},
 	// A review's diff in Side: the first file open, the other two folded, and the person's comment on
 	// two of its added lines, marked, with the comment saved in the column.

@@ -142,6 +142,12 @@ const open = (options: LoopbackAppOptions, path: string) => {
 
 const here = () => `${window.location.pathname}${window.location.hash}`;
 
+/** The header's buttons, in order, by their names. */
+const headerButtons = () =>
+	[...(document.querySelector("aside header")?.querySelectorAll("button") ?? [])].map((button) =>
+		button.getAttribute("aria-label"),
+	);
+
 afterEach(() => {
 	cleanup();
 	localStorage.clear();
@@ -349,6 +355,24 @@ describe("the header", () => {
 			"aria-pressed",
 			"true",
 		);
+		vi.unstubAllGlobals();
+	});
+
+	it("puts search in the header, before notifications", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal("Notification", {
+			permission: "default",
+			requestPermission: vi.fn<() => Promise<NotificationPermission>>(),
+		});
+		open(deployment().options, "/w/acme");
+		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
+		// On the rail too, above the bell.
+		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
+		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
+		// It opens search in the list's place.
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.getByRole("searchbox")).toBeVisible();
 		vi.unstubAllGlobals();
 	});
 

@@ -1011,3 +1011,87 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 		answered("s-recent-region", "Which region first?", "Frankfurt", 4320),
 	],
 });
+
+/** A day in minutes, for the search boards' dates. */
+const DAY = 24 * 60;
+
+/** EJ6-0's open ask: 8KZ-0's context as that board words it. */
+const SEARCHED_CONTEXT =
+	"Staging runs on Neon's free tier. Production needs point-in-time recovery and a region in the EU. I've narrowed it to three, and all of them work with the current Drizzle setup.";
+
+/**
+ * What the Search workspace holds: the four asks EJ6-0 and ESD-0 find for "neon", and nothing else
+ * that names Neon, so the playground's word match finds those four as the server's index would. On
+ * the boards' own day, 18 Nov, they read 12 Nov, today, 13 Nov and 10 Nov. EJ6-0's first, the one it
+ * opens, is archived, so it is in no list of the inbox's and is loaded by its id.
+ */
+export const searchFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+	open: [],
+	recent: [
+		// Search, EJ6-0: 8KZ-0's question, answered with a comment six days ago, archived since.
+		{
+			...closed(
+				{
+					...common,
+					id: "b-ej6",
+					kind: "question",
+					status: "closed",
+					createdAt: ago(6 * DAY + 10),
+					updatedAt: ago(6 * DAY),
+					prompt: { questions: [{ ...HOST, header: "Host" }], context: SEARCHED_CONTEXT },
+				},
+				{
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "Host", selected: ["Neon, on the Scale plan"] }],
+					comment: "The Scale plan is fine for now. Look again when the database passes 10 GB.",
+				},
+				6 * DAY,
+			),
+			archivedAt: ago(2 * DAY),
+		},
+		// DXI-0's three questions, answered an hour ago.
+		answeredSeveral("s-search-several"),
+		closed(
+			{
+				...common,
+				id: "s-search-vault",
+				kind: "action",
+				status: "closed",
+				createdAt: ago(5 * DAY + 30),
+				updatedAt: ago(5 * DAY),
+				prompt: {
+					title: "Add the Neon connection string to the vault",
+					steps:
+						"1. Open the production branch's connection settings\n2. Copy the pooled URL from the Neon console\n3. Add it to the vault as `DATABASE_URL`",
+				},
+			},
+			{ outcome: "done", version: 1 },
+			5 * DAY,
+		),
+		closed(
+			{
+				...common,
+				id: "s-search-previews",
+				kind: "review",
+				plan: false,
+				status: "closed",
+				createdAt: ago(8 * DAY + 30),
+				updatedAt: ago(8 * DAY),
+				prompt: {
+					title: "Preview branches for every pull request",
+					summary:
+						"Each pull request gets a Neon branch\n\nIt is deleted when the pull request merges, so nothing is left running.",
+					content: [
+						{
+							type: "markdown",
+							text: "A workflow makes the branch when a pull request opens, and a comment on it links the preview.",
+						},
+					],
+				},
+			},
+			{ outcome: "approved", version: 1 },
+			8 * DAY,
+		),
+	],
+});
