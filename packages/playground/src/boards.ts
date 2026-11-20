@@ -553,7 +553,100 @@ const approved = (id: string, title: string, minutes: number, project = "billing
 		minutes,
 	);
 
-/** An ask closed, `minutes` ago, by the person's `reply`. */
+/**
+ * DXI-0: 8FL-0's three questions, answered an hour ago, eight minutes after they were asked: Neon,
+ * Frankfurt with a replica in the person's own words, and two checks, with a comment on them all.
+ */
+const answeredSeveral = (id: string): QuestionAsk =>
+	closed(
+		{
+			...several(id),
+			status: "closed",
+			waiting: false,
+			createdAt: ago(68),
+			updatedAt: ago(60),
+		},
+		{
+			outcome: "answered",
+			version: 1,
+			answers: [
+				{ question: "Database", selected: ["Neon, on the Scale plan"] },
+				{ question: "Region", selected: [], text: "Frankfurt, with a read replica in London" },
+				{ question: "Checks", selected: ["Migrations dry run", "Backup snapshot"] },
+			],
+			comment: "Keep everything in the EU. We promised that in the data processing agreement.",
+		},
+		60,
+	);
+
+/** E40-0's review, as round 1 sent it and as it closed in round 2. */
+const SWEEP = `## Sweep failed webhooks every 5 minutes
+
+A cron trigger reads the dead letters table every 5 minutes and replays anything younger than a day. Each replay waits twice as long as the last, up to 30 seconds, and a webhook that fails five times stays dead for you to look at.`;
+
+const SWEEP_ROUND_1 = SWEEP.replace("up to 30 seconds", "with no cap");
+
+/**
+ * E40-0: a review asked for yesterday, whose round 2 resolved the person's two comments on round 1,
+ * closed by the agent this morning once a queue replaced it: the sidebars' "Retry webhooks with a
+ * cron sweep".
+ */
+const sweptAway = (id: string): ReviewAsk => {
+	const prompt = (text: string): ReviewAsk["prompt"] => ({
+		title: "Retry webhooks with a cron sweep",
+		content: [{ type: "markdown", text }],
+	});
+	return {
+		...common,
+		id,
+		kind: "review",
+		plan: false,
+		status: "closed",
+		version: 2,
+		createdAt: ago(24 * 60),
+		updatedAt: ago(200),
+		closedAt: ago(200),
+		prompt: prompt(SWEEP),
+		thread: [
+			{
+				author: "human",
+				by: ME,
+				at: ago(23 * 60),
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [
+						{
+							on: { block: 1, quote: "Each replay waits twice as long as the last" },
+							text: "Cap the wait at 30 seconds, as the queue's retries do.",
+						},
+						{
+							on: { block: 1, quote: "stays dead for you to look at" },
+							text: "Post to #billing-ops when one does.",
+						},
+					],
+				},
+			},
+			{
+				author: "agent",
+				at: ago(22 * 60),
+				notes: [
+					{ id: "n1", done: true },
+					{ id: "n2", done: true },
+				],
+				replaced: { kind: "review", version: 1, prompt: prompt(SWEEP_ROUND_1) },
+			},
+			{
+				author: "agent",
+				at: ago(200),
+				closed:
+					'Replaced by a queue-based retry, which copes better with bursts. The new review is in your turn as "Retry failed webhooks with backoff".',
+			},
+		],
+	};
+};
+
+/** An ask closed, `minutes` ago, by the person's own `reply`. */
 function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
 	ask: A,
 	reply: Reply,
@@ -563,7 +656,7 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
 		...ask,
 		status: "closed",
 		closedAt: ago(minutes),
-		thread: [...ask.thread, { author: "human", reply, at: ago(minutes) }],
+		thread: [...ask.thread, { author: "human", by: ME, reply, at: ago(minutes) }],
 	};
 }
 
@@ -824,9 +917,12 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 	],
 	// Twelve, as the boards' Recent counts.
 	recent: [
+		// Closed, DXI-0: 8FL-0's questions, answered with a comment an hour ago.
+		answeredSeveral("b-dxi"),
 		answered("s-recent-migrate", 'Run "pnpm db:migrate"?', "Allow", 120),
 		approved("s-recent-pricing", "Pricing page copy, first pass", 180, "marketing-site"),
-		answered("s-recent-cache", "Use Workers Cache for the marketing site?", "Yes", 240),
+		// Closed, E40-0: a review its agent closed, with its reason.
+		sweptAway("b-e40"),
 		answered("s-recent-bucket", "Name the dead-letter bucket", "billing-dead-letters", 300),
 		closed(
 			{
@@ -869,21 +965,6 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 			600,
 		),
 		answered("s-recent-node", "Drop Node 20 from CI?", "Yes", 1200),
-		{
-			...common,
-			id: "s-recent-sweep",
-			kind: "review",
-			plan: false,
-			status: "closed",
-			createdAt: ago(1600),
-			updatedAt: ago(1560),
-			closedAt: ago(1560),
-			prompt: {
-				title: "Retry webhooks with a cron sweep",
-				content: [{ type: "markdown", text: "A cron sweep over failed webhooks, every minute." }],
-			},
-			thread: [{ author: "agent", closed: "Replaced by the retry queue", at: ago(1560) }],
-		},
 		approved("s-recent-signing", "Webhook signing, first draft", 1800),
 		closed(
 			{

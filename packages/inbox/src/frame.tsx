@@ -1,9 +1,19 @@
+import type { Reply } from "@loopbacktools/client";
 import type { ReactNode } from "react";
-import { cantBefore, editedAt, isPlan, type KnownAsk, lastChange, waitingOf } from "./asks.ts";
+import {
+	cantBefore,
+	editedAt,
+	endingOf,
+	isPlan,
+	type KnownAsk,
+	lastChange,
+	waitingOf,
+} from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
+import { stampLabel, whenLabel } from "./time.ts";
 
 /** The dot that means an agent is blocked on the person: the one place orange is used. */
 export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "quiet" }) {
@@ -97,6 +107,15 @@ export const HEADLINE =
 export const TITLE =
 	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]";
 
+/**
+ * A closed ask's headline and title: as an open ask's, but tracked -0.02em on a wide screen, as DXI-0
+ * and E40-0 set them, where the open asks' boards set -0.025em.
+ */
+export const CLOSED_HEADLINE =
+	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.02em] md:[--prose-leading:42px]";
+export const CLOSED_TITLE =
+	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.02em]";
+
 /** What the agent did, in the words the card's header uses: "asked", "finished a plan". */
 export const verbOf = (ask: KnownAsk): string => {
 	switch (ask.kind) {
@@ -123,7 +142,9 @@ const roundOf = (ask: KnownAsk): number | undefined =>
  * review's later round, when the agent sent it, "Claude Code in billing-api sent round 2, 2 min ago".
  * An update the agent has edited since says when, as CH3-0 does: "sent an update 14 min ago, edited
  * just now". A phone says it shorter: "Claude Code in billing-api · 2 min ago", and for a plan, what
- * it is, as DDL-0 does: "Claude Code in billing-api · finished a plan".
+ * it is, as DDL-0 does: "Claude Code in billing-api · finished a plan". A closed ask says when it was
+ * asked as a time or a day, as DXI-0 and E40-0 do: "asked at 14:02", "asked for a review yesterday",
+ * "asked on 12 Nov".
  */
 function AskedBy({
 	ask,
@@ -135,12 +156,16 @@ function AskedBy({
 	readonly phone: boolean;
 }) {
 	const me = useMe();
-	const round = roundOf(ask);
-	const when = ago(
-		round === undefined ? ask.createdAt : (lastChange(ask)?.at ?? ask.updatedAt),
-		now,
-	);
-	const said = round === undefined ? ` ${verbOf(ask)} ${when}` : ` sent round ${round}, ${when}`;
+	const closed = ask.status === "closed";
+	const round = closed ? undefined : roundOf(ask);
+	const when = closed
+		? stampLabel(ask.createdAt, new Date(now))
+		: ago(round === undefined ? ask.createdAt : (lastChange(ask)?.at ?? ask.updatedAt), now);
+	const said = closed
+		? ` ${verbOf(ask)} ${whenLabel(ask.createdAt, new Date(now))}`
+		: round === undefined
+			? ` ${verbOf(ask)} ${when}`
+			: ` sent round ${round}, ${when}`;
 	const edited = editedAt(ask);
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
@@ -191,9 +216,84 @@ function LiveChip() {
 	);
 }
 
+/** What the person did that closed an ask, as its header says it: "answered", "marked this done". */
+const endedWith = (reply: Reply): string => {
+	switch (reply.outcome) {
+		case "answered":
+			return "answered";
+		case "approved":
+			return "approved";
+		case "changes_requested":
+			return "asked for changes";
+		case "done":
+			return "marked this done";
+		case "cant_do":
+			return "couldn't do this";
+		case "read":
+			return "read this";
+		case "follow_up":
+			return "asked back";
+		case "dismissed":
+			return "dismissed this";
+		case "unknown":
+			return "replied";
+	}
+};
+
+/**
+ * How a closed ask ended, and when, as DXI-0 and E40-0 say it beside who asked: a tick and "You
+ * answered at 14:10", or a closed circle and "Closed by Claude Code at 09:12"; then, where the person
+ * archived it, "Archived" in a quiet chip, as EJ6-0 marks it. Quiet greys, never a colour of its own.
+ */
+function Ended({ ask }: { readonly ask: KnownAsk }) {
+	const now = useNow();
+	const me = useMe();
+	const ending = endingOf(ask);
+	if (ending === null) return null;
+	const when = whenLabel(ending.at, new Date(now));
+	const ticked = ending.by === "person" && ending.reply.outcome !== "dismissed";
+	return (
+		<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-(--loopback-ended,#c4c4c8)">
+				<svg
+					aria-hidden
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					className="shrink-0 text-kumo-subtle"
+				>
+					{ticked ? (
+						<path
+							d="M5 12.5l4.5 4.5L19 7.5"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2.4"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						/>
+					) : (
+						<>
+							<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="2" />
+							<path d="M8.5 12h7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+						</>
+					)}
+				</svg>
+				{ending.by === "agent"
+					? `Closed by ${asker(ask, me)} ${when}`
+					: `${whoIs(ending.who, me)} ${endedWith(ending.reply)} ${when}`}
+			</span>
+			{ask.archivedAt === undefined ? null : (
+				<span className="inline-flex h-[26px] shrink-0 items-center rounded-[13px] border border-(--loopback-header-edge,#ffffff26) px-2.5 text-[14px] leading-5 font-medium text-(--loopback-ended,#c4c4c8)">
+					Archived
+				</span>
+			)}
+		</span>
+	);
+}
+
 /**
  * Whose move it is, in words. Orange only while an agent is blocked on the person, saying what blocks
- * it when the agent said; quiet once the move is the agent's, or the ask is closed.
+ * it when the agent said; quiet once the move is the agent's; once the ask is closed, how it ended.
  */
 function Status({ ask }: { readonly ask: KnownAsk }) {
 	if (ask.status === "awaiting_human") {
@@ -207,10 +307,11 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 			</span>
 		);
 	}
+	if (ask.status === "closed") return <Ended ask={ask} />;
 	return (
 		<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-medium text-kumo-subtle">
 			<WaitingDot tone="quiet" />
-			{ask.status === "awaiting_agent" ? "Waiting on the agent" : "Closed"}
+			Waiting on the agent
 		</span>
 	);
 }

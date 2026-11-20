@@ -7,6 +7,7 @@ import { useWide } from "../hooks.ts";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import {
 	AskBackButton,
+	type ClosedParts,
 	Commented,
 	dockAside,
 	useVerdicts,
@@ -364,9 +365,12 @@ function PlanDock(props: VerdictDockProps) {
 export function PlanView({
 	ask,
 	onReplied,
+	closed,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
+	/** What a closed plan's card adds (`ClosedView`). */
+	readonly closed?: ClosedParts;
 }) {
 	const { content, title } = ask.prompt;
 	const hidden = useMemo(
@@ -400,6 +404,7 @@ export function PlanView({
 			plan={asPlan}
 			{...(view === "raw" ? { asWritten: written } : {})}
 			dock={PlanDock}
+			{...(closed === undefined ? {} : { closed })}
 		/>
 	);
 }

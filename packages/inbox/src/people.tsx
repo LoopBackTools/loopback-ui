@@ -71,18 +71,21 @@ export const personTone = (mine: boolean): string =>
 export function Avatar({
 	actor,
 	me,
+	large = false,
 }: {
 	readonly actor: Actor | undefined;
 	/** Who the inbox is signed in as, by their id (`useMe`). */
 	readonly me: string | undefined;
+	/** 32 across, as DXI-0 draws the person beside what they wrote on a closed ask, not 28. */
+	readonly large?: boolean;
 }) {
 	const name = actor?.name;
 	return (
 		<span
 			aria-hidden
-			className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[14px] leading-5 font-bold ${personTone(
-				isMe(actor, me),
-			)}`}
+			className={`flex shrink-0 items-center justify-center rounded-full text-[14px] leading-5 ${
+				large ? "size-8 font-semibold" : "size-7 font-bold"
+			} ${personTone(isMe(actor, me))}`}
 		>
 			{name === undefined || initials(name) === "" ? (
 				<svg width="16" height="16" viewBox="0 0 24 24">

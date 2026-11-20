@@ -3,6 +3,7 @@ import {
 	type Ask,
 	hasWords,
 	type InboxState,
+	type Reply,
 	type ReviewAsk,
 	type UnknownAsk,
 } from "@loopbacktools/client";
@@ -115,6 +116,71 @@ export const outcomeOf = (ask: Ask): Outcome | null => {
 		default:
 			return "Closed";
 	}
+};
+
+/**
+ * How a closed ask ended: by the agent, with the reason it gave when it gave one, or by the person's
+ * reply, the last thing on it. `null` while it is open. As `outcomeOf` reads it: anything but a
+ * reply last is the agent's close.
+ */
+export type Ending =
+	| { readonly by: "agent"; readonly at: string; readonly reason?: string }
+	| { readonly by: "person"; readonly at: string; readonly reply: Reply; readonly who?: Actor };
+
+export const endingOf = (ask: Ask): Ending | null => {
+	if (ask.status !== "closed") return null;
+	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
+	if (last?.author === "human") {
+		return {
+			by: "person",
+			at: last.at,
+			reply: last.reply,
+			...(last.by === undefined ? {} : { who: last.by }),
+		};
+	}
+	const at = ask.closedAt ?? last?.at ?? ask.updatedAt;
+	return last?.closed !== undefined && hasWords(last.closed)
+		? { by: "agent", at, reason: last.closed }
+		: { by: "agent", at };
+};
+
+/** The words a reply carries, if the person wrote any: a comment, a note, a reason, a question. */
+const wordsOf = (reply: Reply): string | undefined => {
+	switch (reply.outcome) {
+		case "answered":
+		case "approved":
+		case "changes_requested":
+			return reply.comment;
+		case "done":
+			return reply.note;
+		case "cant_do":
+			return reply.reason;
+		case "follow_up":
+			return reply.question;
+		default:
+			return undefined;
+	}
+};
+
+/**
+ * The last words the person wrote on an ask, who wrote them and when: a closed ask shows them under
+ * what it closed with, as DXI-0 shows the comment sent with the answers. Where their reply closed it,
+ * that reply's words alone; where the agent closed it, the last they wrote before. `undefined` where
+ * there are none.
+ */
+export const lastWords = (
+	ask: Ask,
+): { readonly words: string; readonly at: string; readonly who?: Actor } | undefined => {
+	if (ask.kind === "unknown") return undefined;
+	const last = ask.thread.at(-1);
+	// A reply that closed the ask speaks for itself, words or none; else what the person said last.
+	for (const entry of last?.author === "human" ? [last] : ask.thread.toReversed()) {
+		if (entry.author !== "human") continue;
+		const words = wordsOf(entry.reply);
+		if (words === undefined || !hasWords(words)) continue;
+		return { words, at: entry.at, ...(entry.by === undefined ? {} : { who: entry.by }) };
+	}
+	return undefined;
 };
 
 /**

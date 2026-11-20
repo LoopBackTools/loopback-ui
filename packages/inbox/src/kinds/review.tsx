@@ -21,6 +21,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useId,
 	useMemo,
 	useRef,
 	useState,
@@ -29,7 +30,7 @@ import {
 import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
 import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
-import { CardHeader, Frame, TITLE } from "../frame.tsx";
+import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMe } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
@@ -415,12 +416,68 @@ export function AskBackButton({
 export function ReviewView({
 	ask,
 	onReplied,
+	closed,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
+	/** What a closed review's card adds (`ClosedView`). */
+	readonly closed?: ClosedParts;
 }) {
-	return <Commented ask={ask} onReplied={onReplied} layoutFallback="side" dock={ReviewDock} />;
+	return (
+		<Commented
+			ask={ask}
+			onReplied={onReplied}
+			layoutFallback="side"
+			dock={ReviewDock}
+			{...(closed === undefined ? {} : { closed })}
+		/>
+	);
 }
+
+/**
+ * What a closed review's card adds to it, as `ClosedView` draws one: Archive in its header, the
+ * agent's reason under its title where the agent closed it, its content under a heading of its own
+ * as E40-0 sets it apart, and the person's last words under it.
+ */
+export interface ClosedParts {
+	/** At the far right of the header: Archive, or Unarchive. */
+	readonly actions: ReactNode;
+	/** Right under the title: the agent's reason, where it closed the review. */
+	readonly reason?: ReactNode;
+	/**
+	 * Over the content, where the agent closed the review, what it is as it closed: "The review when
+	 * it closed". The content then sits in a box of its own, its round and comments counted beside.
+	 */
+	readonly snapshot?: string;
+	/** Under the review: what the person last wrote on it. */
+	readonly after?: ReactNode;
+}
+
+/**
+ * A review's round and its comments, beside its content as it closed, as E40-0 counts them: "Round 2
+ * · 2 comments, both resolved". Nothing is owed on a closed review, so its comments are all done.
+ */
+const roundAndComments = (ask: ReviewAsk, tree: NoteTree): string => {
+	const total = tree.notes.length;
+	const resolved = tree.notes.filter((note) => note.state === "done").length;
+	const counted =
+		total === 0
+			? undefined
+			: `${total === 1 ? "1 comment" : `${total} comments`}${
+					resolved === 0
+						? ""
+						: resolved < total
+							? `, ${resolved} resolved`
+							: total === 1
+								? ", resolved"
+								: total === 2
+									? ", both resolved"
+									: ", all resolved"
+				}`;
+	return [ask.version > 1 ? `Round ${ask.version}` : undefined, counted]
+		.filter((part): part is string => part !== undefined)
+		.join(" · ");
+};
 
 /**
  * What is commented on as a review is, the way `ReviewView` describes, around what draws it: a
@@ -435,6 +492,7 @@ export function Commented({
 	plan,
 	asWritten,
 	dock: VerdictDock,
+	closed,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
@@ -451,8 +509,15 @@ export function Commented({
 	readonly asWritten?: (block: Block, number: number) => ReactNode;
 	/** The dock, while the review is the person's to answer. */
 	readonly dock: ComponentType<VerdictDockProps>;
+	/**
+	 * What a closed review's card adds (`ClosedView`). Its comments are all drawn in full, the done
+	 * ones too, under what each is on: nothing is open on it to set them apart from, and there is no
+	 * column to hold them; a phone still opens them in their sheet.
+	 */
+	readonly closed?: ClosedParts;
 }) {
 	const live = ask.status === "awaiting_human";
+	const snapshotId = useId();
 	const wide = useWide();
 	const me = useMe();
 	const [layout, setLayout] = useReviewLayout(layoutFallback);
@@ -469,7 +534,11 @@ export function Commented({
 	const { notes: drafts } = draft.draft;
 	// A review with comments, or open to them: one closed with none has nothing to lay out.
 	const takes = live || tree.notes.length > 0;
-	const mode: Mode = !wide ? "phone" : layout === "side" && takes ? "side" : "inline";
+	const mode: Mode = !wide
+		? "phone"
+		: closed === undefined && layout === "side" && takes
+			? "side"
+			: "inline";
 	useRailWhile(mode === "side");
 	// A composer whose comment the draft no longer has, as a new version drops it, is closed.
 	const composing =
@@ -477,7 +546,10 @@ export function Commented({
 			? composingAt
 			: null;
 	const comments = commentsOf(ask, tree, drafts, me);
-	const pins = pinsOf(comments);
+	// A closed review pins every comment with a spot, done as they all are.
+	const pins = pinsOf(
+		closed === undefined ? comments : comments.map((each) => ({ ...each, done: false })),
+	);
 	const counts = countsOf(comments, composing?.key);
 
 	/**
@@ -581,7 +653,8 @@ export function Commented({
 		// Whether its words are drawn, to select and to underline a comment's quote in.
 		const worded = written === undefined && block.type === "markdown";
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
-		const open = here.filter((comment) => !comment.done);
+		// A closed review's comments are all done, and all drawn as an open one is.
+		const open = closed === undefined ? here.filter((comment) => !comment.done) : here;
 		const quoted = worded ? open.filter((each) => each.on.quote !== undefined) : [];
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
 		const pinned = open.filter((each) => each.on.point !== undefined);
@@ -688,7 +761,9 @@ export function Commented({
 						{under.map((each) => card(each, false))}
 					</div>
 				)}
-				{mode === "inline" ? folded(here.filter((each) => each.done)) : null}
+				{mode === "inline" && closed === undefined
+					? folded(here.filter((each) => each.done))
+					: null}
 			</div>
 		);
 	};
@@ -704,6 +779,25 @@ export function Commented({
 	const open = tree.open.length;
 	// The open comments, counted above the review where Inline draws them in it.
 	const openLine = mode === "inline" && open > 0;
+	const blocks = (
+		<div
+			className={`flex flex-col gap-4 text-[17px] ${
+				closed?.snapshot !== undefined ? "" : openLine ? "pt-4" : "pt-6 md:pt-7"
+			}`}
+		>
+			{content.map(blockAt)}
+		</div>
+	);
+	const earlier = [...gone].map(([round, list]) => (
+		<section key={round} className="flex flex-col gap-3 pt-6">
+			<RoundHeading round={round} level="h2" />
+			{(closed === undefined ? list.filter((each) => !each.done) : list).map((each) =>
+				card(each, false),
+			)}
+			{closed === undefined ? folded(list.filter((each) => each.done)) : null}
+		</section>
+	));
+	const counted = closed?.snapshot === undefined ? "" : roundAndComments(ask, tree);
 	return (
 		<ComposingContext value={{ composing, setComposing }}>
 			<Frame
@@ -727,11 +821,14 @@ export function Commented({
 				<header className="flex flex-col">
 					<CardHeader
 						ask={ask}
-						{...(wide && takes
-							? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
-							: {})}
+						{...(closed !== undefined
+							? { actions: closed.actions }
+							: wide && takes
+								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
+								: {})}
 					/>
-					<h1 className={TITLE}>{ask.prompt.title}</h1>
+					<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>{ask.prompt.title}</h1>
+					{closed?.reason}
 					{head}
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
@@ -749,23 +846,41 @@ export function Commented({
 						{open === 1 ? "1 open comment" : `${open} open comments`}
 					</p>
 				) : null}
-				<div className={`flex flex-col gap-4 text-[17px] ${openLine ? "pt-4" : "pt-6 md:pt-7"}`}>
-					{content.map(blockAt)}
-				</div>
-				{[...gone].map(([round, list]) => (
-					<section key={round} className="flex flex-col gap-3 pt-6">
-						<RoundHeading round={round} level="h2" />
-						{list.filter((each) => !each.done).map((each) => card(each, false))}
-						{folded(list.filter((each) => each.done))}
+				{closed?.snapshot === undefined ? (
+					<>
+						{blocks}
+						{earlier}
+					</>
+				) : (
+					// E40-0's review as it closed: under its own heading, its round and comments counted
+					// beside, in a box of its own, its words set quieter than an open review's.
+					<section aria-labelledby={snapshotId} className="flex flex-col gap-2.5 pt-6">
+						<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+							<h2
+								id={snapshotId}
+								className="text-[15px] leading-[22px] font-semibold text-kumo-subtle"
+							>
+								{closed.snapshot}
+							</h2>
+							{counted === "" ? null : (
+								<p className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
+									{counted}
+								</p>
+							)}
+						</div>
+						<div className="flex flex-col rounded-xl border border-(--loopback-rule,#ffffff14) px-5 py-5 [--loopback-body:var(--loopback-closed-text,#a1a1a6)] [--text-color-kumo-strong:var(--loopback-closed-strong,#e4e4e7)] md:px-6 md:py-[22px]">
+							{blocks}
+							{earlier}
+						</div>
 					</section>
-				))}
+				)}
 				{mode === "phone" && !live && counts.open + counts.resolved > 0 ? (
 					// A closed review has no dock to open its comments from.
 					<div className="pt-6">
 						<CommentsButton count={counts.open + counts.resolved} onClick={() => showSheet(true)} />
 					</div>
 				) : null}
-				<Thread ask={ask} notesShown />
+				{closed === undefined ? <Thread ask={ask} notesShown /> : closed.after}
 			</Frame>
 			{mode === "phone" ? (
 				<CommentsSheet ask={ask} draft={draft} open={sheet} onClose={() => showSheet(false)} />

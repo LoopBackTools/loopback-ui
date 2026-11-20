@@ -367,7 +367,7 @@ describe("once it isn't the person's move", () => {
 				},
 			],
 		});
-		expect(screen.getByText("You marked this done")).toBeVisible();
+		expect(screen.getByText(/^You marked this done at \d\d:\d\d$/)).toBeVisible();
 		expect(screen.getByText("item Stripe test")).toBeVisible();
 		expect(screen.queryByRole("checkbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();

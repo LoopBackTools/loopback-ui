@@ -7,6 +7,7 @@ import { Component, type ReactNode, useMemo, useState } from "react";
 import { askKey, isPlan, type KnownAsk } from "./asks.ts";
 import { useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
+import { ClosedView } from "./kinds/closed.tsx";
 import { PlanView } from "./kinds/plan.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
@@ -169,10 +170,12 @@ const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): numbe
  * what the person wrote is kept as a draft. A plan is a review with a view of its own. A new version
  * of a question, a review or an action is a turn of its own, which lets go of picks and anchors made
  * on the last; an update's edits are not, so a person writing a question back, a chart, and a clip
- * that is playing all stay as they are while the agent edits it.
+ * that is playing all stay as they are while the agent edits it. A closed ask of any kind is drawn
+ * as it ended, with no dock (`ClosedView`).
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
 	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
+	if (ask.status === "closed") return <ClosedView key={turn} ask={ask} />;
 	switch (ask.kind) {
 		case "question":
 			return <QuestionView key={turn} ask={ask} onReplied={onReplied} />;

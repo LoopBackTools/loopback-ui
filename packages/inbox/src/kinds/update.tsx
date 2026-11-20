@@ -1,12 +1,12 @@
 import type { ApiError, Ask, Block, LoopbackApi, UpdateAsk } from "@loopbacktools/client";
 import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { useClient } from "../context.tsx";
 import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { CardHeader, Frame, TITLE } from "../frame.tsx";
+import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
@@ -88,15 +88,25 @@ const partAt = (block: Block, index: number) => (
 /**
  * What the update says: who sent it and when (edited since, and Live, while the agent edits it), its
  * title, then its words and its parts, as CBS-0, CH3-0 and CP7-0 draw them: tables, checklists live
- * while it is unread, charts as diagrams, and video.
+ * while it is unread, charts as diagrams, and video. A closed update's has Archive at the right of
+ * who sent it, and its agent's reason, where it closed it, under the title (`under`).
  */
-function Said({ ask }: { readonly ask: UpdateAsk }) {
+export function Said({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: UpdateAsk;
+	readonly actions?: ReactNode;
+	readonly under?: ReactNode;
+}) {
 	const { title, body, content = [] } = ask.prompt;
 	return (
 		<>
 			<header className="flex flex-col">
-				<CardHeader ask={ask} />
-				<h1 className={TITLE}>{title}</h1>
+				<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
+				<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>{title}</h1>
+				{under}
 			</header>
 			{body === undefined && content.length === 0 ? null : (
 				<div className="flex flex-col gap-3.5 pt-3 md:gap-4 md:pt-[18px]">

@@ -18,7 +18,7 @@ import { BODY, Prose } from "../content.tsx";
 import { useClient, useInboxKeys } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { CardHeader, ChangedLine, Frame, HEADLINE } from "../frame.tsx";
+import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useSend } from "../send.ts";
 import { fileAtom } from "../state.ts";
@@ -113,7 +113,7 @@ export const newChoices = (ask: QuestionAsk): ReadonlySet<string> => {
 };
 
 /** What a question's answer reads as, folded: the choices picked, then the person's words. */
-const answerLine = (answer: QuestionAnswer | null): string =>
+export const answerLine = (answer: QuestionAnswer | null): string =>
 	answer === null
 		? ""
 		: [answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ");
@@ -131,10 +131,10 @@ const LABEL =
 	"text-[14px] leading-5 font-semibold tracking-[0.06em] text-(--loopback-label,var(--text-color-kumo-subtle)) uppercase";
 
 /** A rule between questions. */
-const RULE = "border-t border-(--loopback-rule,var(--color-kumo-hairline))";
+export const RULE = "border-t border-(--loopback-rule,var(--color-kumo-hairline))";
 
 /** A question's label: its header, or its number. */
-const labelOf = (question: Question, index: number): string =>
+export const labelOf = (question: Question, index: number): string =>
 	question.header ?? `Question ${index + 1}`;
 
 /** A choice's picture, under its description. */
@@ -373,8 +373,11 @@ function Step({ number, open }: { readonly number: number; readonly open: boolea
 	);
 }
 
-/** A question folded to its answer, with the way back into it. */
-function Folded({
+/**
+ * A question folded to its answer, with the way back into it while the ask is open; once it is
+ * closed, as DXI-0 lists the answers it closed with, with none.
+ */
+export function Folded({
 	label,
 	answer,
 	changeId,
@@ -383,8 +386,9 @@ function Folded({
 	readonly label: string;
 	readonly answer: string;
 	/** Its Change link's id, for focus to land on once every question is folded. */
-	readonly changeId: string;
-	readonly onChange: () => void;
+	readonly changeId?: string;
+	/** Opens it again: none once the ask is closed. */
+	readonly onChange?: () => void;
 }) {
 	return (
 		<li className={`flex items-center gap-3 py-[18px] md:gap-4 ${RULE}`}>
@@ -407,14 +411,16 @@ function Folded({
 				<span className={LABEL}>{label}</span>
 				<span className="text-[17px] leading-[26px] text-kumo-default">{answer}</span>
 			</div>
-			<button
-				id={changeId}
-				type="button"
-				onClick={onChange}
-				className={`h-9 shrink-0 rounded-lg px-2 text-[15px] leading-[22px] md:px-3 ${buttonTone.ghost}`}
-			>
-				Change
-			</button>
+			{onChange === undefined ? null : (
+				<button
+					id={changeId}
+					type="button"
+					onClick={onChange}
+					className={`h-9 shrink-0 rounded-lg px-2 text-[15px] leading-[22px] md:px-3 ${buttonTone.ghost}`}
+				>
+					Change
+				</button>
+			)}
 		</li>
 	);
 }
@@ -423,7 +429,7 @@ function Folded({
  * A question not yet open, by its header and its question. Answering opens it: a click, or when the
  * questions before it fold.
  */
-function Waiting({
+export function Waiting({
 	number,
 	question,
 	onOpen,
@@ -504,15 +510,31 @@ function Open({
 	);
 }
 
-/** The top of a question ask's card: who asked, the question when there is one, what changed, the context. */
-function Head({ ask }: { readonly ask: QuestionAsk }) {
+/**
+ * The top of a question ask's card: who asked, the question when there is one, what changed, the
+ * context. A closed ask's has Archive at the right of who asked, and its agent's reason, where it
+ * closed it, under the question (`under`).
+ */
+export function QuestionHead({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: QuestionAsk;
+	readonly actions?: ReactNode;
+	readonly under?: ReactNode;
+}) {
 	const { questions, context } = ask.prompt;
 	const [only] = questions;
 	const title = questions.length === 1 && only !== undefined ? only.question : null;
+	// Once closed, several questions are headed by their headers, listed, as DXI-0 titles them.
+	const listed = title === null && ask.status === "closed";
 	return (
 		<header className="flex flex-col">
-			<CardHeader ask={ask} />
-			{title === null ? (
+			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
+			{listed ? (
+				<h1 className={CLOSED_HEADLINE}>{headline(ask)}</h1>
+			) : title === null ? (
 				// Several questions have no headline of their own on the card: each is headed in turn.
 				<h1 className="sr-only">{headline(ask)}</h1>
 			) : (
@@ -520,12 +542,24 @@ function Head({ ask }: { readonly ask: QuestionAsk }) {
 				// heading's place in the page's outline all the same.
 				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 				<div role="heading" aria-level={1}>
-					<Prose text={title} className={title.length > 140 ? LONG_QUESTION : HEADLINE} />
+					<Prose
+						text={title}
+						className={
+							title.length > 140
+								? LONG_QUESTION
+								: ask.status === "closed"
+									? CLOSED_HEADLINE
+									: HEADLINE
+						}
+					/>
 				</div>
 			)}
+			{under}
 			{context === undefined && lastChange(ask) === undefined ? null : (
 				<div
-					className={`flex flex-col gap-5 ${title === null ? "md:pt-[18px]" : "pt-3 md:pt-[18px]"}`}
+					className={`flex flex-col gap-5 ${
+						title === null && !listed ? "md:pt-[18px]" : "pt-3 md:pt-[18px]"
+					}`}
 				>
 					<ChangedLine ask={ask} />
 					{context === undefined ? null : <Prose text={context} className={BODY} />}
@@ -555,7 +589,7 @@ export function QuestionView({
 	const { questions } = ask.prompt;
 	return (
 		<Frame>
-			<Head ask={ask} />
+			<QuestionHead ask={ask} />
 			{questions.length > 1 ? (
 				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
 					{questions.map((question, index) => (
@@ -805,7 +839,7 @@ function Answering({
 				</Dock>
 			}
 		>
-			<Head ask={ask} />
+			<QuestionHead ask={ask} />
 			{several ? (
 				<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
 					{questions.map((question, index) => {

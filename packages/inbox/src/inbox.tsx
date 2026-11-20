@@ -32,6 +32,7 @@ import {
 	useSidebarWidth,
 	useWide,
 } from "./hooks.ts";
+import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { Lane } from "./sheet.tsx";
@@ -191,11 +192,9 @@ export function Inbox({
 	const marked = wide ? focusId : main === undefined ? selectedId : null;
 	// On a phone the list takes the screen until something is open beside it.
 	const listShown = selectedId === null && main === undefined;
-	// An ask the person opened stays open, whichever asks the list shows.
-	const selected =
-		focusId === null
-			? undefined
-			: [...everything.open, ...everything.recent].find((ask) => askKey(ask) === focusId);
+	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
+	// archived, found by a search or linked to, is loaded by its id.
+	const { ask: selected, missing, loading, failure } = useAskFor(focusId);
 	const [width, resize] = useSidebarWidth();
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
@@ -315,11 +314,14 @@ export function Inbox({
 									main
 								) : selected !== undefined ? (
 									<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
-								) : selectedId !== null && inbox.status === "live" ? (
-									<EmptyState
-										title="Not in the inbox"
-										description="This ask is older than the inbox keeps."
-									/>
+								) : missing ? (
+									<EmptyState title="This ask is gone" />
+								) : failure !== undefined ? (
+									<EmptyState title="This ask didn't load" description={failure} />
+								) : loading ? (
+									<div className="flex flex-1 justify-center p-8">
+										<Loader />
+									</div>
 								) : (
 									<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
 										{allDone ? (
@@ -348,7 +350,7 @@ function EmptyState({
 }: {
 	readonly icon?: ReactNode;
 	readonly title: string;
-	readonly description: string;
+	readonly description?: string;
 }) {
 	return (
 		<div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-12 text-center">
@@ -356,7 +358,9 @@ function EmptyState({
 			<h2 className="pt-2 text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong">
 				{title}
 			</h2>
-			<p className="text-[17px] leading-[26px] text-kumo-subtle">{description}</p>
+			{description === undefined ? null : (
+				<p className="text-[17px] leading-[26px] text-kumo-subtle">{description}</p>
+			)}
 		</div>
 	);
 }

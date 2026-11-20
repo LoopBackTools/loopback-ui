@@ -1,0 +1,250 @@
+import { type QuestionAsk, questionKey } from "@loopbacktools/client";
+import { WarningCircle } from "@phosphor-icons/react";
+import { Cause, Effect, Exit } from "effect";
+import { type ReactNode, useState } from "react";
+import { endingOf, isPlan, type KnownAsk, lastWords } from "../asks.ts";
+import { Prose } from "../content.tsx";
+import { useClient } from "../context.tsx";
+import { Frame } from "../frame.tsx";
+import { useNow } from "../hooks.ts";
+import { useRemember } from "../known.ts";
+import { asker, Avatar, useMe } from "../people.tsx";
+import { stampLabel } from "../time.ts";
+import { ActionHead, ClosedSteps } from "./action.tsx";
+import { PlanView } from "./plan.tsx";
+import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./question.tsx";
+import { type ClosedParts, ReviewView } from "./review.tsx";
+import { Said } from "./update.tsx";
+
+const nothing = () => {};
+
+/** The archive box the boards draw on Archive and Unarchive: a lid over a box with a slot. */
+function ArchiveIcon() {
+	return (
+		<svg aria-hidden width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
+			<rect
+				x="3"
+				y="4"
+				width="18"
+				height="5"
+				rx="1.5"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2"
+			/>
+			<path
+				d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+/**
+ * Archive, or Unarchive once the person has archived the ask, at the far right of a closed ask's
+ * header, as DXI-0, E40-0 and EJ6-0 draw it; on a phone, its box alone. The ask the call answers
+ * with is remembered (`useRemember`), so the ask stays open as it now is, though archiving takes it
+ * out of Recent. Where the call fails, it says so beside the button.
+ */
+export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
+	const client = useClient();
+	const remember = useRemember();
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState<string | null>(null);
+	const archived = ask.archivedAt !== undefined;
+	const move = archived ? "Unarchive" : "Archive";
+	const toggle = async () => {
+		setBusy(true);
+		setFailed(null);
+		const exit = await Effect.runPromiseExit(
+			archived ? client.unarchive(ask.id, ask.owner) : client.archive(ask.id, ask.owner),
+		);
+		setBusy(false);
+		if (Exit.isSuccess(exit)) {
+			remember([exit.value]);
+			return;
+		}
+		const failure = Cause.squash(exit.cause);
+		setFailed(failure instanceof Error ? failure.message : "no reason given");
+	};
+	return (
+		<>
+			{failed === null ? null : (
+				<span
+					role="alert"
+					className="flex min-w-0 items-center gap-1.5 text-[14px] leading-5 text-kumo-default"
+				>
+					<WarningCircle aria-hidden size={16} className="shrink-0" />
+					<span>
+						It was not {archived ? "unarchived" : "archived"}: {failed}
+					</span>
+				</span>
+			)}
+			<button
+				type="button"
+				disabled={busy}
+				aria-busy={busy || undefined}
+				onClick={() => void toggle()}
+				className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) text-[15px] leading-[22px] font-medium text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) disabled:opacity-60 md:w-auto md:px-3"
+			>
+				<ArchiveIcon />
+				<span className="max-md:sr-only">{move}</span>
+			</button>
+		</>
+	);
+}
+
+/**
+ * Why the agent closed the ask, in its words, under the title and before anything else, as E40-0
+ * draws "Claude Code's reason".
+ */
+function Reason({ ask, reason }: { readonly ask: KnownAsk; readonly reason: string }) {
+	const label = `${asker(ask, useMe())}'s reason`;
+	return (
+		<section
+			aria-label={label}
+			className="mt-5 flex flex-col gap-1.5 rounded-xl border border-(--loopback-rule,#ffffff14) bg-(--loopback-note,#ffffff0a) px-5 py-4 md:px-[22px] md:py-[18px]"
+		>
+			<h2 className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">{label}</h2>
+			<Prose text={reason} className="text-[17px] text-kumo-strong [--prose-leading:28px]" />
+		</section>
+	);
+}
+
+/**
+ * What the person last wrote on a closed ask, under a rule, beside their avatar, their name and when,
+ * as DXI-0 shows the comment sent with its answers. Nothing where they wrote nothing.
+ */
+function LastWords({ ask, spaced = false }: { readonly ask: KnownAsk; readonly spaced?: boolean }) {
+	const me = useMe();
+	const now = useNow();
+	const said = lastWords(ask);
+	if (said === undefined) return null;
+	return (
+		<div className={`flex gap-3.5 pt-[22px] ${RULE} ${spaced ? "mt-6 md:mt-7" : ""}`}>
+			<Avatar actor={said.who} me={me} large />
+			<div className="flex min-w-0 flex-1 flex-col gap-1">
+				<p className="flex flex-wrap items-baseline gap-x-2.5">
+					<span className="text-[15px] leading-[22px] font-semibold text-kumo-strong">
+						{said.who?.name ?? "You"}
+					</span>
+					<span className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
+						{stampLabel(said.at, new Date(now))}
+					</span>
+				</p>
+				<p className="text-[17px] leading-7 whitespace-pre-line text-(--loopback-body,#d4d4d8)">
+					{said.words}
+				</p>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * A closed question ask, as DXI-0 draws one answered: each question folded to the answer it closed
+ * with, under its header, then the person's comment. One closed without an answer lists its
+ * questions, where it has several, as they were asked.
+ */
+function ClosedQuestion({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: QuestionAsk;
+	readonly actions: ReactNode;
+	readonly under: ReactNode;
+}) {
+	const ending = endingOf(ask);
+	const answers =
+		ending?.by === "person" && ending.reply.outcome === "answered" ? ending.reply.answers : [];
+	const byKey = new Map(answers.map((answer) => [answer.question, answer]));
+	const { questions } = ask.prompt;
+	return (
+		<Frame>
+			<QuestionHead ask={ask} actions={actions} under={under} />
+			{answers.length > 0 ? (
+				<ol aria-label="Answers" className="flex flex-col pt-5">
+					{questions.map((question, index) => {
+						const key = questionKey(question, index);
+						const answer = byKey.get(key);
+						return answer === undefined ? (
+							<Waiting key={key} number={index + 1} question={question} />
+						) : (
+							<Folded key={key} label={labelOf(question, index)} answer={answerLine(answer)} />
+						);
+					})}
+				</ol>
+			) : questions.length > 1 ? (
+				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+					{questions.map((question, index) => (
+						<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
+					))}
+				</ol>
+			) : null}
+			<LastWords ask={ask} spaced={answers.length === 0} />
+		</Frame>
+	);
+}
+
+/**
+ * A closed ask, as it ended, with no dock: the header says how and when it ended ("You answered at
+ * 14:10", "Closed by Claude Code at 09:12", and "Archived" once archived), with Archive or Unarchive
+ * at the far right. Where the agent closed it, its reason comes first, under the title (E40-0); then
+ * the content as it closed:
+ *
+ * - a question's chosen answers, each under its question's header, and the person's comment, as
+ *   DXI-0 draws them;
+ * - a review's or a plan's content and every comment on it, the done ones too, in full under what
+ *   each is on, or on a phone in the sheet its "N comments" opens; where the agent closed it, under
+ *   "The review when it closed", its round and comments counted beside;
+ * - an action's steps, and the person's done note or why they couldn't;
+ * - an update as it was read.
+ *
+ * Each kind draws its content with its own view's parts.
+ */
+export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
+	const ending = endingOf(ask);
+	const reason =
+		ending?.by === "agent" && ending.reason !== undefined ? (
+			<Reason ask={ask} reason={ending.reason} />
+		) : undefined;
+	const actions = <ArchiveButton ask={ask} />;
+	switch (ask.kind) {
+		case "question":
+			return <ClosedQuestion ask={ask} actions={actions} under={reason} />;
+		case "review": {
+			const parts: ClosedParts = {
+				actions,
+				...(reason === undefined ? {} : { reason }),
+				...(ending?.by === "agent"
+					? { snapshot: isPlan(ask) ? "The plan when it closed" : "The review when it closed" }
+					: {}),
+				after: <LastWords ask={ask} spaced />,
+			};
+			return isPlan(ask) ? (
+				<PlanView ask={ask} onReplied={nothing} closed={parts} />
+			) : (
+				<ReviewView ask={ask} onReplied={nothing} closed={parts} />
+			);
+		}
+		case "action":
+			return (
+				<Frame>
+					<ActionHead ask={ask} actions={actions} under={reason} />
+					{ask.prompt.steps === undefined ? null : <ClosedSteps steps={ask.prompt.steps} />}
+					<LastWords ask={ask} spaced />
+				</Frame>
+			);
+		case "update":
+			return (
+				<Frame>
+					<Said ask={ask} actions={actions} under={reason} />
+					<LastWords ask={ask} spaced />
+				</Frame>
+			);
+	}
+}

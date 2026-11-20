@@ -1,11 +1,11 @@
 import type { ActionAsk, ReplyBody } from "@loopbacktools/client";
 import { ChatTeardropText, Check, Prohibit, Warning } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lastChange } from "../asks.ts";
 import { BODY, Prose, type Ticks } from "../content.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { CardHeader, ChangedLine, Frame, TITLE } from "../frame.tsx";
+import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
@@ -58,19 +58,39 @@ const useTicks = (ask: ActionAsk): readonly [Ticks, () => void] => {
 
 /**
  * The top of an action's card: who asked and whose move it is; what changed, where the agent
- * changed the steps, above the title as C3K-0 places it; then the title, what to do.
+ * changed the steps, above the title as C3K-0 places it; then the title, what to do. A closed
+ * action's has Archive at the right of who asked, and its agent's reason, where it closed it, under
+ * the title (`under`).
  */
-function Head({ ask }: { readonly ask: ActionAsk }) {
+export function ActionHead({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: ActionAsk;
+	readonly actions?: ReactNode;
+	readonly under?: ReactNode;
+}) {
 	return (
 		<header className="flex flex-col">
-			<CardHeader ask={ask} />
+			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
 			{lastChange(ask) === undefined ? null : (
 				<div className="pb-4 md:pb-[22px]">
 					<ChangedLine ask={ask} />
 				</div>
 			)}
-			<h1 className={TITLE}>{ask.prompt.title}</h1>
+			<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>{ask.prompt.title}</h1>
+			{under}
 		</header>
+	);
+}
+
+/** An action's steps once it is closed: only read, with no boxes to tick. */
+export function ClosedSteps({ steps }: { readonly steps: string }) {
+	return (
+		<div className="pt-5 md:pt-7">
+			<Prose text={steps} className={BODY} />
+		</div>
 	);
 }
 
@@ -115,14 +135,12 @@ function Settled({ ask }: { readonly ask: ActionAsk }) {
 	const { steps } = ask.prompt;
 	return (
 		<Frame>
-			<Head ask={ask} />
-			{steps === undefined ? null : (
+			<ActionHead ask={ask} />
+			{steps === undefined ? null : ask.status === "closed" ? (
+				<ClosedSteps steps={steps} />
+			) : (
 				<div className="pt-5 md:pt-7">
-					{ask.status === "closed" ? (
-						<Prose text={steps} className={BODY} />
-					) : (
-						<Prose text={steps} className={STEPS} ticks={ticks} />
-					)}
+					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
 			<Thread ask={ask} changeShown />
@@ -289,7 +307,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 				</Dock>
 			}
 		>
-			<Head ask={ask} />
+			<ActionHead ask={ask} />
 			{steps === undefined ? null : (
 				<div ref={drawn} className="pt-5 md:pt-7">
 					<Prose text={steps} className={STEPS} ticks={ticks} />

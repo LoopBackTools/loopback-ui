@@ -89,6 +89,12 @@ const OPEN_CHECKS = "Checks: What should run before each deploy? Pick any.";
 
 const REQUEST_ACTION = "Agent tools · request_action";
 
+/**
+ * The closed, snooze and search boards' page. DXI-0 opens Recent, which stays open for the boards
+ * shot after it, E40-0 among them, as the person's own fold would.
+ */
+const CLOSED = "Inbox · closed, snooze, search";
+
 /** On screen once BOQ-0's steps have drawn: the command in the third. */
 const STEPS_READY = "wrangler secret put STRIPE_WEBHOOK_SECRET";
 
@@ -235,8 +241,23 @@ export const BOARDS: readonly Board[] = [
 	// A snoozed ask, open from Snoozed: one question, its choices and its own box. Task 13 draws the
 	// snooze.
 	{
+		id: "DXI-0",
+		page: CLOSED,
+		path: "/w/boards/asks/b-dxi",
+		viewport: "desktop",
+		ready: "Keep everything in the EU.",
+		steps: [{ click: "Recent 12" }],
+	},
+	{
+		id: "E40-0",
+		page: CLOSED,
+		path: "/w/boards/asks/b-e40",
+		viewport: "desktop",
+		ready: "Replaced by a queue-based retry",
+	},
+	{
 		id: "EDG-0",
-		page: "Inbox · closed, snooze, search",
+		page: CLOSED,
 		path: "/w/boards/asks/b-edg",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",

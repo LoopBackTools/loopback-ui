@@ -359,7 +359,11 @@ describe("the thread", () => {
 			status: "closed",
 			thread: [{ author: "agent", closed: "Shipped another way.", at: "2026-10-27T10:02:00.000Z" }],
 		});
-		expect(screen.getByText("Closed: Shipped another way.")).toBeVisible();
+		expect(
+			within(screen.getByRole("region", { name: "Your agent's reason" })).getByText(
+				"Shipped another way.",
+			),
+		).toBeVisible();
 	});
 });
 

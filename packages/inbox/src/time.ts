@@ -50,3 +50,25 @@ export const dayLabel = (iso: string, now: Date): string => {
 		? dayOfMonth(date)
 		: `${dayOfMonth(date)} ${date.getFullYear()}`;
 };
+
+/** "14:02" today, "yesterday", or the date ("12 Nov"), with the year when not this one. */
+const dayOrTime = (iso: string, now: Date): string => {
+	const date = new Date(iso);
+	const days = daysAfter(date, now);
+	if (days === 0) return clock(date);
+	if (days === -1) return "yesterday";
+	return dayLabel(iso, now);
+};
+
+/**
+ * When something on a closed ask happened, as its header says it, DXI-0 and E40-0: "at 14:02"
+ * today, "yesterday", or "on 12 Nov".
+ */
+export const whenLabel = (iso: string, now: Date): string => {
+	const said = dayOrTime(iso, now);
+	if (said === "yesterday") return said;
+	return daysAfter(new Date(iso), now) === 0 ? `at ${said}` : `on ${said}`;
+};
+
+/** When someone wrote what a closed ask shows of theirs, beside their name: "14:10", or "12 Nov". */
+export const stampLabel = (iso: string, now: Date): string => dayOrTime(iso, now);
