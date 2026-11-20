@@ -6,6 +6,7 @@ import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock, type LinePicks } from "./diff-view.tsx";
 import { elementOf, type HastNode, wordsOf } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
+import { markingWords, useHits } from "./hits.tsx";
 import { type Mark, marking, notesOf } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
@@ -346,7 +347,8 @@ const CHECKING = [checking];
  * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
  * progress. With `plan`, it is a plan's, drawn with `planMarkdown`: an HTML comment in it draws as
  * nothing, the heading its title was taken from is left out, and each link keeps the href its URL
- * transform leaves, exactly as `hiddenLines` measures.
+ * transform leaves, exactly as `hiddenLines` measures. In an ask opened from search, the words it
+ * looked for are bold (`useHits`), outside code, as a last step `planMarkdown` never takes.
  */
 export function Prose({
 	text,
@@ -385,16 +387,21 @@ export function Prose({
 		under === undefined || steps || checklists
 			? ""
 			: JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+	// The words a search looked for, while the ask was opened from its results.
+	const hits = useHits();
+	const looked = hits === null ? "" : [...hits].join(" ");
 	const drawn = useMemo(() => {
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
-		const rehype = steps
+		const own = steps
 			? STEPPING
 			: checklists
 				? CHECKING
 				: marked.length === 0
 					? NO_PLUGINS
 					: [marking(marked, QUOTED)];
+		// Marked last, once comments have found their words and steps their items.
+		const rehype = looked === "" ? own : [...own, markingWords(new Set(looked.split(" ")))];
 		// A plan's is drawn as `hiddenLines` measures it, from the one definition both use.
 		const pipeline = title === undefined ? undefined : planMarkdown(title);
 		return (
@@ -420,7 +427,7 @@ export function Prose({
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted, steps, checklists, title]);
+	}, [text, quoted, steps, checklists, title, looked]);
 	return (
 		<div className={`loopback-markdown ${className}`}>
 			<UnderContext value={under ?? null}>

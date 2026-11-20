@@ -3,6 +3,7 @@ import { ChatTeardropText, Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
 import { type ReactNode, useRef, useState } from "react";
 import { BlockView, Prose } from "../content.tsx";
+import { Marked } from "../hits.tsx";
 import { useClient } from "../context.tsx";
 import { Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
@@ -105,7 +106,9 @@ export function Said({
 		<>
 			<header className="flex flex-col">
 				<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
-				<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>{title}</h1>
+				<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>
+					<Marked text={title} />
+				</h1>
 				{under}
 			</header>
 			{body === undefined && content.length === 0 ? null : (

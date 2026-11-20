@@ -15,6 +15,7 @@ import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
+import { Marked } from "../hits.tsx";
 import { useClient, useInboxKeys } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, fit, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
@@ -244,7 +245,7 @@ function ChoiceRow({
 						id={`${id}-label`}
 						className="text-[17px] leading-[26px] font-semibold text-kumo-default"
 					>
-						{option.label}
+						<Marked text={option.label} />
 					</span>
 					{recommended ? (
 						<span
@@ -265,7 +266,7 @@ function ChoiceRow({
 				</span>
 				{option.description === undefined ? null : (
 					<span id={`${id}-description`} className="text-[17px] leading-[26px] text-kumo-subtle">
-						{option.description}
+						<Marked text={option.description} />
 					</span>
 				)}
 				{option.image === undefined ? null : <ChoicePicture uploadId={option.image} />}
@@ -408,8 +409,12 @@ export function Folded({
 				</svg>
 			</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className={LABEL}>{label}</span>
-				<span className="text-[17px] leading-[26px] text-kumo-default">{answer}</span>
+				<span className={LABEL}>
+					<Marked text={label} lit={false} />
+				</span>
+				<span className="text-[17px] leading-[26px] text-kumo-default">
+					<Marked text={answer} lit={false} />
+				</span>
 			</div>
 			{onChange === undefined ? null : (
 				<button
@@ -443,8 +448,14 @@ export function Waiting({
 		<>
 			<Step number={number} open={false} />
 			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-				{question.header === undefined ? null : <span className={LABEL}>{question.header}</span>}
-				<span className="text-[17px] leading-[26px] text-kumo-subtle">{text}</span>
+				{question.header === undefined ? null : (
+					<span className={LABEL}>
+						<Marked text={question.header} lit={false} />
+					</span>
+				)}
+				<span className="text-[17px] leading-[26px] text-kumo-subtle">
+					<Marked text={text} />
+				</span>
 			</span>
 		</>
 	);
@@ -486,7 +497,9 @@ function Open({
 			<Step number={number} open />
 			<div className="flex min-w-0 flex-1 flex-col">
 				{question.header === undefined ? null : (
-					<span className={`pt-1 ${LABEL}`}>{question.header}</span>
+					<span className={`pt-1 ${LABEL}`}>
+						<Marked text={question.header} lit={false} />
+					</span>
 				)}
 				{/* A question is markdown, and its paragraphs can't sit inside a heading element. */}
 				<div
@@ -533,7 +546,9 @@ export function QuestionHead({
 		<header className="flex flex-col">
 			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
 			{listed ? (
-				<h1 className={CLOSED_HEADLINE}>{headline(ask)}</h1>
+				<h1 className={CLOSED_HEADLINE}>
+					<Marked text={headline(ask)} />
+				</h1>
 			) : title === null ? (
 				// Several questions have no headline of their own on the card: each is headed in turn.
 				<h1 className="sr-only">{headline(ask)}</h1>

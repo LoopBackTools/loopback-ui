@@ -12,6 +12,8 @@ import {
 	before,
 	ME,
 	neonAction,
+	neonPlan,
+	neonQuestion,
 	previewReview,
 	WEDNESDAY,
 } from "./neon.ts";
@@ -35,6 +37,9 @@ const RECENT: readonly Ask[] = Array.from({ length: 12 }, (_, index) =>
 	recentAsk(index, index === 3 ? "marketing-site" : "billing-api"),
 );
 
+/** What a search by words finds: EJ6-0's four, unless a test says. */
+let found: readonly Ask[] = FOUND;
+
 /** Each list request the client made, by its path and query, in order. */
 let lists: string[] = [];
 /** Every request but `whoami`, by its path. */
@@ -42,7 +47,7 @@ let requested: string[] = [];
 
 /** How Loopback answers a list request: a search by words in one page, a list page by page. */
 const answer = (params: URLSearchParams): AskPage => {
-	if (params.has("query")) return { items: [...FOUND] };
+	if (params.has("query")) return { items: [...found] };
 	if (params.get("before") === "1763000000000_q7") return { items: [recentAsk(40)] };
 	return { items: [...RECENT], nextBefore: "1763000000000_q7" };
 };
@@ -96,6 +101,7 @@ class OnScreen {
 }
 
 beforeEach(() => {
+	found = FOUND;
 	lists = [];
 	requested = [];
 	stubFetch();
@@ -228,6 +234,14 @@ describe("search", () => {
 		expect(result(1)).toHaveTextContent("You chose Neon, on the Scale plan");
 		expect(within(result(1)).getByText("billing-api · 12 Nov")).toBeVisible();
 		expect(within(result(1)).getByText("Archived")).toBeVisible();
+		// Named by its title, the rest its description.
+		expect(within(result(1)).getByRole("link")).toHaveAccessibleName(
+			"Which Postgres host should billing-api use in production?",
+		);
+		// jsdom joins the description's inline parts without their spaces, as a browser doesn't.
+		expect(within(result(1)).getByRole("link")).toHaveAccessibleDescription(
+			/^You chose ?Neon, on the Scale plan ?billing-api · 12 Nov ?Archived$/,
+		);
 		expect(within(result(2)).getByText("Answered")).toBeVisible();
 		expect(result(2)).toHaveTextContent("Database: Neon, on the Scale plan");
 		expect(within(result(2)).getByText("billing-api · today")).toBeVisible();
@@ -345,5 +359,83 @@ describe("search", () => {
 		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
 		// The fold was the review's, not the person's.
 		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
+	});
+});
+
+describe("an ask opened from search", () => {
+	/** Opens the `n`th result of a search for "neon". */
+	const openFound = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
+		await user.click(within(result(n)).getByRole("link"));
+		return screen.findByRole("heading", { level: 1 });
+	};
+
+	/** The words an element marks as searched for. */
+	const markedIn = (element: HTMLElement): readonly string[] =>
+		[...element.querySelectorAll("strong")].map((bold) => bold.textContent ?? "");
+
+	it("marks the words searched for in a question's title and choices, as EJ6-0 bolds them", async () => {
+		found = [neonQuestion];
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		const heading = await openFound(user, 1);
+		expect(heading).toHaveTextContent("Should staging move to Neon before production does?");
+		expect(markedIn(heading)).toEqual(["Neon"]);
+		const choice = screen.getByRole("button", { name: /Neon, on the Scale plan/ });
+		expect(markedIn(choice)).toEqual(["Neon"]);
+		expect(markedIn(screen.getByRole("button", { name: /Stay on RDS/ }))).toEqual([]);
+	});
+
+	it("lets the marks go when search closes, the ask still open", async () => {
+		found = [neonQuestion];
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		const heading = await openFound(user, 1);
+		expect(markedIn(heading)).toEqual(["Neon"]);
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			"Should staging move to Neon before production does?",
+		);
+		expect(markedIn(screen.getByRole("heading", { level: 1 }))).toEqual([]);
+		expect(markedIn(screen.getByRole("button", { name: /Neon, on the Scale plan/ }))).toEqual([]);
+	});
+
+	it("opens a plan in Raw exactly when it hides a line, marking its words in Rendered", async () => {
+		found = [
+			neonPlan(
+				"p-plain",
+				"# Plan: move staging to Neon\n\n1. Copy the Neon URL into the vault, from `neon connection-string`.\n\n```sh\nneon branches list\n```\n",
+			),
+			neonPlan(
+				"p-hiding",
+				"# Plan: move staging to Neon\n\n1. Copy the Neon URL into the vault.\n\n<!-- Also drop the old database. -->\n",
+			),
+		];
+		const user = await showInbox();
+		await searchFor(user, "neon");
+		const heading = await openFound(user, 1);
+		expect(markedIn(heading)).toEqual(["Neon"]);
+		expect(screen.getByRole("button", { name: "Rendered" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		// Its words are marked, and not its code.
+		const plan = document.querySelector<HTMLElement>('[data-block="1"] .loopback-markdown');
+		expect(plan === null ? [] : markedIn(plan)).toEqual(["Neon"]);
+		expect(plan?.querySelector("code")).toHaveTextContent("neon connection-string");
+		expect(plan).toHaveTextContent("neon branches list");
+		await openFound(user, 2);
+		expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("marks nothing in an ask opened while search is closed", async () => {
+		found = [neonQuestion];
+		const user = await showInbox({ status: "live", open: [neonQuestion], recent: [...RECENT] });
+		const heading = await screen.findByRole("heading", { level: 1 });
+		expect(markedIn(heading)).toEqual([]);
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.type(screen.getByRole("searchbox"), "neon");
+		await screen.findByRole("list", { name: "Results" });
+		// Opened by itself, not from the results: nothing marked.
+		expect(markedIn(screen.getByRole("heading", { level: 1 }))).toEqual([]);
 	});
 });

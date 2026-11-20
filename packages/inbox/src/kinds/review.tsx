@@ -28,6 +28,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
+import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
@@ -866,7 +867,9 @@ export function Commented({
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>
-					<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>{ask.prompt.title}</h1>
+					<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>
+						<Marked text={ask.prompt.title} />
+					</h1>
 					{closed?.reason}
 					{head}
 					{ask.prompt.summary === undefined ? null : (

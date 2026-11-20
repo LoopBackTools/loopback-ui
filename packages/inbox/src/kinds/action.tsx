@@ -3,6 +3,7 @@ import { ChatTeardropText, Check, Prohibit, Warning } from "@phosphor-icons/reac
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lastChange } from "../asks.ts";
 import { BODY, Prose, type Ticks } from "../content.tsx";
+import { Marked } from "../hits.tsx";
 import { DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
@@ -79,7 +80,9 @@ export function ActionHead({
 					<ChangedLine ask={ask} />
 				</div>
 			)}
-			<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>{ask.prompt.title}</h1>
+			<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>
+				<Marked text={ask.prompt.title} />
+			</h1>
 			{under}
 		</header>
 	);

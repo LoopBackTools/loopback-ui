@@ -103,7 +103,9 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   folded and stemmed as its FTS5 `porter unicode61` tokenizer is), its project, date and how it
   ended, or Archived. A search by words comes in one page, the best matches first; a list without
   words, as Recent's "Show all N" opens (Closed, no words), comes a page at a time as the person
-  scrolls. A result opens by its id, though the inbox's lists don't hold it.
+  scrolls. A result opens by its id, though the inbox's lists don't hold it, and while search stays
+  open, the ask opened from it marks the words searched for: in its title, its markdown (code aside)
+  and a question's labels, choices and answers.
 - `useSearch()` is that search's state, for controls of your own: `open`, `start(from?)` to open it
   afresh, filtered (`"all"`, `"open"` or `"closed"`, `SearchFilter`) and with words, and `close()`.
   Outside an `Inbox` it is closed and does nothing.

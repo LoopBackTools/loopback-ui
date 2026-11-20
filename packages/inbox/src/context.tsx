@@ -149,9 +149,18 @@ export interface Search {
 	readonly close: () => void;
 }
 
-/** Search as the inbox holds it, with where it last started from, for the panel it draws. */
+/**
+ * Search as the inbox holds it, for the panel it draws: where it last started from, the words it
+ * searched for last, and the ask the person opened from its results, which marks those words.
+ */
 export interface SearchState extends Search {
 	readonly from: SearchFrom;
+	/** The words the panel searched for last, once the person stopped typing. */
+	readonly query: string;
+	readonly setQuery: (query: string) => void;
+	/** The ask the person opened from the results, by its key. */
+	readonly opened: string | null;
+	readonly setOpened: (key: string) => void;
 }
 
 export const SearchContext = createContext<SearchState>({
@@ -159,6 +168,10 @@ export const SearchContext = createContext<SearchState>({
 	start: () => {},
 	close: () => {},
 	from: {},
+	query: "",
+	setQuery: () => {},
+	opened: null,
+	setOpened: () => {},
 });
 
 /**

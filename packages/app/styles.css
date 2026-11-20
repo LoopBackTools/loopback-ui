@@ -98,7 +98,8 @@
  * choice on a lighter fill (`--loopback-search-on`); "All projects" edged in
  * `--loopback-search-menu-edge`, its words `--loopback-search-menu-text`, its menu the menu beside a
  * plan's Approve. The words a search found are bold in `--loopback-hit`, white, never the waiting
- * orange. Recent's Show all is in the ghost button's grey.
+ * orange, in its results and in the ask opened from them. Recent's Show all is in the ghost button's
+ * grey.
  */
 :root,
 :root[data-mode="light"] {

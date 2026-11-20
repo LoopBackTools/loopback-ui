@@ -289,16 +289,20 @@ export const BOARDS: readonly Board[] = [
 		ready: "Production needs point-in-time recovery and a region in the EU.",
 		steps: [{ click: "Snooze" }],
 	},
-	// Search, from the header's magnifier, for "neon": its four results in the list's place, beside
-	// the archived ask the first of them is, open. In the Search workspace, where nothing else names
-	// Neon.
+	// Search, from the header's magnifier, for "neon": its four results in the list's place, and the
+	// archived ask the first of them is, opened from it, with "Neon" marked. In the Search workspace,
+	// where nothing else names Neon.
 	{
 		id: "EJ6-0",
 		page: CLOSED,
 		path: "/w/search/asks/b-ej6",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
-		steps: SEARCH_NEON,
+		steps: [
+			...SEARCH_NEON,
+			{ click: "Which Postgres host should billing-api use in production?" },
+			{ wait: "You chose Neon" },
+		],
 	},
 	// The same search on a phone: full screen, with Cancel.
 	{

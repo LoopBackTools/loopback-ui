@@ -165,3 +165,44 @@ export const titleOnly: ReviewAsk = {
 		content: [{ type: "markdown", text: "Swap the connection string and run the migrations." }],
 	},
 };
+
+/** An open question that names Neon in its question and its first choice. */
+export const neonQuestion: QuestionAsk = {
+	...common,
+	id: "q-neon",
+	kind: "question",
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: before(0, 5),
+	updatedAt: before(0, 5),
+	prompt: {
+		questions: [
+			{
+				question: "Should staging move to Neon before production does?",
+				options: [
+					{ label: "Neon, on the Scale plan", description: "Same as production will be." },
+					{ label: "Stay on RDS" },
+				],
+			},
+		],
+		context: "Staging runs on RDS today.",
+	},
+	thread: [],
+};
+
+/** A plan Claude Code finished, waiting on the person, its markdown `text`. */
+export const neonPlan = (id: string, text: string): ReviewAsk => ({
+	...common,
+	id,
+	kind: "review",
+	plan: true,
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: before(0, 3),
+	updatedAt: before(0, 3),
+	prompt: {
+		title: "Plan: move staging to Neon",
+		content: [{ type: "markdown", filename: "~/.claude/plans/neon.md", text }],
+	},
+	thread: [],
+});

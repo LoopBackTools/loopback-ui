@@ -14,6 +14,7 @@ import {
 	useNavigation,
 	useSearch,
 } from "./context.tsx";
+import { placed } from "./hits.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { knownAtom, useRemember } from "./known.ts";
 import { KindIcon, Waiting } from "./list.tsx";
@@ -374,18 +375,15 @@ function ProjectMenu({
 
 /** A line in parts, the query's words bold: in white where `lit`, as EJ6-0 draws them. */
 function Bold({ line, lit = true }: { readonly line: Matched; readonly lit?: boolean }) {
-	let at = 0;
-	return line.parts.map((part) => {
-		const key = at;
-		at += part.text.length;
-		return part.hit ? (
-			<strong key={key} className={`font-bold ${lit ? "text-(--loopback-hit,#ffffff)" : ""}`}>
+	return placed(line).map((part) =>
+		part.hit ? (
+			<strong key={part.at} className={`font-bold ${lit ? "text-(--loopback-hit,#ffffff)" : ""}`}>
 				{part.text}
 			</strong>
 		) : (
-			<span key={key}>{part.text}</span>
-		);
-	});
+			<span key={part.at}>{part.text}</span>
+		),
+	);
 }
 
 /** How a result ended, or "Archived" once the person archived it; an open one, whether it waits. */
@@ -406,16 +404,27 @@ function Result({
 	selected,
 	now,
 	wide,
+	onOpen,
 }: {
 	readonly ask: Ask;
 	readonly query: string;
 	readonly selected: boolean;
 	readonly now: number;
 	readonly wide: boolean;
+	/** The person opens it: its view then marks the words searched for. */
+	readonly onOpen: () => void;
 }) {
 	const me = useMe();
+	const id = useId();
 	const stems = queryStems(query);
 	const line = matchedLine(ask, query, me);
+	// Named by its title; its line, place and ending describe it.
+	const named = {
+		"aria-labelledby": `${id}-title`,
+		"aria-describedby": [line === undefined ? null : `${id}-line`, `${id}-meta`]
+			.filter((part) => part !== null)
+			.join(" "),
+	};
 	const closed = ask.status === "closed";
 	const place = [ask.project, dayLabel(ask.closedAt ?? ask.updatedAt, new Date(now))]
 		.filter((part): part is string => part !== undefined)
@@ -423,6 +432,7 @@ function Result({
 	const text = (
 		<span className="flex min-w-0 flex-1 flex-col gap-1">
 			<span
+				id={`${id}-title`}
 				className={`text-[17px] leading-[25px] ${
 					wide && closed && !selected ? "text-(--loopback-body,#d4d4d8)" : "text-kumo-default"
 				}`}
@@ -430,11 +440,14 @@ function Result({
 				<Bold line={marked(headline(ask), stems)} lit={wide} />
 			</span>
 			{line === undefined ? null : (
-				<span className="text-[15px] leading-[22px] text-kumo-subtle">
+				<span id={`${id}-line`} className="text-[15px] leading-[22px] text-kumo-subtle">
 					<Bold line={line} />
 				</span>
 			)}
-			<span className={`flex items-center justify-between gap-3 ${wide ? "pt-0.5" : ""}`}>
+			<span
+				id={`${id}-meta`}
+				className={`flex items-center justify-between gap-3 ${wide ? "pt-0.5" : ""}`}
+			>
 				<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
 					{place}
 				</span>
@@ -445,7 +458,7 @@ function Result({
 	if (!wide) {
 		return (
 			<li className="border-b border-(--loopback-rule,#ffffff14) last:border-b-0">
-				<AskLink askId={askKey(ask)} className="flex py-3.5">
+				<AskLink askId={askKey(ask)} onClick={onOpen} {...named} className="flex py-3.5">
 					{text}
 				</AskLink>
 			</li>
@@ -455,6 +468,8 @@ function Result({
 		<li>
 			<AskLink
 				askId={askKey(ask)}
+				onClick={onOpen}
+				{...named}
 				aria-current={selected ? "page" : undefined}
 				className={`flex gap-3 rounded-xl px-5 py-3.5 transition-colors ${
 					selected
@@ -487,7 +502,7 @@ const projectsOf = (asks: readonly Ask[]): readonly string[] =>
  * next loading as the end of the results comes on screen. Escape, or Cancel on a phone, closes it.
  */
 export function SearchPanel() {
-	const { from, close } = use(SearchContext);
+	const { from, close, query, setQuery, setOpened } = use(SearchContext);
 	const wide = useWide();
 	const inbox = useInbox();
 	const now = useNow();
@@ -495,7 +510,6 @@ export function SearchPanel() {
 	const known = useAtomValue(knownAtom(useClient()));
 	const field = useRef<HTMLInputElement>(null);
 	const [text, setText] = useState(from.query ?? "");
-	const [query, setQuery] = useState(from.query ?? "");
 	const [filter, setFilter] = useState<SearchFilter>(from.filter ?? "all");
 	const [project, setProject] = useState<string | undefined>(undefined);
 	const request = requestOf(query, filter, project);
@@ -521,7 +535,7 @@ export function SearchPanel() {
 		if (text === query) return undefined;
 		const timer = setTimeout(() => setQuery(text), WAIT);
 		return () => clearTimeout(timer);
-	}, [text, query]);
+	}, [text, query, setQuery]);
 
 	const clear = () => {
 		setText("");
@@ -642,6 +656,7 @@ export function SearchPanel() {
 									selected={askKey(ask) === selectedId}
 									now={now}
 									wide={wide}
+									onOpen={() => setOpened(askKey(ask))}
 								/>
 							))}
 						</ol>

@@ -35,12 +35,14 @@ import {
 	useSidebarWidth,
 	useWide,
 } from "./hooks.ts";
+import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
+import { queryStems } from "./words.ts";
 
 /**
  * The list card's right edge, to drag or to focus and move with the arrow keys. It shows itself on
@@ -214,15 +216,33 @@ export function Inbox({
 	// it is asked, and the next ask folds it again.
 	const [openedOut, setOpenedOut] = useState(false);
 	if (openedOut && !asked) setOpenedOut(false);
-	// Search in the list's place, and where it last started from: each start draws it afresh.
-	const [search, setSearch] = useState<{ readonly from: SearchFrom; readonly run: number } | null>(
-		null,
-	);
+	// Search in the list's place: where it last started from (each start draws it afresh), the words
+	// it searched for last, and the ask the person opened from its results.
+	const [search, setSearch] = useState<{
+		readonly from: SearchFrom;
+		readonly run: number;
+		readonly query: string;
+		readonly opened: string | null;
+	} | null>(null);
 	const start = useCallback(
-		(from: SearchFrom = {}) => setSearch((was) => ({ from, run: (was?.run ?? 0) + 1 })),
+		(from: SearchFrom = {}) =>
+			setSearch((was) => ({
+				from,
+				run: (was?.run ?? 0) + 1,
+				query: from.query ?? "",
+				opened: null,
+			})),
 		[],
 	);
 	const close = useCallback(() => setSearch(null), []);
+	const setQuery = useCallback(
+		(query: string) => setSearch((was) => (was === null ? was : { ...was, query })),
+		[],
+	);
+	const setOpened = useCallback(
+		(opened: string) => setSearch((was) => (was === null ? was : { ...was, opened })),
+		[],
+	);
 	const searching = search !== null;
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
 	const folds = wide && (folded || (asked && !openedOut));
@@ -243,7 +263,16 @@ export function Inbox({
 			if (folded) toggleFolded();
 		} else setOpenedOut(false);
 	};
-	const searchState: SearchState = { open: searching, start, close, from: search?.from ?? {} };
+	const searchState: SearchState = {
+		open: searching,
+		start,
+		close,
+		from: search?.from ?? {},
+		query: search?.query ?? "",
+		setQuery,
+		opened: search?.opened ?? null,
+		setOpened,
+	};
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
@@ -251,6 +280,12 @@ export function Inbox({
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
+	// The ask open beside the list marks the words search looked for while it is the one the person
+	// opened from the results, as EJ6-0 bolds them; the marks go when search closes.
+	const hits =
+		search === null || selected === undefined || search.opened !== askKey(selected)
+			? null
+			: queryStems(search.query);
 
 	const list =
 		inbox.status === "connecting" ? (
@@ -346,7 +381,9 @@ export function Inbox({
 									{main !== undefined ? (
 										main
 									) : selected !== undefined ? (
-										<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+										<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
+											<AskDetail ask={selected} onReplied={() => advance(askKey(selected))} />
+										</HitsContext>
 									) : missing ? (
 										<InsteadOfAsk>
 											<EmptyState title="This ask is gone" />

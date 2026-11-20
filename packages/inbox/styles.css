@@ -99,6 +99,11 @@
 	font-weight: 600;
 	color: var(--text-color-kumo-strong);
 }
+/* A word a search found, in an ask opened from its results: bold and white, as EJ6-0 draws it. */
+.loopback-markdown strong[data-hit] {
+	font-weight: 700;
+	color: var(--loopback-hit, #ffffff);
+}
 .loopback-markdown h1,
 .loopback-markdown h2,
 .loopback-markdown h3 {
