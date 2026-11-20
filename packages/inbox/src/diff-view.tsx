@@ -243,16 +243,76 @@ function FileDiff({
 	);
 }
 
+/** An edit's line, as DLN-0 tints it: green for an added line, red for a removed one. */
+const EDIT_ROW = {
+	context: "",
+	added: "bg-(--loopback-diff-added,#3fb95014)",
+	removed: "bg-(--loopback-diff-removed,#f8514914)",
+} as const;
+
+const EDIT_SIGN = {
+	context: "",
+	added: "text-(--loopback-diff-added-sign,#7ee29a)",
+	removed: "text-(--loopback-diff-removed-sign,#f0857c)",
+} as const;
+
+const EDIT_TEXT = {
+	context: "text-(--loopback-diff-text,#c4c4c8)",
+	added: "text-(--loopback-diff-added-text,#e4e4e7)",
+	removed: "text-(--loopback-diff-text,#c4c4c8)",
+} as const;
+
+/**
+ * An edit's lines, as DLN-0 draws a permission prompt's Edit: in one quiet box, with no file heading
+ * and no numbers, as an edit's strings carry no place in their file. Each line is 30 high, its sign
+ * in a 44-wide column, then its words at 15/22, wrapping where they run past the box, as nothing of a
+ * tool call is cut. A removed line is a deletion and an added one an insertion, to a screen reader.
+ */
+function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
+	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
+	return (
+		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
+			{lines.map((line, at) => {
+				const Words = line.kind === "removed" ? "del" : line.kind === "added" ? "ins" : "span";
+				return (
+					// Lines never move within an edit: their place is their identity.
+					// oxlint-disable-next-line react/no-array-index-key
+					<div key={at} className={`flex min-h-[30px] items-start ${EDIT_ROW[line.kind]}`}>
+						<span
+							aria-hidden
+							className={`w-11 shrink-0 py-1 text-center text-[15px] leading-[22px] ${EDIT_SIGN[line.kind]}`}
+						>
+							{SIGN[line.kind]}
+						</span>
+						<Words
+							className={`loopback-code min-w-0 flex-1 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
+						>
+							{line.text === "" ? " " : line.text}
+						</Words>
+					</div>
+				);
+			})}
+		</div>
+	);
+}
+
 /**
  * A diff block, as AYI-0 draws one: each file it changes under its path, its lines in one column. A
  * diff that can't be read as one is shown as it came. `onLine` and `marked` number lines as the
  * contract's `diffLines` does: a removed line by its old number, an added or unchanged one by its new.
+ * An `edit` is drawn as DLN-0 draws one.
  */
 export function DiffBlock({
 	block,
+	edit = false,
 	...picks
-}: { readonly block: Extract<Block, { type: "diff" }> } & LinePicks) {
+}: {
+	readonly block: Extract<Block, { type: "diff" }>;
+	/** Whether it is an edit's diff, drawn as DLN-0 draws one (`EditLines`), with no picks. */
+	readonly edit?: boolean;
+} & LinePicks) {
 	const files = useMemo(() => parseDiff(block.diff, block.filename), [block.diff, block.filename]);
+	if (edit) return <EditLines files={files} />;
 	if (files.length === 0) {
 		return (
 			<div className="flex flex-col gap-2">

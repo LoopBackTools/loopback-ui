@@ -524,6 +524,40 @@ const migration = (version: number): UpdateAsk["prompt"] => ({
 `,
 });
 
+/** The folder the permission boards' Claude Code works in: its last part names the project. */
+const CWD = "/Users/zane/code/billing-api";
+
+/**
+ * A permission prompt, as the server opens one for a tool call Claude Code's hook passes on, asked
+ * `minutes` ago: its question as the server words it, offering Allow and Deny, and the call.
+ */
+const permissionPrompt = (
+	id: string,
+	question: string,
+	tool: string,
+	input: Readonly<Record<string, unknown>>,
+	minutes = 0,
+): QuestionAsk => ({
+	...common,
+	id,
+	kind: "question",
+	status: "awaiting_human",
+	waiting: true,
+	createdAt: ago(minutes),
+	updatedAt: ago(minutes),
+	prompt: { questions: [{ question, options: [{ label: "Allow" }, { label: "Deny" }] }] },
+	permission: { tool, input: JSON.stringify(input), cwd: CWD },
+});
+
+/** DG8-0's, DQ0-0's and DV1-0's call: a deploy to production. */
+const deploy = (id: string): QuestionAsk =>
+	permissionPrompt(id, 'Run "wrangler deploy --env production"?', "Bash", {
+		command: "wrangler deploy --env production",
+		description: "Deploy billing-api to production with the webhook retries.",
+		timeout: 600000,
+		dangerouslyDisableSandbox: false,
+	});
+
 const answered = (id: string, question: string, picked: string, minutes: number): QuestionAsk =>
 	closed(
 		{
@@ -675,17 +709,20 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
  */
 export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
 	open: [
-		// Permission prompts, DG8-0: a command to run (Task 11 makes it a permission prompt).
-		{
-			...common,
-			id: "b-dg8",
-			kind: "question",
-			status: "awaiting_human",
-			waiting: true,
-			createdAt: ago(0),
-			updatedAt: ago(0),
-			prompt: { questions: [{ question: 'Run "wrangler deploy --env production"?' }] },
-		},
+		// Permission prompts, DG8-0: a command to run.
+		deploy("b-dg8"),
+		// DLN-0: an edit, as its diff.
+		permissionPrompt("b-dln", "Edit src/webhooks/retry.ts?", "Edit", {
+			file_path: `${CWD}/src/webhooks/retry.ts`,
+			old_string: "export const backoff = (attempt: number) => 2 ** attempt + Math.random();",
+			new_string:
+				"export const backoff = (attempt: number) =>\n  Math.min(2 ** attempt, 30) + Math.random();",
+			replace_all: false,
+		}),
+		// DQ0-0: the same command, a reason to deny it being written.
+		deploy("b-dq0"),
+		// DV1-0: the same command on a phone.
+		deploy("b-dv1"),
 		// ask_question, 8KZ-0: one question, blocking the agent.
 		{
 			...common,
@@ -948,7 +985,18 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 	recent: [
 		// Closed, DXI-0: 8FL-0's questions, answered with a comment an hour ago.
 		answeredSeveral("b-dxi"),
-		answered("s-recent-migrate", 'Run "pnpm db:migrate"?', "Allow", 120),
+		// A permission prompt allowed two hours ago, as DXI-0's and E40-0's Recent lists it.
+		closed(
+			permissionPrompt(
+				"s-recent-migrate",
+				'Run "pnpm db:migrate"?',
+				"Bash",
+				{ command: "pnpm db:migrate", description: "Apply the dead-letters migration to staging." },
+				125,
+			),
+			{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Allow"] }] },
+			120,
+		),
 		approved("s-recent-pricing", "Pricing page copy, first pass", 180, "marketing-site"),
 		// Closed, E40-0: a review its agent closed, with its reason.
 		sweptAway("b-e40"),

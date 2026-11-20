@@ -1,9 +1,11 @@
 import type { Reply } from "@loopbacktools/client";
 import { type ReactNode, use } from "react";
 import {
+	allowsCall,
 	cantBefore,
 	editedAt,
 	endingOf,
+	isPermission,
 	isPlan,
 	type KnownAsk,
 	lastChange,
@@ -110,11 +112,14 @@ export const CLOSED_HEADLINE =
 export const CLOSED_TITLE =
 	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.02em]";
 
-/** What the agent did, in the words the card's header uses: "asked", "finished a plan". */
+/**
+ * What the agent did, in the words the card's header uses: "asked", "asked for permission",
+ * "finished a plan".
+ */
 export const verbOf = (ask: KnownAsk): string => {
 	switch (ask.kind) {
 		case "question":
-			return "asked";
+			return isPermission(ask) ? "asked for permission" : "asked";
 		case "review":
 			return isPlan(ask) ? "finished a plan" : "asked for a review";
 		case "action":
@@ -210,10 +215,14 @@ function LiveChip() {
 	);
 }
 
-/** What the person did that closed an ask, as its header says it: "answered", "marked this done". */
-const endedWith = (reply: Reply): string => {
+/**
+ * What the person did that closed an ask, as its header says it: "answered", "marked this done"; on
+ * a permission prompt, "allowed this" or "denied this".
+ */
+const endedWith = (ask: KnownAsk, reply: Reply): string => {
 	switch (reply.outcome) {
 		case "answered":
+			if (isPermission(ask)) return allowsCall(reply) ? "allowed this" : "denied this";
 			return "answered";
 		case "approved":
 			return "approved";
@@ -274,7 +283,7 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 				</svg>
 				{ending.by === "agent"
 					? `Closed by ${asker(ask, me)} ${when}`
-					: `${whoIs(ending.who, me)} ${endedWith(ending.reply)} ${when}`}
+					: `${whoIs(ending.who, me)} ${endedWith(ask, ending.reply)} ${when}`}
 			</span>
 			{ask.archivedAt === undefined ? null : (
 				<span className="inline-flex h-[26px] shrink-0 items-center rounded-[13px] border border-(--loopback-header-edge,#ffffff26) px-2.5 text-[14px] leading-5 font-medium text-(--loopback-ended,#c4c4c8)">

@@ -376,6 +376,15 @@ export function SplitButton({
 	);
 }
 
+/**
+ * Moves that take a row of their own on a phone, each an equal share of it, as DV1-0 sets Allow
+ * beside Deny and Ask back beside Dismiss under them. On a wide screen they sit in the dock's one row
+ * with the rest.
+ */
+export function DockRow({ children }: { readonly children: ReactNode }) {
+	return use(PhoneContext) ? <div className="flex basis-full gap-2">{children}</div> : children;
+}
+
 /** Dismissing an ask: a labelled button, never a bare ×, so it is easy to hit. */
 export function DismissButton({
 	loading,

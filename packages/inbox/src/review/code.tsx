@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
  * the left is white on a line a comment is on.
  */
 const ROW = "flex h-7 shrink-0 items-center border-l-[3px] text-[14px] leading-5";
+/** The same row where its line wraps: as tall as its line, its number and side by its first line. */
+const WRAPPED_ROW = "flex min-h-7 shrink-0 items-start border-l-[3px] py-1 text-[14px] leading-5";
 const NUMBER = "w-[52px] shrink-0 pr-[14px] text-right tabular-nums select-none";
 const SIDE = "flex w-5 shrink-0 items-center";
 /** A number's colour, a line's code's, and both on a line a comment is on. */
@@ -17,7 +19,8 @@ const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-def
  * Lines of code, numbered from where they start in their file, plain in AYI-0's greys: code has no
  * syntax colours, as the boards draw it. A line's number takes the person's pick when `onLine` is
  * given: a click picks the line, and with Shift held runs on from the last one picked. `marked` says
- * which lines a comment is on.
+ * which lines a comment is on. Lines too long for the box scroll it sideways, or with `wrap` wrap
+ * inside it, as a permission prompt's Write shows its file: whole, and never wider than the card.
  */
 export function CodeLines({
 	code,
@@ -25,6 +28,7 @@ export function CodeLines({
 	gutter,
 	onLine,
 	marked,
+	wrap = false,
 }: {
 	readonly code: string;
 	/** The file's line the first of these is, as the agent gave it. */
@@ -33,11 +37,17 @@ export function CodeLines({
 	readonly gutter?: (line: number) => ReactNode;
 	readonly onLine?: (line: number, extend: boolean) => void;
 	readonly marked?: (line: number) => boolean;
+	/** Whether a line too long for the box wraps inside it, rather than scrolling the box sideways. */
+	readonly wrap?: boolean;
 }) {
 	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
 	return (
-		<div className="overflow-x-auto rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2">
-			<div className="inline-flex min-w-full flex-col align-top">
+		<div
+			className={`rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 ${
+				wrap ? "" : "overflow-x-auto"
+			}`}
+		>
+			<div className={wrap ? "flex flex-col" : "inline-flex min-w-full flex-col align-top"}>
 				{lines.map((text, at) => {
 					const line = startLine + at;
 					const on = marked?.(line) === true;
@@ -46,7 +56,7 @@ export function CodeLines({
 							// A block's lines never move: their place is their identity.
 							// oxlint-disable-next-line react/no-array-index-key
 							key={at}
-							className={`${ROW} ${
+							className={`${wrap ? WRAPPED_ROW : ROW} ${
 								on
 									? "border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))"
 									: "border-transparent"
@@ -74,7 +84,13 @@ export function CodeLines({
 								</button>
 							)}
 							<span className={SIDE}>{gutter?.(line)}</span>
-							<code className={`loopback-code pr-4 whitespace-pre ${on ? MARKED_TEXT : CODE_TEXT}`}>
+							<code
+								className={`loopback-code pr-4 ${
+									wrap
+										? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
+										: "whitespace-pre"
+								} ${on ? MARKED_TEXT : CODE_TEXT}`}
+							>
 								{text === "" ? " " : text}
 							</code>
 						</div>

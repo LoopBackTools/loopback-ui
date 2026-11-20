@@ -2,7 +2,7 @@ import { type QuestionAsk, questionKey } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import { type ReactNode, useState } from "react";
-import { endingOf, isPlan, type KnownAsk, lastWords } from "../asks.ts";
+import { endingOf, isPermission, isPlan, type KnownAsk, lastWords, outcomeOf } from "../asks.ts";
 import { Prose } from "../content.tsx";
 import { useClient } from "../context.tsx";
 import { Frame } from "../frame.tsx";
@@ -11,6 +11,7 @@ import { useRemember } from "../known.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
 import { stampLabel } from "../time.ts";
 import { ActionHead, ClosedSteps } from "./action.tsx";
+import { DenyIcon, type PermissionAsk, PermissionHead, ToolCall } from "./permission.tsx";
 import { PlanView } from "./plan.tsx";
 import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./question.tsx";
 import { type ClosedParts, ReviewView } from "./review.tsx";
@@ -191,6 +192,72 @@ function ClosedQuestion({
 }
 
 /**
+ * How the person answered a permission prompt, under its call, as DXI-0 folds an answer: a green tick
+ * by "Allowed", which is a success, and a grey barred circle by "Denied".
+ */
+function Decision({ allowed }: { readonly allowed: boolean }) {
+	return (
+		<div className="pt-5">
+			<p className={`flex items-center gap-3 py-[18px] md:gap-4 ${RULE}`}>
+				<span
+					aria-hidden
+					className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
+						allowed
+							? "bg-(--loopback-done-tint,#5fd49a26) text-(--loopback-done,#5fd49a)"
+							: "bg-(--loopback-note,#ffffff0a) text-kumo-subtle"
+					}`}
+				>
+					{allowed ? (
+						<svg width="16" height="16" viewBox="0 0 24 24">
+							<path
+								d="M5 12.5l4.5 4.5L19 7.5"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="2.5"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							/>
+						</svg>
+					) : (
+						<DenyIcon />
+					)}
+				</span>
+				<span className="text-[17px] leading-[26px] font-semibold text-kumo-default">
+					{allowed ? "Allowed" : "Denied"}
+				</span>
+			</p>
+		</div>
+	);
+}
+
+/**
+ * A closed permission prompt: its call as the open prompt drew it, then how the person answered it,
+ * "Allowed" or "Denied", and the reason they gave, beside their avatar, name and time. One closed
+ * without their answer, as when the terminal answered first, has its reason first, under the title,
+ * as an agent's close has.
+ */
+function ClosedPermission({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: PermissionAsk;
+	readonly actions: ReactNode;
+	readonly under: ReactNode;
+}) {
+	const outcome = outcomeOf(ask);
+	const decided = outcome === "Allowed" || outcome === "Denied";
+	return (
+		<Frame>
+			<PermissionHead ask={ask} actions={actions} under={under} />
+			<ToolCall ask={ask} />
+			{decided ? <Decision allowed={outcome === "Allowed"} /> : null}
+			<LastWords ask={ask} spaced={!decided} />
+		</Frame>
+	);
+}
+
+/**
  * A closed ask, as it ended, with no dock: the header says how and when it ended ("You answered at
  * 14:10", "Closed by Claude Code at 09:12", and "Archived" once archived), with Archive or Unarchive
  * at the far right. Where the agent closed it, its reason comes first, under the title (E40-0); then
@@ -198,6 +265,8 @@ function ClosedQuestion({
  *
  * - a question's chosen answers, each under its question's header, and the person's comment, as
  *   DXI-0 draws them;
+ * - a permission prompt's call, as its open view draws it, then "Allowed" or "Denied" and the
+ *   person's reason; where the terminal answered it first, its reason first, as an agent's close;
  * - a review's or a plan's content, its comments, all done, folded into the line that counts them
  *   ("2 comments, both resolved"), which opens them out in full under what each is on, or on a phone
  *   in the sheet its "N comments" opens; where the agent closed it, under "The review when it
@@ -216,7 +285,11 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 	const actions = <ArchiveButton ask={ask} />;
 	switch (ask.kind) {
 		case "question":
-			return <ClosedQuestion ask={ask} actions={actions} under={reason} />;
+			return isPermission(ask) ? (
+				<ClosedPermission ask={ask} actions={actions} under={reason} />
+			) : (
+				<ClosedQuestion ask={ask} actions={actions} under={reason} />
+			);
 		case "review": {
 			const parts: ClosedParts = {
 				actions,

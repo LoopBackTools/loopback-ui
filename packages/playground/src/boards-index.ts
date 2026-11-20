@@ -120,6 +120,11 @@ const SEND_UPDATE = "Agent tools · send_update";
 
 const PLAN_APPROVAL = "Claude Code · plan approval";
 
+const PERMISSION = "Claude Code · permission prompts";
+
+/** On screen once DG8-0's, DQ0-0's and DV1-0's command has drawn: why, in Claude Code's words. */
+const DEPLOY_READY = "Deploy billing-api to production with the webhook retries.";
+
 /** On screen once the plan boards' plan has drawn, rendered. */
 const PLAN_READY = "Delete the old try/catch path in the same change.";
 
@@ -522,12 +527,42 @@ export const BOARDS: readonly Board[] = [
 		viewport: "phone",
 		ready: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
 	},
-	// A permission to run a command. The sidebar until Task 11 draws the permission.
+	// Claude Code asking permission to run a command: the command, why, and its other input.
 	{
 		id: "DG8-0",
-		page: "Claude Code · permission prompts",
+		page: PERMISSION,
 		path: "/w/boards/asks/b-dg8",
 		viewport: "desktop",
-		ready: 'Run "wrangler deploy --env production"?',
+		ready: DEPLOY_READY,
+	},
+	// Permission to edit a file, the edit as its diff.
+	{
+		id: "DLN-0",
+		page: PERMISSION,
+		path: "/w/boards/asks/b-dln",
+		viewport: "desktop",
+		ready: "Math.min(2 ** attempt, 30) + Math.random();",
+	},
+	// The command again, a reason to deny it written, which makes Deny the main move.
+	{
+		id: "DQ0-0",
+		page: PERMISSION,
+		path: "/w/boards/asks/b-dq0",
+		viewport: "desktop",
+		ready: DEPLOY_READY,
+		steps: [
+			{
+				type: "Not production yet. Deploy to staging first and send me the link.",
+				into: "Add a reason, or ask a question back",
+			},
+		],
+	},
+	// The command on a phone, Allow and Deny side by side.
+	{
+		id: "DV1-0",
+		page: PERMISSION,
+		path: "/w/boards/asks/b-dv1",
+		viewport: "phone",
+		ready: DEPLOY_READY,
 	},
 ];

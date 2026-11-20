@@ -7,9 +7,19 @@ import {
 	type IconWeight,
 	Megaphone,
 	Question,
+	Shield,
 } from "@phosphor-icons/react";
 import { Fragment, type ReactNode } from "react";
-import { askKey, editedAt, headline, isSnoozed, outcomeOf, sectionsOf, waitingOf } from "./asks.ts";
+import {
+	askKey,
+	editedAt,
+	headline,
+	isPermission,
+	isSnoozed,
+	outcomeOf,
+	sectionsOf,
+	waitingOf,
+} from "./asks.ts";
 import { AskLink, useSearch } from "./context.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
@@ -28,7 +38,11 @@ export function KindIcon({
 }) {
 	switch (ask.kind) {
 		case "question":
-			return <ChatCircleDots size={size} weight={weight} aria-label="Question" />;
+			return isPermission(ask) ? (
+				<Shield size={size} weight={weight} aria-label="Permission" />
+			) : (
+				<ChatCircleDots size={size} weight={weight} aria-label="Question" />
+			);
 		case "review":
 			return <Eye size={size} weight={weight} aria-label="Review" />;
 		case "action":

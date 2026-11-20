@@ -6,7 +6,9 @@ import {
 	type Audience,
 	hasWords,
 	type InboxState,
+	type PermissionRequest,
 	permissionsOf,
+	type QuestionAsk,
 	type Reply,
 	type ReviewAsk,
 	type UnknownAsk,
@@ -138,6 +140,31 @@ export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 	};
 };
 
+/**
+ * Whether a question is a permission prompt the Loopback plugin's hook opened, carrying the tool call
+ * it is about. One whose call didn't fit the server's ask limit opens without it, its context still
+ * holding the call whole, and is drawn as the question it is.
+ */
+export const isPermission = (
+	ask: Ask,
+): ask is QuestionAsk & { readonly permission: PermissionRequest } =>
+	ask.kind === "question" && ask.permission !== undefined;
+
+/** The choice of a permission prompt that allows its call, as the server offers it. */
+export const ALLOW = "Allow";
+
+/** The choice of a permission prompt that denies its call. */
+export const DENY = "Deny";
+
+/**
+ * Whether an answer to a permission prompt allows its call: Allow picked, alone, as the server reads
+ * it. Words alone, or Deny, never do.
+ */
+export const allowsCall = (reply: Extract<Reply, { readonly outcome: "answered" }>): boolean => {
+	const [answer] = reply.answers;
+	return answer?.selected.length === 1 && answer.selected[0] === ALLOW;
+};
+
 /** How an ask closed, in a word. */
 export type Outcome =
 	| "Answered"
@@ -151,7 +178,8 @@ export type Outcome =
 
 /**
  * How a closed ask ended, in a word: by the person's last reply, or "Closed" when the agent closed it.
- * `null` while it is open.
+ * A permission prompt answered says which way: "Allowed" where Allow was picked, as only that allows
+ * the call, and "Denied" otherwise. `null` while it is open.
  */
 export const outcomeOf = (ask: Ask): Outcome | null => {
 	if (ask.status !== "closed") return null;
@@ -159,6 +187,7 @@ export const outcomeOf = (ask: Ask): Outcome | null => {
 	if (last?.author !== "human") return "Closed";
 	switch (last.reply.outcome) {
 		case "answered":
+			if (isPermission(ask)) return allowsCall(last.reply) ? "Allowed" : "Denied";
 			return "Answered";
 		case "approved":
 			return "Approved";
