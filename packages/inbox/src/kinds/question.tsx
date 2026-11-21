@@ -720,6 +720,7 @@ function Answering({
 			follow.current = { key, from: active };
 		}
 	};
+	// oxlint-disable-next-line @nkzw/require-use-effect-arguments -- runs after every render, for the one that moved focus
 	useEffect(() => {
 		if (follow.current === null) {
 			return;
@@ -791,6 +792,7 @@ function Answering({
 	// Leaving the open question: a click anywhere outside it, or focus moving outside it. A click on
 	// something this card has just replaced, as a Change link or a picked choice is, was inside it.
 	const openItem = useRef<HTMLLIElement | null>(null);
+	// oxlint-disable-next-line @nkzw/require-use-effect-arguments -- runs after every render, to listen with its leave
 	useEffect(() => {
 		if (!several) {
 			return;

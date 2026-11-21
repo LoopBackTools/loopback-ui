@@ -174,6 +174,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	// it: after the render that turns it, so the box is the one now asking.
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const focusBox = useRef(false);
+	// oxlint-disable-next-line @nkzw/require-use-effect-arguments -- runs after every render, for the one that turns the box
 	useEffect(() => {
 		if (!focusBox.current) {
 			return;

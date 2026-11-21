@@ -213,6 +213,7 @@ export const RootContext = createContext<RefObject<HTMLElement | null> | null>(n
  */
 export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 	const root = use(RootContext);
+	// oxlint-disable-next-line @nkzw/require-use-effect-arguments -- runs after every render, to listen with its onKey
 	useEffect(() => {
 		const listener = (event: KeyboardEvent) => {
 			const target = event.target;
