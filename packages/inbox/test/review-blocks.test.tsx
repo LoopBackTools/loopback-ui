@@ -76,6 +76,7 @@ const fileFor = (uploadId: string): Response | undefined =>
 
 beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
 		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));

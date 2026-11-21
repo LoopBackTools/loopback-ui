@@ -105,6 +105,7 @@ beforeEach(() => {
 	sent = [];
 	refused = new Set();
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (/\/files\/u-clip/.test(url)) {
 			return new Response(MP4, { headers: { "content-type": "video/mp4" } });

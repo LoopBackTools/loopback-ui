@@ -48,6 +48,7 @@ let sent: Array<{ url: string; reply: Reply }> = [];
 beforeEach(() => {
 	sent = [];
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		sent.push({ url, reply: JSON.parse(init?.body as string) });
 		return Response.json({ ...question, status: "closed" });
@@ -489,6 +490,7 @@ describe("an ask that is not the person's move", () => {
 describe("a space people share", () => {
 	beforeEach(() => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 			if (url.endsWith("/api/v1/whoami")) {
 				return Response.json({

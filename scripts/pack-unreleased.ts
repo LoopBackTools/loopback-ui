@@ -14,7 +14,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { PackRefusal, packRelease } from "@loopbacktools/server/release";
+import { PackRefusal as PackRefusalError, packRelease } from "@loopbacktools/server/release";
 import { unreleasedOptions, unreleasedRefusal, vendoredServer } from "./ui-line.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -22,15 +22,15 @@ const root = resolve(import.meta.dirname, "..");
 try {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
 	if (server === undefined) {
-		throw new PackRefusal("vendor/SOURCE pins no server line");
+		throw new PackRefusalError("vendor/SOURCE pins no server line");
 	}
 	const refused = unreleasedRefusal(server);
 	if (refused !== undefined) {
-		throw new PackRefusal(refused);
+		throw new PackRefusalError(refused);
 	}
 	await packRelease(unreleasedOptions(root, server));
 } catch (error) {
-	if (!(error instanceof PackRefusal)) {
+	if (!(error instanceof PackRefusalError)) {
 		throw error;
 	}
 	process.stderr.write(`pack-unreleased: ${error.message}\n`);

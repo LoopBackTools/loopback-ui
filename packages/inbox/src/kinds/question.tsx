@@ -800,6 +800,7 @@ function Answering({
 		const outside = (event: Event) => {
 			const item = openItem.current;
 			const { target } = event;
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			if (item === null || !(target instanceof Node) || !target.isConnected) {
 				return;
 			}
@@ -832,6 +833,7 @@ function Answering({
 			return;
 		}
 		if (
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			event.target instanceof Element &&
 			event.target.closest("input, textarea, [contenteditable]")
 		) {

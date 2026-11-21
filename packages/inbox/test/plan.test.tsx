@@ -228,6 +228,7 @@ let sent: Array<{ url: string; reply: Reply }> = [];
 beforeEach(() => {
 	sent = [];
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		const id = /asks\/([^/?]+)\/reply/.exec(url)?.[1];
 		if (id === undefined) {

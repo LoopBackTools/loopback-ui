@@ -61,6 +61,7 @@ const notFound = () =>
 
 const stubFetch = () =>
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
 		if (path === "/whoami") {
@@ -300,6 +301,7 @@ describe("search", () => {
 		const held: Array<() => void> = [];
 		let closedFirstPages = 0;
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			const path = url.pathname.replace(/^\/api\/v1/, "");
 			if (path === "/whoami") {

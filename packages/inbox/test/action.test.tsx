@@ -74,6 +74,7 @@ beforeEach(() => {
 	calls = [];
 	sent = [];
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		calls.push(url);
 		if (!new URL(url).pathname.endsWith("/reply")) {

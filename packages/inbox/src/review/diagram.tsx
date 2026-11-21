@@ -644,14 +644,14 @@ export const DOT_DEADLINE = 2000;
 export const DOT_LOAD_DEADLINE = 30_000;
 
 /** That Graphviz didn't load: nothing about the source, so the drawing is tried again next time. */
-class Unloaded extends Error {}
+class UnloadedError extends Error {}
 
 /**
  * A dot source laid out as SVG, in a worker of its own (`dot-worker.ts`), so the page never waits on
  * Graphviz. Graphviz has `DOT_LOAD_DEADLINE` to load, and then `DOT_DEADLINE` to lay the source out;
  * past either, the worker is stopped. A source Graphviz refuses, or took too long over, fails as a
  * source that can't be drawn does; Graphviz that didn't load, or the worker that failed to start,
- * fails with `Unloaded`.
+ * fails with `UnloadedError`.
  */
 const layOutDot = (source: string): Promise<string> =>
 	new Promise((resolve, reject) => {
@@ -662,7 +662,7 @@ const layOutDot = (source: string): Promise<string> =>
 			done();
 		};
 		let deadline = setTimeout(
-			() => settle(() => reject(new Unloaded("Graphviz didn't load."))),
+			() => settle(() => reject(new UnloadedError("Graphviz didn't load."))),
 			DOT_LOAD_DEADLINE,
 		);
 		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
@@ -675,13 +675,13 @@ const layOutDot = (source: string): Promise<string> =>
 			} else if (data.type === "drawn") {
 				settle(() => resolve(data.svg));
 			} else if (data.type === "unloaded") {
-				settle(() => reject(new Unloaded("Graphviz didn't load.")));
+				settle(() => reject(new UnloadedError("Graphviz didn't load.")));
 			} else {
 				settle(() => reject(new Error("Graphviz refused it.")));
 			}
 		});
 		worker.addEventListener("error", () =>
-			settle(() => reject(new Unloaded("Graphviz couldn't be started."))),
+			settle(() => reject(new UnloadedError("Graphviz couldn't be started."))),
 		);
 		const asked: DotAsked = { source };
 		worker.postMessage(asked, []);
@@ -723,7 +723,7 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
 	drawing.catch((error: unknown) => {
-		if (error instanceof Unloaded && drawings.get(key) === drawing) {
+		if (error instanceof UnloadedError && drawings.get(key) === drawing) {
 			drawings.delete(key);
 		}
 	});
@@ -823,6 +823,7 @@ export function Diagram({
 									onClick: (event: MouseEvent<HTMLDivElement>) => {
 										// Inside the shadow root: the event names the host, its path the node.
 										const [target] = event.nativeEvent.composedPath();
+										// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 										const id = target instanceof Element ? nodeIdOf(target, syntax) : undefined;
 										if (id !== undefined) {
 											onNode(id);

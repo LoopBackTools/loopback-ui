@@ -206,6 +206,7 @@ const holding = (within: Element | null): Held | "elsewhere" | null => {
 	if (within === null || active === null || !within.contains(active)) {
 		return null;
 	}
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 	if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
 		return "elsewhere";
 	}
@@ -255,6 +256,7 @@ function KeepsFocus({ turn, children }: { readonly turn: string; readonly childr
 			return;
 		}
 		const field = held === "elsewhere" ? undefined : boxesLike(box, held.tag, held.label)[held.nth];
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 		if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
 			takenRef.current = true;
 			return;

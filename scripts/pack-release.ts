@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { PackRefusal, packRelease } from "@loopbacktools/server/release";
+import { PackRefusal as PackRefusalError, packRelease } from "@loopbacktools/server/release";
 import type { PackOptions } from "@loopbacktools/server/release";
 import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
 
@@ -26,11 +26,11 @@ export const packReleaseAt = async (
 ): Promise<void> => {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
 	if (server === undefined) {
-		throw new PackRefusal("vendor/SOURCE pins no server line");
+		throw new PackRefusalError("vendor/SOURCE pins no server line");
 	}
 	const refused = releaseRefusal(server);
 	if (refused !== undefined) {
-		throw new PackRefusal(refused);
+		throw new PackRefusalError(refused);
 	}
 	await pack(uiLine(root));
 };
@@ -39,7 +39,7 @@ if (import.meta.main) {
 	try {
 		await packReleaseAt(resolve(import.meta.dirname, ".."));
 	} catch (error) {
-		if (!(error instanceof PackRefusal)) {
+		if (!(error instanceof PackRefusalError)) {
 			throw error;
 		}
 		process.stderr.write(`pack-release: ${error.message}\n`);

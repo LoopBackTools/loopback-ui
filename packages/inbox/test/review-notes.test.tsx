@@ -153,6 +153,7 @@ beforeEach(() => {
 	sent = [];
 	answer = () => Response.json({ ...review, status: "awaiting_agent" });
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (new URL(url).pathname.endsWith("/reply")) {
 			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });

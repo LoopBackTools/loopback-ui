@@ -30,7 +30,6 @@ export default defineConfig({
 	rules: {
 		...cloudflare.rules,
 
-		"@nkzw/no-instanceof": "off", // migrating
 		"quality/no-array-filter-map": "off", // migrating
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating

@@ -28,7 +28,7 @@ import { peerRange } from "./ui-line.ts";
 const PACKAGES = ["contract", "server", "client"] as const;
 
 /** Why the script stopped, said without a stack: nothing in `vendor/` has changed. */
-class Refusal extends Error {}
+class RefusalError extends Error {}
 
 /** The pin `pack:unreleased` prints last: `{ version: "…", commit: "…", manifest: "…" }`. */
 export const pinOf = (packOutput: string): string | undefined =>
@@ -58,7 +58,7 @@ export const withOverrides = (workspaceYaml: string, version: string): string =>
 	PACKAGES.reduce((yaml, name) => {
 		const line = new RegExp(`^(\\s*)"@loopbacktools/${name}": .*$`, "m");
 		if (!line.test(yaml)) {
-			throw new Refusal(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
+			throw new RefusalError(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
 		}
 		return yaml.replace(
 			line,
@@ -74,7 +74,7 @@ export const withOverrides = (workspaceYaml: string, version: string): string =>
 export const withServerPeer = (workspaceYaml: string, version: string): string => {
 	const line = /^ {2}"@loopbacktools\/client": (?!file:).*$/m;
 	if (!line.test(workspaceYaml)) {
-		throw new Refusal(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
+		throw new RefusalError(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
 	}
 	return workspaceYaml.replace(line, `  "@loopbacktools/client": ${peerRange(version)}`);
 };
@@ -106,7 +106,7 @@ const vendorServer = (checkout: string): void => {
 
 	const dirty = dirtyProblem(run("git", ["-C", checkout, "status", "--porcelain"]), checkout);
 	if (dirty !== undefined) {
-		throw new Refusal(dirty);
+		throw new RefusalError(dirty);
 	}
 
 	let packed: string;
@@ -114,21 +114,21 @@ const vendorServer = (checkout: string): void => {
 		packed = run("pnpm", packArgs(checkout));
 	} catch (error) {
 		const output = (error as { stdout?: string }).stdout ?? "";
-		throw new Refusal(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
+		throw new RefusalError(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}
 	const pin = pinOf(packed);
 	if (pin === undefined) {
-		throw new Refusal(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
+		throw new RefusalError(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
 	}
 	const version = versionOf(pin);
 	if (version === undefined) {
-		throw new Refusal(`The pin names no version: ${pin}`);
+		throw new RefusalError(`The pin names no version: ${pin}`);
 	}
 
 	const tarballs = tarballsOf(version);
 	for (const name of tarballs) {
 		if (!existsSync(join(checkout, "release", name))) {
-			throw new Refusal(
+			throw new RefusalError(
 				`${join(checkout, "release", name)} is missing, which the pin names: ${pin}`,
 			);
 		}
@@ -164,7 +164,7 @@ if (import.meta.main) {
 		try {
 			vendorServer(resolve(checkout));
 		} catch (error) {
-			if (!(error instanceof Refusal)) {
+			if (!(error instanceof RefusalError)) {
 				throw error;
 			}
 			process.stderr.write(`vendor:server: ${error.message}\n`);

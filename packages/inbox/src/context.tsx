@@ -221,6 +221,7 @@ export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 			const outside =
 				root?.current !== null &&
 				root?.current !== undefined &&
+				// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 				target instanceof Node &&
 				!onPage &&
 				!root.current.contains(target);

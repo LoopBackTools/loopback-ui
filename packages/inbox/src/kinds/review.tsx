@@ -165,6 +165,7 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			}
 			const range = selection.getRangeAt(0);
 			const start = range.startContainer;
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			const host = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
 				"[data-quotable]",
 			);
