@@ -48,7 +48,6 @@ export default defineConfig({
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 		"unicorn/catch-error-name": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
-		"unicorn/prefer-at": "off", // migrating
 
 		"oxc/no-accumulating-spread": "error",
 		"anti-slop/no-array-filter-map": "off", // migrating

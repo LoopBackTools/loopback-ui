@@ -160,7 +160,7 @@ export const commandParts = (command: string): Array<string> => {
 				parts.push(token);
 			}
 		} else if (!seenFlag && parts.length > 0) {
-			parts[parts.length - 1] = `${parts[parts.length - 1]} ${token}`;
+			parts[parts.length - 1] = `${parts.at(-1)} ${token}`;
 		} else {
 			parts.push(token);
 		}
