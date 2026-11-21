@@ -156,12 +156,12 @@ type Shown = (
 const uploads = new WeakMap<InboxClient, Shown>();
 
 /**
- * An uploaded file as an object URL, released when nothing shows it any more: an image, a choice's
- * picture or a video alike. Each is read from the store of the ask that shows it, so it is kept by
- * both: the same upload id in two people's asks is two uploads. A client's uploads are held for as
- * long as the client is, not weakly as `Atom.family` holds what it makes: a family of families would
- * lose its inner one to the next collection, and the next render would load every image again,
- * drawing a new one in its place.
+ * An uploaded file as an object URL, released when nothing shows it any more, its download called off
+ * then if Loopback has yet to answer it: an image, a choice's picture or a video alike. Each is read
+ * from the store of the ask that shows it, so it is kept by both: the same upload id in two people's
+ * asks is two uploads. A client's uploads are held for as long as the client is, not weakly as
+ * `Atom.family` holds what it makes: a family of families would lose its inner one to the next
+ * collection, and the next render would load every image again, drawing a new one in its place.
  */
 export const fileAtom = (client: InboxClient): Shown => {
 	const held = uploads.get(client);
@@ -176,10 +176,14 @@ export const fileAtom = (client: InboxClient): Shown => {
 		const [ask, uploadId] = JSON.parse(key) as [string, string];
 		const shownBy = refOfKey(ask);
 
+		// Only making the URL is held from interruption, as `acquireRelease` holds what it acquires, so a
+		// URL made is always revoked; the download is not, and nothing showing the file calls it off.
 		return Atom.make(
-			Effect.acquireRelease(
-				Effect.map(client.file(uploadId, shownBy), (blob) => URL.createObjectURL(blob)),
-				(url) => Effect.sync(() => URL.revokeObjectURL(url)),
+			Effect.flatMap(client.file(uploadId, shownBy), (blob) =>
+				Effect.acquireRelease(
+					Effect.sync(() => URL.createObjectURL(blob)),
+					(url) => Effect.sync(() => URL.revokeObjectURL(url)),
+				),
 			),
 		);
 	});

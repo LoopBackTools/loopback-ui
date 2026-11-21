@@ -1,5 +1,6 @@
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
+import { wordsOf } from "../src/hast.ts";
 import { fold, marked, matchedLine, queryStems, splitWords } from "../src/words.ts";
 import type { Matched } from "../src/words.ts";
 import { answeredHost, answeredMany, before, ME, neonAction, neonPlan, titleOnly } from "./neon.ts";
@@ -207,4 +208,28 @@ describe("the line a result shows", () => {
 		expect(long[at - 1]).toBe(" ");
 		expect(long[at + line.length]).toBe(" ");
 	});
+});
+
+describe("the words of markdown's tree, as the inbox copies and names them", () => {
+	it("writes a line break as a new line, an element as its children's words, and nothing else", () =>
+		expect(
+			wordsOf({
+				type: "element",
+				tagName: "p",
+				properties: {},
+				children: [
+					{ type: "text", value: "Hi Priya," },
+					{ type: "element", tagName: "br", properties: {}, children: [] },
+					{
+						type: "element",
+						tagName: "strong",
+						properties: {},
+						children: [{ type: "text", value: "the key" }],
+					},
+					{ type: "text", value: " is in." },
+					{ type: "comment" },
+					{ type: "raw", value: "<b>" },
+				],
+			}),
+		).toBe("Hi Priya,\nthe key is in."));
 });

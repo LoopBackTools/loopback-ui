@@ -29,15 +29,14 @@ export type HastNode =
 	| { readonly type: "raw"; readonly value: string }
 	| { readonly type: "comment" | "doctype" };
 
-/** The words of a node, as they are written: a line break as a new line. */
-export const wordsOf = (node: HastNode): string =>
-	Match.value(node).pipe(
-		Match.when({ type: "text" }, (text) => text.value),
-		Match.when({ type: "element" }, (element) =>
-			element.tagName === "br" ? "\n" : element.children.map(wordsOf).join(""),
-		),
-		Match.orElse(() => ""),
-	);
+/** The words of a node, as they are written: a line break as a new line. Built once, as it recurses. */
+export const wordsOf: (node: HastNode) => string = Match.type<HastNode>().pipe(
+	Match.when({ type: "text" }, (text) => text.value),
+	Match.when({ type: "element" }, (element) =>
+		element.tagName === "br" ? "\n" : element.children.map(wordsOf).join(""),
+	),
+	Match.orElse(() => ""),
+);
 
 /** The node react-markdown hands a component, as the tree it draws from has it. */
 export const elementOf = (node: HastElement | undefined): HastElement | undefined =>

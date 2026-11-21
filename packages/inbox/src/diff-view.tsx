@@ -2,7 +2,7 @@ import type { Block } from "@loopbacktools/client";
 import { Match } from "effect";
 import { Fragment, memo, useState } from "react";
 import { diffFiles, hiddenBetween, splitPath } from "./diff.ts";
-import type { DiffFile } from "./diff.ts";
+import type { DiffFile, DiffLine } from "./diff.ts";
 import { PlainCode } from "./review/code.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
@@ -273,6 +273,13 @@ const EDIT_TEXT = {
 	removed: "text-(--loopback-diff-text,#c4c4c8)",
 } as const;
 
+/** The element an edit line's words are in: a deletion, an insertion, or neither. Built once. */
+const wordsTag = Match.type<DiffLine["kind"]>().pipe(
+	Match.when("removed", () => "del" as const),
+	Match.when("added", () => "ins" as const),
+	Match.orElse(() => "span" as const),
+);
+
 /**
  * An edit's lines, as DLN-0 draws a permission prompt's Edit: in one quiet box, with no file heading
  * and no numbers, as an edit's strings carry no place in their file. Each line is 30 high, its sign
@@ -286,11 +293,7 @@ function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 	return (
 		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
 			{lines.map((line, at) => {
-				const Words = Match.value(line.kind).pipe(
-					Match.when("removed", () => "del" as const),
-					Match.when("added", () => "ins" as const),
-					Match.orElse(() => "span" as const),
-				);
+				const Words = wordsTag(line.kind);
 
 				return (
 					// Lines never move within an edit: their place is their identity.

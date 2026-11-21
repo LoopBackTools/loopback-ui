@@ -369,6 +369,40 @@ describe("search", () => {
 		expect(screen.queryByText("13 results")).toBeNull();
 	});
 
+	it("cancels a search the person has typed past", async () => {
+		const user = await showInbox();
+
+		// Each search by words, and its signal; the first one's page never lands.
+		const searches: Array<{
+			readonly query: string | null;
+			readonly signal: AbortSignal | null | undefined;
+		}> = [];
+
+		vi.stubGlobal("fetch", async (href: string, init?: RequestInit) => {
+			const url = new URL(href);
+
+			if (url.pathname.endsWith("/whoami")) {
+				return Response.json({ space: "acme", actor: ME, credential: "person" });
+			}
+
+			searches.push({ query: url.searchParams.get("query"), signal: init?.signal });
+
+			return searches.length === 1
+				? await new Promise<Response>(() => {})
+				: Response.json({ items: [...found] });
+		});
+
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.type(screen.getByRole("searchbox"), "neon");
+		await waitFor(() => expect(searches.map(({ query }) => query)).toEqual(["neon"]));
+		expect(searches[0]?.signal?.aborted).toBe(false);
+		await user.type(screen.getByRole("searchbox"), " plan");
+		await waitFor(() => expect(searches.map(({ query }) => query)).toEqual(["neon", "neon plan"]));
+		expect(searches[0]?.signal?.aborted).toBe(true);
+		expect(await screen.findByText("4 results")).toBeVisible();
+		expect(searches[1]?.signal?.aborted).toBe(false);
+	});
+
 	it("opens Recent's Show all as closed asks with no query", async () => {
 		const user = await showInbox();
 		await showAll(user);

@@ -138,11 +138,6 @@ const requestOf = (
 /** What a search brought, page by page, for the request it was made for. */
 interface Found {
 	readonly request: string;
-	/**
-	 * Which run of the request's first page it carries on from: the same request asked for again is
-	 * another run, which a page of an earlier one never joins.
-	 */
-	readonly run: number;
 	readonly items: ReadonlyArray<Ask>;
 	/** Where its list carries on: only a list without words has more pages. */
 	readonly next?: string;
@@ -166,43 +161,48 @@ const nextOf = (page: AskPage) =>
  * The asks a request finds: the first page once the request changes, and each next one by `more`,
  * each remembered (`useRemember`) so a result opens by its id though the inbox's lists don't hold it.
  * What the last request found stays on screen, `fresh` false, while the next one's page is on its way.
+ * A page still on its way once the person has searched again, or closed search, is called off, and
+ * what it found is dropped: a page of an earlier search never joins a later one's, though the same
+ * request is asked for again.
  */
 const useFound = (request: Request | null) => {
 	const client = useClient();
 	const remember = useRemember();
 	const key = request === null ? null : JSON.stringify(request);
 	const [found, setFound] = useState<Found | null>(null);
-	// Each first page asked for is a run of its own.
-	const runs = useRef(0);
+	// The next page on its way, called off with the first page it carries on from.
+	const paging = useRef<AbortController | null>(null);
 
 	useEffect(() => {
 		if (key === null) {
 			return undefined;
 		}
 
-		let current = true;
-		const run = ++runs.current;
-		// SAFETY: `key` is the JSON of `request`, the request this search is for.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `key` holds, which this sends as written
-		void Effect.runPromiseExit(client.list({ ...(JSON.parse(key) as Request), limit: PAGE })).then(
-			(exit) => {
-				if (!current) {
-					return;
-				}
+		const asking = new AbortController();
 
-				if (Exit.isFailure(exit)) {
-					setFound({ request: key, run, items: [], failure: reasonOf(exit.cause) });
+		void Effect.runPromiseExit(
+			// SAFETY: `key` is the JSON of `request`, the request this search is for.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `key` holds, which this sends as written
+			client.list({ ...(JSON.parse(key) as Request), limit: PAGE }),
+			{ signal: asking.signal },
+		).then((exit) => {
+			if (asking.signal.aborted) {
+				return;
+			}
 
-					return;
-				}
+			if (Exit.isFailure(exit)) {
+				setFound({ request: key, items: [], failure: reasonOf(exit.cause) });
 
-				remember(exit.value.items);
-				setFound({ request: key, run, items: exit.value.items, ...nextOf(exit.value) });
-			},
-		);
+				return;
+			}
+
+			remember(exit.value.items);
+			setFound({ request: key, items: exit.value.items, ...nextOf(exit.value) });
+		});
 
 		return () => {
-			current = false;
+			asking.abort();
+			paging.current?.abort();
 		};
 	}, [key, client, remember]);
 
@@ -211,35 +211,32 @@ const useFound = (request: Request | null) => {
 			return;
 		}
 
-		const { request: asked, run, items, next: before } = found;
-		setFound({ request: asked, run, items, next: before, paging: true });
+		const { request: asked, items, next: before } = found;
+		const asking = new AbortController();
+		paging.current = asking;
+		setFound({ request: asked, items, next: before, paging: true });
 		void Effect.runPromiseExit(
 			// SAFETY: `asked` is the key the first page was found for, the JSON of its request.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `asked` holds, which this sends as written
 			client.list({ ...(JSON.parse(asked) as Request), before, limit: PAGE }),
+			{ signal: asking.signal },
 		).then((exit) => {
-			if (Exit.isSuccess(exit)) {
-				remember(exit.value.items);
+			if (asking.signal.aborted) {
+				return;
 			}
 
-			setFound((was) => {
-				// The person has searched again since, for something else or for the same.
-				if (was?.run !== run) {
-					return was;
-				}
+			if (Exit.isFailure(exit)) {
+				setFound({ request: asked, items, next: before, failure: reasonOf(exit.cause) });
 
-				if (Exit.isFailure(exit)) {
-					return { request: asked, run, items, next: before, failure: reasonOf(exit.cause) };
-				}
+				return;
+			}
 
-				const held = new Set(items.map(askKey));
-
-				return {
-					request: asked,
-					run,
-					items: [...items, ...exit.value.items.filter((ask) => !held.has(askKey(ask)))],
-					...nextOf(exit.value),
-				};
+			const held = new Set(items.map(askKey));
+			remember(exit.value.items);
+			setFound({
+				request: asked,
+				items: [...items, ...exit.value.items.filter((ask) => !held.has(askKey(ask)))],
+				...nextOf(exit.value),
 			});
 		});
 	}, [found, key, client, remember]);
