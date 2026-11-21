@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttention } from "../src/attention.ts";
 import { useInbox } from "../src/context.tsx";
+import type { Json } from "../src/json.ts";
 import { Inbox } from "../src/index.ts";
 import { snoozeChoices } from "../src/time.ts";
 import { Host } from "./host.tsx";
@@ -60,7 +61,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 /** What the person sent that changes something, with its body: every request but a read. */
 let sent: Array<{ url: string; method: string; body: unknown }> = [];
 /** How Loopback answers each request but `whoami`, by its method and path, given its body. */
-let answers = new Map<string, (body: unknown) => Response | Promise<Response>>();
+let answers = new Map<string, (body: Json | undefined) => Response | Promise<Response>>();
 
 const notFound = () =>
 	Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
@@ -74,7 +75,7 @@ const stubFetch = () =>
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
-		const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Json) : undefined;
 		if (method !== "GET") {
 			sent.push({ url, method, body });
 		}
@@ -180,7 +181,7 @@ const row = (name: string): HTMLElement => {
 };
 
 /** Loopback's answer to a snooze: the ask as it was, snoozed until the time asked. */
-const snoozing = (ask: QuestionAsk) => (body: unknown) =>
+const snoozing = (ask: QuestionAsk) => (body: Json | undefined) =>
 	Response.json({ ...ask, snoozedUntil: (body as { until: string }).until });
 
 describe("the snooze menu", () => {

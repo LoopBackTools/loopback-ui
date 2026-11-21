@@ -303,7 +303,7 @@ export function SplitButton({
 						<DropdownMenu.RadioGroup
 							className="flex flex-col gap-0.5"
 							value={value}
-							onValueChange={(next: unknown) => {
+							onValueChange={(next) => {
 								if (typeof next === "string") {
 									onChange(next);
 								}

@@ -8,7 +8,7 @@ import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
 import { elementOf, wordsOf } from "./hast.ts";
-import type { HastNode, HastRoot } from "./hast.ts";
+import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
 import { markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
@@ -18,7 +18,7 @@ import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
 
 /** The code a fenced block holds, without the line break the fence ends it with. */
-const fencedOf = (node: unknown): string =>
+const fencedOf = (node: HastElement | undefined): string =>
 	(elementOf(node)?.children ?? []).map(wordsOf).join("").replace(/\n$/, "");
 
 const markdownComponents: Components = {
@@ -138,7 +138,7 @@ const passageComponents: Components = {
 				children,
 				...props
 			}: {
-				readonly node?: unknown;
+				readonly node?: HastElement | undefined;
 				readonly children?: ReactNode;
 			}) => {
 				const keys = notesOf(node);
@@ -304,7 +304,13 @@ const stepComponents: Components = {
 };
 
 /** One of an action's steps: its box, then its words and whatever is under them. */
-function Step({ node, children }: { readonly node: unknown; readonly children?: ReactNode }) {
+function Step({
+	node,
+	children,
+}: {
+	readonly node: HastElement | undefined;
+	readonly children?: ReactNode;
+}) {
 	const ticks = use(TicksContext);
 	const properties = elementOf(node)?.properties ?? {};
 	const step = typeof properties[STEP] === "number" ? properties[STEP] : -1;

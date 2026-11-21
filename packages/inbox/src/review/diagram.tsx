@@ -552,6 +552,7 @@ export const MERMAID: MermaidConfig = {
 /** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
 export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
 	const found = new Set<string>();
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
 	const walk = (value: unknown) => {
 		if (value === null || typeof value !== "object") {
 			return;
@@ -588,6 +589,7 @@ interface Sections {
  * sizes it.
  */
 const naturalSize = (defaults: MermaidConfig): Sections => {
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
 	const walk = (value: unknown): Sections | undefined => {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
 			return undefined;
@@ -730,6 +732,7 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 	}
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a rejection's reason is unknown, as use-unknown-in-catch-callback-variable says, and catch-error-name names it error
 	drawing.catch((error: unknown) => {
 		if (error instanceof UnloadedError && drawings.get(key) === drawing) {
 			drawings.delete(key);

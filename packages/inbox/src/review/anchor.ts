@@ -184,10 +184,8 @@ const PASSAGES = new Set([
 export const NOTES = "dataNotes";
 
 /** The comments a passage of rendered markdown has under it, by the hast property `NOTES` names. */
-export const notesOf = (node: unknown): ReadonlyArray<string> => {
-	const properties = (
-		node as { readonly properties?: Readonly<Record<string, PropertyValue>> } | undefined
-	)?.properties;
+export const notesOf = (node: HastElement | undefined): ReadonlyArray<string> => {
+	const properties = node?.properties;
 	const notes = properties?.[NOTES];
 	return typeof notes === "string" ? notes.split(" ").filter((key) => key !== "") : [];
 };

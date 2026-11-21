@@ -206,7 +206,13 @@ const isProgress = (value: unknown): value is Progress =>
  * its detail on the right; the item in progress brighter, on a faint tint. Any other list item is as
  * markdown draws it.
  */
-function Item({ node, children }: { readonly node: unknown; readonly children?: ReactNode }) {
+function Item({
+	node,
+	children,
+}: {
+	readonly node: HastElement | undefined;
+	readonly children?: ReactNode;
+}) {
 	const properties = elementOf(node)?.properties ?? {};
 	const progress = properties[PROGRESS];
 	if (!isProgress(progress)) {

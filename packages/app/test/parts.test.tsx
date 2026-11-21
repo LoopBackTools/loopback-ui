@@ -344,7 +344,7 @@ describe("a box to copy from", () => {
 		const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 		Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
 		const failures: Array<unknown> = [];
-		const failed = (reason: unknown) => failures.push(reason);
+		const failed = (cause: unknown) => failures.push(cause);
 		process.on("unhandledRejection", failed);
 		try {
 			render(<CopyBox text="claude mcp add loopback" command />);

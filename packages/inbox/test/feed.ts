@@ -1,13 +1,18 @@
+import type { InboxEvent } from "@loopbacktools/client";
+
 /**
  * A feed's socket, as the real client opens one through the global `WebSocket`: a test sends it
  * frames as Loopback would. Stub the global with it (`vi.stubGlobal("WebSocket", FeedSocket)`) and
  * answer `/events/tickets` with the feed as the ticket, so each socket says which feed it follows.
  */
+/** What a feed's socket hands its listeners: a message's data, or nothing, for a close. */
+type Listener = (event: { readonly data?: string }) => void;
+
 export class FeedSocket {
 	static readonly OPEN = 1;
 	static opened: Array<FeedSocket> = [];
 	readyState = FeedSocket.OPEN;
-	private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+	private readonly listeners = new Map<string, Set<Listener>>();
 	/** The feed it follows, by the ticket it offered. */
 	readonly feed: string;
 
@@ -17,11 +22,11 @@ export class FeedSocket {
 		FeedSocket.opened.push(this);
 	}
 
-	addEventListener(type: string, listener: (event: unknown) => void) {
+	addEventListener(type: string, listener: Listener) {
 		this.listeners.set(type, new Set([...(this.listeners.get(type) ?? []), listener]));
 	}
 
-	removeEventListener(type: string, listener: (event: unknown) => void) {
+	removeEventListener(type: string, listener: Listener) {
 		this.listeners.get(type)?.delete(listener);
 	}
 
@@ -34,7 +39,7 @@ export class FeedSocket {
 		}
 	}
 
-	frame(value: unknown) {
+	frame(value: InboxEvent) {
 		for (const listener of this.listeners.get("message") ?? []) {
 			listener({ data: JSON.stringify(value) });
 		}

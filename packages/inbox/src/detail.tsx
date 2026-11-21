@@ -130,9 +130,9 @@ class Drawable extends Component<
 		return { failed: true };
 	}
 
-	override componentDidCatch(error: unknown) {
+	override componentDidCatch(cause: unknown) {
 		// oxlint-disable-next-line no-console -- the inbox has no log helper, and the error goes as is
-		console.error(`Ask ${this.props.ask.id} could not be shown:`, error);
+		console.error(`Ask ${this.props.ask.id} could not be shown:`, cause);
 	}
 
 	override render() {

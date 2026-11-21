@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Diagram } from "../src/review/diagram.tsx";
+import type { DotAnswer } from "../src/review/dot.ts";
 import { Host } from "./host.tsx";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
@@ -261,7 +262,7 @@ class Stuck extends EventTarget {
 	postMessage() {
 		queueMicrotask(() => this.answer({ type: "started" }));
 	}
-	answer(data: unknown) {
+	answer(data: DotAnswer) {
 		this.dispatchEvent(new MessageEvent("message", { data }));
 	}
 	terminate() {

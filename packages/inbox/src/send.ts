@@ -14,15 +14,15 @@ import { replyAtom } from "./state.ts";
  * Loopback refused it as it is; or it never reached Loopback, or met a fault there, and can simply be
  * sent again. Whichever it was, the agent has nothing yet.
  */
-const failureOf = (failure: unknown): Failure => {
-	if (failure instanceof ApiError && failure.status === 409 && failure.code === "ask.changed") {
+const failureOf = (cause: unknown): Failure => {
+	if (cause instanceof ApiError && cause.status === 409 && cause.code === "ask.changed") {
 		return {
 			title: "It changed before your answer landed",
 			description: "Look at what changed, then send again.",
 		};
 	}
-	const reason = failure instanceof Error ? failure.message : "no reason given";
-	return failure instanceof ApiError && failure.status >= 400 && failure.status < 500
+	const reason = cause instanceof Error ? cause.message : "no reason given";
+	return cause instanceof ApiError && cause.status >= 400 && cause.status < 500
 		? { title: "Your reply was not accepted", description: reason }
 		: {
 				title: "Your reply was not sent",

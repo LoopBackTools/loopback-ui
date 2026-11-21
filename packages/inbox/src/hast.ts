@@ -35,12 +35,8 @@ export const wordsOf = (node: HastNode): string =>
 			: "";
 
 /** The node react-markdown hands a component, as the tree it draws from has it. */
-export const elementOf = (node: unknown): HastElement | undefined => {
-	const element = node as Partial<HastElement> | undefined;
-	return element?.type === "element" && Array.isArray(element.children)
-		? (element as HastElement)
-		: undefined;
-};
+export const elementOf = (node: HastElement | undefined): HastElement | undefined =>
+	node?.type === "element" && Array.isArray(node.children) ? node : undefined;
 
 /** Whether a node is an element with this tag. */
 export const isTag = (node: HastNode, tagName: string): node is HastElement =>
