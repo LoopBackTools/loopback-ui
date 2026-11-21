@@ -488,9 +488,7 @@ describe("the list's foot and the rail", () => {
 		expect(account).toHaveTextContent("Ada");
 		const list = account.closest("aside");
 		expect(list).toBeInstanceOf(HTMLElement);
-		expect(
-			within(list as HTMLElement).getByRole("navigation", { name: "Asks" }),
-		).toBeInTheDocument();
+		expect(within(list!).getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
 		await user.click(account);
 		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
 	});
@@ -767,7 +765,7 @@ describe("connecting an agent", () => {
 		const user = userEvent.setup();
 		open(deployment({ agents: "oauth" }).options, "/w/acme/connect");
 		const [first] = await screen.findAllByRole("button", { name: "Copy" });
-		await user.click(first as HTMLElement);
+		await user.click(first!);
 		expect(await navigator.clipboard.readText()).toBe(
 			`claude mcp add --scope user --transport http loopback ${location.origin}/mcp`,
 		);

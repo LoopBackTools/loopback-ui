@@ -204,10 +204,11 @@ describe("a Mermaid source", () => {
 			].join("\n"),
 		);
 
-		const config = mermaid.mermaidAPI.getConfig() as Record<
+		// The config's sections, by name, as far as this reads them.
+		const config = new Map<
 			string,
 			{ useMaxWidth?: boolean; useWidth?: number; flowchart?: { useMaxWidth?: boolean } }
-		>;
+		>(Object.entries(mermaid.mermaidAPI.getConfig()));
 
 		// Every section a diagram type reads `useMaxWidth` from in Mermaid 12.3: class and requirement
 		// diagrams read `state`'s, kanban `mindmap`'s, and the railroad diagrams `railroad`'s.
@@ -246,11 +247,11 @@ describe("a Mermaid source", () => {
 		];
 
 		expect(
-			sections.filter((section) => config[section]?.useMaxWidth !== false),
+			sections.filter((section) => config.get(section)?.useMaxWidth !== false),
 			"shrunk to fit",
 		).toEqual([]);
-		expect(config.c4?.flowchart?.useMaxWidth).toBe(false);
-		expect(config.gantt?.useWidth).toBe(1200);
+		expect(config.get("c4")?.flowchart?.useMaxWidth).toBe(false);
+		expect(config.get("gantt")?.useWidth).toBe(1200);
 	});
 
 	it.each([

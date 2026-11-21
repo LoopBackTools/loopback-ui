@@ -16,7 +16,11 @@ vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
 const ADA: Actor = { id: "person-1", name: "Ada" };
 const BEA: Actor = { id: "person-2", name: "Bea" };
 
-const question = (id: string, text: string, raisedBy?: Actor): Ask => {
+const question = (
+	id: string,
+	text: string,
+	raisedBy?: Actor,
+): Extract<Ask, { readonly kind: "question" }> => {
 	const ask: Mutable<Extract<Ask, { readonly kind: "question" }>> = {
 		kind: "question",
 		prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
@@ -143,6 +147,9 @@ describe("an inbox inside a host's app", () => {
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(replies).toEqual([]);
 
+		// SAFETY: what has focus is an HTML or SVG element, the host's button as focused above, and
+		// either's blur takes focus off it.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowing it needs instanceof, which no-instanceof refuses, and would skip blurring a focused SVG element, which this blurs as well
 		act(() => (document.activeElement as HTMLElement).blur());
 		await user.keyboard("1");
 		await waitFor(() => expect(replies).toHaveLength(1));
@@ -363,14 +370,14 @@ describe("an inbox Loopback was updated under", () => {
 	it("keeps what the person wrote and picked through the reload, until it is sent", async () => {
 		const user = userEvent.setup();
 
-		const ask = {
+		const ask: Ask = {
 			...question("q1", "Which?", ADA),
 			prompt: {
 				questions: [
 					{ question: "Which?", options: [{ label: "Yes" }, { label: "No" }], multiSelect: true },
 				],
 			},
-		} as Ask;
+		};
 
 		const { client, replies } = space(ADA, [ask], "required");
 		const first = show(client, navigation("q1"));

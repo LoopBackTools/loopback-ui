@@ -32,7 +32,7 @@ import { useSend } from "../send.ts";
 import { isJsonObject, isString } from "../guards.ts";
 import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
-import type { Json } from "../json.ts";
+import type { Json, JsonObject } from "../json.ts";
 import { buttonTone } from "../tone.ts";
 import type { Mutable } from "../mutable.ts";
 
@@ -60,7 +60,8 @@ const keptAnswers = (kept: Json) => {
 				return [];
 			}
 
-			const { selected, text } = value as { readonly selected?: Json; readonly text?: Json };
+			// What the answer kept, where it is an object: an array keeps neither.
+			const { selected, text }: JsonObject = isJsonObject(value) ? value : {};
 
 			const draft: AnswerDraft = {
 				selected: Array.isArray(selected) ? selected.filter(isString) : [],

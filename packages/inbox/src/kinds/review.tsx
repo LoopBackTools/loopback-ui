@@ -812,6 +812,8 @@ export function Commented({
 	);
 
 	const lineMarks = useMemo(() => {
+		// SAFETY: `lineKey` is this component's own JSON of each block's open comments' lines.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `lineKey` holds, which this reads as written
 		const marked = JSON.parse(lineKey) as ReadonlyArray<ReadonlyArray<Lines>>;
 
 		return content.map((block, index) => {

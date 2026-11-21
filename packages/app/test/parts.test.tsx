@@ -254,7 +254,7 @@ describe("rows and a notice", () => {
 		expect(rows).toHaveLength(2);
 		expect(rows[0]).toHaveTextContent("Sam Rivera (you)sam@bisonlabs.dev");
 		expect(rows[0]?.querySelector("button")).toBeNull();
-		expect(within(rows[1] as HTMLElement).getByRole("button", { name: "Remove" })).toBeVisible();
+		expect(within(rows[1]!).getByRole("button", { name: "Remove" })).toBeVisible();
 	});
 
 	it("asks something of the person in a card named for what it asks", () => {

@@ -80,7 +80,7 @@ beforeEach(() => {
 			return new Response(null, { status: 404 });
 		}
 
-		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+		sent.push({ url, reply: JSON.parse(String(init?.body)) });
 
 		return Response.json({ ...action, status: "closed" });
 	});

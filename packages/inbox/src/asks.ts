@@ -27,6 +27,8 @@ export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner })
 
 /** The ask a key names (`askKey`): its owner and id, as the JSON array the contract writes holds them. */
 export const refOfKey = (key: string): AskRef => {
+	// SAFETY: every key the inbox reads is one `askKey` wrote, the JSON of an ask's owner and id.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of a key not of that pair, which this reads as it is
 	const [owner, id] = JSON.parse(key) as [string, string];
 
 	return { id, owner };

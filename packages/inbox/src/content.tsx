@@ -443,6 +443,8 @@ export function Prose({
 	const looked = hits === null ? "" : [...hits].join(" ");
 
 	const drawn = useMemo(() => {
+		// SAFETY: `quoted` is this component's own JSON of each mark's key and quote, both strings.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `quoted` holds, which this reads as written
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as Array<[string, string]>);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
 

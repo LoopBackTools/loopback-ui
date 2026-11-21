@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttention } from "../src/attention.ts";
 import { useInbox } from "../src/context.tsx";
+import { isJsonObject } from "../src/guards.ts";
 import type { Json } from "../src/json.ts";
 import { Inbox } from "../src/index.ts";
 import { snoozeChoices } from "../src/time.ts";
@@ -83,7 +84,7 @@ const stubFetch = () =>
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
 
-		const body = init?.body === undefined ? undefined : (JSON.parse(init.body) as Json);
+		const body: Json | undefined = init?.body === undefined ? undefined : JSON.parse(init.body);
 
 		if (method !== "GET") {
 			sent.push({ url, method, body });
@@ -198,7 +199,7 @@ const row = (name: string): HTMLElement => {
 
 /** Loopback's answer to a snooze: the ask as it was, snoozed until the time asked. */
 const snoozing = (ask: QuestionAsk) => (body: Json | undefined) =>
-	Response.json({ ...ask, snoozedUntil: (body as { until: string }).until });
+	Response.json({ ...ask, snoozedUntil: isJsonObject(body) ? body["until"] : undefined });
 
 describe("the snooze menu", () => {
 	it("offers the board's times, and none of this evening once it's past", () => {

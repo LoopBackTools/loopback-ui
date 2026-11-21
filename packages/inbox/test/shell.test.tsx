@@ -136,7 +136,7 @@ describe("search's results", () => {
 
 	it("follow a reply the person sent, before the feed hears of it", async () => {
 		found = [neon];
-		replied = (ask) => answeredOf(ask as QuestionAsk);
+		replied = (ask) => (ask.kind === "question" ? answeredOf(ask) : ask);
 		const ref = inboxOf([neon]);
 		const user = userEvent.setup();
 

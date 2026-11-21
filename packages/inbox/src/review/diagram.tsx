@@ -654,6 +654,10 @@ interface Sections {
 	readonly [name: string]: Sections | boolean | number;
 }
 
+/** Whether a value in `Sections` is a section of its own, the only kind of object it holds. */
+const isSection = (value: Sections[string] | undefined): value is Sections =>
+	Predicate.isObject(value);
+
 /**
  * Every diagram type at its natural size, never shrunk to fit the box it is drawn in:
  * `useMaxWidth: false` in every section of Mermaid's config whose defaults name it, at any depth
@@ -692,7 +696,11 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
 		...sections,
 		railroad: { useMaxWidth: false },
 		"wardley-beta": { useMaxWidth: false },
-		gantt: { ...(sections.gantt as object | undefined), useMaxWidth: false, useWidth: GANTT_WIDTH },
+		gantt: {
+			...(isSection(sections.gantt) ? sections.gantt : undefined),
+			useMaxWidth: false,
+			useWidth: GANTT_WIDTH,
+		},
 	};
 };
 
@@ -708,7 +716,10 @@ export const mermaidConfig = (defaults: MermaidConfig): MermaidConfig => {
 	return {
 		...MERMAID,
 		...natural,
-		xyChart: { ...MERMAID.xyChart, ...(natural["xyChart"] as object | undefined) },
+		xyChart: {
+			...MERMAID.xyChart,
+			...(isSection(natural["xyChart"]) ? natural["xyChart"] : undefined),
+		},
 		secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
 	};
 };

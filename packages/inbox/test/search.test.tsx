@@ -105,7 +105,20 @@ class OnScreen implements IntersectionObserver {
 	constructor(private readonly seen: IntersectionObserverCallback) {}
 	observe(target: Element) {
 		queueMicrotask(() =>
-			this.seen([{ isIntersecting: true, target } as IntersectionObserverEntry], this),
+			this.seen(
+				[
+					{
+						isIntersecting: true,
+						target,
+						boundingClientRect: new DOMRect(0, 0, 0, 0),
+						intersectionRatio: 1,
+						intersectionRect: new DOMRect(0, 0, 0, 0),
+						rootBounds: null,
+						time: 0,
+					},
+				],
+				this,
+			),
 		);
 	}
 	unobserve() {}

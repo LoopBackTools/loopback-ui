@@ -13,7 +13,8 @@ import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
-import type { Json } from "../json.ts";
+import { isJsonObject } from "../guards.ts";
+import type { Json, JsonObject } from "../json.ts";
 import { Thread } from "../thread.tsx";
 import type { Mutable } from "../mutable.ts";
 
@@ -31,10 +32,8 @@ interface KeptTicks {
 const keptTicks =
 	(version: number) =>
 	(kept: Json): KeptTicks => {
-		const { version: on, items } = (kept ?? {}) as {
-			readonly version?: Json;
-			readonly items?: Json;
-		};
+		// What the ticks kept, where they are an object: anything else keeps neither.
+		const { version: on, items }: JsonObject = isJsonObject(kept) ? kept : {};
 
 		return on === version && Array.isArray(items)
 			? {

@@ -183,6 +183,8 @@ export const fileAtom = (client: InboxClient): Shown => {
 	}
 
 	const family = Atom.family((key: string) => {
+		// SAFETY: `shown` below makes every key, the JSON of an ask's key and an upload's id.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of a key not of that pair, which this reads as it is
 		const [ask, uploadId] = JSON.parse(key) as [string, string];
 		const shownBy = refOfKey(ask);
 

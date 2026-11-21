@@ -119,6 +119,9 @@ const vendorServer = (checkout: string): void => {
 	try {
 		packed = run("pnpm", packArgs(checkout));
 	} catch (error) {
+		// SAFETY: `run` throws what execFileSync does, an Error carrying the command's stdout as a
+		// string, read with `encoding: "utf8"`, or null where the command didn't start.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check of its stdout would read a thrown null as empty output, where this throws on it
 		const output = (error as { stdout?: string }).stdout ?? "";
 		throw new RefusalError(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}

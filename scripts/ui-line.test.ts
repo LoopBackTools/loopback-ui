@@ -46,9 +46,9 @@ describe("pnpm pack:release", () => {
 
 	it("packs packages that are not private, so a release's tarballs can be published", () => {
 		for (const folder of Object.values(uiLine(root).folders)) {
-			const manifest = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
-				readonly private?: unknown;
-			};
+			const manifest: { readonly private?: unknown } = JSON.parse(
+				readFileSync(join(root, folder, "package.json"), "utf8"),
+			);
 
 			expect(manifest, folder).not.toHaveProperty("private");
 		}
@@ -70,9 +70,9 @@ describe("pnpm pack:unreleased", () => {
 	});
 
 	it("is a script of the workspace, beside pack:release", () => {
-		const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-			readonly scripts: Readonly<Record<string, string>>;
-		};
+		const { scripts }: { readonly scripts: Readonly<Record<string, string>> } = JSON.parse(
+			readFileSync(join(root, "package.json"), "utf8"),
+		);
 
 		expect(scripts["pack:unreleased"]).toBe("node scripts/pack-unreleased.ts");
 	});
@@ -81,9 +81,8 @@ describe("pnpm pack:unreleased", () => {
 describe("the packages' peer on the server line", () => {
 	it("comes from the workspace's catalog, which names the vendored version exactly while it is unreleased", () => {
 		for (const folder of Object.values(uiLine(root).folders)) {
-			const { peerDependencies } = JSON.parse(
-				readFileSync(join(root, folder, "package.json"), "utf8"),
-			) as { readonly peerDependencies: Readonly<Record<string, string>> };
+			const { peerDependencies }: { readonly peerDependencies: Readonly<Record<string, string>> } =
+				JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8"));
 
 			expect(peerDependencies["@loopbacktools/client"], folder).toBe("catalog:");
 		}

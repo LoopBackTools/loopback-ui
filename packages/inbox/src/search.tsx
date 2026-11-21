@@ -182,6 +182,8 @@ const useFound = (request: Request | null) => {
 
 		let current = true;
 		const run = ++runs.current;
+		// SAFETY: `key` is the JSON of `request`, the request this search is for.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `key` holds, which this sends as written
 		void Effect.runPromiseExit(client.list({ ...(JSON.parse(key) as Request), limit: PAGE })).then(
 			(exit) => {
 				if (!current) {
@@ -212,6 +214,8 @@ const useFound = (request: Request | null) => {
 		const { request: asked, run, items, next: before } = found;
 		setFound({ request: asked, run, items, next: before, paging: true });
 		void Effect.runPromiseExit(
+			// SAFETY: `asked` is the key the first page was found for, the JSON of its request.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `asked` holds, which this sends as written
 			client.list({ ...(JSON.parse(asked) as Request), before, limit: PAGE }),
 		).then((exit) => {
 			if (Exit.isSuccess(exit)) {

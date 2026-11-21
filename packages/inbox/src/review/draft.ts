@@ -2,7 +2,7 @@ import { anchorProblem, hasWords } from "@loopbacktools/client";
 import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
-import { isBoolean, isFiniteNumber, isJsonObject, isString } from "../guards.ts";
+import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { contentAt } from "./rounds.ts";
 import type { Mutable } from "../mutable.ts";
@@ -220,7 +220,12 @@ export const keptOnVersion = (
 
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
 const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
-	if (!isJsonObject(kept) || !Number.isInteger(kept.block) || (kept.block as number) < 1) {
+	if (
+		!isJsonObject(kept) ||
+		!isNumber(kept.block) ||
+		!Number.isInteger(kept.block) ||
+		kept.block < 1
+	) {
 		return undefined;
 	}
 
@@ -257,6 +262,10 @@ const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 		return undefined;
 	}
 
+	// SAFETY: `kept` holds an anchor's block, and its quote, region, time, lines and point where it
+	// has them, each checked above as an anchor holds it, but for a lines' file, which this page only
+	// ever keeps as a string.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- building the anchor from its checked fields would drop any other field it was kept with, which this keeps
 	return kept as Anchor;
 };
 
@@ -298,7 +307,7 @@ const keptReview =
 		);
 
 		return {
-			version: Number.isInteger(kept.version) ? (kept.version as number) : version,
+			version: isNumber(kept.version) && Number.isInteger(kept.version) ? kept.version : version,
 			comment: isString(kept.comment) ? kept.comment : "",
 			notes,
 			replies,

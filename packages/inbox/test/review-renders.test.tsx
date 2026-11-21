@@ -94,7 +94,7 @@ it("doesn't draw the review again for a selection that hasn't changed", () => {
 			</Host>
 		</Profiler>,
 	);
-	const words = screen.getByText(/and still returns 200/).firstChild as Text;
+	const words = screen.getByText(/and still returns 200/).firstChild!;
 	const range = document.createRange();
 	range.setStart(words, 1);
 	range.setEnd(words, 21);

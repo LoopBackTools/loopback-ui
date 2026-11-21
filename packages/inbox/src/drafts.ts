@@ -48,6 +48,9 @@ const readDraft = <T>(key: string, decode: (kept: Json) => T, empty: T): T => {
 	try {
 		const kept = localStorage.getItem(key);
 
+		// SAFETY: what `JSON.parse` gives is JSON: null, a boolean, a number, a string, or arrays and
+		// objects of them. `decode` reads it as leniently as it was kept.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check that it is JSON would refuse a number past a double's range, which JSON.parse reads as Infinity and this keeps
 		return kept === null ? empty : decode(JSON.parse(kept) as Json);
 	} catch {
 		return empty;

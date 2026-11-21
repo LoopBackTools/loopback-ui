@@ -1,11 +1,4 @@
-import type {
-	Anchor,
-	Approved,
-	ChangesRequested,
-	Entry,
-	Reply,
-	ReviewAsk,
-} from "@loopbacktools/client";
+import type { Anchor, Entry, Reply, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Match } from "effect";
@@ -157,7 +150,7 @@ beforeEach(() => {
 	answer = () => Response.json({ ...review, status: "awaiting_agent" });
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 		if (new URL(url).pathname.endsWith("/reply")) {
-			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+			sent.push({ url, reply: JSON.parse(String(init?.body)) });
 
 			return answer();
 		}
@@ -225,8 +218,12 @@ const requestChanges = async (user: ReturnType<typeof userEvent.setup>) => {
 
 /** The last note the person sent. */
 const lastNote = (): { readonly on: Anchor; readonly text: string } => {
-	const reply = sent.at(-1)?.reply as Approved | ChangesRequested | undefined;
-	const note = reply?.notes?.at(-1);
+	const reply = sent.at(-1)?.reply;
+
+	const note =
+		reply?.outcome === "approved" || reply?.outcome === "changes_requested"
+			? reply.notes?.at(-1)
+			: undefined;
 
 	if (note === undefined) {
 		throw new Error("No note was sent.");
@@ -388,12 +385,9 @@ describe("commenting on a review", () => {
 		const user = userEvent.setup();
 		show();
 		const image = await screen.findByRole("img", { name: "The pricing page" });
-		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-			left: 100,
-			top: 50,
-			width: 400,
-			height: 200,
-		} as DOMRect);
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(100, 50, 400, 200),
+		);
 		await user.pointer({
 			keys: "[MouseLeft]",
 			target: image,
@@ -410,7 +404,7 @@ describe("commenting on a review", () => {
 		const image = await screen.findByRole("img", { name: "The pricing page" });
 		await user.click(image);
 		await comment(user, "Too orange.");
-		const pin = within(image.parentElement as HTMLElement).getByText("1");
+		const pin = within(image.parentElement!).getByText("1");
 		expect(pin).toBeVisible();
 		expect(within(noteCard("d1")).getByText("1")).toBeVisible();
 	});
@@ -488,8 +482,8 @@ describe("commenting on a review", () => {
 		});
 		// From "Run" across the command's Copy button to "Then": words the markdown doesn't hold.
 		const range = document.createRange();
-		range.setStart(screen.getByText("Run this:").firstChild as Text, 0);
-		range.setEnd(screen.getByText("Then wait.").firstChild as Text, 4);
+		range.setStart(screen.getByText("Run this:").firstChild!, 0);
+		range.setEnd(screen.getByText("Then wait.").firstChild!, 4);
 		act(() => {
 			document.getSelection()?.removeAllRanges();
 			document.getSelection()?.addRange(range);

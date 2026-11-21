@@ -38,6 +38,13 @@ import { Lane, PhoneBar } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
 import { queryStems } from "./words.ts";
 
+/** The list card's style: its width, as `--sidebar`, which its classes read. */
+interface SidebarStyle extends CSSProperties {
+	readonly "--sidebar": string;
+}
+
+const sidebarStyle = (width: number): SidebarStyle => ({ "--sidebar": `${width}px` });
+
 /**
  * The list card's right edge, to drag or to focus and move with the arrow keys. It shows itself on
  * hover: an edge and a grip in the label grey (orange means only an agent waiting), and the width
@@ -373,7 +380,7 @@ export function Inbox({
 									}`}
 								>
 									<aside
-										style={{ "--sidebar": `${width}px` } as CSSProperties}
+										style={sidebarStyle(width)}
 										className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
 											rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 										}`}
@@ -398,7 +405,11 @@ export function Inbox({
 											<div className="shrink-0 px-5 pt-3">
 												<Tabs
 													value={filter}
-													onValueChange={(value) => setFilter(value as Filter)}
+													onValueChange={(value) => {
+														// SAFETY: the tabs offer only "all" and "mine", each a filter.
+														// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
+														setFilter(value as Filter);
+													}}
 													tabs={[
 														{ value: "all", label: "Everyone's" },
 														{ value: "mine", label: "My agents'" },

@@ -30,8 +30,6 @@ export default defineConfig({
 	rules: {
 		...cloudflare.rules,
 
-		"typescript/no-unsafe-type-assertion": "off", // migrating
-
 		"oxc/no-accumulating-spread": "error",
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",

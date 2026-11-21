@@ -14,9 +14,9 @@ it("points Tailwind at the code the package ships and at the source it is built 
 	const css = await readFile(join(folder, "styles.css"), "utf8");
 	const sources = [...css.matchAll(/@source\s+"([^"]+)"/g)].map((found) => found[1]);
 
-	const { files } = JSON.parse(await readFile(join(folder, "package.json"), "utf8")) as {
-		readonly files: ReadonlyArray<string>;
-	};
+	const { files }: { readonly files: ReadonlyArray<string> } = JSON.parse(
+		await readFile(join(folder, "package.json"), "utf8"),
+	);
 
 	expect(sources).toContain("./src");
 	expect(sources).toContain("./dist/src");

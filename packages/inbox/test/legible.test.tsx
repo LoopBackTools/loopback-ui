@@ -88,17 +88,20 @@ beforeEach(() => {
 	);
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
 		if (!laid) {
-			return { width: 0, height: 0, x: 0, y: 0 } as DOMRect;
+			return new DOMRect(0, 0, 0, 0);
 		}
 
-		if (this.localName !== "svg") {
-			return { width: 100, height: 20, x: 0, y: 0 } as DOMRect;
+		// The drawing, where this is it: an element named svg is its own closest.
+		const svg = this.closest("svg");
+
+		if (svg !== this) {
+			return new DOMRect(0, 0, 100, 20);
 		}
 
-		const { style } = this as SVGSVGElement;
+		const { style } = svg;
 		const width = Number.parseFloat(style.width) || laidOut;
 
-		return { width, height: Number.parseFloat(style.height) || width / 5, x: 0, y: 0 } as DOMRect;
+		return new DOMRect(0, 0, width, Number.parseFloat(style.height) || width / 5);
 	});
 	Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
 		configurable: true,
@@ -121,8 +124,8 @@ afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	delete (SVGElement.prototype as { getScreenCTM?: unknown }).getScreenCTM;
-	delete (SVGElement.prototype as { getBBox?: unknown }).getBBox;
+	Reflect.deleteProperty(SVGElement.prototype, "getScreenCTM");
+	Reflect.deleteProperty(SVGElement.prototype, "getBBox");
 });
 
 /**
@@ -162,10 +165,13 @@ const drawn = async (
 		?.shadowRoot?.querySelector("svg");
 };
 
+/** The observer a change is told through, as a browser tells it: `Diagram` reads only that it came. */
+const observer: ResizeObserver = { observe() {}, unobserve() {}, disconnect() {} };
+
 /** Tells `Diagram` its box changed, as the browser would, and lets it measure again. */
 const resized = async () => {
 	for (const changed of observers) {
-		changed([], {} as ResizeObserver);
+		changed([], observer);
 	}
 
 	await settle();

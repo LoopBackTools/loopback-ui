@@ -131,7 +131,7 @@ beforeEach(() => {
 			return new Response(null, { status: 404 });
 		}
 
-		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+		sent.push({ url, reply: JSON.parse(String(init?.body)) });
 
 		if (down) {
 			return Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 });
@@ -639,7 +639,7 @@ const closedInTerminal: Permission = {
 	],
 };
 
-const rowAt = (at: number) => screen.getAllByRole("link")[at] as HTMLElement;
+const rowAt = (at: number) => screen.getAllByRole("link")[at]!;
 
 /** The marks drawn beside how it ended, by their paths. */
 const marks = async (said: RegExp) =>

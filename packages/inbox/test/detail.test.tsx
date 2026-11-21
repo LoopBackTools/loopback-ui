@@ -48,7 +48,7 @@ let sent: Array<{ url: string; reply: Reply }> = [];
 beforeEach(() => {
 	sent = [];
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-		sent.push({ url, reply: JSON.parse(init?.body as string) });
+		sent.push({ url, reply: JSON.parse(String(init?.body)) });
 
 		return Response.json({ ...question, status: "closed" });
 	});
@@ -291,6 +291,9 @@ describe("answering on a phone", () => {
 describe("an ask the inbox cannot draw", () => {
 	it("says so, keeps the inbox up, and lets the person dismiss it", async () => {
 		const user = userEvent.setup();
+		// SAFETY: not an Ask at all, deliberately: a review saved half-way, with no content, which is
+		// what this test draws.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse the half-saved ask this test exists to draw
 		const broken = { ...review, id: "r9", prompt: { title: "Saved half-way" } } as Ask;
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		show(broken);

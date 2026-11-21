@@ -78,9 +78,9 @@ const nameOf = (specifier: string) =>
 
 /** The peers a package's package.json declares. */
 const peersOf = async (pkg: string): Promise<ReadonlySet<string>> => {
-	const { peerDependencies } = JSON.parse(
+	const { peerDependencies }: { peerDependencies?: Record<string, string> } = JSON.parse(
 		await readFile(join(root, pkg, "package.json"), "utf8"),
-	) as { peerDependencies?: Record<string, string> };
+	);
 
 	return new Set(Object.keys(peerDependencies ?? {}));
 };
