@@ -46,7 +46,6 @@ export default defineConfig({
 		"react/display-name": "off", // migrating
 		"react/no-unescaped-entities": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating
-		"unicorn/catch-error-name": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
 
 		"oxc/no-accumulating-spread": "error",

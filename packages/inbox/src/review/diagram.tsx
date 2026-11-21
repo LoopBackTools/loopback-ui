@@ -722,8 +722,8 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 	}
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
-	drawing.catch((failure: unknown) => {
-		if (failure instanceof Unloaded && drawings.get(key) === drawing) {
+	drawing.catch((error: unknown) => {
+		if (error instanceof Unloaded && drawings.get(key) === drawing) {
 			drawings.delete(key);
 		}
 	});
