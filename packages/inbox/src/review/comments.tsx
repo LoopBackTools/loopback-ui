@@ -57,7 +57,7 @@ const wordsOf = (text: string): string => {
  */
 const depthIn = (block: Block | undefined, on: Anchor): number => {
 	if (on.quote !== undefined && block?.type === "markdown") {
-		return Math.max(wordsOf(block.text).indexOf(on.quote.replace(/\s+/g, " ").trim()), 0);
+		return Math.max(wordsOf(block.text).indexOf(on.quote.replaceAll(/\s+/g, " ").trim()), 0);
 	}
 	if (on.lines !== undefined) {
 		return on.lines.start;

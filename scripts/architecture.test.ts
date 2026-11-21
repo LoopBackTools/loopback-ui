@@ -107,8 +107,8 @@ const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 const importsIn = async (source: string, file: string): Promise<Array<string>> => {
 	await init();
 	const typesAsValues = source
-		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
-		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
+		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
 	// Assumes formatted code: imports at column 0, ending in semicolons, as oxfmt writes them.
 	const statements = file.endsWith(".tsx")
 		? (

@@ -44,7 +44,7 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 			return undefined;
 		}
 	}
-	const words = selection.toString().replace(/\s+/g, " ").trim();
+	const words = selection.toString().replaceAll(/\s+/g, " ").trim();
 	return words === "" ? undefined : words;
 };
 
@@ -189,7 +189,7 @@ export const notesOf = (node: unknown): ReadonlyArray<string> => {
 };
 
 /** Whitespace as a reader sees it: each run one space, none at the ends. */
-const collapse = (words: string): string => words.replace(/\s+/g, " ").trim();
+const collapse = (words: string): string => words.replaceAll(/\s+/g, " ").trim();
 
 /**
  * An element's words as a reader sees them, and where each of their characters is in its texts.

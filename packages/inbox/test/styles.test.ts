@@ -39,8 +39,8 @@ const drawnWith = async (): Promise<ReadonlyArray<string>> => {
 /** A file's text with its comments blanked out, line for line, so line numbers still hold. */
 const withoutComments = (text: string): string =>
 	text
-		.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "))
-		.replace(/(^|\s)\/\/.*$/gm, "$1");
+		.replaceAll(/\/\*[\s\S]*?\*\//g, (comment) => comment.replaceAll(/[^\n]/g, " "))
+		.replaceAll(/(^|\s)\/\/.*$/gm, "$1");
 
 /** Each line, as "file:line: text", where `pattern` matches. */
 const offenders = async (

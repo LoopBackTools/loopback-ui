@@ -49,7 +49,6 @@ export default defineConfig({
 		"unicorn/catch-error-name": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
 		"unicorn/prefer-at": "off", // migrating
-		"unicorn/prefer-string-replace-all": "off", // migrating
 
 		"oxc/no-accumulating-spread": "error",
 		"anti-slop/no-array-filter-map": "off", // migrating

@@ -89,7 +89,7 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 		return made;
 	};
 
-	const rows = diff.replace(/\r\n/g, "\n").split("\n");
+	const rows = diff.replaceAll("\r\n", "\n").split("\n");
 	for (const [at, raw] of rows.entries()) {
 		// A hunk is done once its range's lines have all come, though an agent's own hunk may say
 		// too few: its lines carry on until something else starts.

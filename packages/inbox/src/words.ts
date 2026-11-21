@@ -26,7 +26,7 @@ export const splitWords = (text: string): ReadonlyArray<string> =>
 
 /** A word without its accents and in lower case, as `unicode61` holds it (`remove_diacritics`). */
 export const fold = (word: string): string =>
-	word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+	word.normalize("NFD").replaceAll(/\p{M}/gu, "").toLowerCase();
 
 const encoder = new TextEncoder();
 
@@ -104,7 +104,7 @@ const shownOf = (node: MarkdownNode): string => {
 };
 
 /** Whitespace as a reader sees it: each run one space, none at either end. */
-const collapsed = (text: string): string => text.replace(/\s+/g, " ").trim();
+const collapsed = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
 /**
  * The lines markdown reads as, block by block, as it is drawn: each paragraph and heading one line,

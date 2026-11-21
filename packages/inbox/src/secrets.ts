@@ -56,7 +56,7 @@ const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
 		}
 	}
 	// Links blanked out, each character for a space, so a run's place is still its place in `text`.
-	const unlinked = text.replace(LINK, (link) => " ".repeat(link.length));
+	const unlinked = text.replaceAll(LINK, (link) => " ".repeat(link.length));
 	for (const match of unlinked.matchAll(RUN)) {
 		const run = match[0];
 		if (COMMIT.test(run) || !keyLike(run) || entropy(run) < 3.5) {
@@ -96,7 +96,7 @@ export const withoutSecrets = (text: string): string => {
 	}
 	kept += text.slice(from);
 	return kept
-		.replace(/[ \t]{2,}/g, " ")
-		.replace(/[ \t]+$/gm, "")
+		.replaceAll(/[ \t]{2,}/g, " ")
+		.replaceAll(/[ \t]+$/gm, "")
 		.trim();
 };

@@ -107,7 +107,7 @@ const titleOf = (text: string): string => {
 		}
 		const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
 		if (heading !== undefined && heading.trim() !== "") {
-			const words = Array.from(heading.replace(/\s+/g, " ").trim());
+			const words = Array.from(heading.replaceAll(/\s+/g, " ").trim());
 			return words.length <= 200 ? words.join("") : `${words.slice(0, 199).join("")}\u2026`;
 		}
 	}
@@ -144,7 +144,7 @@ const wordsWritten = (lines: ReadonlyArray<string>): Array<string> => {
 		} else if (line.trim() !== "" && !/^\s/.test(line)) {
 			list = undefined;
 		}
-		return wordsIn(words.replace(/^\s*[-*+]\s+/, "").replace(/\[\^\d+\]:?/g, " "));
+		return wordsIn(words.replace(/^\s*[-*+]\s+/, "").replaceAll(/\[\^\d+\]:?/g, " "));
 	});
 };
 

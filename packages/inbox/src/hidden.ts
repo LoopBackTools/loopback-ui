@@ -205,7 +205,7 @@ const withoutTitle =
 		if (!(heading.children ?? []).every((child) => child.type === "text")) {
 			return;
 		}
-		if (textOf(heading).replace(/\s+/g, " ").trim() === title) {
+		if (textOf(heading).replaceAll(/\s+/g, " ").trim() === title) {
 			tree.children.splice(0, 1);
 		}
 	};

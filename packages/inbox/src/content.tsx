@@ -204,7 +204,7 @@ const BLOCKS = new Set([
 const NOT_ITS_WORDS = new Set(["ul", "ol", "pre", "blockquote"]);
 
 /** Whitespace as a reader sees it: each run one space, none at the ends. */
-const collapse = (words: string): string => words.replace(/\s+/g, " ").trim();
+const collapse = (words: string): string => words.replaceAll(/\s+/g, " ").trim();
 
 /**
  * Numbers an action's steps (every list item, in order, from 0, a step's own steps after it) and
