@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import type { JsonObject } from "./json.ts";
+import type { Json, JsonObject } from "./json.ts";
 
 /*
  * What a value the inbox doesn't type itself turns out to be: JSON a page kept or a hook passed, a
@@ -19,8 +19,11 @@ export const isFiniteNumber: (value: unknown) => value is number = Schema.is(Sch
 /** Whether a value is `true` or `false`. */
 export const isBoolean: (value: unknown) => value is boolean = Schema.is(Schema.Boolean);
 
+/** Whether a value is an object of fields by name: neither `null` nor an array. */
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
 /**
- * Whether a value is a JSON object: neither `null` nor an array, and JSON all through, as anything
- * `JSON.parse` gives is.
+ * Whether a JSON value is an object: neither `null` nor an array. Its fields are JSON as they are,
+ * so none is checked: an infinite number, as `JSON.parse` reads one past a double's range, included.
  */
-export const isJsonObject: (value: unknown) => value is JsonObject = Schema.is(Schema.JsonObject);
+export const isJsonObject = (value: Json | undefined): value is JsonObject => isRecord(value);
