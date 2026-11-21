@@ -142,15 +142,13 @@ describe("an inbox inside a host's app", () => {
 		show(client, navigation("q1"));
 		await screen.findAllByText("First?");
 
-		act(() => screen.getByRole("button", { name: "The host's own button" }).focus());
+		const hostButton = screen.getByRole("button", { name: "The host's own button" });
+		act(() => hostButton.focus());
 		await user.keyboard("1");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(replies).toEqual([]);
 
-		// SAFETY: what has focus is an HTML or SVG element, the host's button as focused above, and
-		// either's blur takes focus off it.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowing it needs instanceof, which no-instanceof refuses, and would skip blurring a focused SVG element, which this blurs as well
-		act(() => (document.activeElement as HTMLElement).blur());
+		act(() => hostButton.blur());
 		await user.keyboard("1");
 		await waitFor(() => expect(replies).toHaveLength(1));
 	});
