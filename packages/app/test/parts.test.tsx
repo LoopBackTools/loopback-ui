@@ -302,7 +302,7 @@ describe("options", () => {
 						label: "Share to help improve Loopback",
 						description: (
 							<>
-								Scrubbed of secrets. <a href="/privacy">How it's used</a>
+								Scrubbed of secrets. <a href="/privacy">How it&apos;s used</a>
 							</>
 						),
 					},

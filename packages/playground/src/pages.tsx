@@ -54,10 +54,10 @@ export function Settings() {
 				title="Share questions and answers"
 				description={
 					<>
-						Off by default. When it's on, the text of what agents ask here and how people reply is
-						shared with Loopback to help improve it. It's scrubbed of secrets such as keys and
-						passwords, then encrypted under a key kept for this workspace. Turning it off deletes
-						that key, which makes everything shared unreadable within 30 days.{" "}
+						Off by default. When it&apos;s on, the text of what agents ask here and how people reply
+						is shared with Loopback to help improve it. It&apos;s scrubbed of secrets such as keys
+						and passwords, then encrypted under a key kept for this workspace. Turning it off
+						deletes that key, which makes everything shared unreadable within 30 days.{" "}
 						<a href="https://loopback.tools/privacy">Privacy policy</a>
 					</>
 				}

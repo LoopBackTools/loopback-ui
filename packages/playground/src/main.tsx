@@ -175,7 +175,7 @@ const App = createLoopbackApp({
 							description: (
 								<>
 									Scrubbed of secrets and encrypted. Owners can turn it off in settings at any time.{" "}
-									<a href="https://loopback.tools/privacy">How it's used</a>
+									<a href="https://loopback.tools/privacy">How it&apos;s used</a>
 								</>
 							),
 						},

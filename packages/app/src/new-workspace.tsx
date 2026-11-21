@@ -77,7 +77,7 @@ export function NewWorkspaceDialog({
 							New workspace
 						</DialogTitle>
 						<DialogDescription className="text-[16px] leading-6 text-kumo-subtle">
-							Its own inbox, people and agents. Invite people once it's made.
+							Its own inbox, people and agents. Invite people once it&apos;s made.
 						</DialogDescription>
 					</div>
 					{failed === null ? null : (

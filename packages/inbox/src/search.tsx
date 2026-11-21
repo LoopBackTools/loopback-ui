@@ -667,7 +667,7 @@ export function SearchPanel() {
 						className={`flex items-start gap-2 pb-3 text-[15px] leading-[22px] text-kumo-default ${wide ? "px-5" : ""}`}
 					>
 						<WarningCircle aria-hidden size={18} className="mt-0.5 shrink-0" />
-						The search didn't load: {failure}
+						The search didn&apos;t load: {failure}
 					</p>
 				)}
 				{request === null || (failure !== undefined && results.length === 0) ? null : loading &&

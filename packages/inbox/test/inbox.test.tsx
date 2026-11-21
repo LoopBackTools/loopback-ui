@@ -67,7 +67,7 @@ const show = (client: InboxClient, nav: InboxNavigation) =>
 	render(
 		<RegistryProvider>
 			<InboxProvider client={client}>
-				<button type="button">The host's own button</button>
+				<button type="button">The host&apos;s own button</button>
 				<div style={{ height: 600 }}>
 					<Inbox {...nav} />
 				</div>

@@ -583,7 +583,7 @@ export function BlockView({
 		case "unknown":
 			return (
 				<p className="text-[15px] leading-[22px] text-kumo-subtle">
-					Part of this came from a newer version of Loopback and can't be shown here.
+					Part of this came from a newer version of Loopback and can&apos;t be shown here.
 				</p>
 			);
 	}

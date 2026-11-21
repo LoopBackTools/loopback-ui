@@ -43,7 +43,6 @@ export default defineConfig({
 		"quality/no-unknown-returns": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
 		"react/display-name": "off", // migrating
-		"react/no-unescaped-entities": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
 

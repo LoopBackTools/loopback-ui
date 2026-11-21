@@ -232,7 +232,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 				className="shrink-0 text-(--loopback-caution-mark,#f2b65a)"
 			/>
 			<span className="min-w-0 flex-1 text-[15px] leading-[22px] text-(--loopback-caution-text,#f7d8a0)">
-				That looks like a secret. Replies are stored, so it's safer left out.
+				That looks like a secret. Replies are stored, so it&apos;s safer left out.
 			</span>
 			<button
 				type="button"
@@ -256,7 +256,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 					aside={
 						cant ? (
 							<span className="text-[15px] leading-5 font-semibold text-kumo-default">
-								Can't do this
+								Can&apos;t do this
 							</span>
 						) : count > 0 ? (
 							`${ticked} of ${count} ${count === 1 ? "step" : "steps"} ticked`
@@ -312,7 +312,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 										disabled={busy}
 										onClick={() => turn(true)}
 									>
-										Can't do this
+										Can&apos;t do this
 									</DockButton>
 								</>
 							) : null}

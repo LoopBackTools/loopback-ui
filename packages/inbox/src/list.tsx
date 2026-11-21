@@ -351,7 +351,7 @@ function Unloaded() {
 			className="flex items-center gap-2 px-5 text-[14px] leading-5 text-kumo-default"
 		>
 			<WarningCircle aria-hidden size={16} className="shrink-0" />
-			Some asks didn't load.
+			Some asks didn&apos;t load.
 			<button
 				type="button"
 				disabled={trying}
