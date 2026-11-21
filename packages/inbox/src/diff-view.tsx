@@ -1,6 +1,7 @@
 import type { Block } from "@loopbacktools/client";
 import { Fragment, memo, useState } from "react";
-import { type DiffFile, diffFiles, hiddenBetween, splitPath } from "./diff.ts";
+import { diffFiles, hiddenBetween, splitPath } from "./diff.ts";
+import type { DiffFile } from "./diff.ts";
 import { PlainCode } from "./review/code.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;

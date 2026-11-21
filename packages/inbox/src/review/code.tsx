@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 
 /**
  * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column

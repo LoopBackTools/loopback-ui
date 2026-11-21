@@ -17,7 +17,8 @@ import {
 	Plus,
 	SignOut,
 } from "@phosphor-icons/react";
-import { forwardRef, type ComponentPropsWithoutRef, useCallback, useState } from "react";
+import { forwardRef, useCallback, useState } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { connectPath, workspacePath } from "./paths.ts";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";

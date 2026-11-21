@@ -4,13 +4,8 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	Inbox,
-	type InboxClient,
-	type InboxNavigation,
-	InboxProvider,
-	Sheet,
-} from "../src/index.ts";
+import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
+import type { InboxClient, InboxNavigation } from "../src/index.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience } from "./host.tsx";
 

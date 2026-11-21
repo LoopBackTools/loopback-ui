@@ -36,7 +36,6 @@ export default defineConfig({
 		"no-promise-executor-return": "off", // migrating
 		"@nkzw/no-instanceof": "off", // migrating
 		"@nkzw/require-use-effect-arguments": "off", // migrating
-		"import/consistent-type-specifier-style": "off", // migrating
 		"quality/no-array-filter-map": "off", // migrating
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating

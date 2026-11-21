@@ -1,17 +1,16 @@
 import { Loader, Text } from "@cloudflare/kumo";
-import {
-	type Choice,
-	hasWords,
-	plainText,
-	type Question,
-	type QuestionAnswer,
-	type QuestionAsk,
-	questionKey,
-	type ReplyBody,
+import { hasWords, plainText, questionKey } from "@loopbacktools/client";
+import type {
+	Choice,
+	Question,
+	QuestionAnswer,
+	QuestionAsk,
+	ReplyBody,
 } from "@loopbacktools/client";
 import { PaperPlaneRight } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { type ReactNode, type Ref, use, useEffect, useId, useRef, useState } from "react";
+import { use, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";

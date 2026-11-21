@@ -1,24 +1,22 @@
 import {
-	type Anchor,
 	anchorProblem,
-	type Approved,
-	type Block,
-	type ChangesRequested,
 	foldNotes,
 	hasWords,
-	type NoteTree,
-	type PermissionMode,
 	regionAt,
-	type ReplyBody,
-	type ReviewAsk,
 	verdictProblem,
+} from "@loopbacktools/client";
+import type {
+	Anchor,
+	Approved,
+	Block,
+	ChangesRequested,
+	NoteTree,
+	PermissionMode,
+	ReplyBody,
+	ReviewAsk,
 } from "@loopbacktools/client";
 import { ChatText, Check, WarningCircle } from "@phosphor-icons/react";
 import {
-	type ComponentType,
-	type MouseEvent,
-	type ReactNode,
-	type RefObject,
 	useCallback,
 	useEffect,
 	useId,
@@ -28,7 +26,9 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { type BlockHooks, BlockView, BODY, Prose } from "../content.tsx";
+import type { ComponentType, MouseEvent, ReactNode, RefObject } from "react";
+import { BlockView, BODY, Prose } from "../content.tsx";
+import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
@@ -44,22 +44,21 @@ import {
 	commentsOf,
 	countsOf,
 	numbered,
-	type Placed,
 	pinsOf,
 	ResolvedFold,
 	RoundHeading,
 } from "../review/comments.tsx";
+import type { Placed } from "../review/comments.tsx";
 import { approvalProblem, useReviewDraft, verdictOf } from "../review/draft.ts";
 import {
-	type Composing,
 	ComposingContext,
 	DroppedNotice,
 	LayoutSwitch,
 	NoteCard,
 	Pin,
-	type ReviewLayout,
 	useReviewLayout,
 } from "../review/notes.tsx";
+import type { Composing, ReviewLayout } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 

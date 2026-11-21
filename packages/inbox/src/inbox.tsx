@@ -1,33 +1,22 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
 import type { Ask } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
-import {
-	type CSSProperties,
-	type KeyboardEvent,
-	type PointerEvent,
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { askKey, needsYou } from "./asks.ts";
 import {
-	type InboxNavigation,
 	NavigationContext,
 	RailContext,
 	RootContext,
 	SearchContext,
-	type SearchFrom,
-	type SearchState,
 	SidebarContext,
 	useClient,
 	useInbox,
 } from "./context.tsx";
+import type { InboxNavigation, SearchFrom, SearchState } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
-	type Filter,
 	focusOf,
 	nextAfter,
 	onlyMine,
@@ -39,6 +28,7 @@ import {
 	useSidebarWidth,
 	useWide,
 } from "./hooks.ts";
+import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";

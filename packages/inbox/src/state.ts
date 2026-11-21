@@ -1,17 +1,17 @@
-import {
-	type ApiError,
-	type Ask,
-	type AskRef,
-	type AudienceApi,
-	initialInbox,
-	type InboxState,
-	type LoopbackApi,
-	RECENT_LIMIT,
-	type ReplyBody,
-	type Whoami,
+import { initialInbox, RECENT_LIMIT } from "@loopbacktools/client";
+import type {
+	ApiError,
+	Ask,
+	AskRef,
+	AudienceApi,
+	InboxState,
+	LoopbackApi,
+	ReplyBody,
+	Whoami,
 } from "@loopbacktools/client";
 import { Effect, Schedule, Stream } from "effect";
-import { Atom, type AsyncResult } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
+import type { AsyncResult } from "effect/reactivity";
 import { askKey, refOfKey } from "./asks.ts";
 
 /** The client the inbox reads and answers through: revision 4's, with the pages of its lists. */

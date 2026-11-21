@@ -1,13 +1,8 @@
 import type { Block } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { pointOf } from "../src/review/anchor.ts";
-import {
-	approvalProblem,
-	type DraftNote,
-	keptOnVersion,
-	type ReviewDraft,
-	verdictOf,
-} from "../src/review/draft.ts";
+import { approvalProblem, keptOnVersion, verdictOf } from "../src/review/draft.ts";
+import type { DraftNote, ReviewDraft } from "../src/review/draft.ts";
 
 /** A draft on version 1 of a review, with `parts` written. */
 const draft = (parts: Partial<ReviewDraft> = {}): ReviewDraft => ({

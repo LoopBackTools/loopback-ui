@@ -1,10 +1,12 @@
 import type { ApiError, Ask, Block, UpdateAsk } from "@loopbacktools/client";
 import { Check, WarningCircle } from "@phosphor-icons/react";
 import { Effect } from "effect";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { type InboxClient, useClient } from "../context.tsx";
+import { useClient } from "../context.tsx";
+import type { InboxClient } from "../context.tsx";
 import { AskBackButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";

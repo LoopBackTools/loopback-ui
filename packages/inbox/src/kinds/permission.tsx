@@ -1,10 +1,7 @@
-import {
-	type PermissionRequest,
-	type QuestionAsk,
-	questionKey,
-	type ReplyBody,
-} from "@loopbacktools/client";
-import { type ReactNode, useId, useMemo, useRef } from "react";
+import { questionKey } from "@loopbacktools/client";
+import type { PermissionRequest, QuestionAsk, ReplyBody } from "@loopbacktools/client";
+import { useId, useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 import { ALLOW, DENY, headline } from "../asks.ts";
 import { DiffBlock } from "../diff-view.tsx";
 import {

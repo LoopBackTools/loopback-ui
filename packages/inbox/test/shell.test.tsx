@@ -1,11 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
-import {
-	type Ask,
-	type AskRef,
-	type InboxState,
-	make,
-	type QuestionAsk,
-} from "@loopbacktools/client";
+import { make } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState, QuestionAsk } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";

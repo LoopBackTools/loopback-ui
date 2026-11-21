@@ -1,8 +1,12 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { type AudienceApi, type InboxState, make } from "@loopbacktools/client";
-import { Effect, type Stream } from "effect";
-import { type ReactNode, useState } from "react";
-import { type InboxNavigation, InboxProvider, NavigationContext } from "../src/context.tsx";
+import { make } from "@loopbacktools/client";
+import type { AudienceApi, InboxState } from "@loopbacktools/client";
+import { Effect } from "effect";
+import type { Stream } from "effect";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { InboxProvider, NavigationContext } from "../src/context.tsx";
+import type { InboxNavigation } from "../src/context.tsx";
 
 /**
  * What a test's own client answers of what revision 4 adds beside `LoopbackApi`: no page more to

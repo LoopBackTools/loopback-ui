@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { Actor, Ask, Whoami } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
-import { type Moves, movesOf, type Shared } from "./asks.ts";
+import { movesOf } from "./asks.ts";
+import type { Moves, Shared } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import { whoamiAtom } from "./state.ts";
 

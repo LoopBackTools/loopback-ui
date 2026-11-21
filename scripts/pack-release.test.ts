@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type PackOptions, PackRefusal } from "@loopbacktools/server/release";
+import { PackRefusal } from "@loopbacktools/server/release";
+import type { PackOptions } from "@loopbacktools/server/release";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { packReleaseAt } from "./pack-release.ts";
 import { uiLine } from "./ui-line.ts";

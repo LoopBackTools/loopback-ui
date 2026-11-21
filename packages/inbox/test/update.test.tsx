@@ -1,4 +1,5 @@
-import { type Ask, type InboxState, make, type Reply, type UpdateAsk } from "@loopbacktools/client";
+import { make } from "@loopbacktools/client";
+import type { Ask, InboxState, Reply, UpdateAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

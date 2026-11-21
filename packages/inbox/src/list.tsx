@@ -5,15 +5,16 @@ import {
 	ChatCircleDots,
 	CheckSquare,
 	Eye,
-	type IconWeight,
 	Megaphone,
 	Question,
 	Shield,
 	WarningCircle,
 } from "@phosphor-icons/react";
+import type { IconWeight } from "@phosphor-icons/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Exit } from "effect";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, useState } from "react";
+import type { ReactNode } from "react";
 import {
 	askKey,
 	editedAt,

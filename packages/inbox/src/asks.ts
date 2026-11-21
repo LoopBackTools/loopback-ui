@@ -1,17 +1,15 @@
-import {
-	type Actor,
-	type Ask,
-	type AskRef,
-	askKey,
-	type Audience,
-	hasWords,
-	type InboxState,
-	type PermissionRequest,
-	permissionsOf,
-	type QuestionAsk,
-	type Reply,
-	type ReviewAsk,
-	type UnknownAsk,
+import { askKey, hasWords, permissionsOf } from "@loopbacktools/client";
+import type {
+	Actor,
+	Ask,
+	AskRef,
+	Audience,
+	InboxState,
+	PermissionRequest,
+	QuestionAsk,
+	Reply,
+	ReviewAsk,
+	UnknownAsk,
 } from "@loopbacktools/client";
 
 /** An ask of a kind this page knows how to draw. */

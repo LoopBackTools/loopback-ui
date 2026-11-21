@@ -1,8 +1,10 @@
 import type { DiagramBlock } from "@loopbacktools/client";
 import type { MermaidConfig } from "mermaid";
-import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { CodeLines } from "./code.tsx";
-import { type DotAnswer, type DotAsked, FONT } from "./dot.ts";
+import { FONT } from "./dot.ts";
+import type { DotAnswer, DotAsked } from "./dot.ts";
 import { Caption } from "./media.tsx";
 
 /**

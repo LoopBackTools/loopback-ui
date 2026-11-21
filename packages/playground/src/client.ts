@@ -1,16 +1,16 @@
-import {
-	ApiError,
-	type Ask,
-	type AskPage,
-	type AskRef,
-	askKey,
-	type Audience,
-	type Entry,
-	type Group,
-	type InboxState,
-	type ReplyBody,
+import { ApiError, askKey } from "@loopbacktools/client";
+import type {
+	Ask,
+	AskPage,
+	AskRef,
+	Audience,
+	Entry,
+	Group,
+	InboxState,
+	ReplyBody,
 } from "@loopbacktools/client";
-import { type InboxClient, needsYou } from "@loopbacktools/inbox";
+import { needsYou } from "@loopbacktools/inbox";
+import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import { ME, fixtures as teamFixtures } from "./fixtures.ts";
 

@@ -1,12 +1,5 @@
-import {
-	type Anchor,
-	anchorProblem,
-	type Approved,
-	type Block,
-	type ChangesRequested,
-	hasWords,
-	type ReviewAsk,
-} from "@loopbacktools/client";
+import { anchorProblem, hasWords } from "@loopbacktools/client";
+import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
 import { contentAt } from "./rounds.ts";

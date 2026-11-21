@@ -6,13 +6,13 @@ import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	type CreateWorkspace,
-	createLoopbackApp,
-	type Extensions,
-	type LoopbackAppOptions,
-	type SignedIn,
-	type WorkspaceSummary,
+import { createLoopbackApp } from "../src/index.ts";
+import type {
+	CreateWorkspace,
+	Extensions,
+	LoopbackAppOptions,
+	SignedIn,
+	WorkspaceSummary,
 } from "../src/index.ts";
 import { loadPage } from "../src/location.ts";
 import { commandParts, Page, Section } from "../src/page.tsx";

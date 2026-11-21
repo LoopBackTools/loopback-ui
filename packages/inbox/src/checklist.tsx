@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Components } from "react-markdown";
-import { classesOf, elementOf, type HastElement, type HastNode, isTag } from "./hast.ts";
+import { classesOf, elementOf, isTag } from "./hast.ts";
+import type { HastElement, HastNode } from "./hast.ts";
 
 /**
  * How far along an item of a live checklist is: done, as the agent ticked it; in progress, the first

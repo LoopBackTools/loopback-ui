@@ -14,7 +14,8 @@ import { Effect, Stream } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Inbox, type InboxClient, InboxProvider } from "../src/index.ts";
+import { Inbox, InboxProvider } from "../src/index.ts";
+import type { InboxClient } from "../src/index.ts";
 import { Host, noAudience } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

@@ -1,9 +1,11 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
-import { createContext, type ReactNode, type Ref, use, useId, useRef, useState } from "react";
+import { createContext, use, useId, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { useInboxKeys } from "./context.tsx";
 import { BottomSheet } from "./sheet.tsx";
-import { type ButtonTone, buttonTone } from "./tone.ts";
+import { buttonTone } from "./tone.ts";
+import type { ButtonTone } from "./tone.ts";
 
 /** What failed when a reply was sent, or why it can't be, in the person's terms. */
 export interface Failure {

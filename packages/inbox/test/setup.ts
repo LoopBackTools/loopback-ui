@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { answerDot, type DotAsked } from "../src/review/dot.ts";
+import { answerDot } from "../src/review/dot.ts";
+import type { DotAsked } from "../src/review/dot.ts";
 
 // Kumo's tabs measure where their indicator goes; jsdom has no layout to observe.
 globalThis.ResizeObserver ??= class {

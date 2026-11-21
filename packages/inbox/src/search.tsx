@@ -7,13 +7,13 @@ import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { askKey, headline, outcomeOf } from "./asks.ts";
 import {
 	AskLink,
-	type SearchFilter,
 	SearchContext,
 	useClient,
 	useInbox,
 	useNavigation,
 	useSearch,
 } from "./context.tsx";
+import type { SearchFilter } from "./context.tsx";
 import { placed } from "./hits.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { knownAtom, shownCopy, useListed, useRemember } from "./known.ts";
@@ -21,7 +21,8 @@ import { KindIcon, Waiting } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
-import { marked, type Matched, matchedLine, queryStems } from "./words.ts";
+import { marked, matchedLine, queryStems } from "./words.ts";
+import type { Matched } from "./words.ts";
 
 export { type SearchFilter, useSearch } from "./context.tsx";
 

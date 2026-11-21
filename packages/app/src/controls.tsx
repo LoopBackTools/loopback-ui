@@ -1,6 +1,8 @@
 import { Loader } from "@cloudflare/kumo";
-import { type ButtonTone, buttonTone } from "@loopbacktools/inbox";
-import { type ComponentPropsWithoutRef, type ReactNode, useId } from "react";
+import { buttonTone } from "@loopbacktools/inbox";
+import type { ButtonTone } from "@loopbacktools/inbox";
+import { useId } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link } from "react-router";
 
 /**

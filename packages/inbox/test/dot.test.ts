@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { answerDot, type DotAnswer } from "../src/review/dot.ts";
+import { answerDot } from "../src/review/dot.ts";
+import type { DotAnswer } from "../src/review/dot.ts";
 
 // Graphviz that can't be loaded where the worker runs: its chunk failed, or a page's policy forbids
 // compiling its WebAssembly.

@@ -1,11 +1,5 @@
-import {
-	type Ask,
-	type Block,
-	type Entry,
-	hasWords,
-	type Question,
-	questionKey,
-} from "@loopbacktools/client";
+import { hasWords, questionKey } from "@loopbacktools/client";
+import type { Ask, Block, Entry, Question } from "@loopbacktools/client";
 import remarkGfm from "remark-gfm";
 import { headline } from "./asks.ts";
 import remarkParse from "remark-parse";

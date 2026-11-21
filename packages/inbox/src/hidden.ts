@@ -4,7 +4,8 @@ import { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
-import { type PluggableList, unified } from "unified";
+import { unified } from "unified";
+import type { PluggableList } from "unified";
 import type { HastNode } from "./hast.ts";
 
 /**

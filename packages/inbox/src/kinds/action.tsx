@@ -1,8 +1,10 @@
 import type { ActionAsk, ReplyBody } from "@loopbacktools/client";
 import { Check, Prohibit, Warning } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { lastChange } from "../asks.ts";
-import { BODY, Prose, type Ticks } from "../content.tsx";
+import { BODY, Prose } from "../content.tsx";
+import type { Ticks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";

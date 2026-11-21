@@ -1,17 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type AskRef, initialInbox, type InboxState, type Update } from "@loopbacktools/client";
+import { initialInbox } from "@loopbacktools/client";
+import type { AskRef, InboxState, Update } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
-import {
-	type ComponentProps,
-	createContext,
-	type ReactNode,
-	type RefObject,
-	use,
-	useEffect,
-	useLayoutEffect,
-} from "react";
-import { type KnownAsk, refOf } from "./asks.ts";
-import { type InboxClient, inboxAtom, updateAtom } from "./state.ts";
+import { createContext, use, useEffect, useLayoutEffect } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
+import { refOf } from "./asks.ts";
+import type { KnownAsk } from "./asks.ts";
+import { inboxAtom, updateAtom } from "./state.ts";
+import type { InboxClient } from "./state.ts";
 
 export type { InboxClient };
 

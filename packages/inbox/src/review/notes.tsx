@@ -1,14 +1,15 @@
-import {
-	type Actor,
-	type Anchor,
-	type Block,
-	hasWords,
-	type NoteNode,
-	type NoteTurn,
-	type ReviewAsk,
-	type Spot,
+import { hasWords } from "@loopbacktools/client";
+import type {
+	Actor,
+	Anchor,
+	Block,
+	NoteNode,
+	NoteTurn,
+	ReviewAsk,
+	Spot,
 } from "@loopbacktools/client";
-import { createContext, Fragment, type KeyboardEvent, type ReactNode, use, useState } from "react";
+import { createContext, Fragment, use, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { fit } from "../dock.tsx";
 import { age, useNow, useWide } from "../hooks.ts";
 import {

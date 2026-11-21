@@ -5,7 +5,6 @@ import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/rea
 import { Cause, Exit } from "effect";
 import {
 	Component,
-	type ReactNode,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -13,7 +12,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { askKey, isPermission, isPlan, type KnownAsk, mayDismiss } from "./asks.ts";
+import type { ReactNode } from "react";
+import { askKey, isPermission, isPlan, mayDismiss } from "./asks.ts";
+import type { KnownAsk } from "./asks.ts";
 import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
@@ -24,7 +25,8 @@ import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import { reloadPage } from "./page.ts";
 import { useMe } from "./people.tsx";
-import { FailureContext, type Shown } from "./send.ts";
+import { FailureContext } from "./send.ts";
+import type { Shown } from "./send.ts";
 import { replyAtom } from "./state.ts";
 
 const nothing = () => {};

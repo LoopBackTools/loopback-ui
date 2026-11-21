@@ -1,4 +1,5 @@
-import { anchorProblem, type Block, type NoteNode, type ReviewAsk } from "@loopbacktools/client";
+import { anchorProblem } from "@loopbacktools/client";
+import type { Block, NoteNode, ReviewAsk } from "@loopbacktools/client";
 
 /**
  * Where an earlier round's note sits in the version shown: the first block whose text holds its

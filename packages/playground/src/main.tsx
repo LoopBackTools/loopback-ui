@@ -1,5 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { Action, createLoopbackApp, Notice, type WorkspaceSummary } from "@loopbacktools/app";
+import { Action, createLoopbackApp, Notice } from "@loopbacktools/app";
+import type { WorkspaceSummary } from "@loopbacktools/app";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { Stream } from "effect";

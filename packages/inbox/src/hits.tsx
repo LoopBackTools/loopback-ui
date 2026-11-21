@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 import type { HastElement, HastNode } from "./hast.ts";
-import { marked, type Matched } from "./words.ts";
+import { marked } from "./words.ts";
+import type { Matched } from "./words.ts";
 
 /**
  * The words a search looked for, as their stems, while the ask on screen was opened from its

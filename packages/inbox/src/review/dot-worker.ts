@@ -1,4 +1,5 @@
-import { answerDot, type DotAnswer, type DotAsked } from "./dot.ts";
+import { answerDot } from "./dot.ts";
+import type { DotAnswer, DotAsked } from "./dot.ts";
 
 /** The worker's own scope, as far as answering the page goes. */
 const scope = globalThis as unknown as {

@@ -1,5 +1,6 @@
 import type { Reply } from "@loopbacktools/client";
-import { type ReactNode, use } from "react";
+import { use } from "react";
+import type { ReactNode } from "react";
 import {
 	allowsCall,
 	cantBefore,
@@ -7,10 +8,10 @@ import {
 	endingOf,
 	isPermission,
 	isPlan,
-	type KnownAsk,
 	lastChange,
 	waitingOf,
 } from "./asks.ts";
+import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";

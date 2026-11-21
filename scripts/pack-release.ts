@@ -12,7 +12,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type PackOptions, PackRefusal, packRelease } from "@loopbacktools/server/release";
+import { PackRefusal, packRelease } from "@loopbacktools/server/release";
+import type { PackOptions } from "@loopbacktools/server/release";
 import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
 
 /**

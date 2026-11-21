@@ -1,5 +1,6 @@
 import { useAtomSet } from "@effect/atom-react";
-import { ApiError, type ReplyBody } from "@loopbacktools/client";
+import { ApiError } from "@loopbacktools/client";
+import type { ReplyBody } from "@loopbacktools/client";
 import { Cause, Exit } from "effect";
 import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";

@@ -1,13 +1,7 @@
-import {
-	type Anchor,
-	type Block,
-	hasWords,
-	type NoteNode,
-	type NoteTree,
-	plainText,
-	type ReviewAsk,
-} from "@loopbacktools/client";
-import { Fragment, type KeyboardEvent, type ReactNode, use, useId, useState } from "react";
+import { hasWords, plainText } from "@loopbacktools/client";
+import type { Anchor, Block, NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
+import { Fragment, use, useId, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { isMe, useMe } from "../people.tsx";
 import { BottomSheet } from "../sheet.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";

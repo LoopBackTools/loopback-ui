@@ -1,6 +1,7 @@
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
-import { fold, marked, type Matched, matchedLine, queryStems, splitWords } from "../src/words.ts";
+import { fold, marked, matchedLine, queryStems, splitWords } from "../src/words.ts";
+import type { Matched } from "../src/words.ts";
 import { answeredHost, answeredMany, before, ME, neonAction, neonPlan, titleOnly } from "./neon.ts";
 
 /** A matched line as it reads. */

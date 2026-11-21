@@ -1,6 +1,7 @@
 import type { Block, PermissionMode, ReviewAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
 	AskBackButton,
 	DismissButton,
@@ -14,13 +15,8 @@ import { codePoint, hiddenLines, UNSEEN } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
-import {
-	type ClosedParts,
-	Commented,
-	dockAside,
-	useVerdicts,
-	type VerdictDockProps,
-} from "./review.tsx";
+import { Commented, dockAside, useVerdicts } from "./review.tsx";
+import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
 /**
  * The modes Claude Code may work in once its plan is approved, as D27-0 offers them under "After you

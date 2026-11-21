@@ -1,6 +1,7 @@
 import { Banner, Dialog, DialogDescription, DialogRoot, DialogTitle } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { Action, Field, Options } from "./controls.tsx";
 import type { CreateWorkspace, WorkspaceChoice } from "./ports.ts";
 
