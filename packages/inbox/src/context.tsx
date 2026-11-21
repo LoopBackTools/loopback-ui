@@ -218,7 +218,8 @@ export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 			const target = event.target;
 			const onPage = target === document.body || target === document.documentElement;
 			const outside =
-				root?.current != null &&
+				root?.current !== null &&
+				root?.current !== undefined &&
 				target instanceof Node &&
 				!onPage &&
 				!root.current.contains(target);

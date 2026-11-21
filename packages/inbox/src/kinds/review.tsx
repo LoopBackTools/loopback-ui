@@ -168,8 +168,8 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			const host = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
 				"[data-quotable]",
 			);
-			const quote = host == null ? undefined : quoteIn(host, selection);
-			if (host == null || quote === undefined) {
+			const quote = host === null || host === undefined ? undefined : quoteIn(host, selection);
+			if (host === null || host === undefined || quote === undefined) {
 				offerOf(null);
 				return;
 			}

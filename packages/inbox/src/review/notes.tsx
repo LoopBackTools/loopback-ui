@@ -482,7 +482,7 @@ function Composer({
 		}
 	};
 	const cancel = () => {
-		if (composing?.was == null) {
+		if (composing?.was === null || composing?.was === undefined) {
 			draft.drop(note.key);
 		} else {
 			draft.write(note.key, composing.was);

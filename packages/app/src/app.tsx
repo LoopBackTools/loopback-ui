@@ -234,7 +234,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedIn();
 		const [search] = useSearchParams();
 		const next = safeNext(search.get("next"));
-		const onward = signedIn == null ? undefined : continueAt?.(search);
+		const onward = signedIn === null || signedIn === undefined ? undefined : continueAt?.(search);
 		useEffect(() => {
 			if (onward !== undefined) {
 				loadPage(onward);

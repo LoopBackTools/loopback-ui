@@ -30,7 +30,6 @@ export default defineConfig({
 	rules: {
 		...cloudflare.rules,
 
-		eqeqeq: "off", // migrating
 		"no-console": "off", // migrating
 		"no-promise-executor-return": "off", // migrating
 		"@nkzw/no-instanceof": "off", // migrating

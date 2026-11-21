@@ -480,7 +480,7 @@ export function DockField({
 				}
 				if (typeof ref === "function") {
 					ref(element);
-				} else if (ref != null) {
+				} else if (ref !== null && ref !== undefined) {
 					ref.current = element;
 				}
 			}}
