@@ -75,7 +75,6 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
  * The trigger for the workspace menu: the workspace open, its tile, name and people, across the
  * list under the wordmark; on the rail, its tile alone.
  */
-// oxlint-disable-next-line react/display-name -- naming it changes what React's logs call it
 const SwitcherTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
@@ -106,6 +105,7 @@ const SwitcherTrigger = forwardRef<
 		)}
 	</button>
 ));
+SwitcherTrigger.displayName = "SwitcherTrigger";
 
 /**
  * The workspace open, and the way to the others: each with what waits in it, the deployment's own
@@ -199,7 +199,6 @@ const SQUARE =
  * The trigger for the person's menu: their avatar and name across the foot of the list, or the
  * avatar alone on the rail. Kumo's menu hands it the props that open the menu.
  */
-// oxlint-disable-next-line react/display-name -- naming it changes what React's logs call it
 const AccountTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
@@ -229,6 +228,7 @@ const AccountTrigger = forwardRef<
 		)}
 	</button>
 ));
+AccountTrigger.displayName = "AccountTrigger";
 
 /**
  * The person, at the foot of the list: opening the way to connect an agent, the deployment's own
