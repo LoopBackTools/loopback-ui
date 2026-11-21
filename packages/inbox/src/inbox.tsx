@@ -1,5 +1,5 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import type { Ask } from "@loopbacktools/client";
+import type { Ask, AskRef } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
@@ -13,7 +13,7 @@ import {
 	useClient,
 	useInbox,
 } from "./context.tsx";
-import type { InboxNavigation, SearchFrom, SearchState } from "./context.tsx";
+import type { InboxClient, InboxNavigation, SearchFrom, SearchState } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
@@ -212,7 +212,28 @@ export function Inbox({
 	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
-	const focused = main === undefined ? focusOf(inbox, picked, now) : null;
+	// Once on screen, the ask that opened by itself is the one the person is on, as one they picked
+	// is, until they move: a newer ask, another handed back to them, its own agent closing it or a
+	// reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
+	// as they move: picking an ask, a reply that moves them on (`advance`), a page of the host's, a
+	// phone's list, another workspace.
+	const client = useClient();
+
+	const [shownByItself, setShownByItself] = useState<{
+		readonly client: InboxClient;
+		readonly ask: AskRef;
+	} | null>(null);
+
+	const holding = wide && picked === null && main === undefined;
+	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
+	const focused = main === undefined ? focusOf(inbox, picked ?? held, now) : null;
+
+	if (!holding && shownByItself !== null) {
+		setShownByItself(null);
+	} else if (holding && held === null && focused !== null) {
+		setShownByItself({ client, ask: focused });
+	}
+
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
 	const markedAsk = wide ? focused : main === undefined ? picked : null;
 	const marked = markedAsk === null ? null : askKey(markedAsk);
@@ -276,7 +297,6 @@ export function Inbox({
 
 	// Another workspace, as the host hands over another client, starts without the last one's search:
 	// its words, filter and projects were the last workspace's.
-	const client = useClient();
 	const [searchedIn, setSearchedIn] = useState(client);
 
 	if (searchedIn !== client) {
@@ -345,6 +365,7 @@ export function Inbox({
 
 	const advance = (answered: Ask, sentFrom: string | null) => {
 		if (selection.current === sentFrom) {
+			setShownByItself(null);
 			onSelect(nextAfter(yours, answered));
 		}
 	};

@@ -271,8 +271,8 @@ describe("a reply that lands once the person has moved on", () => {
 		// Nothing is picked: the top ask that needs the person opens by itself.
 		await answerFirst(user, sent);
 
-		// The server has the answer, and the feed says so before the reply comes back: the next ask
-		// opens by itself.
+		// The server has the answer, and the feed says so before the reply comes back: the ask the person
+		// is on stays, closed, until their reply moves them on.
 		const [first, ...rest] = threeAsks();
 		await act(() =>
 			Effect.runPromise(
@@ -283,10 +283,16 @@ describe("a reply that lands once the person has moved on", () => {
 				}),
 			),
 		);
-		expect(await within(screen.getByRole("main")).findByText("Second?")).toBeVisible();
+		expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toHaveTextContent(
+			"First?",
+		);
+		expect(moves).toEqual([]);
 
 		land();
 		await waitFor(() => expect(moves).toEqual(["q2"]));
+		expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toHaveTextContent(
+			"Second?",
+		);
 	});
 
 	it("moves on as before where the person is still on the ask when it lands", async () => {
@@ -306,6 +312,129 @@ describe("a reply that lands once the person has moved on", () => {
 		land();
 		await waitFor(() => expect(firstComment()).toBeNull());
 		expect(moves).toEqual(["q2"]);
+	});
+});
+
+/**
+ * A space whose feed the test moves as the server's would, the inbox in a host that keeps which ask is
+ * open, from nothing picked, each move it is told to make kept: what is open beside the list, by its
+ * headline.
+ */
+const fed = (open: Array<Ask>) => {
+	const { client } = space(ADA, open);
+
+	const feed = Effect.runSync(
+		SubscriptionRef.make<InboxState>({ status: "live", open, recent: [] }),
+	);
+
+	const moves: Array<string | null> = [];
+
+	render(
+		<RegistryProvider>
+			<InboxProvider client={{ ...client, inbox: SubscriptionRef.changes(feed) }}>
+				<Moving moves={moves} initial={null} />
+			</InboxProvider>
+		</RegistryProvider>,
+	);
+
+	const hear = (
+		state: Pick<InboxState, "open" | "recent">,
+		status: InboxState["status"] = "live",
+	) =>
+		act(() =>
+			Effect.runPromise(
+				SubscriptionRef.set(feed, { status, open: state.open, recent: state.recent }),
+			),
+		);
+
+	return { moves, hear };
+};
+
+/** The headline of the ask open beside the list. */
+const onScreen = () => within(screen.getByRole("main")).getByRole("heading", { level: 1 });
+
+/** An ask whose agent owes the person an answer to their question back. */
+const askedBack = (ask: Extract<Ask, { readonly kind: "question" }>) => ({
+	...ask,
+	status: "awaiting_agent" as const,
+	thread: [
+		{
+			author: "human" as const,
+			reply: { outcome: "follow_up" as const, question: "Which is cheaper?" },
+			at: "2026-10-31T10:05:00.000Z",
+		},
+	],
+});
+
+describe("the ask the inbox shows by itself, with nothing picked", () => {
+	const first = question("q1", "First?", ADA);
+	const second = question("q2", "Second?", ADA);
+
+	it("stays on screen when a newer ask arrives above it", async () => {
+		const { moves, hear } = fed([first, second]);
+		expect(await screen.findByRole("heading", { level: 1, name: "First?" })).toBeVisible();
+
+		await hear({ open: [question("q0", "Newest?", ADA), first, second], recent: [] });
+		expect(
+			within(screen.getByRole("navigation", { name: "Asks" })).getByText("Newest?"),
+		).toBeVisible();
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(moves).toEqual([]);
+	});
+
+	it("stays on screen when an ask above it is handed back to the person", async () => {
+		const above = question("q0", "Above?", ADA);
+		const { moves, hear } = fed([askedBack(above), first, second]);
+		expect(await screen.findByRole("heading", { level: 1, name: "First?" })).toBeVisible();
+
+		await hear({ open: [{ ...above, version: 2 }, first, second], recent: [] });
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(moves).toEqual([]);
+	});
+
+	it("stays on screen, closed, when its own agent closes it", async () => {
+		const { moves, hear } = fed([first, second]);
+		expect(await screen.findByRole("heading", { level: 1, name: "First?" })).toBeVisible();
+
+		await hear({
+			open: [second],
+			recent: [
+				{
+					...first,
+					status: "closed",
+					closedAt: "2026-10-31T10:10:00.000Z",
+					thread: [
+						{ author: "agent", closed: "Shipped another way.", at: "2026-10-31T10:10:00.000Z" },
+					],
+				},
+			],
+		});
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(
+			within(screen.getByRole("region", { name: /reason/ })).getByText("Shipped another way."),
+		).toBeVisible();
+		expect(moves).toEqual([]);
+	});
+
+	it("stays on screen when a reconnect's snapshot brings an ask opened while the feed was down", async () => {
+		const { moves, hear } = fed([first, second]);
+		expect(await screen.findByRole("heading", { level: 1, name: "First?" })).toBeVisible();
+
+		await hear({ open: [first, second], recent: [] }, "reconnecting");
+		await hear({ open: [question("q0", "Newest?", ADA), first, second], recent: [] });
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(moves).toEqual([]);
+	});
+
+	it("is let go when the person picks another ask", async () => {
+		const user = userEvent.setup();
+		const { moves, hear } = fed([first, second]);
+		expect(await screen.findByRole("heading", { level: 1, name: "First?" })).toBeVisible();
+		await hear({ open: [question("q0", "Newest?", ADA), first, second], recent: [] });
+
+		await user.click(screen.getByRole("link", { name: /Second\?/ }));
+		expect(moves).toEqual(["q2"]);
+		expect(onScreen()).toHaveTextContent("Second?");
 	});
 });
 
