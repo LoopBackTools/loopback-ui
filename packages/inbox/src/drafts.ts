@@ -15,7 +15,7 @@ export const draftKey = (ask: AskRef, part: string): string => `${DRAFTS}${askKe
  * from another device.
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
-	const closed = new Set(asks.filter((ask) => ask.status === "closed").map((ask) => askKey(ask)));
+	const closed = new Set(asks.flatMap((ask) => (ask.status === "closed" ? [askKey(ask)] : [])));
 	if (closed.size === 0) {
 		return;
 	}

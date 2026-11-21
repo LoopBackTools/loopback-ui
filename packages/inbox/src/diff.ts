@@ -191,19 +191,20 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 		}
 	}
 
-	const read = files
-		.map((built) => ({
-			...built,
+	const read = files.flatMap((file) => {
+		const built = {
+			...file,
 			// A blank line closing a hunk is the end of the diff, not an unchanged empty line.
-			hunks: built.hunks.map((each) => {
+			hunks: file.hunks.map((each) => {
 				const lines = [...each.lines];
 				while (lines.at(-1)?.kind === "context" && lines.at(-1)?.text === "" && lines.length > 0) {
 					lines.pop();
 				}
 				return { ...each, lines };
 			}),
-		}))
-		.filter((built) => built.binary || built.hunks.some((each) => each.lines.length > 0));
+		};
+		return built.binary || built.hunks.some((each) => each.lines.length > 0) ? [built] : [];
+	});
 	const single = read.length === 1 ? filename : undefined;
 	return read.map((built) => finish(built, single ?? filename));
 };

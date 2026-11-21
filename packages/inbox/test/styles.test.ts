@@ -111,9 +111,9 @@ it("draws in the waiting orange only what says an agent is waiting", async () =>
 /** The declarations of each rule in the inbox's stylesheet with exactly `selector`, comments out. */
 const rulesFor = async (selector: string): Promise<ReadonlyArray<string>> => {
 	const css = withoutComments(await readFile(join(folder, "styles.css"), "utf8"));
-	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-		.filter(([, selectors]) => selectors?.split(",").some((each) => each.trim() === selector))
-		.map(([, , body]) => body ?? "");
+	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selectors, body]) =>
+		selectors?.split(",").some((each) => each.trim() === selector) ? [body ?? ""] : [],
+	);
 };
 
 // jsdom lays nothing out, so this holds a plan's list number to the rules that keep it off its

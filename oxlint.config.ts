@@ -30,7 +30,6 @@ export default defineConfig({
 	rules: {
 		...cloudflare.rules,
 
-		"quality/no-array-filter-map": "off", // migrating
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating
 		"quality/no-known-value-widening": "off", // migrating
@@ -41,7 +40,7 @@ export default defineConfig({
 		"unicorn/consistent-function-scoping": "off", // migrating
 
 		"oxc/no-accumulating-spread": "error",
-		"anti-slop/no-array-filter-map": "off", // migrating
+		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "off", // migrating
 		"anti-slop/no-conditional-empty-object-spread": "off", // migrating
