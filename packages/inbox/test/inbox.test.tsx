@@ -3,7 +3,9 @@ import type { Actor, Ask, AskRef, InboxState, Reply, Update } from "@loopbacktoo
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { draftKey } from "../src/drafts.ts";
 import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
 import type { Mutable } from "../src/mutable.ts";
@@ -151,6 +153,114 @@ describe("an inbox inside a host's app", () => {
 		act(() => hostButton.blur());
 		await user.keyboard("1");
 		await waitFor(() => expect(replies).toHaveLength(1));
+	});
+});
+
+/** Three asks, in the order the inbox moves on through them. */
+const threeAsks = () => [
+	question("q1", "First?", ADA),
+	question("q2", "Second?", ADA),
+	question("q3", "Third?", ADA),
+];
+
+/**
+ * The space of `threeAsks`, its reply to q1 held until the test lets it land, and the asks a reply
+ * was sent to.
+ */
+const held = () => {
+	const { client, replies } = space(ADA, threeAsks());
+	const { promise, resolve } = Promise.withResolvers<void>();
+	const sent: Array<string> = [];
+
+	const holding: InboxClient = {
+		...client,
+		reply: (ref, reply) => {
+			sent.push(ref.id);
+
+			return ref.id === "q1"
+				? Effect.flatMap(
+						Effect.promise(() => promise),
+						() => client.reply(ref, reply),
+					)
+				: client.reply(ref, reply);
+		},
+	};
+
+	return { client: holding, replies, sent, land: resolve };
+};
+
+/** The person's comment on q1, as this browser keeps it until the reply has gone. */
+const firstComment = () => localStorage.getItem(draftKey({ id: "q1", owner: ADA.id }, "comment"));
+
+/** The inbox in a host that keeps which ask is open, each move it is told to make kept. */
+function Moving({ moves }: { readonly moves: Array<string | null> }) {
+	const [selected, setSelected] = useState<AskRef | null>({ id: "q1", owner: ADA.id });
+
+	return (
+		<div style={{ height: 600 }}>
+			<Inbox
+				selected={selected}
+				onSelect={(ask) => {
+					moves.push(ask?.id ?? null);
+					setSelected(ask);
+				}}
+				hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+			/>
+		</div>
+	);
+}
+
+/** Answers q1 with a comment, its reply held. */
+const answerFirst = async (user: ReturnType<typeof userEvent.setup>, sent: Array<string>) => {
+	await user.type(await screen.findByRole("textbox", { name: "Comment" }), "Ship it.");
+	await user.click(screen.getByRole("button", { name: /Yes/ }));
+	await waitFor(() => expect(sent).toEqual(["q1"]));
+	expect(firstComment()).toBe('"Ship it."');
+};
+
+describe("a reply that lands once the person has moved on", () => {
+	it("leaves the person on the ask they moved to", async () => {
+		const user = userEvent.setup();
+		const moves: Array<string | null> = [];
+		const { client, replies, sent, land } = held();
+		render(
+			<RegistryProvider>
+				<InboxProvider client={client}>
+					<Moving moves={moves} />
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		await answerFirst(user, sent);
+
+		await user.click(screen.getByRole("link", { name: /Third\?/ }));
+		expect(moves).toEqual(["q3"]);
+		expect(within(screen.getByRole("main")).getByText("Third?")).toBeVisible();
+
+		land();
+		// The reply has landed, and everything that follows it has run: its draft is let go.
+		await waitFor(() => expect(firstComment()).toBeNull());
+		expect(replies.map(({ ask }) => ask.id)).toEqual(["q1"]);
+		expect(moves).toEqual(["q3"]);
+		expect(within(screen.getByRole("main")).getByText("Third?")).toBeVisible();
+	});
+
+	it("moves on as before where the person is still on the ask when it lands", async () => {
+		const user = userEvent.setup();
+		const moves: Array<string | null> = [];
+		const { client, sent, land } = held();
+		render(
+			<RegistryProvider>
+				<InboxProvider client={client}>
+					<Moving moves={moves} />
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		await answerFirst(user, sent);
+		expect(moves).toEqual([]);
+
+		land();
+		await waitFor(() => expect(firstComment()).toBeNull());
+		expect(moves).toEqual(["q2"]);
 	});
 });
 

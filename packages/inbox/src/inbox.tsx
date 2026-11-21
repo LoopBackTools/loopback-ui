@@ -1,7 +1,7 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
 import type { Ask } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { askKey, needsYou } from "./asks.ts";
 import {
@@ -328,10 +328,25 @@ export function Inbox({
 		setOpened,
 	};
 
+	// The ask on screen, beside the list or on a phone in its place, as of the last view the person
+	// saw: a reply reads it as it lands, which can be well after the view that sent it.
+	const shown = selected !== undefined && (wide || picked !== null) ? askKey(selected) : null;
+	const onScreen = useRef(shown);
+	useLayoutEffect(() => {
+		onScreen.current = shown;
+	}, [shown]);
+
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
-	// view so it shows that everything is done rather than the ask just answered.
+	// view so it shows that everything is done rather than the ask just answered. Only while they are
+	// still on the ask the reply was for: one that lands after they moved on never moves them.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
-	const advance = (answered: Ask) => onSelect(nextAfter(yours, answered));
+
+	const advance = (answered: Ask) => {
+		if (onScreen.current === askKey(answered)) {
+			onSelect(nextAfter(yours, answered));
+		}
+	};
+
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
