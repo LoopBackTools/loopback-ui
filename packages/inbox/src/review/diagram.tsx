@@ -621,22 +621,23 @@ export const MERMAID: MermaidConfig = {
 export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
 	const found = new Set<string>();
 
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
-	const walk = (value: unknown) => {
-		if (!Predicate.isObjectOrArray(value)) {
-			return;
-		}
-
-		for (const [key, inner] of Object.entries(value)) {
+	// The entries of a section of the config, or of a list in it: each a key, and a value of any kind.
+	const walk = (entries: ReadonlyArray<readonly [string, unknown]>) => {
+		for (const [key, inner] of entries) {
 			if (/font|size|weight/i.test(key)) {
 				found.add(key);
 			}
 
-			walk(inner);
+			if (Predicate.isObjectOrArray(inner)) {
+				walk(Object.entries(inner));
+			}
 		}
 	};
 
-	walk(config);
+	// Whatever Mermaid gives at run time: only an object or an array has entries to walk.
+	if (Predicate.isObjectOrArray(config)) {
+		walk(Object.entries(config));
+	}
 
 	return [...found];
 };
@@ -662,16 +663,18 @@ interface Sections {
  * sizes it.
  */
 const naturalSize = (defaults: MermaidConfig): Sections => {
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
-	const walk = (value: unknown): Sections | undefined => {
-		if (!Predicate.isObject(value)) {
-			return undefined;
-		}
-
+	// The entries of a section of the config, each a key and a value of any kind: what is set in it,
+	// or nothing where it names no `useMaxWidth`.
+	const walk = (entries: ReadonlyArray<readonly [string, unknown]>): Sections | undefined => {
 		const found: Record<string, Sections | false> = {};
 
-		for (const [key, inner] of Object.entries(value)) {
-			const within = key === "useMaxWidth" ? false : walk(inner);
+		for (const [key, inner] of entries) {
+			const within =
+				key === "useMaxWidth"
+					? false
+					: Predicate.isObject(inner)
+						? walk(Object.entries(inner))
+						: undefined;
 
 			if (within !== undefined) {
 				found[key] = within;
@@ -681,7 +684,9 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
 		return Object.keys(found).length === 0 ? undefined : found;
 	};
 
-	const sections = walk(defaults) ?? {};
+	// Whatever Mermaid gives at run time: only an object, not a list, is a section.
+	const sections =
+		(Predicate.isObject(defaults) ? walk(Object.entries(defaults)) : undefined) ?? {};
 
 	return {
 		...sections,
@@ -822,12 +827,19 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
-	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a rejection's reason is unknown, as use-unknown-in-catch-callback-variable says, and catch-error-name names it error
-	drawing.catch((error: unknown) => {
-		if (error instanceof UnloadedError && drawings.get(key) === drawing) {
-			drawings.delete(key);
+
+	// Lets go of a drawing whose Graphviz didn't load, once it fails, should it still be the one kept.
+	const forgetUnloaded = async () => {
+		try {
+			await drawing;
+		} catch (error) {
+			if (error instanceof UnloadedError && drawings.get(key) === drawing) {
+				drawings.delete(key);
+			}
 		}
-	});
+	};
+
+	void forgetUnloaded();
 
 	if (drawings.size > DRAWINGS_KEPT) {
 		drawings.delete(drawings.keys().next().value ?? key);
