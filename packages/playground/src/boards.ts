@@ -957,7 +957,8 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
 				],
 			},
 		},
-		// What 8FL-0's and DG8-0's sidebars list last in Your turn: a review.
+		// The row 8FL-0's and DG8-0's sidebars list last in Your turn, "What changed in the Space
+		// rename", drawn as a review.
 		{
 			...common,
 			id: "s-space-rename",

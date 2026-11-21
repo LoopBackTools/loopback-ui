@@ -89,9 +89,6 @@ describe("what the person reading may reply with", () => {
 		});
 	});
 
-	it("lets anyone make every move on an ask from before owners", () =>
-		expect(movesOf({}, "ada")).toEqual({ askBack: true, decide: true, dismiss: true }));
-
 	it("offers every move until the inbox knows who is reading", () =>
 		expect(movesOf({ owner: "bea", audience: shared }, undefined)).toEqual({
 			askBack: true,
@@ -99,9 +96,8 @@ describe("what the person reading may reply with", () => {
 			dismiss: true,
 		}));
 
-	it("dismisses by one rule: the owner, an ask from before owners, or before whoami answers", () => {
+	it("dismisses by one rule: the owner, or anyone before whoami answers", () => {
 		expect(mayDismiss({ owner: "ada" }, "ada")).toBe(true);
-		expect(mayDismiss({}, "ada")).toBe(true);
 		expect(mayDismiss({ owner: "bea" }, undefined)).toBe(true);
 		expect(mayDismiss({ owner: "bea" }, "ada")).toBe(false);
 		// An ask whose audience can't be read, as one from a newer Loopback, is no one else's to dismiss.

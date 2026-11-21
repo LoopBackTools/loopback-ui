@@ -302,7 +302,7 @@ export const playgroundClient = (
 		return group;
 	};
 
-	/** Shares one of Sam's own asks, as only its owner may; one from before owners is no one's. */
+	/** Shares one of Sam's own asks, as only its owner may. */
 	const setAudience = (ref: AskRef, audience: Audience) =>
 		Effect.flatMap(found(ref), (ask) => {
 			if (ask.kind === "unknown" || ask.owner !== ME.id) {

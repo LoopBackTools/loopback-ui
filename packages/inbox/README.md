@@ -27,8 +27,7 @@ function Asks({ workspace }: { readonly workspace: string }) {
 	const owner = search.get("owner");
 	const navigate = useNavigate();
 	// An ask by its id and its owner, the person whose store holds it: ids are unique only there.
-	const pathOf = (ask: AskRef) =>
-		`/w/${workspace}/asks/${ask.id}${ask.owner === undefined ? "" : `?owner=${ask.owner}`}`;
+	const pathOf = (ask: AskRef) => `/w/${workspace}/asks/${ask.id}?owner=${ask.owner}`;
 	// A client per workspace: hand over another, and the inbox follows that one instead.
 	const client = useMemo(
 		() => make({ baseUrl: location.origin, token: () => tokenFor(workspace) }),
@@ -37,7 +36,7 @@ function Asks({ workspace }: { readonly workspace: string }) {
 	return (
 		<InboxProvider client={client}>
 			<Inbox
-				selected={askId === undefined ? null : { id: askId, ...(owner === null ? {} : { owner }) }}
+				selected={askId === undefined || owner === null ? null : { id: askId, owner }}
 				onSelect={(ask) => navigate(ask === null ? `/w/${workspace}` : pathOf(ask))}
 				hrefFor={pathOf}
 			/>

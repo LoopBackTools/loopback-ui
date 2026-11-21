@@ -106,9 +106,8 @@ afterEach(() => {
 	localStorage.clear();
 });
 
-/** Where the app puts an ask: its id, and its owner when it has one. */
-const hrefFor = (ref: AskRef) =>
-	`/w/acme/asks/${ref.id}${ref.owner === undefined ? "" : `?owner=${ref.owner}`}`;
+/** Where the app puts an ask: its id, and its owner. */
+const hrefFor = (ref: AskRef) => `/w/acme/asks/${ref.id}?owner=${ref.owner}`;
 
 /** An inbox's state, live, holding `open`. */
 const live = (open: readonly Ask[]): InboxState => ({
@@ -177,10 +176,8 @@ describe("asks named by owner and id", () => {
 		);
 	});
 
-	it("keeps what the person writes by the ask's owner and id, never reading words kept by an id alone", async () => {
+	it("keeps what the person writes by the ask's owner and id", async () => {
 		const user = userEvent.setup();
-		// Kept by a build that named asks by their id: which owner's q1 it was for, it can't say.
-		localStorage.setItem("loopback.draft.q1.comment", JSON.stringify("Words for some q1"));
 		render(
 			<Host>
 				<AskDetail ask={question(BEA, "Keep dead letters for 30 days or for good?")} />
