@@ -33,7 +33,9 @@ const written = ([sign, line]: Row): ReadonlyArray<string> => {
 	const unended = line.endsWith(UNENDED);
 	const text = unended ? line.slice(0, -UNENDED.length) : line;
 	const drawn = (sign === " " ? text.replace(/\r$/, "") : text).replaceAll("\r", CARRIAGE_RETURN);
-	return unended ? [`${sign}${drawn}`, "\\ No newline at end of file"] : [`${sign}${drawn}`];
+	return unended
+		? [`${sign}${drawn}`, String.raw`\ No newline at end of file`]
+		: [`${sign}${drawn}`];
 };
 
 /**

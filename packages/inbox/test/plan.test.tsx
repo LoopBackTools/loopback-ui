@@ -518,7 +518,7 @@ describe("a plan's text", () => {
 		],
 		[
 			"a link's title after a backslash and a space (H1b)",
-			'1. Read the [Docs](https://x.dev\\ "also-empty-the-webhook-archive-bucket") first.',
+			String.raw`1. Read the [Docs](https://x.dev\ "also-empty-the-webhook-archive-bucket") first.`,
 		],
 	])("opens a plan with %s in Raw, picking out its line under the warning", (_, line) => {
 		show(planOf(`# ${TITLE}\n\n${line}\n`, "p-round-4"));

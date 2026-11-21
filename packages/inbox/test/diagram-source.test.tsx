@@ -21,7 +21,7 @@ it("gives Mermaid the agent's source as written, a diagram about CSS included", 
 	const source = [
 		"flowchart LR",
 		'  A["Sass @import rules"] --> B["background url(x.png)"]',
-		'  B --> C["C:\\\\temp"]',
+		String.raw`  B --> C["C:\\temp"]`,
 	].join("\n");
 	const { container } = render(<Diagram block={{ type: "diagram", syntax: "mermaid", source }} />);
 	await waitFor(() => expect(container.querySelector("[data-drawn]")).not.toBeNull());

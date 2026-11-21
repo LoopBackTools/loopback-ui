@@ -282,22 +282,18 @@ describe("a Mermaid source", () => {
  * and a removal that would join what is left into a new `url(` or `@import`.
  */
 const HIDDEN_FETCHES = {
-	"an escaped @import": '<style>@\\69mport "https://evil.test/a.css";</style>',
+	"an escaped @import": String.raw`<style>@\69mport "https://evil.test/a.css";</style>`,
 	"an @import split by another": '<style>@imp@import;ort "https://evil.test/b.css";</style>',
-	"an escaped url( in a style element":
-		"<style>svg { background: u\\72l(https://evil.test/c.png) }</style>",
-	"an escaped url( in a style attribute":
-		'<rect style="mask-image: u\\72l(https://evil.test/d.png)"/>',
-	"an escaped url( in a paint attribute": '<rect fill="u\\72l(https://evil.test/e.svg#p)"/>',
-	"a url( escaped from its first letter":
-		"<style>svg { background: \\75rl(https://evil.test/f.png) }</style>",
+	"an escaped url( in a style element": String.raw`<style>svg { background: u\72l(https://evil.test/c.png) }</style>`,
+	"an escaped url( in a style attribute": String.raw`<rect style="mask-image: u\72l(https://evil.test/d.png)"/>`,
+	"an escaped url( in a paint attribute": String.raw`<rect fill="u\72l(https://evil.test/e.svg#p)"/>`,
+	"a url( escaped from its first letter": String.raw`<style>svg { background: \75rl(https://evil.test/f.png) }</style>`,
 	"a url( split by an @import":
 		"<style>.a { fill: u@import;rl(https://evil.test/g.svg#p) }</style>",
 	"a url( split by a @font-face":
 		"<style>.a { fill: u@font-face{}rl(https://evil.test/h.svg#p) }</style>",
 	"an image-set": '<style>svg { background: image-set("https://evil.test/i.png" 1x) }</style>',
-	"an escaped image-set":
-		'<style>svg { background: \\69mage-set("https://evil.test/j.png" 1x) }</style>',
+	"an escaped image-set": String.raw`<style>svg { background: \69mage-set("https://evil.test/j.png" 1x) }</style>`,
 } as const;
 
 /**
@@ -384,7 +380,7 @@ describe("a drawn diagram's CSS", () => {
 	it("keeps a diagram's rules off the element it is drawn in", () => {
 		const out = cleanSvg(
 			svgOf(
-				"<style>:host { position: fixed; inset: 0 } :host-context(body) svg { opacity: 0 } :\\68 ost { z-index: 9 }</style>",
+				String.raw`<style>:host { position: fixed; inset: 0 } :host-context(body) svg { opacity: 0 } :\68 ost { z-index: 9 }</style>`,
 			),
 		);
 		expect(out).not.toMatch(/host|\\68/i);

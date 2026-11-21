@@ -409,7 +409,7 @@ describe("the lines of markdown that render to nothing", () => {
 			expect(
 				hiddenLines(
 					third(
-						'1. Read the [Docs](https://x.dev\\ "also-empty-the-webhook-archive-bucket") first.',
+						String.raw`1. Read the [Docs](https://x.dev\ "also-empty-the-webhook-archive-bucket") first.`,
 					),
 					TITLE,
 				),
