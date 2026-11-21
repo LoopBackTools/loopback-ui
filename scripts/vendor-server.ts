@@ -158,7 +158,7 @@ const vendorServer = (checkout: string): void => {
 if (import.meta.main) {
 	const [checkout, ...rest] = process.argv.slice(2);
 	if (checkout === undefined || rest.length > 0) {
-		console.error("usage: pnpm vendor:server <path to a clean loopback-server checkout>");
+		process.stderr.write("usage: pnpm vendor:server <path to a clean loopback-server checkout>\n");
 		process.exitCode = 2;
 	} else {
 		try {
@@ -167,7 +167,7 @@ if (import.meta.main) {
 			if (!(error instanceof Refusal)) {
 				throw error;
 			}
-			console.error(`vendor:server: ${error.message}`);
+			process.stderr.write(`vendor:server: ${error.message}\n`);
 			process.exitCode = 1;
 		}
 	}

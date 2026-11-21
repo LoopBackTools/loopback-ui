@@ -42,7 +42,7 @@ if (import.meta.main) {
 		if (!(error instanceof PackRefusal)) {
 			throw error;
 		}
-		console.error(`pack-release: ${error.message}`);
+		process.stderr.write(`pack-release: ${error.message}\n`);
 		process.exitCode = 1;
 	}
 }
