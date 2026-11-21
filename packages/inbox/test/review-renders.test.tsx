@@ -10,7 +10,7 @@ import { Host } from "./host.tsx";
 /** How many times markdown has been drawn: each is a parse of its whole text. */
 const parses = vi.hoisted(() => ({ count: 0 }));
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- it counts the parses of the react-markdown the inbox imports itself
+// oxlint-disable-next-line anti-slop/no-module-mocking -- it counts the inbox's react-markdown renders, which the inbox calls as a module's default export; unified's parses would count the inbox's own parsers too, so the only other way is a seam in the inbox, a change to what production runs
 vi.mock("react-markdown", async (importOriginal) => {
 	const actual = await importOriginal<{ default: typeof Markdown }>();
 

@@ -10,7 +10,7 @@ import type { Mutable } from "../src/mutable.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience } from "./host.tsx";
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox reloads through this module, as jsdom's location can't be reloaded or watched
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox reloads with window.location.reload, which jsdom won't let a test replace or watch (it can't be redefined), so the only other stand-in is a seam in the inbox: a change to its props or to what production runs
 vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
 
 const ADA: Actor = { id: "person-1", name: "Ada" };

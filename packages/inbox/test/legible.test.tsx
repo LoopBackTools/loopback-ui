@@ -1,18 +1,10 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
+import mermaid from "mermaid";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Diagram, legible } from "../src/review/diagram.tsx";
 
-/** What the mocked Mermaid draws next. */
+/** What Mermaid draws next. */
 let drawing = "";
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox imports Mermaid itself, and jsdom can't run it
-vi.mock("mermaid", () => ({
-	default: {
-		mermaidAPI: { defaultConfig: {} },
-		initialize: () => {},
-		render: async () => ({ svg: drawing }),
-	},
-}));
 
 /**
  * jsdom lays nothing out, so the geometry a browser gives is stood in for, as Chrome works it out:
@@ -70,6 +62,11 @@ class Boxes implements DOMRectList {
 let observers: Array<ResizeObserverCallback> = [];
 
 beforeEach(() => {
+	// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: `drawing`.
+	vi.spyOn(mermaid, "render").mockImplementation(async () => ({
+		svg: drawing,
+		diagramType: "flowchart",
+	}));
 	laidOut = 100;
 	own = { a: 1, b: 0, c: 0, d: 1 };
 	laid = true;

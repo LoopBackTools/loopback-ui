@@ -1,22 +1,20 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
+import mermaid from "mermaid";
 import { afterEach, expect, it, vi } from "vitest";
 import { Diagram } from "../src/review/diagram.tsx";
 
-/** Mermaid, as far as the inbox uses it: the sources it is asked to draw, and an SVG for each. */
+/** The sources Mermaid is asked to draw. */
 const drawn: Array<string> = [];
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox imports Mermaid itself, and jsdom can't run it
-vi.mock("mermaid", () => ({
-	default: {
-		mermaidAPI: { defaultConfig: {} },
-		initialize: () => {},
-		render: async (_id: string, source: string) => {
-			drawn.push(source);
+// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: an SVG for each source.
+vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
+	drawn.push(source);
 
-			return { svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>' };
-		},
-	},
-}));
+	return {
+		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
+		diagramType: "flowchart",
+	};
+});
 
 afterEach(cleanup);
 

@@ -20,7 +20,7 @@ import { commandParts, Page, Section } from "../src/page.tsx";
 /** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- the app loads a page through this module, as jsdom's location can't be navigated or watched
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the app loads a page with window.location.assign, which jsdom won't let a test replace or watch (it can't be redefined), so the only other stand-in is a seam in the app: a change to its props or to what production runs
 vi.mock("../src/location.ts", () => ({ loadPage: vi.fn<(url: string) => void>() }));
 
 const ask = (id: string, question: string): Ask => ({
