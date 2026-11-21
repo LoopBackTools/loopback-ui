@@ -2,6 +2,7 @@ import type { ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
+import type Markdown from "react-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host } from "./host.tsx";
@@ -10,7 +11,7 @@ import { Host } from "./host.tsx";
 const parses = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("react-markdown", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("react-markdown")>();
+	const actual = await importOriginal<{ default: typeof Markdown }>();
 	const Counted = (options: Parameters<typeof actual.default>[0]) => {
 		parses.count += 1;
 		return actual.default(options);

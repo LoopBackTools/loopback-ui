@@ -1,4 +1,4 @@
-import type { RenderOptions } from "@viz-js/viz";
+import type { RenderOptions, Viz } from "@viz-js/viz";
 
 /** The font every diagram is set in: the page's sans, as all its text is. */
 export const FONT = "system-ui, sans-serif";
@@ -40,7 +40,7 @@ export type DotAnswer =
 	| { readonly type: "unloaded" };
 
 /** Graphviz, loaded the first time a source is laid out where this runs. */
-let graphviz: Promise<Awaited<ReturnType<typeof import("@viz-js/viz").instance>>> | undefined;
+let graphviz: Promise<Viz> | undefined;
 
 /**
  * Lays a dot source out as SVG, in the inbox's greys and sans font, answering as it goes. It runs in

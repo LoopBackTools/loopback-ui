@@ -1,5 +1,5 @@
 import type { DiagramBlock } from "@loopbacktools/client";
-import type { MermaidConfig } from "mermaid";
+import type { Mermaid, MermaidConfig } from "mermaid";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { CodeLines } from "./code.tsx";
@@ -564,7 +564,7 @@ export const mermaidConfig = (defaults: object): MermaidConfig => {
 };
 
 /** Mermaid, loaded the first time a diagram needs it, so the inbox carries it only once one shows. */
-let mermaid: Promise<typeof import("mermaid").default> | undefined;
+let mermaid: Promise<Mermaid> | undefined;
 let drawn = 0;
 
 const loadMermaid = () => {
