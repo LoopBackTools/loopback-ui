@@ -27,6 +27,7 @@ const question = (id: string, text: string, raisedBy?: Actor): Ask => ({
 	version: 1,
 	waiting: true,
 	project: "loopback",
+	owner: (raisedBy ?? ADA).id,
 	thread: [],
 	createdAt: "2026-10-31T10:00:00.000Z",
 	updatedAt: "2026-10-31T10:00:00.000Z",
@@ -39,13 +40,13 @@ const space = (me: Actor, open: Ask[], update: Update = "none") => {
 	const state: InboxState = { status: "live", open, recent: [] };
 	const client: InboxClient = {
 		...noAudience,
-		whoami: Effect.succeed({ space: "acme", actor: me }),
+		whoami: Effect.succeed({ space: "acme", actor: me, credential: "person" }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
 		reply: (ref, reply) =>
 			Effect.sync(() => {
-				replies.push({ ask: { id: ref.id }, reply });
+				replies.push({ ask: { id: ref.id, owner: ref.owner }, reply });
 				return { ...open.find((ask) => ask.id === ref.id)!, status: "closed" as const };
 			}),
 		snooze: () => Effect.die("unused"),
@@ -62,7 +63,7 @@ const space = (me: Actor, open: Ask[], update: Update = "none") => {
 };
 
 const navigation = (selected: string | null = null) => ({
-	selected: selected === null ? null : { id: selected },
+	selected: selected === null ? null : { id: selected, owner: ADA.id },
 	onSelect: vi.fn<InboxNavigation["onSelect"]>(),
 	hrefFor: (ask: AskRef) => `/w/acme/asks/${ask.id}`,
 });
@@ -94,7 +95,7 @@ describe("an inbox inside a host's app", () => {
 		expect(row).toHaveAttribute("href", "/w/acme/asks/q2");
 
 		await user.click(row);
-		expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2" });
+		expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2", owner: ADA.id });
 		expect(window.location.hash).toBe("");
 
 		nav.onSelect.mockClear();
@@ -116,10 +117,10 @@ describe("an inbox inside a host's app", () => {
 		await user.keyboard("1");
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]).toEqual({
-			ask: { id: "q1" },
+			ask: { id: "q1", owner: ADA.id },
 			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 		});
-		await waitFor(() => expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2" }));
+		await waitFor(() => expect(nav.onSelect).toHaveBeenLastCalledWith({ id: "q2", owner: ADA.id }));
 	});
 
 	it("leaves keys pressed in the host's own controls to the host", async () => {

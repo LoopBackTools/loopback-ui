@@ -51,6 +51,7 @@ const review: ReviewAsk = {
 	status: "awaiting_human",
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(40),
@@ -130,6 +131,7 @@ const question: QuestionAsk = {
 	status: "awaiting_human",
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	thread: [],
 	createdAt: minutesAgo(9),
 	updatedAt: minutesAgo(9),
@@ -198,7 +200,11 @@ const space = (open: Ask[]): InboxClient => {
 	const state: InboxState = { status: "live", open, recent: [] };
 	return {
 		...noAudience,
-		whoami: Effect.succeed({ space: "acme", actor: { id: "person-1", name: "Ada" } }),
+		whoami: Effect.succeed({
+			space: "acme",
+			actor: { id: "person-1", name: "Ada" },
+			credential: "person",
+		}),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
@@ -217,7 +223,7 @@ const space = (open: Ask[]): InboxClient => {
 
 /** The inbox in a host that keeps which ask is open, as an app's routes would. */
 function Routed({ first }: { readonly first: string }) {
-	const [selected, select] = useState<AskRef | null>({ id: first });
+	const [selected, select] = useState<AskRef | null>({ id: first, owner: "person-1" });
 	return (
 		<div style={{ height: 600 }}>
 			<Inbox selected={selected} onSelect={select} hrefFor={(ask) => `/asks/${ask.id}`} />

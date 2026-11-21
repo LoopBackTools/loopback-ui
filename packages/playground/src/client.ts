@@ -12,10 +12,7 @@ import {
 } from "@loopbacktools/client";
 import { type InboxClient, needsYou } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
-import { fixtures as teamFixtures } from "./fixtures.ts";
-
-/** The person signed in to the playground. */
-export const ME = { id: "person-1", name: "Sam Rivera" } as const;
+import { ME, fixtures as teamFixtures } from "./fixtures.ts";
 
 /** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
 const PEOPLE = [
@@ -282,6 +279,7 @@ export const playgroundClient = (
 				waiting: true,
 				project: "billing-api",
 				client: "claude-code 2.0.31",
+				owner: ME.id,
 				thread: [],
 				createdAt: at,
 				updatedAt: at,

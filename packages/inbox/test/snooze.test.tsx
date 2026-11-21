@@ -35,6 +35,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 		blocking: "creating the production database",
 		project: "billing-api",
 		client: "claude-code 2.0.31",
+		owner: ME.id,
 		createdAt: asked,
 		updatedAt: asked,
 		thread: [],
@@ -69,7 +70,8 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		if (path === "/whoami")
+			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
 		if (method !== "GET") sent.push({ url, method, body });
 		return await (answers.get(`${method} ${path}`) ?? notFound)(body);
@@ -135,7 +137,7 @@ function Attention() {
 /** The inbox, with the ask the person opens kept as a host keeps it. */
 function Navigated({ initial }: { readonly initial: string | null }) {
 	const [selected, setSelected] = useState<AskRef | null>(
-		initial === null ? null : { id: initial },
+		initial === null ? null : { id: initial, owner: ME.id },
 	);
 	return (
 		<Inbox selected={selected} onSelect={setSelected} hrefFor={(ask) => `/w/acme/asks/${ask.id}`} />
@@ -219,7 +221,7 @@ describe("the snooze menu", () => {
 		await user.click(screen.getByRole("menuitem", { name: /^Tomorrow morning/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]).toMatchObject({
-			url: expect.stringMatching(/\/asks\/q1\/snooze$/),
+			url: expect.stringMatching(/\/asks\/q1\/snooze\?owner=person-zane$/),
 			method: "POST",
 			body: { until: THURSDAY_MORNING.toISOString() },
 		});
@@ -257,7 +259,7 @@ describe("the snooze menu", () => {
 		await user.click(items[0]!);
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]).toMatchObject({
-			url: expect.stringMatching(/\/asks\/q1\/snooze$/),
+			url: expect.stringMatching(/\/asks\/q1\/snooze\?owner=person-zane$/),
 			method: "DELETE",
 		});
 		expect(await screen.findByRole("button", { name: "Snooze" })).toBeVisible();
@@ -358,7 +360,7 @@ describe("a snoozed ask", () => {
 		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent.at(-1)).toMatchObject({
-			url: expect.stringMatching(/\/asks\/q1\/reply$/),
+			url: expect.stringMatching(/\/asks\/q1\/reply\?owner=person-zane$/),
 			body: { outcome: "answered" },
 		});
 	});

@@ -15,6 +15,7 @@ const common = {
 	waiting: false,
 	project: "billing-api",
 	client: "claude-code 2.0.31",
+	owner: ME.id,
 } as const;
 
 const HOSTS = [

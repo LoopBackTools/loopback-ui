@@ -26,6 +26,7 @@ const question = (id: string, minutes: number, extra: Partial<QuestionAsk> = {})
 	waiting: true,
 	project: "billing-api",
 	client: "claude-code 2.0.31",
+	owner: ME.id,
 	thread: [],
 	createdAt: minutesAgo(minutes),
 	updatedAt: minutesAgo(minutes),
@@ -45,7 +46,8 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		if (path === "/whoami")
+			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		if (path === "/asks" && url.searchParams.has("query"))
 			return Response.json({ items: [...found] });
 		const id = /^\/asks\/([^/]+)\/reply$/.exec(path)?.[1];
@@ -142,7 +144,7 @@ describe("search's results", () => {
 				</div>
 			</Host>
 		);
-		render(view({ id: "q-neon" }));
+		render(view({ id: "q-neon", owner: ME.id }));
 		const results = await searchFor(user, "neon");
 		await user.click(screen.getByRole("button", { name: /^1 ?Yes/ }));
 		await waitFor(() => expect(within(results).getByText("Answered")).toBeVisible());

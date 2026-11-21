@@ -8,6 +8,7 @@ const common = {
 	version: 1,
 	waiting: true,
 	project: "billing-api",
+	owner: "ada",
 	thread: [],
 	createdAt: "2026-11-18T10:00:00.000Z",
 	updatedAt: "2026-11-18T10:00:00.000Z",
@@ -38,7 +39,6 @@ describe("asks", () => {
 		expect(askKey({ id: "qa7mzdab", owner: "p1" })).not.toBe(
 			askKey({ id: "qa7mzdab", owner: "p2" }),
 		);
-		expect(askKey({ id: "qa7mzdab" })).not.toBe(askKey({ id: "qa7mzdab", owner: "p1" }));
 	});
 
 	it("names a question ask by its headers, listed", () =>

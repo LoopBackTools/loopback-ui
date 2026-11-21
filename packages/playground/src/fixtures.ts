@@ -1,5 +1,8 @@
 import type { Ask } from "@loopbacktools/client";
 
+/** The person signed in to the playground, whose store holds every ask in it. */
+export const ME = { id: "person-1", name: "Sam Rivera" } as const;
+
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -132,6 +135,7 @@ const showcase = (
 	waiting: false,
 	project: "billing-api",
 	client: CLIENT,
+	owner: ME.id,
 	thread: [],
 	createdAt: ago(minutes),
 	updatedAt: ago(minutes),
@@ -149,6 +153,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			waiting: true,
 			project: "billing-api",
 			client: CLIENT,
+			owner: ME.id,
 			thread: [],
 			createdAt: ago(2),
 			updatedAt: ago(2),
@@ -187,6 +192,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			waiting: true,
 			project: "billing-api",
 			client: CLIENT,
+			owner: ME.id,
 			thread: [],
 			createdAt: ago(14),
 			updatedAt: ago(14),
@@ -214,6 +220,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			waiting: false,
 			project: "marketing-site",
 			client: CLIENT,
+			owner: ME.id,
 			thread: [],
 			createdAt: ago(62),
 			updatedAt: ago(62),
@@ -236,6 +243,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 			waiting: false,
 			project: "billing-api",
 			client: CLIENT,
+			owner: ME.id,
 			createdAt: ago(9),
 			updatedAt: ago(6),
 			prompt: {
@@ -319,6 +327,7 @@ export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] }
 			waiting: true,
 			project: "dotfiles",
 			client: CLIENT,
+			owner: ME.id,
 			thread: [],
 			createdAt: ago(4),
 			updatedAt: ago(4),
@@ -350,6 +359,7 @@ function closed(id: string, question: string, project: string, minutes: number):
 		waiting: false,
 		project,
 		client: CLIENT,
+		owner: ME.id,
 		createdAt: ago(minutes + 5),
 		updatedAt: ago(minutes),
 		closedAt: ago(minutes),

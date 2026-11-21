@@ -35,6 +35,7 @@ const answered: QuestionAsk = {
 	version: 1,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: daysAgo(8),
 	updatedAt: daysAgo(8),
@@ -80,6 +81,7 @@ const sweep: ReviewAsk = {
 	version: 2,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: daysAgo(1),
 	updatedAt: minutesAgo(30),
@@ -138,6 +140,7 @@ const approvedReview: ReviewAsk = {
 	version: 1,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(40),
 	updatedAt: minutesAgo(5),
@@ -189,6 +192,7 @@ const done: ActionAsk = {
 	version: 1,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(30),
 	updatedAt: minutesAgo(10),
@@ -211,6 +215,7 @@ const read: UpdateAsk = {
 	version: 1,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(30),
 	updatedAt: minutesAgo(10),
@@ -234,7 +239,8 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		if (path === "/whoami")
+			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		// A ticket for a feed's socket, named by the feed, so the socket says which it follows.
 		if (path === "/events/tickets") return ticketFor(url);
 		if (method !== "GET") sent.push({ url, method });
@@ -283,7 +289,7 @@ const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selected:
 		<Host inbox={SubscriptionRef.changes(inbox)}>
 			<div style={{ height: 600 }}>
 				<Inbox
-					selected={selected === null ? null : { id: selected }}
+					selected={selected === null ? null : { id: selected, owner: ME.id }}
 					onSelect={() => {}}
 					hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 				/>
@@ -411,7 +417,7 @@ describe("archiving", () => {
 		const inbox = feed([answered]);
 		showInbox(inbox, "q9");
 		await user.click(await screen.findByRole("button", { name: "Archive" }));
-		expect(sent[0]?.url).toMatch(/\/asks\/q9\/archive$/);
+		expect(sent[0]?.url).toMatch(/\/asks\/q9\/archive\?owner=person-zane$/);
 		expect(sent[0]?.method).toBe("POST");
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
 		// The feed hears of it, and the ask leaves Recent; it stays open all the same.
@@ -446,7 +452,7 @@ describe("archiving", () => {
 		answers.set("DELETE /asks/q9/archive", () => Response.json(answered));
 		showInbox(feed([]), "q9");
 		await user.click(await screen.findByRole("button", { name: "Unarchive" }));
-		expect(sent[0]?.url).toMatch(/\/asks\/q9\/archive$/);
+		expect(sent[0]?.url).toMatch(/\/asks\/q9\/archive\?owner=person-zane$/);
 		expect(sent[0]?.method).toBe("DELETE");
 		expect(await screen.findByRole("button", { name: "Archive" })).toBeVisible();
 		expect(screen.queryByText("Archived")).toBeNull();
@@ -490,7 +496,7 @@ describe("an ask the inbox doesn't hold", () => {
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selected={{ id: "q9" }}
+						selected={{ id: "q9", owner: ME.id }}
 						onSelect={(ask) => chosen.push(ask)}
 						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
@@ -511,7 +517,7 @@ describe("an ask the inbox doesn't hold", () => {
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selected={{ id: "q9" }}
+						selected={{ id: "q9", owner: ME.id }}
 						onSelect={(ask) => chosen.push(ask)}
 						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
@@ -587,6 +593,7 @@ const openQuestion = (id: string, minutes: number, question: string): QuestionAs
 	version: 1,
 	waiting: true,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(minutes),
 	updatedAt: minutesAgo(minutes),
@@ -626,7 +633,7 @@ describe("an open ask older than the inbox's first page", () => {
 			<Host>
 				<div style={{ height: 600 }}>
 					<Inbox
-						selected={{ id: "q-old" }}
+						selected={{ id: "q-old", owner: ME.id }}
 						onSelect={() => {}}
 						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>

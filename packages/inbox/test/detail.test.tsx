@@ -10,6 +10,7 @@ const base = {
 	waiting: true,
 	thread: [],
 	project: "loopback",
+	owner: "person-1",
 	createdAt: "2026-10-27T10:00:00.000Z",
 	updatedAt: "2026-10-27T10:00:00.000Z",
 	status: "awaiting_human" as const,
@@ -292,7 +293,7 @@ describe("an ask the inbox cannot draw", () => {
 		expect(screen.getByRole("button", { name: /Inbox/ })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/r9\/reply$/);
+		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/r9\/reply\?owner=person-1$/);
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 });
@@ -304,6 +305,7 @@ describe("a message from a newer version of Loopback", () => {
 			kind: "unknown",
 			was: "poll",
 			id: "u1",
+			owner: "person-1",
 			status: "awaiting_human",
 			waiting: true,
 			createdAt: "2026-10-27T10:00:00.000Z",
@@ -489,7 +491,11 @@ describe("a space people share", () => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 			if (url.endsWith("/api/v1/whoami")) {
-				return Response.json({ space: "acme", actor: { id: "person-1", name: "Ada" } });
+				return Response.json({
+					space: "acme",
+					actor: { id: "person-1", name: "Ada" },
+					credential: "person",
+				});
 			}
 			return new Response(null, { status: 404 });
 		});

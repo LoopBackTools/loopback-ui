@@ -8,8 +8,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { ME } from "./client.ts";
-import { PRICING_REGIONS } from "./fixtures.ts";
+import { ME, PRICING_REGIONS } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -58,6 +57,7 @@ const common = {
 	waiting: false,
 	project: "billing-api",
 	client: CLIENT,
+	owner: ME.id,
 	thread: [],
 } as const;
 

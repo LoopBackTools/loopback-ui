@@ -59,7 +59,8 @@ const stubFetch = () =>
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+		if (path === "/whoami")
+			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		requested.push(path);
 		if (path === "/asks") {
 			lists.push(`${url.pathname}${url.search}`);
@@ -120,7 +121,7 @@ afterEach(() => {
 /** The inbox in a host that keeps which ask is open, with Search in its header, as the app's is. */
 function Navigated({ initial }: { readonly initial: string | null }) {
 	const [selected, setSelected] = useState<AskRef | null>(
-		initial === null ? null : { id: initial },
+		initial === null ? null : { id: initial, owner: ME.id },
 	);
 	return (
 		<div style={{ height: 600 }}>
@@ -292,7 +293,8 @@ describe("search", () => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			const path = url.pathname.replace(/^\/api\/v1/, "");
-			if (path === "/whoami") return Response.json({ space: "acme", actor: ME });
+			if (path === "/whoami")
+				return Response.json({ space: "acme", actor: ME, credential: "person" });
 			lists.push(`${url.pathname}${url.search}`);
 			if (url.searchParams.has("before")) {
 				await new Promise<void>((land) => held.push(land));

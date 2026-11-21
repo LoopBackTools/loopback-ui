@@ -11,6 +11,7 @@ const base = {
 	waiting: true,
 	thread: [],
 	project: "billing-api",
+	owner: "person-1",
 	client: "claude-code 2.0.31",
 	status: "awaiting_human" as const,
 	createdAt: minutesAgo(2),
@@ -79,7 +80,7 @@ beforeEach(() => {
 	answer = () => Response.json({ ...several, status: "closed" });
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		if (!url.endsWith("/reply")) return new Response(null, { status: 404 });
+		if (!new URL(url).pathname.endsWith("/reply")) return new Response(null, { status: 404 });
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		return answer();
 	});
@@ -141,7 +142,7 @@ describe("several questions", () => {
 		await user.click(screen.getByRole("checkbox", { name: /Backup snapshot/ }));
 		await user.click(screen.getByRole("button", { name: /^Send/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/q-several\/reply$/);
+		expect(sent[0]?.url).toMatch(/\/api\/v1\/asks\/q-several\/reply\?owner=person-1$/);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
 			version: 2,

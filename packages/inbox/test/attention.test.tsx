@@ -11,6 +11,7 @@ const ask = (id: string, question: string): Ask => ({
 	version: 1,
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",
@@ -32,6 +33,7 @@ const update = (id: string, title: string): UpdateAsk => ({
 	version: 1,
 	waiting: false,
 	project: "billing-api",
+	owner: "person-1",
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",
@@ -127,9 +129,9 @@ describe("notifications", () => {
 		const [note] = Shown.made;
 		expect(note?.title).toBe("billing-api");
 		// Tagged by its key, as two people's asks can share an id.
-		expect(note?.options).toMatchObject({ body: "Second?", tag: '[null,"q2"]' });
+		expect(note?.options).toMatchObject({ body: "Second?", tag: '["person-1","q2"]' });
 		for (const listener of note?.listeners ?? []) listener();
-		expect(open).toHaveBeenCalledWith({ id: "q2" });
+		expect(open).toHaveBeenCalledWith({ id: "q2", owner: "person-1" });
 		expect(note?.closed).toBe(true);
 	});
 

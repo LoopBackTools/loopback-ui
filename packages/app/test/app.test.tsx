@@ -26,20 +26,25 @@ const ask = (id: string, question: string): Ask => ({
 	status: "awaiting_human",
 	version: 1,
 	waiting: true,
+	owner: "ada",
 	thread: [],
 	createdAt: "2026-11-01T10:00:00.000Z",
 	updatedAt: "2026-11-01T10:00:00.000Z",
 });
 
+/** Who `whoami` says is signed in: Ada, with a credential of the kind `credential` names. */
+const signedInWith = (credential: "person" | "agent"): LoopbackApi["whoami"] =>
+	Effect.succeed({ space: "acme", actor: { id: "ada" }, credential });
+
 /**
- * A workspace's space as its client sees it: the asks it holds, live unless a test says, signed in
- * with a credential of the kind `credential` names, or one the server doesn't name.
+ * A workspace's space as its client sees it: the asks it holds, live unless a test says, and who
+ * `whoami` says is signed in.
  */
 const clientWith = (
 	open: Ask[],
 	agentSignIn: "oauth" | "token" = "oauth",
 	status: InboxState["status"] = "live",
-	credential?: "person" | "agent",
+	whoami: LoopbackApi["whoami"] = signedInWith("person"),
 ): LoopbackApi & AudienceApi => {
 	const state: InboxState = { status, open, recent: [] };
 	return {
@@ -51,11 +56,7 @@ const clientWith = (
 		setMembers: () => Effect.die("unused"),
 		people: Effect.die("unused"),
 		setAudience: () => Effect.die("unused"),
-		whoami: Effect.succeed({
-			space: "acme",
-			actor: { id: "ada" },
-			...(credential === undefined ? {} : { credential }),
-		}),
+		whoami,
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
@@ -106,12 +107,12 @@ const deployment = ({
 	extensions,
 	continueAt,
 	asks,
-	credential,
+	whoami,
 }: {
 	continueAt?: (search: URLSearchParams) => string | undefined;
 	/** The asks each workspace holds: one question of its own unless a test says. */
 	asks?: Ask[];
-	credential?: "person" | "agent";
+	whoami?: LoopbackApi["whoami"];
 	connection?: InboxState["status"];
 	signedIn?: SignedIn | null;
 	workspaces?: WorkspaceSummary[];
@@ -129,7 +130,7 @@ const deployment = ({
 				asks ?? [ask(`${workspace}-1`, `A question in ${workspace}?`)],
 				agents,
 				connection,
-				credential,
+				whoami,
 			);
 		clients.set(workspace, client);
 		return client;
@@ -183,12 +184,14 @@ afterEach(() => {
 describe("the app", () => {
 	it("sends someone not signed in to sign in, and on to where they were going", async () => {
 		const user = userEvent.setup();
-		open(deployment({ signedIn: null }).options, "/w/acme/asks/acme-1");
+		open(deployment({ signedIn: null }).options, "/w/acme/asks/acme-1?owner=ada");
 		await user.click(
-			await screen.findByRole("button", { name: "Sign in, then go to /w/acme/asks/acme-1" }),
+			await screen.findByRole("button", {
+				name: "Sign in, then go to /w/acme/asks/acme-1?owner=ada",
+			}),
 		);
 		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
-		expect(here()).toBe("/w/acme/asks/acme-1");
+		expect(here()).toBe("/w/acme/asks/acme-1?owner=ada");
 	});
 
 	it("sends someone signing in nowhere but this app", async () => {
@@ -254,6 +257,14 @@ describe("the app", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Ada's question?"),
 		);
+	});
+
+	it("says a link to an ask that names no owner leads nowhere, as it names no ask", async () => {
+		const { options, clientFor } = deployment();
+		open(options, "/w/acme/asks/acme-1");
+		expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeVisible();
+		expect(screen.queryByText("A question in acme?")).toBeNull();
+		expect(clientFor).not.toHaveBeenCalled();
 	});
 
 	it("offers a new workspace to someone in none, named and with the deployment's choices", async () => {
@@ -608,7 +619,7 @@ describe("a deployment's cover", () => {
 
 	it("gives way to an ask the person opens", async () => {
 		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
-		open(deployment({ extensions }).options, "/w/acme/asks/acme-1");
+		open(deployment({ extensions }).options, "/w/acme/asks/acme-1?owner=ada");
 		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeInTheDocument();
 		expect(screen.queryByText("Your agents are waiting")).toBeNull();
 	});
@@ -654,12 +665,12 @@ describe("a deployment's cover", () => {
 	});
 });
 
-describe("a credential the server names", () => {
+describe("the kind of credential someone signs in with", () => {
 	it("refuses an agent's token, naming the inbox token as the one to sign in with", async () => {
 		const user = userEvent.setup();
 		const signOut = vi.fn<() => void>();
 		open(
-			deployment({ credential: "agent", signedIn: { name: "Ada", signOut } }).options,
+			deployment({ whoami: signedInWith("agent"), signedIn: { name: "Ada", signOut } }).options,
 			"/w/acme",
 		);
 		expect(
@@ -672,14 +683,14 @@ describe("a credential the server names", () => {
 	});
 
 	it("opens the inbox for the person's own", async () => {
-		open(deployment({ credential: "person" }).options, "/w/acme");
+		open(deployment({ whoami: signedInWith("person") }).options, "/w/acme");
 		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
 		await act(async () => {});
 		expect(screen.queryByText("That's an agent's token")).toBeNull();
 	});
 
-	it("opens the inbox where the server doesn't say which kind of credential it is", async () => {
-		open(deployment().options, "/w/acme");
+	it("opens the inbox until the server says which kind it is", async () => {
+		open(deployment({ whoami: Effect.never }).options, "/w/acme");
 		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
 		await act(async () => {});
 		expect(screen.queryByText("That's an agent's token")).toBeNull();

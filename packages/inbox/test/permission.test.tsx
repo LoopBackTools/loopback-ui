@@ -33,6 +33,7 @@ const prompt = (id: string, question: string, permission: PermissionRequest): Pe
 	version: 1,
 	waiting: true,
 	project: "billing-api",
+	owner: "person-zane",
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(0),
@@ -123,7 +124,7 @@ beforeEach(() => {
 		if (url.endsWith("/whoami")) {
 			return reader === undefined
 				? new Response(null, { status: 404 })
-				: Response.json({ space: "acme", actor: reader });
+				: Response.json({ space: "acme", actor: reader, credential: "person" });
 		}
 		if (!url.includes("/reply")) return new Response(null, { status: 404 });
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
@@ -388,7 +389,7 @@ describe("its dock", () => {
 		show(deploy);
 		expect(screen.getByRole("button", { name: /Allow/ })).toHaveAttribute("data-tone", "primary");
 		await user.click(screen.getByRole("button", { name: /Allow/ }));
-		expect(sent[0]?.url).toMatch(/\/asks\/p-deploy\/reply$/);
+		expect(sent[0]?.url).toMatch(/\/asks\/p-deploy\/reply\?owner=person-zane$/);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
 			version: 1,

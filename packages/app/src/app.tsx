@@ -87,8 +87,7 @@ function NotFound() {
 /**
  * The inbox for someone signed in with a person's own credential; for one of their agents', a page
  * saying so instead, with the way to sign out and back in with the inbox token, as an agent's token
- * answers nothing. Where the server doesn't say which kind of credential it is, as the contract lets
- * it (`Whoami.credential` is optional), the inbox opens.
+ * answers nothing. Until Loopback says who is signed in, or where it couldn't, the inbox opens.
  */
 function PersonOnly({
 	signedIn,
@@ -98,7 +97,7 @@ function PersonOnly({
 	readonly children: ReactNode;
 }) {
 	const whoami = useWhoami();
-	if (whoami?.credential !== "agent") return children;
+	if (whoami === undefined || whoami.credential === "person") return children;
 	const { signOut } = signedIn;
 	return (
 		<CardPage
@@ -293,27 +292,21 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	function Shell({
 		workspace,
 		list,
+		selected,
 		page,
 	}: {
 		readonly workspace: string;
 		readonly list: readonly WorkspaceSummary[];
+		/** The ask the address names, open beside the list. */
+		readonly selected: AskRef | null;
 		/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
 		readonly page?: ReactNode;
 	}) {
 		const signedIn = useSignedInHere();
 		const client = useClient(workspace);
-		const { askId } = useParams();
-		// The ask open, by its id and, from `?owner=`, the person whose store holds it.
-		const [search] = useSearchParams();
-		const owner = search.get("owner");
-		const selected = useMemo(
-			(): AskRef | null =>
-				askId === undefined ? null : owner === null ? { id: askId } : { id: askId, owner },
-			[askId, owner],
-		);
 		const cover = useCover(workspace);
 		// A page, or an ask the person opened, comes before the deployment's cover.
-		const main = page ?? (askId === undefined ? cover : undefined);
+		const main = page ?? (selected === null ? cover : undefined);
 		const navigate = useNavigate();
 		const onSelect = useCallback(
 			(ask: AskRef | null) => void navigate(workspacePath(workspace, ask ?? undefined)),
@@ -364,12 +357,21 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	}
 
 	/**
-	 * Something of one of the person's workspaces beside its list: its inbox, the way to connect an
-	 * agent, or a page of the deployment's. A workspace that isn't theirs says so.
+	 * Something of one of the person's workspaces beside its list: its inbox, one of its asks, the
+	 * way to connect an agent, or a page of the deployment's. A workspace that isn't theirs says so,
+	 * and a link to an ask that names no owner leads nowhere, as ids are unique only within a store.
 	 */
 	function Theirs({ Page: Shown }: { readonly Page?: ComponentType }) {
-		const { workspace: named } = useParams();
+		const { workspace: named, askId } = useParams();
+		// The ask open, by its id and, from `?owner=`, the person whose store holds it.
+		const [search] = useSearchParams();
+		const owner = search.get("owner");
+		const selected = useMemo(
+			(): AskRef | null => (askId === undefined || owner === null ? null : { id: askId, owner }),
+			[askId, owner],
+		);
 		const { list, workspace } = useWorkspaceFor(named);
+		if (askId !== undefined && selected === null) return <NotFound />;
 		if (list === undefined || workspace === undefined) return <Waiting />;
 		if (workspace === null) {
 			if (named !== undefined) return <NotTheirs />;
@@ -382,6 +384,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 			<Shell
 				workspace={workspace}
 				list={list}
+				selected={selected}
 				{...(Shown === undefined ? {} : { page: <Shown /> })}
 			/>
 		);

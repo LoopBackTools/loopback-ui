@@ -28,6 +28,7 @@ const action: ActionAsk = {
 	blocking: "testing the webhook retries",
 	project: "billing-api",
 	client: "claude-code 2.0.31",
+	owner: "person-zane",
 	thread: [],
 	createdAt: minutesAgo(3),
 	updatedAt: minutesAgo(3),
@@ -75,7 +76,7 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		calls.push(url);
-		if (!url.endsWith("/reply")) return new Response(null, { status: 404 });
+		if (!new URL(url).pathname.endsWith("/reply")) return new Response(null, { status: 404 });
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		return Response.json({ ...action, status: "closed" });
 	});

@@ -29,6 +29,7 @@ const review = (content: Block[]): Ask => ({
 	version: 1,
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",

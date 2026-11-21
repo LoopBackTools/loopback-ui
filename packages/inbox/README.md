@@ -158,7 +158,7 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   words; `initials(name)` is an avatar's.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
-  the person's own or one of their agents', where the server says.
+  the person's own or one of their agents'.
 - Asks are named by their owner and id (`AskRef`), as two people's asks can share an id: `selected`,
   `onSelect` and `hrefFor` take one, and `askKey(ask)`, the contract's, is the one string to key an
   ask by. Someone an ask is shared with is offered only the moves Loopback lets them make: Ask back,

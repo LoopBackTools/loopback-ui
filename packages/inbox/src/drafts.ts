@@ -1,4 +1,4 @@
-import type { Ask } from "@loopbacktools/client";
+import type { Ask, AskRef } from "@loopbacktools/client";
 import { useState } from "react";
 import { askKey } from "./asks.ts";
 
@@ -6,10 +6,7 @@ import { askKey } from "./asks.ts";
 const DRAFTS = "loopback.draft.";
 
 /** Where one part of the reply to an ask is kept in this browser until it is sent. */
-export const draftKey = (
-	ask: { readonly id: string; readonly owner?: string | undefined },
-	part: string,
-): string => `${DRAFTS}${askKey(ask)}.${part}`;
+export const draftKey = (ask: AskRef, part: string): string => `${DRAFTS}${askKey(ask)}.${part}`;
 
 /**
  * Lets go of everything kept in this browser for each of `asks` that is closed: every part of its

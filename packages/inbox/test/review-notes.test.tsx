@@ -46,6 +46,7 @@ const review: ReviewAsk = {
 	status: "awaiting_human",
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(20),
@@ -153,7 +154,7 @@ beforeEach(() => {
 	answer = () => Response.json({ ...review, status: "awaiting_agent" });
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		if (url.endsWith("/reply")) {
+		if (new URL(url).pathname.endsWith("/reply")) {
 			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 			return answer();
 		}

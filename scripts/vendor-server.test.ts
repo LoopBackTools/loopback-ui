@@ -50,12 +50,14 @@ describe("vendor:server", () => {
 
 	it("sets the packages' peer on the server line in the catalog: exact while unreleased, a range once released", () => {
 		const yaml = readFileSync("pnpm-workspace.yaml", "utf8");
+		// The version vendored now, which the client's override names and the catalog leaves alone.
+		const vendored = versionOf(readFileSync("vendor/SOURCE", "utf8"));
 		expect(withServerPeer(yaml, "0.8.0-dev.0.r5.gabc1234")).toContain(
 			'  "@loopbacktools/client": 0.8.0-dev.0.r5.gabc1234\n',
 		);
 		expect(withServerPeer(yaml, "0.9.0")).toContain('  "@loopbacktools/client": ^0.9.0\n');
 		expect(withServerPeer(yaml, "0.9.0")).toContain(
-			'"@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.gce6683f.tgz',
+			`"@loopbacktools/client": file:./vendor/loopbacktools-client-${vendored}.tgz`,
 		);
 		expect(() => withServerPeer("catalog:\n  react: 19.3.1\n", "0.9.0")).toThrow(/catalog/);
 	});

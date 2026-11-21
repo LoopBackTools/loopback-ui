@@ -43,6 +43,7 @@ const planOf = (text: string, id = "p-retries", title = TITLE): ReviewAsk => ({
 	status: "awaiting_human",
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(1),

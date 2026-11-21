@@ -6,8 +6,8 @@ import { Stream } from "effect";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { boardFixtures, SIDEBARS, searchFixtures } from "./boards.ts";
-import { ME, playgroundClient } from "./client.ts";
-import { emptyFixtures, fixtures, soloFixtures, uploads } from "./fixtures.ts";
+import { playgroundClient } from "./client.ts";
+import { emptyFixtures, fixtures, ME, soloFixtures, uploads } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
 import "./styles.css";
 

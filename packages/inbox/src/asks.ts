@@ -23,20 +23,13 @@ export type KnownAsk = Exclude<Ask, UnknownAsk>;
  */
 export { askKey };
 
-/**
- * An ask as the inbox names it to its host and to Loopback: its id, and its owner when it has one,
- * and nothing else of it.
- */
-export const refOf = (ask: AskRef): AskRef =>
-	ask.owner === undefined ? { id: ask.id } : { id: ask.id, owner: ask.owner };
+/** An ask as the inbox names it to its host and to Loopback: its owner and id, and nothing else of it. */
+export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner });
 
-/**
- * The ask a key names (`askKey`): its owner, or none, and its id, as the JSON array the contract
- * writes holds them.
- */
+/** The ask a key names (`askKey`): its owner and id, as the JSON array the contract writes holds them. */
 export const refOfKey = (key: string): AskRef => {
-	const [owner, id] = JSON.parse(key) as [string | null, string];
-	return owner === null ? { id } : { id, owner };
+	const [owner, id] = JSON.parse(key) as [string, string];
+	return { id, owner };
 };
 
 /** What the person reading may reply to an ask with: a question back, a final answer, a dismissal. */

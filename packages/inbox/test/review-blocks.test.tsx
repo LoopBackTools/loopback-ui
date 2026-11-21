@@ -20,6 +20,7 @@ const review: ReviewAsk = {
 	status: "awaiting_human",
 	waiting: true,
 	project: "billing-api",
+	owner: "person-1",
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: "2026-11-18T10:00:00.000Z",
