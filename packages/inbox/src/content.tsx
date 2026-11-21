@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
+import { isNumber, isString } from "./guards.ts";
 import { elementOf, wordsOf } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
@@ -329,10 +330,8 @@ function Step({
 }) {
 	const ticks = use(TicksContext);
 	const properties = elementOf(node)?.properties ?? {};
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
-	const step = typeof properties[STEP] === "number" ? properties[STEP] : -1;
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
-	const name = typeof properties[STEP_NAME] === "string" ? properties[STEP_NAME] : "";
+	const step = isNumber(properties[STEP]) ? properties[STEP] : -1;
+	const name = isString(properties[STEP_NAME]) ? properties[STEP_NAME] : "";
 	const on = ticks?.ticked.has(step) === true;
 
 	return (

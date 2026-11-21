@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Components } from "react-markdown";
+import { isString } from "./guards.ts";
 import { classesOf, elementOf, isTag } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 
@@ -263,8 +264,7 @@ function Item({
 			>
 				{children}
 			</div>
-			{/* oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which */}
-			{typeof detail === "string" ? (
+			{isString(detail) ? (
 				<span
 					className={`shrink-0 pt-px text-[14px] leading-5 md:pt-0.5 ${
 						current ? "text-(--loopback-body,#d4d4d8)" : "text-(--loopback-label,#8b8b93)"

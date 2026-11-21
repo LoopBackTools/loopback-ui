@@ -1,6 +1,7 @@
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
 import { diffFiles, splitPath } from "../diff.ts";
+import { isString } from "../guards.ts";
 import type { PropertyValue } from "../hast.ts";
 
 /** A fraction from 0 to 1, to four places: as finely as a pointer can place a spot. */
@@ -207,8 +208,7 @@ export const notesOf = (node: HastElement | undefined): ReadonlyArray<string> =>
 	const properties = node?.properties;
 	const notes = properties?.[NOTES];
 
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
-	return typeof notes === "string" ? notes.split(" ").filter((key) => key !== "") : [];
+	return isString(notes) ? notes.split(" ").filter((key) => key !== "") : [];
 };
 
 /** Whitespace as a reader sees it: each run one space, none at the ends. */

@@ -68,8 +68,14 @@ let answers = new Map<string, (body: Json | undefined) => Response | Promise<Res
 const notFound = () =>
 	Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
 
+/** What the client sends with a request, as far as a test reads it: its body is JSON text, or none. */
+interface Sent {
+	readonly method?: string;
+	readonly body?: string;
+}
+
 const stubFetch = () =>
-	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+	vi.stubGlobal("fetch", async (url: string, init?: Sent) => {
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
 
@@ -77,8 +83,7 @@ const stubFetch = () =>
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
 
-		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a request's body may be any BodyInit, and its type is the only way to tell a string
-		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Json) : undefined;
+		const body = init?.body === undefined ? undefined : (JSON.parse(init.body) as Json);
 
 		if (method !== "GET") {
 			sent.push({ url, method, body });

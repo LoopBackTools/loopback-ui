@@ -6,6 +6,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { PluggableList } from "unified";
+import { isString } from "./guards.ts";
 import type { HastNode, HastRoot, PropertyValue } from "./hast.ts";
 
 /**
@@ -600,8 +601,7 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					if (
 						drawn !== undefined &&
 						destination !== undefined &&
-						// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
-						typeof href === "string" &&
+						isString(href) &&
 						pipeline.urlTransform(href) !== "" &&
 						drawsAWord(ownText(drawn)) &&
 						!/\s/.test(node.url ?? " ")

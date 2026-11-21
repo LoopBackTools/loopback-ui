@@ -1,6 +1,7 @@
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { useState } from "react";
 import { askKey } from "./asks.ts";
+import { isString } from "./guards.ts";
 import type { Json } from "./json.ts";
 
 /** Where every draft is kept in this browser: under this, then the ask's key, then the part. */
@@ -86,5 +87,4 @@ export const useDraft = <T>(
 };
 
 /** Words kept as a draft: a string, or nothing. */
-// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-export const keptText = (kept: Json): string => (typeof kept === "string" ? kept : "");
+export const keptText = (kept: Json): string => (isString(kept) ? kept : "");

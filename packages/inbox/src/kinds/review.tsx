@@ -128,8 +128,7 @@ interface Offer {
 
 /** The selection's last line on the page, to offer a comment beside, where the browser can say. */
 const lastLineOf = (range: Range): DOMRect | undefined => {
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- whether the browser's Range has getClientRects at all, which jsdom's hasn't
-	if (typeof range.getClientRects !== "function") {
+	if (range.getClientRects === undefined) {
 		return undefined;
 	}
 

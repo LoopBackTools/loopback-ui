@@ -2,7 +2,8 @@ import { anchorProblem, hasWords } from "@loopbacktools/client";
 import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
-import type { Json, JsonObject } from "../json.ts";
+import { isBoolean, isFiniteNumber, isJsonObject, isString } from "../guards.ts";
+import type { Json } from "../json.ts";
 import { contentAt } from "./rounds.ts";
 import type { Mutable } from "../mutable.ts";
 
@@ -217,49 +218,42 @@ export const keptOnVersion = (
 	}),
 });
 
-const isRecord = (value: Json | undefined): value is JsonObject =>
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isNumber = (value: Json | undefined): value is number =>
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-	typeof value === "number" && Number.isFinite(value);
-
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
 const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
-	if (!isRecord(kept) || !Number.isInteger(kept.block) || (kept.block as number) < 1) {
+	if (!isJsonObject(kept) || !Number.isInteger(kept.block) || (kept.block as number) < 1) {
 		return undefined;
 	}
 
 	const { quote, lines, region, point, time } = kept;
 
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-	if (quote !== undefined && typeof quote !== "string") {
+	if (quote !== undefined && !isString(quote)) {
 		return undefined;
 	}
 
-	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-	if (region !== undefined && typeof region !== "string") {
+	if (region !== undefined && !isString(region)) {
 		return undefined;
 	}
 
-	if (time !== undefined && !isNumber(time)) {
+	if (time !== undefined && !isFiniteNumber(time)) {
 		return undefined;
 	}
 
 	if (
 		lines !== undefined &&
 		!(
-			isRecord(lines) &&
-			isNumber(lines.start) &&
-			isNumber(lines.end) &&
+			isJsonObject(lines) &&
+			isFiniteNumber(lines.start) &&
+			isFiniteNumber(lines.end) &&
 			(lines.side === undefined || lines.side === "old" || lines.side === "new")
 		)
 	) {
 		return undefined;
 	}
 
-	if (point !== undefined && !(isRecord(point) && isNumber(point.x) && isNumber(point.y))) {
+	if (
+		point !== undefined &&
+		!(isJsonObject(point) && isFiniteNumber(point.x) && isFiniteNumber(point.y))
+	) {
 		return undefined;
 	}
 
@@ -274,14 +268,13 @@ const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 const keptReview =
 	(version: number) =>
 	(kept: Json): ReviewDraft => {
-		if (!isRecord(kept)) {
+		if (!isJsonObject(kept)) {
 			return emptyAt(version);
 		}
 
 		const notes = (Array.isArray(kept.notes) ? (kept.notes as ReadonlyArray<Json>) : []).flatMap(
 			(note): Array<DraftNote> => {
-				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
+				if (!isJsonObject(note) || !isString(note.key) || !isString(note.text)) {
 					return [];
 				}
 
@@ -296,21 +289,17 @@ const keptReview =
 		const replies = (
 			Array.isArray(kept.replies) ? (kept.replies as ReadonlyArray<Json>) : []
 		).flatMap((reply): Array<DraftReply> =>
-			isRecord(reply) &&
-			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-			typeof reply.note === "string" &&
-			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-			typeof reply.text === "string" &&
-			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-			typeof reply.resolved === "boolean"
+			isJsonObject(reply) &&
+			isString(reply.note) &&
+			isString(reply.text) &&
+			isBoolean(reply.resolved)
 				? [{ note: reply.note, text: reply.text, resolved: reply.resolved }]
 				: [],
 		);
 
 		return {
 			version: Number.isInteger(kept.version) ? (kept.version as number) : version,
-			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
-			comment: typeof kept.comment === "string" ? kept.comment : "",
+			comment: isString(kept.comment) ? kept.comment : "",
 			notes,
 			replies,
 		};

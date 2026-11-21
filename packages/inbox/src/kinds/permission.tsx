@@ -14,6 +14,7 @@ import {
 	useSendKey,
 } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { isJsonObject, isString } from "../guards.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
 import { useWide } from "../hooks.ts";
@@ -60,10 +61,7 @@ const fieldsOf = (input: string): JsonObject | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
 
-		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads the hook's JSON a field at a time, as the server does: a schema would refuse what this shows
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as JsonObject)
-			: undefined;
+		return isJsonObject(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
 	}
@@ -92,8 +90,7 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
 	const take = (name: string): string | undefined => {
 		const value = fields[name];
 
-		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads the hook's JSON a field at a time, as the server does: a schema would refuse what this shows
-		if (typeof value !== "string") {
+		if (!isString(value)) {
 			return undefined;
 		}
 
@@ -145,8 +142,7 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
 			.filter(([key]) => !taken.has(key))
 			.map(([key, value]) => ({
 				key,
-				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads the hook's JSON a field at a time, as the server does: a schema would refuse what this shows
-				value: typeof value === "string" ? value : JSON.stringify(value),
+				value: isString(value) ? value : JSON.stringify(value),
 			})),
 	};
 };

@@ -1,5 +1,5 @@
 import type { DiagramBlock } from "@loopbacktools/client";
-import { Match } from "effect";
+import { Match, Predicate } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -623,8 +623,7 @@ export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
 	const walk = (value: unknown) => {
-		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it walks a Mermaid config's values at any depth, which no one type holds
-		if (value === null || typeof value !== "object") {
+		if (!Predicate.isObjectOrArray(value)) {
 			return;
 		}
 
@@ -665,8 +664,7 @@ interface Sections {
 const naturalSize = (defaults: MermaidConfig): Sections => {
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
 	const walk = (value: unknown): Sections | undefined => {
-		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it walks a Mermaid config's values at any depth, which no one type holds
-		if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		if (!Predicate.isObject(value)) {
 			return undefined;
 		}
 

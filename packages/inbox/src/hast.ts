@@ -1,4 +1,5 @@
 import { Match } from "effect";
+import { isString } from "./guards.ts";
 
 /** A property's value on an element of the HTML tree, as hast holds one. */
 export type PropertyValue =
@@ -50,8 +51,5 @@ export const isTag = (node: HastNode, tagName: string): node is HastElement =>
 export const classesOf = (element: HastElement): ReadonlyArray<string> => {
 	const names = element.properties["className"];
 
-	return Array.isArray(names)
-		? // oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
-			names.filter((name): name is string => typeof name === "string")
-		: [];
+	return Array.isArray(names) ? names.filter(isString) : [];
 };

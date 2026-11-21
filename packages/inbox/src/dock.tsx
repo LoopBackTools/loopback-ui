@@ -1,8 +1,10 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
+import { Predicate } from "effect";
 import { createContext, use, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { useInboxKeys } from "./context.tsx";
+import { isString } from "./guards.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
@@ -311,8 +313,7 @@ export function SplitButton({
 							className="flex flex-col gap-0.5"
 							value={value}
 							onValueChange={(next) => {
-								// oxlint-disable-next-line anti-slop/no-runtime-typeof -- the radio group hands back its value untyped, and only a choice's is a string
-								if (typeof next === "string") {
+								if (isString(next)) {
 									onChange(next);
 								}
 							}}
@@ -489,8 +490,7 @@ export function DockField({
 					fit(element, max);
 				}
 
-				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a ref is a callback or an object, as React has it, and its type is the only way to tell which
-				if (typeof ref === "function") {
+				if (Predicate.isFunction(ref)) {
 					ref(element);
 				} else if (ref !== null && ref !== undefined) {
 					ref.current = element;
