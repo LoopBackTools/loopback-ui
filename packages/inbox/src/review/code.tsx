@@ -108,11 +108,19 @@ export const CodeLines = memo(function CodeLines({
 });
 
 /**
- * The browser's clipboard, where it gives the page one: never outside a secure context, as on a
- * self-hosted inbox served over plain http.
+ * The browser as a page has it, outside a secure context too, as on a self-hosted inbox served over
+ * plain http: there, it gives the page no clipboard, though the DOM's types give every page one.
  */
-const clipboard = (): Clipboard | undefined =>
-	(navigator as { readonly clipboard?: Clipboard | undefined }).clipboard;
+interface Browser {
+	readonly clipboard?: Clipboard | undefined;
+}
+
+/** The browser's clipboard, where it gives the page one. */
+const clipboard = (): Clipboard | undefined => {
+	const browser: Browser = navigator;
+
+	return browser.clipboard;
+};
 
 /**
  * A button that copies `text`, as BOQ-0's command has, saying so for a moment once it has. Where the

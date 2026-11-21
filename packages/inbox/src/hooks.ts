@@ -254,12 +254,20 @@ const nextWake = (asks: ReadonlyArray<Ask>, now: number): number | undefined => 
  * The page's one clock, which every `useNow` reads: the time it last ticked, those drawing with it,
  * the half-minute tick that runs while any do, and each caller's soonest wake from a snooze.
  */
-const clock = {
+interface Clock {
+	now: number;
+	readonly listeners: Set<() => void>;
+	ticking: ReturnType<typeof setInterval> | undefined;
+	readonly wakes: Map<object, number>;
+	waking: ReturnType<typeof setTimeout> | undefined;
+}
+
+const clock: Clock = {
 	now: Date.now(),
 	listeners: new Set<() => void>(),
-	ticking: undefined as ReturnType<typeof setInterval> | undefined,
+	ticking: undefined,
 	wakes: new Map<object, number>(),
-	waking: undefined as ReturnType<typeof setTimeout> | undefined,
+	waking: undefined,
 };
 
 /** Moves the clock to now, and everything drawn with it. */

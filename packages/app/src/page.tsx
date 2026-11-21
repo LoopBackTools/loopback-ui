@@ -178,6 +178,14 @@ export const commandParts = (command: string): Array<string> => {
 };
 
 /**
+ * The browser as a page has it, outside a secure context too, as on a self-hosted app served over
+ * plain http: there, it gives the page no clipboard, though the DOM's types give every page one.
+ */
+interface Browser {
+	readonly clipboard?: Clipboard | undefined;
+}
+
+/**
  * Something to copy: a command, a URL, or words to paste to an agent, in a box with a Copy button.
  * A command keeps its parts whole when it wraps.
  */
@@ -202,7 +210,9 @@ export function CopyBox({
 	// Where the browser has no clipboard, outside a secure context as a self-hosted inbox on plain
 	// http is, or refuses to write to it, it copies nothing and says nothing, as the inbox's Copy does.
 	const copy = () => {
-		(navigator as { readonly clipboard?: Clipboard | undefined }).clipboard?.writeText(text).then(
+		const browser: Browser = navigator;
+
+		browser.clipboard?.writeText(text).then(
 			() => setCopied(true),
 			() => {},
 		);

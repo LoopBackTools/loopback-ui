@@ -145,9 +145,7 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 
 /** Who a client is signed in as, and with what kind of credential, once Loopback says. */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
-	Atom.make(
-		client.whoami.pipe(Effect.catch(() => Effect.succeed(undefined as Whoami | undefined))),
-	),
+	Atom.make(client.whoami.pipe(Effect.catch(() => Effect.succeed<Whoami | undefined>(undefined)))),
 );
 
 /** Sends a reply to an ask, named by its owner and id. */

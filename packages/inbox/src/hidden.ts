@@ -219,6 +219,14 @@ const withoutTitle =
 		}
 	};
 
+/** The plugins and options a plan's markdown is drawn with (`planMarkdown`). */
+export interface PlanMarkdown {
+	readonly remarkPlugins: PluggableList;
+	readonly remarkRehypeOptions: { readonly allowDangerousHtml: true };
+	readonly rehypePlugins: PluggableList;
+	readonly urlTransform: typeof defaultUrlTransform;
+}
+
 /**
  * How a plan's markdown is drawn, from its text to the HTML the page shows: GFM, the heading its
  * title was taken from left out, raw HTML kept as react-markdown keeps it (as text), comments taken
@@ -226,13 +234,10 @@ const withoutTitle =
  * than http(s), irc(s), mailto or xmpp). `Prose` draws a plan with it, and `hiddenLines` measures
  * it, so the two agree by construction: there is no second copy to drift.
  */
-export const planMarkdown = (title: string | undefined) => ({
-	remarkPlugins: [
-		remarkGfm,
-		...(title === undefined ? [] : [withoutTitle(title)]),
-	] as PluggableList,
+export const planMarkdown = (title: string | undefined): PlanMarkdown => ({
+	remarkPlugins: [remarkGfm, ...(title === undefined ? [] : [withoutTitle(title)])],
 	remarkRehypeOptions: { allowDangerousHtml: true } as const,
-	rehypePlugins: [withoutComments] as PluggableList,
+	rehypePlugins: [withoutComments],
 	urlTransform: defaultUrlTransform,
 });
 

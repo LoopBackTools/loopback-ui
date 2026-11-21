@@ -218,6 +218,9 @@ export const keptOnVersion = (
 	}),
 });
 
+/** Whether a JSON value is an array, of JSON as all of it is. */
+const isList = (value: Json | undefined): value is ReadonlyArray<Json> => Array.isArray(value);
+
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
 const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 	if (
@@ -281,23 +284,19 @@ const keptReview =
 			return emptyAt(version);
 		}
 
-		const notes = (Array.isArray(kept.notes) ? (kept.notes as ReadonlyArray<Json>) : []).flatMap(
-			(note): Array<DraftNote> => {
-				if (!isJsonObject(note) || !isString(note.key) || !isString(note.text)) {
-					return [];
-				}
+		const notes = (isList(kept.notes) ? kept.notes : []).flatMap((note): Array<DraftNote> => {
+			if (!isJsonObject(note) || !isString(note.key) || !isString(note.text)) {
+				return [];
+			}
 
-				const on = keptAnchor(note.on);
+			const on = keptAnchor(note.on);
 
-				return on === undefined || !hasWords(note.text)
-					? []
-					: [{ key: note.key, on, text: note.text }];
-			},
-		);
+			return on === undefined || !hasWords(note.text)
+				? []
+				: [{ key: note.key, on, text: note.text }];
+		});
 
-		const replies = (
-			Array.isArray(kept.replies) ? (kept.replies as ReadonlyArray<Json>) : []
-		).flatMap((reply): Array<DraftReply> =>
+		const replies = (isList(kept.replies) ? kept.replies : []).flatMap((reply): Array<DraftReply> =>
 			isJsonObject(reply) &&
 			isString(reply.note) &&
 			isString(reply.text) &&
