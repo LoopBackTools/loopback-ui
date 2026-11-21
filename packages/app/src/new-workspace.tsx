@@ -82,7 +82,6 @@ export function NewWorkspaceDialog({
 						label="Name"
 						size="lg"
 						// The dialog is for naming the workspace: the field is where the person starts.
-						// oxlint-disable-next-line jsx-a11y/no-autofocus
 						autoFocus
 						value={name}
 						onChange={(event) => setName(event.target.value)}

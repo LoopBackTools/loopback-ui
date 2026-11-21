@@ -47,7 +47,6 @@ function RegionArea({
 	return (
 		// A part of the image, named: HTML has no element for a named area that isn't a link.
 		<span
-			// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 			role="img"
 			aria-label={region.label}
 			title={region.label}
@@ -159,7 +158,6 @@ export function Video({
 				<Loading />
 			) : (
 				// An agent's clip comes with no captions file to give it a <track>.
-				// oxlint-disable-next-line jsx-a11y/media-has-caption
 				<video
 					data-testid="video"
 					src={result.value}

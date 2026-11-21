@@ -737,7 +737,6 @@ export function Diagram({
 					 */}
 					<div
 						ref={host}
-						// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 						role="img"
 						aria-label={block.caption ?? "A diagram"}
 						data-drawn=""

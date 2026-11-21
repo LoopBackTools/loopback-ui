@@ -512,7 +512,6 @@ function Open({
 				{/* A question is markdown, and its paragraphs can't sit inside a heading element. */}
 				<div
 					id={headingId}
-					// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 					role="heading"
 					aria-level={2}
 					tabIndex={-1}
@@ -563,7 +562,6 @@ export function QuestionHead({
 			) : (
 				// A question is markdown, and its paragraphs can't sit inside an h1; the role gives it the
 				// heading's place in the page's outline all the same.
-				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 				<div role="heading" aria-level={1}>
 					<Prose
 						text={title}

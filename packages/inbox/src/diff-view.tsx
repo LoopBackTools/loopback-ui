@@ -106,7 +106,6 @@ function Lines({
 			<div className="inline-block min-w-full align-top">
 				{file.hunks.map((hunk, at) => (
 					// Hunks never move within a file: their place is their identity.
-					// oxlint-disable-next-line react/no-array-index-key
 					<Fragment key={at}>
 						{gapBefore(file, at)}
 						{hunk.lines.map((line, index) => {
@@ -116,7 +115,6 @@ function Lines({
 							return (
 								<div
 									// Lines never move within a hunk: their place is their identity.
-									// oxlint-disable-next-line react/no-array-index-key
 									key={index}
 									className={`${ROW_BOX} ${on ? MARKED_ROW : `border-transparent ${ROW[line.kind]}`}`}
 								>
@@ -277,7 +275,6 @@ function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
 				const Words = line.kind === "removed" ? "del" : line.kind === "added" ? "ins" : "span";
 				return (
 					// Lines never move within an edit: their place is their identity.
-					// oxlint-disable-next-line react/no-array-index-key
 					<Fragment key={at}>
 						<div className={`flex min-h-[30px] items-start ${EDIT_ROW[line.kind]}`}>
 							<span
@@ -337,7 +334,6 @@ export const DiffBlock = memo(function DiffBlock({
 		<div className="flex flex-col">
 			{files.map((file, at) => (
 				// A block's files never move: their place is their identity.
-				// oxlint-disable-next-line react/no-array-index-key
 				<FileDiff key={at} file={file} at={at} {...picks} />
 			))}
 		</div>

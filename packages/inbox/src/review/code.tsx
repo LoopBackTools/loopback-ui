@@ -56,7 +56,6 @@ export const CodeLines = memo(function CodeLines({
 					return (
 						<div
 							// A block's lines never move: their place is their identity.
-							// oxlint-disable-next-line react/no-array-index-key
 							key={at}
 							className={`${wrap ? WRAPPED_ROW : ROW} ${
 								on

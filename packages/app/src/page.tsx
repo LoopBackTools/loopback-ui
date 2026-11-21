@@ -198,7 +198,6 @@ export function CopyBox({
 					? commandParts(text).map((part, index) => (
 							// The parts of a command are its own, in order, and never change. The space before
 							// each is outside it: that is where a line may break.
-							// oxlint-disable-next-line react/no-array-index-key
 							<Fragment key={index}>
 								{index === 0 ? null : " "}
 								<span className="whitespace-nowrap">{part}</span>

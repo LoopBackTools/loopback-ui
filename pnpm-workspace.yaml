@@ -19,6 +19,12 @@ catalog:
   # toolchain
   typescript: 7.1.0-beta
   oxlint: 1.94.0
+  # @cloudflare/oxlint-config and the @nkzw/oxlint-config it pins are under two weeks old: the
+  # two-week rule was set aside for them on 2026-11-21. Two more young packages come with it:
+  # perfectionist 5.14.0 is the lowest nkzw 3.0.0 accepts; @oxlint/plugins is held to oxlint's
+  # version.
+  "@cloudflare/oxlint-config": 0.1.0
+  "@oxlint/plugins": 1.94.0
   tsrs: 0.25.0-ts7.1.0-beta
   oxfmt: 0.75.0
   vitest: 5.0.5

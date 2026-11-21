@@ -306,7 +306,6 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 				type="button"
 				// A box to tick is a button, as a question's ticked choices are, so every box in the inbox
 				// works one way: named by its words, and pressed with the pointer, Space or Enter.
-				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 				role="checkbox"
 				aria-checked={on}
 				aria-label={name}

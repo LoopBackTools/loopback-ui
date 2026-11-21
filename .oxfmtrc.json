@@ -2,5 +2,12 @@
 	"useTabs": true,
 	"tabWidth": 2,
 	"printWidth": 100,
-	"ignorePatterns": [".wrangler", "pnpm-lock.yaml", ".cloudflare", "packages/*/dist", "**/*.gen.ts"]
+	"ignorePatterns": [
+		".wrangler",
+		"pnpm-lock.yaml",
+		".cloudflare",
+		"packages/*/dist",
+		"**/*.gen.ts",
+		"tools/oxlint/anti-slop/**"
+	]
 }

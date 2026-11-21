@@ -437,7 +437,6 @@ function CommentBox({
 				if (element !== null) fit(element, 8 * 24 + 22);
 			}}
 			// It opens because the person asked to write in it.
-			// oxlint-disable-next-line jsx-a11y/no-autofocus
 			autoFocus={focus}
 			aria-label={label}
 			placeholder={label}
@@ -853,7 +852,6 @@ export function DroppedNotice({
 		// A notice that the review changed under the person's draft: `output` is for a calculation's
 		// result, which this isn't.
 		<div
-			// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 			role="status"
 			className="flex flex-col gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5"
 		>

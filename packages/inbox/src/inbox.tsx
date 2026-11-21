@@ -86,7 +86,6 @@ function ResizeHandle({
 		// An <hr> is a static separator; a splitter that resizes is the focusable kind, which only
 		// role="separator" can express.
 		<div
-			// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
 			role="separator"
 			aria-orientation="vertical"
 			aria-label="Resize the inbox list"
