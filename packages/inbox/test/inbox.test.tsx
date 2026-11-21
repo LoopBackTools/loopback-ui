@@ -2,7 +2,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import type { Actor, Ask, AskRef, InboxState, Reply, Update } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
@@ -192,9 +192,17 @@ const held = () => {
 /** The person's comment on q1, as this browser keeps it until the reply has gone. */
 const firstComment = () => localStorage.getItem(draftKey({ id: "q1", owner: ADA.id }, "comment"));
 
-/** The inbox in a host that keeps which ask is open, each move it is told to make kept. */
-function Moving({ moves }: { readonly moves: Array<string | null> }) {
-	const [selected, setSelected] = useState<AskRef | null>({ id: "q1", owner: ADA.id });
+/** The inbox in a host that keeps which ask is open, from `initial`, each move it is told to make kept. */
+function Moving({
+	moves,
+	initial = "q1",
+}: {
+	readonly moves: Array<string | null>;
+	readonly initial?: string | null;
+}) {
+	const [selected, setSelected] = useState<AskRef | null>(
+		initial === null ? null : { id: initial, owner: ADA.id },
+	);
 
 	return (
 		<div style={{ height: 600 }}>
@@ -242,6 +250,43 @@ describe("a reply that lands once the person has moved on", () => {
 		expect(replies.map(({ ask }) => ask.id)).toEqual(["q1"]);
 		expect(moves).toEqual(["q3"]);
 		expect(within(screen.getByRole("main")).getByText("Third?")).toBeVisible();
+	});
+
+	it("follows on through the host where nothing was picked, though the feed heard of the answer first", async () => {
+		const user = userEvent.setup();
+		const moves: Array<string | null> = [];
+		const { client, sent, land } = held();
+
+		const feed = Effect.runSync(
+			SubscriptionRef.make<InboxState>({ status: "live", open: threeAsks(), recent: [] }),
+		);
+
+		render(
+			<RegistryProvider>
+				<InboxProvider client={{ ...client, inbox: SubscriptionRef.changes(feed) }}>
+					<Moving moves={moves} initial={null} />
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		// Nothing is picked: the top ask that needs the person opens by itself.
+		await answerFirst(user, sent);
+
+		// The server has the answer, and the feed says so before the reply comes back: the next ask
+		// opens by itself.
+		const [first, ...rest] = threeAsks();
+		await act(() =>
+			Effect.runPromise(
+				SubscriptionRef.set(feed, {
+					status: "live",
+					open: rest,
+					recent: first === undefined ? [] : [{ ...first, status: "closed" }],
+				}),
+			),
+		);
+		expect(await within(screen.getByRole("main")).findByText("Second?")).toBeVisible();
+
+		land();
+		await waitFor(() => expect(moves).toEqual(["q2"]));
 	});
 
 	it("moves on as before where the person is still on the ask when it lands", async () => {

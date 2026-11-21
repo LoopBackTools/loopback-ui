@@ -328,21 +328,23 @@ export function Inbox({
 		setOpened,
 	};
 
-	// The ask on screen, beside the list or on a phone in its place, as of the last view the person
-	// saw: a reply reads it as it lands, which can be well after the view that sent it.
-	const shown = selected !== undefined && (wide || picked !== null) ? askKey(selected) : null;
-	const onScreen = useRef(shown);
+	// The host's selection, as of the last view the person saw, by its key: `null` with nothing
+	// picked. A reply reads it as it lands, which can be well after the view that sent it.
+	const choice = picked === null ? null : askKey(picked);
+	const selection = useRef(choice);
 	useLayoutEffect(() => {
-		onScreen.current = shown;
-	}, [shown]);
+		selection.current = choice;
+	}, [choice]);
 
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
-	// view so it shows that everything is done rather than the ask just answered. Only while they are
-	// still on the ask the reply was for: one that lands after they moved on never moves them.
+	// view so it shows that everything is done rather than the ask just answered. Only while the
+	// host's selection is still the one the reply was sent from: a reply that lands after the person
+	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
+	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
 
-	const advance = (answered: Ask) => {
-		if (onScreen.current === askKey(answered)) {
+	const advance = (answered: Ask, sentFrom: string | null) => {
+		if (selection.current === sentFrom) {
 			onSelect(nextAfter(yours, answered));
 		}
 	};
@@ -463,7 +465,7 @@ export function Inbox({
 										main
 									) : selected !== undefined ? (
 										<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
-											<AskDetail ask={selected} onReplied={() => advance(selected)} />
+											<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
 										</HitsContext>
 									) : missing ? (
 										<InsteadOfAsk>
