@@ -61,8 +61,7 @@ export function Action({
 }) {
 	return (
 		<button
-			// oxlint-disable-next-line react/button-has-type -- the caller's: "button" unless it says "submit"
-			type={type}
+			type={type === "submit" ? "submit" : "button"}
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
 			onClick={onClick}
