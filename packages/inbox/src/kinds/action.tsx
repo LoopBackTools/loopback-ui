@@ -20,7 +20,7 @@ const STEPS =
 /** Ticks as this browser keeps them: on the version of the steps they were made on. */
 interface KeptTicks {
 	readonly version: number;
-	readonly items: readonly number[];
+	readonly items: ReadonlyArray<number>;
 }
 
 /** Ticks as they were kept, for `version`: none, where they were made on other steps. */

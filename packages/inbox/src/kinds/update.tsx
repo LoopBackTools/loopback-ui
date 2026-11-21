@@ -27,8 +27,8 @@ const isUpdate = (ask: Ask): ask is UpdateAsk => ask.kind === "update";
  */
 export const markAllRead = (
 	client: InboxClient,
-	updates: readonly UpdateAsk[],
-): Promise<readonly ApiError[]> =>
+	updates: ReadonlyArray<UpdateAsk>,
+): Promise<ReadonlyArray<ApiError>> =>
 	Effect.runPromise(
 		Effect.map(
 			Effect.partition(
@@ -45,7 +45,7 @@ export const markAllRead = (
  * heading, how many weren't marked read, if any weren't, which stay in the section to try again.
  * It marks those the person may mark read (`movesOf`).
  */
-export function MarkAllRead({ updates }: { readonly updates: readonly Ask[] }) {
+export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> }) {
 	const client = useClient();
 	const me = useMe();
 	const [sending, setSending] = useState(false);

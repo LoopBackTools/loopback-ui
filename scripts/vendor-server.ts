@@ -42,7 +42,7 @@ export const versionOf = (pin: string): string | undefined =>
 	/\{ version: "([^"]+)"/.exec(pin)?.[1];
 
 /** The tarballs of the server line at a version, as `pnpm pack` names them. */
-export const tarballsOf = (version: string): readonly string[] =>
+export const tarballsOf = (version: string): ReadonlyArray<string> =>
 	PACKAGES.map((name) => `loopbacktools-${name}-${version}.tgz`);
 
 /** `vendor/SOURCE`'s line: the repository, the commit packed, and the pin. */
@@ -90,14 +90,14 @@ export const dirtyProblem = (porcelain: string, checkout: string): string | unde
  * contract's revision is open until it is released, so the line is packed unreleased: at a prerelease
  * naming the revision and the commit (`0.8.0-dev.0.r4.gce6683f`), private, so it is never published.
  */
-export const packArgs = (checkout: string): readonly string[] => [
+export const packArgs = (checkout: string): ReadonlyArray<string> => [
 	"--dir",
 	checkout,
 	"--silent",
 	"pack:unreleased",
 ];
 
-const run = (command: string, args: readonly string[]): string =>
+const run = (command: string, args: ReadonlyArray<string>): string =>
 	execFileSync(command, args, { encoding: "utf8" });
 
 const vendorServer = (checkout: string): void => {

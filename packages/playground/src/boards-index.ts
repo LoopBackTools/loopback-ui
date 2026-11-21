@@ -30,7 +30,7 @@ export interface Board {
 	 * select words where they are written; or wait for text that an earlier step brings, as a
 	 * search's results come once its typing has waited.
 	 */
-	readonly steps?: readonly (
+	readonly steps?: ReadonlyArray<
 		| {
 				readonly click: string;
 				readonly nth?: number;
@@ -40,7 +40,7 @@ export interface Board {
 		| { readonly type: string; readonly into: string }
 		| { readonly select: string }
 		| { readonly wait: string }
-	)[];
+	>;
 }
 
 const ASK_QUESTION = "Agent tools · ask_question";
@@ -136,7 +136,7 @@ const FIRST_HOUR_READY = "capped at 30 seconds";
 
 // Each review board names its layout as its first step: the harness's browser keeps the person's
 // choice from one board to the next, as a person's would.
-export const BOARDS: readonly Board[] = [
+export const BOARDS: ReadonlyArray<Board> = [
 	// Not a board: the playground's own inbox, the harness's check on itself.
 	{
 		id: "playground",

@@ -147,7 +147,7 @@ interface HastElement {
 	readonly type: "element";
 	tagName: string;
 	properties: Record<string, unknown>;
-	children: HastNode[];
+	children: Array<HastNode>;
 }
 type HastNode = HastText | HastElement | { readonly type: "comment" | "doctype" | "raw" };
 
@@ -172,7 +172,7 @@ const PASSAGES = new Set([
 export const NOTES = "dataNotes";
 
 /** The comments a passage of rendered markdown has under it, by the hast property `NOTES` names. */
-export const notesOf = (node: unknown): readonly string[] => {
+export const notesOf = (node: unknown): ReadonlyArray<string> => {
 	const properties = (
 		node as { readonly properties?: Readonly<Record<string, unknown>> } | undefined
 	)?.properties;
@@ -189,9 +189,9 @@ const collapse = (words: string): string => words.replace(/\s+/g, " ").trim();
  */
 const flatten = (
 	element: HastElement,
-): { readonly words: string; readonly at: readonly { node: HastText; offset: number }[] } => {
+): { readonly words: string; readonly at: ReadonlyArray<{ node: HastText; offset: number }> } => {
 	let words = "";
-	const at: { node: HastText; offset: number }[] = [];
+	const at: Array<{ node: HastText; offset: number }> = [];
 	const visit = (node: HastNode) => {
 		if (node.type === "text") {
 			for (let offset = 0; offset < node.value.length; offset++) {
@@ -222,7 +222,7 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
 		const was = covered.get(node);
 		covered.set(node, { from: was?.from ?? offset, to: offset + 1 });
 	}
-	const split = (node: HastText): HastNode[] => {
+	const split = (node: HastText): Array<HastNode> => {
 		const part = covered.get(node);
 		if (part === undefined) return [node];
 		return [
@@ -256,18 +256,18 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
  * at the block's end.
  */
 export const marking =
-	(marks: readonly Mark[], className: string) =>
+	(marks: ReadonlyArray<Mark>, className: string) =>
 	() =>
 	(tree: object): void => {
-		const root = tree as { children: HastNode[] };
-		const passages: { readonly element: HastElement; readonly depth: number }[] = [];
+		const root = tree as { children: Array<HastNode> };
+		const passages: Array<{ readonly element: HastElement; readonly depth: number }> = [];
 		const collect = (node: HastNode, depth: number) => {
 			if (node.type !== "element" || node.tagName === "pre") return;
 			if (PASSAGES.has(node.tagName)) passages.push({ element: node, depth });
 			for (const child of node.children) collect(child, depth + 1);
 		};
 		for (const child of root.children) collect(child, 0);
-		const elsewhere: string[] = [];
+		const elsewhere: Array<string> = [];
 		for (const { key, quote } of marks) {
 			const words = collapse(quote);
 			let best: { readonly element: HastElement; readonly depth: number } | undefined;

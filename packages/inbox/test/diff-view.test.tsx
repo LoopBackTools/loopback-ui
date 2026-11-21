@@ -21,7 +21,7 @@ const CONSUMER = `--- /dev/null
 +export default {};
 `;
 
-const review = (content: Block[]): Ask => ({
+const review = (content: Array<Block>): Ask => ({
 	id: "r1",
 	kind: "review",
 	plan: false,

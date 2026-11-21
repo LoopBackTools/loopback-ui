@@ -23,7 +23,7 @@ const root = resolve(import.meta.dirname, "..");
  * once it declares it as a peer: the release check holds a line to the peers its packages declare,
  * and to nothing else.
  */
-const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+const ALLOWED: Readonly<Record<string, ReadonlyArray<string>>> = {
 	"packages/inbox/src": ["@loopbacktools/client", "@loopbacktools/contract"],
 	"packages/app/src": ["@loopbacktools/client", "@loopbacktools/contract", "@loopbacktools/inbox"],
 };
@@ -87,7 +87,7 @@ const peersOf = async (pkg: string): Promise<ReadonlySet<string>> => {
 const SOURCE = /\.(ts|tsx)$/;
 
 /** Every source file under a folder, relative to the workspace. */
-const filesIn = async (part: string): Promise<string[]> =>
+const filesIn = async (part: string): Promise<Array<string>> =>
 	(await readdir(join(root, part), { recursive: true }))
 		.filter((name) => SOURCE.test(name) && !name.endsWith(".d.ts"))
 		.map((name) => join(part, name));
@@ -104,7 +104,7 @@ const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
  * type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so the lexer
  * reads only the imports at the top of a `.tsx` file. Every `import("…")` is read from the raw source.
  */
-const importsIn = async (source: string, file: string): Promise<string[]> => {
+const importsIn = async (source: string, file: string): Promise<Array<string>> => {
 	await init();
 	const typesAsValues = source
 		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
@@ -130,13 +130,13 @@ const importsOf = async (file: string) => importsIn(await readFile(join(root, fi
 /**
  * Whether `specifier` is one of `allowed`: the module itself, or one of its subpaths.
  */
-const allows = (allowed: readonly string[], specifier: string) =>
+const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
 	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
 
 /** Every import in a part that its rules refuse, as `"<file> imports <module>"`. */
-const offenders = async (part: string, allowed: readonly string[]) => {
+const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 	const peers = await peersOf(packageOf(part));
-	const found: string[] = [];
+	const found: Array<string> = [];
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
 			if (specifier.startsWith(".")) {

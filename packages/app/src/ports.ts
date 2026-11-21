@@ -55,11 +55,11 @@ export interface WorkspaceChoice {
 	readonly key: string;
 	readonly label: string;
 	/** What can be picked, each with a line on it, which may link to more: "How it's used". */
-	readonly options: readonly {
+	readonly options: ReadonlyArray<{
 		readonly value: string;
 		readonly label: string;
 		readonly description?: ReactNode;
-	}[];
+	}>;
 	/** The value picked until the person picks another. */
 	readonly initial: string;
 }
@@ -75,12 +75,12 @@ export interface NewWorkspace {
 export interface CreateWorkspace {
 	/** Makes the workspace: its id, or `undefined` when none was made. */
 	readonly make: (request: NewWorkspace) => Promise<string | undefined>;
-	readonly choices?: readonly WorkspaceChoice[];
+	readonly choices?: ReadonlyArray<WorkspaceChoice>;
 }
 
 export interface Workspaces {
 	/** The workspaces the person signed in can open: `undefined` while loading. A React hook. */
-	readonly useList: () => readonly WorkspaceSummary[] | undefined;
+	readonly useList: () => ReadonlyArray<WorkspaceSummary> | undefined;
 	/** Which of them the app opens first: the one they used last, say. A React hook. */
 	readonly usePreferred?: () => string | undefined;
 	/**
@@ -118,11 +118,11 @@ export interface ExtensionPage {
 }
 
 export interface Extensions {
-	readonly pages?: readonly ExtensionPage[];
+	readonly pages?: ReadonlyArray<ExtensionPage>;
 	/** Items for a workspace's menu, below the workspaces. */
-	readonly workspaceMenu?: (workspace: string) => readonly MenuItem[];
+	readonly workspaceMenu?: (workspace: string) => ReadonlyArray<MenuItem>;
 	/** Items for the menu of the person signed in, above signing out. */
-	readonly accountMenu?: readonly MenuItem[];
+	readonly accountMenu?: ReadonlyArray<MenuItem>;
 	/** Shown above whatever is open beside a workspace's list: a card as wide as what is under it. */
 	readonly Banner?: ComponentType<{ readonly workspace: string }>;
 	/**

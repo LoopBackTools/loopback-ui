@@ -284,7 +284,7 @@ function AnchorLine({
 }
 
 /** A byline that says nothing of its comment past who wrote it and when. */
-const NOTHING_KNOWN: readonly string[] = [];
+const NOTHING_KNOWN: ReadonlyArray<string> = [];
 
 /**
  * Who wrote a turn on a comment, and when, then what is known of the comment (its round, whose move
@@ -300,7 +300,7 @@ function Byline({
 	readonly avatar: ReactNode;
 	readonly name: string;
 	readonly when: string;
-	readonly states?: readonly string[];
+	readonly states?: ReadonlyArray<string>;
 	readonly children?: ReactNode;
 }) {
 	return (
@@ -845,7 +845,7 @@ export function DroppedNotice({
 	notes,
 }: {
 	readonly ask: ReviewAsk;
-	readonly notes: readonly DraftNote[];
+	readonly notes: ReadonlyArray<DraftNote>;
 }) {
 	if (notes.length === 0) return null;
 	return (

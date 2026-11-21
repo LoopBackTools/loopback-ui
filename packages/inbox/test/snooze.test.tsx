@@ -58,7 +58,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 };
 
 /** What the person sent that changes something, with its body: every request but a read. */
-let sent: { url: string; method: string; body: unknown }[] = [];
+let sent: Array<{ url: string; method: string; body: unknown }> = [];
 /** How Loopback answers each request but `whoami`, by its method and path, given its body. */
 let answers = new Map<string, (body: unknown) => Response | Promise<Response>>();
 
@@ -79,7 +79,7 @@ const stubFetch = () =>
 
 /** Notifications as a browser makes them, kept so a test can read them. */
 class Shown {
-	static made: Shown[] = [];
+	static made: Array<Shown> = [];
 	static permission: NotificationPermission = "granted";
 	readonly title: string;
 	readonly options: NotificationOptions;
@@ -126,7 +126,7 @@ afterEach(() => {
 /** An inbox the test moves on, as the feed would. */
 const feed = (state: InboxState) => Effect.runSync(SubscriptionRef.make<InboxState>(state));
 
-const live = (...open: QuestionAsk[]): InboxState => ({ status: "live", open, recent: [] });
+const live = (...open: Array<QuestionAsk>): InboxState => ({ status: "live", open, recent: [] });
 
 /** The tab's title and notifications, as the app's header keeps them with `useAttention`. */
 function Attention() {
@@ -368,7 +368,7 @@ describe("a snoozed ask", () => {
 	it("wakes on time, back in Your turn, without a reload", async () => {
 		// snoozedUntil 09:00:10; rendered at 08:59:59, the 30-second tick next lands at 09:00:29, so
 		// only the snoozedUntil tick can wake it by 09:00:11.
-		const raised: string[] = [];
+		const raised: Array<string> = [];
 		vi.stubGlobal(
 			"Notification",
 			class {

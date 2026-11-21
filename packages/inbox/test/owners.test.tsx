@@ -73,7 +73,7 @@ const shot = (owner: Actor): ReviewAsk => ({
 });
 
 /** Every request but `whoami` and a feed's ticket: its method and its URL, path and query. */
-let requests: { method: string; url: string }[] = [];
+let requests: Array<{ method: string; url: string }> = [];
 /** How Loopback answers each request, by its method and path: else a 404. */
 let answers = new Map<string, (url: URL) => Response>();
 
@@ -110,7 +110,7 @@ afterEach(() => {
 const hrefFor = (ref: AskRef) => `/w/acme/asks/${ref.id}?owner=${ref.owner}`;
 
 /** An inbox's state, live, holding `open`. */
-const live = (open: readonly Ask[]): InboxState => ({
+const live = (open: ReadonlyArray<Ask>): InboxState => ({
 	status: "live",
 	open: [...open],
 	recent: [],
@@ -118,7 +118,7 @@ const live = (open: readonly Ask[]): InboxState => ({
 
 /** An inbox holding `open`, in a host that opens `selected`. */
 const inboxOf = (
-	open: readonly Ask[],
+	open: ReadonlyArray<Ask>,
 	selected: AskRef | null,
 	onSelect: InboxNavigation["onSelect"],
 ) => (
@@ -235,7 +235,7 @@ describe("what is kept for an ask that closes", () => {
 		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));
 		localStorage.setItem('loopback.draft.["bea","q1"].comment', JSON.stringify("Another ask's"));
 	};
-	const states = (...open: (readonly Ask[])[]) =>
+	const states = (...open: Array<ReadonlyArray<Ask>>) =>
 		Stream.fromIterable(
 			open.map((asks): InboxState => ({
 				status: "live",
@@ -336,7 +336,7 @@ describe("a list that comes back short", () => {
 	});
 
 	/** `count` open questions of Ada's, the newest first, a minute apart. */
-	const opens = (count: number, from = 0): QuestionAsk[] =>
+	const opens = (count: number, from = 0): Array<QuestionAsk> =>
 		Array.from({ length: count }, (_, at) => ({
 			...question(ADA, `Open question ${from + at + 1}?`, { id: `q-${from + at + 1}` }),
 			createdAt: minutesAgo(from + at + 1),

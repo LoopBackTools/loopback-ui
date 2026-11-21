@@ -41,7 +41,7 @@ const drawnAt = (svg: SVGSVGElement) => {
 };
 
 /** The `ResizeObserver`s `Diagram` sets on its box, told when the box changes. */
-let observers: ResizeObserverCallback[] = [];
+let observers: Array<ResizeObserverCallback> = [];
 
 beforeEach(() => {
 	laidOut = 100;

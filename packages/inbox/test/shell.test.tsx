@@ -37,7 +37,7 @@ const question = (id: string, minutes: number, extra: Partial<QuestionAsk> = {})
 });
 
 /** What a search by words finds. */
-let found: readonly Ask[] = [];
+let found: ReadonlyArray<Ask> = [];
 /** How Loopback answers a reply. */
 let replied: (ask: Ask) => Ask = (ask) => ask;
 
@@ -68,7 +68,7 @@ afterEach(() => {
 const hrefFor = (ref: AskRef) => `/w/acme/asks/${ref.id}`;
 
 /** An inbox the test moves, as the feed would. */
-const inboxOf = (open: readonly Ask[]) =>
+const inboxOf = (open: ReadonlyArray<Ask>) =>
 	Effect.runSync(SubscriptionRef.make<InboxState>({ status: "live", open: [...open], recent: [] }));
 
 const moved = (ref: SubscriptionRef.SubscriptionRef<InboxState>, state: InboxState) =>
@@ -167,7 +167,7 @@ describe("search's results", () => {
 });
 
 describe("attention while search has a narrow screen to itself", () => {
-	const raised: string[] = [];
+	const raised: Array<string> = [];
 	class Note {
 		static permission = "granted";
 		constructor(_title: string, options: { body: string }) {
@@ -214,7 +214,7 @@ describe("attention while search has a narrow screen to itself", () => {
 
 describe("switching workspaces", () => {
 	it("starts the next workspace's inbox without the last one's search", async () => {
-		const clientOf = (open: Ask[]) => ({
+		const clientOf = (open: Array<Ask>) => ({
 			...make({ baseUrl: "http://loopback.test", token: "token" }),
 			inbox: SubscriptionRef.changes(inboxOf(open)),
 		});

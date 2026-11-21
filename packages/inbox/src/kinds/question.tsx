@@ -36,7 +36,7 @@ import { buttonTone } from "../tone.ts";
 
 /** What the person has picked and written for one question, and not yet sent. */
 export interface AnswerDraft {
-	readonly selected: readonly string[];
+	readonly selected: ReadonlyArray<string>;
 	readonly text: string;
 }
 
@@ -88,7 +88,10 @@ const answerOf = (
 };
 
 /** Every question's answer as it would be sent: picks no longer offered dropped; a question with neither a pick nor words left out. */
-export const answersOf = (questions: readonly Question[], drafts: AnswerDrafts): QuestionAnswer[] =>
+export const answersOf = (
+	questions: ReadonlyArray<Question>,
+	drafts: AnswerDrafts,
+): Array<QuestionAnswer> =>
 	questions.flatMap((question, index) => {
 		const key = questionKey(question, index);
 		const answer = answerOf(question, key, drafts[key]);
@@ -97,7 +100,7 @@ export const answersOf = (questions: readonly Question[], drafts: AnswerDrafts):
 
 /** The choices the agent's latest change added, as `${questionKey}:${label}`, read from the newest AgentEntry whose `replaced.kind` is "question". */
 export const newChoices = (ask: QuestionAsk): ReadonlySet<string> => {
-	let before: readonly Question[] | undefined;
+	let before: ReadonlyArray<Question> | undefined;
 	for (const entry of ask.thread.toReversed()) {
 		if (entry.author === "agent" && entry.replaced?.kind === "question") {
 			before = entry.replaced.prompt.questions;
@@ -649,7 +652,7 @@ function Answering({
 	const wide = useWide();
 	const id = useId();
 
-	const answeredWith = (answering: readonly QuestionAnswer[]): ReplyBody => ({
+	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): ReplyBody => ({
 		outcome: "answered",
 		version: ask.version,
 		answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),

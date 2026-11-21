@@ -343,7 +343,7 @@ describe("a box to copy from", () => {
 		// Outside a secure context, as a self-hosted inbox on plain http is, the browser has none.
 		const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 		Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-		const failures: unknown[] = [];
+		const failures: Array<unknown> = [];
 		const failed = (reason: unknown) => failures.push(reason);
 		process.on("unhandledRejection", failed);
 		try {

@@ -66,7 +66,7 @@ type Passage =
 	| "dt"
 	| "dd";
 
-const PASSAGE_TAGS: readonly Passage[] = [
+const PASSAGE_TAGS: ReadonlyArray<Passage> = [
 	"p",
 	"li",
 	"h1",
@@ -83,7 +83,7 @@ const PASSAGE_TAGS: readonly Passage[] = [
 ];
 
 /** Draws a block's comments by their keys: `placed` under the passage their quote is in, or after. */
-type Under = (keys: readonly string[], placed: boolean) => ReactNode;
+type Under = (keys: ReadonlyArray<string>, placed: boolean) => ReactNode;
 
 /** How the markdown being drawn draws its comments, for the passages `marking` named them on. */
 const UnderContext = createContext<Under | null>(null);
@@ -94,7 +94,7 @@ function NotesUnder({
 	placed,
 	className,
 }: {
-	readonly keys: readonly string[];
+	readonly keys: ReadonlyArray<string>;
 	readonly placed: boolean;
 	readonly className?: string;
 }) {
@@ -221,8 +221,8 @@ const stepping = () => (tree: object) => {
 					.join(" "),
 			);
 			next += 1;
-			const gathered: HastNode[] = [];
-			let words: HastNode[] = [];
+			const gathered: Array<HastNode> = [];
+			let words: Array<HastNode> = [];
 			const flush = () => {
 				if (words.map(wordsOf).join("").trim() !== "") {
 					gathered.push({ type: "element", tagName: "p", properties: {}, children: words });
@@ -240,7 +240,7 @@ const stepping = () => (tree: object) => {
 		}
 		for (const child of node.children) visit(child);
 	};
-	for (const child of (tree as { readonly children: HastNode[] }).children) visit(child);
+	for (const child of (tree as { readonly children: Array<HastNode> }).children) visit(child);
 };
 
 /**
@@ -342,7 +342,7 @@ function Step({ node, children }: { readonly node: unknown; readonly children?: 
 /** Markdown's elements where its checklists are live, as an update's progress is. */
 const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
 
-const NO_MARKS: readonly Mark[] = [];
+const NO_MARKS: ReadonlyArray<Mark> = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
 const STEPPING = [stepping];
@@ -373,7 +373,7 @@ export function Prose({
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
 	readonly className?: string;
 	/** Comments on its words: each quote underlined, and its comment drawn under its passage. */
-	readonly marks?: readonly Mark[];
+	readonly marks?: ReadonlyArray<Mark>;
 	/**
 	 * Draws the comments `marks` names, by their keys: `placed` under the passage their quote is in,
 	 * or else at the block's end.
@@ -401,7 +401,7 @@ export function Prose({
 	const hits = useHits();
 	const looked = hits === null ? "" : [...hits].join(" ");
 	const drawn = useMemo(() => {
-		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as [string, string][]);
+		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as Array<[string, string]>);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
 		const own = steps
 			? STEPPING
@@ -466,8 +466,8 @@ export interface BlockHooks extends LinePicks {
 	readonly pins?: ReactNode;
 	readonly onTime?: (seconds: number) => void;
 	readonly onNode?: (id: string) => void;
-	readonly marks?: readonly Mark[];
-	readonly under?: (keys: readonly string[], placed: boolean) => ReactNode;
+	readonly marks?: ReadonlyArray<Mark>;
+	readonly under?: (keys: ReadonlyArray<string>, placed: boolean) => ReactNode;
 }
 
 /** Code from a file: named by the file, numbered from where it starts in it, with a Copy button. */

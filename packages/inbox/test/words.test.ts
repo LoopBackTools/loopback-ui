@@ -8,7 +8,7 @@ const text = (line: Matched | undefined): string | undefined =>
 	line?.parts.map((part) => part.text).join("");
 
 /** The words a matched line bolds. */
-const hits = (line: Matched | undefined): readonly string[] =>
+const hits = (line: Matched | undefined): ReadonlyArray<string> =>
 	line?.parts.filter((part) => part.hit).map((part) => part.text) ?? [];
 
 describe("words, as the server's index holds them", () => {

@@ -113,8 +113,8 @@ function WorkspaceSwitcher({
 	create,
 }: {
 	readonly workspace: string;
-	readonly list: readonly WorkspaceSummary[];
-	readonly items: readonly MenuItem[];
+	readonly list: ReadonlyArray<WorkspaceSummary>;
+	readonly items: ReadonlyArray<MenuItem>;
 	readonly create: CreateWorkspace | undefined;
 }) {
 	const navigate = useNavigate();
@@ -232,7 +232,7 @@ export function Account({
 }: {
 	readonly workspace: string;
 	readonly signedIn: SignedIn;
-	readonly items: readonly MenuItem[];
+	readonly items: ReadonlyArray<MenuItem>;
 }) {
 	const navigate = useNavigate();
 	const choose = useChoose();
@@ -332,8 +332,8 @@ export function Header({
 }: {
 	readonly workspace: string;
 	/** Every workspace the person can open. */
-	readonly workspaces: readonly WorkspaceSummary[];
-	readonly workspaceItems: readonly MenuItem[];
+	readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+	readonly workspaceItems: ReadonlyArray<MenuItem>;
 	readonly create: CreateWorkspace | undefined;
 }) {
 	const navigate = useNavigate();

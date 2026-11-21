@@ -225,9 +225,9 @@ const read: UpdateAsk = {
 };
 
 /** What the person sent that changes something: every request but a read. */
-let sent: { url: string; method: string }[] = [];
+let sent: Array<{ url: string; method: string }> = [];
 /** Every read but `whoami` and a feed's ticket. */
-let asked: { url: string; method: string }[] = [];
+let asked: Array<{ url: string; method: string }> = [];
 /** How Loopback answers each request but `whoami`, by its method and path: else a 404. */
 let answers = new Map<string, () => Response | Promise<Response>>();
 
@@ -279,7 +279,7 @@ const show = (ask: Ask) =>
 	);
 
 /** An inbox the test moves on, as the feed would: its asks, then each change. */
-const feed = (recent: readonly Ask[]) =>
+const feed = (recent: ReadonlyArray<Ask>) =>
 	Effect.runSync(
 		SubscriptionRef.make<InboxState>({ status: "live", open: [], recent: [...recent] }),
 	);
@@ -491,7 +491,7 @@ describe("an ask the inbox doesn't hold", () => {
 		const user = userEvent.setup();
 		let answer = (_response: Response) => {};
 		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
-		const chosen: (AskRef | null)[] = [];
+		const chosen: Array<AskRef | null> = [];
 		render(
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
 				<div style={{ height: 600 }}>

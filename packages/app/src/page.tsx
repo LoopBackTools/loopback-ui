@@ -141,9 +141,9 @@ export function Section({
  * A command's parts that belong together: the command itself, each flag with its value, then each
  * argument. A narrow screen breaks the line between them, never inside `--transport`.
  */
-export const commandParts = (command: string): string[] => {
+export const commandParts = (command: string): Array<string> => {
 	const tokens = command.match(/"[^"]*"|\S+/g) ?? [];
-	const parts: string[] = [];
+	const parts: Array<string> = [];
 	let seenFlag = false;
 	for (let at = 0; at < tokens.length; at++) {
 		const token = tokens[at] ?? "";

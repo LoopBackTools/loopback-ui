@@ -19,7 +19,7 @@ import {
 } from "./neon.ts";
 
 /** What a search for "neon" finds, as EJ6-0 lists it. */
-const FOUND: readonly Ask[] = [answeredHost, answeredMany, neonAction, previewReview];
+const FOUND: ReadonlyArray<Ask> = [answeredHost, answeredMany, neonAction, previewReview];
 
 /** A closed ask of Recent's, `days` before WEDNESDAY. */
 const recentAsk = (index: number, project = "billing-api"): Ask => ({
@@ -33,17 +33,17 @@ const recentAsk = (index: number, project = "billing-api"): Ask => ({
 });
 
 /** Recent's twelve, as the boards count them, one of them in another project. */
-const RECENT: readonly Ask[] = Array.from({ length: 12 }, (_, index) =>
+const RECENT: ReadonlyArray<Ask> = Array.from({ length: 12 }, (_, index) =>
 	recentAsk(index, index === 3 ? "marketing-site" : "billing-api"),
 );
 
 /** What a search by words finds: EJ6-0's four, unless a test says. */
-let found: readonly Ask[] = FOUND;
+let found: ReadonlyArray<Ask> = FOUND;
 
 /** Each list request the client made, by its path and query, in order. */
-let lists: string[] = [];
+let lists: Array<string> = [];
 /** Every request but `whoami`, by its path. */
-let requested: string[] = [];
+let requested: Array<string> = [];
 
 /** How Loopback answers a list request: a search by words in one page, a list page by page. */
 const answer = (params: URLSearchParams): AskPage => {
@@ -288,7 +288,7 @@ describe("search", () => {
 		const user = await showInbox();
 		// Next pages wait until the test lets them land; each first page of closed asks is shorter
 		// than the one before, so the screen says which it shows.
-		const held: (() => void)[] = [];
+		const held: Array<() => void> = [];
 		let closedFirstPages = 0;
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
@@ -409,7 +409,7 @@ describe("an ask opened from search", () => {
 	};
 
 	/** The words an element marks as searched for. */
-	const markedIn = (element: HTMLElement): readonly string[] =>
+	const markedIn = (element: HTMLElement): ReadonlyArray<string> =>
 		[...element.querySelectorAll("strong")].map((bold) => bold.textContent ?? "");
 
 	it("marks the words searched for in a question's title and choices, as EJ6-0 bolds them", async () => {

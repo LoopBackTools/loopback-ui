@@ -14,7 +14,7 @@ export interface DiffLine {
 export interface Hunk {
 	/** `@@ -14,9 +14,13 @@`, or empty for changes the diff gave without one. */
 	readonly range: string;
-	readonly lines: readonly DiffLine[];
+	readonly lines: ReadonlyArray<DiffLine>;
 }
 
 /** One file's changes. */
@@ -24,7 +24,7 @@ export interface DiffFile {
 	/** Where it was, for one renamed. */
 	readonly from?: string;
 	readonly binary: boolean;
-	readonly hunks: readonly Hunk[];
+	readonly hunks: ReadonlyArray<Hunk>;
 	readonly added: number;
 	readonly removed: number;
 }
@@ -33,7 +33,7 @@ interface Building {
 	path: string | undefined;
 	from: string | undefined;
 	binary: boolean;
-	hunks: { range: string; lines: DiffLine[] }[];
+	hunks: Array<{ range: string; lines: Array<DiffLine> }>;
 }
 
 const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
@@ -62,8 +62,8 @@ const finish = (file: Building, fallback: string | undefined): DiffFile => {
  * several, with hunk ranges or without. `filename` names a file the diff itself doesn't. Gives
  * nothing when the text holds no changes it can read, so the caller can show it as it is.
  */
-export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] => {
-	const files: Building[] = [];
+export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFile> => {
+	const files: Array<Building> = [];
 	let file: Building | undefined;
 	let hunk: Building["hunks"][number] | undefined;
 	let old = 0;
@@ -199,7 +199,7 @@ export const parseDiff = (diff: string, filename?: string): readonly DiffFile[] 
 };
 
 /** Diffs' files as read, by the diff's text and then the filename it was given. */
-const read = new Map<string, Map<string | undefined, readonly DiffFile[]>>();
+const read = new Map<string, Map<string | undefined, ReadonlyArray<DiffFile>>>();
 
 /** How many diffs' files are kept: those of the asks on screen, and a few more. */
 const KEPT = 32;
@@ -208,7 +208,7 @@ const KEPT = 32;
  * A diff's files (`parseDiff`), read once for its text however often they are asked for: by its
  * view, by the comments on its lines, and on every keystroke the person types beside it.
  */
-export const diffFiles = (diff: string, filename?: string): readonly DiffFile[] => {
+export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFile> => {
 	let named = read.get(diff);
 	if (named === undefined) {
 		named = new Map();

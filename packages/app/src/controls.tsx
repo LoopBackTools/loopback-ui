@@ -209,7 +209,7 @@ export function Select({
 }: {
 	readonly label: string;
 	readonly value: string;
-	readonly options: readonly { readonly value: string; readonly label: string }[];
+	readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
 	readonly onChange: (value: string) => void;
 	readonly size?: keyof typeof SELECT_SIZE;
 	readonly disabled?: boolean;
@@ -303,11 +303,11 @@ export function Options({
 	readonly legendHidden?: boolean;
 	readonly name: string;
 	readonly value: string | null;
-	readonly options: readonly {
+	readonly options: ReadonlyArray<{
 		readonly value: string;
 		readonly label: string;
 		readonly description?: ReactNode;
-	}[];
+	}>;
 	readonly onChange: (value: string) => void;
 	readonly disabled?: boolean;
 }) {

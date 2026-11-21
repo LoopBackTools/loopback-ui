@@ -41,7 +41,7 @@ const signedInWith = (credential: "person" | "agent"): LoopbackApi["whoami"] =>
  * `whoami` says is signed in.
  */
 const clientWith = (
-	open: Ask[],
+	open: Array<Ask>,
 	agentSignIn: "oauth" | "token" = "oauth",
 	status: InboxState["status"] = "live",
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
@@ -111,11 +111,11 @@ const deployment = ({
 }: {
 	continueAt?: (search: URLSearchParams) => string | undefined;
 	/** The asks each workspace holds: one question of its own unless a test says. */
-	asks?: Ask[];
+	asks?: Array<Ask>;
 	whoami?: LoopbackApi["whoami"];
 	connection?: InboxState["status"];
 	signedIn?: SignedIn | null;
-	workspaces?: WorkspaceSummary[];
+	workspaces?: Array<WorkspaceSummary>;
 	preferred?: string;
 	create?: CreateWorkspace;
 	agents?: "oauth" | "token";
@@ -652,7 +652,7 @@ describe("a deployment's cover", () => {
 	});
 
 	it("is asked for the workspace on screen", async () => {
-		const asked: string[] = [];
+		const asked: Array<string> = [];
 		const extensions: Extensions = {
 			useCover: (workspace) => {
 				asked.push(workspace);

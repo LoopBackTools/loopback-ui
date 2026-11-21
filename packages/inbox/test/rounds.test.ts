@@ -18,7 +18,7 @@ const note = (parts: Partial<NoteNode>): NoteNode => ({
  * Round 2 of a plan: the agent put a summary of what changed first, so the plan that was block 1 is
  * block 2, and changed step 3, which round 1's note on the backoff quoted.
  */
-const round2: readonly Block[] = [
+const round2: ReadonlyArray<Block> = [
 	{ type: "markdown", text: "Capped the wait at 30 seconds." },
 	{
 		type: "markdown",

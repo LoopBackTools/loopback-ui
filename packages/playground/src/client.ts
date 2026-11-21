@@ -50,13 +50,13 @@ const newestFirst = (a: Ask, b: Ask) => b.createdAt.localeCompare(a.createdAt);
 const lastClosedFirst = (a: Ask, b: Ask) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "");
 
 /** How many of the words an ask's text has anywhere in it, matched case-insensitively. */
-const matches = (ask: Ask, words: readonly string[]): number => {
+const matches = (ask: Ask, words: ReadonlyArray<string>): number => {
 	const text = JSON.stringify(ask).toLowerCase();
 	return words.filter((word) => text.includes(word)).length;
 };
 
 /** An ask's words, as a rough index holds them: every run of letters and digits in it. */
-const indexed = (ask: Ask): readonly string[] =>
+const indexed = (ask: Ask): ReadonlyArray<string> =>
 	JSON.stringify(ask)
 		.toLowerCase()
 		.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -66,7 +66,10 @@ const indexed = (ask: Ask): readonly string[] =>
  * b 0.75, every word weighted alike): a word met more often scores higher, in a longer ask lower. So
  * EJ6-0's results come in the board's order.
  */
-const ranked = (asks: readonly Ask[], words: readonly string[]): ReadonlyMap<Ask, number> => {
+const ranked = (
+	asks: ReadonlyArray<Ask>,
+	words: ReadonlyArray<string>,
+): ReadonlyMap<Ask, number> => {
 	const held = asks.map((ask) => [ask, indexed(ask)] as const);
 	const average = held.reduce((sum, [, all]) => sum + all.length, 0) / Math.max(held.length, 1);
 	return new Map(
@@ -91,7 +94,7 @@ const ranked = (asks: readonly Ask[], words: readonly string[]): ReadonlyMap<Ask
  * the uploads it holds, each the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
-	fixtures: () => { readonly open: Ask[]; readonly recent: Ask[] } = teamFixtures,
+	fixtures: () => { readonly open: Array<Ask>; readonly recent: Array<Ask> } = teamFixtures,
 	files: Readonly<Record<string, string>> = {},
 ): {
 	readonly client: InboxClient;
@@ -194,7 +197,7 @@ export const playgroundClient = (
 	 * A page of `items` after the cursor `before`, the id of the last ask of the page before, and
 	 * where the next carries on while more are left.
 	 */
-	const pageOf = (items: readonly Ask[], before: string | undefined, limit = 50): AskPage => {
+	const pageOf = (items: ReadonlyArray<Ask>, before: string | undefined, limit = 50): AskPage => {
 		const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
 		const page = items.slice(from, from + limit);
 		const last = page.at(-1);

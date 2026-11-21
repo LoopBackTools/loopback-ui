@@ -251,7 +251,7 @@ describe("a review's blocks", () => {
 
 /** A worker that starts laying a source out and never finishes, as Graphviz on a dense graph. */
 class Stuck extends EventTarget {
-	static made: Stuck[] = [];
+	static made: Array<Stuck> = [];
 	stopped = false;
 	constructor() {
 		super();
@@ -293,7 +293,7 @@ describe("a dot diagram", () => {
 	});
 
 	it("gives Graphviz thirty seconds to load, apart from the layout's two, then stops the worker", async () => {
-		const made: Silent[] = [];
+		const made: Array<Silent> = [];
 		class Silent extends EventTarget {
 			stopped = false;
 			constructor() {

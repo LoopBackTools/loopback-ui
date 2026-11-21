@@ -498,7 +498,7 @@ export const MERMAID: MermaidConfig = {
 };
 
 /** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
-export const fontKeys = (config: object): readonly string[] => {
+export const fontKeys = (config: object): ReadonlyArray<string> => {
 	const found = new Set<string>();
 	const walk = (value: unknown) => {
 		if (value === null || typeof value !== "object") return;

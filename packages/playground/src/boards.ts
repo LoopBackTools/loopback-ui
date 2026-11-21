@@ -34,7 +34,11 @@ const SAM = { id: "person-sam", name: "Sam Okafor" } as const;
  * BGS-0, A48-0 and B2F-0 draw them, while the review waits on the person. The person's own comments
  * on those boards are drafts, written by the harness's steps.
  */
-const commentedOn = (ask: ReviewAsk, notes: readonly NewNote[], minutes: number): ReviewAsk => ({
+const commentedOn = (
+	ask: ReviewAsk,
+	notes: ReadonlyArray<NewNote>,
+	minutes: number,
+): ReviewAsk => ({
 	...ask,
 	thread: [
 		{
@@ -97,7 +101,7 @@ const DUBLIN = {
 };
 
 /** 8FL-0's three questions, with the region's choices as they stand. */
-const severalQuestions = (regions: readonly { label: string; description: string }[]) => [
+const severalQuestions = (regions: ReadonlyArray<{ label: string; description: string }>) => [
 	{ ...HOST, header: "Database" },
 	{
 		question: "Which region should the production database run in?",
@@ -707,7 +711,7 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
  * one of those rows takes it over under its board's id. A board's own ask is filled in by the task
  * that draws its kind: until then it shows the sidebar's row.
  */
-export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+export const boardFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
 	open: [
 		// Permission prompts, DG8-0: a command to run.
 		deploy("b-dg8"),
@@ -1010,7 +1014,7 @@ export const boardFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] 
  * The twelve closed asks the boards' Recent lists. A function, so the times are made when the
  * workspace is.
  */
-function recentFixtures(): Ask[] {
+function recentFixtures(): Array<Ask> {
 	return [
 		// Closed, DXI-0: 8FL-0's questions, answered with a comment an hour ago.
 		answeredSeveral("b-dxi"),
@@ -1113,7 +1117,7 @@ const BELOW = ["b-ayi", "s-pricing"] as const;
  * each: the Boards workspace shows only these where the playground is opened with `?sidebar=<id>`
  * (`boards-index.ts` does for these boards), and every board ask otherwise.
  */
-export const SIDEBARS: Readonly<Record<string, readonly string[]>> = {
+export const SIDEBARS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	// Your turn 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
 	"EDG-0": [...BELOW, "s-v1-routes", "b-edg", ...RECENT],
 	// Your turn 2, Recent 12 open to its first four, with Show all 12.
@@ -1139,7 +1143,7 @@ const SEARCHED_CONTEXT =
  * the boards' own day, 18 Nov, they read 12 Nov, today, 13 Nov and 10 Nov. EJ6-0's first, the one it
  * opens, is archived, so it is in no list of the inbox's and is loaded by its id.
  */
-export const searchFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+export const searchFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
 	open: [],
 	recent: [
 		// Search, EJ6-0: 8KZ-0's question, answered with a comment six days ago, archived since.

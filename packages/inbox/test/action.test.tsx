@@ -67,8 +67,8 @@ const otherWay: ActionAsk = {
 	],
 };
 
-let calls: string[] = [];
-let sent: { url: string; reply: Reply }[] = [];
+let calls: Array<string> = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 
 beforeEach(() => {
 	calls = [];
@@ -186,7 +186,7 @@ describe("the steps", () => {
 		const user = userEvent.setup();
 		// Outside a secure context, as a self-hosted inbox on plain http is, the browser has none.
 		Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-		const errors: unknown[] = [];
+		const errors: Array<unknown> = [];
 		const caught = (event: ErrorEvent) => errors.push(event.error);
 		window.addEventListener("error", caught);
 		const quiet = vi.spyOn(console, "error").mockImplementation(() => {});

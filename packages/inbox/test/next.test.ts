@@ -41,7 +41,7 @@ describe("after answering, the inbox opens", () => {
 });
 
 describe("the inbox shows", () => {
-	const live = (open: Ask[]) => ({ status: "live" as const, open, recent: [] });
+	const live = (open: Array<Ask>) => ({ status: "live" as const, open, recent: [] });
 	const now = Date.parse("2026-11-18T14:30:00.000Z");
 
 	it("the ask the person picked", () => {

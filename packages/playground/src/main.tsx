@@ -17,7 +17,7 @@ interface Space {
 	readonly playground: ReturnType<typeof playgroundClient>;
 }
 
-const spaces: Space[] = [
+const spaces: Array<Space> = [
 	{
 		summary: { id: "playground", name: "Bison Labs", people: 4 },
 		playground: playgroundClient(fixtures, uploads),
@@ -42,7 +42,7 @@ const spaces: Space[] = [
 const BOARD_WORKSPACES: ReadonlySet<string> = new Set(["boards", "search"]);
 
 /** The workspaces as the switcher shows them, each with what waits in it now. */
-const read = (): readonly WorkspaceSummary[] =>
+const read = (): ReadonlyArray<WorkspaceSummary> =>
 	spaces.map(({ summary, playground }) => ({ ...summary, waiting: playground.waiting() }));
 
 let snapshot = read();

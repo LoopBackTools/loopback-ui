@@ -27,7 +27,7 @@ const BETWEEN_WORDS = /[^\p{L}\p{N}\p{M}]+/u;
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 
 /** A text's words, as `ftsQuery` splits a query: punctuation and FTS5's own syntax part them. */
-export const splitWords = (text: string): readonly string[] =>
+export const splitWords = (text: string): ReadonlyArray<string> =>
 	text.split(BETWEEN_WORDS).filter((word) => word !== "");
 
 /** A word without its accents and in lower case, as `unicode61` holds it (`remove_diacritics`). */
@@ -52,12 +52,12 @@ export const queryStems = (query: string): ReadonlySet<string> =>
 
 /** A line of text in parts, each one of the query's words or what lies between them. */
 export interface Matched {
-	readonly parts: readonly { readonly text: string; readonly hit: boolean }[];
+	readonly parts: ReadonlyArray<{ readonly text: string; readonly hit: boolean }>;
 }
 
 /** `text` in parts: each word that stems as one of `stems` is a hit, the rest as it is between them. */
 export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
-	const parts: { text: string; hit: boolean }[] = [];
+	const parts: Array<{ text: string; hit: boolean }> = [];
 	let from = 0;
 	for (const match of text.matchAll(WORD)) {
 		if (!stems.has(stemOf(match[0]))) continue;
@@ -74,7 +74,7 @@ interface MarkdownNode {
 	readonly type: string;
 	readonly value?: string;
 	readonly alt?: string | null;
-	readonly children?: readonly MarkdownNode[];
+	readonly children?: ReadonlyArray<MarkdownNode>;
 }
 
 /** Markdown's parser, as the inbox draws markdown: CommonMark with GitHub's tables and the rest. */
@@ -111,7 +111,7 @@ const collapsed = (text: string): string => text.replace(/\s+/g, " ").trim();
  * however its source is wrapped, so each list item is one; a table a line a row; code a line a line.
  * HTML, definitions and footnotes, which `plainText` leaves out, give none.
  */
-const blocksOf = (node: MarkdownNode): string[] => {
+const blocksOf = (node: MarkdownNode): Array<string> => {
 	switch (node.type) {
 		case "paragraph":
 		case "heading":
@@ -131,13 +131,13 @@ const blocksOf = (node: MarkdownNode): string[] => {
 };
 
 /** The lines of markdown already read, by its text: a result reads the same asks on every key. */
-const read = new Map<string, readonly string[]>();
+const read = new Map<string, ReadonlyArray<string>>();
 
 /** How many markdown texts `read` holds before it starts again. */
 const READ_HELD = 500;
 
 /** Markdown as it reads, a block at a time, as it is drawn: its lines with words in them. */
-const prose = (markdown: string | undefined): readonly string[] => {
+const prose = (markdown: string | undefined): ReadonlyArray<string> => {
 	if (markdown === undefined || !hasWords(markdown)) return [];
 	const held = read.get(markdown);
 	if (held !== undefined) return held;
@@ -155,7 +155,7 @@ const isMine = (entry: Entry, me: string | undefined): boolean =>
  * The person's answers as EJ6-0 phrases them: in an ask of one question, "You chose <labels>" and
  * their own words; in one of several, each under its question, "Database: Neon, on the Scale plan".
  */
-const answersOf = (ask: Ask, me: string | undefined): readonly string[] => {
+const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
 	if (ask.kind !== "question") return [];
 	const entry = ask.thread.findLast(
 		(each) => isMine(each, me) && each.author === "human" && each.reply.outcome === "answered",
@@ -165,7 +165,7 @@ const answersOf = (ask: Ask, me: string | undefined): readonly string[] => {
 	const single = questions.length === 1;
 	const byKey = new Map(entry.reply.answers.map((answer) => [answer.question, answer]));
 	// Each question by its label, as the closed ask shows it: its header, or its number.
-	const asked: { readonly label: string; readonly key: string }[] = questions.map(
+	const asked: Array<{ readonly label: string; readonly key: string }> = questions.map(
 		(question: Question, index) => ({
 			label: question.header ?? `Question ${index + 1}`,
 			key: questionKey(question, index),
@@ -186,7 +186,7 @@ const answersOf = (ask: Ask, me: string | undefined): readonly string[] => {
 };
 
 /** What one turn of the thread says, as the index holds it: every reply, note and message in it. */
-const turnWords = (entry: Entry): readonly string[] => {
+const turnWords = (entry: Entry): ReadonlyArray<string> => {
 	if (entry.author === "agent") {
 		return [
 			...prose(entry.message),
@@ -221,7 +221,7 @@ const turnWords = (entry: Entry): readonly string[] => {
 };
 
 /** What a block shows that the index finds by words: markdown as it reads, captions, region labels. */
-const blockWords = (block: Block): readonly string[] => {
+const blockWords = (block: Block): ReadonlyArray<string> => {
 	switch (block.type) {
 		case "markdown":
 			return prose(block.text);
@@ -239,7 +239,7 @@ const blockWords = (block: Block): readonly string[] => {
  * What an ask shows, in the index's order, its title left out: the title carries its own bold. A
  * question ask is titled by its question where it has one (`headline`), which is then left out too.
  */
-const shownWords = (ask: Ask): readonly string[] => {
+const shownWords = (ask: Ask): ReadonlyArray<string> => {
 	switch (ask.kind) {
 		case "question": {
 			const title = headline(ask);
@@ -267,7 +267,7 @@ const shownWords = (ask: Ask): readonly string[] => {
 };
 
 /** A line's sentences: each ends at a full stop, a question mark or an exclamation mark. */
-const sentencesOf = (line: string): string[] =>
+const sentencesOf = (line: string): Array<string> =>
 	line
 		.split(/(?<=[.!?])\s+/)
 		.map((sentence) => sentence.trim())

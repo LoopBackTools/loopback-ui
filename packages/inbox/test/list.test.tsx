@@ -27,7 +27,11 @@ const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	updatedAt: "2026-10-28T10:00:00.000Z",
 });
 
-const inbox = (open: Ask[], recent: Ask[]): InboxState => ({ status: "live", open, recent });
+const inbox = (open: Array<Ask>, recent: Array<Ask>): InboxState => ({
+	status: "live",
+	open,
+	recent,
+});
 
 afterEach(() => {
 	cleanup();
@@ -201,7 +205,7 @@ describe("the sections", () => {
 	};
 	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
 
-	const show = (open: Ask[], recent: Ask[]) =>
+	const show = (open: Array<Ask>, recent: Array<Ask>) =>
 		render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
 
 	/** The row an ask is listed in, found by its headline. */

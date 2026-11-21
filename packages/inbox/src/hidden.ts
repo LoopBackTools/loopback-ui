@@ -32,7 +32,7 @@ interface Node {
 				readonly end: { readonly line: number; readonly offset?: number | undefined };
 		  }
 		| undefined;
-	readonly children?: Node[];
+	readonly children?: Array<Node>;
 }
 
 /** The words of some text: each run of letters and numbers. */
@@ -166,14 +166,14 @@ const textOf = (node: Node): string =>
  * it draws as nothing, as a browser would draw it. Any other HTML is shown as it is written.
  */
 const withoutComments = () => (tree: object) => {
-	const visit = (node: { children?: HastNode[] }) => {
+	const visit = (node: { children?: Array<HastNode> }) => {
 		if (node.children === undefined) return;
 		node.children = node.children.filter(
 			(child) => !(child.type === "raw" && isComment(child.value)),
 		);
 		for (const child of node.children) if (child.type === "element") visit(child);
 	};
-	visit(tree as { children?: HastNode[] });
+	visit(tree as { children?: Array<HastNode> });
 };
 
 /**
@@ -183,7 +183,7 @@ const withoutComments = () => (tree: object) => {
  * The heading's node goes from the tree it was parsed into, so nothing around it is parsed again.
  */
 const withoutTitle =
-	(title: string) => () => (tree: { children: Node[] }, file: { readonly value: unknown }) => {
+	(title: string) => () => (tree: { children: Array<Node> }, file: { readonly value: unknown }) => {
 		const heading = tree.children[0];
 		const at = heading?.position?.start.line;
 		if (heading?.type !== "heading" || at === undefined) return;
@@ -213,7 +213,7 @@ export const planMarkdown = (title: string | undefined) => ({
 });
 
 /** Where each line of a text starts, as markdown numbers lines: `\r\n`, `\r` and `\n` each end one. */
-const lineStarts = (text: string): number[] => {
+const lineStarts = (text: string): Array<number> => {
 	const starts = [0];
 	for (const match of text.matchAll(/\r\n|\r|\n/g)) starts.push(match.index + match[0].length);
 	return starts;
@@ -223,10 +223,10 @@ const lineStarts = (text: string): number[] => {
 type Span = readonly [number, number];
 
 /** Spans run together, in order, to find an offset among them by halves. */
-const runsOf = (spans: readonly Span[]): readonly Span[] =>
+const runsOf = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> =>
 	spans
 		.toSorted((a, b) => a[0] - b[0])
-		.reduce<[number, number][]>((runs, [start, end]) => {
+		.reduce<Array<[number, number]>>((runs, [start, end]) => {
 			const last = runs.at(-1);
 			if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
 			else runs.push([start, end]);
@@ -234,7 +234,7 @@ const runsOf = (spans: readonly Span[]): readonly Span[] =>
 		}, []);
 
 /** Whether an offset is inside one of some runs. */
-const inRuns = (runs: readonly Span[], offset: number): boolean => {
+const inRuns = (runs: ReadonlyArray<Span>, offset: number): boolean => {
 	let low = 0;
 	let high = runs.length - 1;
 	while (low <= high) {
@@ -289,7 +289,7 @@ const WIDEST_NUMBER = 4;
  * line takes in the lines around it that hold no words, as far as what holds the word reaches: a
  * comment's `<!--` and `-->` lines.
  */
-export const hiddenLines = (markdown: string, title?: string): readonly number[] => {
+export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<number> => {
 	const pipeline = planMarkdown(title);
 	const processor = unified()
 		.use(remarkParse)
@@ -328,23 +328,23 @@ export const hiddenLines = (markdown: string, title?: string): readonly number[]
 	const wordless = (line: number): boolean => !/[\p{L}\p{N}]/u.test(lineText(line));
 
 	const lines = new Set<number>();
-	const shown: Span[] = dropped === undefined ? [] : [dropped];
-	const syntax: Span[] = [];
+	const shown: Array<Span> = dropped === undefined ? [] : [dropped];
+	const syntax: Array<Span> = [];
 	// Where a word is never shown, whatever covers it: a reference that draws nothing to see.
-	const unshown: Span[] = [];
+	const unshown: Array<Span> = [];
 
 	// What micromark, the tokenizer remark-parse runs, finds in the markdown, run again with the
 	// extensions the processor gave remark-parse: each inline link's destination, by where its link
 	// ends; each reference's `[label]` or `[]`, by where its link ends; and each character reference.
 	const destinations = new Map<number, Span>();
 	const labels = new Map<number, Span>();
-	const references: { readonly span: Span; readonly stands: string }[] = [];
+	const references: Array<{ readonly span: Span; readonly stands: string }> = [];
 	const events = postprocess(
 		parse({ extensions: processor.data("micromarkExtensions") ?? [] })
 			.document()
 			.write(preprocess()(markdown, undefined, true)),
 	);
-	const open: { readonly type: string; readonly end: number }[] = [];
+	const open: Array<{ readonly type: string; readonly end: number }> = [];
 	for (const [kind, token] of events) {
 		if (kind === "exit") {
 			open.pop();

@@ -33,8 +33,8 @@ export interface DraftReply {
 export interface ReviewDraft {
 	readonly version: number;
 	readonly comment: string;
-	readonly notes: readonly DraftNote[];
-	readonly replies: readonly DraftReply[];
+	readonly notes: ReadonlyArray<DraftNote>;
+	readonly replies: ReadonlyArray<DraftReply>;
 }
 
 /** A draft with nothing in it, on `version`. */
@@ -86,7 +86,7 @@ export function verdictOf(
 }
 
 /** "n1", "n1 and n2", "n1, n2 and n3". */
-const listed = (ids: readonly string[]): string =>
+const listed = (ids: ReadonlyArray<string>): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1) ?? ""}`;
 
 /**
@@ -122,8 +122,8 @@ const unchanged = (before: Block | undefined, now: Block): boolean =>
  */
 const heldAt = (
 	note: DraftNote,
-	content: readonly Block[],
-	before?: readonly Block[],
+	content: ReadonlyArray<Block>,
+	before?: ReadonlyArray<Block>,
 ): Anchor | undefined => {
 	const fits = (block: number): boolean => {
 		const now = content[block - 1];
@@ -160,8 +160,8 @@ const heldAt = (
 export const keptOnVersion = (
 	draft: ReviewDraft,
 	version: number,
-	content: readonly Block[],
-	before?: readonly Block[],
+	content: ReadonlyArray<Block>,
+	before?: ReadonlyArray<Block>,
 ): ReviewDraft => ({
 	...draft,
 	version,
@@ -212,8 +212,8 @@ const keptReview =
 	(version: number) =>
 	(kept: unknown): ReviewDraft => {
 		if (!isRecord(kept)) return emptyAt(version);
-		const notes = (Array.isArray(kept.notes) ? (kept.notes as unknown[]) : []).flatMap(
-			(note): DraftNote[] => {
+		const notes = (Array.isArray(kept.notes) ? (kept.notes as Array<unknown>) : []).flatMap(
+			(note): Array<DraftNote> => {
 				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
 					return [];
 				}
@@ -223,8 +223,8 @@ const keptReview =
 					: [{ key: note.key, on, text: note.text }];
 			},
 		);
-		const replies = (Array.isArray(kept.replies) ? (kept.replies as unknown[]) : []).flatMap(
-			(reply): DraftReply[] =>
+		const replies = (Array.isArray(kept.replies) ? (kept.replies as Array<unknown>) : []).flatMap(
+			(reply): Array<DraftReply> =>
 				isRecord(reply) &&
 				typeof reply.note === "string" &&
 				typeof reply.text === "string" &&
@@ -241,7 +241,7 @@ const keptReview =
 	};
 
 /** A key for a new draft note, after those the draft has: `d1`, `d2`. */
-const nextKey = (notes: readonly DraftNote[]): string =>
+const nextKey = (notes: ReadonlyArray<DraftNote>): string =>
 	`d${notes.reduce((most, note) => Math.max(most, Number(/^d(\d+)$/.exec(note.key)?.[1] ?? 0)), 0) + 1}`;
 
 /** The draft with `note`'s reply set to `reply`, or left out once it says nothing and resolves nothing. */
@@ -278,7 +278,7 @@ export const useReviewDraft = (
 	readonly resolve: (note: string) => void;
 	readonly comment: (text: string) => void;
 	readonly clear: () => void;
-	readonly dropped: readonly DraftNote[];
+	readonly dropped: ReadonlyArray<DraftNote>;
 } => {
 	const { version } = ask;
 	const [kept, keep] = useDraft(draftKey(ask, "review"), keptReview(version), emptyAt(version));

@@ -36,7 +36,7 @@ export function Marked({ text, lit = true }: { readonly text: string; readonly l
 /** A line's parts, each with where it starts in the line: a key that stays its own. */
 export const placed = (
 	line: Matched,
-): readonly { readonly text: string; readonly hit: boolean; readonly at: number }[] => {
+): ReadonlyArray<{ readonly text: string; readonly hit: boolean; readonly at: number }> => {
 	let at = 0;
 	return line.parts.map((part) => {
 		const start = at;
@@ -55,7 +55,7 @@ const CODE = new Set(["pre", "code"]);
  * markdown alone, never in `planMarkdown`, which `hiddenLines` measures.
  */
 export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object) => {
-	const split = (text: string): HastNode[] =>
+	const split = (text: string): Array<HastNode> =>
 		marked(text, stems).parts.map((part) =>
 			part.hit
 				? {
@@ -66,12 +66,12 @@ export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object)
 					}
 				: { type: "text", value: part.text },
 		);
-	const visit = (element: { children: HastNode[] }) => {
-		element.children = element.children.flatMap((child): HastNode[] => {
+	const visit = (element: { children: Array<HastNode> }) => {
+		element.children = element.children.flatMap((child): Array<HastNode> => {
 			if (child.type === "text") return split(child.value);
 			if (child.type === "element" && !CODE.has(child.tagName)) visit(child as HastElement);
 			return [child];
 		});
 	};
-	visit(tree as { children: HastNode[] });
+	visit(tree as { children: Array<HastNode> });
 };

@@ -27,11 +27,11 @@ import {
  * approve", each with what it means. Bypassing permissions is never one of them: an approval in the
  * inbox can't hand the agent more than the person's own terminal would.
  */
-export const PLAN_MODES: readonly {
+export const PLAN_MODES: ReadonlyArray<{
 	readonly mode: PermissionMode;
 	readonly label: "Ask before edits" | "Accept edits" | "Auto";
 	readonly detail: string;
-}[] = [
+}> = [
 	{ mode: "default", label: "Ask before edits", detail: "Asks you before it changes any file." },
 	{
 		mode: "acceptEdits",
@@ -97,7 +97,7 @@ function FileIcon() {
 }
 
 /** A path that may break after any of its slashes, where it has to: "~/.claude/plans/" then the file. */
-const breakable = (path: string): ReactNode[] => {
+const breakable = (path: string): Array<ReactNode> => {
 	const parts = path.split("/");
 	const last = parts.pop() ?? "";
 	let through = "";
@@ -200,7 +200,7 @@ const LINE = "text-[15px] leading-6 whitespace-pre-wrap wrap-anywhere";
  * space) shown as its code point in the hidden line's style, so Raw never hides one.
  */
 function Characters({ words }: { readonly words: string }) {
-	const parts: ReactNode[] = [];
+	const parts: Array<ReactNode> = [];
 	let run = "";
 	let at = 0;
 	for (const character of words) {
@@ -239,8 +239,10 @@ function Written({
 	const lines = text.split(/\r\n|\r|\n/);
 	if (lines.at(-1) === "") lines.pop();
 	// Runs of lines: each shown line on its own, the lines that render to nothing together.
-	const runs: { readonly hidden: boolean; readonly lines: { number: number; words: string }[] }[] =
-		[];
+	const runs: Array<{
+		readonly hidden: boolean;
+		readonly lines: Array<{ number: number; words: string }>;
+	}> = [];
 	lines.forEach((words, index) => {
 		const number = index + 1;
 		const isHidden = hidden.has(number);

@@ -115,7 +115,7 @@ const titleOf = (text: string): string => {
 };
 
 /** The words of some text, without the marks around them. */
-const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+const wordsIn = (text: string): Array<string> => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**
  * The words each line of markdown must show, less what is drawn other than as text: a bullet; a
@@ -124,7 +124,7 @@ const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
  * card clips it); a footnote's label of digits, which draws as a number. Any other list number or
  * label must show among the drawn words, so must a number's leading zeros.
  */
-const wordsWritten = (lines: readonly string[]): string[] => {
+const wordsWritten = (lines: ReadonlyArray<string>): Array<string> => {
 	let list: { readonly start: number; place: number } | undefined;
 	return lines.flatMap((line) => {
 		const number = /^\s*(\d{1,9})[.)]\s/.exec(line)?.[1];
@@ -214,7 +214,7 @@ const AGREEMENT: Record<string, string> = {
 	"a list number of three digits": `# ${TITLE}\n\n999. Ship it.\n`,
 };
 
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 
 beforeEach(() => {
 	sent = [];

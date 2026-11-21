@@ -137,7 +137,7 @@ const answered: ReviewAsk = {
 	],
 };
 
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 /** What Loopback answers a reply with. */
 let answer: () => Response;
 

@@ -28,7 +28,7 @@ export const useWide = (): boolean =>
  * The ask to open once `current` has been answered: the next one awaiting the person, below it in
  * the list, or above it if it was last. `null` when nothing else awaits them.
  */
-export const nextAfter = (queue: readonly Ask[], current: AskRef): AskRef | null => {
+export const nextAfter = (queue: ReadonlyArray<Ask>, current: AskRef): AskRef | null => {
 	const key = askKey(current);
 	const position = queue.findIndex((ask) => askKey(ask) === key);
 	const rest = queue.filter((ask) => askKey(ask) !== key);
@@ -195,7 +195,7 @@ export const ago = (iso: string, now: number): string => {
 const LONGEST_WAIT = 2_147_483_647;
 
 /** When the first of `asks` the person snoozed wakes, after `now`; `undefined` while none is. */
-const nextWake = (asks: readonly Ask[], now: number): number | undefined => {
+const nextWake = (asks: ReadonlyArray<Ask>, now: number): number | undefined => {
 	let soonest: number | undefined;
 	for (const ask of asks) {
 		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) continue;
@@ -272,7 +272,7 @@ const scheduleWake = () => {
  * not up to half a minute late. Every caller reads the same time, so one caller's `asks` move every
  * other's: the inbox passes its open asks, and whatever is drawn in it follows.
  */
-export const useNow = (asks: readonly Ask[] = []): number => {
+export const useNow = (asks: ReadonlyArray<Ask> = []): number => {
 	const now = useSyncExternalStore(
 		subscribe,
 		() => clock.now,

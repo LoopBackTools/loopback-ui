@@ -14,7 +14,7 @@ export const draftKey = (ask: AskRef, part: string): string => `${DRAFTS}${askKe
  * kept for one would ever be sent, however it closed: answered here, by its agent, in the terminal or
  * from another device.
  */
-export const sweepDrafts = (asks: readonly Ask[]): void => {
+export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.filter((ask) => ask.status === "closed").map((ask) => askKey(ask)));
 	if (closed.size === 0) return;
 	try {

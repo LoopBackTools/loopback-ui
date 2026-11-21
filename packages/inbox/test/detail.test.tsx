@@ -43,7 +43,7 @@ const review: ReviewAsk = {
 	},
 };
 
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 
 beforeEach(() => {
 	sent = [];

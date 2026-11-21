@@ -71,7 +71,7 @@ const one: QuestionAsk = {
 	prompt: { questions: [{ ...database, header: "Host" }], context: CONTEXT },
 };
 
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 /** What Loopback answers a reply with. */
 let answer: () => Response;
 
@@ -286,7 +286,7 @@ describe("several questions", () => {
 
 describe("a change the agent made while the person answers", () => {
 	/** The ask at `version`, its Database offering `options`, replacing the version before it. */
-	const at = (version: number, options: readonly Choice[], message?: string): QuestionAsk => ({
+	const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => ({
 		...base,
 		id: "q-changing",
 		kind: "question",

@@ -126,7 +126,7 @@ interface Found {
 	 * another run, which a page of an earlier one never joins.
 	 */
 	readonly run: number;
-	readonly items: readonly Ask[];
+	readonly items: ReadonlyArray<Ask>;
 	/** Where its list carries on: only a list without words has more pages. */
 	readonly next?: string;
 	/** The next page is on its way. */
@@ -225,7 +225,7 @@ function Sentinel({ onSeen }: { readonly onSeen: () => void }) {
 	return <div ref={end} aria-hidden className="h-px shrink-0" />;
 }
 
-const FILTERS: readonly (readonly [SearchFilter, string])[] = [
+const FILTERS: ReadonlyArray<readonly [SearchFilter, string]> = [
 	["all", "All"],
 	["open", "Open"],
 	["closed", "Closed"],
@@ -302,13 +302,13 @@ function ProjectMenu({
 	wide,
 }: {
 	readonly project: string | undefined;
-	readonly projects: readonly string[];
+	readonly projects: ReadonlyArray<string>;
 	readonly onChange: (next: string | undefined) => void;
 	readonly wide: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const label = project ?? "All projects";
-	const choices: readonly (readonly [string | undefined, string])[] = [
+	const choices: ReadonlyArray<readonly [string | undefined, string]> = [
 		[undefined, "All projects"],
 		...projects.map((each) => [each, each] as const),
 	];
@@ -500,7 +500,7 @@ function Result({
 }
 
 /** The projects of `asks`, each once. */
-const projectsOf = (asks: readonly Ask[]): readonly string[] =>
+const projectsOf = (asks: ReadonlyArray<Ask>): ReadonlyArray<string> =>
 	asks.flatMap((ask) => (ask.project === undefined ? [] : [ask.project]));
 
 /**
@@ -526,7 +526,7 @@ export function SearchPanel() {
 	const request = requestOf(query, filter, project);
 	const { found, fresh, more } = useFound(request);
 	// Every project the results have brought, kept as they narrow, beside the inbox's.
-	const [seen, setSeen] = useState<readonly string[]>([]);
+	const [seen, setSeen] = useState<ReadonlyArray<string>>([]);
 	const brought = found === null ? [] : projectsOf(found.items);
 	if (brought.some((each) => !seen.includes(each))) setSeen([...new Set([...seen, ...brought])]);
 	const projects = [

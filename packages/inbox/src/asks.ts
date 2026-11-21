@@ -78,7 +78,7 @@ export const mayDismiss = (ask: { readonly owner: string }, me: string | undefin
 	me === undefined || ask.owner === me;
 
 /** "A", "A and B", "A, B and C". */
-const listed = (words: readonly string[]): string =>
+const listed = (words: ReadonlyArray<string>): string =>
 	words.length <= 1
 		? (words[0] ?? "")
 		: `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
@@ -120,15 +120,15 @@ export const needsYou = (ask: Ask, now: number): boolean =>
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
 	/** The person's to answer: Your turn. */
-	readonly yours: readonly Ask[];
+	readonly yours: ReadonlyArray<Ask>;
 	/** Updates not yet read. */
-	readonly updates: readonly Ask[];
+	readonly updates: ReadonlyArray<Ask>;
 	/** Those with the agent: Waiting on the agent. */
-	readonly theirs: readonly Ask[];
+	readonly theirs: ReadonlyArray<Ask>;
 	/** Those the person snoozed, until each wakes. */
-	readonly snoozed: readonly Ask[];
+	readonly snoozed: ReadonlyArray<Ask>;
 	/** Closed asks. */
-	readonly recent: readonly Ask[];
+	readonly recent: ReadonlyArray<Ask>;
 }
 
 export const sectionsOf = (inbox: InboxState, now: number): Sections => {

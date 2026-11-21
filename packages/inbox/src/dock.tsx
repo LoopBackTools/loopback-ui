@@ -240,7 +240,7 @@ export function SplitButton({
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
 	readonly onClick: () => void;
-	readonly menu: readonly SplitChoice[];
+	readonly menu: ReadonlyArray<SplitChoice>;
 	readonly value: string;
 	readonly onChange: (value: string) => void;
 	/** Filled as the main move, or outlined beside the one that is. */

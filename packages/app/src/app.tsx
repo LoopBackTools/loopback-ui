@@ -296,7 +296,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		page,
 	}: {
 		readonly workspace: string;
-		readonly list: readonly WorkspaceSummary[];
+		readonly list: ReadonlyArray<WorkspaceSummary>;
 		/** The ask the address names, open beside the list. */
 		readonly selected: AskRef | null;
 		/** A page open beside the list in place of an ask: the app's own, or the deployment's. */

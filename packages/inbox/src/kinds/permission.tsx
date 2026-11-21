@@ -51,7 +51,7 @@ export interface ShownInput {
 	/** The page a WebFetch fetches. */
 	readonly url?: string;
 	/** Every other field, in the input's order. */
-	readonly rows: readonly InputRow[];
+	readonly rows: ReadonlyArray<InputRow>;
 	/** Input that isn't a JSON object, as the hook passed it. */
 	readonly whole?: string;
 }
@@ -206,7 +206,7 @@ function Rows({
 	phone,
 }: {
 	readonly label: string;
-	readonly rows: readonly InputRow[];
+	readonly rows: ReadonlyArray<InputRow>;
 	readonly phone: boolean;
 }) {
 	return (

@@ -87,7 +87,7 @@ export const checking = () => (tree: object) => {
 		}
 		for (const child of node.children) visit(child);
 	};
-	for (const child of (tree as { readonly children: HastNode[] }).children) visit(child);
+	for (const child of (tree as { readonly children: Array<HastNode> }).children) visit(child);
 };
 
 /** The mark of an item's progress, as CH3-0 draws each: 22px across. */

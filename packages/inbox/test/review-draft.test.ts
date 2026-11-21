@@ -120,18 +120,21 @@ describe("a draft on a new version", () => {
 	});
 
 	it("follows a draft quote to the block that holds its words now", () => {
-		const before: Block[] = [
+		const before: Array<Block> = [
 			{ type: "markdown", text: "It sends it to RETRIES and still returns 200." },
 		];
 		// Round 2 puts a paragraph first: the quoted words are unchanged, in block 2.
-		const after: Block[] = [{ type: "markdown", text: "Context added in round 2." }, ...before];
+		const after: Array<Block> = [
+			{ type: "markdown", text: "Context added in round 2." },
+			...before,
+		];
 		expect(keptOnVersion(draft({ notes: [n1] }), 2, after, before).notes).toEqual([
 			{ ...n1, on: { block: 2, quote: "and still returns 200" } },
 		]);
 	});
 
 	it("keeps a draft quote where it was while that block still holds it", () => {
-		const twice: Block[] = [
+		const twice: Array<Block> = [
 			{ type: "markdown", text: "It still returns 200." },
 			{ type: "markdown", text: "And here it still returns 200 too." },
 		];
@@ -162,7 +165,7 @@ describe("a draft on a new version", () => {
 });
 
 describe("a draft's place in a part, on a new version", () => {
-	const code = (startLine: number, lines: readonly string[]): Block => ({
+	const code = (startLine: number, lines: ReadonlyArray<string>): Block => ({
 		type: "code",
 		filename: "src/webhooks/retry.ts",
 		startLine,

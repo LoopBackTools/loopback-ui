@@ -23,10 +23,10 @@ const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(
  * Remembers asks the page has met, each by its key: its newer copy, or the one met last where both
  * last changed at once, as a mark (a snooze, an archive) answers with the ask unchanged but for it.
  */
-export const useRemember = (): ((asks: readonly Ask[]) => void) => {
+export const useRemember = (): ((asks: ReadonlyArray<Ask>) => void) => {
 	const set = useAtomSet(knownAtom(useClient()));
 	return useCallback(
-		(asks: readonly Ask[]) => {
+		(asks: ReadonlyArray<Ask>) => {
 			if (asks.length === 0) return;
 			set((held) => {
 				const next = new Map(held);

@@ -15,7 +15,7 @@ it("points Tailwind at the code the package ships and at the source it is built 
 	const css = await readFile(join(folder, "styles.css"), "utf8");
 	const sources = [...css.matchAll(/@source\s+"([^"]+)"/g)].map((found) => found[1]);
 	const { files } = JSON.parse(await readFile(join(folder, "package.json"), "utf8")) as {
-		readonly files: readonly string[];
+		readonly files: ReadonlyArray<string>;
 	};
 	expect(sources).toContain("./src");
 	expect(sources).toContain("./dist/src");
@@ -25,7 +25,7 @@ it("points Tailwind at the code the package ships and at the source it is built 
 });
 
 /** Every file the inbox and the app draw with: their source, and both stylesheets. */
-const drawnWith = async (): Promise<readonly string[]> => {
+const drawnWith = async (): Promise<ReadonlyArray<string>> => {
 	const sources = await Promise.all(
 		["inbox/src", "app/src"].map(async (dir) =>
 			(await readdir(join(packages, dir), { recursive: true }))
@@ -46,8 +46,8 @@ const withoutComments = (text: string): string =>
 const offenders = async (
 	pattern: RegExp,
 	{ stripComments = false }: { readonly stripComments?: boolean } = {},
-): Promise<readonly string[]> => {
-	const found: string[] = [];
+): Promise<ReadonlyArray<string>> => {
+	const found: Array<string> = [];
 	for (const file of await drawnWith()) {
 		const text = await readFile(file, "utf8");
 		const lines = (stripComments ? withoutComments(text) : text).split("\n");
@@ -60,13 +60,13 @@ const offenders = async (
 };
 
 /** Each size of text set under 14px, as "file:line: text". */
-const sizesUnder14 = async (): Promise<readonly string[]> => {
+const sizesUnder14 = async (): Promise<ReadonlyArray<string>> => {
 	const sizes = [
 		/text-\[(\d+(?:\.\d+)?)px\]/g,
 		/font-size:\s*(\d+(?:\.\d+)?)px/g,
 		/--text-[\w-]+:\s*(\d+(?:\.\d+)?)px/g,
 	];
-	const found: string[] = [];
+	const found: Array<string> = [];
 	for (const file of await drawnWith()) {
 		const lines = (await readFile(file, "utf8")).split("\n");
 		for (const [index, line] of lines.entries()) {
@@ -106,7 +106,7 @@ it("draws in the waiting orange only what says an agent is waiting", async () =>
 	).toEqual([]));
 
 /** The declarations of each rule in the inbox's stylesheet with exactly `selector`, comments out. */
-const rulesFor = async (selector: string): Promise<readonly string[]> => {
+const rulesFor = async (selector: string): Promise<ReadonlyArray<string>> => {
 	const css = withoutComments(await readFile(join(folder, "styles.css"), "utf8"));
 	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
 		.filter(([, selectors]) => selectors?.split(",").some((each) => each.trim() === selector))

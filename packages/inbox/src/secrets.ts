@@ -4,7 +4,7 @@
  * its first line to its last, or to the end where it is cut short), and a JWT. A name's prefix alone,
  * as "an sk_live_ key" says one, isn't a key: eight characters at least must follow it.
  */
-const SHAPES: readonly RegExp[] = [
+const SHAPES: ReadonlyArray<RegExp> = [
 	/\b(?:sk_live|sk_test|rk_live)_[A-Za-z0-9]{8,}/g,
 	/\bwhsec_[A-Za-z0-9+/=]{8,}/g,
 	/\bgh[pos]_[A-Za-z0-9]{8,}/g,
@@ -46,8 +46,8 @@ const entropy = (run: string): number => {
 };
 
 /** Every stretch of `text` that reads as a secret, by where it starts and ends. */
-const secretsIn = (text: string): readonly (readonly [number, number])[] => {
-	const found: (readonly [number, number])[] = [];
+const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
+	const found: Array<readonly [number, number]> = [];
 	for (const shape of SHAPES) {
 		for (const match of text.matchAll(shape))
 			found.push([match.index, match.index + match[0].length]);

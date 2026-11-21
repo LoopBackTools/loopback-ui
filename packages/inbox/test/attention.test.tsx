@@ -17,7 +17,7 @@ const ask = (id: string, question: string): Ask => ({
 	updatedAt: "2026-11-15T10:00:00.000Z",
 });
 
-const live = (...open: Ask[]): InboxState => ({ status: "live", open, recent: [] });
+const live = (...open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
 
 /** An ask the person snoozed for an hour. */
 const snoozed = (id: string, question: string): Ask => ({
@@ -41,11 +41,11 @@ const update = (id: string, title: string): UpdateAsk => ({
 
 /** Notifications as a browser makes them, kept so a test can read and click them. */
 class Shown {
-	static made: Shown[] = [];
+	static made: Array<Shown> = [];
 	readonly title: string;
 	readonly options: NotificationOptions;
 	closed = false;
-	readonly listeners: (() => void)[] = [];
+	readonly listeners: Array<() => void> = [];
 	constructor(title: string, options: NotificationOptions) {
 		this.title = title;
 		this.options = options;

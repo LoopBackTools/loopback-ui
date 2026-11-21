@@ -8,7 +8,7 @@ vi.mock("@viz-js/viz", () => ({
 }));
 
 it("answers that Graphviz didn't load, apart from a source it refuses, so the page stops the worker", async () => {
-	const answers: DotAnswer[] = [];
+	const answers: Array<DotAnswer> = [];
 	await answerDot({ source: "digraph { A -> B }" }, (answer) => answers.push(answer)).catch(
 		() => undefined,
 	);

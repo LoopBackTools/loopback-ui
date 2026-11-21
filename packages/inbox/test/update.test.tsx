@@ -94,7 +94,7 @@ const progress: UpdateAsk = {
 	],
 };
 
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 /** The asks whose replies Loopback refuses, by id, as a changed ask is refused. */
 let refused = new Set<string>();
 
@@ -374,7 +374,7 @@ describe("the Updates section", () => {
 		prompt: { title: `Update ${id}` },
 	});
 
-	const inbox = (open: Ask[]): InboxState => ({ status: "live", open, recent: [] });
+	const inbox = (open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
 
 	const question: Ask = {
 		id: "q-region",

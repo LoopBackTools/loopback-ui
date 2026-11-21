@@ -80,7 +80,7 @@ export const stampLabel = (iso: string, now: Date): string => dayOrTime(iso, now
  */
 export const snoozeChoices = (
 	now: Date,
-): readonly { readonly label: string; readonly until: Date }[] => {
+): ReadonlyArray<{ readonly label: string; readonly until: Date }> => {
 	/** `hours` o'clock, `days` after today, in the person's own time zone. */
 	const at = (days: number, hours: number) =>
 		new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hours);

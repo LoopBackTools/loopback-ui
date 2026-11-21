@@ -143,7 +143,7 @@ const showcase = (
 });
 
 /** What the playground's inbox opens with: the asks from the design, and a few already answered. */
-export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+export const fixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
 	open: [
 		{
 			id: "q-postgres",
@@ -317,7 +317,7 @@ export const fixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => 
 });
 
 /** What a workspace of the person's own opens with: one question waiting on them. */
-export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+export const soloFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
 	open: [
 		{
 			id: "q-solo",
@@ -345,7 +345,7 @@ export const soloFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] }
 });
 
 /** What a workspace just made opens with: nothing yet. */
-export const emptyFixtures = (): { readonly open: Ask[]; readonly recent: Ask[] } => ({
+export const emptyFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
 	open: [],
 	recent: [],
 });

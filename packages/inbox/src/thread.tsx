@@ -66,7 +66,7 @@ const answerLine = (answer: QuestionAnswer): string =>
 	`${answer.question}: ${[answer.selected.join(", "), answer.text ?? ""].filter(hasWords).join(". ")}`;
 
 /** Words the person wrote, when they wrote any: what follows a turn's title. */
-const withBody = (title: string, ...bodies: readonly (string | undefined)[]) => {
+const withBody = (title: string, ...bodies: ReadonlyArray<string | undefined>) => {
 	const body = bodies.filter(hasWords).join("\n\n");
 	return body === "" ? { title } : { title, body };
 };

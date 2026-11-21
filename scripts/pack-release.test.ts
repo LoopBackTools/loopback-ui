@@ -18,7 +18,7 @@ const vendoring = (version: string): string => {
 	return root;
 };
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 afterEach(() => {
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });

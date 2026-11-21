@@ -192,7 +192,7 @@ const labelOf = (field: Element): string =>
 	field.getAttribute("aria-label") ?? field.getAttribute("placeholder") ?? "";
 
 /** The boxes in `within` named as `held` was. */
-const boxesLike = (within: Element, tag: string, label: string): readonly Element[] =>
+const boxesLike = (within: Element, tag: string, label: string): ReadonlyArray<Element> =>
 	[...within.querySelectorAll(tag)].filter((each) => labelOf(each) === label);
 
 /** The box with focus in `within`, as `Held`; `null` where focus is on anything else. */

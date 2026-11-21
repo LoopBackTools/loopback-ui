@@ -10,7 +10,7 @@ const UNENDED = "\n";
  * `UNENDED`: an edit's strings are pieces of a file, which seldom end in a line break, so the mark is
  * made only where one side ends in one and the other doesn't.
  */
-const linesOf = (text: string, marked: boolean): readonly string[] => {
+const linesOf = (text: string, marked: boolean): ReadonlyArray<string> => {
 	if (text === "") return [];
 	const lines = text.split("\n");
 	if (lines.at(-1) === "") return lines.slice(0, -1);
@@ -25,7 +25,7 @@ const CARRIAGE_RETURN = "\u240D";
  * line's carriage returns are drawn, so a change of line endings alone shows; an unchanged line's
  * ending is the same on both sides, and is left out of sight.
  */
-const written = ([sign, line]: Row): readonly string[] => {
+const written = ([sign, line]: Row): ReadonlyArray<string> => {
 	const unended = line.endsWith(UNENDED);
 	const text = unended ? line.slice(0, -UNENDED.length) : line;
 	const drawn = (sign === " " ? text.replace(/\r$/, "") : text).replaceAll("\r", CARRIAGE_RETURN);
@@ -47,8 +47,8 @@ type Row = readonly [" " | "-" | "+", string];
  * longest common subsequence) unchanged, every other line of the old side removed and of the new
  * added, each removal before the addition it sits beside.
  */
-const middleOf = (old: readonly string[], next: readonly string[]): readonly Row[] => {
-	const rows: Row[] = [];
+const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): ReadonlyArray<Row> => {
+	const rows: Array<Row> = [];
 	if (old.length * next.length > MOST_COMPARED) {
 		for (const line of old) rows.push(["-", line]);
 		for (const line of next) rows.push(["+", line]);
@@ -116,7 +116,7 @@ export const replaceDiff = (before: string, after: string, path: string): string
 	) {
 		end++;
 	}
-	const rows: readonly Row[] = [
+	const rows: ReadonlyArray<Row> = [
 		...old.slice(0, start).map((line): Row => [" ", line]),
 		...middleOf(old.slice(start, old.length - end), next.slice(start, next.length - end)),
 		...old.slice(old.length - end).map((line): Row => [" ", line]),

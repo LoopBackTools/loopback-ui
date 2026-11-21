@@ -14,7 +14,7 @@ const common = {
 	updatedAt: "2026-11-18T10:00:00.000Z",
 } as const;
 
-const questionAsk = (questions: readonly Partial<Question>[]): QuestionAsk => ({
+const questionAsk = (questions: ReadonlyArray<Partial<Question>>): QuestionAsk => ({
 	...common,
 	kind: "question",
 	prompt: {

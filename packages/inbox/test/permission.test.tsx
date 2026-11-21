@@ -111,7 +111,7 @@ const HOOK_AUDIENCE: Audience = { workspace: true, groups: [], canDecide: false 
 
 /** Who `whoami` says is reading, or nobody, which offers every move. */
 let reader: Actor | undefined;
-let sent: { url: string; reply: Reply }[] = [];
+let sent: Array<{ url: string; reply: Reply }> = [];
 /** Whether Loopback is down, answering every reply 503. */
 let down = false;
 

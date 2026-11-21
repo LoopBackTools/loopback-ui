@@ -5,13 +5,13 @@
  */
 export class FeedSocket {
 	static readonly OPEN = 1;
-	static opened: FeedSocket[] = [];
+	static opened: Array<FeedSocket> = [];
 	readyState = FeedSocket.OPEN;
 	private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
 	/** The feed it follows, by the ticket it offered. */
 	readonly feed: string;
 
-	constructor(_url: string, protocols: readonly string[]) {
+	constructor(_url: string, protocols: ReadonlyArray<string>) {
 		this.feed =
 			protocols.find((each) => each.startsWith("loopback.ticket."))?.slice(16) ?? "unknown";
 		FeedSocket.opened.push(this);

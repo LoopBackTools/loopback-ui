@@ -204,7 +204,7 @@ const covers = (
  * several files, which number their lines each from its own start, the path of each, as the diff
  * names it now (`diffFiles`); in a diff of one file, or any other block, none.
  */
-const filesOf = (block: Block): readonly string[] => {
+const filesOf = (block: Block): ReadonlyArray<string> => {
 	if (block.type !== "diff") return [];
 	const files = diffFiles(block.diff, block.filename);
 	return files.length > 1 ? files.map((file) => file.path) : [];
@@ -662,7 +662,7 @@ export function Commented({
 	 * The comments drawn as open on block `number`: a closed review's are all done, and all drawn as an
 	 * open one is, once opened out.
 	 */
-	const openAt = (number: number): readonly Placed[] => {
+	const openAt = (number: number): ReadonlyArray<Placed> => {
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
 		return closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
 	};
@@ -676,7 +676,7 @@ export function Commented({
 		),
 	);
 	const lineMarks = useMemo(() => {
-		const marked = JSON.parse(lineKey) as readonly (readonly Lines[])[];
+		const marked = JSON.parse(lineKey) as ReadonlyArray<ReadonlyArray<Lines>>;
 		return content.map((block, index) => {
 			const files = filesOf(block);
 			const on = marked[index] ?? [];
@@ -709,7 +709,7 @@ export function Commented({
 	);
 
 	/** Resolved comments, folded into one row that opens to them, as Inline draws them. */
-	const folded = (done: readonly Placed[]) =>
+	const folded = (done: ReadonlyArray<Placed>) =>
 		done.length === 0 ? null : (
 			<div {...{ [ASIDE]: "" }}>
 				<ResolvedFold count={done.length}>
@@ -737,7 +737,7 @@ export function Commented({
 				? {}
 				: {
 						marks: quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" })),
-						under: (keys: readonly string[], placed: boolean) =>
+						under: (keys: ReadonlyArray<string>, placed: boolean) =>
 							keys.flatMap((key) => {
 								const comment = byId.get(key);
 								return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
@@ -841,7 +841,7 @@ export function Commented({
 	};
 
 	// Inline, an earlier round's comments whose words the version shown no longer has, by round.
-	const gone = new Map<number, Placed[]>();
+	const gone = new Map<number, Array<Placed>>();
 	if (mode === "inline") {
 		for (const each of comments) {
 			if (!each.sits) gone.set(each.round, [...(gone.get(each.round) ?? []), each]);

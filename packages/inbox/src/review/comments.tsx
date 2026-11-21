@@ -75,9 +75,9 @@ const depthIn = (block: Block | undefined, on: Anchor): number => {
 export const commentsOf = (
 	ask: ReviewAsk,
 	tree: NoteTree,
-	drafts: readonly DraftNote[],
+	drafts: ReadonlyArray<DraftNote>,
 	me: string | undefined,
-): readonly Placed[] => {
+): ReadonlyArray<Placed> => {
 	const { content } = ask.prompt;
 	const sent = tree.notes.map((note): Placed => {
 		const [first] = note.turns;
@@ -117,7 +117,7 @@ export const commentsOf = (
  * Each pin's number on an image: the open comments with a spot that sit on it, counted down the
  * image. A resolved comment has no pin.
  */
-export const pinsOf = (comments: readonly Placed[]): ReadonlyMap<string, number> => {
+export const pinsOf = (comments: ReadonlyArray<Placed>): ReadonlyMap<string, number> => {
 	const numbers = new Map<string, number>();
 	const counts = new Map<number, number>();
 	for (const each of comments) {
@@ -144,7 +144,7 @@ export const numbered = (
  * yet, as A48-0 counts.
  */
 export const countsOf = (
-	comments: readonly Placed[],
+	comments: ReadonlyArray<Placed>,
 	composing: string | undefined,
 ): { readonly open: number; readonly resolved: number } => ({
 	open: comments.filter(
@@ -258,11 +258,11 @@ export function Listed({
 	card,
 	level = "h3",
 }: {
-	readonly comments: readonly Placed[];
+	readonly comments: ReadonlyArray<Placed>;
 	readonly card: (comment: Placed) => ReactNode;
 	readonly level?: "h2" | "h3";
 }) {
-	const rounds = new Map<number, Placed[]>();
+	const rounds = new Map<number, Array<Placed>>();
 	for (const each of comments) {
 		if (each.sits) continue;
 		rounds.set(each.round, [...(rounds.get(each.round) ?? []), each]);
@@ -290,7 +290,7 @@ type Tab = "open" | "resolved";
 const useCommentTabs = (
 	ask: ReviewAsk,
 	draft: ReturnType<typeof useReviewDraft>,
-	comments: readonly Placed[],
+	comments: ReadonlyArray<Placed>,
 ): { readonly tabs: ReactNode; readonly panel: ReactNode } => {
 	const ids = useId();
 	const { composing } = use(ComposingContext);
@@ -304,7 +304,7 @@ const useCommentTabs = (
 	const tab: Tab = writing
 		? "open"
 		: (chosen ?? (counts.open > 0 || live || counts.resolved === 0 ? "open" : "resolved"));
-	const tabs: readonly (readonly [Tab, string, number])[] = [
+	const tabs: ReadonlyArray<readonly [Tab, string, number]> = [
 		["open", "Open", counts.open],
 		["resolved", "Resolved", counts.resolved],
 	];
@@ -393,7 +393,7 @@ export function CommentsColumn({
 	readonly ask: ReviewAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	/** The review's comments, as `commentsOf` places them. */
-	readonly comments: readonly Placed[];
+	readonly comments: ReadonlyArray<Placed>;
 }) {
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
@@ -425,7 +425,7 @@ export function CommentsSheet({
 	readonly ask: ReviewAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	/** The review's comments, as `commentsOf` places them. */
-	readonly comments: readonly Placed[];
+	readonly comments: ReadonlyArray<Placed>;
 	readonly open: boolean;
 	readonly onClose: () => void;
 }) {

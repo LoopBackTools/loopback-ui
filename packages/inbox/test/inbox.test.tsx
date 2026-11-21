@@ -35,8 +35,8 @@ const question = (id: string, text: string, raisedBy?: Actor): Ask => ({
 });
 
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
-const space = (me: Actor, open: Ask[], update: Update = "none") => {
-	const replies: { ask: AskRef; reply: Reply }[] = [];
+const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
+	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
 	const state: InboxState = { status: "live", open, recent: [] };
 	const client: InboxClient = {
 		...noAudience,

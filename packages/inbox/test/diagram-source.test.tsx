@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Diagram } from "../src/review/diagram.tsx";
 
 /** Mermaid, as far as the inbox uses it: the sources it is asked to draw, and an SVG for each. */
-const drawn: string[] = [];
+const drawn: Array<string> = [];
 vi.mock("mermaid", () => ({
 	default: {
 		mermaidAPI: { defaultConfig: {} },

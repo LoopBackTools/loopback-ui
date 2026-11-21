@@ -60,7 +60,7 @@ const review: ReviewAsk = {
 };
 
 /** Sam's request for changes on round 1, `notes` on its words. */
-const samAsked = (notes: readonly { quote: string; text: string }[]): Entry => ({
+const samAsked = (notes: ReadonlyArray<{ quote: string; text: string }>): Entry => ({
 	author: "human",
 	by: SAM,
 	at: minutesAgo(30),
@@ -196,7 +196,7 @@ const selectText = (words: string) => {
 };
 
 /** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
-const space = (open: Ask[]): InboxClient => {
+const space = (open: Array<Ask>): InboxClient => {
 	const state: InboxState = { status: "live", open, recent: [] };
 	return {
 		...noAudience,

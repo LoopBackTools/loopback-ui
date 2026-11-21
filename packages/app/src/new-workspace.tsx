@@ -5,7 +5,7 @@ import { Action, Field, Options } from "./controls.tsx";
 import type { CreateWorkspace, WorkspaceChoice } from "./ports.ts";
 
 /** What each choice starts at: the deployment's own pick. */
-const initialChoices = (choices: readonly WorkspaceChoice[]) =>
+const initialChoices = (choices: ReadonlyArray<WorkspaceChoice>) =>
 	Object.fromEntries(choices.map((choice) => [choice.key, choice.initial]));
 
 /**

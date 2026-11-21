@@ -231,7 +231,7 @@ function Section({
 	shown,
 }: {
 	readonly title: string;
-	readonly asks: readonly Ask[];
+	readonly asks: ReadonlyArray<Ask>;
 	readonly selected: string | null;
 	readonly now: number;
 	/** Whether its asks are updates not yet read. */

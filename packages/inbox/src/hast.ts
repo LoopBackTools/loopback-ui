@@ -3,7 +3,7 @@ export interface HastElement {
 	readonly type: "element";
 	tagName: string;
 	properties: Record<string, unknown>;
-	children: HastNode[];
+	children: Array<HastNode>;
 }
 export type HastNode =
 	| HastElement
@@ -34,7 +34,7 @@ export const isTag = (node: HastNode, tagName: string): node is HastElement =>
 	node.type === "element" && node.tagName === tagName;
 
 /** The class names an element was given, as markdown's plugins give them. */
-export const classesOf = (element: HastElement): readonly string[] => {
+export const classesOf = (element: HastElement): ReadonlyArray<string> => {
 	const names = element.properties["className"];
 	return Array.isArray(names)
 		? names.filter((name): name is string => typeof name === "string")

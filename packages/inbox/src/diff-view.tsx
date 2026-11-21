@@ -267,7 +267,7 @@ const EDIT_TEXT = {
  * tool call is cut. A removed line is a deletion and an added one an insertion, to a screen reader.
  * A line no line break ends says so under it, as git does.
  */
-function EditLines({ files }: { readonly files: readonly DiffFile[] }) {
+function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
 	return (
 		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
