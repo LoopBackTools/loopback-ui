@@ -48,6 +48,24 @@ const drawnAt = (svg: SVGSVGElement) => {
 	return Math.min(Number.isNaN(width) ? laidOut : width, widest) / Number(viewBox.split(" ")[2]);
 };
 
+/** The boxes the browser lists for an element: one line 100 by 20 where it is laid out, else none. */
+class Boxes implements DOMRectList {
+	readonly [index: number]: DOMRect;
+	readonly length: number;
+	readonly #rects: ReadonlyArray<DOMRect>;
+	constructor(rects: ReadonlyArray<DOMRect>) {
+		this.#rects = rects;
+		this.length = rects.length;
+		Object.assign(this, rects);
+	}
+	item(index: number) {
+		return this.#rects[index] ?? null;
+	}
+	[Symbol.iterator]() {
+		return this.#rects.values();
+	}
+}
+
 /** The `ResizeObserver`s `Diagram` sets on its box, told when the box changes. */
 let observers: Array<ResizeObserverCallback> = [];
 
@@ -69,8 +87,7 @@ beforeEach(() => {
 		},
 	);
 	vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
-		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the layout jsdom doesn't do
-		() => (laid ? [{ width: 100, height: 20 }] : []) as unknown as DOMRectList,
+		() => new Boxes(laid ? [new DOMRect(0, 0, 100, 20)] : []),
 	);
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
 		if (!laid) {

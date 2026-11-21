@@ -98,15 +98,15 @@ const phone = () =>
  * The browser seeing whatever is observed, at once, as it does an element already on screen: the
  * end of a list the person has scrolled to.
  */
-class OnScreen {
+class OnScreen implements IntersectionObserver {
+	readonly root = null;
+	readonly rootMargin = "";
+	readonly scrollMargin = "";
+	readonly thresholds = [];
 	constructor(private readonly seen: IntersectionObserverCallback) {}
 	observe(target: Element) {
 		queueMicrotask(() =>
-			this.seen(
-				[{ isIntersecting: true, target } as IntersectionObserverEntry],
-				// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the observer jsdom hasn't
-				this as unknown as IntersectionObserver,
-			),
+			this.seen([{ isIntersecting: true, target } as IntersectionObserverEntry], this),
 		);
 	}
 	unobserve() {}

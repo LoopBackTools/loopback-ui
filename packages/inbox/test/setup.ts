@@ -17,7 +17,10 @@ if (!("scrollIntoView" in Element.prototype)) {
 // Nor has it workers. The one the inbox starts lays a dot diagram out (`review/dot-worker.ts`): here
 // it runs in the page, answering as that worker answers (`answerDot`), so a test draws what the page
 // would, through the same messages, deadline included.
-class InPageWorker extends EventTarget {
+class InPageWorker extends EventTarget implements Worker {
+	onerror = null;
+	onmessage = null;
+	onmessageerror = null;
 	#stopped = false;
 	constructor(url: string | URL) {
 		super();
@@ -38,5 +41,4 @@ class InPageWorker extends EventTarget {
 	}
 }
 
-// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the Worker jsdom hasn't
-globalThis.Worker ??= InPageWorker as unknown as typeof Worker;
+globalThis.Worker ??= InPageWorker;
