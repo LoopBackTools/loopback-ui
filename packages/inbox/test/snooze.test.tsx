@@ -75,6 +75,7 @@ const stubFetch = () =>
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
+		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a request's body may be any BodyInit, and its type is the only way to tell a string
 		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Json) : undefined;
 		if (method !== "GET") {
 			sent.push({ url, method, body });

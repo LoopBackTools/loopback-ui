@@ -314,7 +314,9 @@ function Step({
 }) {
 	const ticks = use(TicksContext);
 	const properties = elementOf(node)?.properties ?? {};
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 	const step = typeof properties[STEP] === "number" ? properties[STEP] : -1;
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 	const name = typeof properties[STEP_NAME] === "string" ? properties[STEP_NAME] : "";
 	const on = ticks?.ticked.has(step) === true;
 	return (

@@ -120,7 +120,7 @@ beforeEach(() => {
 	sent = [];
 	down = false;
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
+		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		if (url.endsWith("/whoami")) {
 			return reader === undefined

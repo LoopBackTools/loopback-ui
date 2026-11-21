@@ -48,7 +48,7 @@ let sent: Array<{ url: string; reply: Reply }> = [];
 beforeEach(() => {
 	sent = [];
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
+		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		sent.push({ url, reply: JSON.parse(init?.body as string) });
 		return Response.json({ ...question, status: "closed" });
@@ -495,7 +495,7 @@ describe("an ask that is not the person's move", () => {
 describe("a space people share", () => {
 	beforeEach(() => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' URLs
+			// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 			if (url.endsWith("/api/v1/whoami")) {
 				return Response.json({

@@ -235,6 +235,7 @@ function Item({
 			>
 				{children}
 			</div>
+			{/* oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which */}
 			{typeof detail === "string" ? (
 				<span
 					className={`shrink-0 pt-px text-[14px] leading-5 md:pt-0.5 ${

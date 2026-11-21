@@ -49,19 +49,23 @@ const NO_ANSWER: AnswerDraft = { selected: [], text: "" };
 
 /** Draft answers as they were kept, read as leniently as another version of this page may have left them. */
 const keptAnswers = (kept: Json) => {
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) {
 		return NO_ANSWERS;
 	}
 	return Object.fromEntries(
 		Object.entries(kept).flatMap(([key, value]) => {
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			if (typeof value !== "object" || value === null) {
 				return [];
 			}
 			const { selected, text } = value as { readonly selected?: Json; readonly text?: Json };
 			const draft: AnswerDraft = {
 				selected: Array.isArray(selected)
-					? selected.filter((label): label is string => typeof label === "string")
+					? // oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
+						selected.filter((label): label is string => typeof label === "string")
 					: [],
+				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 				text: typeof text === "string" ? text : "",
 			};
 			return [[key, draft]];

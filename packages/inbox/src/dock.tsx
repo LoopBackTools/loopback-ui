@@ -304,6 +304,7 @@ export function SplitButton({
 							className="flex flex-col gap-0.5"
 							value={value}
 							onValueChange={(next) => {
+								// oxlint-disable-next-line anti-slop/no-runtime-typeof -- the radio group hands back its value untyped, and only a choice's is a string
 								if (typeof next === "string") {
 									onChange(next);
 								}
@@ -478,6 +479,7 @@ export function DockField({
 				if (element !== null) {
 					fit(element, max);
 				}
+				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a ref is a callback or an object, as React has it, and its type is the only way to tell which
 				if (typeof ref === "function") {
 					ref(element);
 				} else if (ref !== null && ref !== undefined) {

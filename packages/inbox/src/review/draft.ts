@@ -188,9 +188,11 @@ export const keptOnVersion = (
 });
 
 const isRecord = (value: Json | undefined): value is JsonObject =>
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isNumber = (value: Json | undefined): value is number =>
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	typeof value === "number" && Number.isFinite(value);
 
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
@@ -199,9 +201,11 @@ const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 		return undefined;
 	}
 	const { quote, lines, region, point, time } = kept;
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	if (quote !== undefined && typeof quote !== "string") {
 		return undefined;
 	}
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	if (region !== undefined && typeof region !== "string") {
 		return undefined;
 	}
@@ -238,6 +242,7 @@ const keptReview =
 		}
 		const notes = (Array.isArray(kept.notes) ? (kept.notes as ReadonlyArray<Json>) : []).flatMap(
 			(note): Array<DraftNote> => {
+				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
 					return [];
 				}
@@ -251,14 +256,18 @@ const keptReview =
 			Array.isArray(kept.replies) ? (kept.replies as ReadonlyArray<Json>) : []
 		).flatMap((reply): Array<DraftReply> =>
 			isRecord(reply) &&
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			typeof reply.note === "string" &&
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			typeof reply.text === "string" &&
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			typeof reply.resolved === "boolean"
 				? [{ note: reply.note, text: reply.text, resolved: reply.resolved }]
 				: [],
 		);
 		return {
 			version: Number.isInteger(kept.version) ? (kept.version as number) : version,
+			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			comment: typeof kept.comment === "string" ? kept.comment : "",
 			notes,
 			replies,

@@ -48,6 +48,7 @@ export const isTag = (node: HastNode, tagName: string): node is HastElement =>
 export const classesOf = (element: HastElement): ReadonlyArray<string> => {
 	const names = element.properties["className"];
 	return Array.isArray(names)
-		? names.filter((name): name is string => typeof name === "string")
+		? // oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
+			names.filter((name): name is string => typeof name === "string")
 		: [];
 };

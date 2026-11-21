@@ -118,7 +118,7 @@ const importsIn = async (source: string, file: string): Promise<Array<string>> =
 			).join("\n")
 		: typesAsValues;
 	const lexed = parse(stripTypeScriptTypes(statements, { mode: "strip" }))[0].flatMap((entry) =>
-		typeof entry.specifier === "string" ? [entry.specifier] : [],
+		entry.specifier !== null && entry.specifier !== undefined ? [entry.specifier] : [],
 	);
 	const called = [...source.matchAll(IMPORT_CALL)].map((match) => match[1] ?? "");
 	return [...new Set([...lexed, ...called])];

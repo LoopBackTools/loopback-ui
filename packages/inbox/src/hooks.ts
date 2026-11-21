@@ -5,6 +5,7 @@ import { askKey, isSnoozed, needsYou, refOf } from "./asks.ts";
 const WIDE = "(min-width: 768px)";
 
 const wideQuery = (): MediaQueryList | null =>
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- whether the page has matchMedia at all
 	typeof window === "undefined" || typeof window.matchMedia !== "function"
 		? null
 		: window.matchMedia(WIDE);

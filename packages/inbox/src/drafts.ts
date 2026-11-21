@@ -76,4 +76,5 @@ export const useDraft = <T>(
 };
 
 /** Words kept as a draft: a string, or nothing. */
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 export const keptText = (kept: Json): string => (typeof kept === "string" ? kept : "");

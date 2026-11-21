@@ -190,6 +190,7 @@ export const NOTES = "dataNotes";
 export const notesOf = (node: HastElement | undefined): ReadonlyArray<string> => {
 	const properties = node?.properties;
 	const notes = properties?.[NOTES];
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 	return typeof notes === "string" ? notes.split(" ").filter((key) => key !== "") : [];
 };
 

@@ -482,7 +482,7 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		const span = spanOf(node);
 		if (span !== undefined) {
 			const opening = spanOf(node.children?.[0])?.[0] ?? span[1];
-			const digits = typeof node.label === "string" && /^\d+$/.test(node.label);
+			const digits = node.label !== null && node.label !== undefined && /^\d+$/.test(node.label);
 			switch (node.type) {
 				case "listItem": {
 					if (drawnAs("li", node) === undefined) {
@@ -507,7 +507,8 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 						syntax.push([span[0] + indent.length, span[0] + indent.length + number.length]);
 					}
 					if (
-						typeof node.checked === "boolean" &&
+						node.checked !== null &&
+						node.checked !== undefined &&
 						/^\[[ xX]\]/.test(markdown.slice(span[0] + whole.length))
 					) {
 						syntax.push([span[0] + whole.length, span[0] + whole.length + 3]);
@@ -531,6 +532,7 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					if (
 						drawn !== undefined &&
 						destination !== undefined &&
+						// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 						typeof href === "string" &&
 						pipeline.urlTransform(href) !== "" &&
 						drawsAWord(ownText(drawn)) &&
