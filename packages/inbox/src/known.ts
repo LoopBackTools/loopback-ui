@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { askKey, refOfKey } from "./asks.ts";
 import { useClient, useInbox } from "./context.tsx";
 import type { InboxClient } from "./state.ts";
+import type { Mutable } from "./mutable.ts";
 
 /**
  * Asks the page has met outside the inbox's lists (search results, a mark's answer, a fetch by id),
@@ -217,14 +218,19 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 	}
 	const settled = fetched !== null && fetched.key === key ? fetched : null;
 	const loading = wanted && settled === null;
-	return {
-		...(found !== undefined
-			? { ask: found }
-			: loading && shown !== null && shown.key === key
-				? { ask: shown.ask }
-				: {}),
+	const asked: Mutable<Pick<AskFor, "ask">> = {};
+	if (found !== undefined) {
+		asked.ask = found;
+	} else if (loading && shown !== null && shown.key === key) {
+		asked.ask = shown.ask;
+	}
+	const asking: Mutable<AskFor> = {
+		...asked,
 		missing: settled !== null && "missing" in settled,
 		loading,
-		...(settled !== null && "failure" in settled ? { failure: settled.failure } : {}),
 	};
+	if (settled !== null && "failure" in settled) {
+		asking.failure = settled.failure;
+	}
+	return asking;
 };

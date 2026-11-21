@@ -10,6 +10,7 @@ import type { LinePicks } from "./diff-view.tsx";
 import { elementOf, wordsOf } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
+import type { Mutable } from "./mutable.ts";
 import { markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
 import type { Mark } from "./review/anchor.ts";
@@ -545,14 +546,20 @@ export function BlockView({
 	readonly plan?: { readonly title: string } | undefined;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
-	const picks = {
-		...(onLine === undefined ? {} : { onLine }),
-		...(marked === undefined ? {} : { marked }),
-	};
-	const quoted = {
-		...(marks === undefined ? {} : { marks }),
-		...(under === undefined ? {} : { under }),
-	};
+	const picks: Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
+	if (onLine !== undefined) {
+		picks.onLine = onLine;
+	}
+	if (marked !== undefined) {
+		picks.marked = marked;
+	}
+	const quoted: Mutable<Pick<BlockHooks, "marks" | "under">> = {};
+	if (marks !== undefined) {
+		quoted.marks = marks;
+	}
+	if (under !== undefined) {
+		quoted.under = under;
+	}
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (

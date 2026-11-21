@@ -13,6 +13,7 @@ import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { snoozeChoices, untilLabel } from "./time.ts";
 import { WaitingDot } from "./waiting.tsx";
+import type { Mutable } from "./mutable.ts";
 
 /** The clock the boards draw on Snooze, on its button and in the phone's bar. */
 function Clock({ size, stroke }: { readonly size: number; readonly stroke: number }) {
@@ -501,14 +502,13 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	const me = useMe();
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
-	const parts: Parts = {
-		...(isSnoozed(ask, now) && ask.snoozedUntil !== undefined
-			? { until: `Until ${untilLabel(ask.snoozedUntil, new Date(now))}` }
-			: {}),
-		...(waitingOf(ask) === null
-			? {}
-			: { note: `${asker(ask, me)} keeps waiting while it's snoozed.` }),
-		moves,
-	};
+	const said: Mutable<Pick<Parts, "until" | "note">> = {};
+	if (isSnoozed(ask, now) && ask.snoozedUntil !== undefined) {
+		said.until = `Until ${untilLabel(ask.snoozedUntil, new Date(now))}`;
+	}
+	if (waitingOf(ask) !== null) {
+		said.note = `${asker(ask, me)} keeps waiting while it's snoozed.`;
+	}
+	const parts: Parts = { ...said, moves };
 	return wide ? <SnoozeMenu {...parts} /> : <SnoozeSheet {...parts} />;
 }

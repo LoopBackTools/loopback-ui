@@ -6,6 +6,7 @@ import { Effect, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
+import type { Mutable } from "../src/mutable.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience } from "./host.tsx";
 
@@ -15,20 +16,25 @@ vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
 const ADA: Actor = { id: "person-1", name: "Ada" };
 const BEA: Actor = { id: "person-2", name: "Bea" };
 
-const question = (id: string, text: string, raisedBy?: Actor): Ask => ({
-	kind: "question",
-	prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
-	id,
-	status: "awaiting_human",
-	version: 1,
-	waiting: true,
-	project: "loopback",
-	owner: (raisedBy ?? ADA).id,
-	thread: [],
-	createdAt: "2026-10-31T10:00:00.000Z",
-	updatedAt: "2026-10-31T10:00:00.000Z",
-	...(raisedBy === undefined ? {} : { raisedBy }),
-});
+const question = (id: string, text: string, raisedBy?: Actor): Ask => {
+	const ask: Mutable<Extract<Ask, { readonly kind: "question" }>> = {
+		kind: "question",
+		prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
+		id,
+		status: "awaiting_human",
+		version: 1,
+		waiting: true,
+		project: "loopback",
+		owner: (raisedBy ?? ADA).id,
+		thread: [],
+		createdAt: "2026-10-31T10:00:00.000Z",
+		updatedAt: "2026-10-31T10:00:00.000Z",
+	};
+	if (raisedBy !== undefined) {
+		ask.raisedBy = raisedBy;
+	}
+	return ask;
+};
 
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
 const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {

@@ -15,6 +15,9 @@ import { Effect, Stream, SubscriptionRef } from "effect";
 import { ME, fixtures as teamFixtures } from "./fixtures.ts";
 import type { Fixtures } from "./fixtures.ts";
 
+/** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 /** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
 const PEOPLE = [
 	ME,
@@ -180,14 +183,17 @@ export const playgroundClient = (
 				body.outcome === "follow_up" ||
 				body.outcome === "changes_requested" ||
 				body.outcome === "cant_do";
-			const next = put({
+			const moved: Mutable<Ask> = {
 				...ask,
 				status: handed ? "awaiting_agent" : "closed",
 				waiting: false,
 				updatedAt: at,
 				thread: [...ask.thread, entry],
-				...(handed ? {} : { closedAt: at }),
-			});
+			};
+			if (!handed) {
+				moved.closedAt = at;
+			}
+			const next = put(moved);
 			if (handed) {
 				agentAnswers(
 					ref,

@@ -1,3 +1,5 @@
+import type { Mutable } from "./mutable.ts";
+
 /** One line of a diff: unchanged, added or removed, with its number on each side it is on. */
 export interface DiffLine {
 	readonly kind: "context" | "added" | "removed";
@@ -49,9 +51,14 @@ const pathOf = (raw: string): string | undefined => {
 
 const finish = (file: Building, fallback: string | undefined): DiffFile => {
 	const lines = file.hunks.flatMap((hunk) => hunk.lines);
-	return {
+	const finished: Mutable<Pick<DiffFile, "path" | "from">> = {
 		path: file.path ?? file.from ?? fallback ?? "",
-		...(file.from !== undefined && file.from !== file.path ? { from: file.from } : {}),
+	};
+	if (file.from !== undefined && file.from !== file.path) {
+		finished.from = file.from;
+	}
+	return {
+		...finished,
 		binary: file.binary,
 		hunks: file.hunks.map(({ range, lines: hunkLines }) => ({ range, lines: hunkLines })),
 		added: lines.filter((line) => line.kind === "added").length,

@@ -22,6 +22,7 @@ import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./ques
 import { ReviewView } from "./review.tsx";
 import type { ClosedParts } from "./review.tsx";
 import { Said } from "./update.tsx";
+import type { Mutable } from "../mutable.ts";
 
 const nothing = () => {};
 
@@ -301,14 +302,14 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 				<ClosedQuestion ask={ask} actions={actions} under={reason} />
 			);
 		case "review": {
-			const parts: ClosedParts = {
-				actions,
-				...(reason === undefined ? {} : { reason }),
-				...(ending?.by === "agent"
-					? { snapshot: isPlan(ask) ? "The plan when it closed" : "The review when it closed" }
-					: {}),
-				after: <LastWords ask={ask} spaced />,
-			};
+			const parts: Mutable<ClosedParts> = { actions };
+			if (reason !== undefined) {
+				parts.reason = reason;
+			}
+			if (ending?.by === "agent") {
+				parts.snapshot = isPlan(ask) ? "The plan when it closed" : "The review when it closed";
+			}
+			parts.after = <LastWords ask={ask} spaced />;
 			return isPlan(ask) ? (
 				<PlanView ask={ask} onReplied={nothing} closed={parts} />
 			) : (

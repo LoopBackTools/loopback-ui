@@ -61,6 +61,7 @@ import {
 import type { Composing, ReviewLayout } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import type { Mutable } from "../mutable.ts";
 
 /**
  * Where each video is, a whole second at a time, for its "Comment at" button: only that button
@@ -226,14 +227,21 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	if (verdict.outcome === "approved") {
 		const { notes, ...rest } = verdict;
-		return { ...rest, ...(notes === undefined ? {} : { notes: [...notes] }) };
+		const body: Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
+		if (notes !== undefined) {
+			body.notes = [...notes];
+		}
+		return body;
 	}
 	const { notes, replies, ...rest } = verdict;
-	return {
-		...rest,
-		...(notes === undefined ? {} : { notes: [...notes] }),
-		...(replies === undefined ? {} : { replies: [...replies] }),
-	};
+	const body: Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = { ...rest };
+	if (notes !== undefined) {
+		body.notes = [...notes];
+	}
+	if (replies !== undefined) {
+		body.replies = [...replies];
+	}
+	return body;
 };
 
 /**
@@ -517,10 +525,14 @@ const roundAndComments = (ask: ReviewAsk, tree: NoteTree): RoundAndComments => {
 									? ", both resolved"
 									: ", all resolved"
 				}`;
-	return {
-		...(ask.version > 1 ? { round: `Round ${ask.version}` } : {}),
-		...(comments === undefined ? {} : { comments }),
-	};
+	const said: Mutable<RoundAndComments> = {};
+	if (ask.version > 1) {
+		said.round = `Round ${ask.version}`;
+	}
+	if (comments !== undefined) {
+		said.comments = comments;
+	}
+	return said;
 };
 
 /**
@@ -651,7 +663,11 @@ export function Commented({
 			return;
 		}
 		setProblem(null);
-		setComposing({ key: draft.add(on), was: null, ...(file === undefined ? {} : { file }) });
+		const composing: Mutable<Composing> = { key: draft.add(on), was: null };
+		if (file !== undefined) {
+			composing.file = file;
+		}
+		setComposing(composing);
 	};
 
 	/**
@@ -663,8 +679,13 @@ export function Commented({
 		(number: number, block: Block) =>
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
 			const path = filesOf(block)[file];
-			const sided =
-				block.type === "diff" ? { side, ...(path === undefined ? {} : { file: path }) } : {};
+			const sided: Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
+			if (block.type === "diff") {
+				sided.side = side;
+				if (path !== undefined) {
+					sided.file = path;
+				}
+			}
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
 			const lines = open?.on.lines;
@@ -764,48 +785,40 @@ export function Commented({
 		const byId = new Map(open.map((each) => [each.id, each]));
 		const marked = lineMarks[index];
 		const picked = linePicks[index];
-		const hooks: BlockHooks = {
-			...(marked === undefined ? {} : { marked }),
-			...(quoted.length === 0
-				? {}
-				: {
-						marks: quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" })),
-						under: (keys: ReadonlyArray<string>, placed: boolean) =>
-							keys.flatMap((key) => {
-								const comment = byId.get(key);
-								return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
-							}),
-					}),
-			...(pinned.length === 0
-				? {}
-				: {
-						pins: pinned.map((each) =>
-							each.on.point === undefined ? null : (
-								<Pin
-									key={each.id}
-									number={pins.get(each.id) ?? 0}
-									mine={each.mine}
-									at={each.on.point}
-								/>
-							),
-						),
-					}),
-			...(commenting
-				? {
-						...(picked === undefined ? {} : { onLine: picked }),
-						onSpot: (spot) => {
-							const region = block.type === "image" ? regionAt(block, spot) : undefined;
-							begin({
-								block: number,
-								point: spot,
-								...(region === undefined ? {} : { region: region.id }),
-							});
-						},
-						onTime: (seconds) => moments.set(number, seconds),
-						onNode: (id) => begin({ block: number, region: id }),
-					}
-				: {}),
-		};
+		const hooks: Mutable<BlockHooks> = {};
+		if (marked !== undefined) {
+			hooks.marked = marked;
+		}
+		if (quoted.length !== 0) {
+			hooks.marks = quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" }));
+			hooks.under = (keys: ReadonlyArray<string>, placed: boolean) =>
+				keys.flatMap((key) => {
+					const comment = byId.get(key);
+					return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
+				});
+		}
+		if (pinned.length !== 0) {
+			hooks.pins = pinned.map((each) =>
+				each.on.point === undefined ? null : (
+					<Pin key={each.id} number={pins.get(each.id) ?? 0} mine={each.mine} at={each.on.point} />
+				),
+			);
+		}
+		if (commenting) {
+			if (picked !== undefined) {
+				hooks.onLine = picked;
+			}
+			hooks.onSpot = (spot) => {
+				const region = block.type === "image" ? regionAt(block, spot) : undefined;
+				const at: Mutable<Anchor> = { block: number, point: spot };
+				if (region !== undefined) {
+					at.region = region.id;
+				}
+				begin(at);
+			};
+			hooks.onTime = (seconds) => moments.set(number, seconds);
+			hooks.onNode = (id) => begin({ block: number, region: id });
+		}
 		return (
 			<div
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.

@@ -23,6 +23,7 @@ import { replaceDiff } from "../review/lines.ts";
 import type { JsonObject } from "../json.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import type { Mutable } from "../mutable.ts";
 
 /** A permission prompt: a question carrying the tool call it is about (`isPermission`). */
 export type PermissionAsk = QuestionAsk & { readonly permission: PermissionRequest };
@@ -98,14 +99,30 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
 	const before = tool === "Edit" && file !== undefined ? take("old_string") : undefined;
 	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
 	const url = tool === "WebFetch" ? take("url") : undefined;
+	const parts: Mutable<Omit<ShownInput, "rows">> = {};
+	if (command !== undefined) {
+		parts.command = command;
+	}
+	if (why !== undefined) {
+		parts.why = why;
+	}
+	if (file !== undefined) {
+		parts.file = file;
+	}
+	if (before !== undefined) {
+		parts.before = before;
+	}
+	if (after !== undefined) {
+		parts.after = after;
+	}
+	if (content !== undefined) {
+		parts.content = content;
+	}
+	if (url !== undefined) {
+		parts.url = url;
+	}
 	return {
-		...(command === undefined ? {} : { command }),
-		...(why === undefined ? {} : { why }),
-		...(file === undefined ? {} : { file }),
-		...(before === undefined ? {} : { before }),
-		...(after === undefined ? {} : { after }),
-		...(content === undefined ? {} : { content }),
-		...(url === undefined ? {} : { url }),
+		...parts,
 		rows: Object.entries(fields)
 			.filter(([key]) => !taken.has(key))
 			.map(([key, value]) => ({
@@ -458,12 +475,17 @@ function Answering({
 	const [question] = ask.prompt.questions;
 	const key = question === undefined ? "1" : questionKey(question, 0);
 
-	const answer = (choice: string, comment: string): ReplyBody => ({
-		outcome: "answered",
-		version: ask.version,
-		answers: [{ question: key, selected: [choice] }],
-		...(comment === "" ? {} : { comment }),
-	});
+	const answer = (choice: string, comment: string): ReplyBody => {
+		const body: Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
+			outcome: "answered",
+			version: ask.version,
+			answers: [{ question: key, selected: [choice] }],
+		};
+		if (comment !== "") {
+			body.comment = comment;
+		}
+		return body;
+	};
 	const reply = async (move: string, body: ReplyBody) => {
 		if (await send(move, body)) {
 			setWords("");

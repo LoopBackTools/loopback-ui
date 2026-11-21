@@ -11,6 +11,7 @@ import type {
 	ReviewAsk,
 	UnknownAsk,
 } from "@loopbacktools/client";
+import type { Mutable } from "./mutable.ts";
 
 /** An ask of a kind this page knows how to draw. */
 export type KnownAsk = Exclude<Ask, UnknownAsk>;
@@ -223,12 +224,15 @@ export const endingOf = (ask: Ask): Ending | null => {
 	}
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
 	if (last?.author === "human") {
-		return {
+		const ending: Mutable<Extract<Ending, { readonly by: "person" }>> = {
 			by: "person",
 			at: last.at,
 			reply: last.reply,
-			...(last.by === undefined ? {} : { who: last.by }),
 		};
+		if (last.by !== undefined) {
+			ending.who = last.by;
+		}
+		return ending;
 	}
 	const at = ask.closedAt ?? last?.at ?? ask.updatedAt;
 	return last?.closed !== undefined && hasWords(last.closed)
@@ -254,15 +258,20 @@ const wordsOf = (reply: Reply): string | undefined => {
 	}
 };
 
+/** The last words the person wrote on an ask: what they said, when, and who said it. */
+export interface LastWords {
+	readonly words: string;
+	readonly at: string;
+	readonly who?: Actor;
+}
+
 /**
  * The last words the person wrote on an ask, who wrote them and when: a closed ask shows them under
  * what it closed with, as DXI-0 shows the comment sent with the answers. Where their reply closed it,
  * that reply's words alone; where the agent closed it, the last they wrote before. `undefined` where
  * there are none.
  */
-export const lastWords = (
-	ask: Ask,
-): { readonly words: string; readonly at: string; readonly who?: Actor } | undefined => {
+export const lastWords = (ask: Ask): LastWords | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
@@ -276,7 +285,11 @@ export const lastWords = (
 		if (words === undefined || !hasWords(words)) {
 			continue;
 		}
-		return { words, at: entry.at, ...(entry.by === undefined ? {} : { who: entry.by }) };
+		const last: Mutable<LastWords> = { words, at: entry.at };
+		if (entry.by !== undefined) {
+			last.who = entry.by;
+		}
+		return last;
 	}
 	return undefined;
 };
@@ -325,14 +338,19 @@ export const editedAt = (ask: Ask): string | undefined =>
 		? (lastChange(ask)?.at ?? ask.updatedAt)
 		: undefined;
 
+/** What the person last said an agent couldn't do: when, why, and who said it. */
+export interface CantBefore {
+	readonly at: string;
+	readonly reason: string;
+	readonly by?: Actor;
+}
+
 /**
  * What the person said when they couldn't do what the agent then changed: their "can't", and why,
  * when it is the last thing they said before the agent's last change, which answers it, as C3K-0
  * quotes it. `undefined` when the change answered anything else, or the ask is as first sent.
  */
-export const cantBefore = (
-	ask: Ask,
-): { readonly at: string; readonly reason: string; readonly by?: Actor } | undefined => {
+export const cantBefore = (ask: Ask): CantBefore | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
@@ -348,11 +366,11 @@ export const cantBefore = (
 	if (!hasWords(said.reply.reason)) {
 		return undefined;
 	}
-	return {
-		at: said.at,
-		reason: said.reply.reason,
-		...(said.by === undefined ? {} : { by: said.by }),
-	};
+	const cant: Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
+	if (said.by !== undefined) {
+		cant.by = said.by;
+	}
+	return cant;
 };
 
 /** Whether a review is a plan the agent finished, for approval before it starts. */

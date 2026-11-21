@@ -23,6 +23,7 @@ import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
 import { marked, matchedLine, queryStems } from "./words.ts";
 import type { Matched } from "./words.ts";
+import type { Mutable } from "./mutable.ts";
 
 export { type SearchFilter, useSearch } from "./context.tsx";
 
@@ -114,11 +115,17 @@ const requestOf = (
 	if (words === "" && project === undefined && filter === "all") {
 		return null;
 	}
-	return {
-		...(words === "" ? {} : { query: words }),
-		...(project === undefined ? {} : { project }),
-		...(filter === "all" ? {} : { open: filter === "open" }),
-	};
+	const request: Mutable<Request> = {};
+	if (words !== "") {
+		request.query = words;
+	}
+	if (project !== undefined) {
+		request.project = project;
+	}
+	if (filter !== "all") {
+		request.open = filter === "open";
+	}
+	return request;
 };
 
 /** What a search brought, page by page, for the request it was made for. */

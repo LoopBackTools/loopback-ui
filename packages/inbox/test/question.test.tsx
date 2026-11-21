@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
+import type { Mutable } from "../src/mutable.ts";
 import { Host } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -291,31 +292,39 @@ describe("several questions", () => {
 
 describe("a change the agent made while the person answers", () => {
 	/** The ask at `version`, its Database offering `options`, replacing the version before it. */
-	const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => ({
-		...base,
-		id: "q-changing",
-		kind: "question",
-		version,
-		prompt: { questions: [{ ...database, options }, region], context: CONTEXT },
-		thread:
-			version === 1
-				? []
-				: [
-						{
-							author: "agent",
-							...(message === undefined ? {} : { message }),
-							replaced: {
-								kind: "question",
-								version: version - 1,
-								prompt: {
-									questions: [{ ...database, options: [SUPABASE, CRUNCHY] }, region],
-									context: CONTEXT,
+	const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => {
+		const said: Mutable<
+			Pick<Extract<QuestionAsk["thread"][number], { readonly author: "agent" }>, "message">
+		> = {};
+		if (message !== undefined) {
+			said.message = message;
+		}
+		return {
+			...base,
+			id: "q-changing",
+			kind: "question",
+			version,
+			prompt: { questions: [{ ...database, options }, region], context: CONTEXT },
+			thread:
+				version === 1
+					? []
+					: [
+							{
+								author: "agent",
+								...said,
+								replaced: {
+									kind: "question",
+									version: version - 1,
+									prompt: {
+										questions: [{ ...database, options: [SUPABASE, CRUNCHY] }, region],
+										context: CONTEXT,
+									},
 								},
+								at: minutesAgo(3.1),
 							},
-							at: minutesAgo(3.1),
-						},
-					],
-	});
+						],
+		};
+	};
 
 	it("shows what changed with the agent's message, and tags the new choices New", () => {
 		show(at(2, [NEON, SUPABASE], "Crunchy Bridge is out: no branching."));

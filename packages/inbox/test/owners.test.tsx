@@ -18,6 +18,7 @@ import type { InboxNavigation } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
 import { AskList } from "../src/list.tsx";
+import type { Mutable } from "../src/mutable.ts";
 import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host } from "./host.tsx";
 
@@ -219,22 +220,29 @@ describe("asks named by owner and id", () => {
 describe("what is kept for an ask that closes", () => {
 	/** An action in Bea's store, open, whose reply the person was writing. */
 	const keys = ['loopback.draft.["bea","a1"].comment', 'loopback.draft.["bea","a1"].ticks'];
-	const action = (status: "awaiting_human" | "closed"): Ask => ({
-		id: "a1",
-		kind: "action",
-		status,
-		version: 1,
-		waiting: status !== "closed",
-		project: "billing-api",
-		raisedBy: BEA,
-		owner: BEA.id,
-		audience: SHARED,
-		thread: [],
-		createdAt: minutesAgo(5),
-		updatedAt: minutesAgo(status === "closed" ? 0 : 5),
-		...(status === "closed" ? { closedAt: minutesAgo(0) } : {}),
-		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
-	});
+	const action = (status: "awaiting_human" | "closed"): Ask => {
+		const opened: Mutable<Omit<Extract<Ask, { readonly kind: "action" }>, "prompt">> = {
+			id: "a1",
+			kind: "action",
+			status,
+			version: 1,
+			waiting: status !== "closed",
+			project: "billing-api",
+			raisedBy: BEA,
+			owner: BEA.id,
+			audience: SHARED,
+			thread: [],
+			createdAt: minutesAgo(5),
+			updatedAt: minutesAgo(status === "closed" ? 0 : 5),
+		};
+		if (status === "closed") {
+			opened.closedAt = minutesAgo(0);
+		}
+		return {
+			...opened,
+			prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
+		};
+	};
 	const keep = () => {
 		localStorage.setItem(keys[0] ?? "", JSON.stringify("sk_test_51Hx9fKz8"));
 		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));

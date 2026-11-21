@@ -33,6 +33,7 @@ import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
 import type { Json } from "../json.ts";
 import { buttonTone } from "../tone.ts";
+import type { Mutable } from "../mutable.ts";
 
 /** What the person has picked and written for one question, and not yet sent. */
 export interface AnswerDraft {
@@ -666,12 +667,17 @@ function Answering({
 	const wide = useWide();
 	const id = useId();
 
-	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): ReplyBody => ({
-		outcome: "answered",
-		version: ask.version,
-		answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
-		...(words === "" ? {} : { comment: words }),
-	});
+	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): ReplyBody => {
+		const body: Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
+			outcome: "answered",
+			version: ask.version,
+			answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
+		};
+		if (words !== "") {
+			body.comment = words;
+		}
+		return body;
+	};
 	const clear = () => {
 		setDrafts(NO_ANSWERS);
 		setComment("");

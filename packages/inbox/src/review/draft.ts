@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { contentAt } from "./rounds.ts";
+import type { Mutable } from "../mutable.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
@@ -59,11 +60,13 @@ export function verdictOf(
 	const notes = draft.notes
 		.filter((note) => hasWords(note.text))
 		.map((note) => ({ on: note.on, text: note.text.trim() }));
-	const said = {
-		version: draft.version,
-		...(comment === "" ? {} : { comment }),
-		...(notes.length === 0 ? {} : { notes }),
-	};
+	const said: Mutable<Pick<Approved, "version" | "comment" | "notes">> = { version: draft.version };
+	if (comment !== "") {
+		said.comment = comment;
+	}
+	if (notes.length !== 0) {
+		said.notes = notes;
+	}
 	if (outcome === "approved") {
 		return { outcome, ...said };
 	}
@@ -72,15 +75,20 @@ export function verdictOf(
 		if (text === "" && !reply.resolved) {
 			return [];
 		}
-		return [
-			{
-				note: reply.note,
-				...(text === "" ? {} : { text }),
-				...(reply.resolved ? { resolved: true } : {}),
-			},
-		];
+		const kept: Mutable<NonNullable<ChangesRequested["replies"]>[number]> = { note: reply.note };
+		if (text !== "") {
+			kept.text = text;
+		}
+		if (reply.resolved) {
+			kept.resolved = true;
+		}
+		return [kept];
 	});
-	return { outcome, ...said, ...(replies.length === 0 ? {} : { replies }) };
+	const verdict: Mutable<ChangesRequested> = { outcome, ...said };
+	if (replies.length !== 0) {
+		verdict.replies = replies;
+	}
+	return verdict;
 }
 
 /** "n1", "n1 and n2", "n1, n2 and n3". */

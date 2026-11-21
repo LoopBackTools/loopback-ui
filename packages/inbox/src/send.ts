@@ -8,6 +8,7 @@ import { useClient } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
 import { useRemember } from "./known.ts";
 import { replyAtom } from "./state.ts";
+import type { Mutable } from "./mutable.ts";
 
 /**
  * Why a reply didn't go through, in the person's terms. The agent changed the ask before it landed;
@@ -88,8 +89,13 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		setShown({ failure: failureOf(Cause.squash(exit.cause)) });
 		return false;
 	};
-	const refuse = (title: string) =>
-		setShown({ failure: { title }, ...(about === undefined ? {} : { about }) });
+	const refuse = (title: string) => {
+		const refused: Mutable<Shown> = { failure: { title } };
+		if (about !== undefined) {
+			refused.about = about;
+		}
+		setShown(refused);
+	};
 	const error =
 		shown === null || (shown.about !== undefined && shown.about !== about) ? null : shown.failure;
 	return { sending, error, send, refuse };

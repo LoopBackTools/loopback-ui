@@ -17,6 +17,9 @@ import type {
 import { loadPage } from "../src/location.ts";
 import { commandParts, Page, Section } from "../src/page.tsx";
 
+/** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the app loads a page through this module, as jsdom's location can't be navigated or watched
 vi.mock("../src/location.ts", () => ({ loadPage: vi.fn<(url: string) => void>() }));
 
@@ -138,24 +141,31 @@ const deployment = ({
 		clients.set(workspace, client);
 		return client;
 	});
-	const options: LoopbackAppOptions = {
-		session: {
-			useSignedIn: session.use,
-			SignIn: ({ next }) => (
-				<button type="button" onClick={() => session.set({ name: "Ada" })}>
-					Sign in, then go to {next}
-				</button>
-			),
-			...(continueAt === undefined ? {} : { continueAt }),
-		},
-		workspaces: {
-			useList: () => workspaces,
-			...(preferred === undefined ? {} : { usePreferred: () => preferred }),
-			useClient: clientFor,
-			...(create === undefined ? {} : { create }),
-		},
-		...(extensions === undefined ? {} : { extensions }),
+	const signing: Mutable<LoopbackAppOptions["session"]> = {
+		useSignedIn: session.use,
+		SignIn: ({ next }) => (
+			<button type="button" onClick={() => session.set({ name: "Ada" })}>
+				Sign in, then go to {next}
+			</button>
+		),
 	};
+	if (continueAt !== undefined) {
+		signing.continueAt = continueAt;
+	}
+	const listing: Mutable<Pick<LoopbackAppOptions["workspaces"], "useList" | "usePreferred">> = {
+		useList: () => workspaces,
+	};
+	if (preferred !== undefined) {
+		listing.usePreferred = () => preferred;
+	}
+	const spaces: Mutable<LoopbackAppOptions["workspaces"]> = { ...listing, useClient: clientFor };
+	if (create !== undefined) {
+		spaces.create = create;
+	}
+	const options: Mutable<LoopbackAppOptions> = { session: signing, workspaces: spaces };
+	if (extensions !== undefined) {
+		options.extensions = extensions;
+	}
 	return { options, session, clientFor };
 };
 

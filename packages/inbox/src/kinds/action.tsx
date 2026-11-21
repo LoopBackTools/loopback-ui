@@ -15,6 +15,7 @@ import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
 import type { Json } from "../json.ts";
 import { Thread } from "../thread.tsx";
+import type { Mutable } from "../mutable.ts";
 
 /** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
 const STEPS =
@@ -197,12 +198,16 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 			after();
 		}
 	};
-	const done = () =>
-		void reply(
-			"done",
-			{ outcome: "done", version: ask.version, ...(words === "" ? {} : { note: words }) },
-			clear,
-		);
+	const done = () => {
+		const body: Mutable<Extract<ReplyBody, { readonly outcome: "done" }>> = {
+			outcome: "done",
+			version: ask.version,
+		};
+		if (words !== "") {
+			body.note = words;
+		}
+		void reply("done", body, clear);
+	};
 	const cantDo = () => {
 		if (words === "") {
 			return;
