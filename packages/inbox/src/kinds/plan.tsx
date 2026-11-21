@@ -51,19 +51,23 @@ export const usePlanMode = (): readonly [PermissionMode, (mode: PermissionMode) 
 	const [mode, setMode] = useState<PermissionMode>(() => {
 		try {
 			const kept = localStorage.getItem(MODE_KEY);
+
 			return isPlanMode(kept) ? kept : "acceptEdits";
 		} catch {
 			return "acceptEdits";
 		}
 	});
+
 	const choose = (next: PermissionMode) => {
 		setMode(next);
+
 		try {
 			localStorage.setItem(MODE_KEY, next);
 		} catch {
 			// Remembered for this tab only.
 		}
 	};
+
 	return [mode, choose] as const;
 };
 
@@ -97,9 +101,11 @@ const breakable = (path: string): Array<ReactNode> => {
 	const parts = path.split("/");
 	const last = parts.pop() ?? "";
 	let through = "";
+
 	return [
 		...parts.flatMap((part) => {
 			through += `${part}/`;
+
 			// Each break is after a different length of the path, which keys it.
 			return [`${part}/`, <wbr key={through} />];
 		}),
@@ -133,6 +139,7 @@ function PlanFile({
 			</SwitchChoice>
 		</Switch>
 	);
+
 	if (!useWide()) {
 		return (
 			<div className="flex items-center gap-3 pt-2.5 text-kumo-subtle">
@@ -143,6 +150,7 @@ function PlanFile({
 			</div>
 		);
 	}
+
 	return (
 		<div className="flex items-center gap-2.5 pt-4 text-kumo-subtle">
 			{name === undefined ? null : (
@@ -199,11 +207,13 @@ function Characters({ words }: { readonly words: string }) {
 	const parts: Array<ReactNode> = [];
 	let run = "";
 	let at = 0;
+
 	for (const character of words) {
 		if (UNSEEN.test(character)) {
 			if (run !== "") {
 				parts.push(run);
 			}
+
 			run = "";
 			parts.push(
 				<span
@@ -216,11 +226,14 @@ function Characters({ words }: { readonly words: string }) {
 		} else {
 			run += character;
 		}
+
 		at += character.length;
 	}
+
 	if (run !== "") {
 		parts.push(run);
 	}
+
 	return <>{parts}</>;
 }
 
@@ -239,18 +252,22 @@ function Written({
 }) {
 	// Lines end as markdown ends them, so they number as `hiddenLines` numbers them.
 	const lines = text.split(/\r\n|\r|\n/);
+
 	if (lines.at(-1) === "") {
 		lines.pop();
 	}
+
 	// Runs of lines: each shown line on its own, the lines that render to nothing together.
 	const runs: Array<{
 		readonly hidden: boolean;
 		readonly lines: Array<{ number: number; words: string }>;
 	}> = [];
+
 	lines.forEach((words, index) => {
 		const number = index + 1;
 		const isHidden = hidden.has(number);
 		const last = runs.at(-1);
+
 		if (isHidden && last?.hidden === true) {
 			last.lines.push({ number, words });
 		} else {
@@ -258,6 +275,7 @@ function Written({
 		}
 	});
 	const count = hidden.size;
+
 	return (
 		// D7B-0 sets the plan as written 20 below its file, where the rendered plan's rule is 28 below.
 		<div className="-mt-2 flex flex-col gap-4">
@@ -323,6 +341,7 @@ function PlanDock(props: VerdictDockProps) {
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
 	);
+
 	const approveButton = (
 		<SplitButton
 			key="approve"
@@ -343,6 +362,7 @@ function PlanDock(props: VerdictDockProps) {
 			}}
 		/>
 	);
+
 	const keepButton = (
 		<DockButton
 			key="keep"
@@ -355,6 +375,7 @@ function PlanDock(props: VerdictDockProps) {
 			Keep planning
 		</DockButton>
 	);
+
 	return (
 		<Dock
 			phone={mode === "phone"}
@@ -406,6 +427,7 @@ export function PlanView({
 	readonly closed?: ClosedParts;
 }) {
 	const { content, title } = ask.prompt;
+
 	const hidden = useMemo(
 		() =>
 			content.map((block) =>
@@ -413,15 +435,20 @@ export function PlanView({
 			),
 		[content, title],
 	);
+
 	const asPlan = useMemo(() => ({ title }), [title]);
+
 	const [view, setView] = useState<View>(() =>
 		hidden.some((lines) => lines.size > 0) ? "raw" : "rendered",
 	);
+
 	const file = content.find((block) => block.type === "markdown" && block.filename !== undefined);
+
 	const written = (block: Block, number: number): ReactNode =>
 		block.type === "markdown" ? (
 			<Written text={block.text} hidden={hidden[number - 1] ?? new Set()} />
 		) : undefined;
+
 	return (
 		<Commented
 			ask={ask}

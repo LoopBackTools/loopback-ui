@@ -57,9 +57,11 @@ export const sourceLine = (commit: string, pin: string): string =>
 export const withOverrides = (workspaceYaml: string, version: string): string =>
 	PACKAGES.reduce((yaml, name) => {
 		const line = new RegExp(`^(\\s*)"@loopbacktools/${name}": .*$`, "m");
+
 		if (!line.test(yaml)) {
 			throw new RefusalError(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
 		}
+
 		return yaml.replace(
 			line,
 			`$1"@loopbacktools/${name}": file:./vendor/loopbacktools-${name}-${version}.tgz`,
@@ -73,9 +75,11 @@ export const withOverrides = (workspaceYaml: string, version: string): string =>
  */
 export const withServerPeer = (workspaceYaml: string, version: string): string => {
 	const line = /^ {2}"@loopbacktools\/client": (?!file:).*$/m;
+
 	if (!line.test(workspaceYaml)) {
 		throw new RefusalError(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
 	}
+
 	return workspaceYaml.replace(line, `  "@loopbacktools/client": ${peerRange(version)}`);
 };
 
@@ -105,27 +109,34 @@ const vendorServer = (checkout: string): void => {
 	const vendor = join(root, "vendor");
 
 	const dirty = dirtyProblem(run("git", ["-C", checkout, "status", "--porcelain"]), checkout);
+
 	if (dirty !== undefined) {
 		throw new RefusalError(dirty);
 	}
 
 	let packed: string;
+
 	try {
 		packed = run("pnpm", packArgs(checkout));
 	} catch (error) {
 		const output = (error as { stdout?: string }).stdout ?? "";
 		throw new RefusalError(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}
+
 	const pin = pinOf(packed);
+
 	if (pin === undefined) {
 		throw new RefusalError(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
 	}
+
 	const version = versionOf(pin);
+
 	if (version === undefined) {
 		throw new RefusalError(`The pin names no version: ${pin}`);
 	}
 
 	const tarballs = tarballsOf(version);
+
 	for (const name of tarballs) {
 		if (!existsSync(join(checkout, "release", name))) {
 			throw new RefusalError(
@@ -133,11 +144,14 @@ const vendorServer = (checkout: string): void => {
 			);
 		}
 	}
+
 	const workspace = join(root, "pnpm-workspace.yaml");
+
 	const overridden = withServerPeer(
 		withOverrides(readFileSync(workspace, "utf8"), version),
 		version,
 	);
+
 	const source = `${sourceLine(run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim(), pin)}\n`;
 
 	for (const name of readdirSync(vendor)) {
@@ -145,9 +159,11 @@ const vendorServer = (checkout: string): void => {
 			rmSync(join(vendor, name));
 		}
 	}
+
 	for (const name of tarballs) {
 		copyFileSync(join(checkout, "release", name), join(vendor, name));
 	}
+
 	writeFileSync(join(vendor, "SOURCE"), source);
 	writeFileSync(workspace, overridden);
 
@@ -157,6 +173,7 @@ const vendorServer = (checkout: string): void => {
 
 if (import.meta.main) {
 	const [checkout, ...rest] = process.argv.slice(2);
+
 	if (checkout === undefined || rest.length > 0) {
 		// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
 		console.error("usage: pnpm vendor:server <path to a clean loopback-server checkout>");
@@ -168,6 +185,7 @@ if (import.meta.main) {
 			if (!(error instanceof RefusalError)) {
 				throw error;
 			}
+
 			// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
 			console.error(`vendor:server: ${error.message}`);
 			process.exitCode = 1;

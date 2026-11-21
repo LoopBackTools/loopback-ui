@@ -49,6 +49,7 @@ describe("pnpm pack:release", () => {
 			const manifest = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
 				readonly private?: unknown;
 			};
+
 			expect(manifest, folder).not.toHaveProperty("private");
 		}
 	});
@@ -72,6 +73,7 @@ describe("pnpm pack:unreleased", () => {
 		const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 			readonly scripts: Readonly<Record<string, string>>;
 		};
+
 		expect(scripts["pack:unreleased"]).toBe("node scripts/pack-unreleased.ts");
 	});
 });
@@ -82,8 +84,10 @@ describe("the packages' peer on the server line", () => {
 			const { peerDependencies } = JSON.parse(
 				readFileSync(join(root, folder, "package.json"), "utf8"),
 			) as { readonly peerDependencies: Readonly<Record<string, string>> };
+
 			expect(peerDependencies["@loopbacktools/client"], folder).toBe("catalog:");
 		}
+
 		const vendored = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
 		expect(vendored).toBeDefined();
 		expect(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8")).toContain(

@@ -16,18 +16,23 @@ export function UpdateBanner() {
 		if (update !== "required") {
 			return undefined;
 		}
+
 		const whenHidden = () => {
 			if (document.visibilityState === "hidden") {
 				reloadPage();
 			}
 		};
+
 		whenHidden();
 		document.addEventListener("visibilitychange", whenHidden);
+
 		return () => document.removeEventListener("visibilitychange", whenHidden);
 	}, [update]);
+
 	if (update === "none") {
 		return null;
 	}
+
 	return (
 		<Banner
 			size="sm"

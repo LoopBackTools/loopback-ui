@@ -19,6 +19,7 @@ export const useWide = (): boolean =>
 		(changed) => {
 			const query = wideQuery();
 			query?.addEventListener("change", changed);
+
 			return () => query?.removeEventListener("change", changed);
 		},
 		() => wideQuery()?.matches ?? true,
@@ -34,6 +35,7 @@ export const nextAfter = (queue: ReadonlyArray<Ask>, current: AskRef): AskRef | 
 	const position = queue.findIndex((ask) => askKey(ask) === key);
 	const rest = queue.filter((ask) => askKey(ask) !== key);
 	const next = rest[Math.max(position, 0)] ?? rest.at(-1);
+
 	return next === undefined ? null : refOf(next);
 };
 
@@ -46,13 +48,16 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 	if (picked !== null) {
 		return picked;
 	}
+
 	const top = inbox.open.find((ask) => needsYou(ask, now));
+
 	return top === undefined ? null : refOf(top);
 };
 
 /** The asks the person's own agents raised: what "Mine" shows. */
 export const onlyMine = (inbox: InboxState, me: string): InboxState => {
 	const mine = (ask: Ask) => ask.raisedBy?.id === me;
+
 	return { ...inbox, open: inbox.open.filter(mine), recent: inbox.recent.filter(mine) };
 };
 
@@ -77,14 +82,17 @@ export const useFilter = () => {
 			return "all";
 		}
 	});
+
 	const choose = (next: Filter) => {
 		setFilter(next);
+
 		try {
 			localStorage.setItem(FILTER_KEY, next);
 		} catch {
 			// Remembered for this tab only.
 		}
 	};
+
 	return [filter, choose] as const;
 };
 
@@ -101,20 +109,24 @@ export const useSidebarWidth = () => {
 	const [width, setWidth] = useState(() => {
 		try {
 			const saved = Number(localStorage.getItem(SIDEBAR_KEY));
+
 			return Number.isFinite(saved) && saved > 0 ? clampWidth(saved) : SIDEBAR.initial;
 		} catch {
 			return SIDEBAR.initial;
 		}
 	});
+
 	const resize = (next: number) => {
 		const clamped = clampWidth(next);
 		setWidth(clamped);
+
 		try {
 			localStorage.setItem(SIDEBAR_KEY, String(clamped));
 		} catch {
 			// Remembered for this tab only.
 		}
 	};
+
 	return [width, resize] as const;
 };
 
@@ -132,6 +144,7 @@ export const useSidebarCollapsed = () => {
 			return false;
 		}
 	});
+
 	const toggle = () => {
 		setCollapsed((was) => {
 			try {
@@ -143,9 +156,11 @@ export const useSidebarCollapsed = () => {
 			} catch {
 				// Remembered for this tab only.
 			}
+
 			return !was;
 		});
 	};
+
 	return [collapsed, toggle] as const;
 };
 
@@ -154,11 +169,13 @@ const useFold = (key: string, initially: boolean) => {
 	const [open, setOpen] = useState(() => {
 		try {
 			const kept = localStorage.getItem(key);
+
 			return kept === null ? initially : kept === "open";
 		} catch {
 			return initially;
 		}
 	});
+
 	const toggle = () => {
 		setOpen((was) => {
 			try {
@@ -166,9 +183,11 @@ const useFold = (key: string, initially: boolean) => {
 			} catch {
 				// Remembered for this tab only.
 			}
+
 			return !was;
 		});
 	};
+
 	return [open, toggle] as const;
 };
 
@@ -184,22 +203,28 @@ export const useSnoozedOpen = () => useFold("loopback.snoozed", true);
 /** "now", "5 min", "3 hr", "2 d". */
 export const age = (iso: string, now: number): string => {
 	const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+
 	if (minutes < 1) {
 		return "now";
 	}
+
 	if (minutes < 60) {
 		return `${minutes} min`;
 	}
+
 	const hours = Math.floor(minutes / 60);
+
 	if (hours < 24) {
 		return `${hours} hr`;
 	}
+
 	return `${Math.floor(hours / 24)} d`;
 };
 
 /** How long ago something was, in a sentence: "just now", "2 min ago". */
 export const ago = (iso: string, now: number): string => {
 	const when = age(iso, now);
+
 	return when === "now" ? "just now" : `${when} ago`;
 };
 
@@ -209,15 +234,19 @@ const LONGEST_WAIT = 2_147_483_647;
 /** When the first of `asks` the person snoozed wakes, after `now`; `undefined` while none is. */
 const nextWake = (asks: ReadonlyArray<Ask>, now: number): number | undefined => {
 	let soonest: number | undefined;
+
 	for (const ask of asks) {
 		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) {
 			continue;
 		}
+
 		const wakes = Date.parse(ask.snoozedUntil);
+
 		if (soonest === undefined || wakes < soonest) {
 			soonest = wakes;
 		}
 	}
+
 	return soonest;
 };
 
@@ -236,6 +265,7 @@ const clock = {
 /** Moves the clock to now, and everything drawn with it. */
 const tick = () => {
 	clock.now = Date.now();
+
 	for (const listener of clock.listeners) {
 		listener();
 	}
@@ -250,17 +280,22 @@ const tick = () => {
  */
 const subscribe = (listener: () => void) => {
 	clock.listeners.add(listener);
+
 	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1000) {
 		tick();
 	}
+
 	if (clock.ticking === undefined) {
 		clock.ticking = setInterval(tick, 30_000);
 	}
+
 	return () => {
 		clock.listeners.delete(listener);
+
 		if (clock.listeners.size > 0) {
 			return;
 		}
+
 		clearInterval(clock.ticking);
 		clock.ticking = undefined;
 	};
@@ -273,10 +308,13 @@ const subscribe = (listener: () => void) => {
 const scheduleWake = () => {
 	clearTimeout(clock.waking);
 	clock.waking = undefined;
+
 	if (clock.wakes.size === 0) {
 		return;
 	}
+
 	const soonest = Math.min(...clock.wakes.values());
+
 	const wait = () => {
 		clock.waking = setTimeout(
 			() => {
@@ -290,6 +328,7 @@ const scheduleWake = () => {
 			Math.min(Math.max(soonest - Date.now(), 0), LONGEST_WAIT),
 		);
 	};
+
 	wait();
 };
 
@@ -305,18 +344,22 @@ export const useNow = (asks: ReadonlyArray<Ask> = []): number => {
 		() => clock.now,
 		() => clock.now,
 	);
+
 	const wakes = nextWake(asks, now);
 	useEffect(() => {
 		if (wakes === undefined) {
 			return undefined;
 		}
+
 		const caller = {};
 		clock.wakes.set(caller, wakes);
 		scheduleWake();
+
 		return () => {
 			clock.wakes.delete(caller);
 			scheduleWake();
 		};
 	}, [wakes]);
+
 	return now;
 };

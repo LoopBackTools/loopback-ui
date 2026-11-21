@@ -48,8 +48,10 @@ const CODE_TONE = {
  * is, with tabs four spaces wide.
  */
 const ROW_BOX = "flex h-7 items-center border-l-[3px] text-[14px] leading-5 [tab-size:4]";
+
 const NUMBER =
 	"w-[52px] shrink-0 self-stretch flex items-center justify-end pr-[14px] tabular-nums select-none";
+
 const NUMBER_TONE = "text-(--loopback-diff-number)";
 
 /** "5 lines hidden": the unchanged lines between one hunk and the next, which the diff leaves out. */
@@ -65,10 +67,13 @@ function Hidden({ lines }: { readonly lines: number }) {
 const gapBefore = (file: DiffFile, at: number) => {
 	const before = file.hunks[at - 1];
 	const hunk = file.hunks[at];
+
 	if (before === undefined || hunk === undefined) {
 		return null;
 	}
+
 	const hidden = hiddenBetween(before, hunk);
+
 	return hidden === 0 ? null : <Hidden lines={hidden} />;
 };
 
@@ -86,8 +91,10 @@ export interface LinePicks {
 /** A line's code, number and edge on a line a comment is on: white, as AYI-0 marks lines 23 and 24. */
 const MARKED_ROW =
 	"border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))";
+
 const MARKED_GUTTER =
 	"[background:linear-gradient(var(--loopback-line-marked),var(--loopback-line-marked)),var(--loopback-diff)]";
+
 const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
 
 /** How a line is named to a screen reader, by what happened to it: "Removed line 40", "Line 42". */
@@ -116,6 +123,7 @@ function Lines({
 							const side = line.kind === "removed" ? "old" : "new";
 							const number = line.kind === "removed" ? line.old : line.new;
 							const on = number !== undefined && marked?.(number, side, fileAt) === true;
+
 							return (
 								<div
 									// Lines never move within a hunk: their place is their identity.
@@ -205,6 +213,7 @@ function FileDiff({
 	const first = at === 0;
 	const [open, setOpen] = useState(true);
 	const { folder, name } = splitPath(file.path);
+
 	return (
 		<section
 			aria-label={file.path}
@@ -273,6 +282,7 @@ const EDIT_TEXT = {
  */
 function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
+
 	return (
 		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
 			{lines.map((line, at) => {
@@ -281,6 +291,7 @@ function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 					Match.when("added", () => "ins" as const),
 					Match.orElse(() => "span" as const),
 				);
+
 				return (
 					// Lines never move within an edit: their place is their identity.
 					<Fragment key={at}>
@@ -327,9 +338,11 @@ export const DiffBlock = memo(function DiffBlock({
 	readonly edit?: boolean;
 } & LinePicks) {
 	const files = diffFiles(block.diff, block.filename);
+
 	if (edit) {
 		return <EditLines files={files} />;
 	}
+
 	if (files.length === 0) {
 		return (
 			<div className="flex flex-col gap-2">
@@ -340,6 +353,7 @@ export const DiffBlock = memo(function DiffBlock({
 			</div>
 		);
 	}
+
 	return (
 		<div className="flex flex-col">
 			{files.map((file, at) => (

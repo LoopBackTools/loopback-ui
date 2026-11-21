@@ -96,6 +96,7 @@ const progress: UpdateAsk = {
 };
 
 let sent: Array<{ url: string; reply: Reply }> = [];
+
 /** The asks whose replies Loopback refuses, by id, as a changed ask is refused. */
 let refused = new Set<string>();
 
@@ -107,21 +108,28 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 		if (/\/files\/u-clip/.test(url)) {
 			return new Response(MP4, { headers: { "content-type": "video/mp4" } });
 		}
+
 		const id = /asks\/([^/?]+)\/reply/.exec(url)?.[1];
+
 		if (id === undefined) {
 			return new Response(null, { status: 404 });
 		}
+
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 		if (refused.has(id)) {
 			return Response.json(
 				{ code: "ask.changed", message: "This ask changed while you were answering." },
 				{ status: 409 },
 			);
 		}
+
 		const ask = ASKS.get(id) ?? { ...retries, id };
+
 		return Response.json({ ...ask, status: "closed", closedAt: new Date().toISOString() });
 	});
 });
@@ -145,9 +153,11 @@ const box = () => screen.getByPlaceholderText("Ask a question back");
 /** The row of a checklist an item is on, by its words. */
 const item = (words: string) => {
 	const found = screen.getByText(words).closest("li");
+
 	if (found === null) {
 		throw new Error(`No item reads "${words}".`);
 	}
+
 	return found;
 };
 
@@ -247,6 +257,7 @@ describe("an update", () => {
 		const user = userEvent.setup();
 		const { rerender } = show(progress);
 		await user.type(box(), "Which bucket is left?");
+
 		const edited: UpdateAsk = {
 			...progress,
 			version: 4,
@@ -266,6 +277,7 @@ describe("an update", () => {
 				},
 			],
 		};
+
 		rerender(
 			<Host>
 				<AskDetail ask={edited} />
@@ -367,6 +379,7 @@ describe("a progress update", () => {
 		expect(classes(chip).join(" ")).toContain("text-(--loopback-body,#d4d4d8)");
 		expect(classes(mark).join(" ")).toContain("stroke-(--loopback-progress,#f5f5f5)");
 		expect(classes(mark).join(" ")).toContain("stroke-(--loopback-progress-rest,#ffffff33)");
+
 		for (const each of [...classes(chip), ...classes(mark)]) {
 			expect(each).not.toMatch(/brand|waiting|orange|kumo-warning/);
 		}

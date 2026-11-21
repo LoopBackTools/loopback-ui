@@ -53,19 +53,24 @@ export interface Matched {
 export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
 	const parts: Array<{ text: string; hit: boolean }> = [];
 	let from = 0;
+
 	for (const match of text.matchAll(WORD)) {
 		if (!stems.has(stemOf(match[0]))) {
 			continue;
 		}
+
 		if (match.index > from) {
 			parts.push({ text: text.slice(from, match.index), hit: false });
 		}
+
 		parts.push({ text: match[0], hit: true });
 		from = match.index + match[0].length;
 	}
+
 	if (from < text.length) {
 		parts.push({ text: text.slice(from), hit: false });
 	}
+
 	return { parts };
 };
 
@@ -141,15 +146,21 @@ const prose = (markdown: string | undefined): ReadonlyArray<string> => {
 	if (markdown === undefined || !hasWords(markdown)) {
 		return [];
 	}
+
 	const held = read.get(markdown);
+
 	if (held !== undefined) {
 		return held;
 	}
+
 	const lines = blocksOf(parser.parse(markdown)).filter(hasWords);
+
 	if (read.size >= READ_HELD) {
 		read.clear();
 	}
+
 	read.set(markdown, lines);
+
 	return lines;
 };
 
@@ -165,15 +176,19 @@ const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
 	if (ask.kind !== "question") {
 		return [];
 	}
+
 	const entry = ask.thread.findLast(
 		(each) => isMine(each, me) && each.author === "human" && each.reply.outcome === "answered",
 	);
+
 	if (entry?.author !== "human" || entry.reply.outcome !== "answered") {
 		return [];
 	}
+
 	const { questions } = ask.prompt;
 	const single = questions.length === 1;
 	const byKey = new Map(entry.reply.answers.map((answer) => [answer.question, answer]));
+
 	// Each question by its label, as the closed ask shows it: its header, or its number.
 	const asked: Array<{ readonly label: string; readonly key: string }> = questions.map(
 		(question: Question, index) => ({
@@ -181,18 +196,23 @@ const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
 			key: questionKey(question, index),
 		}),
 	);
+
 	// An answer that names no question the ask holds goes last, under the name it gives.
 	const rest = entry.reply.answers
 		.filter((answer) => !asked.some((question) => question.key === answer.question))
 		.map((answer) => ({ label: answer.question, key: answer.question }));
+
 	return [...asked, ...rest].flatMap(({ label, key }) => {
 		const answer = byKey.get(key);
+
 		if (answer === undefined) {
 			return [];
 		}
+
 		const labels = answer.selected.join(", ");
 		const chose = labels === "" ? [] : [single ? `You chose ${labels}` : `${label}: ${labels}`];
 		const words = prose(answer.text).map((line) => (single ? line : `${label}: ${line}`));
+
 		return [...chose, ...words];
 	});
 };
@@ -206,7 +226,9 @@ const turnWords = (entry: Entry): ReadonlyArray<string> => {
 			...prose(entry.closed),
 		];
 	}
+
 	const { reply } = entry;
+
 	switch (reply.outcome) {
 		case "answered":
 			return [
@@ -255,6 +277,7 @@ const shownWords = (ask: Ask): ReadonlyArray<string> => {
 	switch (ask.kind) {
 		case "question": {
 			const title = headline(ask);
+
 			return [
 				...prose(ask.prompt.context),
 				...ask.prompt.questions.flatMap((question) => [
@@ -267,6 +290,7 @@ const shownWords = (ask: Ask): ReadonlyArray<string> => {
 				]),
 			];
 		}
+
 		case "review":
 			return [...prose(ask.prompt.summary), ...ask.prompt.content.flatMap(blockWords)];
 		case "action":
@@ -296,16 +320,20 @@ const cut = (sentence: string, hit: { readonly start: number; readonly end: numb
 	if (sentence.length <= LONGEST) {
 		return sentence;
 	}
+
 	const words = [...sentence.matchAll(WORD)].map((match) => ({
 		start: match.index,
 		end: match.index + match[0].length,
 	}));
+
 	const from =
 		hit.end <= LONGEST
 			? 0
 			: (words.find((word) => word.start >= hit.end - LONGEST && word.start <= hit.start)?.start ??
 				hit.start);
+
 	const to = words.findLast((word) => word.end <= from + LONGEST && word.end > from)?.end;
+
 	return sentence.slice(from, to ?? from + LONGEST);
 };
 
@@ -327,21 +355,27 @@ export const matchedLine = (
 	me: string | undefined,
 ): Matched | undefined => {
 	const stems = queryStems(query);
+
 	if (stems.size === 0) {
 		return undefined;
 	}
+
 	const thread = ask.kind === "unknown" ? [] : ask.thread.toReversed().flatMap(turnWords);
 	const candidates = [...answersOf(ask, me), ...thread, ...shownWords(ask)];
+
 	for (const candidate of candidates) {
 		for (const line of candidate.split("\n")) {
 			for (const sentence of sentencesOf(line)) {
 				const hit = [...sentence.matchAll(WORD)].find((match) => stems.has(stemOf(match[0])));
+
 				if (hit === undefined) {
 					continue;
 				}
+
 				return marked(cut(sentence, { start: hit.index, end: hit.index + hit[0].length }), stems);
 			}
 		}
 	}
+
 	return undefined;
 };

@@ -42,6 +42,7 @@ let found: ReadonlyArray<Ask> = FOUND;
 
 /** Each list request the client made, by its path and query, in order. */
 let lists: Array<string> = [];
+
 /** Every request but `whoami`, by its path. */
 let requested: Array<string> = [];
 
@@ -50,9 +51,11 @@ const answer = (params: URLSearchParams): AskPage => {
 	if (params.has("query")) {
 		return { items: [...found] };
 	}
+
 	if (params.get("before") === "1763000000000_q7") {
 		return { items: [recentAsk(40)] };
 	}
+
 	return { items: [...RECENT], nextBefore: "1763000000000_q7" };
 };
 
@@ -64,14 +67,19 @@ const stubFetch = () =>
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
+
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
+
 		requested.push(path);
+
 		if (path === "/asks") {
 			lists.push(`${url.pathname}${url.search}`);
+
 			return Response.json(answer(url.searchParams));
 		}
+
 		return notFound();
 	});
 
@@ -130,6 +138,7 @@ function Navigated({ initial }: { readonly initial: string | null }) {
 	const [selected, setSelected] = useState<AskRef | null>(
 		initial === null ? null : { id: initial, owner: ME.id },
 	);
+
 	return (
 		<div style={{ height: 600 }}>
 			<Inbox
@@ -156,6 +165,7 @@ const showInbox = async (
 	const user = userEvent.setup();
 	draw(state, selected);
 	await screen.findByRole("button", { name: "Search" });
+
 	return user;
 };
 
@@ -171,9 +181,11 @@ const result = (n: number): HTMLElement => {
 	const found = within(screen.getByRole("list", { name: "Results" })).getAllByRole("listitem")[
 		n - 1
 	];
+
 	if (found === undefined) {
 		throw new Error(`There is no result ${n}.`);
 	}
+
 	return found;
 };
 
@@ -192,17 +204,21 @@ describe("search", () => {
 		draw({ status: "live", open: [], recent: [...RECENT] }, null);
 		await act(() => vi.advanceTimersByTimeAsync(0));
 		fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
 		// A key every 50 ms: each one starts the wait again.
 		for (const typed of ["n", "ne", "neo", "neon"]) {
 			fireEvent.change(screen.getByRole("searchbox"), { target: { value: typed } });
 			await act(() => vi.advanceTimersByTimeAsync(50));
 		}
+
 		await act(() => vi.advanceTimersByTimeAsync(149));
 		expect(fetched()).toEqual([]);
 		await act(() => vi.advanceTimersByTimeAsync(1));
+
 		for (let turn = 0; turn < 5; turn++) {
 			await act(() => vi.advanceTimersByTimeAsync(0));
 		}
+
 		expect(fetched()).toEqual(["/api/v1/asks?query=neon&limit=50"]);
 		expect(screen.getByText("4 results")).toBeVisible();
 	});
@@ -305,18 +321,24 @@ describe("search", () => {
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			const path = url.pathname.replace(/^\/api\/v1/, "");
+
 			if (path === "/whoami") {
 				return Response.json({ space: "acme", actor: ME, credential: "person" });
 			}
+
 			lists.push(`${url.pathname}${url.search}`);
+
 			if (url.searchParams.has("before")) {
 				await new Promise<void>((land) => {
 					held.push(land);
 				});
+
 				return Response.json({ items: [recentAsk(40)] });
 			}
+
 			const closed = url.searchParams.get("open") === "false";
 			const items = closed ? RECENT.slice(0, RECENT.length - closedFirstPages++) : RECENT;
+
 			return Response.json({ items: [...items], nextBefore: "1763000000000_q7" });
 		});
 		await showAll(user);
@@ -382,6 +404,7 @@ describe("search", () => {
 
 	it("keeps ⌘↵ in the search field from answering the ask open beside it", async () => {
 		const { closedAt: _, ...done } = neonAction;
+
 		const action: Ask = {
 			...done,
 			id: "a-open",
@@ -389,6 +412,7 @@ describe("search", () => {
 			waiting: true,
 			thread: [],
 		};
+
 		const user = await showInbox({ status: "live", open: [action], recent: [...RECENT] }, "a-open");
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
 			"Add the Neon connection string to the vault",
@@ -407,6 +431,7 @@ describe("search", () => {
 			waiting: true,
 			thread: [],
 		};
+
 		const user = await showInbox({ status: "live", open: [review], recent: [...RECENT] }, "r-open");
 		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Search" }));
@@ -423,6 +448,7 @@ describe("search", () => {
 /** Opens the `n`th result of a search for "neon". */
 const openFound = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
 	await user.click(within(result(n)).getByRole("link"));
+
 	return screen.findByRole("heading", { level: 1 });
 };
 

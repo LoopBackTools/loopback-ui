@@ -15,6 +15,7 @@ function Age() {
 
 it("keeps one clock for the page, however many draw with it", () => {
 	const intervals = vi.spyOn(globalThis, "setInterval");
+
 	const view = render(
 		<>
 			<Age />
@@ -24,6 +25,7 @@ it("keeps one clock for the page, however many draw with it", () => {
 			<Age />
 		</>,
 	);
+
 	expect(intervals).toHaveBeenCalledTimes(1);
 	view.unmount();
 	render(<Age />);
@@ -33,12 +35,14 @@ it("keeps one clock for the page, however many draw with it", () => {
 it("ticks every caller at once, each reading the same time", async () => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(2026, 10, 19, 9, 0, 0));
+
 	const { container } = render(
 		<>
 			<Age />
 			<Age />
 		</>,
 	);
+
 	await act(() => vi.advanceTimersByTimeAsync(30_000));
 	const times = [...container.querySelectorAll("span")].map((each) => Number(each.textContent));
 	expect(times).toEqual([Date.now(), Date.now()]);

@@ -38,6 +38,7 @@ function Waiting() {
 const RouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 	({ href, to, ...rest }, ref) => <Link ref={ref} to={href ?? to ?? ""} {...rest} />,
 );
+
 RouterLink.displayName = "RouterLink";
 
 const SignedInContext = createContext<Signed | null>(null);
@@ -45,9 +46,11 @@ const SignedInContext = createContext<Signed | null>(null);
 /** Who is signed in, for a page behind `SignedIn`. */
 const useSignedInHere = (): Signed => {
 	const signedIn = use(SignedInContext);
+
 	if (signedIn === null) {
 		throw new Error("Only a page for someone signed in knows who they are.");
 	}
+
 	return signedIn;
 };
 
@@ -92,10 +95,13 @@ function PersonOnly({
 	readonly children: ReactNode;
 }) {
 	const whoami = useWhoami();
+
 	if (whoami === undefined || whoami.credential === "person") {
 		return children;
 	}
+
 	const { signOut } = signedIn;
+
 	return (
 		<CardPage
 			title="That's an agent's token"
@@ -136,12 +142,15 @@ function Connect({
 	readonly client: LoopbackApi & AudienceApi;
 }) {
 	const signIn = useAtomValue(agentSignInAtom(client));
+
 	if (AsyncResult.isInitial(signIn)) {
 		return <Waiting />;
 	}
+
 	const { origin } = window.location;
 	const mcp = `${origin}/mcp`;
 	const oauth = AsyncResult.isSuccess(signIn) && signIn.value === "oauth";
+
 	return (
 		<Page
 			back={{ to: workspacePath(workspace), label: "Back to the inbox" }}
@@ -216,13 +225,17 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	function SignedIn({ children }: { readonly children: ReactNode }) {
 		const signedIn = useSignedIn();
 		const location = useLocation();
+
 		if (signedIn === undefined) {
 			return <Waiting />;
 		}
+
 		if (signedIn === null) {
 			const next = `${location.pathname}${location.search}${location.hash}`;
+
 			return <Navigate to={`/sign-in?next=${encodeURIComponent(next)}`} replace />;
 		}
+
 		return <SignedInContext value={signedIn}>{children}</SignedInContext>;
 	}
 
@@ -240,12 +253,15 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 				loadPage(onward);
 			}
 		}, [onward]);
+
 		if (signedIn === undefined || onward !== undefined) {
 			return <Waiting />;
 		}
+
 		if (signedIn !== null) {
 			return <Navigate to={next} replace />;
 		}
+
 		return <SignIn next={next} />;
 	}
 
@@ -258,13 +274,17 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const list = useList();
 		const preferred = usePreferred();
 		const [making, setMaking] = useState(false);
+
 		if (list === undefined) {
 			return <Waiting />;
 		}
+
 		const workspace = list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id;
+
 		if (workspace !== undefined) {
 			return <Navigate to={workspacePath(workspace)} replace />;
 		}
+
 		return (
 			<>
 				<CardPage
@@ -317,11 +337,14 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		// A page, or an ask the person opened, comes before the deployment's cover.
 		const main = page ?? (selected === null ? cover : undefined);
 		const navigate = useNavigate();
+
 		const onSelect = useCallback(
 			(ask: AskRef | null) => void navigate(workspacePath(workspace, ask ?? undefined)),
 			[navigate, workspace],
 		);
+
 		const hrefFor = useCallback((ask: AskRef) => workspacePath(workspace, ask), [workspace]);
+
 		return (
 			<InboxProvider client={client}>
 				<PersonOnly signedIn={signedIn}>
@@ -355,15 +378,18 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	function useWorkspaceFor(named: string | undefined) {
 		const list = useList();
 		const preferred = usePreferred();
+
 		if (list === undefined) {
 			return { list, workspace: undefined };
 		}
+
 		const workspace =
 			named === undefined
 				? (list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id ?? null)
 				: list.some((candidate) => candidate.id === named)
 					? named
 					: null;
+
 		return { list, workspace };
 	}
 
@@ -377,26 +403,33 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		// The ask open, by its id and, from `?owner=`, the person whose store holds it.
 		const [search] = useSearchParams();
 		const owner = search.get("owner");
+
 		const selected = useMemo(
 			(): AskRef | null => (askId === undefined || owner === null ? null : { id: askId, owner }),
 			[askId, owner],
 		);
+
 		const { list, workspace } = useWorkspaceFor(named);
+
 		if (askId !== undefined && selected === null) {
 			return <NotFound />;
 		}
+
 		if (list === undefined || workspace === undefined) {
 			return <Waiting />;
 		}
+
 		if (workspace === null) {
 			if (named !== undefined) {
 				return <NotTheirs />;
 			}
+
 			// A page of the deployment's with no workspace to sit beside, as an account is for
 			// someone who left or deleted their last one: it stands alone, rather than being put
 			// out of reach by the offer of a new workspace.
 			return Shown === undefined ? <Home /> : <Shown />;
 		}
+
 		return (
 			<Shell
 				workspace={workspace}
@@ -410,6 +443,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	/** How to connect an agent, beside the list of the workspace it asks in. */
 	function ConnectPage() {
 		const { workspace = "" } = useParams();
+
 		return <Connect workspace={workspace} client={useClient(workspace)} />;
 	}
 

@@ -41,9 +41,11 @@ export function Page({
 			<div className="flex flex-col pt-6">{children}</div>
 		</>
 	);
+
 	if (use(InAppContext)) {
 		return <Sheet>{body}</Sheet>;
 	}
+
 	return (
 		// On a wide screen the page sits on the canvas's ground, as the inbox does; a phone's is Kumo's
 		// canvas colour.
@@ -94,12 +96,14 @@ export function Section({
 			{title}
 		</h2>
 	);
+
 	const said =
 		description === undefined ? null : (
 			<p className="text-[16px] leading-[25px] text-kumo-subtle [&_a]:text-kumo-default [&_a]:underline [&_a]:underline-offset-2">
 				{description}
 			</p>
 		);
+
 	const head =
 		action === undefined ? (
 			<div className="flex flex-col gap-1">
@@ -126,6 +130,7 @@ export function Section({
 				<div className="flex shrink-0">{action}</div>
 			</div>
 		);
+
 	return (
 		<section
 			className={`flex flex-col gap-3.5 ${
@@ -148,11 +153,14 @@ export const commandParts = (command: string): Array<string> => {
 	const tokens = command.match(/"[^"]*"|\S+/g) ?? [];
 	const parts: Array<string> = [];
 	let seenFlag = false;
+
 	for (let at = 0; at < tokens.length; at++) {
 		const token = tokens[at] ?? "";
 		const next = tokens[at + 1];
+
 		if (token.startsWith("-")) {
 			seenFlag = true;
+
 			if (next !== undefined && !next.startsWith("-")) {
 				parts.push(`${token} ${next}`);
 				at++;
@@ -165,6 +173,7 @@ export const commandParts = (command: string): Array<string> => {
 			parts.push(token);
 		}
 	}
+
 	return parts;
 };
 
@@ -184,9 +193,12 @@ export function CopyBox({
 		if (!copied) {
 			return undefined;
 		}
+
 		const timer = setTimeout(() => setCopied(false), 2000);
+
 		return () => clearTimeout(timer);
 	}, [copied]);
+
 	// Where the browser has no clipboard, outside a secure context as a self-hosted inbox on plain
 	// http is, or refuses to write to it, it copies nothing and says nothing, as the inbox's Copy does.
 	const copy = () => {
@@ -195,6 +207,7 @@ export function CopyBox({
 			() => {},
 		);
 	};
+
 	return (
 		<div className="flex items-start gap-3 rounded-lg border border-(--loopback-edge,var(--color-kumo-line)) bg-kumo-elevated py-2 pr-2 pl-4 md:py-3 md:pr-3 md:pl-[18px]">
 			<p

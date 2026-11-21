@@ -34,6 +34,7 @@ export const uiLine = (root: string) => ({
  */
 export const revisionOf = (version: string): number | undefined => {
 	const revision = /^\d+\.\d+\.\d+-(?:.+\.)?r(\d+)\.g[0-9a-f]+$/.exec(version)?.[1];
+
 	return revision === undefined ? undefined : Number(revision);
 };
 

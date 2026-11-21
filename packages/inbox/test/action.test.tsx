@@ -77,10 +77,13 @@ beforeEach(() => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		calls.push(url);
+
 		if (!new URL(url).pathname.endsWith("/reply")) {
 			return new Response(null, { status: 404 });
 		}
+
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 		return Response.json({ ...action, status: "closed" });
 	});
 });
@@ -193,6 +196,7 @@ describe("the steps", () => {
 		const caught = (event: ErrorEvent) => errors.push(event.error);
 		window.addEventListener("error", caught);
 		const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+
 		try {
 			show(action);
 			await user.click(within(codeBlock()).getByRole("button", { name: /Copy/ }));
@@ -291,9 +295,11 @@ describe("the dock", () => {
 		show(action);
 		await user.type(comment(), "sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH");
 		const warning = screen.getByRole("status");
+
 		const classes = [warning, ...warning.querySelectorAll("*")]
 			.map((element) => element.getAttribute("class") ?? "")
 			.join(" ");
+
 		expect(classes).toContain("border-(--loopback-caution-edge,#f2b65a40)");
 		expect(classes).toContain("bg-(--loopback-caution,#f2b65a14)");
 		expect(classes).toContain("text-(--loopback-caution-mark,#f2b65a)");

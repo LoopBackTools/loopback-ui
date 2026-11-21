@@ -95,6 +95,7 @@ describe("the line a result shows", () => {
 			],
 			status: "awaiting_human",
 		};
+
 		expect(text(matchedLine(followedUp, "neon", "me"))).toBe(
 			"Neon keeps seven days on the Scale plan.",
 		);
@@ -116,6 +117,7 @@ describe("the line a result shows", () => {
 			},
 			thread: [],
 		};
+
 		expect(text(matchedLine(update, "neon", "me"))).toBe("Neon branches now back every preview!");
 	});
 
@@ -130,6 +132,7 @@ describe("the line a result shows", () => {
 			},
 			thread: [],
 		};
+
 		expect(text(matchedLine(update, "neon", "me"))).toBe("Moved to Neon, on the Scale plan");
 	});
 
@@ -151,6 +154,7 @@ describe("the line a result shows", () => {
 			"neon",
 			"me",
 		);
+
 		expect(text(line)).toBe(
 			"Point the app at the Neon console and run the migrations against Neon first.",
 		);
@@ -185,6 +189,7 @@ describe("the line a result shows", () => {
 	it("keeps a long line to 120 characters, ending at a word, the word it found in it", () => {
 		const long =
 			"Every webhook the queue retries waits twice as long as the last one did, up to a minute, and the last of them is written to the Neon dead letters table for a week before anyone looks";
+
 		const update: UpdateAsk = {
 			...neonAction,
 			kind: "update",
@@ -192,6 +197,7 @@ describe("the line a result shows", () => {
 			prompt: { title: "Retries", body: long },
 			thread: [],
 		};
+
 		const line = text(matchedLine(update, "neon", "me")) ?? "";
 		expect(line.length).toBeLessThanOrEqual(120);
 		expect(hits(matchedLine(update, "neon", "me"))).toEqual(["Neon"]);

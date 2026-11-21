@@ -30,9 +30,11 @@ export function InboxProvider({
 /** The client the nearest `InboxProvider` holds. */
 export const useClient = (): InboxClient => {
 	const client = use(ClientContext);
+
 	if (client === null) {
 		throw new Error("Loopback's inbox renders inside an <InboxProvider>.");
 	}
+
 	return client;
 };
 
@@ -76,9 +78,11 @@ export const FocusTaken = createContext<{ readonly current: boolean }>({ current
 
 export const useNavigation = (): InboxNavigation => {
 	const navigation = use(NavigationContext);
+
 	if (navigation === null) {
 		throw new Error("Loopback's inbox needs its navigation.");
 	}
+
 	return navigation;
 };
 
@@ -93,6 +97,7 @@ export function AskLink({
 	...props
 }: ComponentProps<"a"> & { readonly ask: AskRef }) {
 	const { hrefFor, onSelect } = useNavigation();
+
 	return (
 		<a
 			{...props}
@@ -100,9 +105,11 @@ export function AskLink({
 			onClick={(event) => {
 				onClick?.(event);
 				const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+
 				if (event.defaultPrevented || event.button !== 0 || modified) {
 					return;
 				}
+
 				event.preventDefault();
 				onSelect(refOf(ask));
 			}}
@@ -146,6 +153,7 @@ export const useRailWhile = (active: boolean): void => {
 		if (!active || fold === null) {
 			return undefined;
 		}
+
 		return fold();
 	}, [active, fold]);
 };
@@ -200,6 +208,7 @@ export const SearchContext = createContext<SearchState>({
  */
 export const useSearch = (): Search => {
 	const { open, start, close } = use(SearchContext);
+
 	return { open, start, close };
 };
 
@@ -218,6 +227,7 @@ export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 		const listener = (event: KeyboardEvent) => {
 			const target = event.target;
 			const onPage = target === document.body || target === document.documentElement;
+
 			const outside =
 				root?.current !== null &&
 				root?.current !== undefined &&
@@ -225,11 +235,14 @@ export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 				target instanceof Node &&
 				!onPage &&
 				!root.current.contains(target);
+
 			if (!outside) {
 				onKey(event);
 			}
 		};
+
 		window.addEventListener("keydown", listener);
+
 		return () => window.removeEventListener("keydown", listener);
 	}, undefined);
 };

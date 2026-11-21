@@ -36,10 +36,12 @@ const CONNECTION = {
 /** Goes where a menu item goes, or does what it does. */
 const useChoose = () => {
 	const navigate = useNavigate();
+
 	return (item: MenuItem) => {
 		if (item.to !== undefined) {
 			void navigate(item.to);
 		}
+
 		void item.onSelect?.();
 	};
 };
@@ -55,11 +57,14 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 			: summary.people === 1
 				? "Just you"
 				: `${summary.people} people`;
+
 	const waiting =
 		open || summary.waiting === undefined || summary.waiting === 0 ? undefined : summary.waiting;
+
 	if (people === undefined && waiting === undefined) {
 		return null;
 	}
+
 	return (
 		<span className="truncate text-[14px] leading-[19px] text-kumo-subtle">
 			{people}
@@ -105,6 +110,7 @@ const SwitcherTrigger = forwardRef<
 		)}
 	</button>
 ));
+
 SwitcherTrigger.displayName = "SwitcherTrigger";
 
 /**
@@ -127,13 +133,16 @@ function WorkspaceSwitcher({
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
 	const [making, setMaking] = useState(false);
+
 	if (list.length < 2 && create === undefined && items.length === 0) {
 		return null;
 	}
+
 	const current = list.find((candidate) => candidate.id === workspace) ?? {
 		id: workspace,
 		name: "Workspace",
 	};
+
 	return (
 		<>
 			<DropdownMenu>
@@ -228,6 +237,7 @@ const AccountTrigger = forwardRef<
 		)}
 	</button>
 ));
+
 AccountTrigger.displayName = "AccountTrigger";
 
 /**
@@ -247,6 +257,7 @@ export function Account({
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
 	const { name, signOut } = signedIn;
+
 	const leave =
 		signOut === undefined
 			? undefined
@@ -254,6 +265,7 @@ export function Account({
 					await signOut();
 					await navigate("/");
 				};
+
 	return (
 		<DropdownMenu>
 			<DropdownMenu.Trigger render={<AccountTrigger name={name} compact={collapsed} />} />
@@ -307,6 +319,7 @@ function Bell({
 		: enabled
 			? "Turn notifications off"
 			: "Notify me when an agent asks";
+
 	return (
 		<Tooltip
 			side={side}
@@ -349,12 +362,15 @@ export function Header({
 	const inbox = useInbox();
 	const notifications = useNotifications();
 	const { collapsed } = useSidebar();
+
 	const open = useCallback(
 		(ask: AskRef) => void navigate(workspacePath(workspace, ask)),
 		[navigate, workspace],
 	);
+
 	useAttention(inbox, notifications.enabled, open);
 	const connection = CONNECTION[inbox.status];
+
 	const bell = notifications.supported ? (
 		<Bell
 			enabled={notifications.enabled}

@@ -27,6 +27,7 @@ const THURSDAY_MORNING = new Date(2026, 10, 19, 9, 0);
  */
 const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 	const asked = new Date(now.getTime() - 2 * 60_000).toISOString();
+
 	return {
 		id: "q1",
 		kind: "question",
@@ -60,6 +61,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 
 /** What the person sent that changes something, with its body: every request but a read. */
 let sent: Array<{ url: string; method: string; body: unknown }> = [];
+
 /** How Loopback answers each request but `whoami`, by its method and path, given its body. */
 let answers = new Map<string, (body: Json | undefined) => Response | Promise<Response>>();
 
@@ -72,14 +74,18 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
+
 		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a request's body may be any BodyInit, and its type is the only way to tell a string
 		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Json) : undefined;
+
 		if (method !== "GET") {
 			sent.push({ url, method, body });
 		}
+
 		return await (answers.get(`${method} ${path}`) ?? notFound)(body);
 	});
 
@@ -137,6 +143,7 @@ const live = (...open: Array<QuestionAsk>): InboxState => ({ status: "live", ope
 /** The tab's title and notifications, as the app's header keeps them with `useAttention`. */
 function Attention() {
 	useAttention(useInbox(), true, () => {});
+
 	return null;
 }
 
@@ -145,6 +152,7 @@ function Navigated({ initial }: { readonly initial: string | null }) {
 	const [selected, setSelected] = useState<AskRef | null>(
 		initial === null ? null : { id: initial, owner: ME.id },
 	);
+
 	return (
 		<Inbox selected={selected} onSelect={setSelected} hrefFor={(ask) => `/w/acme/asks/${ask.id}`} />
 	);
@@ -164,9 +172,11 @@ const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, opened: s
 const section = (title: string): HTMLElement => {
 	const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
 	const element = found.closest("section");
+
 	if (element === null) {
 		throw new Error(`No section is headed "${title}".`);
 	}
+
 	return element;
 };
 
@@ -175,9 +185,11 @@ const row = (name: string): HTMLElement => {
 	const link = within(screen.getByRole("navigation", { name: "Asks" }))
 		.getByText(name)
 		.closest("a");
+
 	if (link === null) {
 		throw new Error(`No row is named "${name}".`);
 	}
+
 	return link;
 };
 
@@ -393,9 +405,11 @@ describe("a snoozed ask", () => {
 		vi.spyOn(document, "hasFocus").mockReturnValue(false);
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date(2026, 10, 19, 8, 59, 59));
+
 		const ask = postgres(new Date(2026, 10, 19, 8, 59, 59), {
 			snoozedUntil: new Date(2026, 10, 19, 9, 0, 10).toISOString(),
 		});
+
 		showInbox(feed(live(ask)), null);
 		await act(() => vi.advanceTimersByTimeAsync(0));
 		expect(section("Snoozed")).toContainElement(row(HOST_QUESTION));

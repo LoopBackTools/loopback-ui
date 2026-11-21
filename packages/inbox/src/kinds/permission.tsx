@@ -59,6 +59,7 @@ export interface ShownInput {
 const fieldsOf = (input: string): JsonObject | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
+
 		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads the hook's JSON a field at a time, as the server does: a schema would refuse what this shows
 		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
 			? (parsed as JsonObject)
@@ -79,21 +80,28 @@ const fieldsOf = (input: string): JsonObject | undefined => {
  */
 export const shownInput = (request: PermissionRequest): ShownInput => {
 	const fields = fieldsOf(request.input);
+
 	if (fields === undefined) {
 		return { rows: [], whole: request.input };
 	}
+
 	const { tool } = request;
 	const taken = new Set<string>();
+
 	/** A string field of the input, taken out of the rows where it is one. */
 	const take = (name: string): string | undefined => {
 		const value = fields[name];
+
 		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads the hook's JSON a field at a time, as the server does: a schema would refuse what this shows
 		if (typeof value !== "string") {
 			return undefined;
 		}
+
 		taken.add(name);
+
 		return value;
 	};
+
 	const command = tool === "Bash" ? take("command") : undefined;
 	const why = command === undefined ? undefined : take("description");
 	const file = tool === "Edit" || tool === "Write" ? take("file_path") : undefined;
@@ -102,27 +110,35 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
 	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
 	const url = tool === "WebFetch" ? take("url") : undefined;
 	const parts: Mutable<Omit<ShownInput, "rows">> = {};
+
 	if (command !== undefined) {
 		parts.command = command;
 	}
+
 	if (why !== undefined) {
 		parts.why = why;
 	}
+
 	if (file !== undefined) {
 		parts.file = file;
 	}
+
 	if (before !== undefined) {
 		parts.before = before;
 	}
+
 	if (after !== undefined) {
 		parts.after = after;
 	}
+
 	if (content !== undefined) {
 		parts.content = content;
 	}
+
 	if (url !== undefined) {
 		parts.url = url;
 	}
+
 	return {
 		...parts,
 		rows: Object.entries(fields)
@@ -141,10 +157,13 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
  */
 export const pathShown = (file: string, cwd: string): string => {
 	const base = cwd.replace(/[\\/]+$/, "");
+
 	if (base === "" || !file.startsWith(`${base}/`)) {
 		return file;
 	}
+
 	const folder = base.split(/[\\/]+/).findLast((part) => part !== "") ?? base;
+
 	return `${folder}/${file.slice(base.length + 1)}`;
 };
 
@@ -203,6 +222,7 @@ function Part({
 	readonly children: ReactNode;
 }) {
 	const id = useId();
+
 	return (
 		<section aria-labelledby={id} className={`flex flex-col ${gap}`}>
 			<h2 className="flex flex-wrap items-center gap-x-2.5">
@@ -316,11 +336,14 @@ export function ToolCall({
 	const { command, why, file, before, after, content, url, rows, whole } = shown;
 	const path = file === undefined ? undefined : pathShown(file, permission.cwd);
 	const edit = file !== undefined && (before !== undefined || after !== undefined);
+
 	const diff = useMemo(
 		() => (edit ? replaceDiff(before ?? "", after ?? "", file) : ""),
 		[edit, before, after, file],
 	);
+
 	const drawn = command !== undefined || file !== undefined || url !== undefined;
+
 	return (
 		<div className="flex flex-col gap-4 pt-[18px] [overflow-wrap:anywhere] md:gap-5 md:pt-6">
 			{command === undefined ? null : (
@@ -383,6 +406,7 @@ export function PermissionHead({
 	readonly under?: ReactNode;
 }) {
 	const question = ask.prompt.questions[0]?.question ?? headline(ask);
+
 	return (
 		<header className="flex flex-col">
 			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
@@ -440,6 +464,7 @@ export function PermissionView({
 	if (ask.status === "awaiting_human") {
 		return <Answering ask={ask} onReplied={onReplied} />;
 	}
+
 	return <Settled ask={ask} />;
 }
 
@@ -450,6 +475,7 @@ export function PermissionView({
 function Settled({ ask }: { readonly ask: PermissionAsk }) {
 	const wide = useWide();
 	const { decide } = useMoves(ask);
+
 	return (
 		<Frame>
 			<PermissionHead ask={ask} />
@@ -484,33 +510,44 @@ function Answering({
 			version: ask.version,
 			answers: [{ question: key, selected: [choice] }],
 		};
+
 		if (comment !== "") {
 			body.comment = comment;
 		}
+
 		return body;
 	};
+
 	const reply = async (move: string, body: ReplyBody) => {
 		if (await send(move, body)) {
 			setWords("");
 		}
 	};
+
 	// An allow carries no message to Claude Code, so it won't go while the box has words it would
 	// drop, as an approval won't drop a reply's (`approvalProblem`): they go with Deny or Ask back.
 	const allow = () => {
 		if (said !== "") {
 			refuse("Your words go with Deny or Ask back.");
+
 			return;
 		}
+
 		void reply("allow", answer(ALLOW, ""));
 	};
+
 	const deny = () => void reply("deny", answer(DENY, said));
+
 	const askBack = () => {
 		if (said === "") {
 			box.current?.focus();
+
 			return;
 		}
+
 		void reply("ask", { outcome: "follow_up", question: said });
 	};
+
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" });
 	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
 	useSendKey(decide ? (denying ? deny : allow) : denying ? askBack : null, busy);
@@ -528,6 +565,7 @@ function Answering({
 			Allow
 		</DockButton>
 	);
+
 	const denyButton = (
 		<DockButton
 			key="deny"
@@ -541,6 +579,7 @@ function Answering({
 			Deny
 		</DockButton>
 	);
+
 	return (
 		<Frame
 			dock={

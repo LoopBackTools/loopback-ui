@@ -72,6 +72,7 @@ describe("reading a diff", () => {
 -insert 1;
 +insert 2;
 `;
+
 		const [file, seed, ...rest] = parseDiff(sql);
 		expect(rest).toEqual([]);
 		expect(file?.path).toBe("schema.sql");
@@ -101,6 +102,7 @@ rename to b.ts
 -export const a = 1;
 +export const b = 1;
 `;
+
 		const [deleted, renamed] = parseDiff(diff);
 		expect(deleted).toMatchObject({ path: "old.ts", removed: 1 });
 		expect(renamed).toMatchObject({ path: "b.ts", from: "a.ts" });

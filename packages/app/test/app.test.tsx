@@ -51,6 +51,7 @@ const clientWith = (
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
 ): LoopbackApi & AudienceApi => {
 	const state: InboxState = { status, open, recent: [] };
+
 	return {
 		more: () => Effect.void,
 		groups: Effect.die("unused"),
@@ -81,9 +82,11 @@ const clientWith = (
 const held = <A,>(initial: A) => {
 	let value = initial;
 	const listeners = new Set<() => void>();
+
 	return {
 		set: (next: A) => {
 			value = next;
+
 			for (const listener of listeners) {
 				listener();
 			}
@@ -92,6 +95,7 @@ const held = <A,>(initial: A) => {
 			useSyncExternalStore(
 				(listener) => {
 					listeners.add(listener);
+
 					return () => listeners.delete(listener);
 				},
 				() => value,
@@ -129,6 +133,7 @@ const deployment = ({
 } = {}) => {
 	const session = held<SignedIn | null | undefined>(signedIn);
 	const clients = new Map<string, LoopbackApi & AudienceApi>();
+
 	const clientFor = vi.fn<(workspace: string) => LoopbackApi & AudienceApi>((workspace) => {
 		const client =
 			clients.get(workspace) ??
@@ -138,9 +143,12 @@ const deployment = ({
 				connection,
 				whoami,
 			);
+
 		clients.set(workspace, client);
+
 		return client;
 	});
+
 	const signing: Mutable<LoopbackAppOptions["session"]> = {
 		useSignedIn: session.use,
 		SignIn: ({ next }) => (
@@ -149,23 +157,31 @@ const deployment = ({
 			</button>
 		),
 	};
+
 	if (continueAt !== undefined) {
 		signing.continueAt = continueAt;
 	}
+
 	const listing: Mutable<Pick<LoopbackAppOptions["workspaces"], "useList" | "usePreferred">> = {
 		useList: () => workspaces,
 	};
+
 	if (preferred !== undefined) {
 		listing.usePreferred = () => preferred;
 	}
+
 	const spaces: Mutable<LoopbackAppOptions["workspaces"]> = { ...listing, useClient: clientFor };
+
 	if (create !== undefined) {
 		spaces.create = create;
 	}
+
 	const options: Mutable<LoopbackAppOptions> = { session: signing, workspaces: spaces };
+
 	if (extensions !== undefined) {
 		options.extensions = extensions;
 	}
+
 	return { options, session, clientFor };
 };
 
@@ -173,6 +189,7 @@ const deployment = ({
 const open = (options: LoopbackAppOptions, path: string) => {
 	window.history.replaceState(null, "", path);
 	const App = createLoopbackApp(options);
+
 	return render(
 		<RegistryProvider>
 			<App />
@@ -256,10 +273,12 @@ describe("the app", () => {
 
 	it("opens the ask a link names by its owner and id, and links each ask so", async () => {
 		const user = userEvent.setup();
+
 		const asks = [
 			{ ...ask("q1", "Ada's question?"), owner: "ada" },
 			{ ...ask("q1", "Bea's question?"), owner: "bea" },
 		];
+
 		open(deployment({ asks }).options, "/w/acme/asks/q1?owner=bea");
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Bea's question?");
 		const row = screen.getByRole("link", { name: /Ada's question\?/ });
@@ -282,6 +301,7 @@ describe("the app", () => {
 	it("offers a new workspace to someone in none, named and with the deployment's choices", async () => {
 		const user = userEvent.setup();
 		const make = vi.fn<CreateWorkspace["make"]>(async () => "acme");
+
 		const create: CreateWorkspace = {
 			make,
 			choices: [
@@ -296,6 +316,7 @@ describe("the app", () => {
 				},
 			],
 		};
+
 		const { options } = deployment({ workspaces: [], create });
 		open(options, "/");
 		await user.click(await screen.findByRole("button", { name: "New workspace" }));
@@ -345,6 +366,7 @@ describe("the app", () => {
 		const { options } = deployment({
 			extensions: { pages: [{ path: "/terms", Page: () => <h1>Terms</h1>, signedIn: false }] },
 		});
+
 		open(options, "/terms");
 		expect(await screen.findByRole("heading", { name: "Terms" })).toBeInTheDocument();
 		expect(screen.queryByText("Nothing here")).not.toBeInTheDocument();
@@ -406,9 +428,11 @@ describe("the header", () => {
 		const requestPermission = vi.fn<() => Promise<NotificationPermission>>();
 		vi.stubGlobal("Notification", { permission: "denied", requestPermission });
 		open(deployment().options, "/w/acme");
+
 		const bell = await screen.findByRole("button", {
 			name: "Notifications are blocked in this browser's settings",
 		});
+
 		await user.click(bell);
 		expect(requestPermission).not.toHaveBeenCalled();
 		expect(bell).toHaveAttribute("aria-pressed", "false");
@@ -488,12 +512,14 @@ describe("the list's foot and the rail", () => {
 describe("the workspace switcher", () => {
 	it("says how many people are in each workspace, and what waits in the others", async () => {
 		const user = userEvent.setup();
+
 		const { options } = deployment({
 			workspaces: [
 				{ ...ACME, people: 4, waiting: 3 },
 				{ ...BETA, people: 1, waiting: 2 },
 			],
 		});
+
 		open(options, "/w/acme");
 		const trigger = await screen.findByRole("button", { name: "Workspace: Acme" });
 		// What waits in the workspace open is in its list already.
@@ -537,6 +563,7 @@ describe("pages beside the list", () => {
 			],
 			Banner: () => <p>Add a passkey</p>,
 		};
+
 		open(deployment({ extensions }).options, "/w/acme/settings");
 		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
 		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
@@ -555,6 +582,7 @@ describe("pages beside the list", () => {
 				],
 			},
 		});
+
 		open(options, "/account");
 		expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
 		expect(clientFor).toHaveBeenLastCalledWith("beta");
@@ -578,6 +606,7 @@ describe("pages beside the list", () => {
 				],
 			},
 		});
+
 		open(options, "/account");
 		expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
 		expect(screen.getByText("Delete your account")).toBeInTheDocument();
@@ -597,12 +626,14 @@ describe("pages beside the list", () => {
 describe("a deployment's own", () => {
 	it("pages, menu items and banner sit in the app", async () => {
 		const user = userEvent.setup();
+
 		const extensions: Extensions = {
 			pages: [{ path: "/account", Page: () => <h1>Your account</h1>, signedIn: true }],
 			accountMenu: [{ label: "Your account", icon: Person, to: "/account" }],
 			workspaceMenu: (workspace) => [{ label: "Members", to: `/w/${workspace}/members` }],
 			Banner: ({ workspace }) => <p>Add a passkey to {workspace}</p>,
 		};
+
 		open(deployment({ extensions }).options, "/w/acme");
 		expect(await screen.findByText("Add a passkey to acme")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Account: Ada" }));
@@ -658,6 +689,7 @@ describe("a deployment's cover", () => {
 				},
 			],
 		};
+
 		open(deployment({ extensions }).options, "/w/acme/settings");
 		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
 		expect(screen.queryByText("Your agents are waiting")).toBeNull();
@@ -665,12 +697,15 @@ describe("a deployment's cover", () => {
 
 	it("is asked for the workspace on screen", async () => {
 		const asked: Array<string> = [];
+
 		const extensions: Extensions = {
 			useCover: (workspace) => {
 				asked.push(workspace);
+
 				return undefined;
 			},
 		};
+
 		open(deployment({ extensions }).options, "/w/acme");
 		await screen.findByRole("heading", { name: "A question in acme?" });
 		expect(new Set(asked)).toEqual(new Set(["acme"]));

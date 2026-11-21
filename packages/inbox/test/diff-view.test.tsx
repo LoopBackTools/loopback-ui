@@ -99,6 +99,7 @@ describe("a review's diffs", () => {
 		const file = screen.getByRole("region", { name: "src/webhooks/retry.ts" });
 		const code = [...file.querySelectorAll("code")];
 		expect(code).toHaveLength(4);
+
 		for (const line of code) {
 			expect(line.children).toHaveLength(0);
 			expect(line.className).toMatch(/--loopback-diff-(added-)?text/);

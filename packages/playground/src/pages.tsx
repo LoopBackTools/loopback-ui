@@ -36,6 +36,7 @@ export function Settings() {
 	const [sharing, setSharing] = useState(false);
 	const [invite, setInvite] = useState("member");
 	const [confirm, setConfirm] = useState("");
+
 	return (
 		<Page
 			back={{ to: workspacePath(workspace), label: "Back to the inbox" }}

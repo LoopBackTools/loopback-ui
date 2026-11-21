@@ -42,6 +42,7 @@ describe("a card page", () => {
 				</Action>
 			</CardPage>,
 		);
+
 		expect(screen.getByRole("main")).toBeInTheDocument();
 		expect(screen.getByRole("heading", { level: 1, name: "Check your email" })).toBeInTheDocument();
 		expect(screen.getByText("sam@bisonlabs.dev").tagName).toBe("STRONG");
@@ -158,6 +159,7 @@ describe("fields", () => {
 
 function Sharing() {
 	const [on, setOn] = useState(false);
+
 	return <Switch label="Share questions and answers" checked={on} onChange={setOn} />;
 }
 
@@ -278,9 +280,11 @@ describe("rows and a notice", () => {
 				</Action>
 			</Notice>,
 		);
+
 		const notice = screen.getByRole("region", {
 			name: "Your agents are out of free asks until Monday",
 		});
+
 		// Sized by the card, not the window: a card beside the list on a wide screen can be narrow.
 		expect(notice).toHaveClass("@container");
 		const buttons = screen.getByRole("button", { name: "Subscribe" }).parentElement;
@@ -347,6 +351,7 @@ describe("a box to copy from", () => {
 		const failures: Array<unknown> = [];
 		const failed = (cause: unknown) => failures.push(cause);
 		process.on("unhandledRejection", failed);
+
 		try {
 			render(<CopyBox text="claude mcp add loopback" command />);
 			await user.click(screen.getByRole("button", { name: "Copy" }));
@@ -357,6 +362,7 @@ describe("a box to copy from", () => {
 			expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
 		} finally {
 			process.off("unhandledRejection", failed);
+
 			if (had === undefined) {
 				Reflect.deleteProperty(navigator, "clipboard");
 			} else {

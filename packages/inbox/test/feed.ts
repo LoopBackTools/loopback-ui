@@ -34,6 +34,7 @@ export class FeedSocket {
 
 	close() {
 		this.readyState = 3;
+
 		for (const listener of this.listeners.get("close") ?? []) {
 			listener({});
 		}
@@ -47,9 +48,11 @@ export class FeedSocket {
 
 	static of(feed: string): FeedSocket {
 		const socket = FeedSocket.opened.findLast((each) => each.feed === feed);
+
 		if (socket === undefined) {
 			throw new Error(`No socket follows the ${feed} feed.`);
 		}
+
 		return socket;
 	}
 }
@@ -57,5 +60,6 @@ export class FeedSocket {
 /** A ticket for a feed's socket, named by the feed, as `/events/tickets` answers it in a test. */
 export const ticketFor = (url: string): Response => {
 	const feed = new URL(url).searchParams.get("feed") ?? "own";
+
 	return Response.json({ ticket: feed, expiresAt: new Date(Date.now() + 300_000).toISOString() });
 };

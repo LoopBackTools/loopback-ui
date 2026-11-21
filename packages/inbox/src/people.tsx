@@ -91,6 +91,7 @@ export function Avatar({
 	readonly large?: boolean;
 }) {
 	const name = actor?.name;
+
 	return (
 		<span
 			aria-hidden

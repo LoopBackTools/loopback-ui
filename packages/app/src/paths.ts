@@ -6,9 +6,11 @@ import type { AskRef } from "@loopbacktools/client";
  */
 export const workspacePath = (workspace: string, ask?: AskRef): string => {
 	const space = `/w/${encodeURIComponent(workspace)}`;
+
 	if (ask === undefined) {
 		return space;
 	}
+
 	return `${space}/asks/${encodeURIComponent(ask.id)}?${new URLSearchParams({ owner: ask.owner })}`;
 };
 

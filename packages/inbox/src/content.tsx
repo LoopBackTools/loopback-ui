@@ -106,6 +106,7 @@ function NotesUnder({
 }) {
 	const under = use(UnderContext);
 	const drawn = under === null ? null : under(keys, placed);
+
 	// Where the comments are drawn elsewhere (beside the review, or in a phone's sheet), the words are
 	// underlined and nothing is drawn under them, not even an empty space.
 	return drawn === null || (Array.isArray(drawn) && drawn.length === 0) ? null : (
@@ -143,11 +144,14 @@ const passageComponents: Components = {
 				readonly children?: ReactNode;
 			}) => {
 				const keys = notesOf(node);
+
 				if (keys.length === 0) {
 					return createElement(tag, props, children);
 				}
+
 				const holding = HOLDING.has(tag);
 				const notes = <NotesUnder keys={keys} placed className={holding ? "mt-3" : ""} />;
+
 				return holding ? (
 					createElement(tag, props, children, notes)
 				) : (
@@ -215,14 +219,17 @@ const collapse = (words: string): string => words.replaceAll(/\s+/g, " ").trim()
  */
 const stepping = () => (tree: HastRoot) => {
 	let next = 0;
+
 	const visit = (node: HastNode) => {
 		if (node.type !== "element") {
 			return;
 		}
+
 		if (node.tagName === "li") {
 			const children = node.children.filter(
 				(child) => !(child.type === "element" && child.tagName === "input"),
 			);
+
 			node.properties[STEP] = next;
 			node.properties[STEP_NAME] = collapse(
 				children
@@ -233,12 +240,15 @@ const stepping = () => (tree: HastRoot) => {
 			next += 1;
 			const gathered: Array<HastNode> = [];
 			let words: Array<HastNode> = [];
+
 			const flush = () => {
 				if (words.map(wordsOf).join("").trim() !== "") {
 					gathered.push({ type: "element", tagName: "p", properties: {}, children: words });
 				}
+
 				words = [];
 			};
+
 			for (const child of children) {
 				if (child.type === "element" && BLOCKS.has(child.tagName)) {
 					flush();
@@ -247,13 +257,16 @@ const stepping = () => (tree: HastRoot) => {
 					words.push(child);
 				}
 			}
+
 			flush();
 			node.children = gathered;
 		}
+
 		for (const child of node.children) {
 			visit(child);
 		}
 	};
+
 	for (const child of tree.children) {
 		visit(child);
 	}
@@ -278,6 +291,7 @@ const stepComponents: Components = {
 	li: ({ node, children }) => <Step node={node}>{children}</Step>,
 	pre: ({ node }) => {
 		const command = fencedOf(node);
+
 		return (
 			<figure aria-label="Command" className={`${COPYABLE} md:items-center`}>
 				<pre className="loopback-code min-w-0 flex-1 text-[15px] leading-[22px] font-medium whitespace-pre-wrap text-kumo-default md:text-[16px] md:leading-6">
@@ -293,6 +307,7 @@ const stepComponents: Components = {
 			.map((child) => wordsOf(child).trim())
 			.filter((words) => words !== "")
 			.join("\n\n");
+
 		return (
 			<figure aria-label="Message" className={`${COPYABLE} md:py-3.5`}>
 				<div className="flex min-w-0 flex-1 flex-col gap-3 text-[15px] leading-[22px] text-(--loopback-comment-text,var(--text-color-kumo-default)) md:text-[16px] md:leading-6">
@@ -319,6 +334,7 @@ function Step({
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 	const name = typeof properties[STEP_NAME] === "string" ? properties[STEP_NAME] : "";
 	const on = ticks?.ticked.has(step) === true;
+
 	return (
 		<li
 			data-step={step}
@@ -417,16 +433,20 @@ export function Prose({
 	const steps = ticks !== undefined;
 	const checklists = live && !steps;
 	const title = plan?.title;
+
 	const quoted =
 		under === undefined || steps || checklists
 			? ""
 			: JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+
 	// The words a search looked for, while the ask was opened from its results.
 	const hits = useHits();
 	const looked = hits === null ? "" : [...hits].join(" ");
+
 	const drawn = useMemo(() => {
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as Array<[string, string]>);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
+
 		const own = steps
 			? STEPPING
 			: checklists
@@ -434,10 +454,12 @@ export function Prose({
 				: marked.length === 0
 					? NO_PLUGINS
 					: [marking(marked, QUOTED)];
+
 		// Marked last, once comments have found their words and steps their items.
 		const rehype = looked === "" ? own : [...own, markingWords(new Set(looked.split(" ")))];
 		// A plan's is drawn as `hiddenLines` measures it, from the one definition both use.
 		const pipeline = title === undefined ? undefined : planMarkdown(title);
+
 		return (
 			<Markdown
 				remarkPlugins={pipeline?.remarkPlugins ?? REMARK}
@@ -466,6 +488,7 @@ export function Prose({
 			</Markdown>
 		);
 	}, [text, quoted, steps, checklists, title, looked]);
+
 	return (
 		<div className={`loopback-markdown ${title === undefined ? "" : "loopback-plan"} ${className}`}>
 			<UnderContext value={under ?? null}>
@@ -509,10 +532,12 @@ function CodeBlock({
 				: { onLine: (line: number, extend: boolean) => onLine(line, "new", extend, 0) },
 		[onLine],
 	);
+
 	const marks = useMemo(
 		() => (marked === undefined ? {} : { marked: (line: number) => marked(line, "new", 0) }),
 		[marked],
 	);
+
 	return (
 		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
 			<div className="flex min-h-8 items-center gap-3">
@@ -549,19 +574,25 @@ export function BlockView({
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
 	const picks: Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
+
 	if (onLine !== undefined) {
 		picks.onLine = onLine;
 	}
+
 	if (marked !== undefined) {
 		picks.marked = marked;
 	}
+
 	const quoted: Mutable<Pick<BlockHooks, "marks" | "under">> = {};
+
 	if (marks !== undefined) {
 		quoted.marks = marks;
 	}
+
 	if (under !== undefined) {
 		quoted.under = under;
 	}
+
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (

@@ -35,6 +35,7 @@ const keptTicks =
 			readonly version?: Json;
 			readonly items?: Json;
 		};
+
 		return on === version && Array.isArray(items)
 			? {
 					version,
@@ -52,6 +53,7 @@ const useTicks = (ask: ActionAsk): readonly [Ticks, () => void] => {
 	const empty = useMemo((): KeptTicks => ({ version: ask.version, items: [] }), [ask.version]);
 	const [kept, keep] = useDraft(draftKey(ask, "ticks"), keptTicks(ask.version), empty);
 	const ticked = new Set(kept.items);
+
 	const toggle = (item: number) =>
 		keep({
 			version: ask.version,
@@ -59,6 +61,7 @@ const useTicks = (ask: ActionAsk): readonly [Ticks, () => void] => {
 				? kept.items.filter((each) => each !== item)
 				: [...kept.items, item].toSorted((a, b) => a - b),
 		});
+
 	return [{ ticked, toggle }, () => keep(empty)];
 };
 
@@ -114,6 +117,7 @@ const useStepCount = (steps: string | undefined) => {
 			steps === undefined ? 0 : (drawn.current?.querySelectorAll("[data-step]").length ?? 0),
 		);
 	}, [steps]);
+
 	return [drawn, count] as const;
 };
 
@@ -133,6 +137,7 @@ export function ActionView({
 	if (ask.status === "awaiting_human") {
 		return <Doing ask={ask} onReplied={onReplied} />;
 	}
+
 	return <Settled ask={ask} />;
 }
 
@@ -143,6 +148,7 @@ export function ActionView({
 function Settled({ ask }: { readonly ask: ActionAsk }) {
 	const [ticks] = useTicks(ask);
 	const { steps } = ask.prompt;
+
 	return (
 		<Frame>
 			<ActionHead ask={ask} />
@@ -181,9 +187,11 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		if (!focusBox.current) {
 			return;
 		}
+
 		focusBox.current = false;
 		box.current?.focus();
 	}, undefined);
+
 	const turn = (asking: boolean) => {
 		focusBox.current = true;
 		setCant(asking);
@@ -193,34 +201,44 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		setComment("");
 		untick();
 	};
+
 	const reply = async (key: string, body: ReplyBody, after: () => void) => {
 		if (await send(key, body)) {
 			after();
 		}
 	};
+
 	const done = () => {
 		const body: Mutable<Extract<ReplyBody, { readonly outcome: "done" }>> = {
 			outcome: "done",
 			version: ask.version,
 		};
+
 		if (words !== "") {
 			body.note = words;
 		}
+
 		void reply("done", body, clear);
 	};
+
 	const cantDo = () => {
 		if (words === "") {
 			return;
 		}
+
 		void reply("cant", { outcome: "cant_do", version: ask.version, reason: words }, clear);
 	};
+
 	const askBack = () => {
 		if (words === "") {
 			box.current?.focus();
+
 			return;
 		}
+
 		void reply("ask", { outcome: "follow_up", question: words }, () => setComment(""));
 	};
+
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
 	// Someone who can't say Done asks back with ⌘↵ once they've written something to ask.
 	const asking = !decide && words !== "";

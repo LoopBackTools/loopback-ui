@@ -36,34 +36,44 @@ const keyLike = (run: string): boolean =>
 /** How many bits a character of `run` carries, by how often each of its characters comes up. */
 const entropy = (run: string): number => {
 	const counts = new Map<string, number>();
+
 	for (const character of run) {
 		counts.set(character, (counts.get(character) ?? 0) + 1);
 	}
+
 	let bits = 0;
+
 	for (const count of counts.values()) {
 		const share = count / run.length;
 		bits -= share * Math.log2(share);
 	}
+
 	return bits;
 };
 
 /** Every stretch of `text` that reads as a secret, by where it starts and ends. */
 const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
 	const found: Array<readonly [number, number]> = [];
+
 	for (const pattern of SECRET_PATTERNS) {
 		for (const match of text.matchAll(pattern)) {
 			found.push([match.index, match.index + match[0].length]);
 		}
 	}
+
 	// Links blanked out, each character for a space, so a run's place is still its place in `text`.
 	const unlinked = text.replaceAll(LINK, (link) => " ".repeat(link.length));
+
 	for (const match of unlinked.matchAll(RUN)) {
 		const run = match[0];
+
 		if (COMMIT.test(run) || !keyLike(run) || entropy(run) < 3.5) {
 			continue;
 		}
+
 		found.push([match.index, match.index + run.length]);
 	}
+
 	return found;
 };
 
@@ -88,13 +98,17 @@ export const withoutSecrets = (text: string): string => {
 	const stretches = secretsIn(text).toSorted(([a], [b]) => a - b);
 	let kept = "";
 	let from = 0;
+
 	for (const [start, end] of stretches) {
 		if (start > from) {
 			kept += text.slice(from, start);
 		}
+
 		from = Math.max(from, end);
 	}
+
 	kept += text.slice(from);
+
 	return kept
 		.replaceAll(/[ \t]{2,}/g, " ")
 		.replaceAll(/[ \t]+$/gm, "")

@@ -6,6 +6,7 @@ import { fileAtom } from "../src/state.ts";
 
 /** The engine's own collector, which tests otherwise can't call. */
 setFlagsFromString("--expose_gc");
+
 const collect = runInNewContext("gc") as () => void;
 
 /** Lets the engine collect what nothing holds: a weak reference lasts until its job has ended. */

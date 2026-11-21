@@ -25,13 +25,17 @@ export const packReleaseAt = async (
 	pack: (options: PackOptions) => ReturnType<typeof packRelease> | Promise<undefined> = packRelease,
 ): Promise<void> => {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
+
 	if (server === undefined) {
 		throw new PackRefusalError("vendor/SOURCE pins no server line");
 	}
+
 	const refused = releaseRefusal(server);
+
 	if (refused !== undefined) {
 		throw new PackRefusalError(refused);
 	}
+
 	await pack(uiLine(root));
 };
 
@@ -42,6 +46,7 @@ if (import.meta.main) {
 		if (!(error instanceof PackRefusalError)) {
 			throw error;
 		}
+
 		// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
 		console.error(`pack-release: ${error.message}`);
 		process.exitCode = 1;

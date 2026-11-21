@@ -70,6 +70,7 @@ const answerLine = (answer: QuestionAnswer): string =>
 /** Words the person wrote, when they wrote any: what follows a turn's title. */
 const withBody = (title: string, ...bodies: ReadonlyArray<string | undefined>) => {
 	const body = bodies.filter(hasWords).join("\n\n");
+
 	return body === "" ? { title } : { title, body };
 };
 
@@ -84,15 +85,18 @@ const said = (reply: Reply, who: string): Said => {
 	switch (reply.outcome) {
 		case "answered": {
 			const [only, ...more] = reply.answers;
+
 			if (only === undefined || more.length > 0) {
 				return withBody(`${who} answered`, ...reply.answers.map(answerLine), reply.comment);
 			}
+
 			return withBody(
 				only.selected.length === 0 ? `${who} answered` : `${who} chose ${only.selected.join(", ")}`,
 				only.text,
 				reply.comment,
 			);
 		}
+
 		case "approved":
 			return withBody(`${who} approved`, reply.comment);
 		case "changes_requested":
@@ -121,13 +125,17 @@ const agentSaid = (entry: Extract<Entry, { readonly author: "agent" }>): string 
 
 function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
 	const me = useMe();
+
 	if (entry.author === "agent") {
 		const message = agentSaid(entry);
+
 		return message === "" ? null : (
 			<AgentSaid message={message} at={entry.at} now={now} changed={entry.replaced !== undefined} />
 		);
 	}
+
 	const { title, body } = said(entry.reply, whoIs(entry.by, me));
+
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
 }
 
@@ -164,6 +172,7 @@ export function Thread({
 	const now = useNow();
 	const change = changeShown ? lastChange(ask) : undefined;
 	const cant = changeShown ? cantBefore(ask) : undefined;
+
 	const turns = ask.thread.filter(
 		(entry) =>
 			(entry.author === "human" || agentSaid(entry) !== "") &&
@@ -174,6 +183,7 @@ export function Thread({
 				entry.replaced === undefined ||
 				entry.at !== change.at),
 	);
+
 	return (
 		<>
 			{turns.length === 0 ? null : (

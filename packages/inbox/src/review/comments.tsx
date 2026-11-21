@@ -39,14 +39,18 @@ const KEPT = 32;
 
 const wordsOf = (text: string): string => {
 	const kept = readText.get(text);
+
 	if (kept !== undefined) {
 		return kept;
 	}
+
 	const words = plainText(text);
 	readText.set(text, words);
+
 	if (readText.size > KEPT) {
 		readText.delete(readText.keys().next().value ?? text);
 	}
+
 	return words;
 };
 
@@ -59,15 +63,19 @@ const depthIn = (block: Block | undefined, on: Anchor): number => {
 	if (on.quote !== undefined && block?.type === "markdown") {
 		return Math.max(wordsOf(block.text).indexOf(on.quote.replaceAll(/\s+/g, " ").trim()), 0);
 	}
+
 	if (on.lines !== undefined) {
 		return on.lines.start;
 	}
+
 	if (on.time !== undefined) {
 		return on.time;
 	}
+
 	if (on.point !== undefined) {
 		return on.point.y;
 	}
+
 	return -1;
 };
 
@@ -83,9 +91,11 @@ export const commentsOf = (
 	me: string | undefined,
 ): ReadonlyArray<Placed> => {
 	const { content } = ask.prompt;
+
 	const sent = tree.notes.map((note): Placed => {
 		const [first] = note.turns;
 		const block = note.version < ask.version ? placeOf(note, content) : note.on.block;
+
 		return {
 			id: note.id,
 			note,
@@ -96,6 +106,7 @@ export const commentsOf = (
 			done: note.state === "done",
 		};
 	});
+
 	const own =
 		ask.status === "awaiting_human"
 			? drafts.map((note): Placed => ({
@@ -108,15 +119,19 @@ export const commentsOf = (
 					done: false,
 				}))
 			: [];
+
 	const all = [...sent, ...own];
 	const depth = new Map(all.map((each) => [each.id, depthIn(content[each.on.block - 1], each.on)]));
+
 	return all.toSorted((a, b) => {
 		if (a.sits !== b.sits) {
 			return a.sits ? -1 : 1;
 		}
+
 		if (!a.sits) {
 			return a.round - b.round;
 		}
+
 		return a.on.block - b.on.block || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0);
 	});
 };
@@ -128,14 +143,17 @@ export const commentsOf = (
 export const pinsOf = (comments: ReadonlyArray<Placed>): ReadonlyMap<string, number> => {
 	const numbers = new Map<string, number>();
 	const counts = new Map<number, number>();
+
 	for (const each of comments) {
 		if (each.done || !each.sits || each.on.point === undefined) {
 			continue;
 		}
+
 		const next = (counts.get(each.on.block) ?? 0) + 1;
 		counts.set(each.on.block, next);
 		numbers.set(each.id, next);
 	}
+
 	return numbers;
 };
 
@@ -145,6 +163,7 @@ export const numbered = (
 	id: string,
 ): { readonly number?: number } => {
 	const number = pins.get(id);
+
 	return number === undefined ? {} : { number };
 };
 
@@ -206,6 +225,7 @@ export function ResolvedFold({
 	readonly children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
+
 	return (
 		<div className="flex flex-col gap-3">
 			<button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={FOLDED}>
@@ -235,6 +255,7 @@ function FoldedNote({
 	const by = resolverOf(ask, note, me);
 	const [first] = note.turns;
 	const words = first?.author === "human" ? (first.text ?? "") : "";
+
 	return (
 		<div className="flex flex-col gap-3">
 			<button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={FOLDED}>
@@ -258,6 +279,7 @@ export function RoundHeading({
 	readonly level?: "h2" | "h3";
 }) {
 	const Heading = level;
+
 	return (
 		<Heading className="pt-1 text-[15px] leading-[22px] font-normal text-kumo-subtle">
 			On round {round}
@@ -279,12 +301,15 @@ export function Listed({
 	readonly level?: "h2" | "h3";
 }) {
 	const rounds = new Map<number, Array<Placed>>();
+
 	for (const each of comments) {
 		if (each.sits) {
 			continue;
 		}
+
 		rounds.set(each.round, [...(rounds.get(each.round) ?? []), each]);
 	}
+
 	return (
 		<>
 			{comments.filter((each) => each.sits).map(card)}
@@ -322,25 +347,31 @@ const useCommentTabs = (
 	const pins = pinsOf(comments);
 	const [chosen, choose] = useState<Tab | null>(null);
 	const live = ask.status === "awaiting_human";
+
 	// A comment being written is in Open, where the person reads it as they write.
 	const writing =
 		composing !== null && draft.draft.notes.some((note) => note.key === composing.key);
+
 	const tab: Tab = writing
 		? "open"
 		: (chosen ?? (counts.open > 0 || live || counts.resolved === 0 ? "open" : "resolved"));
+
 	const tabs: ReadonlyArray<readonly [Tab, string, number]> = [
 		["open", "Open", counts.open],
 		["resolved", "Resolved", counts.resolved],
 	];
+
 	const move = (event: KeyboardEvent<HTMLButtonElement>) => {
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
 			return;
 		}
+
 		event.preventDefault();
 		const next: Tab = tab === "open" ? "resolved" : "open";
 		choose(next);
 		document.getElementById(`${ids}-${next}`)?.focus();
 	};
+
 	const card = (comment: Placed) => (
 		<NoteCard
 			key={comment.id}
@@ -351,8 +382,10 @@ const useCommentTabs = (
 			{...numbered(pins, comment.id)}
 		/>
 	);
+
 	const open = comments.filter((each) => !each.done);
 	const done = comments.filter((each) => each.done);
+
 	return {
 		tabs: (
 			<div
@@ -423,6 +456,7 @@ export function CommentsColumn({
 }) {
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
+
 	return (
 		<aside
 			aria-labelledby={heading}
@@ -456,6 +490,7 @@ export function CommentsSheet({
 	readonly onClose: () => void;
 }) {
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
+
 	return (
 		<BottomSheet open={open} onClose={onClose} title="Comments" actions={tabs}>
 			{panel}

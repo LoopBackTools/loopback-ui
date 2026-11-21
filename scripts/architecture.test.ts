@@ -81,6 +81,7 @@ const peersOf = async (pkg: string): Promise<ReadonlySet<string>> => {
 	const { peerDependencies } = JSON.parse(
 		await readFile(join(root, pkg, "package.json"), "utf8"),
 	) as { peerDependencies?: Record<string, string> };
+
 	return new Set(Object.keys(peerDependencies ?? {}));
 };
 
@@ -106,9 +107,11 @@ const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
  */
 const importsIn = async (source: string, file: string): Promise<Array<string>> => {
 	await init();
+
 	const typesAsValues = source
 		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
 		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
+
 	// Assumes formatted code: imports at column 0, ending in semicolons, as oxfmt writes them.
 	const statements = file.endsWith(".tsx")
 		? (
@@ -117,10 +120,13 @@ const importsIn = async (source: string, file: string): Promise<Array<string>> =
 				) ?? []
 			).join("\n")
 		: typesAsValues;
+
 	const lexed = parse(stripTypeScriptTypes(statements, { mode: "strip" }))[0].flatMap((entry) =>
 		entry.specifier !== null && entry.specifier !== undefined ? [entry.specifier] : [],
 	);
+
 	const called = [...source.matchAll(IMPORT_CALL)].map((match) => match[1] ?? "");
+
 	return [...new Set([...lexed, ...called])];
 };
 
@@ -137,10 +143,12 @@ const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
 const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 	const peers = await peersOf(packageOf(part));
 	const found: Array<string> = [];
+
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
 			if (specifier.startsWith(".")) {
 				const target = relative(root, resolve(root, dirname(file), specifier));
+
 				if (!target.startsWith(`${packageOf(part)}/`)) {
 					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
 				}
@@ -157,6 +165,7 @@ const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -171,11 +180,13 @@ describe("the workspace's dependencies", () => {
 		expect(await importsOf("packages/app/src/app.tsx")).toEqual(
 			expect.arrayContaining(["react-router", "@loopbacktools/inbox", "./ports.ts"]),
 		);
+
 		const source = [
 			'import { a } from "./a.ts";',
 			'type Ports = import("@loopbacktools/server/edge").EdgePorts;',
 			'export const App = () => <div onClick={() => import("@loopbacktools/server")} />;',
 		].join("\n");
+
 		expect(await importsIn(source, "app.tsx")).toEqual([
 			"./a.ts",
 			"@loopbacktools/server/edge",

@@ -48,12 +48,15 @@ const read = (): ReadonlyArray<WorkspaceSummary> =>
 
 let snapshot = read();
 const listeners = new Set<() => void>();
+
 const changed = () => {
 	snapshot = read();
+
 	for (const listener of listeners) {
 		listener();
 	}
 };
+
 for (const space of spaces) {
 	space.playground.onChange(changed);
 }
@@ -62,6 +65,7 @@ const useList = () =>
 	useSyncExternalStore(
 		(listener) => {
 			listeners.add(listener);
+
 			return () => listeners.delete(listener);
 		},
 		() => snapshot,
@@ -69,6 +73,7 @@ const useList = () =>
 
 /** Whether a board has a sidebar of its own in `SIDEBARS`. */
 const hasSidebar = (board: string): board is keyof typeof SIDEBARS => board in SIDEBARS;
+
 /** The board the playground is opened with `?sidebar=` for. */
 const sidebarBoard = new URLSearchParams(location.search).get("sidebar") ?? "";
 
@@ -79,12 +84,14 @@ const sidebarBoard = new URLSearchParams(location.search).get("sidebar") ?? "";
  */
 const sidebar = hasSidebar(sidebarBoard) ? SIDEBARS[sidebarBoard] : undefined;
 const boardsSpace = spaces.find((each) => each.summary.id === "boards");
+
 const sidebarClient: InboxClient | undefined =
 	sidebar === undefined || boardsSpace === undefined
 		? undefined
 		: (() => {
 				const listed = new Set(sidebar);
 				const { client } = boardsSpace.playground;
+
 				return {
 					...client,
 					inbox: client.inbox.pipe(
@@ -101,10 +108,13 @@ const clientOf = (workspace: string): InboxClient => {
 	if (workspace === "boards" && sidebarClient !== undefined) {
 		return sidebarClient;
 	}
+
 	const space = spaces.find((each) => each.summary.id === workspace) ?? spaces[0];
+
 	if (space === undefined) {
 		throw new Error("The playground has no workspaces.");
 	}
+
 	return space.playground.client;
 };
 
@@ -120,9 +130,11 @@ Object.assign(window, { loopbackPlayground: { raise: spaces[0]?.playground.raise
  */
 function Passkey({ workspace }: { readonly workspace: string }) {
 	const [shown, setShown] = useState(true);
+
 	if (!shown || BOARD_WORKSPACES.has(workspace)) {
 		return null;
 	}
+
 	return (
 		<Notice
 			icon={<Key size={18} />}
@@ -158,9 +170,11 @@ const App = createLoopbackApp({
 					summary: { id: `ws-${spaces.length}`, name, people: 1 },
 					playground: playgroundClient(emptyFixtures),
 				};
+
 				spaces.push(made);
 				made.playground.onChange(changed);
 				changed();
+
 				return made.summary.id;
 			},
 			choices: [
@@ -207,6 +221,7 @@ if (new URLSearchParams(location.search).get("mode") === "light") {
 }
 
 const root = document.getElementById("root");
+
 if (root === null) {
 	throw new Error("index.html has no #root element.");
 }

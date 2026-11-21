@@ -91,9 +91,11 @@ function SnoozedIcon() {
  */
 export function Waiting({ ask }: { readonly ask: Ask }) {
 	const waiting = waitingOf(ask);
+
 	if (waiting === null) {
 		return null;
 	}
+
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
 			<WaitingDot />
@@ -123,9 +125,11 @@ function UnreadDot() {
  */
 function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean }) {
 	const outcome = outcomeOf(ask);
+
 	if (outcome !== null) {
 		return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{outcome}</span>;
 	}
+
 	return unread ? <UnreadDot /> : <Waiting ask={ask} />;
 }
 
@@ -136,6 +140,7 @@ function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean
  */
 const metaOf = (ask: Ask, now: number): string => {
 	const edited = editedAt(ask);
+
 	return [
 		ask.project,
 		isSnoozed(ask, now) && ask.snoozedUntil !== undefined
@@ -161,6 +166,7 @@ function Row({
 	readonly now: number;
 }) {
 	const closed = ask.status === "closed";
+
 	return (
 		<AskLink
 			ask={ask}
@@ -251,7 +257,9 @@ function Section({
 	if (asks.length === 0) {
 		return null;
 	}
+
 	const open = collapse?.open ?? true;
+
 	return (
 		<section className="flex flex-col gap-0.5">
 			{action !== undefined ? (
@@ -313,6 +321,7 @@ const RECENT_ROWS = 4;
  */
 function ShowAll({ count }: { readonly count: number }) {
 	const { start } = useSearch();
+
 	return (
 		<button
 			type="button"
@@ -334,17 +343,21 @@ function Unloaded() {
 	const set = useAtomSet(unloadedAtom(client));
 	const [trying, setTrying] = useState(false);
 	const lists = (["open", "recent"] as const).filter((list) => unloaded[list]);
+
 	if (lists.length === 0) {
 		return null;
 	}
+
 	const again = async () => {
 		setTrying(true);
 		const exits = await Promise.all(lists.map((list) => Effect.runPromiseExit(client.more(list))));
 		setTrying(false);
+
 		if (exits.every(Exit.isSuccess)) {
 			set({ open: false, recent: false });
 		}
 	};
+
 	return (
 		<p
 			role="alert"
@@ -381,6 +394,7 @@ export function AskList({
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
+
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
 			{yours.length === 0 && updates.length === 0 && theirs.length === 0 ? (
@@ -434,6 +448,7 @@ function RailItem({
 	readonly now: number;
 }) {
 	const waiting = waitingOf(ask);
+
 	return (
 		<Tooltip
 			side="right"
@@ -491,6 +506,7 @@ export function AskRail({
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
 	const { yours, updates, theirs } = sectionsOf(inbox, now);
+
 	const groups = (
 		[
 			["yours", yours],
@@ -498,6 +514,7 @@ export function AskRail({
 			["theirs", theirs],
 		] as const
 	).filter(([, group]) => group.length > 0);
+
 	return (
 		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
 			{groups.map(([name, group], index) => (

@@ -96,8 +96,10 @@ const OWN = /^url\([ \t\n]*["']?[ \t\n]*#/i;
 const endOf = (css: string, from: number, kind: "import" | "block" | "call"): number => {
 	let depth = 0;
 	let quote: string | null = null;
+
 	for (let at = from; at < css.length; at++) {
 		const char = css[at];
+
 		if (quote !== null) {
 			if (char === quote) {
 				quote = null;
@@ -108,9 +110,11 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
 			depth += 1;
 		} else if (char === ")" || char === "}") {
 			depth -= 1;
+
 			if (depth < 0) {
 				return at;
 			}
+
 			if (depth === 0 && (kind === "call" ? char === ")" : kind === "block" && char === "}")) {
 				return at + 1;
 			}
@@ -118,6 +122,7 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
 			return at + 1;
 		}
 	}
+
 	return css.length;
 };
 
@@ -136,14 +141,18 @@ export const inertCss = (css: string): string | null => {
 	if (UNREADABLE.test(css)) {
 		return null;
 	}
+
 	let out = "";
 	let at = 0;
+
 	for (const match of css.matchAll(REACHES)) {
 		const start = match.index;
 		const token = match[0].toLowerCase();
+
 		if (start < at || (token === "url(" && OWN.test(css.slice(start)))) {
 			continue;
 		}
+
 		const end = token.startsWith(":host")
 			? start + token.length
 			: endOf(
@@ -155,9 +164,11 @@ export const inertCss = (css: string): string | null => {
 						Match.orElse(() => "call" as const),
 					),
 				);
+
 		out += `${css.slice(at, start)}${token.endsWith("(") ? " none " : " "}`;
 		at = end;
 	}
+
 	return at === 0 ? css : out + css.slice(at);
 };
 
@@ -179,25 +190,31 @@ const isSvg = (element: Element): element is SVGSVGElement => element.localName 
 const clean = (element: Element, namespace: string | null) => {
 	for (const attribute of Array.from(element.attributes)) {
 		const inert = isHandler(attribute) || linksOut(attribute) ? null : inertCss(attribute.value);
+
 		if (inert === null) {
 			element.removeAttributeNode(attribute);
 		} else if (inert !== attribute.value) {
 			attribute.value = inert;
 		}
 	}
+
 	for (const child of Array.from(element.childNodes)) {
 		if (child.nodeType === child.TEXT_NODE) {
 			continue;
 		}
+
 		if (child.nodeType === child.CDATA_SECTION_NODE) {
 			child.replaceWith(element.ownerDocument.createTextNode(child.textContent ?? ""));
 			continue;
 		}
+
 		if (!isElement(child)) {
 			child.remove();
 			continue;
 		}
+
 		const name = child.localName.toLowerCase();
+
 		if (child.namespaceURI !== namespace) {
 			child.remove();
 		} else if (name === "a") {
@@ -209,6 +226,7 @@ const clean = (element: Element, namespace: string | null) => {
 			child.remove();
 		}
 	}
+
 	if (element.localName.toLowerCase() === "style") {
 		element.textContent = inertCss(element.textContent ?? "") ?? "";
 	}
@@ -224,16 +242,20 @@ const clean = (element: Element, namespace: string | null) => {
 export const cleanSvgElement = (svg: string): SVGSVGElement | null => {
 	const document = new DOMParser().parseFromString(svg, "image/svg+xml");
 	const root = document.documentElement;
+
 	if (!isSvg(root) || document.getElementsByTagName("parsererror").length > 0) {
 		return null;
 	}
+
 	clean(root, root.namespaceURI);
+
 	return root;
 };
 
 /** `cleanSvgElement`'s SVG as markup, or nothing for an SVG that can't be read. */
 export const cleanSvg = (svg: string): string => {
 	const cleaned = cleanSvgElement(svg);
+
 	return cleaned === null ? "" : new XMLSerializer().serializeToString(cleaned);
 };
 
@@ -267,13 +289,17 @@ const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
 	if (["hidden", "collapse"].includes(view.getComputedStyle(text).visibility)) {
 		return false;
 	}
+
 	for (let at: Element | null = text; at !== null; at = at.parentElement) {
 		const style = view.getComputedStyle(at);
+
 		if (style.display === "none" || Number.parseFloat(style.opacity) === 0) {
 			return false;
 		}
 	}
+
 	const box = text.getBoundingClientRect();
+
 	return box.width > 0 && box.height > 0;
 };
 
@@ -290,6 +316,7 @@ const scaleWithin = (outer: Linear, inner: Linear): number => {
 	const b = (outer.a * inner.b - outer.b * inner.a) / det;
 	const c = (outer.d * inner.c - outer.c * inner.d) / det;
 	const d = (outer.a * inner.d - outer.b * inner.c) / det;
+
 	return Math.min(Math.hypot(a, b), Math.hypot(c, d));
 };
 
@@ -304,22 +331,28 @@ const scaleWithin = (outer: Linear, inner: Linear): number => {
 const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
+
 	if (view === null) {
 		return smallest;
 	}
+
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
 		if ((text.textContent ?? "").trim() === "") {
 			continue;
 		}
+
 		if (text.closest(DEFINITIONS) !== null) {
 			return 0;
 		}
+
 		const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
 		const matrix = text.getScreenCTM();
+
 		if (matrix !== null && isShown(text, view)) {
 			smallest = Math.min(smallest, size * scaleWithin(drawing, matrix));
 		}
 	}
+
 	return smallest;
 };
 
@@ -330,20 +363,26 @@ const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 const smallestDrawn = (svg: SVGSVGElement): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
+
 	if (view === null) {
 		return smallest;
 	}
+
 	const page = { a: 1, b: 0, c: 0, d: 1 };
+
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
 		if ((text.textContent ?? "").trim() === "") {
 			continue;
 		}
+
 		const matrix = text.getScreenCTM();
+
 		if (matrix !== null && isShown(text, view)) {
 			const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
 			smallest = Math.min(smallest, size * scaleWithin(page, matrix));
 		}
 	}
+
 	return smallest;
 };
 
@@ -353,10 +392,13 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
  */
 const pixels = (length: string | null): number | undefined => {
 	const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|pt)?\s*$/i.exec(length ?? "");
+
 	if (match === null) {
 		return undefined;
 	}
+
 	const value = Number(match[1]);
+
 	return match[2]?.toLowerCase() === "pt" ? (value * 4) / 3 : value;
 };
 
@@ -374,17 +416,23 @@ const ownBox = (
 		.trim()
 		.split(/[\s,]+/)
 		.map(Number);
+
 	if (width > 0 && height > 0) {
 		const declared = pixels(svg.getAttribute("width"));
+
 		return { width, height, pixels: declared === undefined ? 1 : declared / width };
 	}
+
 	const drawn = svg.getBBox();
+
 	if (!(drawn.width > 0 && drawn.height > 0)) {
 		return null;
 	}
+
 	svg.setAttribute("viewBox", `${drawn.x} ${drawn.y} ${drawn.width} ${drawn.height}`);
 	svg.setAttribute("width", `${drawn.width}`);
 	svg.setAttribute("height", `${drawn.height}`);
+
 	return { width: drawn.width, height: drawn.height, pixels: 1 };
 };
 
@@ -407,32 +455,43 @@ export const legible = (svg: SVGSVGElement): number | null => {
 	if (svg.getClientRects().length === 0 || !("getScreenCTM" in svg)) {
 		return 1;
 	}
+
 	const drawing = svg.getScreenCTM();
+
 	if (drawing === null || drawing.a * drawing.d - drawing.b * drawing.c === 0) {
 		return 1;
 	}
+
 	const box = ownBox(svg);
+
 	if (box === null) {
 		return 1;
 	}
+
 	const smallest = smallestWord(svg, drawing);
+
 	if (!(smallest >= LEAST)) {
 		return null;
 	}
+
 	const scale = Math.max(box.pixels, SMALLEST / smallest);
 	const width = box.width * scale;
 	const height = box.height * scale;
+
 	if (width > LARGEST || height > LARGEST) {
 		return null;
 	}
+
 	svg.style.setProperty("width", `${width}px`);
 	svg.style.setProperty("height", `${height}px`);
 	svg.style.setProperty("max-width", "none");
+
 	// Whatever the size asked for, what counts is what the browser drew. A hundredth of a pixel is
 	// rounding.
 	if (smallestDrawn(svg) < SMALLEST - 0.01) {
 		return null;
 	}
+
 	return scale;
 };
 
@@ -458,6 +517,7 @@ export const mountSvg = (
 	}`;
 	const drawn = host.ownerDocument.importNode(svg, true);
 	root.replaceChildren(frame, drawn);
+
 	return drawn;
 };
 
@@ -470,12 +530,15 @@ const MERMAID_NODE = /(?:^|-)flowchart-(.+)-\d+$/;
  */
 export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | undefined => {
 	const node = element.closest("g.node");
+
 	if (node === null) {
 		return undefined;
 	}
+
 	if (syntax === "dot") {
 		return node.querySelector("title")?.textContent ?? undefined;
 	}
+
 	return MERMAID_NODE.exec(node.id)?.[1];
 };
 
@@ -557,20 +620,25 @@ export const MERMAID: MermaidConfig = {
 /** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
 export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
 	const found = new Set<string>();
+
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- it walks a Mermaid config's values at any depth, which no one type holds
 	const walk = (value: unknown) => {
 		// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it walks a Mermaid config's values at any depth, which no one type holds
 		if (value === null || typeof value !== "object") {
 			return;
 		}
+
 		for (const [key, inner] of Object.entries(value)) {
 			if (/font|size|weight/i.test(key)) {
 				found.add(key);
 			}
+
 			walk(inner);
 		}
 	};
+
 	walk(config);
+
 	return [...found];
 };
 
@@ -601,16 +669,22 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
 			return undefined;
 		}
+
 		const found: Record<string, Sections | false> = {};
+
 		for (const [key, inner] of Object.entries(value)) {
 			const within = key === "useMaxWidth" ? false : walk(inner);
+
 			if (within !== undefined) {
 				found[key] = within;
 			}
 		}
+
 		return Object.keys(found).length === 0 ? undefined : found;
 	};
+
 	const sections = walk(defaults) ?? {};
+
 	return {
 		...sections,
 		railroad: { useMaxWidth: false },
@@ -627,6 +701,7 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
  */
 export const mermaidConfig = (defaults: MermaidConfig): MermaidConfig => {
 	const natural = naturalSize(defaults);
+
 	return {
 		...MERMAID,
 		...natural,
@@ -642,8 +717,10 @@ let drawn = 0;
 const loadMermaid = () => {
 	mermaid ??= import("mermaid").then(({ default: loaded }) => {
 		loaded.initialize(mermaidConfig(loaded.mermaidAPI.defaultConfig));
+
 		return loaded;
 	});
+
 	return mermaid;
 };
 
@@ -673,15 +750,18 @@ class UnloadedError extends Error {}
 const layOutDot = (source: string): Promise<string> =>
 	new Promise((resolve, reject) => {
 		const worker = new Worker(new URL("./dot-worker.js", import.meta.url), { type: "module" });
+
 		const settle = (done: () => void) => {
 			clearTimeout(deadline);
 			worker.terminate();
 			done();
 		};
+
 		let deadline = setTimeout(
 			() => settle(() => reject(new UnloadedError("Graphviz didn't load."))),
 			DOT_LOAD_DEADLINE,
 		);
+
 		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
 			if (data.type === "started") {
 				clearTimeout(deadline);
@@ -712,10 +792,13 @@ const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGEl
 		syntax === "mermaid"
 			? (await (await loadMermaid()).render(`loopback-diagram-${(drawn += 1)}`, source)).svg
 			: await layOutDot(source);
+
 	const cleaned = cleanSvgElement(svg);
+
 	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) {
 		throw new Error("Not an SVG.");
 	}
+
 	return cleaned;
 };
 
@@ -734,9 +817,11 @@ const DRAWINGS_KEPT = 32;
 const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
 	const key = `${syntax}\n${source}`;
 	const kept = drawings.get(key);
+
 	if (kept !== undefined) {
 		return kept;
 	}
+
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a rejection's reason is unknown, as use-unknown-in-catch-callback-variable says, and catch-error-name names it error
@@ -745,9 +830,11 @@ const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElem
 			drawings.delete(key);
 		}
 	});
+
 	if (drawings.size > DRAWINGS_KEPT) {
 		drawings.delete(drawings.keys().next().value ?? key);
 	}
+
 	return drawing;
 };
 
@@ -767,6 +854,7 @@ export function Diagram({
 		readonly of: string;
 		readonly svg: SVGSVGElement;
 	} | null>(null);
+
 	const host = useRef<HTMLDivElement>(null);
 	const { syntax, source } = block;
 	const of = `${syntax}\n${source}`;
@@ -781,6 +869,7 @@ export function Diagram({
 			// A diagram that can't be drawn keeps showing its source.
 			() => {},
 		);
+
 		return () => {
 			current = false;
 		};
@@ -792,29 +881,37 @@ export function Diagram({
 	const pickable = onNode !== undefined;
 	useLayoutEffect(() => {
 		const target = host.current;
+
 		if (svg === null || target === null) {
 			return undefined;
 		}
+
 		const mounted = mountSvg(target, svg, pickable);
+
 		const fit = () => {
 			if (legible(mounted) === null) {
 				setUnreadable(of);
 			}
 		};
+
 		fit();
 		// Measured again whenever its box changes: once a diagram drawn hidden shows, and as the card
 		// resizes. A frame later, so the size it sets doesn't land inside the observer's own delivery.
 		let frame = 0;
+
 		const observer = new ResizeObserver(() => {
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(fit);
 		});
+
 		observer.observe(target);
+
 		return () => {
 			observer.disconnect();
 			cancelAnimationFrame(frame);
 		};
 	}, [svg, pickable, of]);
+
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{svg === null ? (
@@ -843,6 +940,7 @@ export function Diagram({
 										const [target] = event.nativeEvent.composedPath();
 										// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 										const id = target instanceof Element ? nodeIdOf(target, syntax) : undefined;
+
 										if (id !== undefined) {
 											onNode(id);
 										}

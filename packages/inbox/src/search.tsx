@@ -81,6 +81,7 @@ function Chevron() {
  */
 export function SearchButton() {
 	const { open, start, close } = useSearch();
+
 	return (
 		<button
 			type="button"
@@ -112,19 +113,25 @@ const requestOf = (
 	project: string | undefined,
 ): Request | null => {
 	const words = query.trim();
+
 	if (words === "" && project === undefined && filter === "all") {
 		return null;
 	}
+
 	const request: Mutable<Request> = {};
+
 	if (words !== "") {
 		request.query = words;
 	}
+
 	if (project !== undefined) {
 		request.project = project;
 	}
+
 	if (filter !== "all") {
 		request.open = filter === "open";
 	}
+
 	return request;
 };
 
@@ -147,6 +154,7 @@ interface Found {
 /** Why a request failed, in words. */
 const reasonOf = (cause: Cause.Cause<unknown>): string => {
 	const failure = Cause.squash(cause);
+
 	return failure instanceof Error ? failure.message : "no reason given";
 };
 
@@ -171,6 +179,7 @@ const useFound = (request: Request | null) => {
 		if (key === null) {
 			return undefined;
 		}
+
 		let current = true;
 		const run = ++runs.current;
 		void Effect.runPromiseExit(client.list({ ...(JSON.parse(key) as Request), limit: PAGE })).then(
@@ -178,14 +187,18 @@ const useFound = (request: Request | null) => {
 				if (!current) {
 					return;
 				}
+
 				if (Exit.isFailure(exit)) {
 					setFound({ request: key, run, items: [], failure: reasonOf(exit.cause) });
+
 					return;
 				}
+
 				remember(exit.value.items);
 				setFound({ request: key, run, items: exit.value.items, ...nextOf(exit.value) });
 			},
 		);
+
 		return () => {
 			current = false;
 		};
@@ -195,6 +208,7 @@ const useFound = (request: Request | null) => {
 		if (found?.request !== key || found.paging === true || found.next === undefined) {
 			return;
 		}
+
 		const { request: asked, run, items, next: before } = found;
 		setFound({ request: asked, run, items, next: before, paging: true });
 		void Effect.runPromiseExit(
@@ -203,15 +217,19 @@ const useFound = (request: Request | null) => {
 			if (Exit.isSuccess(exit)) {
 				remember(exit.value.items);
 			}
+
 			setFound((was) => {
 				// The person has searched again since, for something else or for the same.
 				if (was?.run !== run) {
 					return was;
 				}
+
 				if (Exit.isFailure(exit)) {
 					return { request: asked, run, items, next: before, failure: reasonOf(exit.cause) };
 				}
+
 				const held = new Set(items.map(askKey));
+
 				return {
 					request: asked,
 					run,
@@ -235,17 +253,22 @@ function Sentinel({ onSeen }: { readonly onSeen: () => void }) {
 	const end = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const element = end.current;
+
 		if (element === null || typeof IntersectionObserver === "undefined") {
 			return undefined;
 		}
+
 		const observer = new IntersectionObserver((entries) => {
 			if (entries.some((entry) => entry.isIntersecting)) {
 				onSeen();
 			}
 		});
+
 		observer.observe(element);
+
 		return () => observer.disconnect();
 	}, [onSeen]);
+
 	return <div ref={end} aria-hidden className="h-px shrink-0" />;
 }
 
@@ -266,6 +289,7 @@ function Filters({
 	readonly wide: boolean;
 }) {
 	const name = useId();
+
 	return (
 		<fieldset className="flex shrink-0 rounded-[10px] border border-(--loopback-search-track-edge,#ffffff14) bg-(--loopback-search-track,#ffffff0a) p-[3px]">
 			<legend className="sr-only">Show</legend>
@@ -332,10 +356,12 @@ function ProjectMenu({
 }) {
 	const [open, setOpen] = useState(false);
 	const label = project ?? "All projects";
+
 	const choices: ReadonlyArray<readonly [string | undefined, string]> = [
 		[undefined, "All projects"],
 		...projects.map((each) => [each, each] as const),
 	];
+
 	if (wide) {
 		return (
 			<DropdownMenu>
@@ -371,6 +397,7 @@ function ProjectMenu({
 			</DropdownMenu>
 		);
 	}
+
 	return (
 		<>
 			<button
@@ -422,9 +449,11 @@ function Bold({ line, lit = true }: { readonly line: Matched; readonly lit?: boo
 /** How a result ended, or "Archived" once the person archived it; an open one, whether it waits. */
 function Ending({ ask }: { readonly ask: Ask }) {
 	const ending = ask.archivedAt === undefined ? outcomeOf(ask) : "Archived";
+
 	if (ending === null) {
 		return <Waiting ask={ask} />;
 	}
+
 	return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{ending}</span>;
 }
 
@@ -453,6 +482,7 @@ function Result({
 	const id = useId();
 	const stems = queryStems(query);
 	const line = matchedLine(ask, query, me);
+
 	// Named by its title; its line, place and ending describe it.
 	const named = {
 		"aria-labelledby": `${id}-title`,
@@ -460,10 +490,13 @@ function Result({
 			.filter((part) => part !== null)
 			.join(" "),
 	};
+
 	const closed = ask.status === "closed";
+
 	const place = [ask.project, dayLabel(ask.closedAt ?? ask.updatedAt, new Date(now))]
 		.filter((part): part is string => part !== undefined)
 		.join(" · ");
+
 	const text = (
 		<span className="flex min-w-0 flex-1 flex-col gap-1">
 			<span
@@ -490,6 +523,7 @@ function Result({
 			</span>
 		</span>
 	);
+
 	if (!wide) {
 		return (
 			<li className="border-b border-(--loopback-rule,#ffffff14) last:border-b-0">
@@ -499,6 +533,7 @@ function Result({
 			</li>
 		);
 	}
+
 	return (
 		<li>
 			<AskLink
@@ -554,9 +589,11 @@ export function SearchPanel() {
 	// Every project the results have brought, kept as they narrow, beside the inbox's.
 	const [seen, setSeen] = useState<ReadonlyArray<string>>([]);
 	const brought = found === null ? [] : projectsOf(found.items);
+
 	if (brought.some((each) => !seen.includes(each))) {
 		setSeen([...new Set([...seen, ...brought])]);
 	}
+
 	const projects = [
 		...new Set([
 			...projectsOf(inbox.open),
@@ -574,7 +611,9 @@ export function SearchPanel() {
 		if (text === query) {
 			return undefined;
 		}
+
 		const timer = setTimeout(() => setQuery(text), WAIT);
+
 		return () => clearTimeout(timer);
 	}, [text, query, setQuery]);
 
@@ -604,9 +643,11 @@ export function SearchPanel() {
 					if (event.key === "Enter") {
 						event.stopPropagation();
 					}
+
 					if (event.key !== "Escape") {
 						return;
 					}
+
 					event.preventDefault();
 					close();
 				}}
@@ -638,6 +679,7 @@ export function SearchPanel() {
 	const results = (found?.items ?? []).map(
 		(ask) => shownCopy(listed.get(askKey(ask)), known.get(askKey(ask)) ?? ask) ?? ask,
 	);
+
 	// A page on its way: the request's first, while the last request's results stay, or its next.
 	const loading = request !== null && (!fresh || found?.paging === true);
 	const failure = fresh ? found?.failure : undefined;

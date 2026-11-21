@@ -21,10 +21,13 @@ const mounted = (svg: string): HTMLElement => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const clean = cleanSvgElement(svg);
+
 	if (clean === null) {
 		throw new Error(`Nothing to mount from ${svg}`);
 	}
+
 	mountSvg(host, clean);
+
 	return host;
 };
 
@@ -34,10 +37,13 @@ const svgGroup = (markup: string): Element => {
 		`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`,
 		"image/svg+xml",
 	);
+
 	const group = svg.querySelector("g");
+
 	if (group === null) {
 		throw new Error(`No group in ${markup}`);
 	}
+
 	return group;
 };
 
@@ -66,6 +72,7 @@ describe("a drawn diagram", () => {
 		const out = cleanSvg(
 			'<svg onload="x()"><script>x()</script><a href="https://evil"><text>t</text></a><foreignObject><div/></foreignObject><use href="#n1"/></svg>',
 		);
+
 		expect(out).not.toMatch(/script|onload|evil|foreignObject/);
 		expect(out).toContain("<text>t</text>");
 		expect(out).toContain('href="#n1"');
@@ -75,6 +82,7 @@ describe("a drawn diagram", () => {
 		const out = cleanSvg(
 			'<svg xmlns="http://www.w3.org/2000/svg"><g><text>t</text></g><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=https://evil"/><img src="x"/><set attributeName="href" to="https://evil"/></svg>',
 		);
+
 		expect(out).not.toMatch(/meta|refresh|evil|img|set/);
 		expect(out).toContain("<text>t</text>");
 	});
@@ -107,9 +115,11 @@ describe("a drawn diagram on the page", () => {
 			const host = mounted(svg);
 			expect(host.shadowRoot?.querySelector("img, [onerror]")).toBeNull();
 			expect(document.querySelector("img, [onerror]")).toBeNull();
+
 			for (const [note] of notes.mock.calls) {
 				expect(String(note)).toMatch(/Could not parse CSS/);
 			}
+
 			notes.mockRestore();
 		},
 	);
@@ -129,6 +139,7 @@ describe("a drawn diagram on the page", () => {
 				].join(""),
 			),
 		);
+
 		expect(out).not.toMatch(/evil|@import|@font-face|image-set/);
 		expect(out).toContain("url(#arrow)");
 		expect(out).toContain('filter="url(#shadow)"');
@@ -138,6 +149,7 @@ describe("a drawn diagram on the page", () => {
 		const host = mounted(
 			svgOf("<style>body { display: none } text { fill: red }</style><text>t</text>"),
 		);
+
 		expect(host.shadowRoot?.querySelector("svg style")?.textContent).toContain(
 			"body { display: none }",
 		);
@@ -191,10 +203,12 @@ describe("a Mermaid source", () => {
 				"    Schema :a1, 2024-01-01, 7d",
 			].join("\n"),
 		);
+
 		const config = mermaid.mermaidAPI.getConfig() as Record<
 			string,
 			{ useMaxWidth?: boolean; useWidth?: number; flowchart?: { useMaxWidth?: boolean } }
 		>;
+
 		// Every section a diagram type reads `useMaxWidth` from in Mermaid 12.3: class and requirement
 		// diagrams read `state`'s, kanban `mindmap`'s, and the railroad diagrams `railroad`'s.
 		const sections = [
@@ -230,6 +244,7 @@ describe("a Mermaid source", () => {
 			"railroad",
 			"wardley-beta",
 		];
+
 		expect(
 			sections.filter((section) => config[section]?.useMaxWidth !== false),
 			"shrunk to fit",
@@ -356,6 +371,7 @@ describe("a drawn diagram's CSS", () => {
 	it("leaves CSS that fetches nothing and hides nothing exactly as written", () => {
 		const css =
 			'.label { font-family: "system-ui"; } .m { marker-end: url(#arrow) } .n { fill: url("#g") }';
+
 		expect(inertCss(css)).toBe(css);
 	});
 
@@ -383,6 +399,7 @@ describe("a drawn diagram's CSS", () => {
 				String.raw`<style>:host { position: fixed; inset: 0 } :host-context(body) svg { opacity: 0 } :\68 ost { z-index: 9 }</style>`,
 			),
 		);
+
 		expect(out).not.toMatch(/host|\\68/i);
 	});
 

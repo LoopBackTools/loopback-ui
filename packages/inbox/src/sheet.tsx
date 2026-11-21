@@ -17,6 +17,7 @@ export const useSheetWidth = (): string => "max-w-[960px]";
  */
 export function Lane({ children }: { readonly children: ReactNode }) {
 	const width = useSheetWidth();
+
 	return (
 		<div className="flex shrink-0 justify-center px-3 pt-3 has-[>div:empty]:hidden md:px-4">
 			<div className={`w-full ${width}`}>{children}</div>
@@ -30,6 +31,7 @@ export function Lane({ children }: { readonly children: ReactNode }) {
  */
 export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
+
 	return (
 		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5">
 			<Button
@@ -80,6 +82,7 @@ export function BottomSheet({
 			onClose();
 		}
 	};
+
 	if (menu) {
 		return (
 			<Dialog.Root open={open} onOpenChange={shut}>
@@ -98,6 +101,7 @@ export function BottomSheet({
 			</Dialog.Root>
 		);
 	}
+
 	return (
 		<Dialog.Root open={open} onOpenChange={shut}>
 			<Dialog.Portal>
@@ -131,6 +135,7 @@ export function BottomSheet({
 export function Sheet({ children }: { readonly children: ReactNode }) {
 	const wide = useWide();
 	const width = useSheetWidth();
+
 	if (!wide) {
 		return (
 			<article className="flex flex-1 flex-col px-5 pb-10">
@@ -139,6 +144,7 @@ export function Sheet({ children }: { readonly children: ReactNode }) {
 			</article>
 		);
 	}
+
 	return (
 		<div className="flex flex-1 flex-col items-center px-4 pt-3 pb-3">
 			<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>

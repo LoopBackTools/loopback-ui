@@ -70,13 +70,17 @@ import type { Mutable } from "../mutable.ts";
 const momentsStore = () => {
 	const moments = new Map<number, number>();
 	const listeners = new Set<() => void>();
+
 	return {
 		set: (block: number, seconds: number) => {
 			const whole = Math.max(0, Math.floor(seconds));
+
 			if (moments.get(block) === whole) {
 				return;
 			}
+
 			moments.set(block, whole);
+
 			for (const listener of listeners) {
 				listener();
 			}
@@ -84,6 +88,7 @@ const momentsStore = () => {
 		get: (block: number) => moments.get(block) ?? 0,
 		subscribe: (listener: () => void) => {
 			listeners.add(listener);
+
 			return () => listeners.delete(listener);
 		},
 	};
@@ -104,6 +109,7 @@ function MomentButton({
 	readonly onPick: (seconds: number) => void;
 }) {
 	const seconds = useSyncExternalStore(moments.subscribe, () => moments.get(block));
+
 	return (
 		<button type="button" className={BLOCK_MOVE} onClick={() => onPick(seconds)}>
 			<ChatText aria-hidden size={16} />
@@ -126,7 +132,9 @@ const lastLineOf = (range: Range): DOMRect | undefined => {
 	if (typeof range.getClientRects !== "function") {
 		return undefined;
 	}
+
 	const rects = range.getClientRects();
+
 	return rects.item(rects.length - 1) ?? undefined;
 };
 
@@ -139,8 +147,10 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 	// What is offered now, read by the listener: a selection fires its change on every step of a drag,
 	// and the review is drawn again only when what it offers changes.
 	const shown = useRef<Offer | null>(null);
+
 	const offerOf = useCallback((next: Offer | null) => {
 		const was = shown.current;
+
 		const same =
 			was === next ||
 			(was !== null &&
@@ -149,33 +159,45 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 				was.quote === next.quote &&
 				was.left === next.left &&
 				was.top === next.top);
+
 		if (same) {
 			return;
 		}
+
 		shown.current = next;
 		setOffer(next);
 	}, []);
+
 	useEffect(() => {
 		if (!live) {
 			return undefined;
 		}
+
 		const changed = () => {
 			const selection = document.getSelection();
+
 			if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
 				offerOf(null);
+
 				return;
 			}
+
 			const range = selection.getRangeAt(0);
 			const start = range.startContainer;
+
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			const host = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
 				"[data-quotable]",
 			);
+
 			const quote = host === null || host === undefined ? undefined : quoteIn(host, selection);
+
 			if (host === null || host === undefined || quote === undefined) {
 				offerOf(null);
+
 				return;
 			}
+
 			const box = host.getBoundingClientRect();
 			const line = lastLineOf(range);
 			offerOf({
@@ -186,9 +208,12 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 				top: line === undefined ? 0 : line.bottom - box.top + 8,
 			});
 		};
+
 		document.addEventListener("selectionchange", changed);
+
 		return () => document.removeEventListener("selectionchange", changed);
 	}, [live, offerOf]);
+
 	return [offer, () => offerOf(null)];
 };
 
@@ -220,7 +245,9 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 	if (block.type !== "diff") {
 		return [];
 	}
+
 	const files = diffFiles(block.diff, block.filename);
+
 	return files.length > 1 ? files.map((file) => file.path) : [];
 };
 
@@ -229,19 +256,25 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	if (verdict.outcome === "approved") {
 		const { notes, ...rest } = verdict;
 		const body: Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
+
 		if (notes !== undefined) {
 			body.notes = [...notes];
 		}
+
 		return body;
 	}
+
 	const { notes, replies, ...rest } = verdict;
 	const body: Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = { ...rest };
+
 	if (notes !== undefined) {
 		body.notes = [...notes];
 	}
+
 	if (replies !== undefined) {
 		body.replies = [...replies];
 	}
+
 	return body;
 };
 
@@ -287,20 +320,25 @@ export const useVerdicts = (
 	const { sending, error, send, refuse } = useSend(ask, onReplied, JSON.stringify(draft.draft));
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
+
 	const decide = (verdict: Approved | ChangesRequested) => {
 		const stopped =
 			(verdict.outcome === "approved" ? approvalProblem(draft.draft, changes) : null) ??
 			verdictProblem(ask.prompt.content, tree, verdict);
+
 		if (stopped !== null) {
 			refuse(stopped);
+
 			return;
 		}
+
 		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
 			if (went) {
 				draft.clear();
 			}
 		});
 	};
+
 	return {
 		sending,
 		busy: sending !== null,
@@ -315,10 +353,13 @@ export const useVerdicts = (
 		requestChanges: () => decide(verdictOf(draft.draft, "changes_requested")),
 		askBack: () => {
 			const words = draft.draft.comment.trim();
+
 			if (words === "") {
 				box.current?.focus();
+
 				return;
 			}
+
 			void send("ask", { outcome: "follow_up", question: words }).then((went) => {
 				if (went) {
 					draft.comment("");
@@ -349,15 +390,19 @@ export const dockAside = ({
 	readonly count: number;
 }): ReactNode => {
 	const open = tree.open.length;
+
 	if (mode === "phone") {
 		return comments === 0 ? null : <CommentsButton count={comments} onClick={onComments} />;
 	}
+
 	if (count > 0) {
 		return count === 1 ? "1 comment" : `${count} comments`;
 	}
+
 	if (mode === "side" && open > 0) {
 		return open === 1 ? "1 open comment" : `${open} open comments`;
 	}
+
 	return null;
 };
 
@@ -380,6 +425,7 @@ function ReviewDock(props: VerdictDockProps) {
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
 	);
+
 	const approveButton = (
 		<DockButton
 			key="approve"
@@ -393,6 +439,7 @@ function ReviewDock(props: VerdictDockProps) {
 			Approve
 		</DockButton>
 	);
+
 	const changesButton = (
 		<DockButton
 			key="changes"
@@ -405,6 +452,7 @@ function ReviewDock(props: VerdictDockProps) {
 			Request changes
 		</DockButton>
 	);
+
 	return (
 		<Dock
 			phone={mode === "phone"}
@@ -512,6 +560,7 @@ interface RoundAndComments {
 const roundAndComments = (ask: ReviewAsk, tree: NoteTree): RoundAndComments => {
 	const total = tree.notes.length;
 	const resolved = tree.notes.filter((note) => note.state === "done").length;
+
 	const comments =
 		total === 0
 			? undefined
@@ -526,13 +575,17 @@ const roundAndComments = (ask: ReviewAsk, tree: NoteTree): RoundAndComments => {
 									? ", both resolved"
 									: ", all resolved"
 				}`;
+
 	const said: Mutable<RoundAndComments> = {};
+
 	if (ask.version > 1) {
 		said.round = `Round ${ask.version}`;
 	}
+
 	if (comments !== undefined) {
 		said.comments = comments;
 	}
+
 	return said;
 };
 
@@ -588,9 +641,11 @@ export function Commented({
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
 	const [composingAt, setComposing] = useState<Composing | null>(null);
+
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,
 	);
+
 	const [offer, dropOffer] = useSelectionOffer(commenting);
 	const [moments] = useState(momentsStore);
 	const [sheet, setSheet] = useState(false);
@@ -598,26 +653,32 @@ export function Commented({
 	const { notes: drafts } = draft.draft;
 	// A review with comments, or open to them: one closed with none has nothing to lay out.
 	const takes = live || tree.notes.length > 0;
+
 	const mode: Mode = !wide
 		? "phone"
 		: closed === undefined && layout === "side" && takes
 			? "side"
 			: "inline";
+
 	useRailWhile(mode === "side");
+
 	// A composer whose comment the draft no longer has, as a new version drops it, is closed.
 	const composing =
 		composingAt !== null && drafts.some((note) => note.key === composingAt.key)
 			? composingAt
 			: null;
+
 	// A closed review's comments are drawn, all in full as they are all done, once the line that
 	// counts them is opened; a phone opens them in their sheet instead.
 	const drawnClosed = closed !== undefined && mode !== "phone" && unfolded;
 	// Placed once for what they depend on: a key typed in the dock's box moves none of them.
 	const comments = useMemo(() => commentsOf(ask, tree, drafts, me), [ask, tree, drafts, me]);
+
 	// A closed review pins every comment with a spot, done as they all are.
 	const pins = pinsOf(
 		closed === undefined ? comments : comments.map((each) => ({ ...each, done: false })),
 	);
+
 	const counts = countsOf(comments, composing?.key);
 
 	/**
@@ -633,7 +694,9 @@ export function Commented({
 		if (composing === null) {
 			return;
 		}
+
 		const open = drafts.find((note) => note.key === composing.key);
+
 		if (open !== undefined && !hasWords(open.text)) {
 			if (composing.was === null) {
 				draft.drop(open.key);
@@ -641,6 +704,7 @@ export function Commented({
 				draft.write(open.key, composing.was);
 			}
 		}
+
 		setComposing(null);
 	};
 
@@ -656,18 +720,25 @@ export function Commented({
 	 */
 	const begin = (on: Anchor, file?: number) => {
 		const block = content[on.block - 1];
+
 		const stopped =
 			block === undefined ? `This review has no block ${on.block}.` : anchorProblem(block, on);
+
 		leaveComposer();
+
 		if (stopped !== null) {
 			setProblem({ block: on.block, text: stopped });
+
 			return;
 		}
+
 		setProblem(null);
 		const composing: Mutable<Composing> = { key: draft.add(on), was: null };
+
 		if (file !== undefined) {
 			composing.file = file;
 		}
+
 		setComposing(composing);
 	};
 
@@ -681,15 +752,20 @@ export function Commented({
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
 			const path = filesOf(block)[file];
 			const sided: Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
+
 			if (block.type === "diff") {
 				sided.side = side;
+
 				if (path !== undefined) {
 					sided.file = path;
 				}
 			}
+
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
+
 			const lines = open?.on.lines;
+
 			if (
 				extend &&
 				open !== undefined &&
@@ -702,14 +778,18 @@ export function Commented({
 					block: number,
 					lines: { start: Math.min(lines.start, line), end: Math.max(lines.end, line), ...sided },
 				};
+
 				const stopped = anchorProblem(block, on);
+
 				if (stopped === null) {
 					draft.place(open.key, on);
 				} else {
 					setProblem({ block: number, text: stopped });
 				}
+
 				return;
 			}
+
 			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
 		};
 
@@ -719,6 +799,7 @@ export function Commented({
 	 */
 	const openAt = (number: number): ReadonlyArray<Placed> => {
 		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
+
 		return closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
 	};
 
@@ -730,19 +811,24 @@ export function Commented({
 			openAt(index + 1).flatMap((each) => (each.on.lines === undefined ? [] : [each.on.lines])),
 		),
 	);
+
 	const lineMarks = useMemo(() => {
 		const marked = JSON.parse(lineKey) as ReadonlyArray<ReadonlyArray<Lines>>;
+
 		return content.map((block, index) => {
 			const files = filesOf(block);
 			const on = marked[index] ?? [];
+
 			return (line: number, side: "old" | "new", file: number) =>
 				on.some((lines) => covers(lines, line, side, files[file]));
 		});
 	}, [content, lineKey]);
+
 	const picking = useRef(onLine);
 	useLayoutEffect(() => {
 		picking.current = onLine;
 	});
+
 	const linePicks = useMemo(
 		() =>
 			content.map(
@@ -787,17 +873,21 @@ export function Commented({
 		const marked = lineMarks[index];
 		const picked = linePicks[index];
 		const hooks: Mutable<BlockHooks> = {};
+
 		if (marked !== undefined) {
 			hooks.marked = marked;
 		}
+
 		if (quoted.length !== 0) {
 			hooks.marks = quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" }));
 			hooks.under = (keys: ReadonlyArray<string>, placed: boolean) =>
 				keys.flatMap((key) => {
 					const comment = byId.get(key);
+
 					return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
 				});
 		}
+
 		if (pinned.length !== 0) {
 			hooks.pins = pinned.map((each) =>
 				each.on.point === undefined ? null : (
@@ -805,21 +895,27 @@ export function Commented({
 				),
 			);
 		}
+
 		if (commenting) {
 			if (picked !== undefined) {
 				hooks.onLine = picked;
 			}
+
 			hooks.onSpot = (spot) => {
 				const region = block.type === "image" ? regionAt(block, spot) : undefined;
 				const at: Mutable<Anchor> = { block: number, point: spot };
+
 				if (region !== undefined) {
 					at.region = region.id;
 				}
+
 				begin(at);
 			};
+
 			hooks.onTime = (seconds) => moments.set(number, seconds);
 			hooks.onNode = (id) => begin({ block: number, region: id });
 		}
+
 		return (
 			<div
 				// Blocks are an ordered snapshot that never changes and has no ids: position is identity.
@@ -889,6 +985,7 @@ export function Commented({
 
 	// Inline, an earlier round's comments whose words the version shown no longer has, by round.
 	const gone = new Map<number, Array<Placed>>();
+
 	if (mode === "inline") {
 		for (const each of comments) {
 			if (!each.sits) {
@@ -900,6 +997,7 @@ export function Commented({
 	const open = tree.open.length;
 	// The open comments, counted above the review where Inline draws them in it.
 	const openLine = mode === "inline" && open > 0;
+
 	const earlier =
 		closed !== undefined && !drawnClosed
 			? null
@@ -912,10 +1010,12 @@ export function Commented({
 						{closed === undefined ? folded(list.filter((each) => each.done)) : null}
 					</section>
 				));
+
 	// A closed review's round and comments: E40-0's line, its comments' part opening them out on a wide
 	// screen, as Inline's "2 resolved" row does; a phone's, which opens them in their sheet, only says.
 	const { round: roundWords, comments: commentWords } =
 		closed === undefined ? {} : roundAndComments(ask, tree);
+
 	const countLine =
 		roundWords === undefined && commentWords === undefined ? null : (
 			<p className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
@@ -935,8 +1035,10 @@ export function Commented({
 				)}
 			</p>
 		);
+
 	// Where the agent didn't close it, the line sits over the content, as Inline counts open comments.
 	const lineOver = closed?.snapshot === undefined && mode !== "phone" && commentWords !== undefined;
+
 	const blocks = (
 		<div
 			className={`flex flex-col gap-4 text-[17px] ${
@@ -946,6 +1048,7 @@ export function Commented({
 			{content.map(blockAt)}
 		</div>
 	);
+
 	return (
 		<ComposingContext value={{ composing, setComposing }}>
 			<Frame

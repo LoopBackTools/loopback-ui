@@ -146,6 +146,7 @@ export function Field({
 }) {
 	const id = useId();
 	const errorId = `${id}-error`;
+
 	const box = (
 		<input
 			id={id}
@@ -156,12 +157,14 @@ export function Field({
 			className={`min-w-0 ${BOX} ${FIELD_SIZE[size]} ${labelAt === "above" ? "w-full" : "flex-1 basis-60"} ${className}`}
 		/>
 	);
+
 	const said =
 		error === undefined ? null : (
 			<p id={errorId} role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
 				{error}
 			</p>
 		);
+
 	if (labelAt === "hidden") {
 		return said === null ? (
 			box
@@ -172,6 +175,7 @@ export function Field({
 			</div>
 		);
 	}
+
 	const name = (
 		<label
 			htmlFor={id}
@@ -182,6 +186,7 @@ export function Field({
 			{label}
 		</label>
 	);
+
 	if (labelAt === "beside") {
 		return (
 			<>
@@ -191,6 +196,7 @@ export function Field({
 			</>
 		);
 	}
+
 	return (
 		<div className="flex flex-col gap-2.5">
 			{name}
@@ -331,6 +337,7 @@ export function Options({
 			</legend>
 			{options.map((option) => {
 				const on = option.value === value;
+
 				return (
 					<label
 						key={option.value}

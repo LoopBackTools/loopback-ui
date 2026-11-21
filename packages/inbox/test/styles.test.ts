@@ -14,11 +14,14 @@ const packages = join(folder, "..");
 it("points Tailwind at the code the package ships and at the source it is built from", async () => {
 	const css = await readFile(join(folder, "styles.css"), "utf8");
 	const sources = [...css.matchAll(/@source\s+"([^"]+)"/g)].map((found) => found[1]);
+
 	const { files } = JSON.parse(await readFile(join(folder, "package.json"), "utf8")) as {
 		readonly files: ReadonlyArray<string>;
 	};
+
 	expect(sources).toContain("./src");
 	expect(sources).toContain("./dist/src");
+
 	for (const source of sources.filter((each) => each !== "./src")) {
 		expect(files).toContain(source?.replace(/^\.\//, "").split("/")[0]);
 	}
@@ -33,6 +36,7 @@ const drawnWith = async (): Promise<ReadonlyArray<string>> => {
 				.map((name) => join(packages, dir, name)),
 		),
 	);
+
 	return [...sources.flat(), join(packages, "inbox/styles.css"), join(packages, "app/styles.css")];
 };
 
@@ -48,15 +52,18 @@ const offenders = async (
 	{ stripComments = false }: { readonly stripComments?: boolean } = {},
 ): Promise<ReadonlyArray<string>> => {
 	const found: Array<string> = [];
+
 	for (const file of await drawnWith()) {
 		const text = await readFile(file, "utf8");
 		const lines = (stripComments ? withoutComments(text) : text).split("\n");
+
 		for (const [index, line] of lines.entries()) {
 			if (pattern.test(line)) {
 				found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -67,18 +74,23 @@ const sizesUnder14 = async (): Promise<ReadonlyArray<string>> => {
 		/font-size:\s*(\d+(?:\.\d+)?)px/g,
 		/--text-[\w-]+:\s*(\d+(?:\.\d+)?)px/g,
 	];
+
 	const found: Array<string> = [];
+
 	for (const file of await drawnWith()) {
 		const lines = (await readFile(file, "utf8")).split("\n");
+
 		for (const [index, line] of lines.entries()) {
 			const small = sizes.some((size) =>
 				[...line.matchAll(size)].some((match) => Number(match[1]) < 14),
 			);
+
 			if (small) {
 				found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -111,6 +123,7 @@ it("draws in the waiting orange only what says an agent is waiting", async () =>
 /** The declarations of each rule in the inbox's stylesheet with exactly `selector`, comments out. */
 const rulesFor = async (selector: string): Promise<ReadonlyArray<string>> => {
 	const css = withoutComments(await readFile(join(folder, "styles.css"), "utf8"));
+
 	return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selectors, body]) =>
 		selectors?.split(",").some((each) => each.trim() === selector) ? [body ?? ""] : [],
 	);

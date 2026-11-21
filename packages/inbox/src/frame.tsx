@@ -46,6 +46,7 @@ export function Frame({
 	const wide = useWide();
 	const width = useSheetWidth();
 	const shown = use(ShownAsk);
+
 	if (wide) {
 		const card = (
 			<div
@@ -64,9 +65,11 @@ export function Frame({
 				)}
 			</div>
 		);
+
 		if (aside === undefined) {
 			return card;
 		}
+
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
 			<div className="flex min-h-0 flex-1 gap-3">
@@ -75,6 +78,7 @@ export function Frame({
 			</div>
 		);
 	}
+
 	return (
 		<article className="mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
@@ -112,6 +116,7 @@ export const TITLE =
  */
 export const CLOSED_HEADLINE =
 	"text-[24px] leading-[30px] font-bold tracking-[-0.02em] text-kumo-strong [--prose-leading:30px] md:text-[34px] md:leading-[42px] md:tracking-[-0.02em] md:[--prose-leading:42px]";
+
 export const CLOSED_TITLE =
 	"text-[26px] leading-8 font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.02em]";
 
@@ -160,15 +165,19 @@ function AskedBy({
 	const me = useMe();
 	const closed = ask.status === "closed";
 	const round = closed ? undefined : roundOf(ask);
+
 	const when = closed
 		? stampLabel(ask.createdAt, new Date(now))
 		: ago(round === undefined ? ask.createdAt : (lastChange(ask)?.at ?? ask.updatedAt), now);
+
 	const said = closed
 		? ` ${verbOf(ask)} ${whenLabel(ask.createdAt, new Date(now))}`
 		: round === undefined
 			? ` ${verbOf(ask)} ${when}`
 			: ` sent round ${round}, ${when}`;
+
 	const edited = editedAt(ask);
+
 	return (
 		<span className="text-[15px] leading-[22px] text-kumo-subtle">
 			{asker(ask, me)}
@@ -228,6 +237,7 @@ const endedWith = (ask: KnownAsk, reply: Reply): string => {
 			if (isPermission(ask)) {
 				return allowsCall(reply) ? "allowed this" : "denied this";
 			}
+
 			return "answered";
 		case "approved":
 			return "approved";
@@ -258,10 +268,13 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
 	const me = useMe();
 	const ending = endingOf(ask);
+
 	if (ending === null) {
 		return null;
 	}
+
 	const when = whenLabel(ending.at, new Date(now));
+
 	// A permission prompt denied is no success: it is marked with Deny's barred circle, as its
 	// answer is under the call.
 	const denied =
@@ -269,7 +282,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 		ending.reply.outcome === "answered" &&
 		isPermission(ask) &&
 		!allowsCall(ending.reply);
+
 	const ticked = ending.by === "person" && ending.reply.outcome !== "dismissed" && !denied;
+
 	return (
 		<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-(--loopback-ended,#c4c4c8)">
@@ -321,6 +336,7 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 function Status({ ask }: { readonly ask: KnownAsk }) {
 	if (ask.status === "awaiting_human") {
 		const waiting = waitingOf(ask);
+
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
@@ -330,9 +346,11 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 			</span>
 		);
 	}
+
 	if (ask.status === "closed") {
 		return <Ended ask={ask} />;
 	}
+
 	return (
 		<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-medium text-kumo-subtle">
 			<WaitingDot tone="quiet" />
@@ -358,6 +376,7 @@ export function CardHeader({
 	const wide = useWide();
 	const live = editedAt(ask) === undefined ? null : <LiveChip />;
 	const snooze = wide && ask.status !== "closed" ? <SnoozeButton ask={ask} /> : null;
+
 	const end =
 		snooze === null && actions === undefined ? null : (
 			<div className="ml-auto flex shrink-0 items-center gap-2">
@@ -365,6 +384,7 @@ export function CardHeader({
 				{actions}
 			</div>
 		);
+
 	if (!wide) {
 		// A phone has no room for both on one line: whose move it is goes under who asked.
 		return (
@@ -384,6 +404,7 @@ export function CardHeader({
 			</div>
 		);
 	}
+
 	return (
 		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-[18px]">
 			<AskedBy ask={ask} now={now} phone={false} />
@@ -404,10 +425,13 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
 	const me = useMe();
 	const change = lastChange(ask);
+
 	if (change === undefined) {
 		return null;
 	}
+
 	const cant = cantBefore(ask);
+
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
 			<span className="mt-[3px] flex shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))">

@@ -33,6 +33,7 @@ const question = (id: string, minutes: number, extra: Partial<QuestionAsk> = {})
 
 /** What a search by words finds. */
 let found: ReadonlyArray<Ask> = [];
+
 /** How Loopback answers a reply. */
 let replied: (ask: Ask) => Ask = (ask) => ask;
 
@@ -42,17 +43,22 @@ beforeEach(() => {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
+
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
+
 		if (path === "/asks" && url.searchParams.has("query")) {
 			return Response.json({ items: [...found] });
 		}
+
 		const id = /^\/asks\/([^/]+)\/reply$/.exec(path)?.[1];
 		const ask = found.find((each) => each.id === id);
+
 		if (ask !== undefined && init?.method === "POST") {
 			return Response.json(replied(ask));
 		}
+
 		return Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
 	});
 });
@@ -77,6 +83,7 @@ const moved = (ref: SubscriptionRef.SubscriptionRef<InboxState>, state: InboxSta
 /** The ask, answered Yes now, as Loopback and the feed have it once the person answered it. */
 const answeredOf = (ask: QuestionAsk): QuestionAsk => {
 	const at = new Date().toISOString();
+
 	return {
 		...ask,
 		status: "closed",
@@ -97,6 +104,7 @@ const answeredOf = (ask: QuestionAsk): QuestionAsk => {
 const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
 	await user.click(screen.getByRole("button", { name: "Search" }));
 	await user.type(screen.getByRole("searchbox"), words);
+
 	return screen.findByRole("list", { name: "Results" }, { timeout: 2000 });
 };
 
@@ -132,6 +140,7 @@ describe("search's results", () => {
 		replied = (ask) => answeredOf(ask as QuestionAsk);
 		const ref = inboxOf([neon]);
 		const user = userEvent.setup();
+
 		const view = (selected: AskRef | null) => (
 			<Host inbox={SubscriptionRef.changes(ref)}>
 				<div style={{ height: 600 }}>
@@ -144,6 +153,7 @@ describe("search's results", () => {
 				</div>
 			</Host>
 		);
+
 		render(view({ id: "q-neon", owner: ME.id }));
 		const results = await searchFor(user, "neon");
 		await user.click(screen.getByRole("button", { name: /^1 ?Yes/ }));
@@ -168,11 +178,13 @@ describe("search's results", () => {
 
 function Head() {
 	useAttention(useInbox(), true, () => {});
+
 	return <SearchButton />;
 }
 
 describe("attention while search has a narrow screen to itself", () => {
 	const raised: Array<string> = [];
+
 	class Note {
 		static permission = "granted";
 		constructor(_title: string, options: { body: string }) {
@@ -222,6 +234,7 @@ describe("switching workspaces", () => {
 	it("starts the next workspace's inbox without the last one's search", async () => {
 		const acme = clientOf([question("a1", 5)]);
 		const globex = clientOf([question("g1", 5)]);
+
 		const view = (client: typeof acme) => (
 			<RegistryProvider>
 				<InboxProvider client={client}>
@@ -236,6 +249,7 @@ describe("switching workspaces", () => {
 				</InboxProvider>
 			</RegistryProvider>
 		);
+
 		const user = userEvent.setup();
 		const { rerender } = render(view(acme));
 		await user.click(screen.getByRole("button", { name: "Search" }));

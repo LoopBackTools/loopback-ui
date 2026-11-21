@@ -171,15 +171,18 @@ const withoutComments = () => (tree: HastRoot) => {
 		if (node.children === undefined) {
 			return;
 		}
+
 		node.children = node.children.filter(
 			(child) => !(child.type === "raw" && isComment(child.value)),
 		);
+
 		for (const child of node.children) {
 			if (child.type === "element") {
 				visit(child);
 			}
 		}
 	};
+
 	visit(tree);
 };
 
@@ -193,18 +196,23 @@ const withoutTitle =
 	(title: string) => () => (tree: { children: Array<Node> }, file: { readonly value: unknown }) => {
 		const heading = tree.children[0];
 		const at = heading?.position?.start.line;
+
 		if (heading?.type !== "heading" || at === undefined) {
 			return;
 		}
+
 		const first = String(file.value)
 			.split(/\r\n|\r|\n/)
 			.findIndex((line) => line.trim() !== "");
+
 		if (at !== first + 1) {
 			return;
 		}
+
 		if (!(heading.children ?? []).every((child) => child.type === "text")) {
 			return;
 		}
+
 		if (textOf(heading).replaceAll(/\s+/g, " ").trim() === title) {
 			tree.children.splice(0, 1);
 		}
@@ -230,9 +238,11 @@ export const planMarkdown = (title: string | undefined) => ({
 /** Where each line of a text starts, as markdown numbers lines: `\r\n`, `\r` and `\n` each end one. */
 const lineStarts = (text: string): Array<number> => {
 	const starts = [0];
+
 	for (const match of text.matchAll(/\r\n|\r|\n/g)) {
 		starts.push(match.index + match[0].length);
 	}
+
 	return starts;
 };
 
@@ -245,11 +255,13 @@ const runsOf = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> =>
 		.toSorted((a, b) => a[0] - b[0])
 		.reduce<Array<[number, number]>>((runs, [start, end]) => {
 			const last = runs.at(-1);
+
 			if (last !== undefined && start <= last[1]) {
 				last[1] = Math.max(last[1], end);
 			} else {
 				runs.push([start, end]);
 			}
+
 			return runs;
 		}, []);
 
@@ -257,9 +269,11 @@ const runsOf = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> =>
 const inRuns = (runs: ReadonlyArray<Span>, offset: number): boolean => {
 	let low = 0;
 	let high = runs.length - 1;
+
 	while (low <= high) {
 		const middle = Math.floor((low + high) / 2);
 		const [start, end] = runs[middle] ?? [0, 0];
+
 		if (offset < start) {
 			high = middle - 1;
 		} else if (offset >= end) {
@@ -268,6 +282,7 @@ const inRuns = (runs: ReadonlyArray<Span>, offset: number): boolean => {
 			return true;
 		}
 	}
+
 	return false;
 };
 
@@ -315,11 +330,13 @@ const WIDEST_NUMBER = 4;
  */
 export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<number> => {
 	const pipeline = planMarkdown(title);
+
 	const processor = unified()
 		.use(remarkParse)
 		.use(pipeline.remarkPlugins)
 		.use(remarkRehype, pipeline.remarkRehypeOptions)
 		.use(pipeline.rehypePlugins);
+
 	const parsed = processor.parse(markdown);
 	const mdast: Node = parsed;
 	const first = mdast.children?.[0];
@@ -327,31 +344,40 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 
 	// micromark leaves a leading byte order mark out of every offset it gives, so each is one short.
 	const shift = markdown.startsWith("\uFEFF") ? 1 : 0;
+
 	const spanOf = (node: Node | undefined): Span | undefined => {
 		const start = node?.position?.start.offset;
 		const end = node?.position?.end.offset;
+
 		return start === undefined || end === undefined ? undefined : [start + shift, end + shift];
 	};
+
 	// Drawing it left the title's heading out of the markdown's tree, where it was the title's.
 	const dropped = first !== undefined && mdast.children?.[0] !== first ? spanOf(first) : undefined;
 
 	const starts = lineStarts(markdown);
+
 	// The line an offset is on: the last line starting at or before it.
 	const lineAt = (offset: number): number => {
 		let low = 0;
 		let high = starts.length - 1;
+
 		while (low < high) {
 			const middle = Math.ceil((low + high) / 2);
+
 			if ((starts[middle] ?? Infinity) <= offset) {
 				low = middle;
 			} else {
 				high = middle - 1;
 			}
 		}
+
 		return low + 1;
 	};
+
 	const lineText = (line: number): string =>
 		markdown.slice(starts[line - 1] ?? markdown.length, starts[line] ?? markdown.length);
+
 	const wordless = (line: number): boolean => !/[\p{L}\p{N}]/u.test(lineText(line));
 
 	const lines = new Set<number>();
@@ -366,20 +392,26 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	const destinations = new Map<number, Span>();
 	const labels = new Map<number, Span>();
 	const references: Array<{ readonly span: Span; readonly stands: string }> = [];
+
 	const events = postprocess(
 		parse({ extensions: processor.data("micromarkExtensions") ?? [] })
 			.document()
 			.write(preprocess()(markdown, undefined, true)),
 	);
+
 	const open: Array<{ readonly type: string; readonly end: number }> = [];
+
 	for (const [kind, token] of events) {
 		if (kind === "exit") {
 			open.pop();
 			continue;
 		}
+
 		const span: Span = [token.start.offset + shift, token.end.offset + shift];
+
 		if (token.type === "resourceDestinationString") {
 			const resource = open.findLast((each) => each.type === "resource");
+
 			if (resource !== undefined) {
 				destinations.set(resource.end, span);
 			}
@@ -388,10 +420,13 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		} else if (token.type === "characterReference") {
 			references.push({ span, stands: decodeString(markdown.slice(span[0], span[1])) });
 		}
+
 		open.push({ type: token.type, end: span[1] });
 	}
+
 	for (const { span, stands } of references) {
 		const characters = Array.from(stands);
+
 		if (
 			characters.some(
 				(character) =>
@@ -400,6 +435,7 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		) {
 			lines.add(lineAt(span[0]));
 		}
+
 		if (!characters.some((character) => !INVISIBLE.test(character)) && !SPACE.test(stands)) {
 			unshown.push(span);
 		}
@@ -408,20 +444,27 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	// The elements the page draws that have a source, by tag and where their source starts: what of
 	// the markdown is drawn at all.
 	const elements = new Map<string, Node>();
+
 	const index = (node: Node) => {
 		const start = node.position?.start.offset;
+
 		if (node.type === "element" && start !== undefined) {
 			elements.set(`${node.tagName}@${start}`, node);
 		}
+
 		for (const child of node.children ?? []) {
 			index(child);
 		}
 	};
+
 	index(html);
+
 	const drawnAs = (tagName: string, node: Node): Node | undefined => {
 		const start = node.position?.start.offset;
+
 		return start === undefined ? undefined : elements.get(`${tagName}@${start}`);
 	};
+
 	/** The text an element of the page draws as its own, however deep: not a link's inside it. */
 	const ownText = (node: Node): string =>
 		(node.children ?? [])
@@ -437,20 +480,26 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	/** A code block's code lines in the source: within its fences, or all of it where it has none. */
 	const codeLines = (code: Node): Span | undefined => {
 		const span = spanOf(code);
+
 		if (span === undefined) {
 			return undefined;
 		}
+
 		if (!FENCE.test(markdown.slice(span[0]))) {
 			return span;
 		}
+
 		const top = lineAt(span[0]);
 		const bottom = lineAt(span[1]);
+
 		const end =
 			bottom > top &&
 			/(`{3,}|~{3,})[ \t]*$/.test(markdown.slice(starts[bottom - 1] ?? span[1], span[1]))
 				? (starts[bottom - 1] ?? span[1])
 				: span[1];
+
 		const start = starts[top] ?? span[1];
+
 		return start < end ? [start, end] : undefined;
 	};
 
@@ -461,44 +510,57 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 			if (!/[\p{L}\p{N}]/u.test(node.value ?? "")) {
 				return;
 			}
+
 			const own = spanOf(node);
 			const within = own === undefined && code !== undefined ? codeLines(code) : undefined;
+
 			if (own !== undefined) {
 				shown.push(own);
 			} else if (within !== undefined) {
 				shown.push(within);
 			}
+
 			return;
 		}
+
 		const isCode = pre && node.type === "element" && node.tagName === "code";
+
 		for (const child of node.children ?? []) {
 			draw(child, isCode ? node : code, node.type === "element" && node.tagName === "pre");
 		}
 	};
+
 	draw(html, undefined, false);
 
 	// What of the source is markdown's own syntax, where the page draws what it stands for.
 	const mark = (node: Node, parent: Node | undefined, place: number) => {
 		const span = spanOf(node);
+
 		if (span !== undefined) {
 			const opening = spanOf(node.children?.[0])?.[0] ?? span[1];
 			const digits = node.label !== null && node.label !== undefined && /^\d+$/.test(node.label);
+
 			switch (node.type) {
 				case "listItem": {
 					if (drawnAs("li", node) === undefined) {
 						break;
 					}
+
 					const marker = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+)/.exec(markdown.slice(span[0]));
+
 					if (marker === null) {
 						break;
 					}
+
 					const [whole, indent = "", number] = marker;
 					const from = parent?.start ?? 1;
+
 					// A number of four digits or more is drawn wider than its column, and on a phone past
 					// the card's edge, where it is clipped: its line shows in Raw.
 					if (parent?.ordered === true && String(from + place).length >= WIDEST_NUMBER) {
 						lines.add(lineAt(span[0]));
 					}
+
 					if (
 						number !== undefined &&
 						parent?.ordered === true &&
@@ -506,6 +568,7 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					) {
 						syntax.push([span[0] + indent.length, span[0] + indent.length + number.length]);
 					}
+
 					if (
 						node.checked !== null &&
 						node.checked !== undefined &&
@@ -513,22 +576,27 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					) {
 						syntax.push([span[0] + whole.length, span[0] + whole.length + 3]);
 					}
+
 					break;
 				}
+
 				case "footnoteReference":
 					if (digits && drawnAs("sup", node) !== undefined) {
 						syntax.push(span);
 					}
+
 					break;
 				case "footnoteDefinition":
 					if (digits && drawnAs("li", node) !== undefined) {
 						syntax.push([span[0], opening]);
 					}
+
 					break;
 				case "link": {
 					const drawn = drawnAs("a", node);
 					const destination = destinations.get(span[1]);
 					const href = drawn?.properties?.href;
+
 					if (
 						drawn !== undefined &&
 						destination !== undefined &&
@@ -540,10 +608,13 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					) {
 						syntax.push(destination);
 					}
+
 					break;
 				}
+
 				case "linkReference": {
 					const label = labels.get(span[1]);
+
 					if (
 						label !== undefined &&
 						drawnAs("a", node) !== undefined &&
@@ -552,11 +623,14 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					) {
 						syntax.push(label);
 					}
+
 					break;
 				}
+
 				case "code": {
 					const line = markdown.slice(span[0]).split(/\r\n|\r|\n/, 1)[0] ?? "";
 					const info = /^( {0,3}(?:`{3,}|~{3,})[ \t]*)([^\s`]+)/.exec(line);
+
 					if (
 						info !== null &&
 						info[2] !== undefined &&
@@ -566,23 +640,30 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 						const at = span[0] + (info[1]?.length ?? 0);
 						syntax.push([at, at + info[2].length]);
 					}
+
 					break;
 				}
+
 				default:
 			}
 		}
+
 		(node.children ?? []).forEach((child, at) => mark(child, node, at));
 	};
+
 	mark(mdast, undefined, 0);
 
 	const known = runsOf([...shown, ...syntax]);
 	const never = runsOf(unshown);
+
 	/** The innermost node of the markdown holding an offset. */
 	const holderOf = (node: Node, offset: number): Node => {
 		const child = (node.children ?? []).find((each) => {
 			const span = spanOf(each);
+
 			return span !== undefined && offset >= span[0] && offset < span[1];
 		});
+
 		return child === undefined ? node : holderOf(child, offset);
 	};
 
@@ -590,25 +671,32 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	for (const match of markdown.matchAll(new RegExp(UNSEEN.source, "gu"))) {
 		lines.add(lineAt(match.index));
 	}
+
 	for (const match of markdown.matchAll(WORD)) {
 		if (inRuns(known, match.index) && !inRuns(never, match.index)) {
 			continue;
 		}
+
 		const line = lineAt(match.index);
 		lines.add(line);
 		const holder = holderOf(mdast, match.index);
 		const span = holder === mdast ? undefined : spanOf(holder);
+
 		if (span === undefined) {
 			continue;
 		}
+
 		const top = lineAt(span[0]);
 		const bottom = lineAt(Math.max(span[0], span[1] - 1));
+
 		for (let up = line - 1; up >= top && wordless(up); up -= 1) {
 			lines.add(up);
 		}
+
 		for (let down = line + 1; down <= bottom && wordless(down); down += 1) {
 			lines.add(down);
 		}
 	}
+
 	return [...lines].toSorted((a, b) => a - b);
 };

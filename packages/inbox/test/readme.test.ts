@@ -8,6 +8,7 @@ const folder = join(import.meta.dirname, "..");
 /** The names `src/index.ts` exports, types included. */
 const exported = async (): Promise<ReadonlyArray<string>> => {
 	const index = await readFile(join(folder, "src/index.ts"), "utf8");
+
 	return [...index.matchAll(/export\s*\{([^}]*)\}/g)].flatMap(([, names]) =>
 		(names ?? "")
 			.split(",")

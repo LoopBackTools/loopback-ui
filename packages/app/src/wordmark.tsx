@@ -7,6 +7,7 @@ export function Wordmark({ size = 22 }: { readonly size?: number }) {
 	// The mark is drawn at the proportions of the logo set at 128px: 86 by 72, pulled 9 in on the left.
 	const scale = size / 128;
 	const ground = "var(--wordmark-ground, var(--color-kumo-recessed))";
+
 	return (
 		<span className="flex">
 			{/* A screen reader says the name, rather than the "lo" and "pback" it is drawn with. */}

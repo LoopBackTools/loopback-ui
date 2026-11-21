@@ -172,20 +172,25 @@ const phone = () =>
 /** A comment's card, by its note's id or its draft's key. */
 const noteCard = (id: string): HTMLElement => {
 	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
+
 	if (card === null) {
 		throw new Error(`No comment ${id} is shown.`);
 	}
+
 	return card;
 };
 
 /** Selects `words` where they are written on the page, as a person's drag would. */
 const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
+
 		if (at === -1) {
 			continue;
 		}
+
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);
@@ -195,14 +200,17 @@ const selectText = (words: string) => {
 			selection?.addRange(range);
 			document.dispatchEvent(new Event("selectionchange"));
 		});
+
 		return;
 	}
+
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
 /** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
 const space = (open: Array<Ask>): InboxClient => {
 	const state: InboxState = { status: "live", open, recent: [] };
+
 	return {
 		...noAudience,
 		whoami: Effect.succeed({
@@ -229,6 +237,7 @@ const space = (open: Array<Ask>): InboxClient => {
 /** The inbox in a host that keeps which ask is open, as an app's routes would. */
 function Routed({ first }: { readonly first: string }) {
 	const [selected, select] = useState<AskRef | null>({ id: first, owner: "person-1" });
+
 	return (
 		<div style={{ height: 600 }}>
 			<Inbox selected={selected} onSelect={select} hrefFor={(ask) => `/asks/${ask.id}`} />
@@ -289,9 +298,11 @@ describe("a review's comments beside it", () => {
 
 	it("leaves no space in the card for the agent's turn that only moved the comments", () => {
 		show(secondRound);
+
 		const empty = [...screen.getByRole("article").children].filter(
 			(child) => child.textContent === "" && child.querySelector("img, svg, video") === null,
 		);
+
 		expect(empty).toEqual([]);
 	});
 
@@ -324,9 +335,11 @@ describe("a review's comments beside it", () => {
 		const open = within(column).getByRole("tabpanel");
 		expect(within(open).getByText("Keep them for good.")).toBeVisible();
 		expect(within(open).getByText("Cap the wait at 30 seconds.")).toBeVisible();
+
 		const folded = within(open).getByRole("button", {
 			name: "Resolved by Claude Code: Does Stripe still get its 200 if the queue is full?",
 		});
+
 		expect(folded).toHaveAttribute("aria-expanded", "false");
 		expect(document.querySelector('[data-note="n1"]')).toBeNull();
 
@@ -342,10 +355,12 @@ describe("a review's comments beside it", () => {
 	it("underlines the words of each open comment in the review, and draws no comment under them", () => {
 		show(secondRound);
 		const article = screen.getByRole("article");
+
 		// n3 is open; n1 and n2 are done, and n4's words are gone.
 		const underlined = [...article.querySelectorAll("[data-quote]")].map(
 			(each) => each.textContent,
 		);
+
 		expect(underlined).toEqual(["and keep it for 30 days"]);
 		expect(within(article).queryByText("Keep them for good.")).toBeNull();
 		// Nor an empty space where a comment would be drawn under the step.

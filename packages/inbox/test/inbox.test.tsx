@@ -30,9 +30,11 @@ const question = (id: string, text: string, raisedBy?: Actor): Ask => {
 		createdAt: "2026-10-31T10:00:00.000Z",
 		updatedAt: "2026-10-31T10:00:00.000Z",
 	};
+
 	if (raisedBy !== undefined) {
 		ask.raisedBy = raisedBy;
 	}
+
 	return ask;
 };
 
@@ -40,6 +42,7 @@ const question = (id: string, text: string, raisedBy?: Actor): Ask => {
 const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
 	const state: InboxState = { status: "live", open, recent: [] };
+
 	const client: InboxClient = {
 		...noAudience,
 		whoami: Effect.succeed({ space: "acme", actor: me, credential: "person" }),
@@ -49,6 +52,7 @@ const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 		reply: (ref, reply) =>
 			Effect.sync(() => {
 				replies.push({ ask: { id: ref.id, owner: ref.owner }, reply });
+
 				return { ...open.find((ask) => ask.id === ref.id)!, status: "closed" as const };
 			}),
 		snooze: () => Effect.die("unused"),
@@ -61,6 +65,7 @@ const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
 		update: Stream.make(update).pipe(Stream.concat(Stream.never)),
 	};
+
 	return { client, replies };
 };
 
@@ -110,10 +115,12 @@ describe("an inbox inside a host's app", () => {
 	it("moves on through the host once an ask is answered", async () => {
 		const user = userEvent.setup();
 		const nav = navigation("q1");
+
 		const { client, replies } = space(ADA, [
 			question("q1", "First?", ADA),
 			question("q2", "Second?", ADA),
 		]);
+
 		show(client, nav);
 		await screen.findAllByText("First?");
 		await user.keyboard("1");
@@ -187,9 +194,11 @@ describe("the list beside the ask", () => {
 		await user.keyboard("{ArrowRight}{ArrowRight}");
 		expect(edge).toHaveAttribute("aria-valuenow", "432");
 		expect(localStorage.getItem("loopback.sidebar")).toBe("432");
+
 		for (let step = 0; step < 20; step++) {
 			await user.keyboard("{ArrowLeft}");
 		}
+
 		expect(edge).toHaveAttribute("aria-valuenow", "280");
 	});
 
@@ -218,6 +227,7 @@ const page = (client: InboxClient, wideScreen: boolean) => {
 			removeEventListener: () => {},
 		}));
 	}
+
 	return render(
 		<RegistryProvider>
 			<InboxProvider client={client}>
@@ -266,10 +276,12 @@ describe("a host's own page and notice", () => {
 describe("a space several people's agents ask in", () => {
 	it("lets the person narrow the list to their own agents' asks", async () => {
 		const user = userEvent.setup();
+
 		const { client } = space(ADA, [
 			question("q1", "Ada's agent asks?", ADA),
 			question("q2", "Bea's agent asks?", BEA),
 		]);
+
 		show(client, navigation());
 		const asks = await screen.findByRole("navigation", { name: "Asks" });
 		await within(asks).findByText("Bea's agent asks?");
@@ -295,6 +307,7 @@ describe("switching spaces", () => {
 		const acme = space(ADA, [question("a1", "Acme's ask?", ADA)]);
 		const globex = space(ADA, [question("g1", "Globex's ask?", ADA)]);
 		const nav = navigation();
+
 		const view = (client: InboxClient) => (
 			<RegistryProvider>
 				<InboxProvider client={client}>
@@ -302,6 +315,7 @@ describe("switching spaces", () => {
 				</InboxProvider>
 			</RegistryProvider>
 		);
+
 		const { rerender } = render(view(acme.client));
 		const asks = await screen.findByRole("navigation", { name: "Asks" });
 		await within(asks).findByText("Acme's ask?");
@@ -348,6 +362,7 @@ describe("an inbox Loopback was updated under", () => {
 
 	it("keeps what the person wrote and picked through the reload, until it is sent", async () => {
 		const user = userEvent.setup();
+
 		const ask = {
 			...question("q1", "Which?", ADA),
 			prompt: {
@@ -356,6 +371,7 @@ describe("an inbox Loopback was updated under", () => {
 				],
 			},
 		} as Ask;
+
 		const { client, replies } = space(ADA, [ask], "required");
 		const first = show(client, navigation("q1"));
 		await user.click(await screen.findByRole("checkbox", { name: /Yes/ }));

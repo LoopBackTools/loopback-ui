@@ -22,6 +22,7 @@ const nextThursdayAtNine = (): string => {
 	const date = new Date();
 	date.setDate(date.getDate() + ((4 - date.getDay() + 7) % 7 || 7));
 	date.setHours(9, 0, 0, 0);
+
 	return date.toISOString();
 };
 
@@ -279,6 +280,7 @@ const PLAN_ROUND_2 = PLAN.replace(
  */
 const roundTwo = (id: string): ReviewAsk => {
 	const first = planReview(id);
+
 	return {
 		...first,
 		version: 2,
@@ -440,6 +442,7 @@ const webhookSecret = (id: string): ActionAsk => ({
  */
 const anotherWay = (id: string): ActionAsk => {
 	const first = webhookSecret(id);
+
 	return {
 		...first,
 		version: 2,

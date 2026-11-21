@@ -7,11 +7,19 @@ export {
 	useInbox,
 	useSidebar,
 } from "./context.tsx";
+
 export { askKey, headline, type KnownAsk, needsYou } from "./asks.ts";
+
 export { Inbox } from "./inbox.tsx";
+
 export { type SearchFilter, SearchButton, useSearch } from "./search.tsx";
+
 export { Lane, Sheet } from "./sheet.tsx";
+
 export { useAttention, useNotifications } from "./attention.ts";
+
 export { useNow } from "./hooks.ts";
+
 export { asker, initials, useMe, useWhoami, whoIs } from "./people.tsx";
+
 export { type ButtonTone, buttonTone } from "./tone.ts";

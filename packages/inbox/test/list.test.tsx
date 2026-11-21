@@ -63,6 +63,7 @@ describe("the ask list", () => {
 
 	it("keeps answered asks folded away until asked for", async () => {
 		const user = userEvent.setup();
+
 		const { rerender } = render(
 			<AskList
 				inbox={inbox([ask("mine", "awaiting_human")], [ask("done", "closed")])}
@@ -70,6 +71,7 @@ describe("the ask list", () => {
 			/>,
 			{ wrapper: Host },
 		);
+
 		expect(screen.getByText("Question mine?")).toBeInTheDocument();
 		const recent = screen.getByRole("button", { name: /Recent/ });
 		expect(recent).toHaveAttribute("aria-expanded", "false");
@@ -105,6 +107,7 @@ describe("the ask list", () => {
 			createdAt: "2026-10-28T11:00:00.000Z",
 			updatedAt: "2026-10-28T11:00:00.000Z",
 		};
+
 		render(<AskList inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
 			wrapper: Host,
 		});
@@ -119,9 +122,11 @@ const show = (open: Array<Ask>, recent: Array<Ask>) =>
 /** The row an ask is listed in, found by its headline. */
 const row = (name: string): HTMLElement => {
 	const link = screen.getByText(name).closest("a");
+
 	if (link === null) {
 		throw new Error(`No row is named "${name}".`);
 	}
+
 	return link;
 };
 
@@ -129,9 +134,11 @@ const row = (name: string): HTMLElement => {
 const section = (title: string): HTMLElement => {
 	const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
 	const element = found.closest("section");
+
 	if (element === null) {
 		throw new Error(`No section is headed "${title}".`);
 	}
+
 	return element;
 };
 
@@ -201,30 +208,36 @@ describe("the sections", () => {
 			],
 		},
 	});
+
 	const retries = review("r-retry", "Retry failed webhooks with backoff", { waiting: true });
 	const stale = question("q-stale", "Stale", { blocking: "the deploy" });
 	const live = update("u-live", "Webhook retries are live");
 	const routes = review("r-routes", "Keep the old /v1 routes?", { status: "awaiting_agent" });
+
 	const postgres = question("q-pg", "Which Postgres host should billing-api use in production?", {
 		waiting: true,
 		blocking: "creating the production database",
 		snoozedUntil: new Date(2026, 10, 19, 9, 0).toISOString(),
 	});
+
 	const shipped = closedBy(question("q-ship", "Ship the retry queue?"), {
 		outcome: "answered",
 		version: 1,
 		answers: [{ question: "1", selected: ["Yes"] }],
 	});
+
 	const landing = closedBy(review("r-landing", "Landing copy"), {
 		outcome: "approved",
 		version: 1,
 	});
+
 	const oldPlan: ReviewAsk = {
 		...review("r-plan", "Old plan", { plan: true }),
 		status: "closed",
 		closedAt: ago(40),
 		thread: [{ author: "agent", closed: "Planned again from scratch", at: ago(40) }],
 	};
+
 	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
 
 	it("orders the sections Your turn, Updates, Waiting on the agent, Snoozed and Recent, and hides an empty one", () => {
@@ -232,6 +245,7 @@ describe("the sections", () => {
 			[question("q-a", "Which region first?"), live, routes, postgres],
 			[shipped, landing],
 		);
+
 		expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
 			expect.stringMatching(/^Your turn/),
 			expect.stringMatching(/^Updates/),
@@ -277,10 +291,12 @@ describe("the sections", () => {
 
 	it("shows Recent's first four rows open, then Show all for every one, as DXI-0 and E40-0 draw it", async () => {
 		const user = userEvent.setup();
+
 		const twelve = Array.from({ length: 12 }, (_, at) => ({
 			...ask(`closed-${at + 1}`, "closed"),
 			closedAt: new Date(Date.UTC(2026, 9, 28, 9, 59 - at)).toISOString(),
 		}));
+
 		show([], twelve);
 		await user.click(screen.getByRole("button", { name: /Recent/ }));
 		const recent = section("Recent");

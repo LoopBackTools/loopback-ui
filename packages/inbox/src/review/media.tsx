@@ -23,9 +23,11 @@ export function Caption({ children }: { readonly children: string }) {
  */
 export const useUpload = (uploadId: string): AsyncResult.AsyncResult<string, ApiError> => {
 	const shownBy = use(ShownAsk);
+
 	if (shownBy === null) {
 		throw new Error("An upload is drawn inside the ask that shows it.");
 	}
+
 	return useAtomValue(fileAtom(useClient())(uploadId, shownBy));
 };
 
@@ -91,9 +93,12 @@ export function Picture({
 }) {
 	const result = useUpload(block.uploadId);
 	const { width, height } = block;
+
 	const sized =
 		width === undefined || height === undefined ? undefined : { ...block, width, height };
+
 	let shown: ReactNode;
+
 	if (AsyncResult.isFailure(result)) {
 		shown = <Text variant="error">This image could not be loaded.</Text>;
 	} else if (!AsyncResult.isSuccess(result)) {
@@ -123,6 +128,7 @@ export function Picture({
 				{pins}
 			</div>
 		);
+
 		// On a phone the image runs to the screen's edges: a screenshot needs every pixel it can get.
 		shown =
 			onSpot === undefined ? (
@@ -138,6 +144,7 @@ export function Picture({
 				<div className="max-md:-mx-5">{drawn}</div>
 			);
 	}
+
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{shown}
@@ -155,6 +162,7 @@ export function Video({
 	readonly onTime?: (seconds: number) => void;
 }) {
 	const result = useUpload(block.uploadId);
+
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{AsyncResult.isFailure(result) ? (

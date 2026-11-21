@@ -34,29 +34,37 @@ export function NewWorkspaceDialog({
 		if (busy) {
 			return;
 		}
+
 		if (!next) {
 			setName("");
 			setPicked(initialChoices(choices));
 			setFailed(null);
 		}
+
 		onOpenChange(next);
 	};
 
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		const trimmed = name.trim();
+
 		if (trimmed === "") {
 			return;
 		}
+
 		setBusy(true);
 		setFailed(null);
+
 		try {
 			const made = await create.make({ name: trimmed, choices: picked });
 			setBusy(false);
+
 			if (made === undefined) {
 				setFailed("The workspace was not made.");
+
 				return;
 			}
+
 			close(false);
 			onMade(made);
 		} catch (error) {

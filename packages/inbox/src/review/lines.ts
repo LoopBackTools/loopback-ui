@@ -14,10 +14,13 @@ const linesOf = (text: string, marked: boolean): ReadonlyArray<string> => {
 	if (text === "") {
 		return [];
 	}
+
 	const lines = text.split("\n");
+
 	if (lines.at(-1) === "") {
 		return lines.slice(0, -1);
 	}
+
 	return marked ? [...lines.slice(0, -1), `${lines.at(-1) ?? ""}${UNENDED}`] : lines;
 };
 
@@ -33,6 +36,7 @@ const written = ([sign, line]: Row): ReadonlyArray<string> => {
 	const unended = line.endsWith(UNENDED);
 	const text = unended ? line.slice(0, -UNENDED.length) : line;
 	const drawn = (sign === " " ? text.replace(/\r$/, "") : text).replaceAll("\r", CARRIAGE_RETURN);
+
 	return unended
 		? [`${sign}${drawn}`, String.raw`\ No newline at end of file`]
 		: [`${sign}${drawn}`];
@@ -55,18 +59,23 @@ type Row = readonly [" " | "-" | "+", string];
  */
 const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): ReadonlyArray<Row> => {
 	const rows: Array<Row> = [];
+
 	if (old.length * next.length > MOST_COMPARED) {
 		for (const line of old) {
 			rows.push(["-", line]);
 		}
+
 		for (const line of next) {
 			rows.push(["+", line]);
 		}
+
 		return rows;
 	}
+
 	// longest[i * width + j]: the longest common run of old from line i and next from line j.
 	const width = next.length + 1;
 	const longest = new Uint32Array((old.length + 1) * width);
+
 	for (let i = old.length - 1; i >= 0; i--) {
 		for (let j = next.length - 1; j >= 0; j--) {
 			longest[i * width + j] =
@@ -75,11 +84,14 @@ const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): Read
 					: Math.max(longest[(i + 1) * width + j] ?? 0, longest[i * width + j + 1] ?? 0);
 		}
 	}
+
 	let i = 0;
 	let j = 0;
+
 	while (i < old.length && j < next.length) {
 		const was = old[i] ?? "";
 		const now = next[j] ?? "";
+
 		if (was === now) {
 			rows.push([" ", was]);
 			i++;
@@ -92,12 +104,15 @@ const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): Read
 			j++;
 		}
 	}
+
 	for (; i < old.length; i++) {
 		rows.push(["-", old[i] ?? ""]);
 	}
+
 	for (; j < next.length; j++) {
 		rows.push(["+", next[j] ?? ""]);
 	}
+
 	return rows;
 };
 
@@ -121,10 +136,13 @@ export const replaceDiff = (before: string, after: string, path: string): string
 	const old = linesOf(before, breaks);
 	const next = linesOf(after, breaks);
 	let start = 0;
+
 	while (start < old.length && start < next.length && old[start] === next[start]) {
 		start++;
 	}
+
 	let end = 0;
+
 	while (
 		end < old.length - start &&
 		end < next.length - start &&
@@ -132,11 +150,13 @@ export const replaceDiff = (before: string, after: string, path: string): string
 	) {
 		end++;
 	}
+
 	const rows: ReadonlyArray<Row> = [
 		...old.slice(0, start).map((line): Row => [" ", line]),
 		...middleOf(old.slice(start, old.length - end), next.slice(start, next.length - end)),
 		...old.slice(old.length - end).map((line): Row => [" ", line]),
 	];
+
 	return [
 		`--- a/${path}`,
 		`+++ b/${path}`,

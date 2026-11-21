@@ -57,37 +57,51 @@ export function verdictOf(
 	outcome: "approved" | "changes_requested",
 ): Approved | ChangesRequested {
 	const comment = draft.comment.trim();
+
 	const notes = draft.notes
 		.filter((note) => hasWords(note.text))
 		.map((note) => ({ on: note.on, text: note.text.trim() }));
+
 	const said: Mutable<Pick<Approved, "version" | "comment" | "notes">> = { version: draft.version };
+
 	if (comment !== "") {
 		said.comment = comment;
 	}
+
 	if (notes.length !== 0) {
 		said.notes = notes;
 	}
+
 	if (outcome === "approved") {
 		return { outcome, ...said };
 	}
+
 	const replies = draft.replies.flatMap((reply) => {
 		const text = reply.text.trim();
+
 		if (text === "" && !reply.resolved) {
 			return [];
 		}
+
 		const kept: Mutable<NonNullable<ChangesRequested["replies"]>[number]> = { note: reply.note };
+
 		if (text !== "") {
 			kept.text = text;
 		}
+
 		if (reply.resolved) {
 			kept.resolved = true;
 		}
+
 		return [kept];
 	});
+
 	const verdict: Mutable<ChangesRequested> = { outcome, ...said };
+
 	if (replies.length !== 0) {
 		verdict.replies = replies;
 	}
+
 	return verdict;
 }
 
@@ -102,9 +116,11 @@ const listed = (ids: ReadonlyArray<string>): string =>
  */
 export const approvalProblem = (draft: ReviewDraft, changes: string): string | null => {
 	const worded = draft.replies.filter((reply) => hasWords(reply.text)).map((reply) => reply.note);
+
 	if (worded.length === 0) {
 		return null;
 	}
+
 	return worded.length === 1
 		? `Your reply on ${listed(worded)} goes with ${changes}.`
 		: `Your replies on ${listed(worded)} go with ${changes}.`;
@@ -135,34 +151,47 @@ const heldAt = (
 ): Anchor | undefined => {
 	const fits = (block: number): boolean => {
 		const now = content[block - 1];
+
 		return now !== undefined && anchorProblem(now, { ...note.on, block }) === null;
 	};
+
 	const at = (block: number): Anchor | undefined =>
 		fits(block) ? (block === note.on.block ? note.on : { ...note.on, block }) : undefined;
+
 	const { quote, lines, point, time, region } = note.on;
+
 	if (quote !== undefined) {
 		if (fits(note.on.block)) {
 			return note.on;
 		}
+
 		const found = content.findIndex((_, index) => fits(index + 1));
+
 		return found === -1 ? undefined : at(found + 1);
 	}
+
 	const was = before?.[note.on.block - 1];
 	const here = content[note.on.block - 1];
+
 	// The part as it was, wherever it is now: in its place first.
 	if (here !== undefined && unchanged(was, here)) {
 		return at(note.on.block);
 	}
+
 	const moved = content.findIndex((block) => unchanged(was, block));
+
 	if (moved !== -1) {
 		return at(moved + 1);
 	}
+
 	if (region !== undefined && here?.type === "diagram") {
 		return at(note.on.block);
 	}
+
 	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
 		return before === undefined || was?.type === here?.type ? at(note.on.block) : undefined;
 	}
+
 	return undefined;
 };
 
@@ -183,6 +212,7 @@ export const keptOnVersion = (
 	version,
 	notes: draft.notes.flatMap((note) => {
 		const on = heldAt(note, content, before);
+
 		return on === undefined ? [] : [on === note.on ? note : { ...note, on }];
 	}),
 });
@@ -200,18 +230,23 @@ const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 	if (!isRecord(kept) || !Number.isInteger(kept.block) || (kept.block as number) < 1) {
 		return undefined;
 	}
+
 	const { quote, lines, region, point, time } = kept;
+
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	if (quote !== undefined && typeof quote !== "string") {
 		return undefined;
 	}
+
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 	if (region !== undefined && typeof region !== "string") {
 		return undefined;
 	}
+
 	if (time !== undefined && !isNumber(time)) {
 		return undefined;
 	}
+
 	if (
 		lines !== undefined &&
 		!(
@@ -223,9 +258,11 @@ const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 	) {
 		return undefined;
 	}
+
 	if (point !== undefined && !(isRecord(point) && isNumber(point.x) && isNumber(point.y))) {
 		return undefined;
 	}
+
 	return kept as Anchor;
 };
 
@@ -240,18 +277,22 @@ const keptReview =
 		if (!isRecord(kept)) {
 			return emptyAt(version);
 		}
+
 		const notes = (Array.isArray(kept.notes) ? (kept.notes as ReadonlyArray<Json>) : []).flatMap(
 			(note): Array<DraftNote> => {
 				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
 					return [];
 				}
+
 				const on = keptAnchor(note.on);
+
 				return on === undefined || !hasWords(note.text)
 					? []
 					: [{ key: note.key, on, text: note.text }];
 			},
 		);
+
 		const replies = (
 			Array.isArray(kept.replies) ? (kept.replies as ReadonlyArray<Json>) : []
 		).flatMap((reply): Array<DraftReply> =>
@@ -265,6 +306,7 @@ const keptReview =
 				? [{ note: reply.note, text: reply.text, resolved: reply.resolved }]
 				: [],
 		);
+
 		return {
 			version: Number.isInteger(kept.version) ? (kept.version as number) : version,
 			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
@@ -283,6 +325,7 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 	const replies = draft.replies.some((each) => each.note === reply.note)
 		? draft.replies.map((each) => (each.note === reply.note ? reply : each))
 		: [...draft.replies, reply];
+
 	return {
 		...draft,
 		replies: replies.filter((each) => each.text !== "" || each.resolved),
@@ -317,15 +360,18 @@ export interface ReviewDrafting {
 export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	const { version } = ask;
 	const [kept, keep] = useDraft(draftKey(ask, "review"), keptReview(version), emptyAt(version));
+
 	const draft =
 		kept.version === version
 			? kept
 			: keptOnVersion(kept, version, ask.prompt.content, contentAt(ask, kept.version));
+
 	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
 	// each version, and the move is kept in the browser at once.
 	const [dropped] = useState(() =>
 		kept.notes.filter((note) => !draft.notes.some((each) => each.key === note.key)),
 	);
+
 	// The draft as the latest change left it, so several changes in one event build on each other.
 	const latest = useRef(draft);
 	useLayoutEffect(() => {
@@ -338,15 +384,18 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 			keep(draft);
 		}
 	}, undefined);
+
 	const change = (next: (was: ReviewDraft) => ReviewDraft) => {
 		latest.current = next(latest.current);
 		keep(latest.current);
 	};
+
 	return {
 		draft,
 		add: (on) => {
 			const key = nextKey(latest.current.notes);
 			change((was) => ({ ...was, notes: [...was.notes, { key, on, text: "" }] }));
+
 			return key;
 		},
 		write: (key, text) =>
@@ -372,6 +421,7 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 		resolve: (note) =>
 			change((was) => {
 				const reply = was.replies.find((each) => each.note === note);
+
 				return withReply(was, {
 					note,
 					text: reply?.text ?? "",

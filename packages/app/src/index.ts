@@ -1,5 +1,7 @@
 export { createLoopbackApp } from "./app.tsx";
+
 export { CardPage } from "./card-page.tsx";
+
 export {
 	Action,
 	ActionLink,
@@ -11,9 +13,13 @@ export {
 	Select,
 	Switch,
 } from "./controls.tsx";
+
 export { Notice } from "./notice.tsx";
+
 export { Page, Section } from "./page.tsx";
+
 export { connectPath, workspacePath } from "./paths.ts";
+
 export type {
 	CreateWorkspace,
 	ExtensionPage,
@@ -27,6 +33,9 @@ export type {
 	Workspaces,
 	WorkspaceSummary,
 } from "./ports.ts";
+
 export { Row, Rows } from "./rows.tsx";
+
 export { Avatar, IconTile, WorkspaceTile } from "./tiles.tsx";
+
 export { Mark, Wordmark } from "./wordmark.tsx";

@@ -50,18 +50,23 @@ function CannotShow({
 	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
+
 	const dismiss = async () => {
 		setSending(true);
 		setFailed(null);
 		const exit = await send({ ask, reply: { outcome: "dismissed" } });
 		setSending(false);
+
 		if (Exit.isSuccess(exit)) {
 			onReplied();
+
 			return;
 		}
+
 		const failure = Cause.squash(exit.cause);
 		setFailed(failure instanceof Error ? failure.message : "no reason given");
 	};
+
 	return (
 		<article className="mx-auto flex w-full max-w-[49rem] flex-col gap-4 px-5 py-4 md:px-8 md:pt-12">
 			<button
@@ -155,6 +160,7 @@ export function AskDetail({
 	if (ask.kind === "unknown") {
 		return <CannotShow ask={ask} onReplied={onReplied} newer />;
 	}
+
 	return (
 		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
 			<KeptFailure>
@@ -173,6 +179,7 @@ export function AskDetail({
 function KeptFailure({ children }: { readonly children: ReactNode }) {
 	const [shown, setShown] = useState<Shown | null>(null);
 	const kept = useMemo(() => [shown, setShown] as const, [shown]);
+
 	return <FailureContext value={kept}>{children}</FailureContext>;
 }
 
@@ -203,15 +210,19 @@ const boxesLike = (within: Element, tag: string, label: string): ReadonlyArray<E
 /** The box with focus in `within`, as `Held`; `null` where focus is on anything else. */
 const holding = (within: Element | null): Held | "elsewhere" | null => {
 	const active = document.activeElement;
+
 	if (within === null || active === null || !within.contains(active)) {
 		return null;
 	}
+
 	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 	if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
 		return "elsewhere";
 	}
+
 	const tag = active.tagName.toLowerCase();
 	const label = labelOf(active);
+
 	return {
 		tag,
 		label,
@@ -227,6 +238,7 @@ const holding = (within: Element | null): Held | "elsewhere" | null => {
  */
 function Leaving({ onLeave }: { readonly onLeave: () => void }) {
 	useLayoutEffect(() => onLeave, [onLeave]);
+
 	return null;
 }
 
@@ -241,27 +253,36 @@ function KeepsFocus({ turn, children }: { readonly turn: string; readonly childr
 	const boxRef = useRef<HTMLDivElement | null>(null);
 	const heldRef = useRef<Held | "elsewhere" | null>(null);
 	const takenRef = useRef(false);
+
 	const note = useCallback(() => {
 		heldRef.current = holding(boxRef.current);
 	}, []);
+
 	// Once a turn's new view is on the page: what `Leaving` noted is put back.
 	useLayoutEffect(() => {
 		const held = heldRef.current;
 		heldRef.current = null;
 		const box = boxRef.current;
+
 		if (held === null || box === null) {
 			return;
 		}
+
 		if (held !== "elsewhere" && box.contains(document.activeElement)) {
 			return;
 		}
+
 		const field = held === "elsewhere" ? undefined : boxesLike(box, held.tag, held.label)[held.nth];
+
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 		if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
 			takenRef.current = true;
+
 			return;
 		}
+
 		field.focus({ preventScroll: true });
+
 		if (held !== "elsewhere" && held.start !== null && held.end !== null) {
 			field.setSelectionRange(held.start, held.end);
 		}
@@ -270,13 +291,16 @@ function KeepsFocus({ turn, children }: { readonly turn: string; readonly childr
 		const given = () => {
 			takenRef.current = false;
 		};
+
 		document.addEventListener("pointerdown", given, true);
 		document.addEventListener("focusin", given, true);
+
 		return () => {
 			document.removeEventListener("pointerdown", given, true);
 			document.removeEventListener("focusin", given, true);
 		};
 	}, []);
+
 	return (
 		<FocusTaken value={takenRef}>
 			<div ref={boxRef} className="contents">
@@ -298,6 +322,7 @@ function KeepsFocus({ turn, children }: { readonly turn: string; readonly childr
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
 	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
+
 	return (
 		<KeepsFocus turn={turn}>
 			<Turn ask={ask} turn={turn} onReplied={onReplied} />
@@ -318,6 +343,7 @@ function Turn({
 	if (ask.status === "closed") {
 		return <ClosedView key={turn} ask={ask} />;
 	}
+
 	switch (ask.kind) {
 		case "question":
 			return isPermission(ask) ? (

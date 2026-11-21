@@ -35,6 +35,7 @@ const LAYOUT_KEY = "loopback.review.layout";
 const keptLayout = (): ReviewLayout | undefined => {
 	try {
 		const kept = localStorage.getItem(LAYOUT_KEY);
+
 		return kept === "inline" || kept === "side" ? kept : undefined;
 	} catch {
 		return undefined;
@@ -50,14 +51,17 @@ export const useReviewLayout = (
 	fallback: ReviewLayout = "side",
 ): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
 	const [layout, setLayout] = useState<ReviewLayout>(() => keptLayout() ?? fallback);
+
 	const choose = (next: ReviewLayout) => {
 		setLayout(next);
+
 		try {
 			localStorage.setItem(LAYOUT_KEY, next);
 		} catch {
 			// Remembered for this tab only.
 		}
 	};
+
 	return [layout, choose] as const;
 };
 
@@ -77,6 +81,7 @@ export function SwitchChoice({
 	readonly children: string;
 }) {
 	const wide = useWide();
+
 	return (
 		<button
 			type="button"
@@ -198,18 +203,24 @@ export const ComposingContext = createContext<{
 /** A comment's border and ground, as BGS-0 draws one. */
 const CARD =
 	"flex flex-col rounded-xl border border-(--loopback-comment-edge,var(--color-kumo-hairline)) bg-(--loopback-comment,var(--color-kumo-elevated))";
+
 /** A comment the person is writing on, in a column: brighter, with a clearer edge, as B6C-0 has it. */
 const CARD_ON =
 	"flex flex-col rounded-xl border border-(--loopback-comment-on-edge,var(--color-kumo-line)) bg-(--loopback-composer,var(--color-kumo-elevated))";
+
 /** What someone wrote on a comment, under its passage, and in a column. */
 const WORDS =
 	"text-[16px] leading-6 whitespace-pre-wrap text-(--loopback-comment-text,var(--text-color-kumo-default))";
+
 const COLUMN_WORDS =
 	"text-[15px] leading-[22px] whitespace-pre-wrap text-(--loopback-comment-text,var(--text-color-kumo-default))";
+
 /** A comment's quiet text: an age, its state, what it is on. */
 const QUIET = "text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))";
+
 /** What a comment is on, in words, as A48-0 and B2F-0 set it. */
 const ON = "text-[14px] leading-5 text-kumo-subtle";
+
 /** A move on a comment, in words: Reply, Resolve, Edit, Delete. */
 const MOVE =
 	"flex h-7 items-center gap-1.5 rounded-md text-[14px] leading-5 font-medium text-kumo-subtle hover:text-kumo-default";
@@ -261,6 +272,7 @@ function AnchorLine({
 	readonly focused?: boolean;
 }) {
 	const words = anchorWords(block, on);
+
 	if (number !== undefined) {
 		return (
 			<div className="flex items-center gap-2">
@@ -271,6 +283,7 @@ function AnchorLine({
 			</div>
 		);
 	}
+
 	return words === undefined ? null : (
 		<p
 			className={`border-l-2 pl-2.5 text-[14px] leading-5 ${
@@ -344,6 +357,7 @@ function Turn({
 	const agent = asker(ask, me);
 	const said = column ? "flex flex-col gap-1.5" : "flex flex-col gap-1.5 pt-1";
 	const words = column ? COLUMN_WORDS : WORDS;
+
 	if (turn.author === "agent") {
 		return turn.done ? (
 			<p className={QUIET}>
@@ -356,6 +370,7 @@ function Turn({
 			</div>
 		);
 	}
+
 	return (
 		<>
 			{hasWords(turn.text) ? (
@@ -396,9 +411,11 @@ export const resolverOf = (
 	me: string | undefined,
 ): string | undefined => {
 	const last = note.turns.findLast((turn) => (turn.author === "agent" ? turn.done : turn.resolved));
+
 	if (last === undefined) {
 		return undefined;
 	}
+
 	return last.author === "agent" ? asker(ask, me) : nameOf(last.by);
 };
 
@@ -476,19 +493,23 @@ function Composer({
 }) {
 	const { composing, setComposing } = use(ComposingContext);
 	const ready = hasWords(note.text);
+
 	const save = () => {
 		if (ready) {
 			setComposing(null);
 		}
 	};
+
 	const cancel = () => {
 		if (composing?.was === null || composing?.was === undefined) {
 			draft.drop(note.key);
 		} else {
 			draft.write(note.key, composing.was);
 		}
+
 		setComposing(null);
 	};
+
 	return (
 		<div
 			data-note={note.key}
@@ -567,6 +588,7 @@ function DraftCard({
 }) {
 	const { composing, setComposing } = use(ComposingContext);
 	const myself = useMyself();
+
 	if (composing?.key === note.key) {
 		return (
 			<Composer
@@ -579,6 +601,7 @@ function DraftCard({
 			/>
 		);
 	}
+
 	const moves = (
 		<>
 			<button
@@ -593,6 +616,7 @@ function DraftCard({
 			</button>
 		</>
 	);
+
 	const byline = (
 		<Byline avatar={<Avatar actor={myself} me={myself?.id} />} name={nameOf(myself)} when="Draft">
 			{column ? null : (
@@ -603,9 +627,11 @@ function DraftCard({
 			)}
 		</Byline>
 	);
+
 	const anchor = placed ? null : (
 		<AnchorLine block={ask.prompt.content[note.on.block - 1]} on={note.on} number={number} mine />
 	);
+
 	if (column) {
 		return (
 			<div data-note={note.key} className={`${CARD} gap-2.5 p-3.5`}>
@@ -616,6 +642,7 @@ function DraftCard({
 			</div>
 		);
 	}
+
 	return (
 		<div data-note={note.key} className={`${CARD} gap-2 px-[18px] py-3.5`}>
 			{anchor}
@@ -662,6 +689,7 @@ function SentCard({
 	const resolvable = live && note.state === "with_person";
 	// The part as the round the comment was made on showed it, which an earlier round's may not be.
 	const block = (contentAt(ask, note.version) ?? ask.prompt.content)[note.on.block - 1];
+
 	const anchor = placed ? null : (
 		<AnchorLine
 			block={block}
@@ -671,10 +699,12 @@ function SentCard({
 			focused={column && writing}
 		/>
 	);
+
 	const words =
 		first?.author === "human" && hasWords(first.text) ? (
 			<p className={column ? COLUMN_WORDS : WORDS}>{first.text}</p>
 		) : null;
+
 	const replyBox = writing ? (
 		<CommentBox
 			label="Reply"
@@ -684,8 +714,10 @@ function SentCard({
 			size="reply"
 		/>
 	) : null;
+
 	if (column) {
 		const grouped = turns.length > 0;
+
 		return (
 			<div
 				data-note={note.id}
@@ -745,6 +777,7 @@ function SentCard({
 			</div>
 		);
 	}
+
 	return (
 		<div data-note={note.id} className={`${CARD} gap-2 px-[18px] py-3.5`}>
 			{anchor}
@@ -860,6 +893,7 @@ export function DroppedNotice({
 	if (notes.length === 0) {
 		return null;
 	}
+
 	return (
 		// A notice that the review changed under the person's draft: `output` is for a calculation's
 		// result, which this isn't.
@@ -874,6 +908,7 @@ export function DroppedNotice({
 			</p>
 			{notes.map((note) => {
 				const words = anchorWords(ask.prompt.content[note.on.block - 1], note.on);
+
 				return (
 					<div key={note.key} className="flex flex-col gap-1">
 						{words === undefined ? null : (

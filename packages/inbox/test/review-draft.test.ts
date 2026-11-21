@@ -110,6 +110,7 @@ describe("a draft on a new version", () => {
 			2,
 			[{ type: "markdown", text: "It sends it to RETRIES and still returns 200." }],
 		);
+
 		expect(next.version).toBe(2);
 		expect(next.notes.map((n) => n.on.quote)).toEqual(["and still returns 200"]);
 	});
@@ -118,11 +119,13 @@ describe("a draft on a new version", () => {
 		const before: Array<Block> = [
 			{ type: "markdown", text: "It sends it to RETRIES and still returns 200." },
 		];
+
 		// Round 2 puts a paragraph first: the quoted words are unchanged, in block 2.
 		const after: Array<Block> = [
 			{ type: "markdown", text: "Context added in round 2." },
 			...before,
 		];
+
 		expect(keptOnVersion(draft({ notes: [n1] }), 2, after, before).notes).toEqual([
 			{ ...n1, on: { block: 2, quote: "and still returns 200" } },
 		]);
@@ -133,10 +136,12 @@ describe("a draft on a new version", () => {
 			{ type: "markdown", text: "It still returns 200." },
 			{ type: "markdown", text: "And here it still returns 200 too." },
 		];
+
 		const onSecond: DraftNote = {
 			...onQuote("still returns 200"),
 			on: { block: 2, quote: "still returns 200" },
 		};
+
 		expect(keptOnVersion(draft({ notes: [onSecond] }), 2, twice, twice).notes).toEqual([onSecond]);
 	});
 
@@ -150,6 +155,7 @@ describe("a draft on a new version", () => {
 			3,
 			[{ type: "markdown", text: "Only one block now." }],
 		);
+
 		expect(kept).toEqual({
 			version: 3,
 			comment: "Tighten it",
@@ -177,6 +183,7 @@ const diagram = (source: string): Block => ({ type: "diagram", syntax: "dot", so
 
 describe("a draft's place in a part, on a new version", () => {
 	const v1 = [code(42, ["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"])];
+
 	const onLines: DraftNote = {
 		key: "d1",
 		on: { block: 1, lines: { start: 42, end: 44 } },
@@ -188,6 +195,7 @@ describe("a draft's place in a part, on a new version", () => {
 		const v2 = [
 			code(40, ["// Retries", "", "const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"]),
 		];
+
 		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v2, v1).notes).toEqual([]);
 	});
 
@@ -220,6 +228,7 @@ describe("a draft's place in a part, on a new version", () => {
 			on: { block: 1, point: { x: 0.3, y: 0.6 } },
 			text: "Too orange.",
 		};
+
 		expect(
 			keptOnVersion(draft({ notes: [onSpot] }), 2, [image("u-2")], [image("u-1")]).notes,
 		).toEqual([]);
@@ -231,6 +240,7 @@ describe("a draft's place in a part, on a new version", () => {
 			on: { block: 1, region: "Stripe" },
 			text: "Name the queue.",
 		};
+
 		expect(
 			keptOnVersion(
 				draft({ notes: [onNode] }),

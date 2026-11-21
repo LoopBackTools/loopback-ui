@@ -24,6 +24,7 @@ import { Host } from "./host.tsx";
 
 /** The person reading, as `whoami` names them. */
 const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
+
 /** A colleague, whose agent asks in the same workspace and shares its asks with Ada. */
 const BEA: Actor = { id: "bea", name: "Bea Ortiz" };
 
@@ -76,6 +77,7 @@ const shot = (owner: Actor): ReviewAsk => ({
 
 /** Every request but `whoami` and a feed's ticket: its method and its URL, path and query. */
 let requests: Array<{ method: string; url: string }> = [];
+
 /** How Loopback answers each request, by its method and path: else a 404. */
 let answers = new Map<string, (url: URL) => Response>();
 
@@ -88,18 +90,24 @@ beforeEach(() => {
 		const href = String(input instanceof Request ? input.url : input);
 		const url = new URL(href);
 		const path = url.pathname.replace(/^\/api\/v1/, "");
+
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ADA, credential: "person" });
 		}
+
 		if (path === "/events/tickets") {
 			return ticketFor(href);
 		}
+
 		const method = init?.method ?? "GET";
 		requests.push({ method, url: `${path}${url.search}` });
+
 		if (path.startsWith("/files/")) {
 			return new Response(PNG, { headers: { "content-type": "image/png" } });
 		}
+
 		const answer = answers.get(`${method} ${path}`);
+
 		return answer === undefined
 			? Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 })
 			: answer(url);
@@ -232,9 +240,11 @@ const action = (status: "awaiting_human" | "closed"): Ask => {
 		createdAt: minutesAgo(5),
 		updatedAt: minutesAgo(status === "closed" ? 0 : 5),
 	};
+
 	if (status === "closed") {
 		opened.closedAt = minutesAgo(0);
 	}
+
 	return {
 		...opened,
 		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
@@ -253,6 +263,7 @@ const states = (...open: Array<ReadonlyArray<Ask>>) =>
 describe("what is kept for an ask that closes", () => {
 	/** An action in Bea's store, open, whose reply the person was writing. */
 	const keys = ['loopback.draft.["bea","a1"].comment', 'loopback.draft.["bea","a1"].ticks'];
+
 	const keep = () => {
 		localStorage.setItem(keys[0] ?? "", JSON.stringify("sk_test_51Hx9fKz8"));
 		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));
@@ -606,6 +617,7 @@ describe("an ask shared with the person", () => {
 				content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],
 			},
 		};
+
 		show(plan);
 		await waitFor(() => expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull());
 		expect(screen.queryByRole("button", { name: /Keep planning/ })).toBeNull();

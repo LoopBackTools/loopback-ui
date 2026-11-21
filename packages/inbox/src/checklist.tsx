@@ -28,10 +28,13 @@ const boxOf = (
 	item: HastElement,
 ): { readonly holder: HastElement; readonly box: HastElement } | undefined => {
 	const first = firstElement(item);
+
 	if (first?.tagName === "input") {
 		return { holder: item, box: first };
 	}
+
 	const inner = first?.tagName === "p" ? firstElement(first) : undefined;
+
 	return first !== undefined && inner?.tagName === "input"
 		? { holder: first, box: inner }
 		: undefined;
@@ -45,25 +48,35 @@ const settle = (holder: HastElement, box: HastElement): string | undefined => {
 	const at = holder.children.indexOf(box);
 	holder.children.splice(at, 1);
 	const after = holder.children[at];
+
 	if (after?.type === "text") {
 		after.value = after.value.replace(/^ +/, "");
 	}
+
 	const end = holder.children.findIndex(
 		(child) => child.type === "element" && BLOCKS.has(child.tagName),
 	);
+
 	const last = holder.children[(end === -1 ? holder.children.length : end) - 1];
+
 	if (last?.type !== "text") {
 		return undefined;
 	}
+
 	const apart = last.value.lastIndexOf(APART);
+
 	if (apart === -1) {
 		return undefined;
 	}
+
 	const detail = last.value.slice(apart + APART.length).trim();
+
 	if (detail === "") {
 		return undefined;
 	}
+
 	last.value = last.value.slice(0, apart).trimEnd();
+
 	return detail;
 };
 
@@ -75,39 +88,50 @@ const settle = (holder: HastElement, box: HastElement): string | undefined => {
  */
 export const checking = () => (tree: HastRoot) => {
 	let current = false;
+
 	const visit = (node: HastNode) => {
 		if (node.type !== "element") {
 			return;
 		}
+
 		if (
 			(isTag(node, "ul") || isTag(node, "ol")) &&
 			classesOf(node).includes("contains-task-list")
 		) {
 			node.properties["className"] = ["loopback-checklist"];
+
 			for (const item of node.children) {
 				if (!isTag(item, "li")) {
 					continue;
 				}
+
 				const found = classesOf(item).includes("task-list-item") ? boxOf(item) : undefined;
 				let progress: Progress = "none";
+
 				if (found !== undefined) {
 					progress =
 						found.box.properties["checked"] === true ? "done" : current ? "open" : "current";
+
 					if (progress === "current") {
 						current = true;
 					}
+
 					const detail = settle(found.holder, found.box);
+
 					if (detail !== undefined) {
 						item.properties[DETAIL] = detail;
 					}
 				}
+
 				item.properties[PROGRESS] = progress;
 			}
 		}
+
 		for (const child of node.children) {
 			visit(child);
 		}
 	};
+
 	for (const child of tree.children) {
 		visit(child);
 	}
@@ -116,6 +140,7 @@ export const checking = () => (tree: HastRoot) => {
 /** The mark of an item's progress, as CH3-0 draws each: 22px across. */
 function Mark({ progress }: { readonly progress: Progress }) {
 	const shared = "shrink-0 md:mt-px";
+
 	switch (progress) {
 		case "done":
 			// A success tick: green on a tint of itself.
@@ -215,11 +240,14 @@ function Item({
 }) {
 	const properties = elementOf(node)?.properties ?? {};
 	const progress = properties[PROGRESS];
+
 	if (!isProgress(progress)) {
 		return <li>{children}</li>;
 	}
+
 	const detail = properties[DETAIL];
 	const current = progress === "current";
+
 	return (
 		<li
 			data-progress={progress === "none" ? undefined : progress}

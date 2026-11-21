@@ -52,22 +52,26 @@ function ResizeHandle({
 }) {
 	const drag = useRef<{ readonly x: number; readonly width: number } | null>(null);
 	const [dragging, setDragging] = useState(false);
+
 	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
 		event.preventDefault();
 		drag.current = { x: event.clientX, width };
 		event.currentTarget.setPointerCapture(event.pointerId);
 		setDragging(true);
 	};
+
 	const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
 		if (drag.current !== null) {
 			onResize(drag.current.width + event.clientX - drag.current.x);
 		}
 	};
+
 	const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
 		drag.current = null;
 		event.currentTarget.releasePointerCapture(event.pointerId);
 		setDragging(false);
 	};
+
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.key === "ArrowLeft") {
 			onResize(width - 16);
@@ -76,8 +80,10 @@ function ResizeHandle({
 		} else {
 			return;
 		}
+
 		event.preventDefault();
 	};
+
 	return (
 		// An <hr> is a static separator; a splitter that resizes is the focusable kind, which only
 		// role="separator" can express.
@@ -188,8 +194,10 @@ export function Inbox({
 	const [filter, setFilter] = useFilter();
 	// "Mine" is a choice only where other people's agents ask too.
 	const choosing = shared(everything, me);
+
 	const inbox =
 		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
+
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
 	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
 	const now = useNow(inbox.open);
@@ -211,17 +219,22 @@ export function Inbox({
 	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
 	// its comments in a column of their own.
 	const [asking, setAsking] = useState(0);
+
 	const askRail = useCallback(() => {
 		setAsking((count) => count + 1);
+
 		return () => setAsking((count) => count - 1);
 	}, []);
+
 	const asked = asking > 0;
 	// Whether the person opened the list out while it was asked to fold: it stays open for as long as
 	// it is asked, and the next ask folds it again.
 	const [openedOut, setOpenedOut] = useState(false);
+
 	if (openedOut && !asked) {
 		setOpenedOut(false);
 	}
+
 	// Search in the list's place: where it last started from (each start draws it afresh), the words
 	// it searched for last, and the ask the person opened from its results.
 	const [search, setSearch] = useState<{
@@ -230,6 +243,7 @@ export function Inbox({
 		readonly query: string;
 		readonly opened: string | null;
 	} | null>(null);
+
 	const start = useCallback(
 		(from: SearchFrom = {}) =>
 			setSearch((was) => ({
@@ -240,44 +254,54 @@ export function Inbox({
 			})),
 		[],
 	);
+
 	const close = useCallback(() => setSearch(null), []);
+
 	const setQuery = useCallback(
 		(query: string) => setSearch((was) => (was === null ? was : { ...was, query })),
 		[],
 	);
+
 	const setOpened = useCallback(
 		(opened: string) => setSearch((was) => (was === null ? was : { ...was, opened })),
 		[],
 	);
+
 	// Another workspace, as the host hands over another client, starts without the last one's search:
 	// its words, filter and projects were the last workspace's.
 	const client = useClient();
 	const [searchedIn, setSearchedIn] = useState(client);
+
 	if (searchedIn !== client) {
 		setSearchedIn(client);
 		setSearch(null);
 		setOpenedOut(false);
 	}
+
 	const searching = search !== null;
 	// Only a wide screen has room for a rail beside the ask; a phone always shows the list in full.
 	const folds = wide && (folded || (asked && !openedOut));
 	// Search takes the list's place, so it opens the list out from its rail while it is open, the
 	// person's own fold and a review's ask for the rail kept for when it closes.
 	const rail = folds && !searching;
+
 	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
 	// because it was asked to be, which they open out for as long as it is asked. Folding while search
 	// is open closes it, and folds the list where closing it doesn't.
 	const toggle = () => {
 		if (searching) {
 			close();
+
 			if (folds) {
 				return;
 			}
 		}
+
 		if (!asked) {
 			toggleFolded();
 		} else if (folds) {
 			setOpenedOut(true);
+
 			if (folded) {
 				toggleFolded();
 			}
@@ -285,6 +309,7 @@ export function Inbox({
 			setOpenedOut(false);
 		}
 	};
+
 	const searchState: SearchState = {
 		open: searching,
 		start,
@@ -295,6 +320,7 @@ export function Inbox({
 		opened: search?.opened ?? null,
 		setOpened,
 	};
+
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered.
 	const yours = inbox.open.filter((ask) => needsYou(ask, now));
@@ -302,6 +328,7 @@ export function Inbox({
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
+
 	// The ask open beside the list marks the words search looked for while it is the one the person
 	// opened from the results, as EJ6-0 bolds them; the marks go when search closes.
 	const hits =
@@ -453,9 +480,11 @@ export function Inbox({
  */
 function InsteadOfAsk({ children }: { readonly children: ReactNode }) {
 	const wide = useWide();
+
 	if (wide) {
 		return children;
 	}
+
 	return (
 		<div className="flex w-full flex-1 flex-col px-5">
 			<PhoneBar />

@@ -94,6 +94,7 @@ describe("withoutSecrets", () => {
 	it("leaves nothing that looks like a secret", () => {
 		const text =
 			"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n";
+
 		expect(looksLikeSecret(withoutSecrets(text))).toBe(false);
 	});
 });

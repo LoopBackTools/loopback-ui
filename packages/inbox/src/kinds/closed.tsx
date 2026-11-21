@@ -65,20 +65,27 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	const [failed, setFailed] = useState<string | null>(null);
 	const archived = ask.archivedAt !== undefined;
 	const move = archived ? "Unarchive" : "Archive";
+
 	const toggle = async () => {
 		setBusy(true);
 		setFailed(null);
+
 		const exit = await Effect.runPromiseExit(
 			archived ? client.unarchive(ask) : client.archive(ask),
 		);
+
 		setBusy(false);
+
 		if (Exit.isSuccess(exit)) {
 			remember([exit.value]);
+
 			return;
 		}
+
 		const failure = Cause.squash(exit.cause);
 		setFailed(failure instanceof Error ? failure.message : "no reason given");
 	};
+
 	return (
 		<>
 			{failed === null ? null : (
@@ -112,6 +119,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
  */
 function Reason({ ask, reason }: { readonly ask: KnownAsk; readonly reason: string }) {
 	const label = `${asker(ask, useMe())}'s reason`;
+
 	return (
 		<section
 			aria-label={label}
@@ -131,9 +139,11 @@ function LastWords({ ask, spaced = false }: { readonly ask: KnownAsk; readonly s
 	const me = useMe();
 	const now = useNow();
 	const said = lastWords(ask);
+
 	if (said === undefined) {
 		return null;
 	}
+
 	return (
 		<div className={`flex gap-3.5 pt-[22px] ${RULE} ${spaced ? "mt-6 md:mt-7" : ""}`}>
 			<Avatar actor={said.who} me={me} large />
@@ -169,10 +179,13 @@ function ClosedQuestion({
 	readonly under: ReactNode;
 }) {
 	const ending = endingOf(ask);
+
 	const answers =
 		ending?.by === "person" && ending.reply.outcome === "answered" ? ending.reply.answers : [];
+
 	const byKey = new Map(answers.map((answer) => [answer.question, answer]));
 	const { questions } = ask.prompt;
+
 	return (
 		<Frame>
 			<QuestionHead ask={ask} actions={actions} under={under} />
@@ -181,6 +194,7 @@ function ClosedQuestion({
 					{questions.map((question, index) => {
 						const key = questionKey(question, index);
 						const answer = byKey.get(key);
+
 						return answer === undefined ? (
 							<Waiting key={key} number={index + 1} question={question} />
 						) : (
@@ -256,6 +270,7 @@ function ClosedPermission({
 }) {
 	const outcome = outcomeOf(ask);
 	const decided = outcome === "Allowed" || outcome === "Denied";
+
 	return (
 		<Frame>
 			<PermissionHead ask={ask} actions={actions} under={under} />
@@ -289,11 +304,14 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 	// Nothing kept for a closed ask will be sent, as one opened from search or a link shows.
 	useEffect(() => sweepDrafts([ask]), [ask]);
 	const ending = endingOf(ask);
+
 	const reason =
 		ending?.by === "agent" && ending.reason !== undefined ? (
 			<Reason ask={ask} reason={ending.reason} />
 		) : undefined;
+
 	const actions = <ArchiveButton ask={ask} />;
+
 	switch (ask.kind) {
 		case "question":
 			return isPermission(ask) ? (
@@ -303,19 +321,24 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 			);
 		case "review": {
 			const parts: Mutable<ClosedParts> = { actions };
+
 			if (reason !== undefined) {
 				parts.reason = reason;
 			}
+
 			if (ending?.by === "agent") {
 				parts.snapshot = isPlan(ask) ? "The plan when it closed" : "The review when it closed";
 			}
+
 			parts.after = <LastWords ask={ask} spaced />;
+
 			return isPlan(ask) ? (
 				<PlanView ask={ask} onReplied={nothing} closed={parts} />
 			) : (
 				<ReviewView ask={ask} onReplied={nothing} closed={parts} />
 			);
 		}
+
 		case "action":
 			return (
 				<Frame>

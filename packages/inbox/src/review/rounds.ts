@@ -9,12 +9,15 @@ import type { Block, NoteNode, ReviewAsk } from "@loopbacktools/client";
  */
 export const placeOf = (note: NoteNode, content: ReadonlyArray<Block>): number | undefined => {
 	const { quote } = note.on;
+
 	if (quote === undefined) {
 		return undefined;
 	}
+
 	const at = content.findIndex(
 		(block, index) => anchorProblem(block, { block: index + 1, quote }) === null,
 	);
+
 	return at === -1 ? undefined : at + 1;
 };
 
@@ -23,6 +26,7 @@ export const contentAt = (ask: ReviewAsk, version: number): ReadonlyArray<Block>
 	if (version === ask.version) {
 		return ask.prompt.content;
 	}
+
 	for (const entry of ask.thread) {
 		if (
 			entry.author === "agent" &&
@@ -32,5 +36,6 @@ export const contentAt = (ask: ReviewAsk, version: number): ReadonlyArray<Block>
 			return entry.replaced.prompt.content;
 		}
 	}
+
 	return undefined;
 };

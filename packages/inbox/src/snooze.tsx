@@ -125,21 +125,27 @@ const useMoves = (ask: KnownAsk): Moves => {
 	const remember = useRemember();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
+
 	const run = async (call: Effect.Effect<Ask, ApiError>, undone: string): Promise<boolean> => {
 		setBusy(true);
 		setFailed(null);
 		const exit = await Effect.runPromiseExit(call);
 		setBusy(false);
+
 		if (Exit.isSuccess(exit)) {
 			remember([exit.value]);
+
 			return true;
 		}
+
 		const failure = Cause.squash(exit.cause);
 		setFailed(
 			`It was not ${undone}: ${failure instanceof Error ? failure.message : "no reason given"}`,
 		);
+
 		return false;
 	};
+
 	return {
 		busy,
 		failed,
@@ -160,9 +166,11 @@ interface Parts {
 /** A moment from a day and the time field's "HH:MM", in the person's own time zone. */
 const momentOf = (day: Date, time: string): Date | undefined => {
 	const found = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(time);
+
 	if (found === null) {
 		return undefined;
 	}
+
 	return new Date(
 		day.getFullYear(),
 		day.getMonth(),
@@ -194,6 +202,7 @@ function Picker({
 	const now = useNow();
 	const until = momentOf(day, time);
 	const ahead = until !== undefined && until.getTime() > now;
+
 	return (
 		<div className="flex flex-col gap-3 px-3 pt-1 pb-2">
 			<DatePicker
@@ -278,6 +287,7 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 	// The menu's times are from when it opened.
 	const [opened, setOpened] = useState(() => Date.now());
 	const now = new Date(opened);
+
 	return (
 		<>
 			<Failed failed={moves.failed} />
@@ -389,10 +399,12 @@ const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffff
 function SnoozeSheet({ until, note, moves }: Parts) {
 	const [open, setOpen] = useState(false);
 	const [picking, setPicking] = useState(false);
+
 	const close = () => {
 		setOpen(false);
 		setPicking(false);
 	};
+
 	/** Closes the sheet once the move went; where it failed, the sheet says why. */
 	const settle = (move: Promise<boolean>) => {
 		void move.then((went) => {
@@ -401,9 +413,11 @@ function SnoozeSheet({ until, note, moves }: Parts) {
 			}
 		});
 	};
+
 	// The sheet's times are from when it opened.
 	const [opened, setOpened] = useState(() => Date.now());
 	const now = new Date(opened);
+
 	return (
 		<>
 			<button
@@ -503,12 +517,16 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
 	const said: Mutable<Pick<Parts, "until" | "note">> = {};
+
 	if (isSnoozed(ask, now) && ask.snoozedUntil !== undefined) {
 		said.until = `Until ${untilLabel(ask.snoozedUntil, new Date(now))}`;
 	}
+
 	if (waitingOf(ask) !== null) {
 		said.note = `${asker(ask, me)} keeps waiting while it's snoozed.`;
 	}
+
 	const parts: Parts = { ...said, moves };
+
 	return wide ? <SnoozeMenu {...parts} /> : <SnoozeSheet {...parts} />;
 }

@@ -23,10 +23,12 @@ const NEON: Choice = {
 	label: "Neon, on the Scale plan",
 	description: "Same as staging. Preview branches, point-in-time recovery, Frankfurt.",
 };
+
 const SUPABASE: Choice = {
 	label: "Supabase, on Pro",
 	description: "Auth and storage we wouldn't use. Point-in-time recovery is an add-on.",
 };
+
 const CRUNCHY: Choice = {
 	label: "Crunchy Bridge",
 	description: "Postgres only. The strongest backups and support, but no branching.",
@@ -38,12 +40,14 @@ const database: Question = {
 	recommended: NEON.label,
 	options: [NEON, SUPABASE, CRUNCHY],
 };
+
 const region: Question = {
 	question: "Which region should the production database run in?",
 	header: "Region",
 	recommended: "Frankfurt",
 	options: [{ label: "Frankfurt" }, { label: "London" }, { label: "Dublin" }],
 };
+
 const checks: Question = {
 	question: "What should run before each deploy?",
 	header: "Checks",
@@ -73,6 +77,7 @@ const one: QuestionAsk = {
 };
 
 let sent: Array<{ url: string; reply: Reply }> = [];
+
 /** What Loopback answers a reply with. */
 let answer: () => Response;
 
@@ -82,10 +87,13 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 		if (!new URL(url).pathname.endsWith("/reply")) {
 			return new Response(null, { status: 404 });
 		}
+
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 		return answer();
 	});
 });
@@ -109,9 +117,11 @@ const question = (n: number): HTMLElement => {
 	const item = within(screen.getByRole("list", { name: "Questions" })).getAllByRole("listitem")[
 		n - 1
 	];
+
 	if (item === undefined) {
 		throw new Error(`There is no question ${n}.`);
 	}
+
 	return item;
 };
 
@@ -295,9 +305,11 @@ const at = (version: number, options: ReadonlyArray<Choice>, message?: string): 
 	const said: Mutable<
 		Pick<Extract<QuestionAsk["thread"][number], { readonly author: "agent" }>, "message">
 	> = {};
+
 	if (message !== undefined) {
 		said.message = message;
 	}
+
 	return {
 		...base,
 		id: "q-changing",

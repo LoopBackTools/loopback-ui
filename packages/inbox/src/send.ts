@@ -22,7 +22,9 @@ const failureOf = (cause: unknown): Failure => {
 			description: "Look at what changed, then send again.",
 		};
 	}
+
 	const reason = cause instanceof Error ? cause.message : "no reason given";
+
 	return cause instanceof ApiError && cause.status >= 400 && cause.status < 500
 		? { title: "Your reply was not accepted", description: reason }
 		: {
@@ -74,29 +76,39 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const held = use(FailureContext);
 	const [own, setOwn] = useState<Shown | null>(null);
 	const [shown, setShown] = held ?? [own, setOwn];
+
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
 		setSending(key);
 		setShown(null);
 		const exit = await post({ ask, reply });
 		setSending(null);
+
 		if (Exit.isSuccess(exit)) {
 			// The ask as the reply left it, for search's rows and a card shown outside the lists, before
 			// the feed hears of it.
 			remember([exit.value]);
 			onSent();
+
 			return true;
 		}
+
 		setShown({ failure: failureOf(Cause.squash(exit.cause)) });
+
 		return false;
 	};
+
 	const refuse = (title: string) => {
 		const refused: Mutable<Shown> = { failure: { title } };
+
 		if (about !== undefined) {
 			refused.about = about;
 		}
+
 		setShown(refused);
 	};
+
 	const error =
 		shown === null || (shown.about !== undefined && shown.about !== about) ? null : shown.failure;
+
 	return { sending, error, send, refuse };
 };

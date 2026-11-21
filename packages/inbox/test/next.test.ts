@@ -81,6 +81,7 @@ describe("the inbox shows", () => {
 			createdAt: "2026-11-18T14:00:00.000Z",
 			updatedAt: "2026-11-18T14:00:00.000Z",
 		};
+
 		expect(focusOf(live([update, ask("b")]), null, now)).toEqual(ref("b"));
 		expect(focusOf(live([update]), null, now)).toBeNull();
 	});

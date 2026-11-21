@@ -226,8 +226,10 @@ const read: UpdateAsk = {
 
 /** What the person sent that changes something: every request but a read. */
 let sent: Array<{ url: string; method: string }> = [];
+
 /** Every read but `whoami` and a feed's ticket. */
 let asked: Array<{ url: string; method: string }> = [];
+
 /** How Loopback answers each request but `whoami`, by its method and path: else a 404. */
 let answers = new Map<string, () => Response | Promise<Response>>();
 
@@ -240,18 +242,22 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+
 		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
 		}
+
 		// A ticket for a feed's socket, named by the feed, so the socket says which it follows.
 		if (path === "/events/tickets") {
 			return ticketFor(url);
 		}
+
 		if (method !== "GET") {
 			sent.push({ url, method });
 		} else {
 			asked.push({ url, method });
 		}
+
 		return await (answers.get(`${method} ${path}`) ?? notFound)();
 	});
 
@@ -547,12 +553,14 @@ describe("an ask the inbox doesn't hold", () => {
 
 	it("says an ask open when Loopback takes it out of the inbox is gone, once it can't find it", async () => {
 		vi.stubGlobal("WebSocket", FeedSocket);
+
 		// Priya's, shared with the workspace.
 		const shared: QuestionAsk = {
 			...answered,
 			owner: "person-priya",
 			audience: { workspace: true, groups: [], canDecide: false },
 		};
+
 		let answer = unanswered;
 		answers.set(
 			"GET /asks/q9",
@@ -643,6 +651,7 @@ describe("an open ask older than the inbox's first page", () => {
 	const page = Array.from({ length: 50 }, (_, index) =>
 		openQuestion(`q-new-${index}`, 10 + index, `Newer question ${index}?`),
 	);
+
 	const oldest = page.at(-1)!;
 	const older = openQuestion("q-old", 600, "Which region first?");
 
@@ -669,6 +678,7 @@ describe("an open ask older than the inbox's first page", () => {
 		let fetched = 0;
 		answers.set("GET /asks/q-old", () => {
 			fetched += 1;
+
 			return Response.json(held);
 		});
 		showLive();
@@ -696,6 +706,7 @@ describe("an open ask older than the inbox's first page", () => {
 				},
 			],
 		};
+
 		held = changed;
 		act(() => FeedSocket.of("own").frame({ type: "ask.updated", ask: changed }));
 		expect(await screen.findByText("Which region first, now Dublin is open?")).toBeVisible();
@@ -709,6 +720,7 @@ describe("an open ask older than the inbox's first page", () => {
 		let fetched = 0;
 		answers.set("GET /asks/q-old", () => {
 			fetched += 1;
+
 			return Response.json(held);
 		});
 		showLive();
@@ -726,6 +738,7 @@ describe("an open ask older than the inbox's first page", () => {
 				{ author: "agent", closed: "Frankfurt it is: staging runs there.", at: minutesAgo(0) },
 			],
 		};
+
 		held = closed;
 		act(() => FeedSocket.of("own").frame({ type: "ask.updated", ask: closed }));
 		expect(await screen.findByRole("region", { name: "Claude Code's reason" })).toHaveTextContent(

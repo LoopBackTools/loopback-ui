@@ -17,17 +17,22 @@ export const draftKey = (ask: AskRef, part: string): string => `${DRAFTS}${askKe
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.flatMap((ask) => (ask.status === "closed" ? [askKey(ask)] : [])));
+
 	if (closed.size === 0) {
 		return;
 	}
+
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
+
 		for (const key of kept) {
 			if (key === null || !key.startsWith(DRAFTS)) {
 				continue;
 			}
+
 			// `loopback.draft.<askKey>.<part>`: the part is a word, the key whatever lies before it.
 			const of = key.slice(DRAFTS.length, key.lastIndexOf("."));
+
 			if (closed.has(of)) {
 				localStorage.removeItem(key);
 			}
@@ -41,6 +46,7 @@ export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 const readDraft = <T>(key: string, decode: (kept: Json) => T, empty: T): T => {
 	try {
 		const kept = localStorage.getItem(key);
+
 		return kept === null ? empty : decode(JSON.parse(kept) as Json);
 	} catch {
 		return empty;
@@ -59,10 +65,13 @@ export const useDraft = <T>(
 	empty: T,
 ): readonly [T, (next: T) => void] => {
 	const [draft, setDraft] = useState<T>(() => readDraft(key, decode, empty));
+
 	const keep = (next: T) => {
 		setDraft(next);
+
 		try {
 			const kept = JSON.stringify(next);
+
 			if (kept === JSON.stringify(empty)) {
 				localStorage.removeItem(key);
 			} else {
@@ -72,6 +81,7 @@ export const useDraft = <T>(
 			// Storage can be unavailable; the draft then lasts as long as the page.
 		}
 	};
+
 	return [draft, keep] as const;
 };
 

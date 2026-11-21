@@ -53,13 +53,16 @@ const keptAnswers = (kept: Json) => {
 	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) {
 		return NO_ANSWERS;
 	}
+
 	return Object.fromEntries(
 		Object.entries(kept).flatMap(([key, value]) => {
 			// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 			if (typeof value !== "object" || value === null) {
 				return [];
 			}
+
 			const { selected, text } = value as { readonly selected?: Json; readonly text?: Json };
+
 			const draft: AnswerDraft = {
 				selected: Array.isArray(selected)
 					? // oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
@@ -68,6 +71,7 @@ const keptAnswers = (kept: Json) => {
 				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- it reads what an earlier page kept, a field at a time, keeping what it can: a schema would refuse what this keeps
 				text: typeof text === "string" ? text : "",
 			};
+
 			return [[key, draft]];
 		}),
 	);
@@ -76,6 +80,7 @@ const keptAnswers = (kept: Json) => {
 /** The drafts with one question's answer set, leaving out an answer with neither a pick nor words. */
 const withAnswer = (drafts: AnswerDrafts, key: string, answer: AnswerDraft): AnswerDrafts => {
 	const { [key]: _was, ...rest } = drafts;
+
 	return answer.selected.length === 0 && answer.text === "" ? rest : { ...rest, [key]: answer };
 };
 
@@ -92,9 +97,11 @@ const answerOf = (
 	const picked = (draft?.selected ?? []).filter((label) => offered.has(label));
 	const selected = question.multiSelect === true ? picked : picked.slice(0, 1);
 	const text = (draft?.text ?? "").trim();
+
 	if (selected.length === 0 && text === "") {
 		return null;
 	}
+
 	return text === "" ? { question: key, selected } : { question: key, selected, text };
 };
 
@@ -106,30 +113,36 @@ export const answersOf = (
 	questions.flatMap((question, index) => {
 		const key = questionKey(question, index);
 		const answer = answerOf(question, key, drafts[key]);
+
 		return answer === null ? [] : [answer];
 	});
 
 /** The choices the agent's latest change added, as `${questionKey}:${label}`, read from the newest AgentEntry whose `replaced.kind` is "question". */
 export const newChoices = (ask: QuestionAsk): ReadonlySet<string> => {
 	let before: ReadonlyArray<Question> | undefined;
+
 	for (const entry of ask.thread.toReversed()) {
 		if (entry.author === "agent" && entry.replaced?.kind === "question") {
 			before = entry.replaced.prompt.questions;
 			break;
 		}
 	}
+
 	if (before === undefined) {
 		return new Set();
 	}
+
 	const offered = new Map(
 		before.map((question, index) => [
 			questionKey(question, index),
 			new Set((question.options ?? []).map((option) => option.label)),
 		]),
 	);
+
 	return new Set(
 		ask.prompt.questions.flatMap((question, index) => {
 			const key = questionKey(question, index);
+
 			return (question.options ?? [])
 				.filter((option) => offered.get(key)?.has(option.label) !== true)
 				.map((option) => `${key}:${option.label}`);
@@ -165,12 +178,15 @@ export const labelOf = (question: Question, index: number): string =>
 /** A choice's picture, under its description. */
 function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
 	const result = useUpload(uploadId);
+
 	if (AsyncResult.isFailure(result)) {
 		return <Text variant="error">This picture could not be loaded.</Text>;
 	}
+
 	if (!AsyncResult.isSuccess(result)) {
 		return <Loader />;
 	}
+
 	return (
 		<img
 			src={result.value}
@@ -233,11 +249,13 @@ function ChoiceRow({
 	const id = useId();
 	const wide = useWide();
 	const numbered = wide && !multi;
+
 	const described = [
 		recommended ? `${id}-recommended` : null,
 		fresh ? `${id}-new` : null,
 		option.description === undefined ? null : `${id}-description`,
 	].filter((part) => part !== null);
+
 	return (
 		// A question that takes several ticks its choices; one that takes one picks it, and says which.
 		<button
@@ -472,6 +490,7 @@ export function Waiting({
 	readonly onOpen?: () => void;
 }) {
 	const text = `${plainText(question.question)}${question.multiSelect === true ? " Pick any." : ""}`;
+
 	const inside = (
 		<>
 			<Step number={number} open={false} />
@@ -487,6 +506,7 @@ export function Waiting({
 			</span>
 		</>
 	);
+
 	return (
 		<li className={`py-[18px] last:pb-0 ${RULE}`}>
 			{onOpen === undefined ? (
@@ -569,6 +589,7 @@ export function QuestionHead({
 	const title = questions.length === 1 && only !== undefined ? only.question : null;
 	// Once closed, several questions are headed by their headers, listed, as DXI-0 titles them.
 	const listed = title === null && ask.status === "closed";
+
 	return (
 		<header className="flex flex-col">
 			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
@@ -629,7 +650,9 @@ export function QuestionView({
 	if (ask.status === "awaiting_human") {
 		return <Answering ask={ask} onReplied={onReplied} />;
 	}
+
 	const { questions } = ask.prompt;
+
 	return (
 		<Frame>
 			<QuestionHead ask={ask} />
@@ -677,29 +700,37 @@ function Answering({
 			version: ask.version,
 			answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
 		};
+
 		if (words !== "") {
 			body.comment = words;
 		}
+
 		return body;
 	};
+
 	const clear = () => {
 		setDrafts(NO_ANSWERS);
 		setComment("");
 	};
+
 	const sendAll = async () => {
 		if (await send("send", answeredWith(answers))) {
 			clear();
 		}
 	};
+
 	const askBack = async () => {
 		if (words === "") {
 			commentBox.current?.focus();
+
 			return;
 		}
+
 		if (await send("ask", { outcome: "follow_up", question: words })) {
 			setComment("");
 		}
 	};
+
 	const dismiss = async () => {
 		if (await send("dismiss", { outcome: "dismissed" })) {
 			clear();
@@ -711,8 +742,10 @@ function Answering({
 	const [folded, setFolded] = useState<ReadonlySet<string>>(
 		() => new Set(keys.filter((key) => answered.has(key))),
 	);
+
 	const [chosen, setChosen] = useState<string | null>(null);
 	const isFolded = (key: string) => folded.has(key) && answered.has(key);
+
 	const open = !several
 		? (keys[0] ?? null)
 		: chosen !== null && keys.includes(chosen) && !isFolded(chosen)
@@ -725,22 +758,28 @@ function Answering({
 	// such as an earlier Change the person tabbed back to, or the dock's box, stays where they put it.
 	const list = useRef<HTMLOListElement | null>(null);
 	const follow = useRef<{ readonly key: string; readonly from: Element } | null>(null);
+
 	const keepFocus = (key: string) => {
 		const active = document.activeElement;
+
 		if (active !== null && list.current?.contains(active) === true) {
 			follow.current = { key, from: active };
 		}
 	};
+
 	// No dependency list: it runs after every render, for the one that moved focus.
 	useEffect(() => {
 		if (follow.current === null) {
 			return;
 		}
+
 		const { key, from } = follow.current;
 		follow.current = null;
+
 		if (from.isConnected) {
 			return;
 		}
+
 		document
 			.getElementById(
 				open === null ? `${id}-change-${keys.indexOf(key)}` : `${id}-heading-${keys.indexOf(open)}`,
@@ -753,18 +792,21 @@ function Answering({
 		setFolded((was) => new Set(was).add(key));
 		setChosen((was) => (was === key ? null : was));
 	};
+
 	/** Leaving the open question folds it to its answer, when it has one. */
 	const leave = () => {
 		if (several && open !== null && answered.has(open)) {
 			fold(open);
 		}
 	};
+
 	const reopen = (key: string) => {
 		leave();
 		keepFocus(key);
 		setFolded((was) => new Set([...was].filter((each) => each !== key)));
 		setChosen(key);
 	};
+
 	const goTo = (key: string) => {
 		leave();
 		keepFocus(key);
@@ -774,19 +816,26 @@ function Answering({
 	const pick = (index: number, label: string) => {
 		const question = questions[index];
 		const key = keys[index];
+
 		if (question === undefined || key === undefined) {
 			return;
 		}
+
 		const draft = drafts[key] ?? NO_ANSWER;
+
 		if (question.multiSelect === true) {
 			const selected = draft.selected.includes(label)
 				? draft.selected.filter((each) => each !== label)
 				: [...draft.selected, label];
+
 			setDrafts(withAnswer(drafts, key, { ...draft, selected }));
+
 			return;
 		}
+
 		const next = withAnswer(drafts, key, { ...draft, selected: [label] });
 		setDrafts(next);
+
 		if (several) {
 			fold(key);
 		} else {
@@ -797,6 +846,7 @@ function Answering({
 			});
 		}
 	};
+
 	const write = (key: string, text: string) =>
 		setDrafts(withAnswer(drafts, key, { ...(drafts[key] ?? NO_ANSWER), text }));
 
@@ -808,19 +858,24 @@ function Answering({
 		if (!several) {
 			return;
 		}
+
 		const outside = (event: Event) => {
 			const item = openItem.current;
 			const { target } = event;
+
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			if (item === null || !(target instanceof Node) || !target.isConnected) {
 				return;
 			}
+
 			if (!item.contains(target)) {
 				leave();
 			}
 		};
+
 		document.addEventListener("click", outside);
 		document.addEventListener("focusin", outside);
+
 		return () => {
 			document.removeEventListener("click", outside);
 			document.removeEventListener("focusin", outside);
@@ -843,6 +898,7 @@ function Answering({
 		) {
 			return;
 		}
+
 		if (
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			event.target instanceof Element &&
@@ -850,15 +906,20 @@ function Answering({
 		) {
 			return;
 		}
+
 		const index = open === null ? -1 : keys.indexOf(open);
 		const question = questions[index];
+
 		if (!wide || question === undefined || question.multiSelect === true) {
 			return;
 		}
+
 		const option = question.options?.[Number(event.key) - 1];
+
 		if (option === undefined) {
 			return;
 		}
+
 		event.preventDefault();
 		pick(index, option.label);
 	});
@@ -870,6 +931,7 @@ function Answering({
 	);
 
 	const [only] = questions;
+
 	const aside = !decide
 		? null
 		: several
@@ -881,6 +943,7 @@ function Answering({
 	const answersFor = (index: number, className: string) => {
 		const question = questions[index];
 		const key = keys[index];
+
 		return question === undefined || key === undefined ? null : (
 			<Answers
 				question={question}
@@ -947,6 +1010,7 @@ function Answering({
 				<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
 					{questions.map((question, index) => {
 						const key = keys[index] ?? String(index + 1);
+
 						if (isFolded(key)) {
 							return (
 								<Folded
@@ -958,6 +1022,7 @@ function Answering({
 								/>
 							);
 						}
+
 						if (key !== open) {
 							return (
 								<Waiting
@@ -968,6 +1033,7 @@ function Answering({
 								/>
 							);
 						}
+
 						return (
 							<Open
 								key={key}

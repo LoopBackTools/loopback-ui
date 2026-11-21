@@ -22,9 +22,11 @@ const HIT = "font-bold text-(--loopback-hit,#ffffff)";
  */
 export function Marked({ text, lit = true }: { readonly text: string; readonly lit?: boolean }) {
 	const hits = useHits();
+
 	if (hits === null) {
 		return text;
 	}
+
 	return placed(marked(text, hits)).map((part) =>
 		part.hit ? (
 			<strong key={part.at} data-hit="" className={lit ? HIT : "font-bold"}>
@@ -41,9 +43,11 @@ export const placed = (
 	line: Matched,
 ): ReadonlyArray<{ readonly text: string; readonly hit: boolean; readonly at: number }> => {
 	let at = 0;
+
 	return line.parts.map((part) => {
 		const start = at;
 		at += part.text.length;
+
 		return { ...part, at: start };
 	});
 };
@@ -69,18 +73,22 @@ export const markingWords = (stems: ReadonlySet<string>) => {
 					}
 				: { type: "text", value: part.text },
 		);
+
 	return () => (tree: HastRoot) => {
 		const visit = (element: { children: Array<HastNode> }) => {
 			element.children = element.children.flatMap((child): Array<HastNode> => {
 				if (child.type === "text") {
 					return split(child.value);
 				}
+
 				if (child.type === "element" && !CODE.has(child.tagName)) {
 					visit(child);
 				}
+
 				return [child];
 			});
 		};
+
 		visit(tree);
 	};
 };

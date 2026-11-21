@@ -21,18 +21,23 @@ const root = resolve(import.meta.dirname, "..");
 
 try {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
+
 	if (server === undefined) {
 		throw new PackRefusalError("vendor/SOURCE pins no server line");
 	}
+
 	const refused = unreleasedRefusal(server);
+
 	if (refused !== undefined) {
 		throw new PackRefusalError(refused);
 	}
+
 	await packRelease(unreleasedOptions(root, server));
 } catch (error) {
 	if (!(error instanceof PackRefusalError)) {
 		throw error;
 	}
+
 	// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
 	console.error(`pack-unreleased: ${error.message}`);
 	process.exitCode = 1;

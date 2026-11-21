@@ -13,10 +13,13 @@ const parses = vi.hoisted(() => ({ count: 0 }));
 // oxlint-disable-next-line anti-slop/no-module-mocking -- it counts the parses of the react-markdown the inbox imports itself
 vi.mock("react-markdown", async (importOriginal) => {
 	const actual = await importOriginal<{ default: typeof Markdown }>();
+
 	const Counted = (options: Parameters<typeof actual.default>[0]) => {
 		parses.count += 1;
+
 		return actual.default(options);
 	};
+
 	return { ...actual, default: Counted };
 });
 

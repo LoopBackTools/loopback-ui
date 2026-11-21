@@ -37,16 +37,21 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 	if (selection.rangeCount === 0 || selection.isCollapsed) {
 		return undefined;
 	}
+
 	const range = selection.getRangeAt(0);
+
 	if (!block.contains(range.startContainer) || !block.contains(range.endContainer)) {
 		return undefined;
 	}
+
 	for (const aside of block.querySelectorAll(`[${ASIDE}]`)) {
 		if (range.intersectsNode(aside)) {
 			return undefined;
 		}
 	}
+
 	const words = selection.toString().replaceAll(/\s+/g, " ").trim();
+
 	return words === "" ? undefined : words;
 };
 
@@ -58,6 +63,7 @@ export const timeLabel = (seconds: number): string => {
 	const whole = Math.max(0, Math.floor(seconds));
 	const hours = Math.floor(whole / 3600);
 	const minutes = Math.floor((whole % 3600) / 60);
+
 	return hours > 0
 		? `${hours}:${two(minutes)}:${two(whole % 60)}`
 		: `${minutes}:${two(whole % 60)}`;
@@ -118,26 +124,33 @@ export const anchorWords = (block: Block | undefined, on: Anchor): string | unde
 	if (on.quote !== undefined) {
 		return on.quote;
 	}
+
 	if (on.lines !== undefined) {
 		const picked = on.lines;
 		const { start, end, side } = picked;
 		const lines = linesWords(start, end);
+
 		const file = Match.value(block).pipe(
 			Match.when({ type: "code" }, (code) => code.filename),
 			Match.when({ type: "diff" }, (diff) => picked.file ?? diffFileOf(diff, start, side ?? "new")),
 			Match.orElse(() => undefined),
 		);
+
 		const named = side === "old" ? `removed ${lines}` : lines;
+
 		return file === undefined ? capital(named) : `${splitPath(file).name}, ${named}`;
 	}
+
 	if (on.region !== undefined) {
 		return block?.type === "image"
 			? (block.regions?.find((region) => region.id === on.region)?.label ?? on.region)
 			: on.region;
 	}
+
 	if (on.time !== undefined) {
 		return `At ${timeLabel(on.time)}`;
 	}
+
 	return undefined;
 };
 
@@ -155,13 +168,16 @@ interface HastText {
 	readonly type: "text";
 	value: string;
 }
+
 interface HastElement {
 	readonly type: "element";
 	tagName: string;
 	properties: Record<string, PropertyValue>;
 	children: Array<HastNode>;
 }
+
 type HastNode = HastText | HastElement | { readonly type: "comment" | "doctype" | "raw" };
+
 interface HastRoot {
 	children: Array<HastNode>;
 }
@@ -190,6 +206,7 @@ export const NOTES = "dataNotes";
 export const notesOf = (node: HastElement | undefined): ReadonlyArray<string> => {
 	const properties = node?.properties;
 	const notes = properties?.[NOTES];
+
 	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 	return typeof notes === "string" ? notes.split(" ").filter((key) => key !== "") : [];
 };
@@ -210,14 +227,17 @@ interface Flattened {
 const flatten = (element: HastElement): Flattened => {
 	let words = "";
 	const at: Array<{ node: HastText; offset: number }> = [];
+
 	const visit = (node: HastNode) => {
 		if (node.type === "text") {
 			for (let offset = 0; offset < node.value.length; offset++) {
 				const char = node.value.charAt(offset);
 				const space = /\s/.test(char);
+
 				if (space && (words === "" || words.endsWith(" "))) {
 					continue;
 				}
+
 				words += space ? " " : char;
 				at.push({ node, offset });
 			}
@@ -227,9 +247,11 @@ const flatten = (element: HastElement): Flattened => {
 			}
 		}
 	};
+
 	for (const child of element.children) {
 		visit(child);
 	}
+
 	return { words, at };
 };
 
@@ -240,19 +262,25 @@ const flatten = (element: HastElement): Flattened => {
 const underline = (passage: HastElement, quote: string, key: string, className: string) => {
 	const { words, at } = flatten(passage);
 	const start = words.indexOf(quote);
+
 	if (start === -1) {
 		return;
 	}
+
 	const covered = new Map<HastText, { from: number; to: number }>();
+
 	for (const { node, offset } of at.slice(start, start + quote.length)) {
 		const was = covered.get(node);
 		covered.set(node, { from: was?.from ?? offset, to: offset + 1 });
 	}
+
 	const split = (node: HastText): Array<HastNode> => {
 		const part = covered.get(node);
+
 		if (part === undefined) {
 			return [node];
 		}
+
 		return [
 			...(part.from > 0 ? [{ type: "text" as const, value: node.value.slice(0, part.from) }] : []),
 			{
@@ -266,17 +294,21 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
 				: []),
 		];
 	};
+
 	const visit = (element: HastElement) => {
 		element.children = element.children.flatMap((child) => {
 			if (child.type === "text") {
 				return split(child);
 			}
+
 			if (child.type === "element" && child.tagName !== "pre") {
 				visit(child);
 			}
+
 			return [child];
 		});
 	};
+
 	visit(passage);
 };
 
@@ -292,24 +324,31 @@ export const marking =
 	() =>
 	(root: HastRoot): void => {
 		const passages: Array<{ readonly element: HastElement; readonly depth: number }> = [];
+
 		const collect = (node: HastNode, depth: number) => {
 			if (node.type !== "element" || node.tagName === "pre") {
 				return;
 			}
+
 			if (PASSAGES.has(node.tagName)) {
 				passages.push({ element: node, depth });
 			}
+
 			for (const child of node.children) {
 				collect(child, depth + 1);
 			}
 		};
+
 		for (const child of root.children) {
 			collect(child, 0);
 		}
+
 		const elsewhere: Array<string> = [];
+
 		for (const { key, quote } of marks) {
 			const words = collapse(quote);
 			let best: { readonly element: HastElement; readonly depth: number } | undefined;
+
 			for (const passage of passages) {
 				if (
 					(best === undefined || passage.depth > best.depth) &&
@@ -319,13 +358,16 @@ export const marking =
 					best = passage;
 				}
 			}
+
 			if (best === undefined) {
 				elsewhere.push(key);
 				continue;
 			}
+
 			underline(best.element, words, key, className);
 			best.element.properties[NOTES] = [...notesOf(best.element), key].join(" ");
 		}
+
 		if (elsewhere.length > 0) {
 			root.children.push({
 				type: "element",

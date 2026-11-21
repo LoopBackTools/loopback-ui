@@ -59,9 +59,11 @@ describe("an edit as a diff", () => {
 
 	it("diffs an edit too large to compare line by line as every old line removed, then every new one added", () => {
 		const before = Array.from({ length: 3000 }, (_, at) => `old ${at}`).join("\n");
+
 		const after = Array.from({ length: 3000 }, (_, at) =>
 			at === 1500 ? "old 1500" : `new ${at}`,
 		).join("\n");
+
 		const diff = replaceDiff(before, after, "f");
 		const [file] = parseDiff(diff);
 		expect(file?.removed).toBe(3000);

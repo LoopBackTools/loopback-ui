@@ -56,6 +56,7 @@ const lastClosedFirst = (a: Ask, b: Ask) => (b.closedAt ?? "").localeCompare(a.c
 /** How many of the words an ask's text has anywhere in it, matched case-insensitively. */
 const matches = (ask: Ask, words: ReadonlyArray<string>): number => {
 	const text = JSON.stringify(ask).toLowerCase();
+
 	return words.filter((word) => text.includes(word)).length;
 };
 
@@ -76,12 +77,15 @@ const ranked = (
 ): ReadonlyMap<Ask, number> => {
 	const held = asks.map((ask) => [ask, indexed(ask)] as const);
 	const average = held.reduce((sum, [, all]) => sum + all.length, 0) / Math.max(held.length, 1);
+
 	return new Map(
 		held.map(([ask, all]) => {
 			const score = words.reduce((sum, word) => {
 				const often = all.filter((each) => each.startsWith(word)).length;
+
 				return sum + (often * 2.2) / (often + 1.2 * (0.25 + (0.75 * all.length) / average));
 			}, 0);
+
 			return [ask, score] as const;
 		}),
 	);
@@ -104,6 +108,7 @@ const pageOf = (items: ReadonlyArray<Ask>, before: string | undefined, limit = 5
 	const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
 	const page = items.slice(from, from + limit);
 	const last = page.at(-1);
+
 	return from + limit < items.length && last !== undefined
 		? { items: page, nextBefore: last.id }
 		: { items: page };
@@ -130,6 +135,7 @@ export const playgroundClient = (
 	/** The inbox as the person sees it: open asks, and closed ones they haven't archived. */
 	const inboxOf = (): InboxState => {
 		const all = [...asks.values()];
+
 		return {
 			status: "live",
 			open: all.filter((ask) => ask.status !== "closed").toSorted(newestFirst),
@@ -138,17 +144,20 @@ export const playgroundClient = (
 				.toSorted(lastClosedFirst),
 		};
 	};
+
 	const state = Effect.runSync(SubscriptionRef.make(inboxOf()));
 
 	const put = (ask: Ask): Ask => {
 		asks.set(askKey(ask), ask);
 		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
+
 		return ask;
 	};
 
 	const found = (ref: AskRef) =>
 		Effect.suspend(() => {
 			const ask = asks.get(askKey(ref));
+
 			return ask === undefined
 				? refuse(404, "ask.not_found", `No ask ${ref.id}.`)
 				: Effect.succeed(ask);
@@ -158,9 +167,11 @@ export const playgroundClient = (
 	const agentAnswers = (ref: AskRef, message: string) =>
 		setTimeout(() => {
 			const ask = asks.get(askKey(ref));
+
 			if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") {
 				return;
 			}
+
 			const at = new Date().toISOString();
 			const entry: Entry = { author: "agent", message, at };
 			put({
@@ -177,12 +188,15 @@ export const playgroundClient = (
 			if (ask.kind === "unknown") {
 				return refuse(422, "reply.invalid", "This ask can't be answered.");
 			}
+
 			if (ask.status === "closed") {
 				return refuse(409, "ask.closed", "This ask has already been answered.");
 			}
+
 			if (ask.status === "awaiting_agent") {
 				return refuse(409, "ask.agent_turn", "The agent owes an answer before you can reply.");
 			}
+
 			if ("version" in body && body.version !== ask.version) {
 				return refuse(
 					409,
@@ -190,12 +204,15 @@ export const playgroundClient = (
 					"This ask changed while you were answering. Read it again and answer what it asks now.",
 				);
 			}
+
 			const at = new Date().toISOString();
 			const entry: Entry = { author: "human", reply: body, at, by: ME };
+
 			const handed =
 				body.outcome === "follow_up" ||
 				body.outcome === "changes_requested" ||
 				body.outcome === "cant_do";
+
 			const moved: Mutable<Ask> = {
 				...ask,
 				status: handed ? "awaiting_agent" : "closed",
@@ -203,10 +220,13 @@ export const playgroundClient = (
 				updatedAt: at,
 				thread: [...ask.thread, entry],
 			};
+
 			if (!handed) {
 				moved.closedAt = at;
 			}
+
 			const next = put(moved);
+
 			if (handed) {
 				agentAnswers(
 					ref,
@@ -215,6 +235,7 @@ export const playgroundClient = (
 						: AGENT_SAYS[body.outcome],
 				);
 			}
+
 			return Effect.succeed(next);
 		});
 
@@ -222,25 +243,31 @@ export const playgroundClient = (
 		Effect.sync((): AskPage => {
 			const all = [...asks.values()];
 			const { query, project, open: wantOpen, before, limit } = page;
+
 			const words = (query ?? "")
 				.toLowerCase()
 				.split(/\s+/)
 				.filter((word) => word !== "");
+
 			if (words.length === 0 && project === undefined) {
 				// Without words or a project, one of the inbox's lists, a page at a time.
 				return pageOf(wantOpen === true ? inboxOf().open : inboxOf().recent, before, limit);
 			}
+
 			const kept = all.filter(
 				(ask) =>
 					(project === undefined || ask.project === project) &&
 					(wantOpen === undefined || (ask.status !== "closed") === wantOpen) &&
 					(words.length === 0 || matches(ask, words) > 0),
 			);
+
 			const scores = ranked(kept, words);
+
 			const items = kept.toSorted(
 				(a, b) =>
 					(scores.get(b) ?? 0) - (scores.get(a) ?? 0) || b.updatedAt.localeCompare(a.updatedAt),
 			);
+
 			// A search by words comes in one page, as the server's does; a project's asks without words
 			// come a page at a time.
 			return words.length > 0 ? { items } : pageOf(items, before, limit);
@@ -251,9 +278,11 @@ export const playgroundClient = (
 			if (ask.status === "closed") {
 				return refuse(409, "ask.closed", "Only an open ask can be snoozed.");
 			}
+
 			if (!(Date.parse(until) > Date.now())) {
 				return refuse(422, "snooze.invalid", "Snooze it until a time in the future.");
 			}
+
 			return Effect.succeed(put({ ...ask, snoozedUntil: new Date(until).toISOString() }));
 		});
 
@@ -262,7 +291,9 @@ export const playgroundClient = (
 			if (ask.snoozedUntil === undefined) {
 				return ask;
 			}
+
 			const { snoozedUntil: _, ...awake } = ask;
+
 			return put(awake);
 		});
 
@@ -271,9 +302,11 @@ export const playgroundClient = (
 			if (ask.status !== "closed") {
 				return refuse(409, "ask.open", "Only a closed ask can be archived.");
 			}
+
 			if (ask.archivedAt !== undefined) {
 				return Effect.succeed(ask);
 			}
+
 			return Effect.succeed(put({ ...ask, archivedAt: new Date().toISOString() }));
 		});
 
@@ -282,11 +315,14 @@ export const playgroundClient = (
 			if (ask.archivedAt === undefined) {
 				return ask;
 			}
+
 			const { archivedAt: _, ...kept } = ask;
+
 			return put(kept);
 		});
 
 	let raised = 0;
+
 	const raise = (afterSeconds = 0) =>
 		void setTimeout(() => {
 			const at = new Date().toISOString();
@@ -311,15 +347,19 @@ export const playgroundClient = (
 	/** The workspace's groups, by id, made, renamed and filled as an owner would. */
 	const groups = new Map<string, Group>();
 	let made = 0;
+
 	const groupOf = (id: string) =>
 		Effect.suspend(() => {
 			const group = groups.get(id);
+
 			return group === undefined
 				? refuse(404, "group.not_found", `No group ${id}.`)
 				: Effect.succeed(group);
 		});
+
 	const keep = (group: Group): Group => {
 		groups.set(group.id, group);
+
 		return group;
 	};
 
@@ -329,10 +369,13 @@ export const playgroundClient = (
 			if (ask.kind === "unknown" || ask.owner !== ME.id) {
 				return refuse(404, "ask.not_found", `No ask ${ref.id} of yours.`);
 			}
+
 			const unknown = audience.groups.find((id) => !groups.has(id));
+
 			if (unknown !== undefined) {
 				return refuse(422, "audience.unknown_group", `The workspace has no group ${unknown}.`);
 			}
+
 			return Effect.succeed(put({ ...ask, audience, updatedAt: new Date().toISOString() }));
 		});
 
@@ -345,6 +388,7 @@ export const playgroundClient = (
 		}),
 		snapshot: Effect.sync(() => {
 			const { open: o, recent: r } = inboxOf();
+
 			return { open: [...o], recent: [...r] };
 		}),
 		ask: found,
@@ -357,9 +401,11 @@ export const playgroundClient = (
 		// Every upload is the playground's own, whichever ask shows it.
 		file: (uploadId) => {
 			const path = files[uploadId];
+
 			if (path === undefined) {
 				return refuse(404, "not_found", `No upload ${uploadId}.`);
 			}
+
 			return Effect.tryPromise({
 				try: async () => (await fetch(path)).blob(),
 				catch: () =>
@@ -376,6 +422,7 @@ export const playgroundClient = (
 		createGroup: (name) =>
 			Effect.sync(() => {
 				made += 1;
+
 				return keep({ id: `group-${made}`, name, members: [] });
 			}),
 		renameGroup: (id, name) => Effect.map(groupOf(id), (group) => keep({ ...group, name })),
@@ -388,12 +435,16 @@ export const playgroundClient = (
 		people: Effect.succeed({ people: [...PEOPLE] }),
 		setAudience,
 	};
+
 	const waiting = () => inboxOf().open.filter((ask) => needsYou(ask, Date.now())).length;
 	const listeners = new Set<() => void>();
+
 	const onChange = (listener: () => void) => {
 		listeners.add(listener);
+
 		return () => listeners.delete(listener);
 	};
+
 	Effect.runFork(
 		Stream.runForEach(SubscriptionRef.changes(state), () =>
 			Effect.sync(() => {
@@ -403,5 +454,6 @@ export const playgroundClient = (
 			}),
 		),
 	);
+
 	return { client, raise, waiting, onChange };
 };

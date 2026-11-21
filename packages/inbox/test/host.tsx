@@ -46,8 +46,10 @@ export function Host({
 }) {
 	const [client] = useState(() => {
 		const made = make({ baseUrl: "http://loopback.test", token: "token" });
+
 		return inbox === undefined ? made : { ...made, inbox };
 	});
+
 	return (
 		<RegistryProvider>
 			<InboxProvider client={client}>

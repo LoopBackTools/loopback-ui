@@ -93,24 +93,32 @@ const answeredPlan: ReviewAsk = {
  */
 const titleOf = (text: string): string => {
 	let fence: string | undefined;
+
 	for (const line of text.split(/\r?\n/)) {
 		const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+
 		if (fence !== undefined) {
 			if (opening !== undefined && opening[0] === fence[0] && opening.length >= fence.length) {
 				fence = undefined;
 			}
+
 			continue;
 		}
+
 		if (opening !== undefined) {
 			fence = opening;
 			continue;
 		}
+
 		const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
+
 		if (heading !== undefined && heading.trim() !== "") {
 			const words = Array.from(heading.replaceAll(/\s+/g, " ").trim());
+
 			return words.length <= 200 ? words.join("") : `${words.slice(0, 199).join("")}\u2026`;
 		}
 	}
+
 	return "Plan";
 };
 
@@ -126,15 +134,18 @@ const wordsIn = (text: string): Array<string> => text.match(/[\p{L}\p{N}]+/gu) ?
  */
 const wordsWritten = (lines: ReadonlyArray<string>): Array<string> => {
 	let list: { readonly start: number; place: number } | undefined;
+
 	return lines.flatMap((line) => {
 		const number = /^\s*(\d{1,9})[.)]\s/.exec(line)?.[1];
 		let words = line;
+
 		if (number !== undefined) {
 			if (list === undefined) {
 				list = { start: Number(number), place: 0 };
 			} else {
 				list.place += 1;
 			}
+
 			if (
 				(number === String(list.start + list.place) || number === String(list.start)) &&
 				String(list.start + list.place).length < 4
@@ -144,6 +155,7 @@ const wordsWritten = (lines: ReadonlyArray<string>): Array<string> => {
 		} else if (line.trim() !== "" && !/^\s/.test(line)) {
 			list = undefined;
 		}
+
 		return wordsIn(words.replace(/^\s*[-*+]\s+/, "").replaceAll(/\[\^\d+\]:?/g, " "));
 	});
 };
@@ -154,15 +166,19 @@ const INVISIBLE = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
 /** The words drawn in an element, each run of text apart from the next. */
 const wordsDrawn = (element: Element | null): Set<string> => {
 	const words = new Set<string>();
+
 	if (element === null) {
 		return words;
 	}
+
 	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		for (const word of wordsIn(node.textContent ?? "")) {
 			words.add(word);
 		}
 	}
+
 	return words;
 };
 
@@ -231,10 +247,13 @@ beforeEach(() => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		const id = /asks\/([^/?]+)\/reply/.exec(url)?.[1];
+
 		if (id === undefined) {
 			return new Response(null, { status: 404 });
 		}
+
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 		return Response.json({ ...plan, id, status: "closed", closedAt: new Date().toISOString() });
 	});
 });
@@ -270,6 +289,7 @@ const box = () => screen.getByRole("textbox", { name: "Comment on the plan" });
  */
 const menuItems = async (user: ReturnType<typeof userEvent.setup>) => {
 	await user.click(screen.getByRole("button", { name: "Accept edits" }));
+
 	return (await screen.findAllByRole("menuitemradio")).map(
 		(item) => document.getElementById(item.getAttribute("aria-labelledby") ?? "")?.textContent,
 	);
@@ -278,11 +298,14 @@ const menuItems = async (user: ReturnType<typeof userEvent.setup>) => {
 /** Selects `words` where they are written on the page, as a person's drag would. */
 const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
+
 		if (at === -1) {
 			continue;
 		}
+
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);
@@ -292,8 +315,10 @@ const selectText = (words: string) => {
 			selection?.addRange(range);
 			document.dispatchEvent(new Event("selectionchange"));
 		});
+
 		return;
 	}
+
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
@@ -421,9 +446,11 @@ describe("a plan's approval", () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
+
 		if (card === null) {
 			throw new Error("No comment n1 is shown.");
 		}
+
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));
@@ -437,9 +464,11 @@ describe("a plan's approval", () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
+
 		if (card === null) {
 			throw new Error("No comment n1 is shown.");
 		}
+
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));
@@ -602,19 +631,23 @@ describe("a plan's text", () => {
 		(_, text) => {
 			const title = titleOf(text);
 			show(planOf(text, "p-agreement", title));
+
 			const raw =
 				screen.getByRole("button", { name: "Raw" }).getAttribute("aria-pressed") === "true";
+
 			const drawn = wordsDrawn(document.querySelector('[data-block="1"] .loopback-markdown'));
 			const lines = text.split(/\r\n|\r|\n/);
 			const first = lines.findIndex((line) => line.trim() !== "");
 			// Only the title's own heading may be left out, and only as the plan's first line.
 			const shown = lines.filter((line, index) => !(index === first && line === `# ${title}`));
+
 			const missing = raw
 				? []
 				: [
 						...wordsWritten(shown).filter((word) => !drawn.has(word)),
 						...(INVISIBLE.test(text) ? ["an invisible character"] : []),
 					];
+
 			expect(missing).toEqual([]);
 		},
 	);
@@ -633,18 +666,22 @@ describe("a plan's text", () => {
 					</HitsContext>
 				</Host>,
 			);
+
 			const raw =
 				screen.getByRole("button", { name: "Raw" }).getAttribute("aria-pressed") === "true";
+
 			const drawn = wordsDrawn(document.querySelector('[data-block="1"] .loopback-markdown'));
 			const lines = text.split(/\r\n|\r|\n/);
 			const first = lines.findIndex((line) => line.trim() !== "");
 			const shown = lines.filter((line, index) => !(index === first && line === `# ${title}`));
+
 			const missing = raw
 				? []
 				: [
 						...wordsWritten(shown).filter((word) => !drawn.has(word)),
 						...(INVISIBLE.test(text) ? ["an invisible character"] : []),
 					];
+
 			expect(missing).toEqual([]);
 			// The marking ran: a plan that opens in Rendered bolds a word it found.
 			expect(raw || document.querySelector("[data-hit]") !== null).toBe(true);

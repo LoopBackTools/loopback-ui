@@ -10,6 +10,7 @@ import { Host } from "./host.tsx";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /** The start of an MP4's first box. */
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 
@@ -82,6 +83,7 @@ beforeEach(() => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
 		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));
+
 		return file ?? Response.json({ code: "not_found", message: "No such file" }, { status: 404 });
 	});
 });
@@ -125,6 +127,7 @@ describe("a review's blocks", () => {
 		show();
 		const lines = within(codeBlock()).getAllByText(/./, { selector: "code" });
 		expect(lines).toHaveLength(3);
+
 		for (const line of lines) {
 			expect(line.children).toHaveLength(0);
 			expect(line.className).toContain("--loopback-line-text");
@@ -312,6 +315,7 @@ describe("a dot diagram", () => {
 
 	it("gives Graphviz thirty seconds to load, apart from the layout's two, then stops the worker", async () => {
 		const made: Array<Silent> = [];
+
 		class Silent extends EventTarget {
 			stopped = false;
 			constructor() {
@@ -323,7 +327,9 @@ describe("a dot diagram", () => {
 				this.stopped = true;
 			}
 		}
+
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
 		try {
 			vi.stubGlobal("Worker", Silent);
 			const source = "digraph { Slowly -> Loads }";
@@ -344,6 +350,7 @@ describe("a dot diagram", () => {
 	it("tries Graphviz again on the next mount after a load that failed or timed out, never keeping it", async () => {
 		/** A worker whose Graphviz can't load: it says so, as `answerDot` does. */
 		let made = 0;
+
 		class Unloading extends EventTarget {
 			constructor() {
 				super();
@@ -356,6 +363,7 @@ describe("a dot diagram", () => {
 			}
 			terminate() {}
 		}
+
 		vi.stubGlobal("Worker", Unloading);
 		const block = { type: "diagram", syntax: "dot", source: "digraph { Load -> Again }" } as const;
 		const first = render(<Diagram block={block} />);
@@ -374,6 +382,7 @@ describe("a dot diagram", () => {
 
 	it("tries Graphviz again on the next mount after its load timed out", async () => {
 		let made = 0;
+
 		class Silent extends EventTarget {
 			constructor() {
 				super();
@@ -382,7 +391,9 @@ describe("a dot diagram", () => {
 			postMessage() {}
 			terminate() {}
 		}
+
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
 		try {
 			vi.stubGlobal("Worker", Silent);
 			const block = { type: "diagram", syntax: "dot", source: "digraph { Timed -> Out }" } as const;
@@ -430,13 +441,16 @@ describe("a dot diagram", () => {
 		);
 		const drawn = await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
 		expect(screen.queryByText(/digraph/)).toBeNull();
+
 		// Drawn in its own shadow root, out of the page's reach and so out of Testing Library's.
 		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
 			(text) => text.textContent === "Stripe",
 		);
+
 		if (stripe === undefined) {
 			throw new Error("No node named Stripe was drawn.");
 		}
+
 		await user.click(stripe);
 		expect(picked).toHaveBeenCalledWith("Stripe");
 	});

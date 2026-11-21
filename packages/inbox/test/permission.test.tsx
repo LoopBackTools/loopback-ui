@@ -112,6 +112,7 @@ const HOOK_AUDIENCE: Audience = { workspace: true, groups: [], canDecide: false 
 /** Who `whoami` says is reading, or nobody, which offers every move. */
 let reader: Actor | undefined;
 let sent: Array<{ url: string; reply: Reply }> = [];
+
 /** Whether Loopback is down, answering every reply 503. */
 let down = false;
 
@@ -122,18 +123,23 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 		if (url.endsWith("/whoami")) {
 			return reader === undefined
 				? new Response(null, { status: 404 })
 				: Response.json({ space: "acme", actor: reader, credential: "person" });
 		}
+
 		if (!url.includes("/reply")) {
 			return new Response(null, { status: 404 });
 		}
+
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 		if (down) {
 			return Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 });
 		}
+
 		return Response.json({ ...deploy, status: "closed" });
 	});
 });
@@ -163,6 +169,7 @@ const phone = () =>
 /** The input's other fields, each as its key and value. */
 const rows = () => {
 	const values = screen.getAllByRole("definition").map((value) => value.textContent);
+
 	return screen.getAllByRole("term").map((key, at) => [key.textContent, values[at]]);
 };
 
@@ -340,13 +347,16 @@ describe("a permission prompt", () => {
 		const command = screen.getByText(`echo ${token}`);
 		expect(command).toHaveClass("whitespace-pre-wrap");
 		expect(wraps(command)).toBe(true);
+
 		for (const part of [...screen.getAllByRole("term"), ...screen.getAllByRole("definition")]) {
 			expect(wraps(part)).toBe(true);
 			expect(scrolls(part)).toBe(false);
 		}
+
 		for (const value of screen.getAllByRole("definition")) {
 			expect(value).toHaveClass("whitespace-pre-wrap");
 		}
+
 		const title = screen.getByRole("heading", { level: 1 });
 		expect(title).toHaveClass("whitespace-pre-wrap");
 		expect(wraps(title)).toBe(true);
@@ -364,13 +374,16 @@ describe("a permission prompt", () => {
 				cwd: CWD,
 			}),
 		);
+
 		for (const line of [screen.getByText(long), screen.getByText(/^const token = 'q+';$/)]) {
 			expect(line).toHaveClass("whitespace-pre-wrap");
 			expect(wraps(line)).toBe(true);
 			expect(scrolls(line)).toBe(false);
 		}
+
 		cleanup();
 		show(edit);
+
 		for (const line of [...screen.getAllByRole("deletion"), ...screen.getAllByRole("insertion")]) {
 			expect(line).toHaveClass("whitespace-pre-wrap");
 			expect(wraps(line)).toBe(true);
@@ -390,6 +403,7 @@ describe("a permission prompt", () => {
 const moves = () =>
 	screen.getAllByRole("button").flatMap((button) => {
 		const name = (button.textContent ?? "").replace(/(⌘|Ctrl)↵$/, "");
+
 		return /^(Allow|Deny|Ask back|Dismiss)$/.test(name) ? [[name, button.dataset.tone]] : [];
 	});
 
@@ -651,11 +665,13 @@ describe("a closed permission prompt", () => {
 
 	it("is listed by its shield, Allowed or Denied once it's closed", async () => {
 		const user = userEvent.setup();
+
 		const inbox: InboxState = {
 			status: "live",
 			open: [deploy],
 			recent: [allowed, { ...denied, id: "p-denied" }],
 		};
+
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
 		expect(within(rowAt(0)).getByLabelText("Permission")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: /Recent/ }));

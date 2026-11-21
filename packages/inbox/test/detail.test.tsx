@@ -51,6 +51,7 @@ beforeEach(() => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		sent.push({ url, reply: JSON.parse(init?.body as string) });
+
 		return Response.json({ ...question, status: "closed" });
 	});
 });
@@ -136,6 +137,7 @@ describe("the dock on a wide screen", () => {
 		const approve = screen.getByRole("button", { name: "Approve" });
 		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 		expect(within(approve).getByText("↵")).toBeInTheDocument();
+
 		for (const other of ["Request changes", "Ask back", "Dismiss"]) {
 			expect(screen.getByRole("button", { name: other })).not.toHaveAttribute("aria-keyshortcuts");
 		}
@@ -497,6 +499,7 @@ describe("a space people share", () => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 			// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 			if (url.endsWith("/api/v1/whoami")) {
 				return Response.json({
 					space: "acme",
@@ -504,6 +507,7 @@ describe("a space people share", () => {
 					credential: "person",
 				});
 			}
+
 			return new Response(null, { status: 404 });
 		});
 	});

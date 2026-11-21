@@ -53,15 +53,19 @@ export const answerDot = async (
 ): Promise<void> => {
 	graphviz ??= import("@viz-js/viz").then(({ instance }) => instance());
 	let loaded: Awaited<typeof graphviz>;
+
 	try {
 		loaded = await graphviz;
 	} catch {
 		// Graphviz couldn't be loaded here (its chunk failed, or the page's policy forbids compiling
 		// its WebAssembly): the source isn't laid out, and the page stops this worker.
 		answer({ type: "unloaded" });
+
 		return;
 	}
+
 	answer({ type: "started" });
+
 	try {
 		answer({ type: "drawn", svg: loaded.renderString(source, DOT) });
 	} catch {

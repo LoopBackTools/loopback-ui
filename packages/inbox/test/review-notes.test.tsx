@@ -15,6 +15,7 @@ import { Host } from "./host.tsx";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /** The start of an MP4's first box. */
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 
@@ -139,6 +140,7 @@ const answered: ReviewAsk = {
 };
 
 let sent: Array<{ url: string; reply: Reply }> = [];
+
 /** What Loopback answers a reply with. */
 let answer: () => Response;
 
@@ -156,12 +158,16 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 		if (new URL(url).pathname.endsWith("/reply")) {
 			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
+
 			return answer();
 		}
+
 		const uploadId = /\/files\/([^/?]+)/.exec(url)?.[1];
 		const file = uploadId === undefined ? undefined : fileFor(decodeURIComponent(uploadId));
+
 		return file ?? Response.json({ code: "not_found", message: "No such file" }, { status: 404 });
 	});
 });
@@ -184,11 +190,14 @@ const show = (ask: ReviewAsk = review) =>
 /** Selects `words` where they are written on the page, as a person's drag would. */
 const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
+
 		if (at === -1) {
 			continue;
 		}
+
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);
@@ -198,8 +207,10 @@ const selectText = (words: string) => {
 			selection?.addRange(range);
 			document.dispatchEvent(new Event("selectionchange"));
 		});
+
 		return;
 	}
+
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
@@ -219,18 +230,22 @@ const requestChanges = async (user: ReturnType<typeof userEvent.setup>) => {
 const lastNote = (): { readonly on: Anchor; readonly text: string } => {
 	const reply = sent.at(-1)?.reply as Approved | ChangesRequested | undefined;
 	const note = reply?.notes?.at(-1);
+
 	if (note === undefined) {
 		throw new Error("No note was sent.");
 	}
+
 	return note;
 };
 
 /** A comment's card, by its note's id or its draft's key. */
 const noteCard = (id: string): HTMLElement => {
 	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
+
 	if (card === null) {
 		throw new Error(`No comment ${id} is shown.`);
 	}
+
 	return card;
 };
 
@@ -268,9 +283,11 @@ describe("commenting on a review", () => {
 		await user.keyboard("{Shift>}");
 		await user.click(screen.getByRole("button", { name: "Line 44" }));
 		await user.keyboard("{/Shift}");
+
 		for (const line of ["Line 42", "Line 43", "Line 44"]) {
 			expect(screen.getByRole("button", { name: line })).toHaveAttribute("aria-pressed", "true");
 		}
+
 		await comment(user, "Cap this at 30 seconds.");
 		await requestChanges(user);
 		expect(lastNote().on).toEqual({ block: 2, lines: { start: 42, end: 44 } });
@@ -416,18 +433,23 @@ describe("commenting on a review", () => {
 	it("comments on a diagram node by its id", async () => {
 		const user = userEvent.setup();
 		show();
+
 		const drawn = await screen.findByRole(
 			"img",
 			{ name: "Where a failed webhook goes" },
 			{ timeout: 10_000 },
 		);
+
 		await waitFor(() => expect(drawn.shadowRoot?.querySelector("svg")).toBeTruthy());
+
 		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
 			(text) => text.textContent === "Stripe",
 		);
+
 		if (stripe === undefined) {
 			throw new Error("No node named Stripe was drawn.");
 		}
+
 		await user.click(stripe);
 		await comment(user, "Name the queue here.");
 		await requestChanges(user);
@@ -632,9 +654,11 @@ describe("a draft across versions", () => {
 		await user.click(screen.getByRole("button", { name: "Line 42" }));
 		await comment(user, "Why random?");
 		const [plan, code, ...rest] = review.prompt.content;
+
 		if (plan === undefined || code?.type !== "code") {
 			throw new Error("The review has no code.");
 		}
+
 		// Two lines added above the excerpt: line 42 is still numbered, with other code on it.
 		const shifted: ReviewAsk = {
 			...review,
@@ -651,6 +675,7 @@ describe("a draft across versions", () => {
 				},
 			],
 		};
+
 		view.rerender(
 			<Host>
 				<AskDetail ask={shifted} />
@@ -673,6 +698,7 @@ describe("a draft across versions", () => {
 		selectText("and still returns 200");
 		await user.click(screen.getByRole("button", { name: "Comment" }));
 		await comment(user, "Does Stripe still get its 200?");
+
 		// The agent puts a paragraph first: the quoted words are unchanged, now in the second part.
 		const moved: ReviewAsk = {
 			...review,
@@ -692,6 +718,7 @@ describe("a draft across versions", () => {
 				},
 			],
 		};
+
 		view.rerender(
 			<Host>
 				<AskDetail ask={moved} />
@@ -721,6 +748,7 @@ describe("a draft across versions", () => {
 		selectText("waiting 2, 4, 8, 16, 32, then 64 seconds");
 		await user.click(screen.getByRole("button", { name: "Comment" }));
 		await comment(user, "Cap it at 30.");
+
 		// The agent changes the review while the person is writing: step 3 is rewritten.
 		const changed: ReviewAsk = {
 			...review,
@@ -744,6 +772,7 @@ describe("a draft across versions", () => {
 				},
 			],
 		};
+
 		view.rerender(
 			<Host>
 				<AskDetail ask={changed} />

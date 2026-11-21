@@ -52,9 +52,11 @@ export const useSendKey = (move: (() => void) | null, busy: boolean) => {
 		if (busy || move === null) {
 			return;
 		}
+
 		if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) {
 			return;
 		}
+
 		event.preventDefault();
 		move();
 	});
@@ -92,6 +94,7 @@ export function DockButton({
 	readonly children: ReactNode;
 }) {
 	const phone = use(PhoneContext);
+
 	return (
 		<button
 			type="button"
@@ -260,11 +263,13 @@ export function SplitButton({
 	const [sheet, setSheet] = useState(false);
 	const chosen = menu.find((choice) => choice.value === value) ?? menu[0];
 	const off = disabled || loading;
+
 	const half = `inline-flex items-center transition-colors disabled:cursor-not-allowed ${
 		tone === "primary"
 			? "enabled:hover:bg-kumo-brand-hover"
 			: "enabled:hover:bg-(--loopback-row-on,#ffffff17)"
 	}`;
+
 	const caret = (
 		<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
 			<path
@@ -277,7 +282,9 @@ export function SplitButton({
 			/>
 		</svg>
 	);
+
 	const choiceLabel = <span className="font-medium">{chosen?.label}</span>;
+
 	const choose = phone ? (
 		<button
 			type="button"
@@ -337,6 +344,7 @@ export function SplitButton({
 			</DropdownMenu.Portal>
 		</DropdownMenu>
 	);
+
 	return (
 		<div
 			ref={anchor}
@@ -471,6 +479,7 @@ export function DockField({
 }) {
 	const phone = use(PhoneContext);
 	const max = phone ? 8 * 24 + 24 : 8 * 22 + 24;
+
 	return (
 		<textarea
 			// Fitted on every render, so it shrinks back once a reply is sent and the box is emptied, as
@@ -479,6 +488,7 @@ export function DockField({
 				if (element !== null) {
 					fit(element, max);
 				}
+
 				// oxlint-disable-next-line anti-slop/no-runtime-typeof -- a ref is a callback or an object, as React has it, and its type is the only way to tell which
 				if (typeof ref === "function") {
 					ref(element);
@@ -526,6 +536,7 @@ export function Dock({
 				{aside}
 			</div>
 		);
+
 	return (
 		<PhoneContext value={phone}>
 			<div className="surface-dock flex flex-col gap-2.5 p-3">

@@ -52,9 +52,11 @@ export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> 
 	const me = useMe();
 	const [sending, setSending] = useState(false);
 	const [missed, setMissed] = useState(0);
+
 	const markAll = async () => {
 		setSending(true);
 		setMissed(0);
+
 		try {
 			// Only those the person may mark read: an update someone shares without letting them decide
 			// stays for its owner to read.
@@ -64,6 +66,7 @@ export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> 
 			setSending(false);
 		}
 	};
+
 	return (
 		<>
 			<button
@@ -110,6 +113,7 @@ export function Said({
 	readonly under?: ReactNode;
 }) {
 	const { title, body, content = [] } = ask.prompt;
+
 	return (
 		<>
 			<header className="flex flex-col">
@@ -150,6 +154,7 @@ export function UpdateView({
 	if (ask.status === "awaiting_human") {
 		return <Unread ask={ask} onReplied={onReplied} />;
 	}
+
 	return (
 		<Frame>
 			<Said ask={ask} />
@@ -182,26 +187,34 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 					? "Your words go with Ask back."
 					: "No agent is following this update. Clear the box to mark it read.",
 			);
+
 			return;
 		}
+
 		void send("read", { outcome: "read", version: ask.version });
 	};
+
 	// With no words yet, Ask back takes the person to the box to write them, as on every ask.
 	const askBack = () => {
 		if (!ask.waiting) {
 			return;
 		}
+
 		if (words === "") {
 			box.current?.focus();
+
 			return;
 		}
+
 		void send("ask", { outcome: "follow_up", question: words }).then((went) => {
 			if (went) {
 				setQuestion("");
 			}
 		});
 	};
+
 	useSendKey(asking ? askBack : decide ? read : null, busy);
+
 	const readButton = (
 		<DockButton
 			key="read"
@@ -215,6 +228,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 			Mark as read
 		</DockButton>
 	);
+
 	const askButton = (
 		<AskBackButton
 			key="ask"

@@ -16,10 +16,12 @@ export interface HastElement {
 	properties: Record<string, PropertyValue>;
 	children: Array<HastNode>;
 }
+
 /** The root of the HTML tree react-markdown draws markdown from, as far as the inbox reads it. */
 export interface HastRoot {
 	children: Array<HastNode>;
 }
+
 export type HastNode =
 	| HastElement
 	| { readonly type: "text"; value: string }
@@ -47,6 +49,7 @@ export const isTag = (node: HastNode, tagName: string): node is HastElement =>
 /** The class names an element was given, as markdown's plugins give them. */
 export const classesOf = (element: HastElement): ReadonlyArray<string> => {
 	const names = element.properties["className"];
+
 	return Array.isArray(names)
 		? // oxlint-disable-next-line anti-slop/no-runtime-typeof -- a hast property may hold any of hast's values, and its type is the only way to tell which
 			names.filter((name): name is string => typeof name === "string")

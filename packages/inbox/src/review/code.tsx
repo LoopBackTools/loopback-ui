@@ -7,10 +7,12 @@ import type { ReactNode } from "react";
  * the left is white on a line a comment is on.
  */
 const ROW = "flex h-7 shrink-0 items-center border-l-[3px] text-[14px] leading-5";
+
 /** The same row where its line wraps: as tall as its line, its number and side by its first line. */
 const WRAPPED_ROW = "flex min-h-7 shrink-0 items-start border-l-[3px] py-1 text-[14px] leading-5";
 const NUMBER = "w-[52px] shrink-0 pr-[14px] text-right tabular-nums select-none";
 const SIDE = "flex w-5 shrink-0 items-center";
+
 /** A number's colour, a line's code's, and both on a line a comment is on. */
 const NUMBER_TEXT = "text-(--loopback-line-number,var(--text-color-kumo-subtle))";
 const CODE_TEXT = "text-(--loopback-line-text,var(--text-color-kumo-default))";
@@ -44,6 +46,7 @@ export const CodeLines = memo(function CodeLines({
 	readonly wrap?: boolean;
 }) {
 	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
+
 	return (
 		<div
 			className={`rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 ${
@@ -54,6 +57,7 @@ export const CodeLines = memo(function CodeLines({
 				{lines.map((text, at) => {
 					const line = startLine + at;
 					const on = marked?.(line) === true;
+
 					return (
 						<div
 							// A block's lines never move: their place is their identity.
@@ -120,9 +124,12 @@ export function CopyButton({ text }: { readonly text: string }) {
 		if (!copied) {
 			return undefined;
 		}
+
 		const timer = setTimeout(() => setCopied(false), 2000);
+
 		return () => clearTimeout(timer);
 	}, [copied]);
+
 	return (
 		<button
 			type="button"
@@ -173,6 +180,7 @@ export function PlainCode({
 	readonly wrap?: boolean;
 }) {
 	const text = code.replace(/\n$/, "");
+
 	return (
 		<div className="flex items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
 			<pre

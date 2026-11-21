@@ -43,20 +43,25 @@ const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 /** A path as git writes it: without its `a/` or `b/`, and nothing for `/dev/null`. */
 const pathOf = (raw: string): string | undefined => {
 	const path = raw.replace(/\t.*$/, "").trim();
+
 	if (path === "/dev/null") {
 		return undefined;
 	}
+
 	return path.replace(/^[ab]\//, "");
 };
 
 const finish = (file: Building, fallback: string | undefined): DiffFile => {
 	const lines = file.hunks.flatMap((hunk) => hunk.lines);
+
 	const finished: Mutable<Pick<DiffFile, "path" | "from">> = {
 		path: file.path ?? file.from ?? fallback ?? "",
 	};
+
 	if (file.from !== undefined && file.from !== file.path) {
 		finished.from = file.from;
 	}
+
 	return {
 		...finished,
 		binary: file.binary,
@@ -90,56 +95,72 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 			binary: false,
 			hunks: [],
 		};
+
 		files.push(made);
 		file = made;
 		hunk = undefined;
+
 		return made;
 	};
 
 	const rows = diff.replaceAll("\r\n", "\n").split("\n");
+
 	for (const [at, raw] of rows.entries()) {
 		// A hunk is done once its range's lines have all come, though an agent's own hunk may say
 		// too few: its lines carry on until something else starts.
 		const done = hunk === undefined || !numbered || (oldLeft <= 0 && newLeft <= 0);
+
 		if (raw.startsWith("diff --git ")) {
 			const made = start();
 			const paths = / a\/(.+) b\/(.+)$/.exec(raw);
+
 			if (paths !== null) {
 				made.from = paths[1];
 				made.path = paths[2];
 			}
+
 			continue;
 		}
+
 		// A file's header is "---" over "+++". Inside a hunk that hasn't run its course, the same
 		// pair is a removed line starting "--" and an added one starting "++".
 		if (raw.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true && done) {
 			const current = file !== undefined && file.hunks.length === 0 ? file : start();
 			const from = pathOf(raw.slice(4));
+
 			if (from !== undefined) {
 				current.from = from;
 			}
+
 			continue;
 		}
+
 		if (raw.startsWith("+++ ") && file !== undefined && file.hunks.length === 0) {
 			const path = pathOf(raw.slice(4));
+
 			if (path !== undefined) {
 				file.path = path;
 			}
+
 			continue;
 		}
+
 		if (file !== undefined && hunk === undefined) {
 			if (raw.startsWith("rename from ")) {
 				file.from = raw.slice("rename from ".length);
 				continue;
 			}
+
 			if (raw.startsWith("rename to ")) {
 				file.path = raw.slice("rename to ".length);
 				continue;
 			}
+
 			if (raw.startsWith("Binary files ") || raw === "GIT binary patch") {
 				file.binary = true;
 				continue;
 			}
+
 			if (
 				/^(index |similarity index |dissimilarity index |old mode |new mode |new file mode|deleted file mode|copy )/.test(
 					raw,
@@ -148,7 +169,9 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 				continue;
 			}
 		}
+
 		const range = RANGE.exec(raw);
+
 		if (range !== null) {
 			const current = file ?? start();
 			old = Number(range[1]);
@@ -160,29 +183,38 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 			current.hunks.push(hunk);
 			continue;
 		}
+
 		if (raw.startsWith("\\")) {
 			// "\ No newline at end of file", after the line it is about.
 			const last = hunk?.lines.at(-1);
+
 			if (hunk !== undefined && last !== undefined) {
 				hunk.lines[hunk.lines.length - 1] = { ...last, noNewline: true };
 			}
+
 			continue;
 		}
+
 		const sign = raw.charAt(0);
+
 		if (sign !== "+" && sign !== "-" && sign !== " " && raw !== "") {
 			continue;
 		}
+
 		if (hunk === undefined) {
 			// Changes with no range before them: an agent's hand-written diff. Numbered from nothing.
 			if (raw === "") {
 				continue;
 			}
+
 			const current = file ?? start();
 			numbered = false;
 			hunk = { range: "", lines: [] };
 			current.hunks.push(hunk);
 		}
+
 		const text = raw.slice(1);
+
 		if (sign === "+") {
 			hunk.lines.push(numbered ? { kind: "added", new: next++, text } : { kind: "added", text });
 			newLeft--;
@@ -204,15 +236,20 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 			// A blank line closing a hunk is the end of the diff, not an unchanged empty line.
 			hunks: file.hunks.map((each) => {
 				const lines = [...each.lines];
+
 				while (lines.at(-1)?.kind === "context" && lines.at(-1)?.text === "" && lines.length > 0) {
 					lines.pop();
 				}
+
 				return { ...each, lines };
 			}),
 		};
+
 		return built.binary || built.hunks.some((each) => each.lines.length > 0) ? [built] : [];
 	});
+
 	const single = read.length === 1 ? filename : undefined;
+
 	return read.map((built) => finish(built, single ?? filename));
 };
 
@@ -228,19 +265,25 @@ const KEPT = 32;
  */
 export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFile> => {
 	let named = read.get(diff);
+
 	if (named === undefined) {
 		named = new Map();
 		read.set(diff, named);
+
 		if (read.size > KEPT) {
 			read.delete(read.keys().next().value ?? diff);
 		}
 	}
+
 	const kept = named.get(filename);
+
 	if (kept !== undefined) {
 		return kept;
 	}
+
 	const files = parseDiff(diff, filename);
 	named.set(filename, files);
+
 	return files;
 };
 
@@ -251,19 +294,23 @@ export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFi
 export const hiddenBetween = (before: Hunk, after: Hunk): number => {
 	const first = RANGE.exec(before.range);
 	const second = RANGE.exec(after.range);
+
 	if (first === null || second === null) {
 		return 0;
 	}
+
 	const [start, count] = [Number(first[3]), first[4] === undefined ? 1 : Number(first[4])];
 	const [next, nextCount] = [Number(second[3]), second[4] === undefined ? 1 : Number(second[4])];
 	const end = count === 0 ? start : start + count - 1;
 	const resumes = nextCount === 0 ? next + 1 : next;
+
 	return Math.max(0, resumes - end - 1);
 };
 
 /** Where a file's name starts in its path, so the name can be set apart from its folder. */
 export const splitPath = (path: string): { readonly folder: string; readonly name: string } => {
 	const slash = path.lastIndexOf("/");
+
 	return slash === -1
 		? { folder: "", name: path }
 		: { folder: path.slice(0, slash + 1), name: path.slice(slash + 1) };

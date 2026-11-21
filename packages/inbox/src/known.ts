@@ -27,20 +27,25 @@ const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(
  */
 export const useRemember = (): ((asks: ReadonlyArray<Ask>) => void) => {
 	const set = useAtomSet(knownAtom(useClient()));
+
 	return useCallback(
 		(asks: ReadonlyArray<Ask>) => {
 			if (asks.length === 0) {
 				return;
 			}
+
 			set((held) => {
 				const next = new Map(held);
+
 				for (const ask of asks) {
 					const key = askKey(ask);
 					const was = next.get(key);
+
 					if (was === undefined || !newer(was, ask)) {
 						next.set(key, ask);
 					}
 				}
+
 				return next;
 			});
 		},
@@ -64,12 +69,15 @@ export const shownCopy = (listed: Ask | undefined, held: Ask | undefined): Ask |
 	if (held !== undefined && !firstSeen.has(held)) {
 		firstSeen.set(held, listed);
 	}
+
 	if (listed === undefined) {
 		return held;
 	}
+
 	if (held === undefined) {
 		return listed;
 	}
+
 	return newer(listed, held) || (!newer(held, listed) && firstSeen.get(held) !== listed)
 		? listed
 		: held;
@@ -78,6 +86,7 @@ export const shownCopy = (listed: Ask | undefined, held: Ask | undefined): Ask |
 /** The inbox's copy of each ask its lists hold, by key. */
 export const useListed = (): ReadonlyMap<string, Ask> => {
 	const { open, recent } = useInbox();
+
 	return useMemo(
 		() => new Map([...open, ...recent].map((ask) => [askKey(ask), ask] as const)),
 		[open, recent],
@@ -131,6 +140,7 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 		key === null
 			? undefined
 			: [...inbox.open, ...inbox.recent].find((each) => askKey(each) === key);
+
 	const held = key === null ? undefined : known.get(key);
 	const found = shownCopy(listed, held);
 
@@ -140,15 +150,19 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 		if (!wanted || key === null || wantedRef === null) {
 			return undefined;
 		}
+
 		let current = true;
 		void Effect.runPromiseExit(client.ask(wantedRef)).then((exit) => {
 			if (!current) {
 				return;
 			}
+
 			if (Exit.isSuccess(exit)) {
 				remember([exit.value]);
+
 				return;
 			}
+
 			const failure = Cause.squash(exit.cause);
 			setFetched(
 				failure instanceof ApiError && failure.status === 404
@@ -156,6 +170,7 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 					: { key, failure: failure instanceof Error ? failure.message : "no reason given" },
 			);
 		});
+
 		return () => {
 			current = false;
 		};
@@ -164,29 +179,37 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 	// An open ask shown from a known copy, outside the lists, follows the inbox by being fetched again.
 	const followed =
 		key !== null && listed === undefined && held !== undefined && held.status !== "closed";
+
 	const refresh = useCallback(
 		(asked: AskRef) => {
 			const of = askKey(asked);
 			const flights = refreshing.current;
+
 			if (flights.has(of)) {
 				flights.set(of, true);
+
 				return;
 			}
+
 			flights.set(of, false);
+
 			const run = (): void => {
 				void Effect.runPromiseExit(client.ask(asked)).then((exit) => {
 					if (Exit.isSuccess(exit)) {
 						remember([exit.value]);
 					} else {
 						const failure = Cause.squash(exit.cause);
+
 						if (failure instanceof ApiError && failure.status === 404) {
 							setKnown((all) => {
 								const next = new Map(all);
 								next.delete(of);
+
 								return next;
 							});
 						}
 					}
+
 					if (flights.get(of) === true) {
 						flights.set(of, false);
 						run();
@@ -195,13 +218,16 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 					}
 				});
 			};
+
 			run();
 		},
 		[client, remember, setKnown],
 	);
+
 	useEffect(() => {
 		const changed = seenInbox.current !== inbox;
 		seenInbox.current = inbox;
+
 		if (changed && followed && wantedRef !== null) {
 			refresh(wantedRef);
 		}
@@ -211,26 +237,32 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 		if (shown?.key !== key || shown.ask !== found) {
 			setShown({ key, ask: found });
 		}
+
 		// Found again: should it leave the lists once more, it is fetched afresh.
 		if (fetched?.key === key) {
 			setFetched(null);
 		}
 	}
+
 	const settled = fetched !== null && fetched.key === key ? fetched : null;
 	const loading = wanted && settled === null;
 	const asked: Mutable<Pick<AskFor, "ask">> = {};
+
 	if (found !== undefined) {
 		asked.ask = found;
 	} else if (loading && shown !== null && shown.key === key) {
 		asked.ask = shown.ask;
 	}
+
 	const asking: Mutable<AskFor> = {
 		...asked,
 		missing: settled !== null && "missing" in settled,
 		loading,
 	};
+
 	if (settled !== null && "failure" in settled) {
 		asking.failure = settled.failure;
 	}
+
 	return asking;
 };

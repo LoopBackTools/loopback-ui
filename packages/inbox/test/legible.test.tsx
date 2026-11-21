@@ -4,6 +4,7 @@ import { Diagram, legible } from "../src/review/diagram.tsx";
 
 /** What the mocked Mermaid draws next. */
 let drawing = "";
+
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox imports Mermaid itself, and jsdom can't run it
 vi.mock("mermaid", () => ({
 	default: {
@@ -27,6 +28,7 @@ vi.mock("mermaid", () => ({
 let laidOut = 100;
 let own = { a: 1, b: 0, c: 0, d: 1 };
 let laid = true;
+
 /**
  * The widest the browser draws anything: Chrome clamps a box past 2^25px, drawing what is in it
  * smaller than it was sized. Here, a limit as small as a test needs.
@@ -36,10 +38,13 @@ let widest = Number.POSITIVE_INFINITY;
 /** How many pixels one of a drawing's units is drawn at. */
 const drawnAt = (svg: SVGSVGElement) => {
 	const viewBox = svg.getAttribute("viewBox");
+
 	if (viewBox === null) {
 		return 1;
 	}
+
 	const width = Number.parseFloat(svg.style.width);
+
 	return Math.min(Number.isNaN(width) ? laidOut : width, widest) / Number(viewBox.split(" ")[2]);
 };
 
@@ -71,11 +76,14 @@ beforeEach(() => {
 		if (!laid) {
 			return { width: 0, height: 0, x: 0, y: 0 } as DOMRect;
 		}
+
 		if (this.localName !== "svg") {
 			return { width: 100, height: 20, x: 0, y: 0 } as DOMRect;
 		}
+
 		const { style } = this as SVGSVGElement;
 		const width = Number.parseFloat(style.width) || laidOut;
+
 		return { width, height: Number.parseFloat(style.height) || width / 5, x: 0, y: 0 } as DOMRect;
 	});
 	Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
@@ -83,6 +91,7 @@ beforeEach(() => {
 		value(this: SVGElement) {
 			const svg = this.closest("svg");
 			const at = svg === null ? 1 : drawnAt(svg);
+
 			return this === svg
 				? { a: at, b: 0, c: 0, d: at, e: 0, f: 0 }
 				: { a: at * own.a, b: at * own.b, c: at * own.c, d: at * own.d, e: 0, f: 0 };
@@ -107,6 +116,7 @@ afterEach(() => {
  * another.
  */
 let drawings = 0;
+
 const sourceOf = (drawing: string) =>
 	`flowchart LR\n  A --> B\n  %% ${(drawings += 1)} ${drawing.length}`;
 
@@ -124,12 +134,15 @@ const drawn = async (
 	attributes = 'width="100" height="20" viewBox="0 0 100 20"',
 ) => {
 	drawing = `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${markup}</svg>`;
+
 	const view = render(
 		<Diagram
 			block={{ type: "diagram", syntax: "mermaid", source: sourceOf(drawing), caption: "Retries" }}
 		/>,
 	);
+
 	await settle();
+
 	return view.container
 		.querySelector<HTMLElement>("[data-drawn]")
 		?.shadowRoot?.querySelector("svg");
@@ -140,6 +153,7 @@ const resized = async () => {
 	for (const changed of observers) {
 		changed([], {} as ResizeObserver);
 	}
+
 	await settle();
 };
 
@@ -147,6 +161,7 @@ it("scales a diagram up until its smallest word is 14px", async () => {
 	const svg = await drawn(
 		'<text style="font-size: 10px">small</text><text style="font-size: 15px">fine</text>',
 	);
+
 	expect(svg?.style.width).toBe("140px");
 	expect(svg?.style.height).toBe("28px");
 });
@@ -162,6 +177,7 @@ it("sizes a diagram by the sizes its source set, however far its box shrinks it"
 it("keeps a diagram drawn, at the same size, as its box narrows and widens", async () => {
 	laidOut = 20;
 	const svg = await drawn('<text style="font-size: 10px">small</text>');
+
 	for (const width of [1000, 10, 300]) {
 		laidOut = width;
 		await resized();
@@ -174,9 +190,11 @@ it("keeps a diagram drawn, at the same size, as its box narrows and widens", asy
 it("shows the source of a diagram whose smallest word is under 3.5 of its own units, however large its box draws it", async () => {
 	// The box draws it three times over: the 3-unit word would be 9px there.
 	laidOut = 300;
+
 	const svg = await drawn(
 		'<text style="font-size: 3px">tiny</text><text style="font-size: 15px">fine</text>',
 	);
+
 	expect(svg).toBeUndefined();
 	expect(screen.getByText("flowchart LR")).toBeVisible();
 	expect(screen.getByText("Retries")).toBeVisible();
@@ -186,6 +204,7 @@ it("shows the source of a diagram that would need more than four times its size,
 	const svg = await drawn(
 		'<text style="font-size: 1px">tiny</text><text style="font-size: 15px">fine</text>',
 	);
+
 	expect(svg).toBeUndefined();
 	expect(screen.getByText("flowchart LR")).toBeVisible();
 	expect(screen.getByText("Retries")).toBeVisible();
@@ -205,6 +224,7 @@ it("measures only the words it draws: none hidden, undisplayed or transparent", 
 			'<text style="font-size: 15px">shown</text>',
 		].join(""),
 	);
+
 	expect(svg).toBeDefined();
 	expect(svg?.style.width).toBe("100px");
 });
@@ -245,10 +265,12 @@ it.each([
 it("keeps a diagram at the size it declares when its words already read there, as Graphviz's points do", async () => {
 	// 62pt is 82.67px: an 11.25pt word is 15px there.
 	laidOut = 62 * (4 / 3);
+
 	const svg = await drawn(
 		'<text style="font-size: 11.25px">node</text>',
 		'width="62pt" height="116pt" viewBox="0 0 62 116"',
 	);
+
 	expect(Number.parseFloat(svg?.style.width ?? "")).toBeCloseTo(82.67, 1);
 	expect(Number.parseFloat(svg?.style.height ?? "")).toBeCloseTo(154.67, 1);
 });
@@ -258,12 +280,15 @@ it("gives a drawing with no viewBox one from what it draws, so measuring it agai
 	const svg = await drawn('<text style="font-size: 10px">small</text>', 'width="300" height="100"');
 	expect(svg?.getAttribute("viewBox")).toBe("0 0 100 20");
 	expect(svg?.style.width).toBe("140px");
+
 	if (svg === undefined || svg === null) {
 		return;
 	}
+
 	for (let again = 0; again < 3; again += 1) {
 		legible(svg);
 	}
+
 	await resized();
 	expect(svg.style.width).toBe("140px");
 	expect(svg.style.height).toBe("28px");
@@ -297,6 +322,7 @@ it("draws a diagram 100,000px wide, the most it may be", async () => {
 		'<text style="font-size: 15px">fine</text>',
 		'width="100000" height="20" viewBox="0 0 100000 20"',
 	);
+
 	expect(svg?.style.width).toBe("100000px");
 });
 

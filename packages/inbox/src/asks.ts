@@ -28,6 +28,7 @@ export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner })
 /** The ask a key names (`askKey`): its owner and id, as the JSON array the contract writes holds them. */
 export const refOfKey = (key: string): AskRef => {
 	const [owner, id] = JSON.parse(key) as [string, string];
+
 	return { id, owner };
 };
 
@@ -57,14 +58,18 @@ export interface Shared {
 export const movesOf = (ask: Shared, me: string | undefined): Moves => {
 	const { owner, audience } = ask;
 	const dismiss = mayDismiss(ask, me);
+
 	if (audience === undefined || me === undefined || owner === me) {
 		return { ...EVERY_MOVE, dismiss };
 	}
+
 	const groups = [...audience.groups];
+
 	const { askBack, decide } = permissionsOf(
 		{ owner, audience: { ...audience, groups } },
 		{ id: me, groups },
 	);
+
 	return { askBack, decide, dismiss };
 };
 
@@ -91,13 +96,16 @@ export const headline = (ask: Ask): string => {
 	switch (ask.kind) {
 		case "question": {
 			const { questions } = ask.prompt;
+
 			const headers = questions.flatMap((question) =>
 				question.header === undefined ? [] : [question.header],
 			);
+
 			return questions.length > 1 && headers.length === questions.length
 				? listed(headers)
 				: (questions[0]?.question ?? "");
 		}
+
 		case "unknown":
 			return "An ask this page can't show";
 		default:
@@ -132,6 +140,7 @@ export interface Sections {
 
 export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 	const awake = inbox.open.filter((ask) => !isSnoozed(ask, now));
+
 	return {
 		yours: awake.filter((ask) => needsYou(ask, now)),
 		updates: awake.filter((ask) => ask.kind === "update" && ask.status === "awaiting_human"),
@@ -163,6 +172,7 @@ export const DENY = "Deny";
  */
 export const allowsCall = (reply: Extract<Reply, { readonly outcome: "answered" }>): boolean => {
 	const [answer] = reply.answers;
+
 	return answer?.selected.length === 1 && answer.selected[0] === ALLOW;
 };
 
@@ -186,15 +196,19 @@ export const outcomeOf = (ask: Ask): Outcome | null => {
 	if (ask.status !== "closed") {
 		return null;
 	}
+
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
+
 	if (last?.author !== "human") {
 		return "Closed";
 	}
+
 	switch (last.reply.outcome) {
 		case "answered":
 			if (isPermission(ask)) {
 				return allowsCall(last.reply) ? "Allowed" : "Denied";
 			}
+
 			return "Answered";
 		case "approved":
 			return "Approved";
@@ -222,19 +236,25 @@ export const endingOf = (ask: Ask): Ending | null => {
 	if (ask.status !== "closed") {
 		return null;
 	}
+
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
+
 	if (last?.author === "human") {
 		const ending: Mutable<Extract<Ending, { readonly by: "person" }>> = {
 			by: "person",
 			at: last.at,
 			reply: last.reply,
 		};
+
 		if (last.by !== undefined) {
 			ending.who = last.by;
 		}
+
 		return ending;
 	}
+
 	const at = ask.closedAt ?? last?.at ?? ask.updatedAt;
+
 	return last?.closed !== undefined && hasWords(last.closed)
 		? { by: "agent", at, reason: last.closed }
 		: { by: "agent", at };
@@ -275,22 +295,30 @@ export const lastWords = (ask: Ask): LastWords | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
+
 	const last = ask.thread.at(-1);
+
 	// A reply that closed the ask speaks for itself, words or none; else what the person said last.
 	for (const entry of last?.author === "human" ? [last] : ask.thread.toReversed()) {
 		if (entry.author !== "human") {
 			continue;
 		}
+
 		const words = wordsOf(entry.reply);
+
 		if (words === undefined || !hasWords(words)) {
 			continue;
 		}
+
 		const last: Mutable<LastWords> = { words, at: entry.at };
+
 		if (entry.by !== undefined) {
 			last.who = entry.by;
 		}
+
 		return last;
 	}
+
 	return undefined;
 };
 
@@ -302,6 +330,7 @@ export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
 	if (ask.status !== "awaiting_human" || !ask.waiting || ask.kind === "update") {
 		return null;
 	}
+
 	return ask.kind !== "unknown" && ask.blocking !== undefined && hasWords(ask.blocking)
 		? { blocking: ask.blocking }
 		: {};
@@ -317,12 +346,15 @@ export const lastChange = (
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
+
 	const change = ask.thread.findLast(
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
+
 	if (change?.author !== "agent") {
 		return undefined;
 	}
+
 	return change.message !== undefined && hasWords(change.message)
 		? { at: change.at, message: change.message }
 		: { at: change.at };
@@ -354,22 +386,29 @@ export const cantBefore = (ask: Ask): CantBefore | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
+
 	const change = ask.thread.findLastIndex(
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
+
 	const said = ask.thread
 		.slice(0, Math.max(change, 0))
 		.findLast((entry) => entry.author === "human");
+
 	if (said?.author !== "human" || said.reply.outcome !== "cant_do") {
 		return undefined;
 	}
+
 	if (!hasWords(said.reply.reason)) {
 		return undefined;
 	}
+
 	const cant: Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
+
 	if (said.by !== undefined) {
 		cant.by = said.by;
 	}
+
 	return cant;
 };
 
