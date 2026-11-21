@@ -128,11 +128,42 @@ Beside the inbox's, in your stylesheet. It gives Kumo Loopback's type and colour
 @import "@loopbacktools/app/styles.css";
 ```
 
-Loopback is dark, whatever the system prefers: start the page with it, so nothing flashes light
-before your script runs. `data-mode="light"` gives the light theme.
+The stylesheet also gives the page its base: `html`, `body` and `#root` fill the screen, on Kumo's
+canvas, with the app mounted in `#root`.
+
+## The page
+
+What the page you draw the app in must say in its head is `REQUIRED_HEAD`, from
+`@loopbacktools/app/shell`: a viewport that reaches under a phone's home indicator and resizes for
+its keyboard, and dark, whatever the system prefers, so nothing flashes light before your script
+runs. `data-mode="light"` gives the light theme.
 
 ```html
-<html lang="en" data-mode="dark"></html>
+<html lang="en" data-mode="dark">
+	<head>
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+		/>
+		<meta name="color-scheme" content="dark" />
+	</head>
+	<body>
+		<div id="root"></div>
+	</body>
+</html>
+```
+
+`checkHead(html)` says what a page lacks of it, so your tests hold your `index.html` to it:
+`expect(checkHead(await readFile("index.html", "utf8"))).toEqual([])`. Serve the page under the
+inbox's Content-Security-Policy (`INBOX_POLICY`, in `@loopbacktools/inbox`'s README). That policy
+runs no inline script, and in dev the React plugin writes its refresh preamble inline:
+`preambleFromItsModule`, from `@loopbacktools/app/vite`, loads it from its module instead.
+
+```ts
+import react from "@vitejs/plugin-react";
+import { preambleFromItsModule } from "@loopbacktools/app/vite";
+
+export default defineConfig({ plugins: [react(), preambleFromItsModule(react.preambleCode)] });
 ```
 
 ## Stability

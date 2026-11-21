@@ -20,6 +20,8 @@
 	],
 	"exports": {
 		".": "./src/index.ts",
+		"./shell": "./src/shell.ts",
+		"./vite": "./vite.ts",
 		"./styles.css": "./styles.css"
 	},
 	"publishConfig": {
@@ -27,6 +29,14 @@
 			".": {
 				"types": "./dist/src/index.d.ts",
 				"default": "./dist/src/index.js"
+			},
+			"./shell": {
+				"types": "./dist/src/shell.d.ts",
+				"default": "./dist/src/shell.js"
+			},
+			"./vite": {
+				"types": "./dist/vite.d.ts",
+				"default": "./dist/vite.js"
 			},
 			"./styles.css": "./styles.css"
 		},

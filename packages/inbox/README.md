@@ -78,17 +78,28 @@ What agents send is drawn as content, never run: markdown's HTML shows as text, 
 is cleaned of scripts, handlers and links. But agent content can still name an outside address that
 the browser fetches: a markdown image, or a picture or stylesheet a Mermaid diagram names while
 Mermaid lays it out in the page. The inbox can't stop those fetches; only a Content-Security-Policy
-on the whole page can. Serve the page that draws the inbox with one. Hosted Loopback's is:
+on the whole page can. Serve the page that draws the inbox with the one it ships, `INBOX_POLICY`
+from `@loopbacktools/inbox/policy`, directive by directive, each source in it said why: `worker-src`
+for the worker Graphviz lays a dot diagram out in, `'wasm-unsafe-eval'` for its WebAssembly, `blob:`
+for uploads, which the inbox reads through the API and draws from `blob:` addresses.
 
-- `default-src 'self'`
-- `script-src 'self' 'wasm-unsafe-eval'`: Graphviz lays a dot diagram out in WebAssembly, in a
-  worker the inbox starts from its own module, so the page never waits on a dense graph
-- `img-src 'self' data: blob:` and the origin uploads are served from
-- `media-src 'self' data: blob:` and the same uploads origin
-- `font-src 'self'`
-- `style-src 'self' 'unsafe-inline'`
-- `connect-src 'self'` and the origin of the events socket
-- `frame-ancestors 'none'`
+Add only what your own page needs, and hold the policy you serve to it in your tests.
+`policyProblems(served, extra)` says how a served header differs from `INBOX_POLICY` and your own
+sources, and is empty when it is exactly those; `policyHeader` writes a policy as a header, and
+`directivesOf` reads one. A page that reaches Loopback on another origin adds that origin, its
+events socket's included, to `connect-src`:
+
+```ts
+import { policyProblems } from "@loopbacktools/inbox/policy";
+
+const served = (await fetch(page)).headers.get("Content-Security-Policy");
+expect(
+	policyProblems(served, {
+		"script-src": ["https://challenges.cloudflare.com"],
+		"frame-src": ["https://challenges.cloudflare.com"],
+	}),
+).toEqual([]);
+```
 
 ## Styling
 

@@ -19,6 +19,7 @@
 	],
 	"exports": {
 		".": "./src/index.ts",
+		"./policy": "./src/policy.ts",
 		"./styles.css": "./styles.css"
 	},
 	"publishConfig": {
@@ -26,6 +27,10 @@
 			".": {
 				"types": "./dist/src/index.d.ts",
 				"default": "./dist/src/index.js"
+			},
+			"./policy": {
+				"types": "./dist/src/policy.d.ts",
+				"default": "./dist/src/policy.js"
 			},
 			"./styles.css": "./styles.css"
 		},

@@ -431,3 +431,25 @@
 		outline-offset: -2px;
 	}
 }
+
+/*
+ * The page the app is drawn in, whoever serves it: the root fills the screen, on Kumo's canvas in
+ * its default text colour, and is a stacking context of its own, so what the app layers inside it
+ * stays there.
+ */
+html,
+body,
+#root {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--color-kumo-canvas);
+	color: var(--text-color-kumo-default);
+	-webkit-font-smoothing: antialiased;
+}
+
+#root {
+	isolation: isolate;
+}

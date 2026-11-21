@@ -8,5 +8,5 @@
 		"rewriteRelativeImportExtensions": true,
 		"types": []
 	},
-	"include": ["src"]
+	"include": ["src", "vite.ts"]
 }
