@@ -159,6 +159,9 @@ export const inertCss = (css: string): string | null => {
 /** Whether a node is an element. A parsed SVG document has no window, so no `Element` to compare by. */
 const isElement = (node: Node): node is Element => node.nodeType === node.ELEMENT_NODE;
 
+/** Whether an element is an SVG's root: an `svg`, told by its name for the same reason. */
+const isSvg = (element: Element): element is SVGSVGElement => element.localName === "svg";
+
 /**
  * Takes from an element, and from everything in it, what would run, navigate or fetch: elements in a
  * namespace other than the drawing's, or not among `KEPT`; handlers and links out; and from CSS, in
@@ -216,11 +219,11 @@ const clean = (element: Element, namespace: string | null) => {
 export const cleanSvgElement = (svg: string): SVGSVGElement | null => {
 	const document = new DOMParser().parseFromString(svg, "image/svg+xml");
 	const root = document.documentElement;
-	if (root.localName !== "svg" || document.getElementsByTagName("parsererror").length > 0) {
+	if (!isSvg(root) || document.getElementsByTagName("parsererror").length > 0) {
 		return null;
 	}
 	clean(root, root.namespaceURI);
-	return root as unknown as SVGSVGElement;
+	return root;
 };
 
 /** `cleanSvgElement`'s SVG as markup, or nothing for an SVG that can't be read. */

@@ -63,6 +63,7 @@ beforeEach(() => {
 		},
 	);
 	vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the layout jsdom doesn't do
 		() => (laid ? [{ width: 100, height: 20 }] : []) as unknown as DOMRectList,
 	);
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

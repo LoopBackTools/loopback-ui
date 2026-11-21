@@ -287,6 +287,7 @@ describe("answering on a phone", () => {
 describe("an ask the inbox cannot draw", () => {
 	it("says so, keeps the inbox up, and lets the person dismiss it", async () => {
 		const user = userEvent.setup();
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- an ask saved half-way, which no Ask type allows, is what this draws
 		const broken = { ...review, id: "r9", prompt: { title: "Saved half-way" } } as unknown as Ask;
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		show(broken);

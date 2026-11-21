@@ -17,23 +17,23 @@ export const isComment = (html: string): boolean => html.trimStart().startsWith(
 /** A node of markdown's tree, or of the HTML tree drawn from it, as far as this file reads them. */
 interface Node {
 	readonly type: string;
-	readonly tagName?: string;
-	readonly value?: string;
-	readonly lang?: string | null;
-	readonly label?: string | null;
-	readonly url?: string;
-	readonly referenceType?: string;
-	readonly ordered?: boolean | null;
-	readonly start?: number | null;
-	readonly checked?: boolean | null;
-	readonly properties?: Readonly<Record<string, unknown>>;
+	readonly tagName?: string | undefined;
+	readonly value?: string | undefined;
+	readonly lang?: string | null | undefined;
+	readonly label?: string | null | undefined;
+	readonly url?: string | undefined;
+	readonly referenceType?: string | undefined;
+	readonly ordered?: boolean | null | undefined;
+	readonly start?: number | null | undefined;
+	readonly checked?: boolean | null | undefined;
+	readonly properties?: Readonly<Record<string, unknown>> | undefined;
 	readonly position?:
 		| {
 				readonly start: { readonly line: number; readonly offset?: number | undefined };
 				readonly end: { readonly line: number; readonly offset?: number | undefined };
 		  }
 		| undefined;
-	readonly children?: Array<Node>;
+	readonly children?: Array<Node> | undefined;
 }
 
 /** The words of some text: each run of letters and numbers. */
@@ -321,9 +321,9 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		.use(remarkRehype, pipeline.remarkRehypeOptions)
 		.use(pipeline.rehypePlugins);
 	const parsed = processor.parse(markdown);
-	const mdast = parsed as unknown as Node;
+	const mdast: Node = parsed;
 	const first = mdast.children?.[0];
-	const html = processor.runSync(parsed, markdown) as unknown as Node;
+	const html: Node = processor.runSync(parsed, markdown);
 
 	// micromark leaves a leading byte order mark out of every offset it gives, so each is one short.
 	const shift = markdown.startsWith("\uFEFF") ? 1 : 0;

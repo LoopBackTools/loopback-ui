@@ -72,9 +72,9 @@ export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
 /** A node of markdown's tree, as far as reading its words goes. */
 interface MarkdownNode {
 	readonly type: string;
-	readonly value?: string;
-	readonly alt?: string | null;
-	readonly children?: ReadonlyArray<MarkdownNode>;
+	readonly value?: string | undefined;
+	readonly alt?: string | null | undefined;
+	readonly children?: ReadonlyArray<MarkdownNode> | undefined;
 }
 
 /** Markdown's parser, as the inbox draws markdown: CommonMark with GitHub's tables and the rest. */
@@ -145,7 +145,7 @@ const prose = (markdown: string | undefined): ReadonlyArray<string> => {
 	if (held !== undefined) {
 		return held;
 	}
-	const lines = blocksOf(parser.parse(markdown) as unknown as MarkdownNode).filter(hasWords);
+	const lines = blocksOf(parser.parse(markdown)).filter(hasWords);
 	if (read.size >= READ_HELD) {
 		read.clear();
 	}

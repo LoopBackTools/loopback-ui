@@ -36,4 +36,5 @@ class InPageWorker extends EventTarget {
 		this.#stopped = true;
 	}
 }
+// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the Worker jsdom hasn't
 globalThis.Worker ??= InPageWorker as unknown as typeof Worker;

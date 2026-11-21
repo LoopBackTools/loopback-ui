@@ -96,6 +96,7 @@ class OnScreen {
 		queueMicrotask(() =>
 			this.seen(
 				[{ isIntersecting: true, target } as IntersectionObserverEntry],
+				// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- a stand-in for the observer jsdom hasn't
 				this as unknown as IntersectionObserver,
 			),
 		);
