@@ -231,6 +231,75 @@ const holding = (within: Element | null): Held | "elsewhere" | null => {
 	};
 };
 
+/** What a person reads by: the blocks of words a view is drawn in, of which the innermost count. */
+const READ_BY = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, dt, dd, figcaption";
+
+/**
+ * Where the person is reading: the words of the block at or nearest the top of what scrolls the
+ * ask, which of the blocks with those words it is, and how far below that top it sits.
+ */
+interface Place {
+	readonly words: string;
+	readonly nth: number;
+	readonly offset: number;
+}
+
+/** An element's words, its spacing as a reader sees it. */
+const wordsOf = (element: Element): string =>
+	(element.textContent ?? "").replaceAll(/\s+/g, " ").trim();
+
+/** What scrolls `element`: the nearest element around it that scrolls up and down. */
+const scrollerOf = (element: Element): HTMLElement | null => {
+	for (let around = element.parentElement; around !== null; around = around.parentElement) {
+		if (/^(auto|scroll)$/.test(getComputedStyle(around).overflowY)) {
+			return around;
+		}
+	}
+
+	return null;
+};
+
+/** The innermost blocks of words in `within`, in the order they are read. */
+const blocksIn = (within: Element): ReadonlyArray<Element> =>
+	[...within.querySelectorAll(READ_BY)].filter(
+		(block) => block.querySelector(READ_BY) === null && wordsOf(block) !== "",
+	);
+
+/** Where the person is reading in `within`, as `scroller` shows it: the first block not above its top. */
+const placeIn = (within: Element, scroller: HTMLElement): Place | null => {
+	const top = scroller.getBoundingClientRect().top;
+	const blocks = blocksIn(within);
+	const block = blocks.find((each) => each.getBoundingClientRect().bottom > top);
+
+	if (block === undefined) {
+		return null;
+	}
+
+	const words = wordsOf(block);
+
+	return {
+		words,
+		nth: blocks.filter((each) => wordsOf(each) === words).indexOf(block),
+		offset: block.getBoundingClientRect().top - top,
+	};
+};
+
+/**
+ * Scrolls `scroller` so the block read at `place` sits as far below its top as it did, where `within`
+ * still draws those words; otherwise leaves it where it is.
+ */
+const keepPlace = (within: Element, scroller: HTMLElement, place: Place): void => {
+	const same = blocksIn(within).filter((each) => wordsOf(each) === place.words);
+	const block = same[place.nth] ?? same[0];
+
+	if (block === undefined) {
+		return;
+	}
+
+	scroller.scrollTop +=
+		block.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.offset;
+};
+
 /**
  * Notes where the person's focus is as the view it is drawn with is let go: its layout effect's
  * cleanup runs while that view, and the focus in it, are still on the page.
@@ -242,26 +311,40 @@ function Leaving({ onLeave }: { readonly onLeave: () => void }) {
 }
 
 /**
- * Keeps the person where they were across a turn that draws the ask's view afresh: focus in a box
- * moves to the same box in the new view, its caret where it was, so what they go on typing goes on
- * into it. Focus on anything else, or in a box the new view hasn't, is taken by the turn: `FocusTaken`
- * says so until the person clicks or focuses something, so a key typed meanwhile, a digit above all,
- * answers nothing.
+ * Keeps the person where they were across a turn that draws the ask's view afresh. The line they
+ * were reading stays where it was on screen: the block of words at or nearest the top of what scrolls
+ * the ask is found again in the new view, by its words, and scrolled back to as far below that top
+ * as it was, whatever the new view draws above it, as a closed ask's does. Focus in a box moves to
+ * the same box in the new view, its caret where it was, so what they go on typing goes on into it.
+ * Focus on anything else, or in a box the new view hasn't, is taken by the turn: `FocusTaken` says so
+ * until the person clicks or focuses something, so a key typed meanwhile, a digit above all, answers
+ * nothing.
  */
 function KeepsFocus({ turn, children }: { readonly turn: string; readonly children: ReactNode }) {
 	const boxRef = useRef<HTMLDivElement | null>(null);
 	const heldRef = useRef<Held | "elsewhere" | null>(null);
+	const placeRef = useRef<{ readonly scroller: HTMLElement; readonly place: Place } | null>(null);
 	const takenRef = useRef(false);
 
 	const note = useCallback(() => {
-		heldRef.current = holding(boxRef.current);
+		const box = boxRef.current;
+		heldRef.current = holding(box);
+		const scroller = box === null ? null : scrollerOf(box);
+		const place = box === null || scroller === null ? null : placeIn(box, scroller);
+		placeRef.current = scroller === null || place === null ? null : { scroller, place };
 	}, []);
 
-	// Once a turn's new view is on the page: what `Leaving` noted is put back.
+	// Once a turn's new view is on the page: what `Leaving` noted is put back, the place read first.
 	useLayoutEffect(() => {
 		const held = heldRef.current;
+		const read = placeRef.current;
 		heldRef.current = null;
+		placeRef.current = null;
 		const box = boxRef.current;
+
+		if (read !== null && box !== null && read.scroller.contains(box)) {
+			keepPlace(box, read.scroller, read.place);
+		}
 
 		if (held === null || box === null) {
 			return;
