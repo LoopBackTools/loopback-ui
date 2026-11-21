@@ -22,7 +22,7 @@ import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
  */
 export const packReleaseAt = async (
 	root: string,
-	pack: (options: PackOptions) => Promise<unknown> = packRelease,
+	pack: (options: PackOptions) => ReturnType<typeof packRelease> | Promise<undefined> = packRelease,
 ): Promise<void> => {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
 	if (server === undefined) {
