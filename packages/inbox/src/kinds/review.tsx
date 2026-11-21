@@ -128,7 +128,8 @@ interface Offer {
 
 /** The selection's last line on the page, to offer a comment beside, where the browser can say. */
 const lastLineOf = (range: Range): DOMRect | undefined => {
-	if (range.getClientRects === undefined) {
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- whether the browser's Range has getClientRects at all, which jsdom's hasn't: Effect's Predicate.isFunction would take the method unbound, which unbound-method refuses, and comparing it with undefined would call one that isn't a function, so only typeof tests it as it was
+	if (typeof range.getClientRects !== "function") {
 		return undefined;
 	}
 
