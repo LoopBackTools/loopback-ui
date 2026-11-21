@@ -3,7 +3,7 @@
 ## Unreleased (0.8.0-dev.0)
 
 - Peer ranges: `@cloudflare/kumo` `^2.15.0`, `effect` and `@effect/atom-react` `^4.1.4`, `react` and `react-dom` `^19.2.0`, and `@loopbacktools/client` the vendored server version (see below). The app also takes `react-router` `^8.3.0` and `@loopbacktools/inbox` as peers.
-- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at ccc86cf, packed unreleased as 0.8.0-dev.0.r4.gccc86cf while revision 4 is open).
+- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at 51774bc, packed unreleased as 0.8.0-dev.0.r4.g51774bc while revision 4 is open).
 - The inbox sits on a canvas: floating list and ask cards, a resizable list that folds to a rail, the reply docked over the ask, and reviews' diffs drawn file by file.
 - On a phone the reply is the same dock, with every move the desktop has.
 - `Inbox` takes an optional `footer` prop, shown at the foot of the list. The inbox exports `useSidebar()` and the `Sidebar` type, so a header or footer in the list can draw itself compact on the rail.
