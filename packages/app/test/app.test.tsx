@@ -194,6 +194,9 @@ afterEach(() => {
 	vi.mocked(loadPage).mockClear();
 });
 
+const authorize = (search: URLSearchParams) =>
+	search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined;
+
 describe("the app", () => {
 	it("sends someone not signed in to sign in, and on to where they were going", async () => {
 		const user = userEvent.setup();
@@ -216,8 +219,6 @@ describe("the app", () => {
 
 	it("loads the server's page a sign-in continues to, once signed in, and nowhere else", async () => {
 		const user = userEvent.setup();
-		const authorize = (search: URLSearchParams) =>
-			search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined;
 		const { options } = deployment({ signedIn: null, continueAt: authorize });
 		open(options, "/sign-in?client_id=agent&sig=signed");
 		await user.click(await screen.findByRole("button", { name: /^Sign in/ }));
@@ -231,8 +232,6 @@ describe("the app", () => {
 	});
 
 	it("loads it at once for someone already signed in", async () => {
-		const authorize = (search: URLSearchParams) =>
-			search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined;
 		open(deployment({ continueAt: authorize }).options, "/sign-in?client_id=agent&sig=signed");
 		await waitFor(() => expect(loadPage).toHaveBeenCalledOnce());
 		expect(here()).toBe("/sign-in?client_id=agent&sig=signed");
@@ -617,10 +616,10 @@ describe("a deployment's own", () => {
 const toCopy = (text: string) =>
 	screen.findByText((_, element) => element?.tagName === "P" && element.textContent === text);
 
-describe("a deployment's cover", () => {
-	/** The ask opened beside the list: its question as the page's heading. */
-	const askOpen = () => screen.queryByRole("heading", { name: "A question in acme?" });
+/** The ask opened beside the list: its question as the page's heading. */
+const askOpen = () => screen.queryByRole("heading", { name: "A question in acme?" });
 
+describe("a deployment's cover", () => {
 	it("draws in place of the ask that would open by itself", async () => {
 		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
 		open(deployment({ extensions }).options, "/w/acme");

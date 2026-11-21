@@ -21,6 +21,9 @@ A Stripe webhook that fails to apply is retried until it lands, and no event is 
 const LONG_HEADING =
 	"Plan: move webhook retries onto a queue, with exponential backoff, a dead letter bucket in R2 kept for thirty days, and the old try and catch path deleted in the same change so nothing is left behind";
 
+/** A plan under its title, the line given its third. */
+const third = (line: string) => `# ${TITLE}\n\n${line}\n`;
+
 describe("the lines of markdown that render to nothing", () => {
 	it("flags a comment's line", () =>
 		expect(hiddenLines("# Plan\n\n1. Ship it.\n\n<!-- Also empty the bucket. -->\n")).toEqual([5]));
@@ -367,9 +370,6 @@ describe("the lines of markdown that render to nothing", () => {
 	});
 
 	describe("round 4: a reference as the character it stands for, the href the page draws, numbers as drawn", () => {
-		/** A plan under its title, the line given its third. */
-		const third = (line: string) => `# ${TITLE}\n\n${line}\n`;
-
 		// A character reference is ASCII as written, but draws only the character it stands for.
 		it.each([
 			[

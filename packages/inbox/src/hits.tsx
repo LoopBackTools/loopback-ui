@@ -57,7 +57,7 @@ const CODE = new Set(["pre", "code"]);
  * text nodes and adds nothing else, so every word stays where it was, and it runs on the open view's
  * markdown alone, never in `planMarkdown`, which `hiddenLines` measures.
  */
-export const markingWords = (stems: ReadonlySet<string>) => () => (tree: HastRoot) => {
+export const markingWords = (stems: ReadonlySet<string>) => {
 	const split = (text: string): Array<HastNode> =>
 		marked(text, stems).parts.map((part) =>
 			part.hit
@@ -69,16 +69,18 @@ export const markingWords = (stems: ReadonlySet<string>) => () => (tree: HastRoo
 					}
 				: { type: "text", value: part.text },
 		);
-	const visit = (element: { children: Array<HastNode> }) => {
-		element.children = element.children.flatMap((child): Array<HastNode> => {
-			if (child.type === "text") {
-				return split(child.value);
-			}
-			if (child.type === "element" && !CODE.has(child.tagName)) {
-				visit(child);
-			}
-			return [child];
-		});
+	return () => (tree: HastRoot) => {
+		const visit = (element: { children: Array<HastNode> }) => {
+			element.children = element.children.flatMap((child): Array<HastNode> => {
+				if (child.type === "text") {
+					return split(child.value);
+				}
+				if (child.type === "element" && !CODE.has(child.tagName)) {
+					visit(child);
+				}
+				return [child];
+			});
+		};
+		visit(tree);
 	};
-	visit(tree);
 };

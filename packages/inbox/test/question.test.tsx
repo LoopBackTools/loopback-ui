@@ -290,42 +290,42 @@ describe("several questions", () => {
 	});
 });
 
-describe("a change the agent made while the person answers", () => {
-	/** The ask at `version`, its Database offering `options`, replacing the version before it. */
-	const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => {
-		const said: Mutable<
-			Pick<Extract<QuestionAsk["thread"][number], { readonly author: "agent" }>, "message">
-		> = {};
-		if (message !== undefined) {
-			said.message = message;
-		}
-		return {
-			...base,
-			id: "q-changing",
-			kind: "question",
-			version,
-			prompt: { questions: [{ ...database, options }, region], context: CONTEXT },
-			thread:
-				version === 1
-					? []
-					: [
-							{
-								author: "agent",
-								...said,
-								replaced: {
-									kind: "question",
-									version: version - 1,
-									prompt: {
-										questions: [{ ...database, options: [SUPABASE, CRUNCHY] }, region],
-										context: CONTEXT,
-									},
+/** The ask at `version`, its Database offering `options`, replacing the version before it. */
+const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => {
+	const said: Mutable<
+		Pick<Extract<QuestionAsk["thread"][number], { readonly author: "agent" }>, "message">
+	> = {};
+	if (message !== undefined) {
+		said.message = message;
+	}
+	return {
+		...base,
+		id: "q-changing",
+		kind: "question",
+		version,
+		prompt: { questions: [{ ...database, options }, region], context: CONTEXT },
+		thread:
+			version === 1
+				? []
+				: [
+						{
+							author: "agent",
+							...said,
+							replaced: {
+								kind: "question",
+								version: version - 1,
+								prompt: {
+									questions: [{ ...database, options: [SUPABASE, CRUNCHY] }, region],
+									context: CONTEXT,
 								},
-								at: minutesAgo(3.1),
 							},
-						],
-		};
+							at: minutesAgo(3.1),
+						},
+					],
 	};
+};
 
+describe("a change the agent made while the person answers", () => {
 	it("shows what changed with the agent's message, and tags the new choices New", () => {
 		show(at(2, [NEON, SUPABASE], "Crunchy Bridge is out: no branching."));
 		expect(screen.getByText(/Changed 3 min ago/)).toBeVisible();
@@ -378,44 +378,44 @@ describe("a change the agent made while the person answers", () => {
 	});
 });
 
-describe("an agent's change while the person types", () => {
-	const keep = (version: number, last: string): QuestionAsk => ({
-		...base,
-		id: "q-keep",
-		kind: "question",
-		version,
-		prompt: {
-			questions: [
-				{
-					question: "How long should dead letters be kept?",
-					options: [{ label: "1 week" }, { label: "2 weeks" }, { label: last }],
-				},
-			],
-		},
-		thread:
-			version === 1
-				? []
-				: [
-						{
-							author: "agent",
-							message: "Swapped For good for 30 days.",
-							replaced: {
-								kind: "question",
-								version: 1,
-								prompt: {
-									questions: [
-										{
-											question: "How long should dead letters be kept?",
-											options: [{ label: "1 week" }, { label: "2 weeks" }, { label: "For good" }],
-										},
-									],
-								},
+const keep = (version: number, last: string): QuestionAsk => ({
+	...base,
+	id: "q-keep",
+	kind: "question",
+	version,
+	prompt: {
+		questions: [
+			{
+				question: "How long should dead letters be kept?",
+				options: [{ label: "1 week" }, { label: "2 weeks" }, { label: last }],
+			},
+		],
+	},
+	thread:
+		version === 1
+			? []
+			: [
+					{
+						author: "agent",
+						message: "Swapped For good for 30 days.",
+						replaced: {
+							kind: "question",
+							version: 1,
+							prompt: {
+								questions: [
+									{
+										question: "How long should dead letters be kept?",
+										options: [{ label: "1 week" }, { label: "2 weeks" }, { label: "For good" }],
+									},
+								],
 							},
-							at: minutesAgo(0),
 						},
-					],
-	});
+						at: minutesAgo(0),
+					},
+				],
+});
 
+describe("an agent's change while the person types", () => {
 	it("keeps the person in the box they were writing in, so a digit they type is a word, not an answer", async () => {
 		const user = userEvent.setup();
 		const { rerender } = show(keep(1, "For good"));

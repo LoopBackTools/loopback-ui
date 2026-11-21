@@ -50,10 +50,12 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 	return words === "" ? undefined : words;
 };
 
+/** A number at two digits at least, as a clock writes its minutes and seconds. */
+const two = (value: number) => String(value).padStart(2, "0");
+
 /** A moment of a video, as its player shows one: "0:42", "12:05", "1:02:09". */
 export const timeLabel = (seconds: number): string => {
 	const whole = Math.max(0, Math.floor(seconds));
-	const two = (value: number) => String(value).padStart(2, "0");
 	const hours = Math.floor(whole / 3600);
 	const minutes = Math.floor((whole % 3600) / 60);
 	return hours > 0

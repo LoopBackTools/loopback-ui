@@ -386,6 +386,15 @@ describe("a permission prompt", () => {
 	});
 });
 
+/** The dock's moves in order, each by its words, less its keycaps, and its tone. */
+const moves = () =>
+	screen.getAllByRole("button").flatMap((button) => {
+		const name = (button.textContent ?? "").replace(/(⌘|Ctrl)↵$/, "");
+		return /^(Allow|Deny|Ask back|Dismiss)$/.test(name) ? [[name, button.dataset.tone]] : [];
+	});
+
+const row = (name: RegExp) => screen.getByRole("button", { name }).parentElement;
+
 describe("its dock", () => {
 	it("allows with Allow", async () => {
 		const user = userEvent.setup();
@@ -469,12 +478,6 @@ describe("its dock", () => {
 	it("puts the primary first, Allow and then Deny, or Deny and then Allow once there are words", async () => {
 		const user = userEvent.setup();
 		show(deploy);
-		/** The dock's moves in order, each by its words, less its keycaps, and its tone. */
-		const moves = () =>
-			screen.getAllByRole("button").flatMap((button) => {
-				const name = (button.textContent ?? "").replace(/(⌘|Ctrl)↵$/, "");
-				return /^(Allow|Deny|Ask back|Dismiss)$/.test(name) ? [[name, button.dataset.tone]] : [];
-			});
 		expect(moves()).toEqual([
 			["Allow", "primary"],
 			["Deny", "secondary"],
@@ -578,7 +581,6 @@ describe("its dock", () => {
 	it("puts Allow and Deny side by side on a phone, Ask back and Dismiss on the row under them", () => {
 		phone();
 		show(deploy);
-		const row = (name: RegExp) => screen.getByRole("button", { name }).parentElement;
 		expect(row(/Allow/)).toBe(row(/Deny/));
 		expect(row(/Ask back/)).toBe(row(/Dismiss/));
 		expect(row(/Ask back/)).not.toBe(row(/Allow/));
@@ -626,6 +628,14 @@ const closedInTerminal: Permission = {
 	],
 };
 
+const rowAt = (at: number) => screen.getAllByRole("link")[at] as HTMLElement;
+
+/** The marks drawn beside how it ended, by their paths. */
+const marks = async (said: RegExp) =>
+	[...(await screen.findByText(said)).querySelectorAll("svg path")].map((path) =>
+		path.getAttribute("d"),
+	);
+
 describe("a closed permission prompt", () => {
 	// The person reading answered it: the header names them "You".
 	beforeEach(() => {
@@ -647,12 +657,11 @@ describe("a closed permission prompt", () => {
 			recent: [allowed, { ...denied, id: "p-denied" }],
 		};
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
-		const row = (at: number) => screen.getAllByRole("link")[at] as HTMLElement;
-		expect(within(row(0)).getByLabelText("Permission")).toBeVisible();
+		expect(within(rowAt(0)).getByLabelText("Permission")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: /Recent/ }));
-		expect(within(row(1)).getByLabelText("Permission")).toBeVisible();
-		expect(within(row(1)).getByText("Allowed")).toBeVisible();
-		expect(within(row(2)).getByText("Denied")).toBeVisible();
+		expect(within(rowAt(1)).getByLabelText("Permission")).toBeVisible();
+		expect(within(rowAt(1)).getByText("Allowed")).toBeVisible();
+		expect(within(rowAt(2)).getByText("Denied")).toBeVisible();
 	});
 
 	it("shows the call as it was asked and that it was allowed, with no dock", async () => {
@@ -682,11 +691,6 @@ describe("a closed permission prompt", () => {
 	});
 
 	it("marks a denied prompt's header with the deny's barred circle, never a tick", async () => {
-		/** The marks drawn beside how it ended, by their paths. */
-		const marks = async (said: RegExp) =>
-			[...(await screen.findByText(said)).querySelectorAll("svg path")].map((path) =>
-				path.getAttribute("d"),
-			);
 		show(allowed);
 		expect(await marks(/^You allowed this at \d\d:\d\d$/)).toContain("M5 12.5l4.5 4.5L19 7.5");
 		cleanup();

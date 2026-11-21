@@ -38,6 +38,9 @@ function Loading() {
 	);
 }
 
+/** `value` as a percentage of `of`, as CSS takes one. */
+const percent = (value: number, of: number) => `${(value / of) * 100}%`;
+
 /** A part of an image the agent named: outlined, as B2F-0 outlines one, while the pointer is on it. */
 function RegionArea({
 	block,
@@ -46,7 +49,6 @@ function RegionArea({
 	readonly block: ImageBlock & { readonly width: number; readonly height: number };
 	readonly region: NonNullable<ImageBlock["regions"]>[number];
 }) {
-	const percent = (value: number, of: number) => `${(value / of) * 100}%`;
 	return (
 		// A part of the image, named: HTML has no element for a named area that isn't a link.
 		<span

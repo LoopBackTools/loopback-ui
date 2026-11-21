@@ -339,6 +339,9 @@ describe("a live checklist", () => {
 	});
 });
 
+const classes = (element: Element) =>
+	[element, ...element.querySelectorAll("*")].map((each) => each.getAttribute("class") ?? "");
+
 describe("a progress update", () => {
 	it("marks a progress update Live, edited just now", () => {
 		show(progress);
@@ -358,8 +361,6 @@ describe("a progress update", () => {
 
 	it("draws Live and the step in progress in the boards' greys, falling back to no orange", () => {
 		show(progress);
-		const classes = (element: Element) =>
-			[element, ...element.querySelectorAll("*")].map((each) => each.getAttribute("class") ?? "");
 		const chip = screen.getByText("Live");
 		const mark = within(item("Dead letters to R2")).getByRole("img", { name: "In progress" });
 		expect(classes(chip).join(" ")).toContain("bg-(--loopback-chip,#ffffff14)");
@@ -372,16 +373,16 @@ describe("a progress update", () => {
 	});
 });
 
+const unread = (id: string, version: number): UpdateAsk => ({
+	...retries,
+	id,
+	version,
+	prompt: { title: `Update ${id}` },
+});
+
+const inbox = (open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
+
 describe("the Updates section", () => {
-	const unread = (id: string, version: number): UpdateAsk => ({
-		...retries,
-		id,
-		version,
-		prompt: { title: `Update ${id}` },
-	});
-
-	const inbox = (open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
-
 	const question: Ask = {
 		id: "q-region",
 		kind: "question",

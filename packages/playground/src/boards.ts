@@ -629,16 +629,18 @@ A cron trigger reads the dead letters table every 5 minutes and replays anything
 
 const SWEEP_ROUND_1 = SWEEP.replace("up to 30 seconds", "with no cap");
 
+/** E40-0's prompt, with `text` as its markdown. */
+const prompt = (text: string): ReviewAsk["prompt"] => ({
+	title: "Retry webhooks with a cron sweep",
+	content: [{ type: "markdown", text }],
+});
+
 /**
  * E40-0: a review asked for yesterday, whose round 2 resolved the person's two comments on round 1,
  * closed by the agent this morning once a queue replaced it: the sidebars' "Retry webhooks with a
  * cron sweep".
  */
 const sweptAway = (id: string): ReviewAsk => {
-	const prompt = (text: string): ReviewAsk["prompt"] => ({
-		title: "Retry webhooks with a cron sweep",
-		content: [{ type: "markdown", text }],
-	});
 	return {
 		...common,
 		id,

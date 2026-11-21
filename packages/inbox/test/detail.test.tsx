@@ -126,6 +126,10 @@ describe("reviewing work", () => {
 	});
 });
 
+const approve = () => screen.getByRole("button", { name: /Approve/ });
+
+const changes = () => screen.getByRole("button", { name: /Request changes/ });
+
 describe("the dock on a wide screen", () => {
 	it("marks the move ⌘↵ makes with its keys, on that button alone", () => {
 		show(review);
@@ -140,8 +144,6 @@ describe("the dock on a wide screen", () => {
 	it("makes asking for changes the main move, with ⌘↵, once there is feedback", async () => {
 		const user = userEvent.setup();
 		show(review);
-		const approve = () => screen.getByRole("button", { name: /Approve/ });
-		const changes = () => screen.getByRole("button", { name: /Request changes/ });
 		expect(approve()).toHaveAttribute("data-tone", "primary");
 		expect(changes()).toHaveAttribute("data-tone", "secondary");
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
@@ -208,10 +210,16 @@ describe("who asked", () => {
 	});
 });
 
+const corners = (element: Element) =>
+	[...element.classList].filter((name) => name.startsWith("rounded"));
+
+const moves = () =>
+	[...(document.querySelector(".surface-dock")?.querySelectorAll("button") ?? [])].map(
+		(button) => button.getAttribute("aria-label") ?? button.textContent,
+	);
+
 describe("answering on a phone", () => {
 	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
-		const corners = (element: Element) =>
-			[...element.classList].filter((name) => name.startsWith("rounded"));
 		show(question);
 		const wideBox = screen.getByRole("textbox", { name: "Comment" });
 		const wideDock = wideBox.closest(".surface-dock");
@@ -228,10 +236,6 @@ describe("answering on a phone", () => {
 	});
 
 	it("offers the same moves as a wide screen, in the same order, without the ⌘↵ keys", () => {
-		const moves = () =>
-			[...(document.querySelector(".surface-dock")?.querySelectorAll("button") ?? [])].map(
-				(button) => button.getAttribute("aria-label") ?? button.textContent,
-			);
 		for (const ask of [question, review]) {
 			show(ask);
 			const wide = moves();

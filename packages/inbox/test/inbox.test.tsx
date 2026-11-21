@@ -209,35 +209,35 @@ describe("the list beside the ask", () => {
 	});
 });
 
-describe("a host's own page and notice", () => {
-	const page = (client: InboxClient, wideScreen: boolean) => {
-		if (!wideScreen) {
-			vi.stubGlobal("matchMedia", (query: string) => ({
-				matches: false,
-				media: query,
-				addEventListener: () => {},
-				removeEventListener: () => {},
-			}));
-		}
-		return render(
-			<RegistryProvider>
-				<InboxProvider client={client}>
-					<div style={{ height: 600 }}>
-						<Inbox
-							{...navigation()}
-							banner={<p>Add a passkey</p>}
-							main={
-								<Sheet>
-									<h1>Settings</h1>
-								</Sheet>
-							}
-						/>
-					</div>
-				</InboxProvider>
-			</RegistryProvider>,
-		);
-	};
+const page = (client: InboxClient, wideScreen: boolean) => {
+	if (!wideScreen) {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+	}
+	return render(
+		<RegistryProvider>
+			<InboxProvider client={client}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						{...navigation()}
+						banner={<p>Add a passkey</p>}
+						main={
+							<Sheet>
+								<h1>Settings</h1>
+							</Sheet>
+						}
+					/>
+				</div>
+			</InboxProvider>
+		</RegistryProvider>,
+	);
+};
 
+describe("a host's own page and notice", () => {
 	it("opens the host's page beside the list in place of an ask, none opened or marked", async () => {
 		const { client } = space(ADA, [question("q1", "First?", ADA)]);
 		page(client, true);
@@ -314,13 +314,13 @@ describe("switching spaces", () => {
 	});
 });
 
-describe("an inbox Loopback was updated under", () => {
-	/** The page as the person has it: in view, or behind another tab. */
-	const viewed = (state: DocumentVisibilityState) => {
-		Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
-		document.dispatchEvent(new Event("visibilitychange"));
-	};
+/** The page as the person has it: in view, or behind another tab. */
+const viewed = (state: DocumentVisibilityState) => {
+	Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+	document.dispatchEvent(new Event("visibilitychange"));
+};
 
+describe("an inbox Loopback was updated under", () => {
 	afterEach(() => {
 		viewed("visible");
 		vi.mocked(reloadPage).mockClear();

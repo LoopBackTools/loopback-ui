@@ -238,6 +238,9 @@ const noteCard = (id: string): HTMLElement => {
 const blockOf = (element: Element): number =>
 	Number(element.closest("[data-block]")?.getAttribute("data-block"));
 
+const file = (path: string, lines: string) =>
+	`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${lines}`;
+
 describe("commenting on a review", () => {
 	it("comments on selected words and sends them with Request changes", async () => {
 		const user = userEvent.setup();
@@ -293,8 +296,6 @@ describe("commenting on a review", () => {
 
 	it("runs a pick of a diff's lines on with Shift only within its file", async () => {
 		const user = userEvent.setup();
-		const file = (path: string, lines: string) =>
-			`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${lines}`;
 		show({
 			...review,
 			prompt: {

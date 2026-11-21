@@ -159,13 +159,23 @@ describe("a draft on a new version", () => {
 	});
 });
 
+const code = (startLine: number, lines: ReadonlyArray<string>): Block => ({
+	type: "code",
+	filename: "src/webhooks/retry.ts",
+	startLine,
+	code: lines.join("\n"),
+});
+
+const image = (uploadId: string): Block => ({
+	type: "image",
+	uploadId,
+	width: 880,
+	height: 500,
+});
+
+const diagram = (source: string): Block => ({ type: "diagram", syntax: "dot", source });
+
 describe("a draft's place in a part, on a new version", () => {
-	const code = (startLine: number, lines: ReadonlyArray<string>): Block => ({
-		type: "code",
-		filename: "src/webhooks/retry.ts",
-		startLine,
-		code: lines.join("\n"),
-	});
 	const v1 = [code(42, ["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"])];
 	const onLines: DraftNote = {
 		key: "d1",
@@ -205,12 +215,6 @@ describe("a draft's place in a part, on a new version", () => {
 		expect(keptOnVersion(draft({ notes: [onLines] }), 2, v1).notes).toEqual([]));
 
 	it("drops a comment on a spot of an image the new version replaced", () => {
-		const image = (uploadId: string): Block => ({
-			type: "image",
-			uploadId,
-			width: 880,
-			height: 500,
-		});
 		const onSpot: DraftNote = {
 			key: "d1",
 			on: { block: 1, point: { x: 0.3, y: 0.6 } },
@@ -222,7 +226,6 @@ describe("a draft's place in a part, on a new version", () => {
 	});
 
 	it("keeps a comment on a diagram's node while the diagram still names it", () => {
-		const diagram = (source: string): Block => ({ type: "diagram", syntax: "dot", source });
 		const onNode: DraftNote = {
 			key: "d1",
 			on: { block: 1, region: "Stripe" },

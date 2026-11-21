@@ -304,6 +304,9 @@ const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selected:
 		</Host>,
 	);
 
+/** No answer yet, until a test holds one. */
+const unanswered = (_response: Response) => {};
+
 describe("a closed ask", () => {
 	it("shows the chosen answers and the comment, with no dock", () => {
 		show(answered);
@@ -496,7 +499,7 @@ describe("an ask the inbox doesn't hold", () => {
 	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
 		phone();
 		const user = userEvent.setup();
-		let answer = (_response: Response) => {};
+		let answer = unanswered;
 		answers.set(
 			"GET /asks/q9",
 			() =>
@@ -550,7 +553,7 @@ describe("an ask the inbox doesn't hold", () => {
 			owner: "person-priya",
 			audience: { workspace: true, groups: [], canDecide: false },
 		};
-		let answer = (_response: Response) => {};
+		let answer = unanswered;
 		answers.set(
 			"GET /asks/q9",
 			() =>
@@ -620,6 +623,21 @@ const openQuestion = (id: string, minutes: number, question: string): QuestionAs
 	thread: [],
 });
 
+const showLive = () => {
+	vi.stubGlobal("WebSocket", FeedSocket);
+	render(
+		<Host>
+			<div style={{ height: 600 }}>
+				<Inbox
+					selected={{ id: "q-old", owner: ME.id }}
+					onSelect={() => {}}
+					hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+				/>
+			</div>
+		</Host>,
+	);
+};
+
 describe("an open ask older than the inbox's first page", () => {
 	/** Fifty open asks newer than it, a page's worth, and where the open list carries on from them. */
 	const page = Array.from({ length: 50 }, (_, index) =>
@@ -644,21 +662,6 @@ describe("an open ask older than the inbox's first page", () => {
 			});
 			FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
 		});
-	};
-
-	const showLive = () => {
-		vi.stubGlobal("WebSocket", FeedSocket);
-		render(
-			<Host>
-				<div style={{ height: 600 }}>
-					<Inbox
-						selected={{ id: "q-old", owner: ME.id }}
-						onSelect={() => {}}
-						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
-					/>
-				</div>
-			</Host>,
-		);
 	};
 
 	it("shows the agent's new version once the feed hears of it, though the lists leave it out", async () => {

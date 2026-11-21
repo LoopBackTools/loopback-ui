@@ -420,17 +420,17 @@ describe("search", () => {
 	});
 });
 
+/** Opens the `n`th result of a search for "neon". */
+const openFound = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
+	await user.click(within(result(n)).getByRole("link"));
+	return screen.findByRole("heading", { level: 1 });
+};
+
+/** The words an element marks as searched for. */
+const markedIn = (element: HTMLElement): ReadonlyArray<string> =>
+	[...element.querySelectorAll("strong")].map((bold) => bold.textContent ?? "");
+
 describe("an ask opened from search", () => {
-	/** Opens the `n`th result of a search for "neon". */
-	const openFound = async (user: ReturnType<typeof userEvent.setup>, n: number) => {
-		await user.click(within(result(n)).getByRole("link"));
-		return screen.findByRole("heading", { level: 1 });
-	};
-
-	/** The words an element marks as searched for. */
-	const markedIn = (element: HTMLElement): ReadonlyArray<string> =>
-		[...element.querySelectorAll("strong")].map((bold) => bold.textContent ?? "");
-
 	it("marks the words searched for in a question's title and choices, as EJ6-0 bolds them", async () => {
 		found = [neonQuestion];
 		const user = await showInbox();

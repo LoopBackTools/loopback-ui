@@ -77,6 +77,11 @@ it("doesn't draw a block's markdown again while the person writes a comment or i
 	expect(parses.count).toBe(before);
 });
 
+const selectionChanged = () =>
+	act(() => {
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+
 it("doesn't draw the review again for a selection that hasn't changed", () => {
 	let commits = 0;
 	render(
@@ -90,10 +95,6 @@ it("doesn't draw the review again for a selection that hasn't changed", () => {
 	const range = document.createRange();
 	range.setStart(words, 1);
 	range.setEnd(words, 21);
-	const selectionChanged = () =>
-		act(() => {
-			document.dispatchEvent(new Event("selectionchange"));
-		});
 	act(() => {
 		document.getSelection()?.removeAllRanges();
 		document.getSelection()?.addRange(range);

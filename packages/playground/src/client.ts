@@ -97,6 +97,19 @@ export interface Playground {
 }
 
 /**
+ * A page of `items` after the cursor `before`, the id of the last ask of the page before, and
+ * where the next carries on while more are left.
+ */
+const pageOf = (items: ReadonlyArray<Ask>, before: string | undefined, limit = 50): AskPage => {
+	const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
+	const page = items.slice(from, from + limit);
+	const last = page.at(-1);
+	return from + limit < items.length && last !== undefined
+		? { items: page, nextBefore: last.id }
+		: { items: page };
+};
+
+/**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
@@ -204,19 +217,6 @@ export const playgroundClient = (
 			}
 			return Effect.succeed(next);
 		});
-
-	/**
-	 * A page of `items` after the cursor `before`, the id of the last ask of the page before, and
-	 * where the next carries on while more are left.
-	 */
-	const pageOf = (items: ReadonlyArray<Ask>, before: string | undefined, limit = 50): AskPage => {
-		const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
-		const page = items.slice(from, from + limit);
-		const last = page.at(-1);
-		return from + limit < items.length && last !== undefined
-			? { items: page, nextBefore: last.id }
-			: { items: page };
-	};
 
 	const list: InboxClient["list"] = (page = {}) =>
 		Effect.sync((): AskPage => {

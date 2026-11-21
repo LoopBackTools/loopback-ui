@@ -156,6 +156,11 @@ describe("fields", () => {
 	});
 });
 
+function Sharing() {
+	const [on, setOn] = useState(false);
+	return <Switch label="Share questions and answers" checked={on} onChange={setOn} />;
+}
+
 describe("a select and a switch", () => {
 	it("picks one of a few things, saying which", async () => {
 		const picked = vi.fn<(value: string) => void>();
@@ -177,10 +182,6 @@ describe("a select and a switch", () => {
 	});
 
 	it("turns on and off, and says which it is", async () => {
-		function Sharing() {
-			const [on, setOn] = useState(false);
-			return <Switch label="Share questions and answers" checked={on} onChange={setOn} />;
-		}
 		render(<Sharing />);
 		const toggle = screen.getByRole("switch", { name: "Share questions and answers" });
 		expect(toggle).not.toBeChecked();

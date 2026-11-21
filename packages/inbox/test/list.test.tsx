@@ -113,6 +113,28 @@ describe("the ask list", () => {
 	});
 });
 
+const show = (open: Array<Ask>, recent: Array<Ask>) =>
+	render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
+
+/** The row an ask is listed in, found by its headline. */
+const row = (name: string): HTMLElement => {
+	const link = screen.getByText(name).closest("a");
+	if (link === null) {
+		throw new Error(`No row is named "${name}".`);
+	}
+	return link;
+};
+
+/** A section of the list, found by its heading. */
+const section = (title: string): HTMLElement => {
+	const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
+	const element = found.closest("section");
+	if (element === null) {
+		throw new Error(`No section is headed "${title}".`);
+	}
+	return element;
+};
+
 describe("the sections", () => {
 	// Dates built in local time, so the zone the tests run in doesn't matter.
 	const NOW = new Date(2026, 10, 18, 14, 30); // Wed 18 Nov
@@ -204,28 +226,6 @@ describe("the sections", () => {
 		thread: [{ author: "agent", closed: "Planned again from scratch", at: ago(40) }],
 	};
 	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
-
-	const show = (open: Array<Ask>, recent: Array<Ask>) =>
-		render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
-
-	/** The row an ask is listed in, found by its headline. */
-	const row = (name: string): HTMLElement => {
-		const link = screen.getByText(name).closest("a");
-		if (link === null) {
-			throw new Error(`No row is named "${name}".`);
-		}
-		return link;
-	};
-
-	/** A section of the list, found by its heading. */
-	const section = (title: string): HTMLElement => {
-		const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
-		const element = found.closest("section");
-		if (element === null) {
-			throw new Error(`No section is headed "${title}".`);
-		}
-		return element;
-	};
 
 	it("orders the sections Your turn, Updates, Waiting on the agent, Snoozed and Recent, and hides an empty one", () => {
 		const { unmount } = show(

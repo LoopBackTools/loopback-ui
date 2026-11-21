@@ -217,45 +217,47 @@ describe("asks named by owner and id", () => {
 	});
 });
 
+const action = (status: "awaiting_human" | "closed"): Ask => {
+	const opened: Mutable<Omit<Extract<Ask, { readonly kind: "action" }>, "prompt">> = {
+		id: "a1",
+		kind: "action",
+		status,
+		version: 1,
+		waiting: status !== "closed",
+		project: "billing-api",
+		raisedBy: BEA,
+		owner: BEA.id,
+		audience: SHARED,
+		thread: [],
+		createdAt: minutesAgo(5),
+		updatedAt: minutesAgo(status === "closed" ? 0 : 5),
+	};
+	if (status === "closed") {
+		opened.closedAt = minutesAgo(0);
+	}
+	return {
+		...opened,
+		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
+	};
+};
+
+const states = (...open: Array<ReadonlyArray<Ask>>) =>
+	Stream.fromIterable(
+		open.map((asks): InboxState => ({
+			status: "live",
+			open: asks.filter((ask) => ask.status !== "closed"),
+			recent: asks.filter((ask) => ask.status === "closed"),
+		})),
+	).pipe(Stream.concat(Stream.never));
+
 describe("what is kept for an ask that closes", () => {
 	/** An action in Bea's store, open, whose reply the person was writing. */
 	const keys = ['loopback.draft.["bea","a1"].comment', 'loopback.draft.["bea","a1"].ticks'];
-	const action = (status: "awaiting_human" | "closed"): Ask => {
-		const opened: Mutable<Omit<Extract<Ask, { readonly kind: "action" }>, "prompt">> = {
-			id: "a1",
-			kind: "action",
-			status,
-			version: 1,
-			waiting: status !== "closed",
-			project: "billing-api",
-			raisedBy: BEA,
-			owner: BEA.id,
-			audience: SHARED,
-			thread: [],
-			createdAt: minutesAgo(5),
-			updatedAt: minutesAgo(status === "closed" ? 0 : 5),
-		};
-		if (status === "closed") {
-			opened.closedAt = minutesAgo(0);
-		}
-		return {
-			...opened,
-			prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
-		};
-	};
 	const keep = () => {
 		localStorage.setItem(keys[0] ?? "", JSON.stringify("sk_test_51Hx9fKz8"));
 		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));
 		localStorage.setItem('loopback.draft.["bea","q1"].comment', JSON.stringify("Another ask's"));
 	};
-	const states = (...open: Array<ReadonlyArray<Ask>>) =>
-		Stream.fromIterable(
-			open.map((asks): InboxState => ({
-				status: "live",
-				open: asks.filter((ask) => ask.status !== "closed"),
-				recent: asks.filter((ask) => ask.status === "closed"),
-			})),
-		).pipe(Stream.concat(Stream.never));
 
 	it("keeps an open ask's draft", async () => {
 		keep();
@@ -300,37 +302,45 @@ describe("what is kept for an ask that closes", () => {
 	});
 });
 
-describe("a list that comes back short", () => {
-	/** The inbox, live on the real client, as a host draws it. */
-	const showLive = () => {
-		vi.stubGlobal("WebSocket", FeedSocket);
-		render(
-			<Host>
-				<div style={{ height: 600 }}>
-					<Inbox selected={null} onSelect={() => {}} hrefFor={hrefFor} />
-				</div>
-			</Host>,
-		);
-	};
+/** The inbox, live on the real client, as a host draws it. */
+const showLive = () => {
+	vi.stubGlobal("WebSocket", FeedSocket);
+	render(
+		<Host>
+			<div style={{ height: 600 }}>
+				<Inbox selected={null} onSelect={() => {}} hrefFor={hrefFor} />
+			</div>
+		</Host>,
+	);
+};
 
-	/** Both feeds' snapshots: the person's own as given, the workspace's empty. */
-	const snapshots = async (own: Snapshot) => {
-		await waitFor(() =>
-			expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
-		);
-		act(() => {
-			FeedSocket.of("own").frame({ type: "snapshot", snapshot: own });
-			FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
-		});
-	};
-
-	const closed = (id: string, minutes: number): QuestionAsk => ({
-		...question(ADA, `Closed question ${id}?`, { id }),
-		status: "closed",
-		waiting: false,
-		closedAt: minutesAgo(minutes),
+/** Both feeds' snapshots: the person's own as given, the workspace's empty. */
+const snapshots = async (own: Snapshot) => {
+	await waitFor(() =>
+		expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
+	);
+	act(() => {
+		FeedSocket.of("own").frame({ type: "snapshot", snapshot: own });
+		FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
 	});
+};
 
+const closed = (id: string, minutes: number): QuestionAsk => ({
+	...question(ADA, `Closed question ${id}?`, { id }),
+	status: "closed",
+	waiting: false,
+	closedAt: minutesAgo(minutes),
+});
+
+/** `count` open questions of Ada's, the newest first, a minute apart. */
+const opens = (count: number, from = 0): Array<QuestionAsk> =>
+	Array.from({ length: count }, (_, at) => ({
+		...question(ADA, `Open question ${from + at + 1}?`, { id: `q-${from + at + 1}` }),
+		createdAt: minutesAgo(from + at + 1),
+		updatedAt: minutesAgo(from + at + 1),
+	}));
+
+describe("a list that comes back short", () => {
 	it("loads the next page of Recent once when its snapshot has few asks and more to come", async () => {
 		answers.set("GET /asks", () => Response.json({ items: [closed("r-older", 600)] }));
 		showLive();
@@ -357,14 +367,6 @@ describe("a list that comes back short", () => {
 		);
 		expect(requests).toHaveLength(1);
 	});
-
-	/** `count` open questions of Ada's, the newest first, a minute apart. */
-	const opens = (count: number, from = 0): Array<QuestionAsk> =>
-		Array.from({ length: count }, (_, at) => ({
-			...question(ADA, `Open question ${from + at + 1}?`, { id: `q-${from + at + 1}` }),
-			createdAt: minutesAgo(from + at + 1),
-			updatedAt: minutesAgo(from + at + 1),
-		}));
 
 	it("follows the open asks past the snapshot's first page to the end, whatever its length", async () => {
 		const first = opens(50);
@@ -492,18 +494,76 @@ describe("a list that comes back short", () => {
 	});
 });
 
+const show = (ask: Ask) =>
+	render(
+		<Host>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** Once `whoami` has answered, which says whose the ask is. */
+const known = () =>
+	waitFor(() => expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull());
+
+/** A review in Bea's store of a plan's words and a file's lines, shared with the workspace. */
+const review = (audience: Audience): ReviewAsk => ({
+	...shot(BEA),
+	audience,
+	prompt: {
+		title: "Retry webhooks from a queue",
+		content: [
+			{ type: "markdown", text: "The handler sends a failed event to RETRIES." },
+			{ type: "code", filename: "src/retry.ts", startLine: 42, code: "export const MAX = 6;" },
+		],
+	},
+});
+
+/** An action in Bea's store, shared with the workspace as `audience` says. */
+const actionFor = (audience: Audience): ActionAsk => ({
+	id: "a1",
+	kind: "action",
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "billing-api",
+	raisedBy: BEA,
+	owner: BEA.id,
+	audience,
+	thread: [],
+	createdAt: minutesAgo(5),
+	updatedAt: minutesAgo(5),
+	prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
+});
+
+/** An update in `owner`'s store, unread, shared with the workspace as `audience` says. */
+const update = (owner: Actor, id: string, audience: Audience = SHARED): UpdateAsk => ({
+	id,
+	kind: "update",
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "billing-api",
+	raisedBy: owner,
+	owner: owner.id,
+	audience,
+	thread: [],
+	createdAt: minutesAgo(5),
+	updatedAt: minutesAgo(5),
+	prompt: { title: `${owner.name}'s retries are live`, body: "Landing first time." },
+});
+
+const unknown = (owner: Actor): Ask => ({
+	kind: "unknown",
+	was: "poll",
+	id: "x1",
+	status: "awaiting_human",
+	waiting: true,
+	owner: owner.id,
+	createdAt: minutesAgo(5),
+	updatedAt: minutesAgo(5),
+});
+
 describe("an ask shared with the person", () => {
-	const show = (ask: Ask) =>
-		render(
-			<Host>
-				<AskDetail ask={ask} />
-			</Host>,
-		);
-
-	/** Once `whoami` has answered, which says whose the ask is. */
-	const known = () =>
-		waitFor(() => expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull());
-
 	it("offers a colleague only Ask back and the box on a question that doesn't let them decide", async () => {
 		show(
 			question(BEA, "Keep dead letters for 30 days or for good?", {
@@ -556,19 +616,6 @@ describe("an ask shared with the person", () => {
 		expect(document.querySelector("[data-quotable]")).toBeNull();
 	});
 
-	/** A review in Bea's store of a plan's words and a file's lines, shared with the workspace. */
-	const review = (audience: Audience): ReviewAsk => ({
-		...shot(BEA),
-		audience,
-		prompt: {
-			title: "Retry webhooks from a queue",
-			content: [
-				{ type: "markdown", text: "The handler sends a failed event to RETRIES." },
-				{ type: "code", filename: "src/retry.ts", startLine: 42, code: "export const MAX = 6;" },
-			],
-		},
-	});
-
 	it("offers a colleague only Ask back on a review that doesn't let them decide, and nothing to comment on", async () => {
 		show(review({ ...SHARED, canDecide: false }));
 		await waitFor(() => expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull());
@@ -591,42 +638,8 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("button", { name: /^Comment on part 1/ })).toBeInTheDocument();
 	});
 
-	/** An action in Bea's store, shared with the workspace as `audience` says. */
-	const action = (audience: Audience): ActionAsk => ({
-		id: "a1",
-		kind: "action",
-		status: "awaiting_human",
-		version: 1,
-		waiting: true,
-		project: "billing-api",
-		raisedBy: BEA,
-		owner: BEA.id,
-		audience,
-		thread: [],
-		createdAt: minutesAgo(5),
-		updatedAt: minutesAgo(5),
-		prompt: { title: "Add the Stripe test key to the vault", steps: "1. Open the vault." },
-	});
-
-	/** An update in `owner`'s store, unread, shared with the workspace as `audience` says. */
-	const update = (owner: Actor, id: string, audience: Audience = SHARED): UpdateAsk => ({
-		id,
-		kind: "update",
-		status: "awaiting_human",
-		version: 1,
-		waiting: true,
-		project: "billing-api",
-		raisedBy: owner,
-		owner: owner.id,
-		audience,
-		thread: [],
-		createdAt: minutesAgo(5),
-		updatedAt: minutesAgo(5),
-		prompt: { title: `${owner.name}'s retries are live`, body: "Landing first time." },
-	});
-
 	it("offers a colleague only Ask back and the box on an action that doesn't let them decide", async () => {
-		show(action({ ...SHARED, canDecide: false }));
+		show(actionFor({ ...SHARED, canDecide: false }));
 		await waitFor(() => expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull());
 		expect(screen.queryByRole("button", { name: /Can't do this/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
@@ -656,7 +669,7 @@ describe("an ask shared with the person", () => {
 			"Comment",
 		],
 		["a review", () => review({ ...SHARED, canDecide: false }), "Comment on the review"],
-		["an action", () => action({ ...SHARED, canDecide: false }), "Comment"],
+		["an action", () => actionFor({ ...SHARED, canDecide: false }), "Comment"],
 		["an update", () => update(BEA, "u1", { ...SHARED, canDecide: false }), "Ask a question back"],
 		[
 			"a plan",
@@ -732,16 +745,6 @@ describe("an ask shared with the person", () => {
 	});
 
 	it("lets only the owner dismiss an ask this page can't show", async () => {
-		const unknown = (owner: Actor): Ask => ({
-			kind: "unknown",
-			was: "poll",
-			id: "x1",
-			status: "awaiting_human",
-			waiting: true,
-			owner: owner.id,
-			createdAt: minutesAgo(5),
-			updatedAt: minutesAgo(5),
-		});
 		const view = show(unknown(BEA));
 		await waitFor(() => expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull());
 		expect(screen.getByText("This ask can't be shown")).toBeVisible();

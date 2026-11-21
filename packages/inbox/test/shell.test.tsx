@@ -94,6 +94,12 @@ const answeredOf = (ask: QuestionAsk): QuestionAsk => {
 	};
 };
 
+const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
+	await user.click(screen.getByRole("button", { name: "Search" }));
+	await user.type(screen.getByRole("searchbox"), words);
+	return screen.findByRole("list", { name: "Results" }, { timeout: 2000 });
+};
+
 describe("search's results", () => {
 	const neon = question("q-neon", 5, {
 		prompt: {
@@ -102,12 +108,6 @@ describe("search's results", () => {
 			],
 		},
 	});
-
-	const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
-		await user.click(screen.getByRole("button", { name: "Search" }));
-		await user.type(screen.getByRole("searchbox"), words);
-		return screen.findByRole("list", { name: "Results" }, { timeout: 2000 });
-	};
 
 	it("follow the inbox: a result says how it ended once the feed hears it closed", async () => {
 		found = [neon];
@@ -166,6 +166,11 @@ describe("search's results", () => {
 	});
 });
 
+function Head() {
+	useAttention(useInbox(), true, () => {});
+	return <SearchButton />;
+}
+
 describe("attention while search has a narrow screen to itself", () => {
 	const raised: Array<string> = [];
 	class Note {
@@ -175,10 +180,6 @@ describe("attention while search has a narrow screen to itself", () => {
 		}
 		addEventListener() {}
 		close() {}
-	}
-	function Head() {
-		useAttention(useInbox(), true, () => {});
-		return <SearchButton />;
 	}
 
 	beforeEach(() => {
@@ -212,12 +213,13 @@ describe("attention while search has a narrow screen to itself", () => {
 	});
 });
 
+const clientOf = (open: Array<Ask>) => ({
+	...make({ baseUrl: "http://loopback.test", token: "token" }),
+	inbox: SubscriptionRef.changes(inboxOf(open)),
+});
+
 describe("switching workspaces", () => {
 	it("starts the next workspace's inbox without the last one's search", async () => {
-		const clientOf = (open: Array<Ask>) => ({
-			...make({ baseUrl: "http://loopback.test", token: "token" }),
-			inbox: SubscriptionRef.changes(inboxOf(open)),
-		});
 		const acme = clientOf([question("a1", 5)]);
 		const globex = clientOf([question("g1", 5)]);
 		const view = (client: typeof acme) => (
