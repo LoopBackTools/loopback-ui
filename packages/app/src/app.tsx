@@ -35,6 +35,7 @@ function Waiting() {
 }
 
 /** Kumo's links, followed by the app's router rather than by loading the page again. */
+// oxlint-disable-next-line react/display-name -- naming it changes what React's logs call it
 const RouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 	({ href, to, ...rest }, ref) => <Link ref={ref} to={href ?? to ?? ""} {...rest} />,
 );
