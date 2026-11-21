@@ -11,7 +11,9 @@ const collect = runInNewContext("gc") as () => void;
 /** Lets the engine collect what nothing holds: a weak reference lasts until its job has ended. */
 const collected = async () => {
 	for (let round = 0; round < 3; round += 1) {
-		await new Promise((done) => setTimeout(done, 0));
+		await new Promise((done) => {
+			setTimeout(done, 0);
+		});
 		collect();
 	}
 };

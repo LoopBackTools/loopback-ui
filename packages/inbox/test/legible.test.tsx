@@ -111,7 +111,9 @@ const sourceOf = (drawing: string) =>
 /** Lets a drawing settle: Mermaid's promise, then a frame for what an observer set off. */
 const settle = () =>
 	act(async () => {
-		await new Promise((done) => setTimeout(done, 40));
+		await new Promise((done) => {
+			setTimeout(done, 40);
+		});
 	});
 
 /** A diagram drawn from `markup`, in an SVG with `attributes`, once its drawing has settled. */

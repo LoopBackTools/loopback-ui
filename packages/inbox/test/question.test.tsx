@@ -433,7 +433,9 @@ describe("an agent's change while the person types", () => {
 			</Host>,
 		);
 		await user.keyboard("2");
-		await new Promise((done) => setTimeout(done, 20));
+		await new Promise((done) => {
+			setTimeout(done, 20);
+		});
 		expect(sent).toEqual([]);
 		// Once the person puts focus somewhere, a digit picks again.
 		await user.click(screen.getByText("How long should dead letters be kept?"));

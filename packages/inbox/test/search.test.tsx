@@ -307,7 +307,9 @@ describe("search", () => {
 			}
 			lists.push(`${url.pathname}${url.search}`);
 			if (url.searchParams.has("before")) {
-				await new Promise<void>((land) => held.push(land));
+				await new Promise<void>((land) => {
+					held.push(land);
+				});
 				return Response.json({ items: [recentAsk(40)] });
 			}
 			const closed = url.searchParams.get("open") === "false";
@@ -324,7 +326,9 @@ describe("search", () => {
 		expect(await screen.findByText("11 results")).toBeVisible();
 		// The first run's next page lands now: it is of a run gone by.
 		act(() => held[0]?.());
-		await new Promise((done) => setTimeout(done, 50));
+		await new Promise((done) => {
+			setTimeout(done, 50);
+		});
 		expect(screen.getByText("11 results")).toBeVisible();
 		expect(screen.queryByText("13 results")).toBeNull();
 	});
@@ -340,7 +344,9 @@ describe("search", () => {
 	it("shows nothing under All until something is typed", async () => {
 		const user = await showInbox();
 		await user.click(screen.getByRole("button", { name: "Search" }));
-		await new Promise((done) => setTimeout(done, 300));
+		await new Promise((done) => {
+			setTimeout(done, 300);
+		});
 		expect(fetched()).toEqual([]);
 		expect(screen.queryByRole("list", { name: "Results" })).toBeNull();
 		await user.click(screen.getByRole("radio", { name: "Open" }));

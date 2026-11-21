@@ -238,7 +238,12 @@ describe("switching workspaces", () => {
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		await user.type(screen.getByRole("searchbox"), "acme billing");
 		rerender(view(globex));
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(screen.queryByRole("searchbox")).toBeNull();
 	});
 });

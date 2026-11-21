@@ -276,9 +276,19 @@ describe("a dot diagram", () => {
 		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
 		await waitFor(() => expect(Stuck.made).toHaveLength(1));
 		const [worker] = Stuck.made;
-		await act(async () => new Promise((done) => setTimeout(done, 1900)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 1900);
+				}),
+		);
 		expect(worker?.stopped).toBe(false);
-		await act(async () => new Promise((done) => setTimeout(done, 200)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 200);
+				}),
+		);
 		expect(worker?.stopped).toBe(true);
 		// What it might still answer comes too late to be drawn.
 		act(() =>
@@ -287,7 +297,12 @@ describe("a dot diagram", () => {
 				svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>late</text></svg>',
 			}),
 		);
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(container.querySelector("[data-drawn]")).toBeNull();
 		expect(screen.getByText(source)).toBeVisible();
 	});
@@ -342,7 +357,12 @@ describe("a dot diagram", () => {
 		const block = { type: "diagram", syntax: "dot", source: "digraph { Load -> Again }" } as const;
 		const first = render(<Diagram block={block} />);
 		await waitFor(() => expect(made).toBe(1));
-		await act(async () => new Promise((done) => setTimeout(done, 20)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 20);
+				}),
+		);
 		expect(screen.getByText(block.source)).toBeVisible();
 		first.unmount();
 		render(<Diagram block={block} />);

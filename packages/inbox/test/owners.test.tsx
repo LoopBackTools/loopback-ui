@@ -257,7 +257,12 @@ describe("what is kept for an ask that closes", () => {
 			</Host>,
 		);
 		await screen.findAllByText("Add the Stripe test key to the vault");
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(keys.map((key) => localStorage.getItem(key) !== null)).toEqual([true, true]);
 	});
 
@@ -334,7 +339,12 @@ describe("a list that comes back short", () => {
 			]),
 		);
 		// The page ends the list: nothing more is asked for.
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(requests).toHaveLength(1);
 	});
 
@@ -398,9 +408,19 @@ describe("a list that comes back short", () => {
 		);
 		showLive();
 		await snapshots({ open: first, recent: [], nextOpen: cursor });
-		await act(async () => new Promise((done) => setTimeout(done, 1000)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 1000);
+				}),
+		);
 		const settled = requests.length;
-		await act(async () => new Promise((done) => setTimeout(done, 1000)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 1000);
+				}),
+		);
 		expect(requests.length).toBe(settled);
 		// The client's own `more` reads on to a page's worth; the inbox asks for that place no more.
 		expect(settled).toBeLessThanOrEqual(60);
@@ -452,7 +472,12 @@ describe("a list that comes back short", () => {
 				},
 			]),
 		);
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(requests).toHaveLength(1);
 	});
 });
@@ -605,7 +630,12 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
 		view.unmount();
 		show(update(BEA, "u2"));
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(screen.getByRole("button", { name: /Mark as read/ })).toBeVisible();
 	});
 
@@ -672,10 +702,20 @@ describe("an ask shared with the person", () => {
 			</Host>,
 		);
 		// Long enough for whoami to have answered, which says whose each update is.
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		await user.click(screen.getByRole("button", { name: "Mark all read" }));
 		await waitFor(() => expect(requests.filter((each) => each.method === "POST")).toHaveLength(1));
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(requests.filter((each) => each.method === "POST")).toEqual([
 			{ method: "POST", url: "/asks/u-own/reply?owner=ada" },
 		]);
@@ -697,7 +737,12 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByText("This ask can't be shown")).toBeVisible();
 		view.unmount();
 		show(unknown(ADA));
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(screen.getByRole("button", { name: /Dismiss/ })).toBeVisible();
 	});
 
@@ -708,7 +753,12 @@ describe("an ask shared with the person", () => {
 			}),
 		);
 		// Long enough for whoami to have answered, which says the ask is the person's own.
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(screen.getByRole("button", { name: /Dismiss/ })).toBeVisible();
 		expect(screen.getByRole("button", { name: /Yes/ })).toBeEnabled();
 	});

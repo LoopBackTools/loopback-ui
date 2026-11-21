@@ -349,7 +349,9 @@ describe("a box to copy from", () => {
 		try {
 			render(<CopyBox text="claude mcp add loopback" command />);
 			await user.click(screen.getByRole("button", { name: "Copy" }));
-			await new Promise((done) => setTimeout(done, 20));
+			await new Promise((done) => {
+				setTimeout(done, 20);
+			});
 			expect(failures).toEqual([]);
 			expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
 		} finally {

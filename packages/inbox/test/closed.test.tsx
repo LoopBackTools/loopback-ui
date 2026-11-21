@@ -496,7 +496,13 @@ describe("an ask the inbox doesn't hold", () => {
 		phone();
 		const user = userEvent.setup();
 		let answer = (_response: Response) => {};
-		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
+		answers.set(
+			"GET /asks/q9",
+			() =>
+				new Promise<Response>((resolve) => {
+					answer = resolve;
+				}),
+		);
 		const chosen: Array<AskRef | null> = [];
 		render(
 			<Host inbox={SubscriptionRef.changes(feed([]))}>
@@ -544,7 +550,13 @@ describe("an ask the inbox doesn't hold", () => {
 			audience: { workspace: true, groups: [], canDecide: false },
 		};
 		let answer = (_response: Response) => {};
-		answers.set("GET /asks/q9", () => new Promise<Response>((resolve) => (answer = resolve)));
+		answers.set(
+			"GET /asks/q9",
+			() =>
+				new Promise<Response>((resolve) => {
+					answer = resolve;
+				}),
+		);
 		render(
 			<Host>
 				<div style={{ height: 600 }}>
