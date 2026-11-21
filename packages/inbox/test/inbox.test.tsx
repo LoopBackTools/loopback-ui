@@ -9,6 +9,7 @@ import type { InboxClient, InboxNavigation } from "../src/index.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience } from "./host.tsx";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox reloads through this module, as jsdom's location can't be reloaded or watched
 vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
 
 const ADA: Actor = { id: "person-1", name: "Ada" };

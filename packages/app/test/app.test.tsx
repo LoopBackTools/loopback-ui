@@ -17,6 +17,7 @@ import type {
 import { loadPage } from "../src/location.ts";
 import { commandParts, Page, Section } from "../src/page.tsx";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the app loads a page through this module, as jsdom's location can't be navigated or watched
 vi.mock("../src/location.ts", () => ({ loadPage: vi.fn<(url: string) => void>() }));
 
 const ask = (id: string, question: string): Ask => ({

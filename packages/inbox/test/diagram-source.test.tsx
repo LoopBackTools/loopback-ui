@@ -4,6 +4,7 @@ import { Diagram } from "../src/review/diagram.tsx";
 
 /** Mermaid, as far as the inbox uses it: the sources it is asked to draw, and an SVG for each. */
 const drawn: Array<string> = [];
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox imports Mermaid itself, and jsdom can't run it
 vi.mock("mermaid", () => ({
 	default: {
 		mermaidAPI: { defaultConfig: {} },

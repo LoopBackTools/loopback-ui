@@ -4,6 +4,7 @@ import { Diagram, legible } from "../src/review/diagram.tsx";
 
 /** What the mocked Mermaid draws next. */
 let drawing = "";
+// oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox imports Mermaid itself, and jsdom can't run it
 vi.mock("mermaid", () => ({
 	default: {
 		mermaidAPI: { defaultConfig: {} },
