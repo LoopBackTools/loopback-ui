@@ -174,7 +174,7 @@ const withoutComments = () => (tree: object) => {
 		);
 		for (const child of node.children) if (child.type === "element") visit(child);
 	};
-	visit(tree as { children?: Array<HastNode> });
+	visit(tree);
 };
 
 /**

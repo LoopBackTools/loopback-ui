@@ -249,7 +249,7 @@ export const playgroundClient = (
 		Effect.map(found(ref), (ask) => {
 			if (ask.snoozedUntil === undefined) return ask;
 			const { snoozedUntil: _, ...awake } = ask;
-			return put(awake as Ask);
+			return put(awake);
 		});
 
 	const archive = (ref: AskRef) =>
@@ -265,7 +265,7 @@ export const playgroundClient = (
 		Effect.map(found(ref), (ask) => {
 			if (ask.archivedAt === undefined) return ask;
 			const { archivedAt: _, ...kept } = ask;
-			return put(kept as Ask);
+			return put(kept);
 		});
 
 	let raised = 0;

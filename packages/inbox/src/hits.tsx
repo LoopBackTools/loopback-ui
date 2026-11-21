@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import type { HastElement, HastNode } from "./hast.ts";
+import type { HastNode } from "./hast.ts";
 import { marked } from "./words.ts";
 import type { Matched } from "./words.ts";
 
@@ -70,7 +70,7 @@ export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object)
 	const visit = (element: { children: Array<HastNode> }) => {
 		element.children = element.children.flatMap((child): Array<HastNode> => {
 			if (child.type === "text") return split(child.value);
-			if (child.type === "element" && !CODE.has(child.tagName)) visit(child as HastElement);
+			if (child.type === "element" && !CODE.has(child.tagName)) visit(child);
 			return [child];
 		});
 	};
