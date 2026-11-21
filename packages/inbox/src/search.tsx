@@ -2,7 +2,7 @@ import { DropdownMenu, Loader } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
 import type { Ask, AskPage } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Match } from "effect";
 import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { askKey, headline, outcomeOf } from "./asks.ts";
 import {
@@ -682,11 +682,11 @@ export function SearchPanel() {
 								wide ? "px-5 pb-1.5" : "pb-1"
 							}`}
 						>
-							{results.length === 0
-								? "No results"
-								: results.length === 1
-									? "1 result"
-									: `${results.length} results`}
+							{Match.value(results.length).pipe(
+								Match.when(0, () => "No results"),
+								Match.when(1, () => "1 result"),
+								Match.orElse((count) => `${count} results`),
+							)}
 						</p>
 						<ol aria-label="Results" className={`flex flex-col ${wide ? "gap-0.5" : ""}`}>
 							{results.map((ask) => (

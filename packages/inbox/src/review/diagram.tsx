@@ -1,4 +1,5 @@
 import type { DiagramBlock } from "@loopbacktools/client";
+import { Match } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -148,7 +149,11 @@ export const inertCss = (css: string): string | null => {
 			: endOf(
 					css,
 					start,
-					token === "@import" ? "import" : token === "@font-face" ? "block" : "call",
+					Match.value(token).pipe(
+						Match.when("@import", () => "import" as const),
+						Match.when("@font-face", () => "block" as const),
+						Match.orElse(() => "call" as const),
+					),
 				);
 		out += `${css.slice(at, start)}${token.endsWith("(") ? " none " : " "}`;
 		at = end;

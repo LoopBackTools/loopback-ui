@@ -1,4 +1,5 @@
 import type { Block } from "@loopbacktools/client";
+import { Match } from "effect";
 import { Fragment, memo, useState } from "react";
 import { diffFiles, hiddenBetween, splitPath } from "./diff.ts";
 import type { DiffFile } from "./diff.ts";
@@ -275,7 +276,11 @@ function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 	return (
 		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
 			{lines.map((line, at) => {
-				const Words = line.kind === "removed" ? "del" : line.kind === "added" ? "ins" : "span";
+				const Words = Match.value(line.kind).pipe(
+					Match.when("removed", () => "del" as const),
+					Match.when("added", () => "ins" as const),
+					Match.orElse(() => "span" as const),
+				);
 				return (
 					// Lines never move within an edit: their place is their identity.
 					<Fragment key={at}>

@@ -8,6 +8,7 @@ import type {
 } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Match } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host } from "./host.tsx";
@@ -143,11 +144,11 @@ let answer: () => Response;
 
 /** An upload as Loopback serves it, by its id. */
 const fileFor = (uploadId: string): Response | undefined =>
-	uploadId === "u-pricing"
-		? new Response(PNG, { headers: { "content-type": "image/png" } })
-		: uploadId === "u1"
-			? new Response(MP4, { headers: { "content-type": "video/mp4" } })
-			: undefined;
+	Match.value(uploadId).pipe(
+		Match.when("u-pricing", () => new Response(PNG, { headers: { "content-type": "image/png" } })),
+		Match.when("u1", () => new Response(MP4, { headers: { "content-type": "video/mp4" } })),
+		Match.orElse(() => undefined),
+	);
 
 beforeEach(() => {
 	sent = [];

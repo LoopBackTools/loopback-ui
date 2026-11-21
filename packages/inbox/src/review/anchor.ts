@@ -1,4 +1,5 @@
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
+import { Match } from "effect";
 import { diffFiles, splitPath } from "../diff.ts";
 import type { PropertyValue } from "../hast.ts";
 
@@ -116,14 +117,14 @@ export const anchorWords = (block: Block | undefined, on: Anchor): string | unde
 		return on.quote;
 	}
 	if (on.lines !== undefined) {
-		const { start, end, side } = on.lines;
+		const picked = on.lines;
+		const { start, end, side } = picked;
 		const lines = linesWords(start, end);
-		const file =
-			block?.type === "code"
-				? block.filename
-				: block?.type === "diff"
-					? (on.lines.file ?? diffFileOf(block, start, side ?? "new"))
-					: undefined;
+		const file = Match.value(block).pipe(
+			Match.when({ type: "code" }, (code) => code.filename),
+			Match.when({ type: "diff" }, (diff) => picked.file ?? diffFileOf(diff, start, side ?? "new")),
+			Match.orElse(() => undefined),
+		);
 		const named = side === "old" ? `removed ${lines}` : lines;
 		return file === undefined ? capital(named) : `${splitPath(file).name}, ${named}`;
 	}

@@ -1,3 +1,5 @@
+import { Match } from "effect";
+
 /** A property's value on an element of the HTML tree, as hast holds one. */
 export type PropertyValue =
 	| boolean
@@ -26,13 +28,13 @@ export type HastNode =
 
 /** The words of a node, as they are written: a line break as a new line. */
 export const wordsOf = (node: HastNode): string =>
-	node.type === "text"
-		? node.value
-		: node.type === "element"
-			? node.tagName === "br"
-				? "\n"
-				: node.children.map(wordsOf).join("")
-			: "";
+	Match.value(node).pipe(
+		Match.when({ type: "text" }, (text) => text.value),
+		Match.when({ type: "element" }, (element) =>
+			element.tagName === "br" ? "\n" : element.children.map(wordsOf).join(""),
+		),
+		Match.orElse(() => ""),
+	);
 
 /** The node react-markdown hands a component, as the tree it draws from has it. */
 export const elementOf = (node: HastElement | undefined): HastElement | undefined =>

@@ -58,6 +58,6 @@ export default defineConfig({
 		"anti-slop-effect/no-manual-tag-comparison": "error",
 		"anti-slop-effect/no-manual-tagged-construction": "error",
 		"anti-slop-effect/no-service-constructor-imports": "error",
-		"anti-slop-effect/prefer-effect-match": "off", // migrating
+		"anti-slop-effect/prefer-effect-match": "error",
 	},
 });

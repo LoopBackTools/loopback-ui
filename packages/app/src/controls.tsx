@@ -1,6 +1,7 @@
 import { Loader } from "@cloudflare/kumo";
 import { buttonTone } from "@loopbacktools/inbox";
 import type { ButtonTone } from "@loopbacktools/inbox";
+import { Match } from "effect";
 import { useId } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link } from "react-router";
@@ -19,7 +20,11 @@ export type ActionSize = keyof typeof SIZE;
 
 /** A quiet button needs less room beside its words than one with a fill or an edge. */
 const padding = (tone: ButtonTone, size: ActionSize): string =>
-	size === "sm" ? (tone === "ghost" ? "px-3" : "px-3.5") : size === "md" ? "px-[18px]" : "px-5";
+	Match.value(size).pipe(
+		Match.when("sm", () => (tone === "ghost" ? "px-3" : "px-3.5")),
+		Match.when("md", () => "px-[18px]"),
+		Match.orElse(() => "px-5"),
+	);
 
 const actionClass = (tone: ButtonTone, size: ActionSize, wide: boolean, className = ""): string =>
 	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
