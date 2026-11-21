@@ -64,7 +64,9 @@ function Hidden({ lines }: { readonly lines: number }) {
 const gapBefore = (file: DiffFile, at: number) => {
 	const before = file.hunks[at - 1];
 	const hunk = file.hunks[at];
-	if (before === undefined || hunk === undefined) return null;
+	if (before === undefined || hunk === undefined) {
+		return null;
+	}
 	const hidden = hiddenBetween(before, hunk);
 	return hidden === 0 ? null : <Hidden lines={hidden} />;
 };
@@ -320,7 +322,9 @@ export const DiffBlock = memo(function DiffBlock({
 	readonly edit?: boolean;
 } & LinePicks) {
 	const files = diffFiles(block.diff, block.filename);
-	if (edit) return <EditLines files={files} />;
+	if (edit) {
+		return <EditLines files={files} />;
+	}
 	if (files.length === 0) {
 		return (
 			<div className="flex flex-col gap-2">

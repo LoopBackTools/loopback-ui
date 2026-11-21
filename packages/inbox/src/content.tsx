@@ -142,7 +142,9 @@ const passageComponents: Components = {
 				readonly children?: ReactNode;
 			}) => {
 				const keys = notesOf(node);
-				if (keys.length === 0) return createElement(tag, props, children);
+				if (keys.length === 0) {
+					return createElement(tag, props, children);
+				}
 				const holding = HOLDING.has(tag);
 				const notes = <NotesUnder keys={keys} placed className={holding ? "mt-3" : ""} />;
 				return holding ? (
@@ -213,7 +215,9 @@ const collapse = (words: string): string => words.replace(/\s+/g, " ").trim();
 const stepping = () => (tree: object) => {
 	let next = 0;
 	const visit = (node: HastNode) => {
-		if (node.type !== "element") return;
+		if (node.type !== "element") {
+			return;
+		}
 		if (node.tagName === "li") {
 			const children = node.children.filter(
 				(child) => !(child.type === "element" && child.tagName === "input"),
@@ -238,14 +242,20 @@ const stepping = () => (tree: object) => {
 				if (child.type === "element" && BLOCKS.has(child.tagName)) {
 					flush();
 					gathered.push(child);
-				} else words.push(child);
+				} else {
+					words.push(child);
+				}
 			}
 			flush();
 			node.children = gathered;
 		}
-		for (const child of node.children) visit(child);
+		for (const child of node.children) {
+			visit(child);
+		}
 	};
-	for (const child of (tree as { readonly children: Array<HastNode> }).children) visit(child);
+	for (const child of (tree as { readonly children: Array<HastNode> }).children) {
+		visit(child);
+	}
 };
 
 /**

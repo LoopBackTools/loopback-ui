@@ -49,8 +49,12 @@ function Keys() {
  */
 export const useSendKey = (move: (() => void) | null, busy: boolean) => {
 	useInboxKeys((event) => {
-		if (busy || move === null) return;
-		if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+		if (busy || move === null) {
+			return;
+		}
+		if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) {
+			return;
+		}
 		event.preventDefault();
 		move();
 	});
@@ -300,7 +304,9 @@ export function SplitButton({
 							className="flex flex-col gap-0.5"
 							value={value}
 							onValueChange={(next: unknown) => {
-								if (typeof next === "string") onChange(next);
+								if (typeof next === "string") {
+									onChange(next);
+								}
 							}}
 						>
 							{title === undefined ? null : (
@@ -469,9 +475,14 @@ export function DockField({
 			// Fitted on every render, so it shrinks back once a reply is sent and the box is emptied, as
 			// well as growing as it is written in.
 			ref={(element) => {
-				if (element !== null) fit(element, max);
-				if (typeof ref === "function") ref(element);
-				else if (ref != null) ref.current = element;
+				if (element !== null) {
+					fit(element, max);
+				}
+				if (typeof ref === "function") {
+					ref(element);
+				} else if (ref != null) {
+					ref.current = element;
+				}
 			}}
 			aria-label={label}
 			value={value}

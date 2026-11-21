@@ -184,7 +184,9 @@ const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
-		if (at === -1) continue;
+		if (at === -1) {
+			continue;
+		}
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);
@@ -215,14 +217,18 @@ const requestChanges = async (user: ReturnType<typeof userEvent.setup>) => {
 const lastNote = (): { readonly on: Anchor; readonly text: string } => {
 	const reply = sent.at(-1)?.reply as Approved | ChangesRequested | undefined;
 	const note = reply?.notes?.at(-1);
-	if (note === undefined) throw new Error("No note was sent.");
+	if (note === undefined) {
+		throw new Error("No note was sent.");
+	}
 	return note;
 };
 
 /** A comment's card, by its note's id or its draft's key. */
 const noteCard = (id: string): HTMLElement => {
 	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
-	if (card === null) throw new Error(`No comment ${id} is shown.`);
+	if (card === null) {
+		throw new Error(`No comment ${id} is shown.`);
+	}
 	return card;
 };
 
@@ -416,7 +422,9 @@ describe("commenting on a review", () => {
 		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
 			(text) => text.textContent === "Stripe",
 		);
-		if (stripe === undefined) throw new Error("No node named Stripe was drawn.");
+		if (stripe === undefined) {
+			throw new Error("No node named Stripe was drawn.");
+		}
 		await user.click(stripe);
 		await comment(user, "Name the queue here.");
 		await requestChanges(user);
@@ -621,7 +629,9 @@ describe("a draft across versions", () => {
 		await user.click(screen.getByRole("button", { name: "Line 42" }));
 		await comment(user, "Why random?");
 		const [plan, code, ...rest] = review.prompt.content;
-		if (plan === undefined || code?.type !== "code") throw new Error("The review has no code.");
+		if (plan === undefined || code?.type !== "code") {
+			throw new Error("The review has no code.");
+		}
 		// Two lines added above the excerpt: line 42 is still numbered, with other code on it.
 		const shifted: ReviewAsk = {
 			...review,

@@ -201,7 +201,9 @@ function Characters({ words }: { readonly words: string }) {
 	let at = 0;
 	for (const character of words) {
 		if (UNSEEN.test(character)) {
-			if (run !== "") parts.push(run);
+			if (run !== "") {
+				parts.push(run);
+			}
 			run = "";
 			parts.push(
 				<span
@@ -211,10 +213,14 @@ function Characters({ words }: { readonly words: string }) {
 					{codePoint(character)}
 				</span>,
 			);
-		} else run += character;
+		} else {
+			run += character;
+		}
 		at += character.length;
 	}
-	if (run !== "") parts.push(run);
+	if (run !== "") {
+		parts.push(run);
+	}
 	return <>{parts}</>;
 }
 
@@ -233,7 +239,9 @@ function Written({
 }) {
 	// Lines end as markdown ends them, so they number as `hiddenLines` numbers them.
 	const lines = text.split(/\r\n|\r|\n/);
-	if (lines.at(-1) === "") lines.pop();
+	if (lines.at(-1) === "") {
+		lines.pop();
+	}
 	// Runs of lines: each shown line on its own, the lines that render to nothing together.
 	const runs: Array<{
 		readonly hidden: boolean;
@@ -243,8 +251,11 @@ function Written({
 		const number = index + 1;
 		const isHidden = hidden.has(number);
 		const last = runs.at(-1);
-		if (isHidden && last?.hidden === true) last.lines.push({ number, words });
-		else runs.push({ hidden: isHidden, lines: [{ number, words }] });
+		if (isHidden && last?.hidden === true) {
+			last.lines.push({ number, words });
+		} else {
+			runs.push({ hidden: isHidden, lines: [{ number, words }] });
+		}
 	});
 	const count = hidden.size;
 	return (
@@ -326,7 +337,9 @@ function PlanDock(props: VerdictDockProps) {
 			menu={PLAN_MODES.map(({ mode: value, label, detail }) => ({ value, label, detail }))}
 			value={working}
 			onChange={(next) => {
-				if (isPlanMode(next)) setWorking(next);
+				if (isPlanMode(next)) {
+					setWorking(next);
+				}
 			}}
 		/>
 	);

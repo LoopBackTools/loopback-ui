@@ -80,7 +80,9 @@ beforeEach(() => {
 	answer = () => Response.json({ ...several, status: "closed" });
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		if (!new URL(url).pathname.endsWith("/reply")) return new Response(null, { status: 404 });
+		if (!new URL(url).pathname.endsWith("/reply")) {
+			return new Response(null, { status: 404 });
+		}
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		return answer();
 	});
@@ -105,7 +107,9 @@ const question = (n: number): HTMLElement => {
 	const item = within(screen.getByRole("list", { name: "Questions" })).getAllByRole("listitem")[
 		n - 1
 	];
-	if (item === undefined) throw new Error(`There is no question ${n}.`);
+	if (item === undefined) {
+		throw new Error(`There is no question ${n}.`);
+	}
 	return item;
 };
 

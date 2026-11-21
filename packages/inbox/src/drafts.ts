@@ -16,14 +16,20 @@ export const draftKey = (ask: AskRef, part: string): string => `${DRAFTS}${askKe
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.filter((ask) => ask.status === "closed").map((ask) => askKey(ask)));
-	if (closed.size === 0) return;
+	if (closed.size === 0) {
+		return;
+	}
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
 		for (const key of kept) {
-			if (key === null || !key.startsWith(DRAFTS)) continue;
+			if (key === null || !key.startsWith(DRAFTS)) {
+				continue;
+			}
 			// `loopback.draft.<askKey>.<part>`: the part is a word, the key whatever lies before it.
 			const of = key.slice(DRAFTS.length, key.lastIndexOf("."));
-			if (closed.has(of)) localStorage.removeItem(key);
+			if (closed.has(of)) {
+				localStorage.removeItem(key);
+			}
 		}
 	} catch {
 		// Storage can be unavailable; there is then nothing kept to let go of.
@@ -56,8 +62,11 @@ export const useDraft = <T>(
 		setDraft(next);
 		try {
 			const kept = JSON.stringify(next);
-			if (kept === JSON.stringify(empty)) localStorage.removeItem(key);
-			else localStorage.setItem(key, kept);
+			if (kept === JSON.stringify(empty)) {
+				localStorage.removeItem(key);
+			} else {
+				localStorage.setItem(key, kept);
+			}
 		} catch {
 			// Storage can be unavailable; the draft then lasts as long as the page.
 		}

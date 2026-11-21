@@ -145,8 +145,9 @@ const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
 				}
 			} else if (specifier.startsWith(OURS)) {
-				if (!allows(allowed, specifier)) found.push(`${file} imports ${specifier}`);
-				else if (!peers.has(nameOf(specifier))) {
+				if (!allows(allowed, specifier)) {
+					found.push(`${file} imports ${specifier}`);
+				} else if (!peers.has(nameOf(specifier))) {
 					found.push(
 						`${file} imports ${specifier}, which ${packageOf(part)} does not declare as a peer`,
 					);

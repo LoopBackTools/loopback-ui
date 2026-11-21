@@ -85,9 +85,12 @@ beforeEach(() => {
 		const href = String(input instanceof Request ? input.url : input);
 		const url = new URL(href);
 		const path = url.pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami")
+		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ADA, credential: "person" });
-		if (path === "/events/tickets") return ticketFor(href);
+		}
+		if (path === "/events/tickets") {
+			return ticketFor(href);
+		}
 		const method = init?.method ?? "GET";
 		requests.push({ method, url: `${path}${url.search}` });
 		if (path.startsWith("/files/")) {

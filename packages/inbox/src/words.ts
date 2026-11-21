@@ -54,12 +54,18 @@ export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
 	const parts: Array<{ text: string; hit: boolean }> = [];
 	let from = 0;
 	for (const match of text.matchAll(WORD)) {
-		if (!stems.has(stemOf(match[0]))) continue;
-		if (match.index > from) parts.push({ text: text.slice(from, match.index), hit: false });
+		if (!stems.has(stemOf(match[0]))) {
+			continue;
+		}
+		if (match.index > from) {
+			parts.push({ text: text.slice(from, match.index), hit: false });
+		}
 		parts.push({ text: match[0], hit: true });
 		from = match.index + match[0].length;
 	}
-	if (from < text.length) parts.push({ text: text.slice(from), hit: false });
+	if (from < text.length) {
+		parts.push({ text: text.slice(from), hit: false });
+	}
 	return { parts };
 };
 
@@ -132,11 +138,17 @@ const READ_HELD = 500;
 
 /** Markdown as it reads, a block at a time, as it is drawn: its lines with words in them. */
 const prose = (markdown: string | undefined): ReadonlyArray<string> => {
-	if (markdown === undefined || !hasWords(markdown)) return [];
+	if (markdown === undefined || !hasWords(markdown)) {
+		return [];
+	}
 	const held = read.get(markdown);
-	if (held !== undefined) return held;
+	if (held !== undefined) {
+		return held;
+	}
 	const lines = blocksOf(parser.parse(markdown) as unknown as MarkdownNode).filter(hasWords);
-	if (read.size >= READ_HELD) read.clear();
+	if (read.size >= READ_HELD) {
+		read.clear();
+	}
 	read.set(markdown, lines);
 	return lines;
 };
@@ -150,11 +162,15 @@ const isMine = (entry: Entry, me: string | undefined): boolean =>
  * their own words; in one of several, each under its question, "Database: Neon, on the Scale plan".
  */
 const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
-	if (ask.kind !== "question") return [];
+	if (ask.kind !== "question") {
+		return [];
+	}
 	const entry = ask.thread.findLast(
 		(each) => isMine(each, me) && each.author === "human" && each.reply.outcome === "answered",
 	);
-	if (entry?.author !== "human" || entry.reply.outcome !== "answered") return [];
+	if (entry?.author !== "human" || entry.reply.outcome !== "answered") {
+		return [];
+	}
 	const { questions } = ask.prompt;
 	const single = questions.length === 1;
 	const byKey = new Map(entry.reply.answers.map((answer) => [answer.question, answer]));
@@ -171,7 +187,9 @@ const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
 		.map((answer) => ({ label: answer.question, key: answer.question }));
 	return [...asked, ...rest].flatMap(({ label, key }) => {
 		const answer = byKey.get(key);
-		if (answer === undefined) return [];
+		if (answer === undefined) {
+			return [];
+		}
 		const labels = answer.selected.join(", ");
 		const chose = labels === "" ? [] : [single ? `You chose ${labels}` : `${label}: ${labels}`];
 		const words = prose(answer.text).map((line) => (single ? line : `${label}: ${line}`));
@@ -275,7 +293,9 @@ const LONGEST = 120;
  * would fall past the end, from a word early enough to keep that hit.
  */
 const cut = (sentence: string, hit: { readonly start: number; readonly end: number }): string => {
-	if (sentence.length <= LONGEST) return sentence;
+	if (sentence.length <= LONGEST) {
+		return sentence;
+	}
 	const words = [...sentence.matchAll(WORD)].map((match) => ({
 		start: match.index,
 		end: match.index + match[0].length,
@@ -307,14 +327,18 @@ export const matchedLine = (
 	me: string | undefined,
 ): Matched | undefined => {
 	const stems = queryStems(query);
-	if (stems.size === 0) return undefined;
+	if (stems.size === 0) {
+		return undefined;
+	}
 	const thread = ask.kind === "unknown" ? [] : ask.thread.toReversed().flatMap(turnWords);
 	const candidates = [...answersOf(ask, me), ...thread, ...shownWords(ask)];
 	for (const candidate of candidates) {
 		for (const line of candidate.split("\n")) {
 			for (const sentence of sentencesOf(line)) {
 				const hit = [...sentence.matchAll(WORD)].find((match) => stems.has(stemOf(match[0])));
-				if (hit === undefined) continue;
+				if (hit === undefined) {
+					continue;
+				}
 				return marked(cut(sentence, { start: hit.index, end: hit.index + hit[0].length }), stems);
 			}
 		}

@@ -37,15 +37,21 @@ const daysAfter = (date: Date, now: Date): number =>
 export const untilLabel = (iso: string, now: Date): string => {
 	const date = new Date(iso);
 	const days = daysAfter(date, now);
-	if (days === 0) return clock(date);
-	if (days > 0 && days <= 6) return `${DAYS[date.getDay()] ?? ""} ${clock(date)}`;
+	if (days === 0) {
+		return clock(date);
+	}
+	if (days > 0 && days <= 6) {
+		return `${DAYS[date.getDay()] ?? ""} ${clock(date)}`;
+	}
 	return `${dayOfMonth(date)} ${clock(date)}`;
 };
 
 /** The day something happened: "today", or the date ("12 Nov"), with the year when not this one. */
 export const dayLabel = (iso: string, now: Date): string => {
 	const date = new Date(iso);
-	if (daysAfter(date, now) === 0) return "today";
+	if (daysAfter(date, now) === 0) {
+		return "today";
+	}
 	return date.getFullYear() === now.getFullYear()
 		? dayOfMonth(date)
 		: `${dayOfMonth(date)} ${date.getFullYear()}`;
@@ -55,8 +61,12 @@ export const dayLabel = (iso: string, now: Date): string => {
 const dayOrTime = (iso: string, now: Date): string => {
 	const date = new Date(iso);
 	const days = daysAfter(date, now);
-	if (days === 0) return clock(date);
-	if (days === -1) return "yesterday";
+	if (days === 0) {
+		return clock(date);
+	}
+	if (days === -1) {
+		return "yesterday";
+	}
 	return dayLabel(iso, now);
 };
 
@@ -66,7 +76,9 @@ const dayOrTime = (iso: string, now: Date): string => {
  */
 export const whenLabel = (iso: string, now: Date): string => {
 	const said = dayOrTime(iso, now);
-	if (said === "yesterday") return said;
+	if (said === "yesterday") {
+		return said;
+	}
 	return daysAfter(new Date(iso), now) === 0 ? `at ${said}` : `on ${said}`;
 };
 

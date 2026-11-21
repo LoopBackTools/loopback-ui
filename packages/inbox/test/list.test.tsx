@@ -211,7 +211,9 @@ describe("the sections", () => {
 	/** The row an ask is listed in, found by its headline. */
 	const row = (name: string): HTMLElement => {
 		const link = screen.getByText(name).closest("a");
-		if (link === null) throw new Error(`No row is named "${name}".`);
+		if (link === null) {
+			throw new Error(`No row is named "${name}".`);
+		}
 		return link;
 	};
 
@@ -219,7 +221,9 @@ describe("the sections", () => {
 	const section = (title: string): HTMLElement => {
 		const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
 		const element = found.closest("section");
-		if (element === null) throw new Error(`No section is headed "${title}".`);
+		if (element === null) {
+			throw new Error(`No section is headed "${title}".`);
+		}
 		return element;
 	};
 

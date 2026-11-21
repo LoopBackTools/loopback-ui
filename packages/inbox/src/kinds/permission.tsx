@@ -76,13 +76,17 @@ const fieldsOf = (input: string): Readonly<Record<string, unknown>> | undefined 
  */
 export const shownInput = (request: PermissionRequest): ShownInput => {
 	const fields = fieldsOf(request.input);
-	if (fields === undefined) return { rows: [], whole: request.input };
+	if (fields === undefined) {
+		return { rows: [], whole: request.input };
+	}
 	const { tool } = request;
 	const taken = new Set<string>();
 	/** A string field of the input, taken out of the rows where it is one. */
 	const take = (name: string): string | undefined => {
 		const value = fields[name];
-		if (typeof value !== "string") return undefined;
+		if (typeof value !== "string") {
+			return undefined;
+		}
 		taken.add(name);
 		return value;
 	};
@@ -116,7 +120,9 @@ export const shownInput = (request: PermissionRequest): ShownInput => {
  */
 export const pathShown = (file: string, cwd: string): string => {
 	const base = cwd.replace(/[\\/]+$/, "");
-	if (base === "" || !file.startsWith(`${base}/`)) return file;
+	if (base === "" || !file.startsWith(`${base}/`)) {
+		return file;
+	}
 	const folder = base.split(/[\\/]+/).findLast((part) => part !== "") ?? base;
 	return `${folder}/${file.slice(base.length + 1)}`;
 };
@@ -410,7 +416,9 @@ export function PermissionView({
 	readonly ask: PermissionAsk;
 	readonly onReplied: () => void;
 }) {
-	if (ask.status === "awaiting_human") return <Answering ask={ask} onReplied={onReplied} />;
+	if (ask.status === "awaiting_human") {
+		return <Answering ask={ask} onReplied={onReplied} />;
+	}
 	return <Settled ask={ask} />;
 }
 
@@ -456,7 +464,9 @@ function Answering({
 		...(comment === "" ? {} : { comment }),
 	});
 	const reply = async (move: string, body: ReplyBody) => {
-		if (await send(move, body)) setWords("");
+		if (await send(move, body)) {
+			setWords("");
+		}
 	};
 	// An allow carries no message to Claude Code, so it won't go while the box has words it would
 	// drop, as an approval won't drop a reply's (`approvalProblem`): they go with Deny or Ask back.

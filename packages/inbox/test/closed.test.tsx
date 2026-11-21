@@ -239,12 +239,18 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami")
+		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
+		}
 		// A ticket for a feed's socket, named by the feed, so the socket says which it follows.
-		if (path === "/events/tickets") return ticketFor(url);
-		if (method !== "GET") sent.push({ url, method });
-		else asked.push({ url, method });
+		if (path === "/events/tickets") {
+			return ticketFor(url);
+		}
+		if (method !== "GET") {
+			sent.push({ url, method });
+		} else {
+			asked.push({ url, method });
+		}
 		return await (answers.get(`${method} ${path}`) ?? notFound)();
 	});
 

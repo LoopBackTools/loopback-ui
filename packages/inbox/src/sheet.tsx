@@ -76,7 +76,9 @@ export function BottomSheet({
 	readonly children: ReactNode;
 }) {
 	const shut = (next: boolean) => {
-		if (!next) onClose();
+		if (!next) {
+			onClose();
+		}
 	};
 	if (menu) {
 		return (

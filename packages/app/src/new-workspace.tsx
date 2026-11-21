@@ -31,7 +31,9 @@ export function NewWorkspaceDialog({
 	const [failed, setFailed] = useState<string | null>(null);
 
 	const close = (next: boolean) => {
-		if (busy) return;
+		if (busy) {
+			return;
+		}
 		if (!next) {
 			setName("");
 			setPicked(initialChoices(choices));
@@ -43,7 +45,9 @@ export function NewWorkspaceDialog({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		const trimmed = name.trim();
-		if (trimmed === "") return;
+		if (trimmed === "") {
+			return;
+		}
 		setBusy(true);
 		setFailed(null);
 		try {

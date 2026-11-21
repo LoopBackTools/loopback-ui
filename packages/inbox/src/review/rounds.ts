@@ -9,7 +9,9 @@ import type { Block, NoteNode, ReviewAsk } from "@loopbacktools/client";
  */
 export const placeOf = (note: NoteNode, content: ReadonlyArray<Block>): number | undefined => {
 	const { quote } = note.on;
-	if (quote === undefined) return undefined;
+	if (quote === undefined) {
+		return undefined;
+	}
 	const at = content.findIndex(
 		(block, index) => anchorProblem(block, { block: index + 1, quote }) === null,
 	);
@@ -18,7 +20,9 @@ export const placeOf = (note: NoteNode, content: ReadonlyArray<Block>): number |
 
 /** What a review showed at `version`, as the agent's turn that replaced it keeps it, if one did. */
 export const contentAt = (ask: ReviewAsk, version: number): ReadonlyArray<Block> | undefined => {
-	if (version === ask.version) return ask.prompt.content;
+	if (version === ask.version) {
+		return ask.prompt.content;
+	}
 	for (const entry of ask.thread) {
 		if (
 			entry.author === "agent" &&

@@ -105,7 +105,9 @@ const vendorServer = (checkout: string): void => {
 	const vendor = join(root, "vendor");
 
 	const dirty = dirtyProblem(run("git", ["-C", checkout, "status", "--porcelain"]), checkout);
-	if (dirty !== undefined) throw new Refusal(dirty);
+	if (dirty !== undefined) {
+		throw new Refusal(dirty);
+	}
 
 	let packed: string;
 	try {
@@ -115,10 +117,13 @@ const vendorServer = (checkout: string): void => {
 		throw new Refusal(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}
 	const pin = pinOf(packed);
-	if (pin === undefined)
+	if (pin === undefined) {
 		throw new Refusal(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
+	}
 	const version = versionOf(pin);
-	if (version === undefined) throw new Refusal(`The pin names no version: ${pin}`);
+	if (version === undefined) {
+		throw new Refusal(`The pin names no version: ${pin}`);
+	}
 
 	const tarballs = tarballsOf(version);
 	for (const name of tarballs) {
@@ -136,9 +141,13 @@ const vendorServer = (checkout: string): void => {
 	const source = `${sourceLine(run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim(), pin)}\n`;
 
 	for (const name of readdirSync(vendor)) {
-		if (/^loopbacktools-.*\.tgz$/.test(name)) rmSync(join(vendor, name));
+		if (/^loopbacktools-.*\.tgz$/.test(name)) {
+			rmSync(join(vendor, name));
+		}
 	}
-	for (const name of tarballs) copyFileSync(join(checkout, "release", name), join(vendor, name));
+	for (const name of tarballs) {
+		copyFileSync(join(checkout, "release", name), join(vendor, name));
+	}
 	writeFileSync(join(vendor, "SOURCE"), source);
 	writeFileSync(workspace, overridden);
 
@@ -155,7 +164,9 @@ if (import.meta.main) {
 		try {
 			vendorServer(resolve(checkout));
 		} catch (error) {
-			if (!(error instanceof Refusal)) throw error;
+			if (!(error instanceof Refusal)) {
+				throw error;
+			}
 			console.error(`vendor:server: ${error.message}`);
 			process.exitCode = 1;
 		}

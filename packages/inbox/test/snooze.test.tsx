@@ -70,10 +70,13 @@ const stubFetch = () =>
 		const url = String(input instanceof Request ? input.url : input);
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami")
+		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
+		}
 		const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-		if (method !== "GET") sent.push({ url, method, body });
+		if (method !== "GET") {
+			sent.push({ url, method, body });
+		}
 		return await (answers.get(`${method} ${path}`) ?? notFound)(body);
 	});
 
@@ -158,7 +161,9 @@ const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, opened: s
 const section = (title: string): HTMLElement => {
 	const found = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
 	const element = found.closest("section");
-	if (element === null) throw new Error(`No section is headed "${title}".`);
+	if (element === null) {
+		throw new Error(`No section is headed "${title}".`);
+	}
 	return element;
 };
 
@@ -167,7 +172,9 @@ const row = (name: string): HTMLElement => {
 	const link = within(screen.getByRole("navigation", { name: "Asks" }))
 		.getByText(name)
 		.closest("a");
-	if (link === null) throw new Error(`No row is named "${name}".`);
+	if (link === null) {
+		throw new Error(`No row is named "${name}".`);
+	}
 	return link;
 };
 

@@ -168,11 +168,17 @@ const textOf = (node: Node): string =>
  */
 const withoutComments = () => (tree: object) => {
 	const visit = (node: { children?: Array<HastNode> }) => {
-		if (node.children === undefined) return;
+		if (node.children === undefined) {
+			return;
+		}
 		node.children = node.children.filter(
 			(child) => !(child.type === "raw" && isComment(child.value)),
 		);
-		for (const child of node.children) if (child.type === "element") visit(child);
+		for (const child of node.children) {
+			if (child.type === "element") {
+				visit(child);
+			}
+		}
 	};
 	visit(tree);
 };
@@ -187,13 +193,21 @@ const withoutTitle =
 	(title: string) => () => (tree: { children: Array<Node> }, file: { readonly value: unknown }) => {
 		const heading = tree.children[0];
 		const at = heading?.position?.start.line;
-		if (heading?.type !== "heading" || at === undefined) return;
+		if (heading?.type !== "heading" || at === undefined) {
+			return;
+		}
 		const first = String(file.value)
 			.split(/\r\n|\r|\n/)
 			.findIndex((line) => line.trim() !== "");
-		if (at !== first + 1) return;
-		if (!(heading.children ?? []).every((child) => child.type === "text")) return;
-		if (textOf(heading).replace(/\s+/g, " ").trim() === title) tree.children.splice(0, 1);
+		if (at !== first + 1) {
+			return;
+		}
+		if (!(heading.children ?? []).every((child) => child.type === "text")) {
+			return;
+		}
+		if (textOf(heading).replace(/\s+/g, " ").trim() === title) {
+			tree.children.splice(0, 1);
+		}
 	};
 
 /**
@@ -216,7 +230,9 @@ export const planMarkdown = (title: string | undefined) => ({
 /** Where each line of a text starts, as markdown numbers lines: `\r\n`, `\r` and `\n` each end one. */
 const lineStarts = (text: string): Array<number> => {
 	const starts = [0];
-	for (const match of text.matchAll(/\r\n|\r|\n/g)) starts.push(match.index + match[0].length);
+	for (const match of text.matchAll(/\r\n|\r|\n/g)) {
+		starts.push(match.index + match[0].length);
+	}
 	return starts;
 };
 
@@ -229,8 +245,11 @@ const runsOf = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> =>
 		.toSorted((a, b) => a[0] - b[0])
 		.reduce<Array<[number, number]>>((runs, [start, end]) => {
 			const last = runs.at(-1);
-			if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
-			else runs.push([start, end]);
+			if (last !== undefined && start <= last[1]) {
+				last[1] = Math.max(last[1], end);
+			} else {
+				runs.push([start, end]);
+			}
 			return runs;
 		}, []);
 
@@ -241,9 +260,13 @@ const inRuns = (runs: ReadonlyArray<Span>, offset: number): boolean => {
 	while (low <= high) {
 		const middle = Math.floor((low + high) / 2);
 		const [start, end] = runs[middle] ?? [0, 0];
-		if (offset < start) high = middle - 1;
-		else if (offset >= end) low = middle + 1;
-		else return true;
+		if (offset < start) {
+			high = middle - 1;
+		} else if (offset >= end) {
+			low = middle + 1;
+		} else {
+			return true;
+		}
 	}
 	return false;
 };
@@ -319,8 +342,11 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		let high = starts.length - 1;
 		while (low < high) {
 			const middle = Math.ceil((low + high) / 2);
-			if ((starts[middle] ?? Infinity) <= offset) low = middle;
-			else high = middle - 1;
+			if ((starts[middle] ?? Infinity) <= offset) {
+				low = middle;
+			} else {
+				high = middle - 1;
+			}
 		}
 		return low + 1;
 	};
@@ -354,7 +380,9 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		const span: Span = [token.start.offset + shift, token.end.offset + shift];
 		if (token.type === "resourceDestinationString") {
 			const resource = open.findLast((each) => each.type === "resource");
-			if (resource !== undefined) destinations.set(resource.end, span);
+			if (resource !== undefined) {
+				destinations.set(resource.end, span);
+			}
 		} else if (token.type === "reference") {
 			labels.set(span[1], span);
 		} else if (token.type === "characterReference") {
@@ -382,9 +410,12 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	const elements = new Map<string, Node>();
 	const index = (node: Node) => {
 		const start = node.position?.start.offset;
-		if (node.type === "element" && start !== undefined)
+		if (node.type === "element" && start !== undefined) {
 			elements.set(`${node.tagName}@${start}`, node);
-		for (const child of node.children ?? []) index(child);
+		}
+		for (const child of node.children ?? []) {
+			index(child);
+		}
 	};
 	index(html);
 	const drawnAs = (tagName: string, node: Node): Node | undefined => {
@@ -406,8 +437,12 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	/** A code block's code lines in the source: within its fences, or all of it where it has none. */
 	const codeLines = (code: Node): Span | undefined => {
 		const span = spanOf(code);
-		if (span === undefined) return undefined;
-		if (!FENCE.test(markdown.slice(span[0]))) return span;
+		if (span === undefined) {
+			return undefined;
+		}
+		if (!FENCE.test(markdown.slice(span[0]))) {
+			return span;
+		}
 		const top = lineAt(span[0]);
 		const bottom = lineAt(span[1]);
 		const end =
@@ -423,11 +458,16 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 	// no source of its own covers nothing, but for a code block's code.
 	const draw = (node: Node, code: Node | undefined, pre: boolean) => {
 		if (node.type === "text" || node.type === "raw") {
-			if (!/[\p{L}\p{N}]/u.test(node.value ?? "")) return;
+			if (!/[\p{L}\p{N}]/u.test(node.value ?? "")) {
+				return;
+			}
 			const own = spanOf(node);
 			const within = own === undefined && code !== undefined ? codeLines(code) : undefined;
-			if (own !== undefined) shown.push(own);
-			else if (within !== undefined) shown.push(within);
+			if (own !== undefined) {
+				shown.push(own);
+			} else if (within !== undefined) {
+				shown.push(within);
+			}
 			return;
 		}
 		const isCode = pre && node.type === "element" && node.tagName === "code";
@@ -445,9 +485,13 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 			const digits = typeof node.label === "string" && /^\d+$/.test(node.label);
 			switch (node.type) {
 				case "listItem": {
-					if (drawnAs("li", node) === undefined) break;
+					if (drawnAs("li", node) === undefined) {
+						break;
+					}
 					const marker = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+)/.exec(markdown.slice(span[0]));
-					if (marker === null) break;
+					if (marker === null) {
+						break;
+					}
 					const [whole, indent = "", number] = marker;
 					const from = parent?.start ?? 1;
 					// A number of four digits or more is drawn wider than its column, and on a phone past
@@ -471,10 +515,14 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 					break;
 				}
 				case "footnoteReference":
-					if (digits && drawnAs("sup", node) !== undefined) syntax.push(span);
+					if (digits && drawnAs("sup", node) !== undefined) {
+						syntax.push(span);
+					}
 					break;
 				case "footnoteDefinition":
-					if (digits && drawnAs("li", node) !== undefined) syntax.push([span[0], opening]);
+					if (digits && drawnAs("li", node) !== undefined) {
+						syntax.push([span[0], opening]);
+					}
 					break;
 				case "link": {
 					const drawn = drawnAs("a", node);
@@ -541,16 +589,24 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		lines.add(lineAt(match.index));
 	}
 	for (const match of markdown.matchAll(WORD)) {
-		if (inRuns(known, match.index) && !inRuns(never, match.index)) continue;
+		if (inRuns(known, match.index) && !inRuns(never, match.index)) {
+			continue;
+		}
 		const line = lineAt(match.index);
 		lines.add(line);
 		const holder = holderOf(mdast, match.index);
 		const span = holder === mdast ? undefined : spanOf(holder);
-		if (span === undefined) continue;
+		if (span === undefined) {
+			continue;
+		}
 		const top = lineAt(span[0]);
 		const bottom = lineAt(Math.max(span[0], span[1] - 1));
-		for (let up = line - 1; up >= top && wordless(up); up -= 1) lines.add(up);
-		for (let down = line + 1; down <= bottom && wordless(down); down += 1) lines.add(down);
+		for (let up = line - 1; up >= top && wordless(up); up -= 1) {
+			lines.add(up);
+		}
+		for (let down = line + 1; down <= bottom && wordless(down); down += 1) {
+			lines.add(down);
+		}
 	}
 	return [...lines].toSorted((a, b) => a - b);
 };

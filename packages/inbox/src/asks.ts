@@ -182,12 +182,18 @@ export type Outcome =
  * the call, and "Denied" otherwise. `null` while it is open.
  */
 export const outcomeOf = (ask: Ask): Outcome | null => {
-	if (ask.status !== "closed") return null;
+	if (ask.status !== "closed") {
+		return null;
+	}
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
-	if (last?.author !== "human") return "Closed";
+	if (last?.author !== "human") {
+		return "Closed";
+	}
 	switch (last.reply.outcome) {
 		case "answered":
-			if (isPermission(ask)) return allowsCall(last.reply) ? "Allowed" : "Denied";
+			if (isPermission(ask)) {
+				return allowsCall(last.reply) ? "Allowed" : "Denied";
+			}
 			return "Answered";
 		case "approved":
 			return "Approved";
@@ -212,7 +218,9 @@ export type Ending =
 	| { readonly by: "person"; readonly at: string; readonly reply: Reply; readonly who?: Actor };
 
 export const endingOf = (ask: Ask): Ending | null => {
-	if (ask.status !== "closed") return null;
+	if (ask.status !== "closed") {
+		return null;
+	}
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
 	if (last?.author === "human") {
 		return {
@@ -255,13 +263,19 @@ const wordsOf = (reply: Reply): string | undefined => {
 export const lastWords = (
 	ask: Ask,
 ): { readonly words: string; readonly at: string; readonly who?: Actor } | undefined => {
-	if (ask.kind === "unknown") return undefined;
+	if (ask.kind === "unknown") {
+		return undefined;
+	}
 	const last = ask.thread.at(-1);
 	// A reply that closed the ask speaks for itself, words or none; else what the person said last.
 	for (const entry of last?.author === "human" ? [last] : ask.thread.toReversed()) {
-		if (entry.author !== "human") continue;
+		if (entry.author !== "human") {
+			continue;
+		}
 		const words = wordsOf(entry.reply);
-		if (words === undefined || !hasWords(words)) continue;
+		if (words === undefined || !hasWords(words)) {
+			continue;
+		}
 		return { words, at: entry.at, ...(entry.by === undefined ? {} : { who: entry.by }) };
 	}
 	return undefined;
@@ -272,7 +286,9 @@ export const lastWords = (
  * unless the ask is the person's move with an agent waiting on it; an update never holds an agent up.
  */
 export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
-	if (ask.status !== "awaiting_human" || !ask.waiting || ask.kind === "update") return null;
+	if (ask.status !== "awaiting_human" || !ask.waiting || ask.kind === "update") {
+		return null;
+	}
 	return ask.kind !== "unknown" && ask.blocking !== undefined && hasWords(ask.blocking)
 		? { blocking: ask.blocking }
 		: {};
@@ -285,11 +301,15 @@ export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
 export const lastChange = (
 	ask: Ask,
 ): { readonly at: string; readonly message?: string } | undefined => {
-	if (ask.kind === "unknown") return undefined;
+	if (ask.kind === "unknown") {
+		return undefined;
+	}
 	const change = ask.thread.findLast(
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
-	if (change?.author !== "agent") return undefined;
+	if (change?.author !== "agent") {
+		return undefined;
+	}
 	return change.message !== undefined && hasWords(change.message)
 		? { at: change.at, message: change.message }
 		: { at: change.at };
@@ -313,15 +333,21 @@ export const editedAt = (ask: Ask): string | undefined =>
 export const cantBefore = (
 	ask: Ask,
 ): { readonly at: string; readonly reason: string; readonly by?: Actor } | undefined => {
-	if (ask.kind === "unknown") return undefined;
+	if (ask.kind === "unknown") {
+		return undefined;
+	}
 	const change = ask.thread.findLastIndex(
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
 	const said = ask.thread
 		.slice(0, Math.max(change, 0))
 		.findLast((entry) => entry.author === "human");
-	if (said?.author !== "human" || said.reply.outcome !== "cant_do") return undefined;
-	if (!hasWords(said.reply.reason)) return undefined;
+	if (said?.author !== "human" || said.reply.outcome !== "cant_do") {
+		return undefined;
+	}
+	if (!hasWords(said.reply.reason)) {
+		return undefined;
+	}
 	return {
 		at: said.at,
 		reason: said.reply.reason,

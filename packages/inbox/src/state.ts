@@ -74,7 +74,9 @@ const fillShort = (
 			const wanted = list === "open" || state[list].length < PAGE;
 			// The list carries on from elsewhere now, as after a page that advanced it: the place it was
 			// asked from may be asked from again, as after a snapshot that lets the pages go.
-			if (asked.get(list) !== place) asked.delete(list);
+			if (asked.get(list) !== place) {
+				asked.delete(list);
+			}
 			if (before === undefined || !wanted || loading.has(place) || asked.has(list)) {
 				return Effect.void;
 			}
@@ -88,7 +90,9 @@ const fillShort = (
 							onSuccess: () => told(list, false),
 							onFailure: () => {
 								// Asked for again on the inbox's next change.
-								if (asked.get(list) === place) asked.delete(list);
+								if (asked.get(list) === place) {
+									asked.delete(list);
+								}
 								told(list, true);
 							},
 						}),
@@ -116,7 +120,9 @@ export const inboxAtom = Atom.family((client: InboxClient) =>
 			const places: Places = { loading: new Set(), asked: new Map() };
 			const told = (list: List, unloaded: boolean) => {
 				const was = get.once(unloadedAtom(client));
-				if (was[list] !== unloaded) get.set(unloadedAtom(client), { ...was, [list]: unloaded });
+				if (was[list] !== unloaded) {
+					get.set(unloadedAtom(client), { ...was, [list]: unloaded });
+				}
 			};
 			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, places, told)));
 		},
@@ -163,7 +169,9 @@ const uploads = new WeakMap<InboxClient, Shown>();
  */
 export const fileAtom = (client: InboxClient): Shown => {
 	const held = uploads.get(client);
-	if (held !== undefined) return held;
+	if (held !== undefined) {
+		return held;
+	}
 	const family = Atom.family((key: string) => {
 		const [ask, uploadId] = JSON.parse(key) as [string, string];
 		const shownBy = refOfKey(ask);

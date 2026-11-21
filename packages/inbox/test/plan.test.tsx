@@ -130,15 +130,20 @@ const wordsWritten = (lines: ReadonlyArray<string>): Array<string> => {
 		const number = /^\s*(\d{1,9})[.)]\s/.exec(line)?.[1];
 		let words = line;
 		if (number !== undefined) {
-			if (list === undefined) list = { start: Number(number), place: 0 };
-			else list.place += 1;
+			if (list === undefined) {
+				list = { start: Number(number), place: 0 };
+			} else {
+				list.place += 1;
+			}
 			if (
 				(number === String(list.start + list.place) || number === String(list.start)) &&
 				String(list.start + list.place).length < 4
 			) {
 				words = words.replace(/^\s*\d+[.)]\s+/, "");
 			}
-		} else if (line.trim() !== "" && !/^\s/.test(line)) list = undefined;
+		} else if (line.trim() !== "" && !/^\s/.test(line)) {
+			list = undefined;
+		}
 		return wordsIn(words.replace(/^\s*[-*+]\s+/, "").replace(/\[\^\d+\]:?/g, " "));
 	});
 };
@@ -149,10 +154,14 @@ const INVISIBLE = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
 /** The words drawn in an element, each run of text apart from the next. */
 const wordsDrawn = (element: Element | null): Set<string> => {
 	const words = new Set<string>();
-	if (element === null) return words;
+	if (element === null) {
+		return words;
+	}
 	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-		for (const word of wordsIn(node.textContent ?? "")) words.add(word);
+		for (const word of wordsIn(node.textContent ?? "")) {
+			words.add(word);
+		}
 	}
 	return words;
 };
@@ -221,7 +230,9 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		const id = /asks\/([^/?]+)\/reply/.exec(url)?.[1];
-		if (id === undefined) return new Response(null, { status: 404 });
+		if (id === undefined) {
+			return new Response(null, { status: 404 });
+		}
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		return Response.json({ ...plan, id, status: "closed", closedAt: new Date().toISOString() });
 	});
@@ -268,7 +279,9 @@ const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
-		if (at === -1) continue;
+		if (at === -1) {
+			continue;
+		}
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);
@@ -407,7 +420,9 @@ describe("a plan's approval", () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
-		if (card === null) throw new Error("No comment n1 is shown.");
+		if (card === null) {
+			throw new Error("No comment n1 is shown.");
+		}
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));
@@ -421,7 +436,9 @@ describe("a plan's approval", () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
-		if (card === null) throw new Error("No comment n1 is shown.");
+		if (card === null) {
+			throw new Error("No comment n1 is shown.");
+		}
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));

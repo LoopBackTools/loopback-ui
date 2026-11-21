@@ -411,7 +411,9 @@ describe("a dot diagram", () => {
 		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
 			(text) => text.textContent === "Stripe",
 		);
-		if (stripe === undefined) throw new Error("No node named Stripe was drawn.");
+		if (stripe === undefined) {
+			throw new Error("No node named Stripe was drawn.");
+		}
 		await user.click(stripe);
 		expect(picked).toHaveBeenCalledWith("Stripe");
 	});

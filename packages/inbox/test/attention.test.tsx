@@ -130,7 +130,9 @@ describe("notifications", () => {
 		expect(note?.title).toBe("billing-api");
 		// Tagged by its key, as two people's asks can share an id.
 		expect(note?.options).toMatchObject({ body: "Second?", tag: '["person-1","q2"]' });
-		for (const listener of note?.listeners ?? []) listener();
+		for (const listener of note?.listeners ?? []) {
+			listener();
+		}
 		expect(open).toHaveBeenCalledWith({ id: "q2", owner: "person-1" });
 		expect(note?.closed).toBe(true);
 	});

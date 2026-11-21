@@ -172,7 +172,9 @@ const phone = () =>
 /** A comment's card, by its note's id or its draft's key. */
 const noteCard = (id: string): HTMLElement => {
 	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
-	if (card === null) throw new Error(`No comment ${id} is shown.`);
+	if (card === null) {
+		throw new Error(`No comment ${id} is shown.`);
+	}
 	return card;
 };
 
@@ -181,7 +183,9 @@ const selectText = (words: string) => {
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		const at = node.textContent?.indexOf(words) ?? -1;
-		if (at === -1) continue;
+		if (at === -1) {
+			continue;
+		}
 		const range = document.createRange();
 		range.setStart(node, at);
 		range.setEnd(node, at + words.length);

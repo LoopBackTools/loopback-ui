@@ -47,10 +47,14 @@ const NO_ANSWER: AnswerDraft = { selected: [], text: "" };
 
 /** Draft answers as they were kept, read as leniently as another version of this page may have left them. */
 const keptAnswers = (kept: unknown): AnswerDrafts => {
-	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return NO_ANSWERS;
+	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) {
+		return NO_ANSWERS;
+	}
 	return Object.fromEntries(
 		Object.entries(kept as Record<string, unknown>).flatMap(([key, value]) => {
-			if (typeof value !== "object" || value === null) return [];
+			if (typeof value !== "object" || value === null) {
+				return [];
+			}
 			const { selected, text } = value as { readonly selected?: unknown; readonly text?: unknown };
 			const draft: AnswerDraft = {
 				selected: Array.isArray(selected)
@@ -82,7 +86,9 @@ const answerOf = (
 	const picked = (draft?.selected ?? []).filter((label) => offered.has(label));
 	const selected = question.multiSelect === true ? picked : picked.slice(0, 1);
 	const text = (draft?.text ?? "").trim();
-	if (selected.length === 0 && text === "") return null;
+	if (selected.length === 0 && text === "") {
+		return null;
+	}
 	return text === "" ? { question: key, selected } : { question: key, selected, text };
 };
 
@@ -106,7 +112,9 @@ export const newChoices = (ask: QuestionAsk): ReadonlySet<string> => {
 			break;
 		}
 	}
-	if (before === undefined) return new Set();
+	if (before === undefined) {
+		return new Set();
+	}
 	const offered = new Map(
 		before.map((question, index) => [
 			questionKey(question, index),
@@ -154,7 +162,9 @@ function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
 	if (AsyncResult.isFailure(result)) {
 		return <Text variant="error">This picture could not be loaded.</Text>;
 	}
-	if (!AsyncResult.isSuccess(result)) return <Loader />;
+	if (!AsyncResult.isSuccess(result)) {
+		return <Loader />;
+	}
 	return (
 		<img
 			src={result.value}
@@ -305,7 +315,9 @@ function OwnWords({
 		<textarea
 			// Fitted on every render, growing as it is written in, up to eight lines.
 			ref={(element) => {
-				if (element !== null) fit(element, 8 * 26 + 28);
+				if (element !== null) {
+					fit(element, 8 * 26 + 28);
+				}
 			}}
 			rows={1}
 			aria-label="Your own words"
@@ -608,7 +620,9 @@ export function QuestionView({
 	readonly ask: QuestionAsk;
 	readonly onReplied: () => void;
 }) {
-	if (ask.status === "awaiting_human") return <Answering ask={ask} onReplied={onReplied} />;
+	if (ask.status === "awaiting_human") {
+		return <Answering ask={ask} onReplied={onReplied} />;
+	}
 	const { questions } = ask.prompt;
 	return (
 		<Frame>
@@ -662,17 +676,23 @@ function Answering({
 		setComment("");
 	};
 	const sendAll = async () => {
-		if (await send("send", answeredWith(answers))) clear();
+		if (await send("send", answeredWith(answers))) {
+			clear();
+		}
 	};
 	const askBack = async () => {
 		if (words === "") {
 			commentBox.current?.focus();
 			return;
 		}
-		if (await send("ask", { outcome: "follow_up", question: words })) setComment("");
+		if (await send("ask", { outcome: "follow_up", question: words })) {
+			setComment("");
+		}
 	};
 	const dismiss = async () => {
-		if (await send("dismiss", { outcome: "dismissed" })) clear();
+		if (await send("dismiss", { outcome: "dismissed" })) {
+			clear();
+		}
 	};
 
 	// Which of several questions are folded to their answers, and the one the person opened with
@@ -701,10 +721,14 @@ function Answering({
 		}
 	};
 	useEffect(() => {
-		if (follow.current === null) return;
+		if (follow.current === null) {
+			return;
+		}
 		const { key, from } = follow.current;
 		follow.current = null;
-		if (from.isConnected) return;
+		if (from.isConnected) {
+			return;
+		}
 		document
 			.getElementById(
 				open === null ? `${id}-change-${keys.indexOf(key)}` : `${id}-heading-${keys.indexOf(open)}`,
@@ -719,7 +743,9 @@ function Answering({
 	};
 	/** Leaving the open question folds it to its answer, when it has one. */
 	const leave = () => {
-		if (several && open !== null && answered.has(open)) fold(open);
+		if (several && open !== null && answered.has(open)) {
+			fold(open);
+		}
 	};
 	const reopen = (key: string) => {
 		leave();
@@ -736,7 +762,9 @@ function Answering({
 	const pick = (index: number, label: string) => {
 		const question = questions[index];
 		const key = keys[index];
-		if (question === undefined || key === undefined) return;
+		if (question === undefined || key === undefined) {
+			return;
+		}
 		const draft = drafts[key] ?? NO_ANSWER;
 		if (question.multiSelect === true) {
 			const selected = draft.selected.includes(label)
@@ -747,11 +775,15 @@ function Answering({
 		}
 		const next = withAnswer(drafts, key, { ...draft, selected: [label] });
 		setDrafts(next);
-		if (several) fold(key);
-		else
+		if (several) {
+			fold(key);
+		} else {
 			void send(label, answeredWith(answersOf(questions, next))).then((went) => {
-				if (went) clear();
+				if (went) {
+					clear();
+				}
 			});
+		}
 	};
 	const write = (key: string, text: string) =>
 		setDrafts(withAnswer(drafts, key, { ...(drafts[key] ?? NO_ANSWER), text }));
@@ -760,12 +792,18 @@ function Answering({
 	// something this card has just replaced, as a Change link or a picked choice is, was inside it.
 	const openItem = useRef<HTMLLIElement | null>(null);
 	useEffect(() => {
-		if (!several) return;
+		if (!several) {
+			return;
+		}
 		const outside = (event: Event) => {
 			const item = openItem.current;
 			const { target } = event;
-			if (item === null || !(target instanceof Node) || !target.isConnected) return;
-			if (!item.contains(target)) leave();
+			if (item === null || !(target instanceof Node) || !target.isConnected) {
+				return;
+			}
+			if (!item.contains(target)) {
+				leave();
+			}
 		};
 		document.addEventListener("click", outside);
 		document.addEventListener("focusin", outside);
@@ -788,18 +826,24 @@ function Answering({
 			event.ctrlKey ||
 			event.altKey ||
 			!/^[1-6]$/.test(event.key)
-		)
+		) {
 			return;
+		}
 		if (
 			event.target instanceof Element &&
 			event.target.closest("input, textarea, [contenteditable]")
-		)
+		) {
 			return;
+		}
 		const index = open === null ? -1 : keys.indexOf(open);
 		const question = questions[index];
-		if (!wide || question === undefined || question.multiSelect === true) return;
+		if (!wide || question === undefined || question.multiSelect === true) {
+			return;
+		}
 		const option = question.options?.[Number(event.key) - 1];
-		if (option === undefined) return;
+		if (option === undefined) {
+			return;
+		}
 		event.preventDefault();
 		pick(index, option.label);
 	});

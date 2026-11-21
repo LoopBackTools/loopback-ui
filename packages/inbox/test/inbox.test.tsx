@@ -180,7 +180,9 @@ describe("the list beside the ask", () => {
 		await user.keyboard("{ArrowRight}{ArrowRight}");
 		expect(edge).toHaveAttribute("aria-valuenow", "432");
 		expect(localStorage.getItem("loopback.sidebar")).toBe("432");
-		for (let step = 0; step < 20; step++) await user.keyboard("{ArrowLeft}");
+		for (let step = 0; step < 20; step++) {
+			await user.keyboard("{ArrowLeft}");
+		}
 		expect(edge).toHaveAttribute("aria-valuenow", "280");
 	});
 

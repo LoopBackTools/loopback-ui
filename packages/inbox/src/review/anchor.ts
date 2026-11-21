@@ -32,13 +32,17 @@ export const ASIDE = "data-aside";
  * it. `undefined` otherwise.
  */
 export const quoteIn = (block: HTMLElement, selection: Selection): string | undefined => {
-	if (selection.rangeCount === 0 || selection.isCollapsed) return undefined;
+	if (selection.rangeCount === 0 || selection.isCollapsed) {
+		return undefined;
+	}
 	const range = selection.getRangeAt(0);
 	if (!block.contains(range.startContainer) || !block.contains(range.endContainer)) {
 		return undefined;
 	}
 	for (const aside of block.querySelectorAll(`[${ASIDE}]`)) {
-		if (range.intersectsNode(aside)) return undefined;
+		if (range.intersectsNode(aside)) {
+			return undefined;
+		}
 	}
 	const words = selection.toString().replace(/\s+/g, " ").trim();
 	return words === "" ? undefined : words;
@@ -107,7 +111,9 @@ const diffFileOf = (
  * whole block, or on a spot no region holds, which its place says enough about.
  */
 export const anchorWords = (block: Block | undefined, on: Anchor): string | undefined => {
-	if (on.quote !== undefined) return on.quote;
+	if (on.quote !== undefined) {
+		return on.quote;
+	}
 	if (on.lines !== undefined) {
 		const { start, end, side } = on.lines;
 		const lines = linesWords(start, end);
@@ -125,7 +131,9 @@ export const anchorWords = (block: Block | undefined, on: Anchor): string | unde
 			? (block.regions?.find((region) => region.id === on.region)?.label ?? on.region)
 			: on.region;
 	}
-	if (on.time !== undefined) return `At ${timeLabel(on.time)}`;
+	if (on.time !== undefined) {
+		return `At ${timeLabel(on.time)}`;
+	}
 	return undefined;
 };
 
@@ -197,15 +205,21 @@ const flatten = (
 			for (let offset = 0; offset < node.value.length; offset++) {
 				const char = node.value.charAt(offset);
 				const space = /\s/.test(char);
-				if (space && (words === "" || words.endsWith(" "))) continue;
+				if (space && (words === "" || words.endsWith(" "))) {
+					continue;
+				}
 				words += space ? " " : char;
 				at.push({ node, offset });
 			}
 		} else if (node.type === "element" && node.tagName !== "pre") {
-			for (const child of node.children) visit(child);
+			for (const child of node.children) {
+				visit(child);
+			}
 		}
 	};
-	for (const child of element.children) visit(child);
+	for (const child of element.children) {
+		visit(child);
+	}
 	return { words, at };
 };
 
@@ -216,7 +230,9 @@ const flatten = (
 const underline = (passage: HastElement, quote: string, key: string, className: string) => {
 	const { words, at } = flatten(passage);
 	const start = words.indexOf(quote);
-	if (start === -1) return;
+	if (start === -1) {
+		return;
+	}
 	const covered = new Map<HastText, { from: number; to: number }>();
 	for (const { node, offset } of at.slice(start, start + quote.length)) {
 		const was = covered.get(node);
@@ -224,7 +240,9 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
 	}
 	const split = (node: HastText): Array<HastNode> => {
 		const part = covered.get(node);
-		if (part === undefined) return [node];
+		if (part === undefined) {
+			return [node];
+		}
 		return [
 			...(part.from > 0 ? [{ type: "text" as const, value: node.value.slice(0, part.from) }] : []),
 			{
@@ -240,8 +258,12 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
 	};
 	const visit = (element: HastElement) => {
 		element.children = element.children.flatMap((child) => {
-			if (child.type === "text") return split(child);
-			if (child.type === "element" && child.tagName !== "pre") visit(child);
+			if (child.type === "text") {
+				return split(child);
+			}
+			if (child.type === "element" && child.tagName !== "pre") {
+				visit(child);
+			}
 			return [child];
 		});
 	};
@@ -262,11 +284,19 @@ export const marking =
 		const root = tree as { children: Array<HastNode> };
 		const passages: Array<{ readonly element: HastElement; readonly depth: number }> = [];
 		const collect = (node: HastNode, depth: number) => {
-			if (node.type !== "element" || node.tagName === "pre") return;
-			if (PASSAGES.has(node.tagName)) passages.push({ element: node, depth });
-			for (const child of node.children) collect(child, depth + 1);
+			if (node.type !== "element" || node.tagName === "pre") {
+				return;
+			}
+			if (PASSAGES.has(node.tagName)) {
+				passages.push({ element: node, depth });
+			}
+			for (const child of node.children) {
+				collect(child, depth + 1);
+			}
 		};
-		for (const child of root.children) collect(child, 0);
+		for (const child of root.children) {
+			collect(child, 0);
+		}
 		const elsewhere: Array<string> = [];
 		for (const { key, quote } of marks) {
 			const words = collapse(quote);

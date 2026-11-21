@@ -59,7 +59,9 @@ function ResizeHandle({
 		setDragging(true);
 	};
 	const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-		if (drag.current !== null) onResize(drag.current.width + event.clientX - drag.current.x);
+		if (drag.current !== null) {
+			onResize(drag.current.width + event.clientX - drag.current.x);
+		}
 	};
 	const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
 		drag.current = null;
@@ -67,9 +69,13 @@ function ResizeHandle({
 		setDragging(false);
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.key === "ArrowLeft") onResize(width - 16);
-		else if (event.key === "ArrowRight") onResize(width + 16);
-		else return;
+		if (event.key === "ArrowLeft") {
+			onResize(width - 16);
+		} else if (event.key === "ArrowRight") {
+			onResize(width + 16);
+		} else {
+			return;
+		}
 		event.preventDefault();
 	};
 	return (
@@ -213,7 +219,9 @@ export function Inbox({
 	// Whether the person opened the list out while it was asked to fold: it stays open for as long as
 	// it is asked, and the next ask folds it again.
 	const [openedOut, setOpenedOut] = useState(false);
-	if (openedOut && !asked) setOpenedOut(false);
+	if (openedOut && !asked) {
+		setOpenedOut(false);
+	}
 	// Search in the list's place: where it last started from (each start draws it afresh), the words
 	// it searched for last, and the ask the person opened from its results.
 	const [search, setSearch] = useState<{
@@ -262,13 +270,20 @@ export function Inbox({
 	const toggle = () => {
 		if (searching) {
 			close();
-			if (folds) return;
+			if (folds) {
+				return;
+			}
 		}
-		if (!asked) toggleFolded();
-		else if (folds) {
+		if (!asked) {
+			toggleFolded();
+		} else if (folds) {
 			setOpenedOut(true);
-			if (folded) toggleFolded();
-		} else setOpenedOut(false);
+			if (folded) {
+				toggleFolded();
+			}
+		} else {
+			setOpenedOut(false);
+		}
 	};
 	const searchState: SearchState = {
 		open: searching,
@@ -438,7 +453,9 @@ export function Inbox({
  */
 function InsteadOfAsk({ children }: { readonly children: ReactNode }) {
 	const wide = useWide();
-	if (wide) return children;
+	if (wide) {
+		return children;
+	}
 	return (
 		<div className="flex w-full flex-1 flex-col px-5">
 			<PhoneBar />

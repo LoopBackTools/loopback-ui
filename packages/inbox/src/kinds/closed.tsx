@@ -130,7 +130,9 @@ function LastWords({ ask, spaced = false }: { readonly ask: KnownAsk; readonly s
 	const me = useMe();
 	const now = useNow();
 	const said = lastWords(ask);
-	if (said === undefined) return null;
+	if (said === undefined) {
+		return null;
+	}
 	return (
 		<div className={`flex gap-3.5 pt-[22px] ${RULE} ${spaced ? "mt-6 md:mt-7" : ""}`}>
 			<Avatar actor={said.who} me={me} large />

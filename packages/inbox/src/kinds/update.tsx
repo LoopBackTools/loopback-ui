@@ -147,7 +147,9 @@ export function UpdateView({
 	readonly ask: UpdateAsk;
 	readonly onReplied: () => void;
 }) {
-	if (ask.status === "awaiting_human") return <Unread ask={ask} onReplied={onReplied} />;
+	if (ask.status === "awaiting_human") {
+		return <Unread ask={ask} onReplied={onReplied} />;
+	}
 	return (
 		<Frame>
 			<Said ask={ask} />
@@ -186,13 +188,17 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	};
 	// With no words yet, Ask back takes the person to the box to write them, as on every ask.
 	const askBack = () => {
-		if (!ask.waiting) return;
+		if (!ask.waiting) {
+			return;
+		}
 		if (words === "") {
 			box.current?.focus();
 			return;
 		}
 		void send("ask", { outcome: "follow_up", question: words }).then((went) => {
-			if (went) setQuestion("");
+			if (went) {
+				setQuestion("");
+			}
 		});
 	};
 	useSendKey(asking ? askBack : decide ? read : null, busy);

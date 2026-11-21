@@ -41,7 +41,9 @@ export function Page({
 			<div className="flex flex-col pt-6">{children}</div>
 		</>
 	);
-	if (use(InAppContext)) return <Sheet>{body}</Sheet>;
+	if (use(InAppContext)) {
+		return <Sheet>{body}</Sheet>;
+	}
 	return (
 		// On a wide screen the page sits on the canvas's ground, as the inbox does; a phone's is Kumo's
 		// canvas colour.
@@ -154,10 +156,14 @@ export const commandParts = (command: string): Array<string> => {
 			if (next !== undefined && !next.startsWith("-")) {
 				parts.push(`${token} ${next}`);
 				at++;
-			} else parts.push(token);
+			} else {
+				parts.push(token);
+			}
 		} else if (!seenFlag && parts.length > 0) {
 			parts[parts.length - 1] = `${parts[parts.length - 1]} ${token}`;
-		} else parts.push(token);
+		} else {
+			parts.push(token);
+		}
 	}
 	return parts;
 };
@@ -175,7 +181,9 @@ export function CopyBox({
 }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
-		if (!copied) return undefined;
+		if (!copied) {
+			return undefined;
+		}
 		const timer = setTimeout(() => setCopied(false), 2000);
 		return () => clearTimeout(timer);
 	}, [copied]);

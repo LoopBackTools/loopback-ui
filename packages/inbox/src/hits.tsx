@@ -22,7 +22,9 @@ const HIT = "font-bold text-(--loopback-hit,#ffffff)";
  */
 export function Marked({ text, lit = true }: { readonly text: string; readonly lit?: boolean }) {
 	const hits = useHits();
-	if (hits === null) return text;
+	if (hits === null) {
+		return text;
+	}
 	return placed(marked(text, hits)).map((part) =>
 		part.hit ? (
 			<strong key={part.at} data-hit="" className={lit ? HIT : "font-bold"}>
@@ -69,8 +71,12 @@ export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object)
 		);
 	const visit = (element: { children: Array<HastNode> }) => {
 		element.children = element.children.flatMap((child): Array<HastNode> => {
-			if (child.type === "text") return split(child.value);
-			if (child.type === "element" && !CODE.has(child.tagName)) visit(child);
+			if (child.type === "text") {
+				return split(child.value);
+			}
+			if (child.type === "element" && !CODE.has(child.tagName)) {
+				visit(child);
+			}
 			return [child];
 		});
 	};

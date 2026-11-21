@@ -80,7 +80,9 @@ const held = <A,>(initial: A) => {
 	return {
 		set: (next: A) => {
 			value = next;
-			for (const listener of listeners) listener();
+			for (const listener of listeners) {
+				listener();
+			}
 		},
 		use: () =>
 			useSyncExternalStore(

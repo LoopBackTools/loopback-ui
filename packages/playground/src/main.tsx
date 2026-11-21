@@ -50,9 +50,13 @@ let snapshot = read();
 const listeners = new Set<() => void>();
 const changed = () => {
 	snapshot = read();
-	for (const listener of listeners) listener();
+	for (const listener of listeners) {
+		listener();
+	}
 };
-for (const space of spaces) space.playground.onChange(changed);
+for (const space of spaces) {
+	space.playground.onChange(changed);
+}
 
 const useList = () =>
 	useSyncExternalStore(
@@ -89,9 +93,13 @@ const sidebarClient: InboxClient | undefined =
 			})();
 
 const clientOf = (workspace: string): InboxClient => {
-	if (workspace === "boards" && sidebarClient !== undefined) return sidebarClient;
+	if (workspace === "boards" && sidebarClient !== undefined) {
+		return sidebarClient;
+	}
 	const space = spaces.find((each) => each.summary.id === workspace) ?? spaces[0];
-	if (space === undefined) throw new Error("The playground has no workspaces.");
+	if (space === undefined) {
+		throw new Error("The playground has no workspaces.");
+	}
 	return space.playground.client;
 };
 
@@ -107,7 +115,9 @@ Object.assign(window, { loopbackPlayground: { raise: spaces[0]?.playground.raise
  */
 function Passkey({ workspace }: { readonly workspace: string }) {
 	const [shown, setShown] = useState(true);
-	if (!shown || BOARD_WORKSPACES.has(workspace)) return null;
+	if (!shown || BOARD_WORKSPACES.has(workspace)) {
+		return null;
+	}
 	return (
 		<Notice
 			icon={<Key size={18} />}
@@ -192,7 +202,9 @@ if (new URLSearchParams(location.search).get("mode") === "light") {
 }
 
 const root = document.getElementById("root");
-if (root === null) throw new Error("index.html has no #root element.");
+if (root === null) {
+	throw new Error("index.html has no #root element.");
+}
 
 createRoot(root).render(
 	<StrictMode>

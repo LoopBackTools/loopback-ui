@@ -36,8 +36,9 @@ export const useNotifications = () => {
 	const [permission, setPermission] = useState<Permission>(permissionNow);
 	const [wanted, setWanted] = useState(readNotify);
 	useEffect(() => {
-		if (permission === "unsupported" || navigator.permissions?.query === undefined)
+		if (permission === "unsupported" || navigator.permissions?.query === undefined) {
 			return undefined;
+		}
 		let status: PermissionStatus | undefined;
 		const changed = () => setPermission(permissionNow());
 		void navigator.permissions
@@ -53,7 +54,9 @@ export const useNotifications = () => {
 	}, [permission]);
 	const enabled = wanted && permission === "granted";
 	const toggle = async () => {
-		if (permission === "unsupported") return;
+		if (permission === "unsupported") {
+			return;
+		}
 		if (enabled) {
 			storeNotify(false);
 			setWanted(false);
@@ -64,7 +67,9 @@ export const useNotifications = () => {
 				? await Notification.requestPermission()
 				: Notification.permission;
 		setPermission(answer);
-		if (answer !== "granted") return;
+		if (answer !== "granted") {
+			return;
+		}
 		storeNotify(true);
 		setWanted(true);
 	};
@@ -125,26 +130,38 @@ export const useAttention = (inbox: InboxState, notify: boolean, open: (ask: Ask
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;
 	}, [waiting.length]);
 	useEffect(() => {
-		if (inbox.status !== "live") return;
+		if (inbox.status !== "live") {
+			return;
+		}
 		const keys = new Set(waiting.map(askKey));
 		for (const [key, note] of shown.current) {
-			if (keys.has(key)) continue;
+			if (keys.has(key)) {
+				continue;
+			}
 			note.close();
 			shown.current.delete(key);
 		}
 		const previous = seen.current;
 		seen.current = keys;
-		if (previous === null || !notify || !away()) return;
+		if (previous === null || !notify || !away()) {
+			return;
+		}
 		for (const ask of waiting) {
-			if (previous.has(askKey(ask))) continue;
+			if (previous.has(askKey(ask))) {
+				continue;
+			}
 			const note = raise(ask, open);
-			if (note !== null) shown.current.set(askKey(ask), note);
+			if (note !== null) {
+				shown.current.set(askKey(ask), note);
+			}
 		}
 	}, [inbox.status, waiting, notify, open]);
 	useEffect(() => {
 		const notes = shown.current;
 		return () => {
-			for (const note of notes.values()) note.close();
+			for (const note of notes.values()) {
+				note.close();
+			}
 			notes.clear();
 		};
 	}, []);

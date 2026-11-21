@@ -76,7 +76,9 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		calls.push(url);
-		if (!new URL(url).pathname.endsWith("/reply")) return new Response(null, { status: 404 });
+		if (!new URL(url).pathname.endsWith("/reply")) {
+			return new Response(null, { status: 404 });
+		}
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		return Response.json({ ...action, status: "closed" });
 	});

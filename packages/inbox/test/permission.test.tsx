@@ -126,7 +126,9 @@ beforeEach(() => {
 				? new Response(null, { status: 404 })
 				: Response.json({ space: "acme", actor: reader, credential: "person" });
 		}
-		if (!url.includes("/reply")) return new Response(null, { status: 404 });
+		if (!url.includes("/reply")) {
+			return new Response(null, { status: 404 });
+		}
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		if (down) {
 			return Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 });

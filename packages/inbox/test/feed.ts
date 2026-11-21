@@ -29,7 +29,9 @@ export class FeedSocket {
 
 	close() {
 		this.readyState = 3;
-		for (const listener of this.listeners.get("close") ?? []) listener({});
+		for (const listener of this.listeners.get("close") ?? []) {
+			listener({});
+		}
 	}
 
 	frame(value: unknown) {
@@ -40,7 +42,9 @@ export class FeedSocket {
 
 	static of(feed: string): FeedSocket {
 		const socket = FeedSocket.opened.findLast((each) => each.feed === feed);
-		if (socket === undefined) throw new Error(`No socket follows the ${feed} feed.`);
+		if (socket === undefined) {
+			throw new Error(`No socket follows the ${feed} feed.`);
+		}
 		return socket;
 	}
 }

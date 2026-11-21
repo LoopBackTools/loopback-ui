@@ -13,15 +13,21 @@ import { reloadPage } from "./page.ts";
 export function UpdateBanner() {
 	const update = useUpdate();
 	useEffect(() => {
-		if (update !== "required") return undefined;
+		if (update !== "required") {
+			return undefined;
+		}
 		const whenHidden = () => {
-			if (document.visibilityState === "hidden") reloadPage();
+			if (document.visibilityState === "hidden") {
+				reloadPage();
+			}
 		};
 		whenHidden();
 		document.addEventListener("visibilitychange", whenHidden);
 		return () => document.removeEventListener("visibilitychange", whenHidden);
 	}, [update]);
-	if (update === "none") return null;
+	if (update === "none") {
+		return null;
+	}
 	return (
 		<Banner
 			size="sm"

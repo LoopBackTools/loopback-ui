@@ -39,10 +39,14 @@ const KEPT = 32;
 
 const wordsOf = (text: string): string => {
 	const kept = readText.get(text);
-	if (kept !== undefined) return kept;
+	if (kept !== undefined) {
+		return kept;
+	}
 	const words = plainText(text);
 	readText.set(text, words);
-	if (readText.size > KEPT) readText.delete(readText.keys().next().value ?? text);
+	if (readText.size > KEPT) {
+		readText.delete(readText.keys().next().value ?? text);
+	}
 	return words;
 };
 
@@ -55,9 +59,15 @@ const depthIn = (block: Block | undefined, on: Anchor): number => {
 	if (on.quote !== undefined && block?.type === "markdown") {
 		return Math.max(wordsOf(block.text).indexOf(on.quote.replace(/\s+/g, " ").trim()), 0);
 	}
-	if (on.lines !== undefined) return on.lines.start;
-	if (on.time !== undefined) return on.time;
-	if (on.point !== undefined) return on.point.y;
+	if (on.lines !== undefined) {
+		return on.lines.start;
+	}
+	if (on.time !== undefined) {
+		return on.time;
+	}
+	if (on.point !== undefined) {
+		return on.point.y;
+	}
 	return -1;
 };
 
@@ -101,8 +111,12 @@ export const commentsOf = (
 	const all = [...sent, ...own];
 	const depth = new Map(all.map((each) => [each.id, depthIn(content[each.on.block - 1], each.on)]));
 	return all.toSorted((a, b) => {
-		if (a.sits !== b.sits) return a.sits ? -1 : 1;
-		if (!a.sits) return a.round - b.round;
+		if (a.sits !== b.sits) {
+			return a.sits ? -1 : 1;
+		}
+		if (!a.sits) {
+			return a.round - b.round;
+		}
 		return a.on.block - b.on.block || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0);
 	});
 };
@@ -115,7 +129,9 @@ export const pinsOf = (comments: ReadonlyArray<Placed>): ReadonlyMap<string, num
 	const numbers = new Map<string, number>();
 	const counts = new Map<number, number>();
 	for (const each of comments) {
-		if (each.done || !each.sits || each.on.point === undefined) continue;
+		if (each.done || !each.sits || each.on.point === undefined) {
+			continue;
+		}
 		const next = (counts.get(each.on.block) ?? 0) + 1;
 		counts.set(each.on.block, next);
 		numbers.set(each.id, next);
@@ -258,7 +274,9 @@ export function Listed({
 }) {
 	const rounds = new Map<number, Array<Placed>>();
 	for (const each of comments) {
-		if (each.sits) continue;
+		if (each.sits) {
+			continue;
+		}
 		rounds.set(each.round, [...(rounds.get(each.round) ?? []), each]);
 	}
 	return (
@@ -303,7 +321,9 @@ const useCommentTabs = (
 		["resolved", "Resolved", counts.resolved],
 	];
 	const move = (event: KeyboardEvent<HTMLButtonElement>) => {
-		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+			return;
+		}
 		event.preventDefault();
 		const next: Tab = tab === "open" ? "resolved" : "open";
 		choose(next);

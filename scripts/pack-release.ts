@@ -25,9 +25,13 @@ export const packReleaseAt = async (
 	pack: (options: PackOptions) => Promise<unknown> = packRelease,
 ): Promise<void> => {
 	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
-	if (server === undefined) throw new PackRefusal("vendor/SOURCE pins no server line");
+	if (server === undefined) {
+		throw new PackRefusal("vendor/SOURCE pins no server line");
+	}
 	const refused = releaseRefusal(server);
-	if (refused !== undefined) throw new PackRefusal(refused);
+	if (refused !== undefined) {
+		throw new PackRefusal(refused);
+	}
 	await pack(uiLine(root));
 };
 
@@ -35,7 +39,9 @@ if (import.meta.main) {
 	try {
 		await packReleaseAt(resolve(import.meta.dirname, ".."));
 	} catch (error) {
-		if (!(error instanceof PackRefusal)) throw error;
+		if (!(error instanceof PackRefusal)) {
+			throw error;
+		}
 		console.error(`pack-release: ${error.message}`);
 		process.exitCode = 1;
 	}

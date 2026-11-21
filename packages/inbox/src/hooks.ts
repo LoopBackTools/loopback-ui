@@ -42,7 +42,9 @@ export const nextAfter = (queue: ReadonlyArray<Ask>, current: AskRef): AskRef | 
  * snoozed ask opens by itself.
  */
 export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): AskRef | null => {
-	if (picked !== null) return picked;
+	if (picked !== null) {
+		return picked;
+	}
 	const top = inbox.open.find((ask) => needsYou(ask, now));
 	return top === undefined ? null : refOf(top);
 };
@@ -132,8 +134,11 @@ export const useSidebarCollapsed = () => {
 	const toggle = () => {
 		setCollapsed((was) => {
 			try {
-				if (was) localStorage.removeItem(COLLAPSED_KEY);
-				else localStorage.setItem(COLLAPSED_KEY, "yes");
+				if (was) {
+					localStorage.removeItem(COLLAPSED_KEY);
+				} else {
+					localStorage.setItem(COLLAPSED_KEY, "yes");
+				}
 			} catch {
 				// Remembered for this tab only.
 			}
@@ -178,10 +183,16 @@ export const useSnoozedOpen = () => useFold("loopback.snoozed", true);
 /** "now", "5 min", "3 hr", "2 d". */
 export const age = (iso: string, now: number): string => {
 	const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
-	if (minutes < 1) return "now";
-	if (minutes < 60) return `${minutes} min`;
+	if (minutes < 1) {
+		return "now";
+	}
+	if (minutes < 60) {
+		return `${minutes} min`;
+	}
 	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return `${hours} hr`;
+	if (hours < 24) {
+		return `${hours} hr`;
+	}
 	return `${Math.floor(hours / 24)} d`;
 };
 
@@ -198,9 +209,13 @@ const LONGEST_WAIT = 2_147_483_647;
 const nextWake = (asks: ReadonlyArray<Ask>, now: number): number | undefined => {
 	let soonest: number | undefined;
 	for (const ask of asks) {
-		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) continue;
+		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) {
+			continue;
+		}
 		const wakes = Date.parse(ask.snoozedUntil);
-		if (soonest === undefined || wakes < soonest) soonest = wakes;
+		if (soonest === undefined || wakes < soonest) {
+			soonest = wakes;
+		}
 	}
 	return soonest;
 };
@@ -220,7 +235,9 @@ const clock = {
 /** Moves the clock to now, and everything drawn with it. */
 const tick = () => {
 	clock.now = Date.now();
-	for (const listener of clock.listeners) listener();
+	for (const listener of clock.listeners) {
+		listener();
+	}
 };
 
 /**
@@ -232,11 +249,17 @@ const tick = () => {
  */
 const subscribe = (listener: () => void) => {
 	clock.listeners.add(listener);
-	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1_000) tick();
-	if (clock.ticking === undefined) clock.ticking = setInterval(tick, 30_000);
+	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1_000) {
+		tick();
+	}
+	if (clock.ticking === undefined) {
+		clock.ticking = setInterval(tick, 30_000);
+	}
 	return () => {
 		clock.listeners.delete(listener);
-		if (clock.listeners.size > 0) return;
+		if (clock.listeners.size > 0) {
+			return;
+		}
 		clearInterval(clock.ticking);
 		clock.ticking = undefined;
 	};
@@ -249,13 +272,16 @@ const subscribe = (listener: () => void) => {
 const scheduleWake = () => {
 	clearTimeout(clock.waking);
 	clock.waking = undefined;
-	if (clock.wakes.size === 0) return;
+	if (clock.wakes.size === 0) {
+		return;
+	}
 	const soonest = Math.min(...clock.wakes.values());
 	const wait = () => {
 		clock.waking = setTimeout(
 			() => {
-				if (Date.now() < soonest) wait();
-				else {
+				if (Date.now() < soonest) {
+					wait();
+				} else {
 					clock.waking = undefined;
 					tick();
 				}
@@ -280,7 +306,9 @@ export const useNow = (asks: ReadonlyArray<Ask> = []): number => {
 	);
 	const wakes = nextWake(asks, now);
 	useEffect(() => {
-		if (wakes === undefined) return undefined;
+		if (wakes === undefined) {
+			return undefined;
+		}
 		const caller = {};
 		clock.wakes.set(caller, wakes);
 		scheduleWake();

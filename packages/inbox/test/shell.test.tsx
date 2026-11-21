@@ -41,13 +41,17 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami")
+		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
-		if (path === "/asks" && url.searchParams.has("query"))
+		}
+		if (path === "/asks" && url.searchParams.has("query")) {
 			return Response.json({ items: [...found] });
+		}
 		const id = /^\/asks\/([^/]+)\/reply$/.exec(path)?.[1];
 		const ask = found.find((each) => each.id === id);
-		if (ask !== undefined && init?.method === "POST") return Response.json(replied(ask));
+		if (ask !== undefined && init?.method === "POST") {
+			return Response.json(replied(ask));
+		}
 		return Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
 	});
 });

@@ -128,7 +128,9 @@ export function ActionView({
 	readonly ask: ActionAsk;
 	readonly onReplied: () => void;
 }) {
-	if (ask.status === "awaiting_human") return <Doing ask={ask} onReplied={onReplied} />;
+	if (ask.status === "awaiting_human") {
+		return <Doing ask={ask} onReplied={onReplied} />;
+	}
 	return <Settled ask={ask} />;
 }
 
@@ -173,7 +175,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const focusBox = useRef(false);
 	useEffect(() => {
-		if (!focusBox.current) return;
+		if (!focusBox.current) {
+			return;
+		}
 		focusBox.current = false;
 		box.current?.focus();
 	});
@@ -187,7 +191,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		untick();
 	};
 	const reply = async (key: string, body: ReplyBody, after: () => void) => {
-		if (await send(key, body)) after();
+		if (await send(key, body)) {
+			after();
+		}
 	};
 	const done = () =>
 		void reply(
@@ -196,7 +202,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 			clear,
 		);
 	const cantDo = () => {
-		if (words === "") return;
+		if (words === "") {
+			return;
+		}
 		void reply("cant", { outcome: "cant_do", version: ask.version, reason: words }, clear);
 	};
 	const askBack = () => {

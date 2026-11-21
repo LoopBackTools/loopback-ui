@@ -21,7 +21,9 @@ const vendoring = (version: string): string => {
 
 const roots: Array<string> = [];
 afterEach(() => {
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 describe("pnpm pack:release's entry", () => {

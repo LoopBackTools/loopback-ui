@@ -11,9 +11,13 @@ const UNENDED = "\n";
  * made only where one side ends in one and the other doesn't.
  */
 const linesOf = (text: string, marked: boolean): ReadonlyArray<string> => {
-	if (text === "") return [];
+	if (text === "") {
+		return [];
+	}
 	const lines = text.split("\n");
-	if (lines.at(-1) === "") return lines.slice(0, -1);
+	if (lines.at(-1) === "") {
+		return lines.slice(0, -1);
+	}
 	return marked ? [...lines.slice(0, -1), `${lines.at(-1) ?? ""}${UNENDED}`] : lines;
 };
 
@@ -50,8 +54,12 @@ type Row = readonly [" " | "-" | "+", string];
 const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): ReadonlyArray<Row> => {
 	const rows: Array<Row> = [];
 	if (old.length * next.length > MOST_COMPARED) {
-		for (const line of old) rows.push(["-", line]);
-		for (const line of next) rows.push(["+", line]);
+		for (const line of old) {
+			rows.push(["-", line]);
+		}
+		for (const line of next) {
+			rows.push(["+", line]);
+		}
 		return rows;
 	}
 	// longest[i * width + j]: the longest common run of old from line i and next from line j.
@@ -82,8 +90,12 @@ const middleOf = (old: ReadonlyArray<string>, next: ReadonlyArray<string>): Read
 			j++;
 		}
 	}
-	for (; i < old.length; i++) rows.push(["-", old[i] ?? ""]);
-	for (; j < next.length; j++) rows.push(["+", next[j] ?? ""]);
+	for (; i < old.length; i++) {
+		rows.push(["-", old[i] ?? ""]);
+	}
+	for (; j < next.length; j++) {
+		rows.push(["+", next[j] ?? ""]);
+	}
 	return rows;
 };
 
@@ -107,7 +119,9 @@ export const replaceDiff = (before: string, after: string, path: string): string
 	const old = linesOf(before, breaks);
 	const next = linesOf(after, breaks);
 	let start = 0;
-	while (start < old.length && start < next.length && old[start] === next[start]) start++;
+	while (start < old.length && start < next.length && old[start] === next[start]) {
+		start++;
+	}
 	let end = 0;
 	while (
 		end < old.length - start &&

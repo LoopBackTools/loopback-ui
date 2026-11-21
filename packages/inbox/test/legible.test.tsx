@@ -35,7 +35,9 @@ let widest = Number.POSITIVE_INFINITY;
 /** How many pixels one of a drawing's units is drawn at. */
 const drawnAt = (svg: SVGSVGElement) => {
 	const viewBox = svg.getAttribute("viewBox");
-	if (viewBox === null) return 1;
+	if (viewBox === null) {
+		return 1;
+	}
 	const width = Number.parseFloat(svg.style.width);
 	return Math.min(Number.isNaN(width) ? laidOut : width, widest) / Number(viewBox.split(" ")[2]);
 };
@@ -64,8 +66,12 @@ beforeEach(() => {
 		() => (laid ? [{ width: 100, height: 20 }] : []) as unknown as DOMRectList,
 	);
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-		if (!laid) return { width: 0, height: 0, x: 0, y: 0 } as DOMRect;
-		if (this.localName !== "svg") return { width: 100, height: 20, x: 0, y: 0 } as DOMRect;
+		if (!laid) {
+			return { width: 0, height: 0, x: 0, y: 0 } as DOMRect;
+		}
+		if (this.localName !== "svg") {
+			return { width: 100, height: 20, x: 0, y: 0 } as DOMRect;
+		}
 		const { style } = this as SVGSVGElement;
 		const width = Number.parseFloat(style.width) || laidOut;
 		return { width, height: Number.parseFloat(style.height) || width / 5, x: 0, y: 0 } as DOMRect;
@@ -127,7 +133,9 @@ const drawn = async (
 
 /** Tells `Diagram` its box changed, as the browser would, and lets it measure again. */
 const resized = async () => {
-	for (const changed of observers) changed([], {} as ResizeObserver);
+	for (const changed of observers) {
+		changed([], {} as ResizeObserver);
+	}
 	await settle();
 };
 
@@ -246,8 +254,12 @@ it("gives a drawing with no viewBox one from what it draws, so measuring it agai
 	const svg = await drawn('<text style="font-size: 10px">small</text>', 'width="300" height="100"');
 	expect(svg?.getAttribute("viewBox")).toBe("0 0 100 20");
 	expect(svg?.style.width).toBe("140px");
-	if (svg === undefined || svg === null) return;
-	for (let again = 0; again < 3; again += 1) legible(svg);
+	if (svg === undefined || svg === null) {
+		return;
+	}
+	for (let again = 0; again < 3; again += 1) {
+		legible(svg);
+	}
 	await resized();
 	expect(svg.style.width).toBe("140px");
 	expect(svg.style.height).toBe("28px");

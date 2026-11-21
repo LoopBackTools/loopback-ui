@@ -64,7 +64,9 @@ export function Frame({
 				)}
 			</div>
 		);
-		if (aside === undefined) return card;
+		if (aside === undefined) {
+			return card;
+		}
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
 			<div className="flex min-h-0 flex-1 gap-3">
@@ -223,7 +225,9 @@ function LiveChip() {
 const endedWith = (ask: KnownAsk, reply: Reply): string => {
 	switch (reply.outcome) {
 		case "answered":
-			if (isPermission(ask)) return allowsCall(reply) ? "allowed this" : "denied this";
+			if (isPermission(ask)) {
+				return allowsCall(reply) ? "allowed this" : "denied this";
+			}
 			return "answered";
 		case "approved":
 			return "approved";
@@ -254,7 +258,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
 	const me = useMe();
 	const ending = endingOf(ask);
-	if (ending === null) return null;
+	if (ending === null) {
+		return null;
+	}
 	const when = whenLabel(ending.at, new Date(now));
 	// A permission prompt denied is no success: it is marked with Deny's barred circle, as its
 	// answer is under the call.
@@ -324,7 +330,9 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 			</span>
 		);
 	}
-	if (ask.status === "closed") return <Ended ask={ask} />;
+	if (ask.status === "closed") {
+		return <Ended ask={ask} />;
+	}
 	return (
 		<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-medium text-kumo-subtle">
 			<WaitingDot tone="quiet" />
@@ -396,7 +404,9 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
 	const me = useMe();
 	const change = lastChange(ask);
-	if (change === undefined) return null;
+	if (change === undefined) {
+		return null;
+	}
 	const cant = cantBefore(ask);
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">

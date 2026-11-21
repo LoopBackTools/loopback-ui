@@ -354,8 +354,11 @@ describe("a box to copy from", () => {
 			expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
 		} finally {
 			process.off("unhandledRejection", failed);
-			if (had === undefined) Reflect.deleteProperty(navigator, "clipboard");
-			else Object.defineProperty(navigator, "clipboard", had);
+			if (had === undefined) {
+				Reflect.deleteProperty(navigator, "clipboard");
+			} else {
+				Object.defineProperty(navigator, "clipboard", had);
+			}
 		}
 	});
 });

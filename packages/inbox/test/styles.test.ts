@@ -52,8 +52,9 @@ const offenders = async (
 		const text = await readFile(file, "utf8");
 		const lines = (stripComments ? withoutComments(text) : text).split("\n");
 		for (const [index, line] of lines.entries()) {
-			if (pattern.test(line))
+			if (pattern.test(line)) {
 				found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
+			}
 		}
 	}
 	return found;
@@ -73,7 +74,9 @@ const sizesUnder14 = async (): Promise<ReadonlyArray<string>> => {
 			const small = sizes.some((size) =>
 				[...line.matchAll(size)].some((match) => Number(match[1]) < 14),
 			);
-			if (small) found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
+			if (small) {
+				found.push(`${relative(packages, file)}:${index + 1}: ${line.trim()}`);
+			}
 		}
 	}
 	return found;

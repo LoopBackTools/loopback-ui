@@ -396,7 +396,9 @@ export const resolverOf = (
 	me: string | undefined,
 ): string | undefined => {
 	const last = note.turns.findLast((turn) => (turn.author === "agent" ? turn.done : turn.resolved));
-	if (last === undefined) return undefined;
+	if (last === undefined) {
+		return undefined;
+	}
 	return last.author === "agent" ? asker(ask, me) : nameOf(last.by);
 };
 
@@ -435,7 +437,9 @@ function CommentBox({
 	return (
 		<textarea
 			ref={(element) => {
-				if (element !== null) fit(element, 8 * 24 + 22);
+				if (element !== null) {
+					fit(element, 8 * 24 + 22);
+				}
 			}}
 			// It opens because the person asked to write in it.
 			autoFocus={focus}
@@ -473,11 +477,16 @@ function Composer({
 	const { composing, setComposing } = use(ComposingContext);
 	const ready = hasWords(note.text);
 	const save = () => {
-		if (ready) setComposing(null);
+		if (ready) {
+			setComposing(null);
+		}
 	};
 	const cancel = () => {
-		if (composing?.was == null) draft.drop(note.key);
-		else draft.write(note.key, composing.was);
+		if (composing?.was == null) {
+			draft.drop(note.key);
+		} else {
+			draft.write(note.key, composing.was);
+		}
 		setComposing(null);
 	};
 	return (
@@ -848,7 +857,9 @@ export function DroppedNotice({
 	readonly ask: ReviewAsk;
 	readonly notes: ReadonlyArray<DraftNote>;
 }) {
-	if (notes.length === 0) return null;
+	if (notes.length === 0) {
+		return null;
+	}
 	return (
 		// A notice that the review changed under the person's draft: `output` is for a calculation's
 		// result, which this isn't.

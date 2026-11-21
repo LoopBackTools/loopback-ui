@@ -63,10 +63,14 @@ export function verdictOf(
 		...(comment === "" ? {} : { comment }),
 		...(notes.length === 0 ? {} : { notes }),
 	};
-	if (outcome === "approved") return { outcome, ...said };
+	if (outcome === "approved") {
+		return { outcome, ...said };
+	}
 	const replies = draft.replies.flatMap((reply) => {
 		const text = reply.text.trim();
-		if (text === "" && !reply.resolved) return [];
+		if (text === "" && !reply.resolved) {
+			return [];
+		}
 		return [
 			{
 				note: reply.note,
@@ -89,7 +93,9 @@ const listed = (ids: ReadonlyArray<string>): string =>
  */
 export const approvalProblem = (draft: ReviewDraft, changes: string): string | null => {
 	const worded = draft.replies.filter((reply) => hasWords(reply.text)).map((reply) => reply.note);
-	if (worded.length === 0) return null;
+	if (worded.length === 0) {
+		return null;
+	}
 	return worded.length === 1
 		? `Your reply on ${listed(worded)} goes with ${changes}.`
 		: `Your replies on ${listed(worded)} go with ${changes}.`;
@@ -126,17 +132,25 @@ const heldAt = (
 		fits(block) ? (block === note.on.block ? note.on : { ...note.on, block }) : undefined;
 	const { quote, lines, point, time, region } = note.on;
 	if (quote !== undefined) {
-		if (fits(note.on.block)) return note.on;
+		if (fits(note.on.block)) {
+			return note.on;
+		}
 		const found = content.findIndex((_, index) => fits(index + 1));
 		return found === -1 ? undefined : at(found + 1);
 	}
 	const was = before?.[note.on.block - 1];
 	const here = content[note.on.block - 1];
 	// The part as it was, wherever it is now: in its place first.
-	if (here !== undefined && unchanged(was, here)) return at(note.on.block);
+	if (here !== undefined && unchanged(was, here)) {
+		return at(note.on.block);
+	}
 	const moved = content.findIndex((block) => unchanged(was, block));
-	if (moved !== -1) return at(moved + 1);
-	if (region !== undefined && here?.type === "diagram") return at(note.on.block);
+	if (moved !== -1) {
+		return at(moved + 1);
+	}
+	if (region !== undefined && here?.type === "diagram") {
+		return at(note.on.block);
+	}
 	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
 		return before === undefined || was?.type === here?.type ? at(note.on.block) : undefined;
 	}
@@ -176,9 +190,15 @@ const keptAnchor = (kept: unknown): Anchor | undefined => {
 		return undefined;
 	}
 	const { quote, lines, region, point, time } = kept;
-	if (quote !== undefined && typeof quote !== "string") return undefined;
-	if (region !== undefined && typeof region !== "string") return undefined;
-	if (time !== undefined && !isNumber(time)) return undefined;
+	if (quote !== undefined && typeof quote !== "string") {
+		return undefined;
+	}
+	if (region !== undefined && typeof region !== "string") {
+		return undefined;
+	}
+	if (time !== undefined && !isNumber(time)) {
+		return undefined;
+	}
 	if (
 		lines !== undefined &&
 		!(
@@ -204,7 +224,9 @@ const keptAnchor = (kept: unknown): Anchor | undefined => {
 const keptReview =
 	(version: number) =>
 	(kept: unknown): ReviewDraft => {
-		if (!isRecord(kept)) return emptyAt(version);
+		if (!isRecord(kept)) {
+			return emptyAt(version);
+		}
 		const notes = (Array.isArray(kept.notes) ? (kept.notes as Array<unknown>) : []).flatMap(
 			(note): Array<DraftNote> => {
 				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
@@ -291,7 +313,9 @@ export const useReviewDraft = (
 	});
 	useEffect(() => {
 		// A draft kept on an earlier version is kept as the new version holds it.
-		if (kept.version !== version) keep(draft);
+		if (kept.version !== version) {
+			keep(draft);
+		}
 	});
 	const change = (next: (was: ReviewDraft) => ReviewDraft) => {
 		latest.current = next(latest.current);

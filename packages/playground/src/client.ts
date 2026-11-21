@@ -138,7 +138,9 @@ export const playgroundClient = (
 	const agentAnswers = (ref: AskRef, message: string) =>
 		setTimeout(() => {
 			const ask = asks.get(askKey(ref));
-			if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") return;
+			if (ask === undefined || ask.kind === "unknown" || ask.status !== "awaiting_agent") {
+				return;
+			}
 			const at = new Date().toISOString();
 			const entry: Entry = { author: "agent", message, at };
 			put({
@@ -247,7 +249,9 @@ export const playgroundClient = (
 
 	const wake = (ref: AskRef) =>
 		Effect.map(found(ref), (ask) => {
-			if (ask.snoozedUntil === undefined) return ask;
+			if (ask.snoozedUntil === undefined) {
+				return ask;
+			}
 			const { snoozedUntil: _, ...awake } = ask;
 			return put(awake);
 		});
@@ -257,13 +261,17 @@ export const playgroundClient = (
 			if (ask.status !== "closed") {
 				return refuse(409, "ask.open", "Only a closed ask can be archived.");
 			}
-			if (ask.archivedAt !== undefined) return Effect.succeed(ask);
+			if (ask.archivedAt !== undefined) {
+				return Effect.succeed(ask);
+			}
 			return Effect.succeed(put({ ...ask, archivedAt: new Date().toISOString() }));
 		});
 
 	const unarchive = (ref: AskRef) =>
 		Effect.map(found(ref), (ask) => {
-			if (ask.archivedAt === undefined) return ask;
+			if (ask.archivedAt === undefined) {
+				return ask;
+			}
 			const { archivedAt: _, ...kept } = ask;
 			return put(kept);
 		});
@@ -339,7 +347,9 @@ export const playgroundClient = (
 		// Every upload is the playground's own, whichever ask shows it.
 		file: (uploadId) => {
 			const path = files[uploadId];
-			if (path === undefined) return refuse(404, "not_found", `No upload ${uploadId}.`);
+			if (path === undefined) {
+				return refuse(404, "not_found", `No upload ${uploadId}.`);
+			}
 			return Effect.tryPromise({
 				try: async () => (await fetch(path)).blob(),
 				catch: () =>
@@ -377,7 +387,9 @@ export const playgroundClient = (
 	Effect.runFork(
 		Stream.runForEach(SubscriptionRef.changes(state), () =>
 			Effect.sync(() => {
-				for (const listener of listeners) listener();
+				for (const listener of listeners) {
+					listener();
+				}
 			}),
 		),
 	);

@@ -41,7 +41,9 @@ const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 /** A path as git writes it: without its `a/` or `b/`, and nothing for `/dev/null`. */
 const pathOf = (raw: string): string | undefined => {
 	const path = raw.replace(/\t.*$/, "").trim();
-	if (path === "/dev/null") return undefined;
+	if (path === "/dev/null") {
+		return undefined;
+	}
 	return path.replace(/^[ab]\//, "");
 };
 
@@ -106,12 +108,16 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 		if (raw.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true && done) {
 			const current = file !== undefined && file.hunks.length === 0 ? file : start();
 			const from = pathOf(raw.slice(4));
-			if (from !== undefined) current.from = from;
+			if (from !== undefined) {
+				current.from = from;
+			}
 			continue;
 		}
 		if (raw.startsWith("+++ ") && file !== undefined && file.hunks.length === 0) {
 			const path = pathOf(raw.slice(4));
-			if (path !== undefined) file.path = path;
+			if (path !== undefined) {
+				file.path = path;
+			}
 			continue;
 		}
 		if (file !== undefined && hunk === undefined) {
@@ -156,10 +162,14 @@ export const parseDiff = (diff: string, filename?: string): ReadonlyArray<DiffFi
 			continue;
 		}
 		const sign = raw.charAt(0);
-		if (sign !== "+" && sign !== "-" && sign !== " " && raw !== "") continue;
+		if (sign !== "+" && sign !== "-" && sign !== " " && raw !== "") {
+			continue;
+		}
 		if (hunk === undefined) {
 			// Changes with no range before them: an agent's hand-written diff. Numbered from nothing.
-			if (raw === "") continue;
+			if (raw === "") {
+				continue;
+			}
 			const current = file ?? start();
 			numbered = false;
 			hunk = { range: "", lines: [] };
@@ -213,10 +223,14 @@ export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFi
 	if (named === undefined) {
 		named = new Map();
 		read.set(diff, named);
-		if (read.size > KEPT) read.delete(read.keys().next().value ?? diff);
+		if (read.size > KEPT) {
+			read.delete(read.keys().next().value ?? diff);
+		}
 	}
 	const kept = named.get(filename);
-	if (kept !== undefined) return kept;
+	if (kept !== undefined) {
+		return kept;
+	}
 	const files = parseDiff(diff, filename);
 	named.set(filename, files);
 	return files;
@@ -229,7 +243,9 @@ export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFi
 export const hiddenBetween = (before: Hunk, after: Hunk): number => {
 	const first = RANGE.exec(before.range);
 	const second = RANGE.exec(after.range);
-	if (first === null || second === null) return 0;
+	if (first === null || second === null) {
+		return 0;
+	}
 	const [start, count] = [Number(first[3]), first[4] === undefined ? 1 : Number(first[4])];
 	const [next, nextCount] = [Number(second[3]), second[4] === undefined ? 1 : Number(second[4])];
 	const end = count === 0 ? start : start + count - 1;

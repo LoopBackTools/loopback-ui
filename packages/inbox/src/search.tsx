@@ -111,7 +111,9 @@ const requestOf = (
 	project: string | undefined,
 ): Request | null => {
 	const words = query.trim();
-	if (words === "" && project === undefined && filter === "all") return null;
+	if (words === "" && project === undefined && filter === "all") {
+		return null;
+	}
 	return {
 		...(words === "" ? {} : { query: words }),
 		...(project === undefined ? {} : { project }),
@@ -159,12 +161,16 @@ const useFound = (request: Request | null) => {
 	const runs = useRef(0);
 
 	useEffect(() => {
-		if (key === null) return undefined;
+		if (key === null) {
+			return undefined;
+		}
 		let current = true;
 		const run = ++runs.current;
 		void Effect.runPromiseExit(client.list({ ...(JSON.parse(key) as Request), limit: PAGE })).then(
 			(exit) => {
-				if (!current) return;
+				if (!current) {
+					return;
+				}
 				if (Exit.isFailure(exit)) {
 					setFound({ request: key, run, items: [], failure: reasonOf(exit.cause) });
 					return;
@@ -179,16 +185,22 @@ const useFound = (request: Request | null) => {
 	}, [key, client, remember]);
 
 	const more = useCallback(() => {
-		if (found?.request !== key || found.paging === true || found.next === undefined) return;
+		if (found?.request !== key || found.paging === true || found.next === undefined) {
+			return;
+		}
 		const { request: asked, run, items, next: before } = found;
 		setFound({ request: asked, run, items, next: before, paging: true });
 		void Effect.runPromiseExit(
 			client.list({ ...(JSON.parse(asked) as Request), before, limit: PAGE }),
 		).then((exit) => {
-			if (Exit.isSuccess(exit)) remember(exit.value.items);
+			if (Exit.isSuccess(exit)) {
+				remember(exit.value.items);
+			}
 			setFound((was) => {
 				// The person has searched again since, for something else or for the same.
-				if (was?.run !== run) return was;
+				if (was?.run !== run) {
+					return was;
+				}
 				if (Exit.isFailure(exit)) {
 					return { request: asked, run, items, next: before, failure: reasonOf(exit.cause) };
 				}
@@ -216,9 +228,13 @@ function Sentinel({ onSeen }: { readonly onSeen: () => void }) {
 	const end = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const element = end.current;
-		if (element === null || typeof IntersectionObserver === "undefined") return undefined;
+		if (element === null || typeof IntersectionObserver === "undefined") {
+			return undefined;
+		}
 		const observer = new IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting)) onSeen();
+			if (entries.some((entry) => entry.isIntersecting)) {
+				onSeen();
+			}
 		});
 		observer.observe(element);
 		return () => observer.disconnect();
@@ -399,7 +415,9 @@ function Bold({ line, lit = true }: { readonly line: Matched; readonly lit?: boo
 /** How a result ended, or "Archived" once the person archived it; an open one, whether it waits. */
 function Ending({ ask }: { readonly ask: Ask }) {
 	const ending = ask.archivedAt === undefined ? outcomeOf(ask) : "Archived";
-	if (ending === null) return <Waiting ask={ask} />;
+	if (ending === null) {
+		return <Waiting ask={ask} />;
+	}
 	return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{ending}</span>;
 }
 
@@ -529,7 +547,9 @@ export function SearchPanel() {
 	// Every project the results have brought, kept as they narrow, beside the inbox's.
 	const [seen, setSeen] = useState<ReadonlyArray<string>>([]);
 	const brought = found === null ? [] : projectsOf(found.items);
-	if (brought.some((each) => !seen.includes(each))) setSeen([...new Set([...seen, ...brought])]);
+	if (brought.some((each) => !seen.includes(each))) {
+		setSeen([...new Set([...seen, ...brought])]);
+	}
 	const projects = [
 		...new Set([
 			...projectsOf(inbox.open),
@@ -544,7 +564,9 @@ export function SearchPanel() {
 
 	// The words typed are searched for once the person stops typing.
 	useEffect(() => {
-		if (text === query) return undefined;
+		if (text === query) {
+			return undefined;
+		}
 		const timer = setTimeout(() => setQuery(text), WAIT);
 		return () => clearTimeout(timer);
 	}, [text, query, setQuery]);
@@ -572,8 +594,12 @@ export function SearchPanel() {
 				onChange={(event) => setText(event.target.value)}
 				onKeyDown={(event) => {
 					// Enter is the field's: ⌘↵ here never makes the open ask's main move.
-					if (event.key === "Enter") event.stopPropagation();
-					if (event.key !== "Escape") return;
+					if (event.key === "Enter") {
+						event.stopPropagation();
+					}
+					if (event.key !== "Escape") {
+						return;
+					}
 					event.preventDefault();
 					close();
 				}}

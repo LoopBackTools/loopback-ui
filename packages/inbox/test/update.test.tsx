@@ -110,7 +110,9 @@ beforeEach(() => {
 			return new Response(MP4, { headers: { "content-type": "video/mp4" } });
 		}
 		const id = /asks\/([^/?]+)\/reply/.exec(url)?.[1];
-		if (id === undefined) return new Response(null, { status: 404 });
+		if (id === undefined) {
+			return new Response(null, { status: 404 });
+		}
 		sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 		if (refused.has(id)) {
 			return Response.json(
@@ -142,7 +144,9 @@ const box = () => screen.getByPlaceholderText("Ask a question back");
 /** The row of a checklist an item is on, by its words. */
 const item = (words: string) => {
 	const found = screen.getByText(words).closest("li");
-	if (found === null) throw new Error(`No item reads "${words}".`);
+	if (found === null) {
+		throw new Error(`No item reads "${words}".`);
+	}
 	return found;
 };
 

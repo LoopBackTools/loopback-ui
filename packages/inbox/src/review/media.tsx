@@ -23,7 +23,9 @@ export function Caption({ children }: { readonly children: string }) {
  */
 export const useUpload = (uploadId: string): AsyncResult.AsyncResult<string, ApiError> => {
 	const shownBy = use(ShownAsk);
-	if (shownBy === null) throw new Error("An upload is drawn inside the ask that shows it.");
+	if (shownBy === null) {
+		throw new Error("An upload is drawn inside the ask that shows it.");
+	}
 	return useAtomValue(fileAtom(useClient())(uploadId, shownBy));
 };
 

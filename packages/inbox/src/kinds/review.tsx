@@ -72,9 +72,13 @@ const momentsStore = () => {
 	return {
 		set: (block: number, seconds: number) => {
 			const whole = Math.max(0, Math.floor(seconds));
-			if (moments.get(block) === whole) return;
+			if (moments.get(block) === whole) {
+				return;
+			}
 			moments.set(block, whole);
-			for (const listener of listeners) listener();
+			for (const listener of listeners) {
+				listener();
+			}
 		},
 		get: (block: number) => moments.get(block) ?? 0,
 		subscribe: (listener: () => void) => {
@@ -117,7 +121,9 @@ interface Offer {
 
 /** The selection's last line on the page, to offer a comment beside, where the browser can say. */
 const lastLineOf = (range: Range): DOMRect | undefined => {
-	if (typeof range.getClientRects !== "function") return undefined;
+	if (typeof range.getClientRects !== "function") {
+		return undefined;
+	}
 	const rects = range.getClientRects();
 	return rects.item(rects.length - 1) ?? undefined;
 };
@@ -141,12 +147,16 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 				was.quote === next.quote &&
 				was.left === next.left &&
 				was.top === next.top);
-		if (same) return;
+		if (same) {
+			return;
+		}
 		shown.current = next;
 		setOffer(next);
 	}, []);
 	useEffect(() => {
-		if (!live) return undefined;
+		if (!live) {
+			return undefined;
+		}
 		const changed = () => {
 			const selection = document.getSelection();
 			if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
@@ -204,7 +214,9 @@ const covers = (
  * names it now (`diffFiles`); in a diff of one file, or any other block, none.
  */
 const filesOf = (block: Block): ReadonlyArray<string> => {
-	if (block.type !== "diff") return [];
+	if (block.type !== "diff") {
+		return [];
+	}
 	const files = diffFiles(block.diff, block.filename);
 	return files.length > 1 ? files.map((file) => file.path) : [];
 };
@@ -274,7 +286,9 @@ export const useVerdicts = (
 			return;
 		}
 		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
-			if (went) draft.clear();
+			if (went) {
+				draft.clear();
+			}
 		});
 	};
 	return {
@@ -296,12 +310,16 @@ export const useVerdicts = (
 				return;
 			}
 			void send("ask", { outcome: "follow_up", question: words }).then((went) => {
-				if (went) draft.comment("");
+				if (went) {
+					draft.comment("");
+				}
 			});
 		},
 		dismiss: () =>
 			void send("dismiss", { outcome: "dismissed" }).then((went) => {
-				if (went) draft.clear();
+				if (went) {
+					draft.clear();
+				}
 			}),
 	};
 };
@@ -324,8 +342,12 @@ export const dockAside = ({
 	if (mode === "phone") {
 		return comments === 0 ? null : <CommentsButton count={comments} onClick={onComments} />;
 	}
-	if (count > 0) return count === 1 ? "1 comment" : `${count} comments`;
-	if (mode === "side" && open > 0) return open === 1 ? "1 open comment" : `${open} open comments`;
+	if (count > 0) {
+		return count === 1 ? "1 comment" : `${count} comments`;
+	}
+	if (mode === "side" && open > 0) {
+		return open === 1 ? "1 open comment" : `${open} open comments`;
+	}
 	return null;
 };
 
@@ -591,11 +613,16 @@ export function Commented({
 
 	/** Closes the open composer: one never written in is let go, an edit emptied goes back. */
 	const leaveComposer = () => {
-		if (composing === null) return;
+		if (composing === null) {
+			return;
+		}
 		const open = drafts.find((note) => note.key === composing.key);
 		if (open !== undefined && !hasWords(open.text)) {
-			if (composing.was === null) draft.drop(open.key);
-			else draft.write(open.key, composing.was);
+			if (composing.was === null) {
+				draft.drop(open.key);
+			} else {
+				draft.write(open.key, composing.was);
+			}
 		}
 		setComposing(null);
 	};
@@ -650,8 +677,11 @@ export function Commented({
 					lines: { start: Math.min(lines.start, line), end: Math.max(lines.end, line), ...sided },
 				};
 				const stopped = anchorProblem(block, on);
-				if (stopped === null) draft.place(open.key, on);
-				else setProblem({ block: number, text: stopped });
+				if (stopped === null) {
+					draft.place(open.key, on);
+				} else {
+					setProblem({ block: number, text: stopped });
+				}
 				return;
 			}
 			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
@@ -843,7 +873,9 @@ export function Commented({
 	const gone = new Map<number, Array<Placed>>();
 	if (mode === "inline") {
 		for (const each of comments) {
-			if (!each.sits) gone.set(each.round, [...(gone.get(each.round) ?? []), each]);
+			if (!each.sits) {
+				gone.set(each.round, [...(gone.get(each.round) ?? []), each]);
+			}
 		}
 	}
 

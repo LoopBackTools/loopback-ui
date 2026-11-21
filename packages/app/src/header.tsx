@@ -37,7 +37,9 @@ const CONNECTION = {
 const useChoose = () => {
 	const navigate = useNavigate();
 	return (item: MenuItem) => {
-		if (item.to !== undefined) void navigate(item.to);
+		if (item.to !== undefined) {
+			void navigate(item.to);
+		}
 		void item.onSelect?.();
 	};
 };
@@ -55,7 +57,9 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 				: `${summary.people} people`;
 	const waiting =
 		open || summary.waiting === undefined || summary.waiting === 0 ? undefined : summary.waiting;
-	if (people === undefined && waiting === undefined) return null;
+	if (people === undefined && waiting === undefined) {
+		return null;
+	}
 	return (
 		<span className="truncate text-[14px] leading-[19px] text-kumo-subtle">
 			{people}
@@ -122,7 +126,9 @@ function WorkspaceSwitcher({
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
 	const [making, setMaking] = useState(false);
-	if (list.length < 2 && create === undefined && items.length === 0) return null;
+	if (list.length < 2 && create === undefined && items.length === 0) {
+		return null;
+	}
 	const current = list.find((candidate) => candidate.id === workspace) ?? {
 		id: workspace,
 		name: "Workspace",

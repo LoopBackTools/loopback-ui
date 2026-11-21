@@ -151,7 +151,9 @@ export function AskDetail({
 	/** Called once a reply is sent: the inbox moves on to whatever is next. */
 	readonly onReplied?: () => void;
 }) {
-	if (ask.kind === "unknown") return <CannotShow ask={ask} onReplied={onReplied} newer />;
+	if (ask.kind === "unknown") {
+		return <CannotShow ask={ask} onReplied={onReplied} newer />;
+	}
 	return (
 		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
 			<KeptFailure>
@@ -200,7 +202,9 @@ const boxesLike = (within: Element, tag: string, label: string): ReadonlyArray<E
 /** The box with focus in `within`, as `Held`; `null` where focus is on anything else. */
 const holding = (within: Element | null): Held | "elsewhere" | null => {
 	const active = document.activeElement;
-	if (within === null || active === null || !within.contains(active)) return null;
+	if (within === null || active === null || !within.contains(active)) {
+		return null;
+	}
 	if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
 		return "elsewhere";
 	}
@@ -243,8 +247,12 @@ function KeepsFocus({ turn, children }: { readonly turn: string; readonly childr
 		const held = heldRef.current;
 		heldRef.current = null;
 		const box = boxRef.current;
-		if (held === null || box === null) return;
-		if (held !== "elsewhere" && box.contains(document.activeElement)) return;
+		if (held === null || box === null) {
+			return;
+		}
+		if (held !== "elsewhere" && box.contains(document.activeElement)) {
+			return;
+		}
 		const field = held === "elsewhere" ? undefined : boxesLike(box, held.tag, held.label)[held.nth];
 		if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
 			takenRef.current = true;
@@ -304,7 +312,9 @@ function Turn({
 	readonly turn: string;
 	readonly onReplied: () => void;
 }) {
-	if (ask.status === "closed") return <ClosedView key={turn} ask={ask} />;
+	if (ask.status === "closed") {
+		return <ClosedView key={turn} ask={ask} />;
+	}
 	switch (ask.kind) {
 		case "question":
 			return isPermission(ask) ? (

@@ -98,14 +98,18 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
 	for (let at = from; at < css.length; at++) {
 		const char = css[at];
 		if (quote !== null) {
-			if (char === quote) quote = null;
+			if (char === quote) {
+				quote = null;
+			}
 		} else if (char === '"' || char === "'") {
 			quote = char;
 		} else if (char === "(" || char === "{") {
 			depth += 1;
 		} else if (char === ")" || char === "}") {
 			depth -= 1;
-			if (depth < 0) return at;
+			if (depth < 0) {
+				return at;
+			}
 			if (depth === 0 && (kind === "call" ? char === ")" : kind === "block" && char === "}")) {
 				return at + 1;
 			}
@@ -128,13 +132,17 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
  * comes back exactly as written.
  */
 export const inertCss = (css: string): string | null => {
-	if (UNREADABLE.test(css)) return null;
+	if (UNREADABLE.test(css)) {
+		return null;
+	}
 	let out = "";
 	let at = 0;
 	for (const match of css.matchAll(REACHES)) {
 		const start = match.index;
 		const token = match[0].toLowerCase();
-		if (start < at || (token === "url(" && OWN.test(css.slice(start)))) continue;
+		if (start < at || (token === "url(" && OWN.test(css.slice(start)))) {
+			continue;
+		}
 		const end = token.startsWith(":host")
 			? start + token.length
 			: endOf(
@@ -163,11 +171,16 @@ const isElement = (node: Node): node is Element => node.nodeType === node.ELEMEN
 const clean = (element: Element, namespace: string | null) => {
 	for (const attribute of Array.from(element.attributes)) {
 		const inert = isHandler(attribute) || linksOut(attribute) ? null : inertCss(attribute.value);
-		if (inert === null) element.removeAttributeNode(attribute);
-		else if (inert !== attribute.value) attribute.value = inert;
+		if (inert === null) {
+			element.removeAttributeNode(attribute);
+		} else if (inert !== attribute.value) {
+			attribute.value = inert;
+		}
 	}
 	for (const child of Array.from(element.childNodes)) {
-		if (child.nodeType === child.TEXT_NODE) continue;
+		if (child.nodeType === child.TEXT_NODE) {
+			continue;
+		}
 		if (child.nodeType === child.CDATA_SECTION_NODE) {
 			child.replaceWith(element.ownerDocument.createTextNode(child.textContent ?? ""));
 			continue;
@@ -243,10 +256,14 @@ const DEFINITIONS = "defs, symbol, marker, pattern, mask, clipPath";
  * transparent, and with a box of its own.
  */
 const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
-	if (["hidden", "collapse"].includes(view.getComputedStyle(text).visibility)) return false;
+	if (["hidden", "collapse"].includes(view.getComputedStyle(text).visibility)) {
+		return false;
+	}
 	for (let at: Element | null = text; at !== null; at = at.parentElement) {
 		const style = view.getComputedStyle(at);
-		if (style.display === "none" || Number.parseFloat(style.opacity) === 0) return false;
+		if (style.display === "none" || Number.parseFloat(style.opacity) === 0) {
+			return false;
+		}
 	}
 	const box = text.getBoundingClientRect();
 	return box.width > 0 && box.height > 0;
@@ -279,10 +296,16 @@ const scaleWithin = (outer: Linear, inner: Linear): number => {
 const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
-	if (view === null) return smallest;
+	if (view === null) {
+		return smallest;
+	}
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
-		if ((text.textContent ?? "").trim() === "") continue;
-		if (text.closest(DEFINITIONS) !== null) return 0;
+		if ((text.textContent ?? "").trim() === "") {
+			continue;
+		}
+		if (text.closest(DEFINITIONS) !== null) {
+			return 0;
+		}
 		const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
 		const matrix = text.getScreenCTM();
 		if (matrix !== null && isShown(text, view)) {
@@ -299,10 +322,14 @@ const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 const smallestDrawn = (svg: SVGSVGElement): number => {
 	const view = svg.ownerDocument.defaultView;
 	let smallest = Number.POSITIVE_INFINITY;
-	if (view === null) return smallest;
+	if (view === null) {
+		return smallest;
+	}
 	const page = { a: 1, b: 0, c: 0, d: 1 };
 	for (const text of svg.querySelectorAll<SVGGraphicsElement>("text, tspan")) {
-		if ((text.textContent ?? "").trim() === "") continue;
+		if ((text.textContent ?? "").trim() === "") {
+			continue;
+		}
 		const matrix = text.getScreenCTM();
 		if (matrix !== null && isShown(text, view)) {
 			const size = Number.parseFloat(view.getComputedStyle(text).fontSize);
@@ -318,7 +345,9 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
  */
 const pixels = (length: string | null): number | undefined => {
 	const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|pt)?\s*$/i.exec(length ?? "");
-	if (match === null) return undefined;
+	if (match === null) {
+		return undefined;
+	}
 	const value = Number(match[1]);
 	return match[2]?.toLowerCase() === "pt" ? (value * 4) / 3 : value;
 };
@@ -342,7 +371,9 @@ const ownBox = (
 		return { width, height, pixels: declared === undefined ? 1 : declared / width };
 	}
 	const drawn = svg.getBBox();
-	if (!(drawn.width > 0 && drawn.height > 0)) return null;
+	if (!(drawn.width > 0 && drawn.height > 0)) {
+		return null;
+	}
 	svg.setAttribute("viewBox", `${drawn.x} ${drawn.y} ${drawn.width} ${drawn.height}`);
 	svg.setAttribute("width", `${drawn.width}`);
 	svg.setAttribute("height", `${drawn.height}`);
@@ -365,23 +396,35 @@ const ownBox = (
  */
 export const legible = (svg: SVGSVGElement): number | null => {
 	// jsdom lays nothing out, and has no screen to measure against.
-	if (svg.getClientRects().length === 0 || !("getScreenCTM" in svg)) return 1;
+	if (svg.getClientRects().length === 0 || !("getScreenCTM" in svg)) {
+		return 1;
+	}
 	const drawing = svg.getScreenCTM();
-	if (drawing === null || drawing.a * drawing.d - drawing.b * drawing.c === 0) return 1;
+	if (drawing === null || drawing.a * drawing.d - drawing.b * drawing.c === 0) {
+		return 1;
+	}
 	const box = ownBox(svg);
-	if (box === null) return 1;
+	if (box === null) {
+		return 1;
+	}
 	const smallest = smallestWord(svg, drawing);
-	if (!(smallest >= LEAST)) return null;
+	if (!(smallest >= LEAST)) {
+		return null;
+	}
 	const scale = Math.max(box.pixels, SMALLEST / smallest);
 	const width = box.width * scale;
 	const height = box.height * scale;
-	if (width > LARGEST || height > LARGEST) return null;
+	if (width > LARGEST || height > LARGEST) {
+		return null;
+	}
 	svg.style.setProperty("width", `${width}px`);
 	svg.style.setProperty("height", `${height}px`);
 	svg.style.setProperty("max-width", "none");
 	// Whatever the size asked for, what counts is what the browser drew. A hundredth of a pixel is
 	// rounding.
-	if (smallestDrawn(svg) < SMALLEST - 0.01) return null;
+	if (smallestDrawn(svg) < SMALLEST - 0.01) {
+		return null;
+	}
 	return scale;
 };
 
@@ -419,8 +462,12 @@ const MERMAID_NODE = /(?:^|-)flowchart-(.+)-\d+$/;
  */
 export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | undefined => {
 	const node = element.closest("g.node");
-	if (node === null) return undefined;
-	if (syntax === "dot") return node.querySelector("title")?.textContent ?? undefined;
+	if (node === null) {
+		return undefined;
+	}
+	if (syntax === "dot") {
+		return node.querySelector("title")?.textContent ?? undefined;
+	}
 	return MERMAID_NODE.exec(node.id)?.[1];
 };
 
@@ -503,9 +550,13 @@ export const MERMAID: MermaidConfig = {
 export const fontKeys = (config: object): ReadonlyArray<string> => {
 	const found = new Set<string>();
 	const walk = (value: unknown) => {
-		if (value === null || typeof value !== "object") return;
+		if (value === null || typeof value !== "object") {
+			return;
+		}
 		for (const [key, inner] of Object.entries(value)) {
-			if (/font|size|weight/i.test(key)) found.add(key);
+			if (/font|size|weight/i.test(key)) {
+				found.add(key);
+			}
 			walk(inner);
 		}
 	};
@@ -530,11 +581,15 @@ const GANTT_WIDTH = 1200;
  */
 const naturalSize = (defaults: object): Record<string, unknown> => {
 	const walk = (value: unknown): Record<string, unknown> | undefined => {
-		if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+		if (value === null || typeof value !== "object" || Array.isArray(value)) {
+			return undefined;
+		}
 		const found: Record<string, unknown> = {};
 		for (const [key, inner] of Object.entries(value)) {
 			const within = key === "useMaxWidth" ? false : walk(inner);
-			if (within !== undefined) found[key] = within;
+			if (within !== undefined) {
+				found[key] = within;
+			}
 		}
 		return Object.keys(found).length === 0 ? undefined : found;
 	};
@@ -617,10 +672,13 @@ const layOutDot = (source: string): Promise<string> =>
 					() => settle(() => reject(new Error("Graphviz took too long."))),
 					DOT_DEADLINE,
 				);
-			} else if (data.type === "drawn") settle(() => resolve(data.svg));
-			else if (data.type === "unloaded")
+			} else if (data.type === "drawn") {
+				settle(() => resolve(data.svg));
+			} else if (data.type === "unloaded") {
 				settle(() => reject(new Unloaded("Graphviz didn't load.")));
-			else settle(() => reject(new Error("Graphviz refused it.")));
+			} else {
+				settle(() => reject(new Error("Graphviz refused it.")));
+			}
 		});
 		worker.addEventListener("error", () =>
 			settle(() => reject(new Unloaded("Graphviz couldn't be started."))),
@@ -638,7 +696,9 @@ const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGEl
 			? (await (await loadMermaid()).render(`loopback-diagram-${(drawn += 1)}`, source)).svg
 			: await layOutDot(source);
 	const cleaned = cleanSvgElement(svg);
-	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) throw new Error("Not an SVG.");
+	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) {
+		throw new Error("Not an SVG.");
+	}
 	return cleaned;
 };
 
@@ -657,13 +717,19 @@ const DRAWINGS_KEPT = 32;
 const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
 	const key = `${syntax}\n${source}`;
 	const kept = drawings.get(key);
-	if (kept !== undefined) return kept;
+	if (kept !== undefined) {
+		return kept;
+	}
 	const drawing = draw(syntax, source);
 	drawings.set(key, drawing);
 	drawing.catch((failure: unknown) => {
-		if (failure instanceof Unloaded && drawings.get(key) === drawing) drawings.delete(key);
+		if (failure instanceof Unloaded && drawings.get(key) === drawing) {
+			drawings.delete(key);
+		}
 	});
-	if (drawings.size > DRAWINGS_KEPT) drawings.delete(drawings.keys().next().value ?? key);
+	if (drawings.size > DRAWINGS_KEPT) {
+		drawings.delete(drawings.keys().next().value ?? key);
+	}
 	return drawing;
 };
 
@@ -690,7 +756,9 @@ export function Diagram({
 		let current = true;
 		drawOnce(syntax, source).then(
 			(svg) => {
-				if (current) setResult({ of, svg });
+				if (current) {
+					setResult({ of, svg });
+				}
 			},
 			// A diagram that can't be drawn keeps showing its source.
 			() => {},
@@ -706,10 +774,14 @@ export function Diagram({
 	const pickable = onNode !== undefined;
 	useLayoutEffect(() => {
 		const target = host.current;
-		if (svg === null || target === null) return undefined;
+		if (svg === null || target === null) {
+			return undefined;
+		}
 		const mounted = mountSvg(target, svg, pickable);
 		const fit = () => {
-			if (legible(mounted) === null) setUnreadable(of);
+			if (legible(mounted) === null) {
+				setUnreadable(of);
+			}
 		};
 		fit();
 		// Measured again whenever its box changes: once a diagram drawn hidden shows, and as the card
@@ -752,7 +824,9 @@ export function Diagram({
 										// Inside the shadow root: the event names the host, its path the node.
 										const [target] = event.nativeEvent.composedPath();
 										const id = target instanceof Element ? nodeIdOf(target, syntax) : undefined;
-										if (id !== undefined) onNode(id);
+										if (id !== undefined) {
+											onNode(id);
+										}
 									},
 								})}
 					/>

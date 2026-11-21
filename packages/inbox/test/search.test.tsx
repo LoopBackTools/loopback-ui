@@ -47,8 +47,12 @@ let requested: Array<string> = [];
 
 /** How Loopback answers a list request: a search by words in one page, a list page by page. */
 const answer = (params: URLSearchParams): AskPage => {
-	if (params.has("query")) return { items: [...found] };
-	if (params.get("before") === "1763000000000_q7") return { items: [recentAsk(40)] };
+	if (params.has("query")) {
+		return { items: [...found] };
+	}
+	if (params.get("before") === "1763000000000_q7") {
+		return { items: [recentAsk(40)] };
+	}
 	return { items: [...RECENT], nextBefore: "1763000000000_q7" };
 };
 
@@ -59,8 +63,9 @@ const stubFetch = () =>
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const path = url.pathname.replace(/^\/api\/v1/, "");
-		if (path === "/whoami")
+		if (path === "/whoami") {
 			return Response.json({ space: "acme", actor: ME, credential: "person" });
+		}
 		requested.push(path);
 		if (path === "/asks") {
 			lists.push(`${url.pathname}${url.search}`);
@@ -164,7 +169,9 @@ const result = (n: number): HTMLElement => {
 	const found = within(screen.getByRole("list", { name: "Results" })).getAllByRole("listitem")[
 		n - 1
 	];
-	if (found === undefined) throw new Error(`There is no result ${n}.`);
+	if (found === undefined) {
+		throw new Error(`There is no result ${n}.`);
+	}
 	return found;
 };
 
@@ -191,7 +198,9 @@ describe("search", () => {
 		await act(() => vi.advanceTimersByTimeAsync(149));
 		expect(fetched()).toEqual([]);
 		await act(() => vi.advanceTimersByTimeAsync(1));
-		for (let turn = 0; turn < 5; turn++) await act(() => vi.advanceTimersByTimeAsync(0));
+		for (let turn = 0; turn < 5; turn++) {
+			await act(() => vi.advanceTimersByTimeAsync(0));
+		}
 		expect(fetched()).toEqual(["/api/v1/asks?query=neon&limit=50"]);
 		expect(screen.getByText("4 results")).toBeVisible();
 	});
@@ -293,8 +302,9 @@ describe("search", () => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			const path = url.pathname.replace(/^\/api\/v1/, "");
-			if (path === "/whoami")
+			if (path === "/whoami") {
 				return Response.json({ space: "acme", actor: ME, credential: "person" });
+			}
 			lists.push(`${url.pathname}${url.search}`);
 			if (url.searchParams.has("before")) {
 				await new Promise<void>((land) => held.push(land));

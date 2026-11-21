@@ -91,7 +91,9 @@ function SnoozedIcon() {
  */
 export function Waiting({ ask }: { readonly ask: Ask }) {
 	const waiting = waitingOf(ask);
-	if (waiting === null) return null;
+	if (waiting === null) {
+		return null;
+	}
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
 			<WaitingDot />
@@ -246,7 +248,9 @@ function Section({
 	/** How many of its asks it lists while open, where not every one: Recent's first four. */
 	readonly shown?: number;
 }) {
-	if (asks.length === 0) return null;
+	if (asks.length === 0) {
+		return null;
+	}
 	const open = collapse?.open ?? true;
 	return (
 		<section className="flex flex-col gap-0.5">
@@ -330,12 +334,16 @@ function Unloaded() {
 	const set = useAtomSet(unloadedAtom(client));
 	const [trying, setTrying] = useState(false);
 	const lists = (["open", "recent"] as const).filter((list) => unloaded[list]);
-	if (lists.length === 0) return null;
+	if (lists.length === 0) {
+		return null;
+	}
 	const again = async () => {
 		setTrying(true);
 		const exits = await Promise.all(lists.map((list) => Effect.runPromiseExit(client.more(list))));
 		setTrying(false);
-		if (exits.every(Exit.isSuccess)) set({ open: false, recent: false });
+		if (exits.every(Exit.isSuccess)) {
+			set({ open: false, recent: false });
+		}
 	};
 	return (
 		<p

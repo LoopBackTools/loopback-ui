@@ -28,13 +28,17 @@ export const useRemember = (): ((asks: ReadonlyArray<Ask>) => void) => {
 	const set = useAtomSet(knownAtom(useClient()));
 	return useCallback(
 		(asks: ReadonlyArray<Ask>) => {
-			if (asks.length === 0) return;
+			if (asks.length === 0) {
+				return;
+			}
 			set((held) => {
 				const next = new Map(held);
 				for (const ask of asks) {
 					const key = askKey(ask);
 					const was = next.get(key);
-					if (was === undefined || !newer(was, ask)) next.set(key, ask);
+					if (was === undefined || !newer(was, ask)) {
+						next.set(key, ask);
+					}
 				}
 				return next;
 			});
@@ -56,9 +60,15 @@ const firstSeen = new WeakMap<Ask, Ask | undefined>();
  * its card never disagree.
  */
 export const shownCopy = (listed: Ask | undefined, held: Ask | undefined): Ask | undefined => {
-	if (held !== undefined && !firstSeen.has(held)) firstSeen.set(held, listed);
-	if (listed === undefined) return held;
-	if (held === undefined) return listed;
+	if (held !== undefined && !firstSeen.has(held)) {
+		firstSeen.set(held, listed);
+	}
+	if (listed === undefined) {
+		return held;
+	}
+	if (held === undefined) {
+		return listed;
+	}
 	return newer(listed, held) || (!newer(held, listed) && firstSeen.get(held) !== listed)
 		? listed
 		: held;
@@ -126,10 +136,14 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 	// Only once the inbox has its lists can it say an ask isn't in them.
 	const wanted = key !== null && found === undefined && inbox.status !== "connecting";
 	useEffect(() => {
-		if (!wanted || key === null || wantedRef === null) return undefined;
+		if (!wanted || key === null || wantedRef === null) {
+			return undefined;
+		}
 		let current = true;
 		void Effect.runPromiseExit(client.ask(wantedRef)).then((exit) => {
-			if (!current) return;
+			if (!current) {
+				return;
+			}
 			if (Exit.isSuccess(exit)) {
 				remember([exit.value]);
 				return;
@@ -160,8 +174,9 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 			flights.set(of, false);
 			const run = (): void => {
 				void Effect.runPromiseExit(client.ask(asked)).then((exit) => {
-					if (Exit.isSuccess(exit)) remember([exit.value]);
-					else {
+					if (Exit.isSuccess(exit)) {
+						remember([exit.value]);
+					} else {
 						const failure = Cause.squash(exit.cause);
 						if (failure instanceof ApiError && failure.status === 404) {
 							setKnown((all) => {
@@ -174,7 +189,9 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 					if (flights.get(of) === true) {
 						flights.set(of, false);
 						run();
-					} else flights.delete(of);
+					} else {
+						flights.delete(of);
+					}
 				});
 			};
 			run();
@@ -184,13 +201,19 @@ export const useAskFor = (ref: AskRef | null): AskFor => {
 	useEffect(() => {
 		const changed = seenInbox.current !== inbox;
 		seenInbox.current = inbox;
-		if (changed && followed && wantedRef !== null) refresh(wantedRef);
+		if (changed && followed && wantedRef !== null) {
+			refresh(wantedRef);
+		}
 	}, [inbox, followed, wantedRef, refresh]);
 
 	if (found !== undefined && key !== null) {
-		if (shown?.key !== key || shown.ask !== found) setShown({ key, ask: found });
+		if (shown?.key !== key || shown.ask !== found) {
+			setShown({ key, ask: found });
+		}
 		// Found again: should it leave the lists once more, it is fetched afresh.
-		if (fetched?.key === key) setFetched(null);
+		if (fetched?.key === key) {
+			setFetched(null);
+		}
 	}
 	const settled = fetched !== null && fetched.key === key ? fetched : null;
 	const loading = wanted && settled === null;

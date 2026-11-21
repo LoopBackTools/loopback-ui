@@ -159,7 +159,9 @@ interface Parts {
 /** A moment from a day and the time field's "HH:MM", in the person's own time zone. */
 const momentOf = (day: Date, time: string): Date | undefined => {
 	const found = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(time);
-	if (found === null) return undefined;
+	if (found === null) {
+		return undefined;
+	}
 	return new Date(
 		day.getFullYear(),
 		day.getMonth(),
@@ -222,7 +224,9 @@ function Picker({
 				disabled={!ahead || busy}
 				aria-busy={busy || undefined}
 				onClick={() => {
-					if (until !== undefined && until.getTime() > Date.now()) onPick(until);
+					if (until !== undefined && until.getTime() > Date.now()) {
+						onPick(until);
+					}
 				}}
 				className={`${BUTTON} h-10 justify-center`}
 			>
@@ -278,7 +282,9 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 			<Failed failed={moves.failed} />
 			<DropdownMenu
 				onOpenChange={(open) => {
-					if (open) setOpened(Date.now());
+					if (open) {
+						setOpened(Date.now());
+					}
 				}}
 			>
 				<DropdownMenu.Trigger>
@@ -355,7 +361,9 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 								busy={moves.busy}
 								onPick={(at) => {
 									void moves.snooze(at).then((went) => {
-										if (went) setPicking(false);
+										if (went) {
+											setPicking(false);
+										}
 									});
 								}}
 							/>
@@ -387,7 +395,9 @@ function SnoozeSheet({ until, note, moves }: Parts) {
 	/** Closes the sheet once the move went; where it failed, the sheet says why. */
 	const settle = (move: Promise<boolean>) => {
 		void move.then((went) => {
-			if (went) close();
+			if (went) {
+				close();
+			}
 		});
 	};
 	// The sheet's times are from when it opened.

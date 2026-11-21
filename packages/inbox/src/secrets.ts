@@ -36,7 +36,9 @@ const keyLike = (run: string): boolean =>
 /** How many bits a character of `run` carries, by how often each of its characters comes up. */
 const entropy = (run: string): number => {
 	const counts = new Map<string, number>();
-	for (const character of run) counts.set(character, (counts.get(character) ?? 0) + 1);
+	for (const character of run) {
+		counts.set(character, (counts.get(character) ?? 0) + 1);
+	}
 	let bits = 0;
 	for (const count of counts.values()) {
 		const share = count / run.length;
@@ -49,14 +51,17 @@ const entropy = (run: string): number => {
 const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
 	const found: Array<readonly [number, number]> = [];
 	for (const shape of SHAPES) {
-		for (const match of text.matchAll(shape))
+		for (const match of text.matchAll(shape)) {
 			found.push([match.index, match.index + match[0].length]);
+		}
 	}
 	// Links blanked out, each character for a space, so a run's place is still its place in `text`.
 	const unlinked = text.replace(LINK, (link) => " ".repeat(link.length));
 	for (const match of unlinked.matchAll(RUN)) {
 		const run = match[0];
-		if (COMMIT.test(run) || !keyLike(run) || entropy(run) < 3.5) continue;
+		if (COMMIT.test(run) || !keyLike(run) || entropy(run) < 3.5) {
+			continue;
+		}
 		found.push([match.index, match.index + run.length]);
 	}
 	return found;
@@ -84,7 +89,9 @@ export const withoutSecrets = (text: string): string => {
 	let kept = "";
 	let from = 0;
 	for (const [start, end] of stretches) {
-		if (start > from) kept += text.slice(from, start);
+		if (start > from) {
+			kept += text.slice(from, start);
+		}
 		from = Math.max(from, end);
 	}
 	kept += text.slice(from);

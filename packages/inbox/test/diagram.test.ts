@@ -21,7 +21,9 @@ const mounted = (svg: string): HTMLElement => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const clean = cleanSvgElement(svg);
-	if (clean === null) throw new Error(`Nothing to mount from ${svg}`);
+	if (clean === null) {
+		throw new Error(`Nothing to mount from ${svg}`);
+	}
 	mountSvg(host, clean);
 	return host;
 };
@@ -33,7 +35,9 @@ const svgGroup = (markup: string): Element => {
 		"image/svg+xml",
 	);
 	const group = svg.querySelector("g");
-	if (group === null) throw new Error(`No group in ${markup}`);
+	if (group === null) {
+		throw new Error(`No group in ${markup}`);
+	}
 	return group;
 };
 
@@ -103,7 +107,9 @@ describe("a drawn diagram on the page", () => {
 			const host = mounted(svg);
 			expect(host.shadowRoot?.querySelector("img, [onerror]")).toBeNull();
 			expect(document.querySelector("img, [onerror]")).toBeNull();
-			for (const [note] of notes.mock.calls) expect(String(note)).toMatch(/Could not parse CSS/);
+			for (const [note] of notes.mock.calls) {
+				expect(String(note)).toMatch(/Could not parse CSS/);
+			}
 			notes.mockRestore();
 		},
 	);

@@ -21,12 +21,15 @@ class InPageWorker extends EventTarget {
 	#stopped = false;
 	constructor(url: string | URL) {
 		super();
-		if (!String(url).includes("dot-worker"))
+		if (!String(url).includes("dot-worker")) {
 			throw new Error(`No worker is made from ${String(url)}.`);
+		}
 	}
 	postMessage(asked: DotAsked) {
 		void answerDot(asked, (data) => {
-			if (!this.#stopped) this.dispatchEvent(new MessageEvent("message", { data }));
+			if (!this.#stopped) {
+				this.dispatchEvent(new MessageEvent("message", { data }));
+			}
 		});
 	}
 	terminate() {
