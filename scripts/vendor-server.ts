@@ -158,7 +158,8 @@ const vendorServer = (checkout: string): void => {
 if (import.meta.main) {
 	const [checkout, ...rest] = process.argv.slice(2);
 	if (checkout === undefined || rest.length > 0) {
-		process.stderr.write("usage: pnpm vendor:server <path to a clean loopback-server checkout>\n");
+		// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
+		console.error("usage: pnpm vendor:server <path to a clean loopback-server checkout>");
 		process.exitCode = 2;
 	} else {
 		try {
@@ -167,7 +168,8 @@ if (import.meta.main) {
 			if (!(error instanceof RefusalError)) {
 				throw error;
 			}
-			process.stderr.write(`vendor:server: ${error.message}\n`);
+			// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
+			console.error(`vendor:server: ${error.message}`);
 			process.exitCode = 1;
 		}
 	}

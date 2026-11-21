@@ -42,7 +42,8 @@ if (import.meta.main) {
 		if (!(error instanceof PackRefusalError)) {
 			throw error;
 		}
-		process.stderr.write(`pack-release: ${error.message}\n`);
+		// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
+		console.error(`pack-release: ${error.message}`);
 		process.exitCode = 1;
 	}
 }
