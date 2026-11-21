@@ -311,13 +311,13 @@ export const useReviewDraft = (
 	useLayoutEffect(() => {
 		latest.current = draft;
 	});
-	// oxlint-disable-next-line @nkzw/require-use-effect-arguments -- runs after every render, for one that brings a new version
+	// No dependency list: it runs after every render, for one that brings a new version.
 	useEffect(() => {
 		// A draft kept on an earlier version is kept as the new version holds it.
 		if (kept.version !== version) {
 			keep(draft);
 		}
-	});
+	}, undefined);
 	const change = (next: (was: ReviewDraft) => ReviewDraft) => {
 		latest.current = next(latest.current);
 		keep(latest.current);
