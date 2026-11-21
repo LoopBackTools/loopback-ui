@@ -1,12 +1,10 @@
 import { initialInbox, RECENT_LIMIT } from "@loopbacktools/client";
 import type {
 	ApiError,
-	Ask,
 	AskRef,
 	AudienceApi,
 	InboxState,
 	LoopbackApi,
-	ReplyBody,
 	Whoami,
 } from "@loopbacktools/client";
 import { Effect, Schedule, Stream } from "effect";
@@ -146,14 +144,6 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 /** Who a client is signed in as, and with what kind of credential, once Loopback says. */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
 	Atom.make(client.whoami.pipe(Effect.catch(() => Effect.succeed<Whoami | undefined>(undefined)))),
-);
-
-/** Sends a reply to an ask, named by its owner and id. */
-export const replyAtom = Atom.family((client: InboxClient) =>
-	Atom.fn(
-		(input: { readonly ask: AskRef; readonly reply: ReplyBody }): Effect.Effect<Ask, ApiError> =>
-			client.reply(input.ask, input.reply),
-	),
 );
 
 /** An upload, by its id, and the ask that shows it, whose owner's store holds it. */

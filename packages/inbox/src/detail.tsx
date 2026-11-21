@@ -1,8 +1,7 @@
 import { Banner, Button } from "@cloudflare/kumo";
-import { useAtomSet } from "@effect/atom-react";
 import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
-import { Cause, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import {
 	Component,
 	useCallback,
@@ -27,7 +26,6 @@ import { reloadPage } from "./page.ts";
 import { useMe } from "./people.tsx";
 import { FailureContext } from "./send.ts";
 import type { Shown } from "./send.ts";
-import { replyAtom } from "./state.ts";
 
 const nothing = () => {};
 
@@ -47,14 +45,15 @@ function CannotShow({
 }) {
 	const { onSelect } = useNavigation();
 	const dismissable = mayDismiss(ask, useMe());
-	const send = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
+	const client = useClient();
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 
 	const dismiss = async () => {
 		setSending(true);
 		setFailed(null);
-		const exit = await send({ ask, reply: { outcome: "dismissed" } });
+		// A call of its own, as every reply is (`useSend`): another ask's reply never settles it.
+		const exit = await Effect.runPromiseExit(client.reply(ask, { outcome: "dismissed" }));
 		setSending(false);
 
 		if (Exit.isSuccess(exit)) {

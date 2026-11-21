@@ -1,13 +1,11 @@
-import { useAtomSet } from "@effect/atom-react";
 import { ApiError } from "@loopbacktools/client";
 import type { ReplyBody } from "@loopbacktools/client";
-import { Cause, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
 import { useRemember } from "./known.ts";
-import { replyAtom } from "./state.ts";
 import type { Mutable } from "./mutable.ts";
 
 /**
@@ -68,9 +66,13 @@ export interface Sending {
  * won't go (an Allow, an approval or a Mark as read that would drop the box's words), for as long as
  * `about`, what the dock holds, is as it was then; a reply that fails says why it failed. Each move
  * sent clears what was said, and a failure replaces it, so an old refusal never hides a failure.
+ *
+ * Each reply is a call of its own, which nothing but its own end settles: a reply sent meanwhile on
+ * another ask, from another dock or by a Dismiss, neither calls it off nor answers for it, so a draft
+ * is cleared only once its own reply has gone.
  */
 export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
-	const post = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
+	const client = useClient();
 	const remember = useRemember();
 	const [sending, setSending] = useState<string | null>(null);
 	const held = use(FailureContext);
@@ -80,7 +82,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
 		setSending(key);
 		setShown(null);
-		const exit = await post({ ask, reply });
+		const exit = await Effect.runPromiseExit(client.reply(ask, reply));
 		setSending(null);
 
 		if (Exit.isSuccess(exit)) {
