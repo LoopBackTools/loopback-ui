@@ -23,10 +23,10 @@ const root = resolve(import.meta.dirname, "..");
  * once it declares it as a peer: the release check holds a line to the peers its packages declare,
  * and to nothing else.
  */
-const ALLOWED: Readonly<Record<string, ReadonlyArray<string>>> = {
+const ALLOWED = {
 	"packages/inbox/src": ["@loopbacktools/client", "@loopbacktools/contract"],
 	"packages/app/src": ["@loopbacktools/client", "@loopbacktools/contract", "@loopbacktools/inbox"],
-};
+} satisfies Readonly<Record<string, ReadonlyArray<string>>>;
 
 /**
  * What else they may import: what every deployment shares. They are the same for every deployment,

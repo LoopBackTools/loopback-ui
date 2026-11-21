@@ -574,6 +574,11 @@ export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
  */
 const GANTT_WIDTH = 1200;
 
+/** Sections of a Mermaid config, by name, as `naturalSize` sets them. */
+interface Sections {
+	readonly [name: string]: unknown;
+}
+
 /**
  * Every diagram type at its natural size, never shrunk to fit the box it is drawn in:
  * `useMaxWidth: false` in every section of Mermaid's config whose defaults name it, at any depth
@@ -582,7 +587,7 @@ const GANTT_WIDTH = 1200;
  * Each word of a drawing is then drawn at the size its source set, a unit a pixel, until `legible`
  * sizes it.
  */
-const naturalSize = (defaults: MermaidConfig): Record<string, unknown> => {
+const naturalSize = (defaults: MermaidConfig): Sections => {
 	const walk = (value: unknown): Record<string, unknown> | undefined => {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
 			return undefined;

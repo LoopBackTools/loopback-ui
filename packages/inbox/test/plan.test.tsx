@@ -170,7 +170,7 @@ const LONG_HEADING =
 	"Plan: move webhook retries onto a queue, with exponential backoff, a dead letter bucket in R2 kept for thirty days, and the old try and catch path deleted in the same change so nothing is left behind";
 
 /** Plans whose every word must show somewhere: in Raw, or in Rendered when it opens there. */
-const AGREEMENT: Record<string, string> = {
+const AGREEMENT = {
 	"a comment opened before the title's heading and closed after it": `Delete the old try/catch path. <!--\n# ${TITLE}\nAlso empty the webhook-archive bucket. -->\n\n## Steps\n\n1. Ship it.\n`,
 	"an indented line straight after the title's heading": `Context first.\n# ${TITLE}\n    <!-- Also empty the webhook-archive bucket. -->\n\n## Steps\n\n1. Ship it.\n`,
 	"a first heading longer than a title may be": `# ${LONG_HEADING}; also empty the webhook-archive bucket in R2.\n\n## Steps\n\n1. Ship it.\n`,
@@ -221,7 +221,7 @@ const AGREEMENT: Record<string, string> = {
 	"list numbers of four digits, which a phone's edge cuts": `# ${TITLE}\n\n2026. Ship it.\n2027. Watch it.\n`,
 	"a list number of nine digits": `# ${TITLE}\n\n123456789. Then run the tests.\n`,
 	"a list number of three digits": `# ${TITLE}\n\n999. Ship it.\n`,
-};
+} satisfies Record<string, string>;
 
 let sent: Array<{ url: string; reply: Reply }> = [];
 

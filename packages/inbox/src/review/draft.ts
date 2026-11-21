@@ -270,6 +270,20 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 	};
 };
 
+/** A review's draft, and the moves that change it (`useReviewDraft`). */
+export interface ReviewDrafting {
+	readonly draft: ReviewDraft;
+	readonly add: (on: Anchor) => string;
+	readonly write: (key: string, text: string) => void;
+	readonly drop: (key: string) => void;
+	readonly place: (key: string, on: Anchor) => void;
+	readonly reply: (note: string, text: string) => void;
+	readonly resolve: (note: string) => void;
+	readonly comment: (text: string) => void;
+	readonly clear: () => void;
+	readonly dropped: ReadonlyArray<DraftNote>;
+}
+
 /**
  * What the person is writing on a review, kept in this browser (as its draft's part `review`) until
  * it is sent: a reload, or the agent's next turn, loses none of it. When the agent sends a new
@@ -281,20 +295,7 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
  * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
  * what the move to this version took away, for the person to be told, with their words.
  */
-export const useReviewDraft = (
-	ask: ReviewAsk,
-): {
-	readonly draft: ReviewDraft;
-	readonly add: (on: Anchor) => string;
-	readonly write: (key: string, text: string) => void;
-	readonly drop: (key: string) => void;
-	readonly place: (key: string, on: Anchor) => void;
-	readonly reply: (note: string, text: string) => void;
-	readonly resolve: (note: string) => void;
-	readonly comment: (text: string) => void;
-	readonly clear: () => void;
-	readonly dropped: ReadonlyArray<DraftNote>;
-} => {
+export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	const { version } = ask;
 	const [kept, keep] = useDraft(draftKey(ask, "review"), keptReview(version), emptyAt(version));
 	const draft =

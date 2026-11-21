@@ -49,6 +49,14 @@ export const FailureContext = createContext<
 	readonly [Shown | null, (shown: Shown | null) => void] | null
 >(null);
 
+/** A reply on its way to an ask, and what went wrong (`useSend`). */
+export interface Sending {
+	readonly sending: string | null;
+	readonly error: Failure | null;
+	readonly send: (key: string, reply: ReplyBody) => Promise<boolean>;
+	readonly refuse: (title: string) => void;
+}
+
 /**
  * Sending a reply to an ask: which move is on its way (by the key it was sent under), what went
  * wrong, and `send`, which resolves to whether it went. `onSent` follows a reply that went.
@@ -58,16 +66,7 @@ export const FailureContext = createContext<
  * `about`, what the dock holds, is as it was then; a reply that fails says why it failed. Each move
  * sent clears what was said, and a failure replaces it, so an old refusal never hides a failure.
  */
-export const useSend = (
-	ask: KnownAsk,
-	onSent: () => void,
-	about?: string,
-): {
-	readonly sending: string | null;
-	readonly error: Failure | null;
-	readonly send: (key: string, reply: ReplyBody) => Promise<boolean>;
-	readonly refuse: (title: string) => void;
-} => {
+export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
 	const post = useAtomSet(replyAtom(useClient()), { mode: "promiseExit" });
 	const remember = useRemember();
 	const [sending, setSending] = useState<string | null>(null);

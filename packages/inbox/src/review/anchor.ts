@@ -194,13 +194,17 @@ export const notesOf = (node: unknown): ReadonlyArray<string> => {
 /** Whitespace as a reader sees it: each run one space, none at the ends. */
 const collapse = (words: string): string => words.replaceAll(/\s+/g, " ").trim();
 
+/** An element's words, and where each of their characters is in its texts. */
+interface Flattened {
+	readonly words: string;
+	readonly at: ReadonlyArray<{ node: HastText; offset: number }>;
+}
+
 /**
  * An element's words as a reader sees them, and where each of their characters is in its texts.
  * Code blocks are left out: they are drawn whole, not as the words they hold.
  */
-const flatten = (
-	element: HastElement,
-): { readonly words: string; readonly at: ReadonlyArray<{ node: HastText; offset: number }> } => {
+const flatten = (element: HastElement): Flattened => {
 	let words = "";
 	const at: Array<{ node: HastText; offset: number }> = [];
 	const visit = (node: HastNode) => {

@@ -148,6 +148,12 @@ export const numbered = (
 	return number === undefined ? {} : { number };
 };
 
+/** How many of a review's comments are open, and how many resolved. */
+export interface Counts {
+	readonly open: number;
+	readonly resolved: number;
+}
+
 /**
  * How many comments are open and how many resolved, as the tabs count them. The person's own count
  * once they have words in them and they're not in their composer: a comment being written isn't one
@@ -156,7 +162,7 @@ export const numbered = (
 export const countsOf = (
 	comments: ReadonlyArray<Placed>,
 	composing: string | undefined,
-): { readonly open: number; readonly resolved: number } => ({
+): Counts => ({
 	open: comments.filter(
 		(each) => !each.done && (!isDraft(each) || (hasWords(each.note.text) && each.id !== composing)),
 	).length,
@@ -294,6 +300,12 @@ export function Listed({
 
 type Tab = "open" | "resolved";
 
+/** A review's comment tabs, and the panel of the tab picked. */
+interface CommentTabs {
+	readonly tabs: ReactNode;
+	readonly panel: ReactNode;
+}
+
 /**
  * A review's comments with their Open and Resolved tabs, as the Comments column and a phone's sheet
  * both hold them: Open, the person's drafts and the comments still open, each resolved one folded
@@ -303,7 +315,7 @@ const useCommentTabs = (
 	ask: ReviewAsk,
 	draft: ReturnType<typeof useReviewDraft>,
 	comments: ReadonlyArray<Placed>,
-): { readonly tabs: ReactNode; readonly panel: ReactNode } => {
+): CommentTabs => {
 	const ids = useId();
 	const { composing } = use(ComposingContext);
 	const counts = countsOf(comments, composing?.key);

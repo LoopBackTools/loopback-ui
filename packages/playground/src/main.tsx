@@ -67,12 +67,17 @@ const useList = () =>
 		() => snapshot,
 	);
 
+/** Whether a board has a sidebar of its own in `SIDEBARS`. */
+const hasSidebar = (board: string): board is keyof typeof SIDEBARS => board in SIDEBARS;
+/** The board the playground is opened with `?sidebar=` for. */
+const sidebarBoard = new URLSearchParams(location.search).get("sidebar") ?? "";
+
 /**
  * The Boards workspace's client where the playground is opened with `?sidebar=<board id>`: its inbox
  * holds only the asks that board's sidebar lists (`SIDEBARS`), so a board whose subject is the
  * sidebar, Snoozed or Recent's Show all, is drawn as Paper draws it. Made once, as a client is.
  */
-const sidebar = SIDEBARS[new URLSearchParams(location.search).get("sidebar") ?? ""];
+const sidebar = hasSidebar(sidebarBoard) ? SIDEBARS[sidebarBoard] : undefined;
 const boardsSpace = spaces.find((each) => each.summary.id === "boards");
 const sidebarClient: InboxClient | undefined =
 	sidebar === undefined || boardsSpace === undefined

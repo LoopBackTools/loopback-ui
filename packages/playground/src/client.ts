@@ -13,6 +13,7 @@ import { needsYou } from "@loopbacktools/inbox";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import { ME, fixtures as teamFixtures } from "./fixtures.ts";
+import type { Fixtures } from "./fixtures.ts";
 
 /** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
 const PEOPLE = [
@@ -83,6 +84,15 @@ const ranked = (
 	);
 };
 
+/** A playground's client, and what the page asks of it beside a client's own. */
+export interface Playground {
+	readonly client: InboxClient;
+	readonly raise: (afterSeconds?: number) => void;
+	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
+	readonly waiting: () => number;
+	readonly onChange: (listener: () => void) => () => void;
+}
+
 /**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
@@ -94,15 +104,9 @@ const ranked = (
  * the uploads it holds, each the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
-	fixtures: () => { readonly open: Array<Ask>; readonly recent: Array<Ask> } = teamFixtures,
+	fixtures: () => Fixtures = teamFixtures,
 	files: Readonly<Record<string, string>> = {},
-): {
-	readonly client: InboxClient;
-	readonly raise: (afterSeconds?: number) => void;
-	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
-	readonly waiting: () => number;
-	readonly onChange: (listener: () => void) => () => void;
-} => {
+): Playground => {
 	const { open, recent } = fixtures();
 	/** Every ask, archived ones too, by its owner and id: what `ask` and search read. */
 	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [askKey(ask), ask]));

@@ -489,15 +489,18 @@ export interface ClosedParts {
 	readonly after?: ReactNode;
 }
 
+/** A closed review's round and its comments, in words. */
+interface RoundAndComments {
+	readonly round?: string;
+	readonly comments?: string;
+}
+
 /**
  * A closed review's round and its comments, as E40-0 counts them beside its content: "Round 2" and
  * "2 comments, both resolved" (E40-0's words; one is "1 comment, resolved", more "N comments, all
  * resolved"). Nothing is owed on a closed review, so its comments are all done.
  */
-const roundAndComments = (
-	ask: ReviewAsk,
-	tree: NoteTree,
-): { readonly round?: string; readonly comments?: string } => {
+const roundAndComments = (ask: ReviewAsk, tree: NoteTree): RoundAndComments => {
 	const total = tree.notes.length;
 	const resolved = tree.notes.filter((note) => note.state === "done").length;
 	const comments =

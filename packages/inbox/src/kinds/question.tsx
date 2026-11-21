@@ -46,7 +46,7 @@ const NO_ANSWERS: AnswerDrafts = {};
 const NO_ANSWER: AnswerDraft = { selected: [], text: "" };
 
 /** Draft answers as they were kept, read as leniently as another version of this page may have left them. */
-const keptAnswers = (kept: unknown): AnswerDrafts => {
+const keptAnswers = (kept: unknown) => {
 	if (typeof kept !== "object" || kept === null || Array.isArray(kept)) {
 		return NO_ANSWERS;
 	}

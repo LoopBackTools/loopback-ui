@@ -31,7 +31,6 @@ export default defineConfig({
 		...cloudflare.rules,
 
 		"quality/no-conditional-empty-object-spread": "off", // migrating
-		"quality/no-known-value-widening": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
@@ -41,7 +40,7 @@ export default defineConfig({
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "error",
 		"anti-slop/no-conditional-empty-object-spread": "off", // migrating
-		"anti-slop/no-known-value-widening": "off", // migrating
+		"anti-slop/no-known-value-widening": "error",
 		"anti-slop/no-module-mocking": "off", // migrating
 		"anti-slop/no-object-parameters": "error",
 		"anti-slop/no-reflect-apply": "error",

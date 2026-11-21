@@ -9,6 +9,7 @@ import type {
 	UpdateAsk,
 } from "@loopbacktools/client";
 import { ME, PRICING_REGIONS } from "./fixtures.ts";
+import type { Fixtures } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -711,7 +712,7 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
  * one of those rows takes it over under its board's id. A board's own ask is filled in by the task
  * that draws its kind: until then it shows the sidebar's row.
  */
-export const boardFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
+export const boardFixtures = (): Fixtures => ({
 	open: [
 		// Permission prompts, DG8-0: a command to run.
 		deploy("b-dg8"),
@@ -1117,7 +1118,7 @@ const BELOW = ["b-ayi", "s-pricing"] as const;
  * each: the Boards workspace shows only these where the playground is opened with `?sidebar=<id>`
  * (`boards-index.ts` does for these boards), and every board ask otherwise.
  */
-export const SIDEBARS: Readonly<Record<string, ReadonlyArray<string>>> = {
+export const SIDEBARS = {
 	// Your turn 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
 	"EDG-0": [...BELOW, "s-v1-routes", "b-edg", ...RECENT],
 	// Your turn 2, Recent 12 open to its first four, with Show all 12.
@@ -1128,7 +1129,7 @@ export const SIDEBARS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	// Your turn 4 (this ask first, the Space rename last), Waiting on the agent 1, Recent 12 folded.
 	"8FL-0": ["b-8fl", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	"DG8-0": ["b-dg8", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
-};
+} satisfies Readonly<Record<string, ReadonlyArray<string>>>;
 
 /** A day in minutes, for the search boards' dates. */
 const DAY = 24 * 60;
@@ -1143,7 +1144,7 @@ const SEARCHED_CONTEXT =
  * the boards' own day, 18 Nov, they read 12 Nov, today, 13 Nov and 10 Nov. EJ6-0's first, the one it
  * opens, is archived, so it is in no list of the inbox's and is loaded by its id.
  */
-export const searchFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
+export const searchFixtures = (): Fixtures => ({
 	open: [],
 	recent: [
 		// Search, EJ6-0: 8KZ-0's question, answered with a comment six days ago, archived since.

@@ -91,10 +91,10 @@ const CONFIG_DIFF = `--- a/cloudflare.config.ts
  * The uploads the playground holds, each the path it serves the file at, by upload id: an exported
  * pricing page (880 by 500, at 2x), and a clip zooming in on its upgrade button.
  */
-export const uploads: Readonly<Record<string, string>> = {
+export const uploads = {
 	"u-pricing": "/uploads/pricing.png",
 	"u-pricing-clip": "/uploads/pricing.mp4",
-};
+} satisfies Readonly<Record<string, string>>;
 
 /** The regions of the pricing page, in its 880 by 500, as a design tool names its parts. */
 export const PRICING_REGIONS = [
@@ -142,8 +142,14 @@ const showcase = (
 	prompt: { title, summary, content },
 });
 
+/** The asks a playground's inbox opens with: those open, and those closed. */
+export interface Fixtures {
+	readonly open: Array<Ask>;
+	readonly recent: Array<Ask>;
+}
+
 /** What the playground's inbox opens with: the asks from the design, and a few already answered. */
-export const fixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
+export const fixtures = (): Fixtures => ({
 	open: [
 		{
 			id: "q-postgres",
@@ -317,7 +323,7 @@ export const fixtures = (): { readonly open: Array<Ask>; readonly recent: Array<
 });
 
 /** What a workspace of the person's own opens with: one question waiting on them. */
-export const soloFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
+export const soloFixtures = (): Fixtures => ({
 	open: [
 		{
 			id: "q-solo",
@@ -345,7 +351,7 @@ export const soloFixtures = (): { readonly open: Array<Ask>; readonly recent: Ar
 });
 
 /** What a workspace just made opens with: nothing yet. */
-export const emptyFixtures = (): { readonly open: Array<Ask>; readonly recent: Array<Ask> } => ({
+export const emptyFixtures = (): Fixtures => ({
 	open: [],
 	recent: [],
 });

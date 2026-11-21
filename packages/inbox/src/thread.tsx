@@ -73,8 +73,14 @@ const withBody = (title: string, ...bodies: ReadonlyArray<string | undefined>) =
 	return body === "" ? { title } : { title, body };
 };
 
+/** A reply in words: its line, and what was written with it. */
+interface Said {
+	readonly title: string;
+	readonly body?: string;
+}
+
 /** A reply in the words of the person who gave it. */
-const said = (reply: Reply, who: string): { readonly title: string; readonly body?: string } => {
+const said = (reply: Reply, who: string): Said => {
 	switch (reply.outcome) {
 		case "answered": {
 			const [only, ...more] = reply.answers;
