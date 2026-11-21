@@ -540,7 +540,7 @@ const permissionPrompt = (
 	id: string,
 	question: string,
 	tool: string,
-	input: Readonly<Record<string, unknown>>,
+	input: Readonly<Record<string, string | number | boolean>>,
 	minutes = 0,
 ): QuestionAsk => ({
 	...common,

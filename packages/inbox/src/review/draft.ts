@@ -2,6 +2,7 @@ import { anchorProblem, hasWords } from "@loopbacktools/client";
 import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftKey, useDraft } from "../drafts.ts";
+import type { Json, JsonObject } from "../json.ts";
 import { contentAt } from "./rounds.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
@@ -178,14 +179,14 @@ export const keptOnVersion = (
 	}),
 });
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+const isRecord = (value: Json | undefined): value is JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isNumber = (value: unknown): value is number =>
+const isNumber = (value: Json | undefined): value is number =>
 	typeof value === "number" && Number.isFinite(value);
 
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
-const keptAnchor = (kept: unknown): Anchor | undefined => {
+const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
 	if (!isRecord(kept) || !Number.isInteger(kept.block) || (kept.block as number) < 1) {
 		return undefined;
 	}
@@ -223,11 +224,11 @@ const keptAnchor = (kept: unknown): Anchor | undefined => {
  */
 const keptReview =
 	(version: number) =>
-	(kept: unknown): ReviewDraft => {
+	(kept: Json): ReviewDraft => {
 		if (!isRecord(kept)) {
 			return emptyAt(version);
 		}
-		const notes = (Array.isArray(kept.notes) ? (kept.notes as Array<unknown>) : []).flatMap(
+		const notes = (Array.isArray(kept.notes) ? (kept.notes as ReadonlyArray<Json>) : []).flatMap(
 			(note): Array<DraftNote> => {
 				if (!isRecord(note) || typeof note.key !== "string" || typeof note.text !== "string") {
 					return [];
@@ -238,14 +239,15 @@ const keptReview =
 					: [{ key: note.key, on, text: note.text }];
 			},
 		);
-		const replies = (Array.isArray(kept.replies) ? (kept.replies as Array<unknown>) : []).flatMap(
-			(reply): Array<DraftReply> =>
-				isRecord(reply) &&
-				typeof reply.note === "string" &&
-				typeof reply.text === "string" &&
-				typeof reply.resolved === "boolean"
-					? [{ note: reply.note, text: reply.text, resolved: reply.resolved }]
-					: [],
+		const replies = (
+			Array.isArray(kept.replies) ? (kept.replies as ReadonlyArray<Json>) : []
+		).flatMap((reply): Array<DraftReply> =>
+			isRecord(reply) &&
+			typeof reply.note === "string" &&
+			typeof reply.text === "string" &&
+			typeof reply.resolved === "boolean"
+				? [{ note: reply.note, text: reply.text, resolved: reply.resolved }]
+				: [],
 		);
 		return {
 			version: Number.isInteger(kept.version) ? (kept.version as number) : version,

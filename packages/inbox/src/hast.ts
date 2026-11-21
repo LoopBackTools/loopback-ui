@@ -1,8 +1,17 @@
+/** A property's value on an element of the HTML tree, as hast holds one. */
+export type PropertyValue =
+	| boolean
+	| number
+	| string
+	| null
+	| undefined
+	| ReadonlyArray<number | string>;
+
 /** A node of the HTML tree react-markdown draws markdown from, as far as the inbox reads it. */
 export interface HastElement {
 	readonly type: "element";
 	tagName: string;
-	properties: Record<string, unknown>;
+	properties: Record<string, PropertyValue>;
 	children: Array<HastNode>;
 }
 /** The root of the HTML tree react-markdown draws markdown from, as far as the inbox reads it. */

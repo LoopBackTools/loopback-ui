@@ -1,6 +1,7 @@
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { useState } from "react";
 import { askKey } from "./asks.ts";
+import type { Json } from "./json.ts";
 
 /** Where every draft is kept in this browser: under this, then the ask's key, then the part. */
 const DRAFTS = "loopback.draft.";
@@ -37,10 +38,10 @@ export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 };
 
 /** A draft as it was kept, read as leniently as another version of this page may have left it. */
-const readDraft = <T>(key: string, decode: (kept: unknown) => T, empty: T): T => {
+const readDraft = <T>(key: string, decode: (kept: Json) => T, empty: T): T => {
 	try {
 		const kept = localStorage.getItem(key);
-		return kept === null ? empty : decode(JSON.parse(kept));
+		return kept === null ? empty : decode(JSON.parse(kept) as Json);
 	} catch {
 		return empty;
 	}
@@ -54,7 +55,7 @@ const readDraft = <T>(key: string, decode: (kept: unknown) => T, empty: T): T =>
  */
 export const useDraft = <T>(
 	key: string,
-	decode: (kept: unknown) => T,
+	decode: (kept: Json) => T,
 	empty: T,
 ): readonly [T, (next: T) => void] => {
 	const [draft, setDraft] = useState<T>(() => readDraft(key, decode, empty));
@@ -75,4 +76,4 @@ export const useDraft = <T>(
 };
 
 /** Words kept as a draft: a string, or nothing. */
-export const keptText = (kept: unknown): string => (typeof kept === "string" ? kept : "");
+export const keptText = (kept: Json): string => (typeof kept === "string" ? kept : "");

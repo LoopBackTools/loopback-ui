@@ -1,5 +1,6 @@
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
 import { diffFiles, splitPath } from "../diff.ts";
+import type { PropertyValue } from "../hast.ts";
 
 /** A fraction from 0 to 1, to four places: as finely as a pointer can place a spot. */
 const fraction = (value: number, of: number): number =>
@@ -154,7 +155,7 @@ interface HastText {
 interface HastElement {
 	readonly type: "element";
 	tagName: string;
-	properties: Record<string, unknown>;
+	properties: Record<string, PropertyValue>;
 	children: Array<HastNode>;
 }
 type HastNode = HastText | HastElement | { readonly type: "comment" | "doctype" | "raw" };
@@ -185,7 +186,7 @@ export const NOTES = "dataNotes";
 /** The comments a passage of rendered markdown has under it, by the hast property `NOTES` names. */
 export const notesOf = (node: unknown): ReadonlyArray<string> => {
 	const properties = (
-		node as { readonly properties?: Readonly<Record<string, unknown>> } | undefined
+		node as { readonly properties?: Readonly<Record<string, PropertyValue>> } | undefined
 	)?.properties;
 	const notes = properties?.[NOTES];
 	return typeof notes === "string" ? notes.split(" ").filter((key) => key !== "") : [];

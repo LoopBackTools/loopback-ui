@@ -6,7 +6,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { PluggableList } from "unified";
-import type { HastNode, HastRoot } from "./hast.ts";
+import type { HastNode, HastRoot, PropertyValue } from "./hast.ts";
 
 /**
  * Whether raw HTML in markdown is a comment: what a plan's markdown draws as nothing. Any other HTML
@@ -26,7 +26,7 @@ interface Node {
 	readonly ordered?: boolean | null | undefined;
 	readonly start?: number | null | undefined;
 	readonly checked?: boolean | null | undefined;
-	readonly properties?: Readonly<Record<string, unknown>> | undefined;
+	readonly properties?: Readonly<Record<string, PropertyValue>> | undefined;
 	readonly position?:
 		| {
 				readonly start: { readonly line: number; readonly offset?: number | undefined };

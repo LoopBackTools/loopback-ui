@@ -13,6 +13,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
+import type { Json } from "../json.ts";
 import { Thread } from "../thread.tsx";
 
 /** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
@@ -28,10 +29,10 @@ interface KeptTicks {
 /** Ticks as they were kept, for `version`: none, where they were made on other steps. */
 const keptTicks =
 	(version: number) =>
-	(kept: unknown): KeptTicks => {
+	(kept: Json): KeptTicks => {
 		const { version: on, items } = (kept ?? {}) as {
-			readonly version?: unknown;
-			readonly items?: unknown;
+			readonly version?: Json;
+			readonly items?: Json;
 		};
 		return on === version && Array.isArray(items)
 			? {

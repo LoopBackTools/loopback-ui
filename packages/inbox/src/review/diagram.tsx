@@ -576,7 +576,7 @@ const GANTT_WIDTH = 1200;
 
 /** Sections of a Mermaid config, by name, as `naturalSize` sets them. */
 interface Sections {
-	readonly [name: string]: unknown;
+	readonly [name: string]: Sections | boolean | number;
 }
 
 /**
@@ -588,11 +588,11 @@ interface Sections {
  * sizes it.
  */
 const naturalSize = (defaults: MermaidConfig): Sections => {
-	const walk = (value: unknown): Record<string, unknown> | undefined => {
+	const walk = (value: unknown): Sections | undefined => {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
 			return undefined;
 		}
-		const found: Record<string, unknown> = {};
+		const found: Record<string, Sections | false> = {};
 		for (const [key, inner] of Object.entries(value)) {
 			const within = key === "useMaxWidth" ? false : walk(inner);
 			if (within !== undefined) {

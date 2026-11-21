@@ -20,6 +20,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
+import type { JsonObject } from "../json.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 
@@ -54,11 +55,11 @@ export interface ShownInput {
 }
 
 /** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
-const fieldsOf = (input: string): Readonly<Record<string, unknown>> | undefined => {
+const fieldsOf = (input: string): JsonObject | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
 		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Record<string, unknown>)
+			? (parsed as JsonObject)
 			: undefined;
 	} catch {
 		return undefined;
