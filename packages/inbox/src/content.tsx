@@ -8,7 +8,7 @@ import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
 import { elementOf, wordsOf } from "./hast.ts";
-import type { HastNode } from "./hast.ts";
+import type { HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
 import { markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
@@ -212,7 +212,7 @@ const collapse = (words: string): string => words.replaceAll(/\s+/g, " ").trim()
  * are gathered into paragraphs, so they flow as a line beside its box, and markdown's own task box
  * gives way to the step's.
  */
-const stepping = () => (tree: object) => {
+const stepping = () => (tree: HastRoot) => {
 	let next = 0;
 	const visit = (node: HastNode) => {
 		if (node.type !== "element") {
@@ -253,7 +253,7 @@ const stepping = () => (tree: object) => {
 			visit(child);
 		}
 	};
-	for (const child of (tree as { readonly children: Array<HastNode> }).children) {
+	for (const child of tree.children) {
 		visit(child);
 	}
 };

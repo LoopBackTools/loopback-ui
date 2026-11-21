@@ -5,6 +5,10 @@ export interface HastElement {
 	properties: Record<string, unknown>;
 	children: Array<HastNode>;
 }
+/** The root of the HTML tree react-markdown draws markdown from, as far as the inbox reads it. */
+export interface HastRoot {
+	children: Array<HastNode>;
+}
 export type HastNode =
 	| HastElement
 	| { readonly type: "text"; value: string }

@@ -6,7 +6,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import type { PluggableList } from "unified";
-import type { HastNode } from "./hast.ts";
+import type { HastNode, HastRoot } from "./hast.ts";
 
 /**
  * Whether raw HTML in markdown is a comment: what a plan's markdown draws as nothing. Any other HTML
@@ -166,7 +166,7 @@ const textOf = (node: Node): string =>
  * Takes every HTML comment out of a plan's markdown, in a block of its own or inside a sentence, so
  * it draws as nothing, as a browser would draw it. Any other HTML is shown as it is written.
  */
-const withoutComments = () => (tree: object) => {
+const withoutComments = () => (tree: HastRoot) => {
 	const visit = (node: { children?: Array<HastNode> }) => {
 		if (node.children === undefined) {
 			return;

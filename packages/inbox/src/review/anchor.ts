@@ -158,6 +158,9 @@ interface HastElement {
 	children: Array<HastNode>;
 }
 type HastNode = HastText | HastElement | { readonly type: "comment" | "doctype" | "raw" };
+interface HastRoot {
+	children: Array<HastNode>;
+}
 
 /** What a quote can lie in and its comments be drawn under: a paragraph, a list item, a heading. */
 const PASSAGES = new Set([
@@ -280,8 +283,7 @@ const underline = (passage: HastElement, quote: string, key: string, className: 
 export const marking =
 	(marks: ReadonlyArray<Mark>, className: string) =>
 	() =>
-	(tree: object): void => {
-		const root = tree as { children: Array<HastNode> };
+	(root: HastRoot): void => {
 		const passages: Array<{ readonly element: HastElement; readonly depth: number }> = [];
 		const collect = (node: HastNode, depth: number) => {
 			if (node.type !== "element" || node.tagName === "pre") {

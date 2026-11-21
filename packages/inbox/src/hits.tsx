@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import type { HastNode } from "./hast.ts";
+import type { HastNode, HastRoot } from "./hast.ts";
 import { marked } from "./words.ts";
 import type { Matched } from "./words.ts";
 
@@ -57,7 +57,7 @@ const CODE = new Set(["pre", "code"]);
  * text nodes and adds nothing else, so every word stays where it was, and it runs on the open view's
  * markdown alone, never in `planMarkdown`, which `hiddenLines` measures.
  */
-export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object) => {
+export const markingWords = (stems: ReadonlySet<string>) => () => (tree: HastRoot) => {
 	const split = (text: string): Array<HastNode> =>
 		marked(text, stems).parts.map((part) =>
 			part.hit
@@ -80,5 +80,5 @@ export const markingWords = (stems: ReadonlySet<string>) => () => (tree: object)
 			return [child];
 		});
 	};
-	visit(tree as { children: Array<HastNode> });
+	visit(tree);
 };

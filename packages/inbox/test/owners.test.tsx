@@ -7,6 +7,7 @@ import type {
 	InboxState,
 	QuestionAsk,
 	ReviewAsk,
+	Snapshot,
 	UpdateAsk,
 } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -305,7 +306,7 @@ describe("a list that comes back short", () => {
 	};
 
 	/** Both feeds' snapshots: the person's own as given, the workspace's empty. */
-	const snapshots = async (own: object) => {
+	const snapshots = async (own: Snapshot) => {
 		await waitFor(() =>
 			expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
 		);

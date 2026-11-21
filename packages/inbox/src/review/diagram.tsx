@@ -547,7 +547,7 @@ export const MERMAID: MermaidConfig = {
 };
 
 /** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
-export const fontKeys = (config: object): ReadonlyArray<string> => {
+export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
 	const found = new Set<string>();
 	const walk = (value: unknown) => {
 		if (value === null || typeof value !== "object") {
@@ -579,7 +579,7 @@ const GANTT_WIDTH = 1200;
  * Each word of a drawing is then drawn at the size its source set, a unit a pixel, until `legible`
  * sizes it.
  */
-const naturalSize = (defaults: object): Record<string, unknown> => {
+const naturalSize = (defaults: MermaidConfig): Record<string, unknown> => {
 	const walk = (value: unknown): Record<string, unknown> | undefined => {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
 			return undefined;
@@ -608,7 +608,7 @@ const naturalSize = (defaults: object): Record<string, unknown> => {
  * any diagram type, this Mermaid or a later one (`sequence.messageFontSize`,
  * `quadrantChart.xAxisLabelFontSize` and the rest).
  */
-export const mermaidConfig = (defaults: object): MermaidConfig => {
+export const mermaidConfig = (defaults: MermaidConfig): MermaidConfig => {
 	const natural = naturalSize(defaults);
 	return {
 		...MERMAID,

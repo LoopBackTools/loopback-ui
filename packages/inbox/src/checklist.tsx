@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Components } from "react-markdown";
 import { classesOf, elementOf, isTag } from "./hast.ts";
-import type { HastElement, HastNode } from "./hast.ts";
+import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 
 /**
  * How far along an item of a live checklist is: done, as the agent ticked it; in progress, the first
@@ -73,7 +73,7 @@ const settle = (holder: HastElement, box: HastElement): string | undefined => {
  * order they are written, an item's own items after it. GFM's own box gives way to the item's mark,
  * and words after a " · " at the end of an item's words are its detail, set apart on the right.
  */
-export const checking = () => (tree: object) => {
+export const checking = () => (tree: HastRoot) => {
 	let current = false;
 	const visit = (node: HastNode) => {
 		if (node.type !== "element") {
@@ -108,7 +108,7 @@ export const checking = () => (tree: object) => {
 			visit(child);
 		}
 	};
-	for (const child of (tree as { readonly children: Array<HastNode> }).children) {
+	for (const child of tree.children) {
 		visit(child);
 	}
 };
