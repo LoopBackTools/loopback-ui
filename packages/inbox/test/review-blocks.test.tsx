@@ -276,7 +276,7 @@ describe("a dot diagram", () => {
 		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
 		await waitFor(() => expect(Stuck.made).toHaveLength(1));
 		const [worker] = Stuck.made;
-		await act(async () => new Promise((done) => setTimeout(done, 1_900)));
+		await act(async () => new Promise((done) => setTimeout(done, 1900)));
 		expect(worker?.stopped).toBe(false);
 		await act(async () => new Promise((done) => setTimeout(done, 200)));
 		expect(worker?.stopped).toBe(true);
@@ -312,7 +312,7 @@ describe("a dot diagram", () => {
 			const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
 			await act(async () => {});
 			expect(made).toHaveLength(1);
-			await act(() => vi.advanceTimersByTimeAsync(2_100));
+			await act(() => vi.advanceTimersByTimeAsync(2100));
 			expect(made[0]?.stopped).toBe(false);
 			await act(() => vi.advanceTimersByTimeAsync(28_000));
 			expect(made[0]?.stopped).toBe(true);

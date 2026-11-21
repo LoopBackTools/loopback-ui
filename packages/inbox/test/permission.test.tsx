@@ -51,7 +51,7 @@ const deploy = prompt("p-deploy", 'Run "wrangler deploy --env production"?', {
 	input: JSON.stringify({
 		command: "wrangler deploy --env production",
 		description: "Deploy billing-api to production with the webhook retries.",
-		timeout: 600000,
+		timeout: 600_000,
 		dangerouslyDisableSandbox: false,
 	}),
 	cwd: CWD,

@@ -22,7 +22,7 @@ const PEOPLE = [
 ] as const;
 
 /** How long the playground's agent takes to take its turn. */
-const AGENT_THINKS = 4_000;
+const AGENT_THINKS = 4000;
 
 /** What the agent says when it hands an ask back, by what the person's reply asked of it. */
 const AGENT_SAYS: Readonly<Record<"follow_up" | "changes_requested" | "cant_do", string>> = {

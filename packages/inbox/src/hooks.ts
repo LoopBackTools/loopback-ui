@@ -249,7 +249,7 @@ const tick = () => {
  */
 const subscribe = (listener: () => void) => {
 	clock.listeners.add(listener);
-	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1_000) {
+	if (clock.ticking === undefined || Math.abs(Date.now() - clock.now) > 1000) {
 		tick();
 	}
 	if (clock.ticking === undefined) {

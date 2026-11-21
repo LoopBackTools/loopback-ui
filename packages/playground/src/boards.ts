@@ -558,7 +558,7 @@ const deploy = (id: string): QuestionAsk =>
 	permissionPrompt(id, 'Run "wrangler deploy --env production"?', "Bash", {
 		command: "wrangler deploy --env production",
 		description: "Deploy billing-api to production with the webhook retries.",
-		timeout: 600000,
+		timeout: 600_000,
 		dangerouslyDisableSandbox: false,
 	});
 

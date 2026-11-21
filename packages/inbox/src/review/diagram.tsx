@@ -635,7 +635,7 @@ const loadMermaid = () => {
  * dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a minute or
  * more.
  */
-export const DOT_DEADLINE = 2_000;
+export const DOT_DEADLINE = 2000;
 
 /**
  * How long Graphviz may take to load in its worker, a megabyte and more on a first visit, before the

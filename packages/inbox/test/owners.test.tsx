@@ -398,9 +398,9 @@ describe("a list that comes back short", () => {
 		);
 		showLive();
 		await snapshots({ open: first, recent: [], nextOpen: cursor });
-		await act(async () => new Promise((done) => setTimeout(done, 1_000)));
+		await act(async () => new Promise((done) => setTimeout(done, 1000)));
 		const settled = requests.length;
-		await act(async () => new Promise((done) => setTimeout(done, 1_000)));
+		await act(async () => new Promise((done) => setTimeout(done, 1000)));
 		expect(requests.length).toBe(settled);
 		// The client's own `more` reads on to a page's worth; the inbox asks for that place no more.
 		expect(settled).toBeLessThanOrEqual(60);
@@ -420,7 +420,7 @@ describe("a list that comes back short", () => {
 		showLive();
 		await snapshots({ open: first, recent: [], nextOpen: cursor });
 		// Tried more than once before it says so.
-		const alert = await screen.findByRole("alert", {}, { timeout: 5_000 });
+		const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
 		expect(alert).toHaveTextContent("Some asks didn't load.");
 		expect(
 			requests.filter((each) => each.url.startsWith("/asks?open=true")).length,
