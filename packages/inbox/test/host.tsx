@@ -32,7 +32,8 @@ export const stayPut: InboxNavigation = {
 
 /**
  * What a host gives the inbox: a registry, a client signed in with a token, and navigation. The
- * client is made on first render, so it sends through whatever `fetch` the test has stubbed. With
+ * client is made on first render, so it sends through whatever `fetch` the test has stubbed, always
+ * with its URL as a string, which is what each test's `fetch` takes. With
  * `inbox`, the client's inbox is that stream, as a test moves it, in place of the event socket's.
  */
 export function Host({

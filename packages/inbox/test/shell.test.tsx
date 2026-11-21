@@ -39,9 +39,8 @@ let replied: (ask: Ask) => Ask = (ask) => ask;
 
 beforeEach(() => {
 	found = [];
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
-		const url = new URL(String(input instanceof Request ? input.url : input));
+	vi.stubGlobal("fetch", async (href: string, init?: RequestInit) => {
+		const url = new URL(href);
 		const path = url.pathname.replace(/^\/api\/v1/, "");
 
 		if (path === "/whoami") {

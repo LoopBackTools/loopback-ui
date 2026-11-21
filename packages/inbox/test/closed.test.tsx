@@ -237,9 +237,7 @@ const notFound = () =>
 	Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
 
 const stubFetch = () =>
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
-		const url = String(input instanceof Request ? input.url : input);
+	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 		const method = init?.method ?? "GET";
 		const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
 

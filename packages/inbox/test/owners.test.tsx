@@ -85,9 +85,7 @@ beforeEach(() => {
 	requests = [];
 	answers = new Map();
 	FeedSocket.opened = [];
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
-		const href = String(input instanceof Request ? input.url : input);
+	vi.stubGlobal("fetch", async (href: string, init?: RequestInit) => {
 		const url = new URL(href);
 		const path = url.pathname.replace(/^\/api\/v1/, "");
 

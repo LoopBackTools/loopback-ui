@@ -155,10 +155,7 @@ const fileFor = (uploadId: string): Response | undefined =>
 beforeEach(() => {
 	sent = [];
 	answer = () => Response.json({ ...review, status: "awaiting_agent" });
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof, anti-slop/no-runtime-typeof -- fetch's input is a string, a URL or a request, which only typeof and instanceof tell apart, and both are refused: a shape check would also pass other realms' URLs
-		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-
+	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 		if (new URL(url).pathname.endsWith("/reply")) {
 			sent.push({ url, reply: JSON.parse(init?.body as string) as Reply });
 

@@ -63,9 +63,8 @@ const notFound = () =>
 	Response.json({ code: "ask.not_found", message: "No such ask." }, { status: 404 });
 
 const stubFetch = () =>
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
-		const url = new URL(String(input instanceof Request ? input.url : input));
+	vi.stubGlobal("fetch", async (href: string) => {
+		const url = new URL(href);
 		const path = url.pathname.replace(/^\/api\/v1/, "");
 
 		if (path === "/whoami") {
@@ -317,9 +316,8 @@ describe("search", () => {
 		// than the one before, so the screen says which it shows.
 		const held: Array<() => void> = [];
 		let closedFirstPages = 0;
-		vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' requests
-			const url = new URL(String(input instanceof Request ? input.url : input));
+		vi.stubGlobal("fetch", async (href: string) => {
+			const url = new URL(href);
 			const path = url.pathname.replace(/^\/api\/v1/, "");
 
 			if (path === "/whoami") {
