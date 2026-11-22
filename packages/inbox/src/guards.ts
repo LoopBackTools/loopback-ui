@@ -21,6 +21,12 @@ export const isFiniteNumber = (value: unknown): value is number =>
 export const isBoolean: (value: unknown) => value is boolean = Predicate.isBoolean;
 
 /**
+ * Whether a node of a page is an element, told by its type: a parsed SVG document has no window, so
+ * no `Element` to compare by.
+ */
+export const isElement = (node: Node): node is Element => node.nodeType === node.ELEMENT_NODE;
+
+/**
  * Whether a JSON value is an object: neither `null` nor an array. Its fields are JSON as they are,
  * so none is checked: an infinite number, as `JSON.parse` reads one past a double's range, included.
  */

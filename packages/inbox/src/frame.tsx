@@ -19,6 +19,7 @@ import { asker, useMe, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
+import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 
 /**
@@ -184,7 +185,9 @@ function AskedBy({
 			{ask.project === undefined ? null : (
 				<>
 					{" in "}
-					<span className="font-semibold">{ask.project}</span>
+					<span className="font-semibold">
+						<Characters words={ask.project} />
+					</span>
 				</>
 			)}
 			{phone ? ` · ${isPlan(ask) ? verbOf(ask) : when}` : said}
@@ -340,9 +343,13 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
-				{waiting.blocking === undefined
-					? "Waiting for your answer"
-					: `Blocking: ${waiting.blocking}`}
+				{waiting.blocking === undefined ? (
+					"Waiting for your answer"
+				) : (
+					<>
+						Blocking: <Characters words={waiting.blocking} />
+					</>
+				)}
 			</span>
 		);
 	}
@@ -455,7 +462,7 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 				</div>
 				{cant === undefined ? null : (
 					<p className="text-[15px] leading-[22px] whitespace-pre-line text-(--loopback-label,var(--text-color-kumo-subtle))">
-						{whoIs(cant.by, me)} said: {cant.reason}
+						{whoIs(cant.by, me)} said: <Characters words={cant.reason} />
 					</p>
 				)}
 			</div>

@@ -32,8 +32,12 @@ export type HastNode =
 /**
  * The property of an element drawn in place of a character, naming the character it stands for: a
  * mark of a character that draws nothing (`markingUnseen`), which shows its code point instead.
+ * The page has it as the attribute `STANDS_FOR_ATTRIBUTE`.
  */
 export const STANDS_FOR = "dataStandsFor";
+
+/** `STANDS_FOR` as the page's attribute, which a quote taken from the page reads back. */
+export const STANDS_FOR_ATTRIBUTE = "data-stands-for";
 
 /**
  * The words of a node, as they are written: a line break as a new line, and an element drawn in

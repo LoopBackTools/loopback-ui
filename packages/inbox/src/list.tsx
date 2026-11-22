@@ -28,6 +28,7 @@ import {
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
+import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import { MarkAllRead } from "./kinds/update.tsx";
@@ -197,7 +198,7 @@ function Row({
 				</span>
 				<span className="flex items-center justify-between gap-3">
 					<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-						{metaOf(ask, now)}
+						<Characters words={metaOf(ask, now)} />
 					</span>
 					<Trailing ask={ask} unread={unread} />
 				</span>
@@ -460,7 +461,7 @@ function RailItem({
 						<Marked text={headline(ask)} />
 					</span>
 					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
-						{metaOf(ask, now)}
+						<Characters words={metaOf(ask, now)} />
 						{waiting === null ? null : (
 							<>
 								{" · "}

@@ -3,6 +3,7 @@ import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
 import { askKey, headline, refOf } from "./asks.ts";
 import { useNow } from "./hooks.ts";
+import { markedText } from "./unseen.tsx";
 
 const NOTIFY_KEY = "loopback.notify";
 
@@ -102,12 +103,14 @@ const away = () => document.hidden || !document.hasFocus();
 
 /**
  * A notification for an ask, or `null` where the browser won't make one from the page: Chrome on
- * Android only notifies through a service worker, and throws for any other way.
+ * Android only notifies through a service worker, and throws for any other way. The system draws it
+ * as plain text, so each character of its project or title that draws nothing is written as its code
+ * point (`markedText`).
  */
 const raise = (ask: Ask, open: (ask: AskRef) => void): Notification | null => {
 	try {
-		const note = new Notification(ask.project ?? "Loopback", {
-			body: headline(ask),
+		const note = new Notification(markedText(ask.project ?? "Loopback"), {
+			body: markedText(headline(ask)),
 			tag: askKey(ask),
 			icon: MARK_URL,
 		});

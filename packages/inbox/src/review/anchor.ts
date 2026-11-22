@@ -1,7 +1,8 @@
 import { diffFiles, LIMITS } from "@loopbacktools/client";
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
-import { isString } from "../guards.ts";
+import { isElement, isString } from "../guards.ts";
+import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
 
@@ -45,10 +46,68 @@ const capped = (words: string): string => {
 	return words.slice(0, end > 0 ? end : LIMITS.quoteLength);
 };
 
+/** The elements that set their words apart from what is around them, as a reader sees a new line. */
+const BLOCKS = new Set([
+	"P",
+	"LI",
+	"UL",
+	"OL",
+	"H1",
+	"H2",
+	"H3",
+	"H4",
+	"H5",
+	"H6",
+	"BLOCKQUOTE",
+	"PRE",
+	"TABLE",
+	"TR",
+	"TD",
+	"TH",
+	"DL",
+	"DT",
+	"DD",
+	"DIV",
+	"FIGURE",
+	"SECTION",
+	"HR",
+]);
+
+/**
+ * The words of what a selection holds, as the block has them: a mark drawn in place of a character
+ * (`STANDS_FOR_ATTRIBUTE`) as the character it stands for, a line break as a new line, and each
+ * block's words set apart by a space.
+ */
+const wordsIn = (node: Node): string => {
+	if (node.nodeType === node.TEXT_NODE) {
+		return node.textContent ?? "";
+	}
+
+	if (isElement(node)) {
+		const stands = node.getAttribute(STANDS_FOR_ATTRIBUTE);
+
+		if (stands !== null) {
+			return stands;
+		}
+
+		if (node.tagName === "BR") {
+			return "\n";
+		}
+
+		const words = [...node.childNodes].map(wordsIn).join("");
+
+		return BLOCKS.has(node.tagName) ? ` ${words} ` : words;
+	}
+
+	return [...node.childNodes].map(wordsIn).join("");
+};
+
 /**
  * The words selected in `block`, whitespace as a reader sees it (each run one space, none at the
  * ends), when the selection lies inside the block and nothing the inbox drew beside its words is in
- * it, kept to the most a quote may hold (`capped`). `undefined` otherwise.
+ * it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
+ * nothing, which the block draws as a mark of its code point, is quoted as the character it is, so
+ * the quote is the block's own words.
  */
 export const quoteIn = (block: HTMLElement, selection: Selection): string | undefined => {
 	if (selection.rangeCount === 0 || selection.isCollapsed) {
@@ -67,7 +126,7 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 		}
 	}
 
-	const words = selection.toString().replaceAll(/\s+/g, " ").trim();
+	const words = wordsIn(range.cloneContents()).replaceAll(/\s+/g, " ").trim();
 
 	return words === "" ? undefined : capped(words);
 };

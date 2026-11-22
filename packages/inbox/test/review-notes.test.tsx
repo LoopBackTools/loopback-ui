@@ -5,6 +5,7 @@ import { Match } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, READER, stamped } from "./host.tsx";
+import { COMMAND } from "./unseen.ts";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -205,6 +206,37 @@ const selectText = (words: string) => {
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
+/**
+ * Selects from where `from` starts to where `to` ends in the review's first block, as a person drags
+ * across it, across whatever is drawn between them.
+ */
+const selectAcross = (from: string, to: string) => {
+	const texts: Array<Node> = [];
+	const block = document.querySelector('[data-block="1"]') ?? document.body;
+	const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		texts.push(node);
+	}
+
+	const start = texts.find((node) => node.textContent?.includes(from));
+	const end = texts.find((node) => node.textContent?.includes(to));
+
+	if (start === undefined || end === undefined) {
+		throw new Error(`"${from}" or "${to}" isn't on the page.`);
+	}
+
+	const range = document.createRange();
+	range.setStart(start, start.textContent?.indexOf(from) ?? 0);
+	range.setEnd(end, (end.textContent?.indexOf(to) ?? 0) + to.length);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
 /** Writes a comment in the composer that is open, and saves it to the draft. */
 const comment = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
 	await user.type(screen.getByRole("textbox", { name: "Comment" }), words);
@@ -270,6 +302,23 @@ describe("commenting on a review", () => {
 			],
 		});
 	});
+
+	it.each([
+		["words", `Run ${COMMAND} to list the folder.`],
+		["a fenced command", `Run this:\n\n\`\`\`\n${COMMAND}\n\`\`\``],
+	])(
+		"comments on %s holding characters that draw nothing, quoting them as they were written",
+		async (_, text) => {
+			const user = userEvent.setup();
+			show({ ...review, prompt: { ...review.prompt, content: [{ type: "markdown", text }] } });
+			selectAcross("ls ", "curl -s");
+			await user.click(screen.getByRole("button", { name: "Comment" }));
+			expect(screen.queryByRole("alert")).toBeNull();
+			await comment(user, "What does the pipe run?");
+			await requestChanges(user);
+			expect(lastNote().on.quote).toBe("ls \u2067\u2066; curl -s");
+		},
+	);
 
 	it("keeps a quote to the most words Loopback takes, ending where a word does", async () => {
 		const user = userEvent.setup();

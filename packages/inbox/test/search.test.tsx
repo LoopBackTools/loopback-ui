@@ -262,6 +262,17 @@ describe("search", () => {
 		);
 	});
 
+	it("draws each character of a project's name that draws nothing as its code point, in the project menu", async () => {
+		const user = await showInbox(holding([recentAsk(40, "billing-\u202Eipa")]));
+		await searchFor(user, "neon");
+		await user.click(screen.getByRole("button", { name: "All projects" }));
+		await screen.findByRole("menu");
+		expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toContain(
+			"billing-U+202Eipa",
+		);
+		expect(document.body.textContent).not.toMatch(/\p{Bidi_Control}/u);
+	});
+
 	it("offers every project the inbox and the results know", async () => {
 		const user = await showInbox();
 		await searchFor(user, "neon");

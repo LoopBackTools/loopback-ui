@@ -361,7 +361,7 @@ function ProjectMenu({
 			<DropdownMenu>
 				<DropdownMenu.Trigger>
 					<button type="button" className={`${PROJECTS} h-10`}>
-						{label}
+						<Characters words={label} />
 						<Chevron />
 					</button>
 				</DropdownMenu.Trigger>
@@ -378,7 +378,7 @@ function ProjectMenu({
 										value={value ?? ""}
 										className={PROJECT_ITEM}
 									>
-										{name}
+										<Characters words={name} />
 										<DropdownMenu.RadioItemIndicator className="flex">
 											<Tick />
 										</DropdownMenu.RadioItemIndicator>
@@ -401,7 +401,7 @@ function ProjectMenu({
 				onClick={() => setOpen(true)}
 				className={`${PROJECTS} h-[42px]`}
 			>
-				{label}
+				<Characters words={label} />
 				<Chevron />
 			</button>
 			<BottomSheet menu open={open} onClose={() => setOpen(false)} title="Projects">
@@ -417,7 +417,7 @@ function ProjectMenu({
 							}}
 							className="flex h-[52px] w-full shrink-0 items-center justify-between gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-menu-on,#ffffff12)"
 						>
-							{name}
+							<Characters words={name} />
 							{value === project ? <Tick /> : null}
 						</button>
 					))}
@@ -513,7 +513,7 @@ function Result({
 				className={`flex items-center justify-between gap-3 ${wide ? "pt-0.5" : ""}`}
 			>
 				<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-					{place}
+					<Characters words={place} />
 				</span>
 				<Ending ask={ask} />
 			</span>

@@ -3,6 +3,7 @@ import { Match, Predicate } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { isElement } from "../guards.ts";
 import { CodeLines } from "./code.tsx";
 import { FONT } from "./dot.ts";
 import type { DotAnswer, DotAsked } from "./dot.ts";
@@ -177,9 +178,6 @@ export const inertCss = (css: string): string | null => {
 
 	return at === 0 ? css : out + css.slice(at);
 };
-
-/** Whether a node is an element. A parsed SVG document has no window, so no `Element` to compare by. */
-const isElement = (node: Node): node is Element => node.nodeType === node.ELEMENT_NODE;
 
 /** Whether an element is an SVG's root: an `svg`, told by its name for the same reason. */
 const isSvg = (element: Element): element is SVGSVGElement => element.localName === "svg";

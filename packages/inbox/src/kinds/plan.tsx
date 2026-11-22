@@ -97,7 +97,10 @@ function FileIcon() {
 	);
 }
 
-/** A path that may break after any of its slashes, where it has to: "~/.claude/plans/" then the file. */
+/**
+ * A path that may break after any of its slashes, where it has to: "~/.claude/plans/" then the file,
+ * each character of it that draws nothing as its code point.
+ */
 const breakable = (path: string): Array<ReactNode> => {
 	const parts = path.split("/");
 	const last = parts.pop() ?? "";
@@ -108,9 +111,9 @@ const breakable = (path: string): Array<ReactNode> => {
 			through += `${part}/`;
 
 			// Each break is after a different length of the path, which keys it.
-			return [`${part}/`, <wbr key={through} />];
+			return [<Characters key={`${through}:part`} words={`${part}/`} />, <wbr key={through} />];
 		}),
-		last,
+		<Characters key={`${through}:file`} words={last} />,
 	];
 };
 
@@ -157,7 +160,9 @@ function PlanFile({
 			{name === undefined ? null : (
 				<>
 					<FileIcon />
-					<span className="text-[15px] leading-[22px]">{name}</span>
+					<span className="text-[15px] leading-[22px]">
+						<Characters words={name} />
+					</span>
 				</>
 			)}
 			<span className="flex-1" />
