@@ -316,7 +316,7 @@ describe("the dock", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
-	it("warns of pasted credentials in a URL, and Remove it takes them out in one press, leaving the link", async () => {
+	it("warns of pasted credentials in a URL, and Remove it takes them out in one press, keeping its scheme and @", async () => {
 		const user = userEvent.setup();
 		show(action);
 		await user.click(comment());
@@ -325,7 +325,7 @@ describe("the dock", () => {
 			"That looks like a secret. Replies are stored, so it's safer left out.",
 		);
 		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
-		expect(comment()).toHaveValue("Connect to postgres://db.internal:5432/app now");
+		expect(comment()).toHaveValue("Connect to postgres://@db.internal:5432/app now");
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 

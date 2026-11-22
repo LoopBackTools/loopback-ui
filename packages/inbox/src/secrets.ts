@@ -139,22 +139,19 @@ for (const [, pattern] of SECRET_PATTERNS) {
 }
 
 /**
- * Who reads text for secrets. The inbox's `warning` reads a key's own shape alone, and its Remove it
- * takes out all of what each match read: a URL's user, password and `@`, behind the `@` it matches,
- * so what is left is still a link. `redaction` reads every pattern, and replaces each secret, keeping
- * what names it.
+ * Who reads text for secrets: the inbox's `warning`, which reads a key's own shape alone, or
+ * `redaction`, which reads every pattern. Each takes the same stretch of a match, the secret, and
+ * leaves what names it, so the warning's Remove it takes out what redaction would replace: from a
+ * URL, its user and password, keeping `scheme://` and the `@` that keep the host apart from them.
  */
 type Reader = "warning" | "redaction";
 
 /**
- * Where `match` found a secret, for `reader`, or nothing: all of it where its pattern has no `secret`
- * group, else nothing where the group took no part. Then nothing where what it found fails `check`.
- * Redaction takes the `secret` group; the warning takes the match and the group, as credentials in a
- * URL are read behind the `@` they match.
+ * Where `match` found a secret, or nothing: all of it where its pattern has no `secret` group, else the
+ * group, and nothing where the group took no part. Then nothing where what it found fails `check`.
  */
 const stretchOf = (
 	match: RegExpExecArray,
-	reader: Reader,
 	check: Check | undefined,
 ): readonly [number, number] | undefined => {
 	const whole: readonly [number, number] = [match.index, match.index + match[0].length];
@@ -165,9 +162,7 @@ const stretchOf = (
 		return undefined;
 	}
 
-	return reader === "redaction"
-		? secret
-		: [Math.min(whole[0], secret[0]), Math.max(whole[1], secret[1])];
+	return secret;
 };
 
 /**
@@ -183,7 +178,7 @@ const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number
 		}
 
 		for (const match of text.matchAll(pattern)) {
-			const stretch = stretchOf(match, reader, check);
+			const stretch = stretchOf(match, check);
 
 			if (stretch !== undefined) {
 				found.push(stretch);
@@ -249,10 +244,10 @@ export const redactSecrets = (text: string, replacement: string): string =>
 	replaced(text, secretsIn(text, "redaction"), replacement);
 
 /**
- * `text` with all of what each match `looksLikeSecret` warns of read taken out, and the spaces it
- * leaves closed up: what is left of a reply once the person takes a pasted key out of it. From a URL,
- * that is its user, password and `@`, so what is left is still a link. Only what the warning read
- * goes.
+ * `text` with each secret `looksLikeSecret` warns of taken out, as `redactSecrets` would replace it,
+ * and the spaces it leaves closed up: what is left of a reply once the person takes a pasted key out
+ * of it. From a URL, that is its user and password: `scheme://` and the `@` stay, so the host's run
+ * doesn't join the `//`. Only what the warning read goes.
  */
 export const withoutSecrets = (text: string): string =>
 	replaced(text, secretsIn(text, "warning"), "")

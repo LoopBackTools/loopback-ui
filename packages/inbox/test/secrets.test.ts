@@ -271,10 +271,10 @@ describe("the inbox's warning", () => {
 		expect(redactSecrets("password: hunter2", "[redacted]")).toBe("password: [redacted]");
 	});
 
-	it("takes a URL's user, password and @ out with Remove it, leaving the link", () => {
+	it("takes a URL's user and password out with Remove it, keeping its scheme and @", () => {
 		expect(
 			withoutSecrets("Connect to postgres://admin:hunter2-s3cret@db.internal:5432/app now"),
-		).toBe("Connect to postgres://db.internal:5432/app now");
+		).toBe("Connect to postgres://@db.internal:5432/app now");
 	});
 
 	it("leaves a link with a commit's id in its path, in one press, once its credentials go", () => {
@@ -283,16 +283,36 @@ describe("the inbox's warning", () => {
 		);
 
 		expect(left).toBe(
-			"Pull from https://git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
+			"Pull from https://@git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
 		);
 		expect(looksLikeSecret(left)).toBe(false);
 	});
 
 	it.each([
-		["see my-postgres://u:p4ss@h now", "see my-postgres://h now"],
-		["e.g.redis://:p4ss@cache:6379", "e.g.redis://cache:6379"],
+		// A host and path of 30 key characters: an ObjectId's 24 hex and `mongo/`.
+		[
+			"Use mongodb://app:s3cret@mongo/65f1a2b3c4d5e6f7a8b9c0d1 for it",
+			"Use mongodb://@mongo/65f1a2b3c4d5e6f7a8b9c0d1 for it",
+		],
+		// And of 31.
+		[
+			"Try redis://:p4ssw0rd@cache/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf now",
+			"Try redis://@cache/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf now",
+		],
+	])("clears %s in one press, its @ keeping the host's run apart from the //", (text, left) => {
+		expect(withoutSecrets(text)).toBe(left);
+		expect(looksLikeSecret(left)).toBe(false);
+	});
+
+	it.each([
+		["see my-postgres://u:p4ss@h now", "see my-postgres://@h now"],
+		["e.g.redis://:p4ss@cache:6379", "e.g.redis://@cache:6379"],
 	])("keeps the words joined to a URL's scheme in %s", (text, left) => {
 		expect(withoutSecrets(text)).toBe(left);
+	});
+
+	it("reads a key in the path of a link that isn't http's, as the inbox's own list did", () => {
+		expect(looksLikeSecret("See redis://cache/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8 now")).toBe(true);
 	});
 
 	it("reads a run that a link starts straight after without the link's own letters", () => {
@@ -536,14 +556,16 @@ describe("redactSecrets(text, \"[redacted]\"), on hosted's scrubber's vectors", 
 
 /**
  * Credentials in links whose paths hold long runs that aren't keys: a commit's id, a digest, a
- * dashboard's id. The entropy rule leaves a link alone, so once the credentials go, the rest must
- * still be a link.
+ * dashboard's id, which the entropy rule leaves alone in an http link; and in links of other schemes,
+ * a host and path one or two characters short of a key, which the `@` keeps apart from the `//`.
  */
 const CREDENTIALED_LINKS = [
 	"Pull from https://ci:t0ken@git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
 	"See https://admin:hunter2@grafana.internal/d/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8/overview",
 	"Get https://u:p4ss@registry.example.com/v2/app/blobs/sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 	"Open http://ops:pa55word@dash.internal/workers/9f86d081884c7d659a2feaa0c55ad015/overview",
+	"Use mongodb://app:s3cret@mongo/65f1a2b3c4d5e6f7a8b9c0d1 for it",
+	"Try redis://:p4ssw0rd@cache/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf now",
 ];
 
 /** Every vector of both lists, the inbox's and hosted's, each kind of secret and each kind of words. */
@@ -563,9 +585,55 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...CREDENTIALED_LINKS,
 ];
 
+/** Letters and digits, which a fuzzed user, password, host and path are made of. */
+const ALPHANUMERIC = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/**
+ * `count` credentialed links of six schemes, built by a seeded generator so each run reads the same
+ * ones: a user (possibly empty) and a password, and a host and path whose run is 20 to 40 key
+ * characters, so runs one and two short of a key come up often.
+ */
+const fuzzedLinks = (count: number): ReadonlyArray<string> => {
+	let seed = 77;
+
+	const below = (limit: number): number => {
+		seed = (seed * 48_271) % 2_147_483_647;
+
+		return seed % limit;
+	};
+
+	const pick = (from: ReadonlyArray<string>): string => from[below(from.length)] ?? "";
+
+	const run = (length: number): string =>
+		Array.from({ length }, () => ALPHANUMERIC.charAt(below(ALPHANUMERIC.length))).join("");
+
+	return Array.from({ length: count }, () => {
+		const scheme = pick(["http", "https", "postgres", "mongodb", "redis", "git+ssh"]);
+
+		const host = pick([
+			"db",
+			"mongo",
+			"cache",
+			"rabbit",
+			"localhost",
+			"git.internal",
+			"db.internal:5432",
+		]);
+
+		return `Use ${scheme}://${run(below(7))}:${run(6 + below(7))}@${host}/${run(20 + below(21))} now`;
+	});
+};
+
 describe("Remove it", () => {
 	it.each(EVERY_VECTOR)("leaves nothing the warning reads, in one press, of %s", (text) => {
 		expect(looksLikeSecret(withoutSecrets(text))).toBe(false);
+	});
+
+	it("leaves nothing the warning reads, in one press, of 3,000 credentialed links of six schemes", () => {
+		const links = fuzzedLinks(3000);
+
+		expect(links.every((text) => looksLikeSecret(text))).toBe(true);
+		expect(links.filter((text) => looksLikeSecret(withoutSecrets(text)))).toEqual([]);
 	});
 });
 
