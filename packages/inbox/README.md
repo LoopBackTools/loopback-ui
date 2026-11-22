@@ -117,7 +117,8 @@ it that name it (a key's name and its `=` or `:`, `Bearer`, `Basic`). `looksLike
 whether text holds a key by its own shape, which is what the inbox warns of: the same naming words
 come up as often where there is no secret. `withoutSecrets(text)` takes out each secret the warning
 read, as `redactSecrets` would replace it, so one press of Remove it clears what it warned of; from a
-URL it takes the user and password and leaves `scheme://` and the `@`.
+URL it takes the user and password and leaves `scheme://` and the `@`. A Slack or Discord webhook's
+secret is its whole link, to the next space, with whatever rides on it after its path.
 `redactSecrets(text, replacement)` reads every pattern, named ones too, and puts `replacement` in
 place of each secret, keeping what names it: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
 URL's `scheme://` and its `@`.

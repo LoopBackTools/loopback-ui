@@ -323,6 +323,36 @@ describe("the inbox's warning", () => {
 	});
 });
 
+/** Forty key characters, as a query, a fragment or a file's name might carry after an address. */
+const TAIL = "q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8Gu4Na7Wb";
+
+/**
+ * A Slack or Discord webhook's address with the tail riding on it past a character its path stops
+ * at: a `?`, a `.` or a `#`, and for Discord's, whose path holds no `/` after its token, a `/`.
+ */
+const WEBHOOK_TAILS: ReadonlyArray<string> = (
+	[
+		["https://hooks.slack.com/services/T000/B000/XXXXXXXX", ["?", ".", "#"]],
+		["https://discord.com/api/webhooks/123456/abc-DEF_ghi", ["?", ".", "#", "/"]],
+		["https://discord.com/api/v10/webhooks/123456/abc-DEF_ghi", ["?", ".", "#", "/"]],
+	] as const
+).flatMap(([webhook, stops]) => stops.map((stop) => `Post to ${webhook}${stop}${TAIL} now`));
+
+describe("a webhook's address with more riding on it", () => {
+	it.each(WEBHOOK_TAILS)("goes whole, to the next space, in one press of Remove it: %s", (text) => {
+		expect(looksLikeSecret(text)).toBe(true);
+
+		const left = withoutSecrets(text);
+
+		expect(left).toBe("Post to now");
+		expect(looksLikeSecret(left)).toBe(false);
+	});
+
+	it.each(WEBHOOK_TAILS)("is redacted whole, to the next space: %s", (text) => {
+		expect(redactSecrets(text, "[redacted]")).toBe("Post to [redacted] now");
+	});
+});
+
 /**
  * Each shape both lists knew, at the shorter of their two lengths after its prefix, eight, which
  * the warning reads, and at seven, which it doesn't: hosted's list asked ten or twenty.
@@ -583,6 +613,7 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...SHORTEST.map((prefix) => `Use ${prefix}Zq9XZq9X then`),
 	...MISMATCHED_ENDS,
 	...CREDENTIALED_LINKS,
+	...WEBHOOK_TAILS,
 ];
 
 /** Letters and digits, which a fuzzed user, password, host and path are made of. */
@@ -651,7 +682,9 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
 /**
  * Text an agent could send to make a pattern read the same run again from every start in it, which
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
- * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too), and for
+ * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too; for a
+ * webhook's address, which runs to the next space, ones with a tail and a comma and no space at all,
+ * the comma making each a start of its own), and for
  * the entropy rule one 200,000-character run and runs one character short of a key. The warning reads
  * a key's own shape alone, so the patterns that words around a secret name (Bearer, Basic, a key's
  * name) are timed by `redactSecrets` alone.
@@ -662,6 +695,14 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a private key's first line", repeated("-----BEGIN ")],
 	["a Slack webhook's address", repeated("https://hooks.slack.com/services/")],
 	["a Discord webhook's address", repeated("https://discord.com/api/v10/webhooks/")],
+	[
+		"a Slack webhook's address and a tail",
+		repeated(`https://hooks.slack.com/services/T0/B0/x?${TAIL},`),
+	],
+	[
+		"a Discord webhook's address and a tail",
+		repeated(`https://discord.com/api/v10/webhooks/1/x.${TAIL},`),
+	],
 	["a URL's scheme and name", repeated("https://a:")],
 	["a URL's scheme", repeated("a://")],
 	["a URL's scheme and name before every @", repeated("a://b:@")],

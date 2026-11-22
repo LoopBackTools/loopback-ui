@@ -83,11 +83,14 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp, Check?]> = [
 		/\b(?:(?<secret>eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.)|eyJ[A-Za-z0-9_-]*)/dg,
 	],
 	// A Slack or a Discord webhook's address, which lets anyone holding it post: Discord's with its
-	// API's version in it or without.
-	["shape", /\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+/g],
+	// API's version in it or without. The address is the secret, so all of the link is, to the next
+	// space: what rides on it past where its path stops (a `?`, a `.`, a `#`) goes with it, rather than
+	// being left on its own to read as a key. Nothing follows the run to the space, so a start that
+	// reaches it never fails and reads nothing again.
+	["shape", /\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+\S*/g],
 	[
 		"shape",
-		/\bhttps:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g,
+		/\bhttps:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+\S*/g,
 	],
 	// Credentials in a URL, `scheme://user:password@host`: the user possibly empty, and the password
 	// anything but a space or an @. Read back from each `@`, which no password holds, so a run is read
@@ -237,8 +240,8 @@ export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warni
  * `text` with every secret replaced with `replacement`, once where secrets overlap or meet: each
  * key `looksLikeSecret` reads, and each value only the words around it name, a key's name, `Bearer `
  * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
- * URL's `scheme://` and its `@`. Hosted's events Worker scrubs shared text with it, `[redacted]` for
- * each secret.
+ * URL's `scheme://` and its `@`. A Slack or Discord webhook's address is replaced whole, to the next
+ * space. Hosted's events Worker scrubs shared text with it, `[redacted]` for each secret.
  */
 export const redactSecrets = (text: string, replacement: string): string =>
 	replaced(text, secretsIn(text, "redaction"), replacement);
@@ -247,7 +250,8 @@ export const redactSecrets = (text: string, replacement: string): string =>
  * `text` with each secret `looksLikeSecret` warns of taken out, as `redactSecrets` would replace it,
  * and the spaces it leaves closed up: what is left of a reply once the person takes a pasted key out
  * of it. From a URL, that is its user and password: `scheme://` and the `@` stay, so the host's run
- * doesn't join the `//`. Only what the warning read goes.
+ * doesn't join the `//`. From a Slack or Discord webhook's address, it is all of the link, to the
+ * next space. Only what the warning read goes.
  */
 export const withoutSecrets = (text: string): string =>
 	replaced(text, secretsIn(text, "warning"), "")
