@@ -6,7 +6,7 @@ import { use } from "react";
 import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { ShownAsk, useClient } from "../context.tsx";
 import { fileAtom } from "../state.ts";
-import { Characters } from "../unseen.tsx";
+import { Characters, markedText } from "../unseen.tsx";
 import { pointOf } from "./anchor.ts";
 
 /** A caption under an image, a video or a diagram, as CBS-0's chart has. */
@@ -57,7 +57,7 @@ function RegionArea({
 		<span
 			role="img"
 			aria-label={region.label}
-			title={region.label}
+			title={markedText(region.label)}
 			className="group absolute"
 			style={{
 				left: percent(region.x, block.width),

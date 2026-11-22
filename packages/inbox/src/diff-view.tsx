@@ -4,7 +4,7 @@ import { Match } from "effect";
 import { Fragment, memo, useState } from "react";
 import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
-import { Characters } from "./unseen.tsx";
+import { Characters, markedText } from "./unseen.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
 
@@ -217,7 +217,7 @@ function FileDiff({
 				aria-expanded={open}
 				aria-label={open ? `Fold ${file.path}` : `Unfold ${file.path}`}
 				onClick={() => setOpen((was) => !was)}
-				title={file.path}
+				title={markedText(file.path)}
 				className={`flex w-full min-w-0 items-center gap-2.5 text-left text-kumo-subtle hover:text-kumo-default ${
 					first ? "h-8" : "h-10"
 				}`}

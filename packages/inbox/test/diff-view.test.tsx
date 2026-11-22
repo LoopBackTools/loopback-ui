@@ -142,6 +142,23 @@ describe("a review's diffs", () => {
 		expect(document.body.textContent).not.toMatch(BIDI);
 	});
 
+	it("names a file whose path holds characters that draw nothing by their code points in its tooltip", () => {
+		const path = "src/re\u2067\u2066try.ts";
+		show(
+			review([
+				{
+					type: "diff",
+					diff: `--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n-const ok = true;\n+const ok = false;\n`,
+				},
+			]),
+		);
+		const fold = within(screen.getByRole("region", { name: path })).getByRole("button", {
+			name: `Fold ${path}`,
+		});
+		expect(fold).toHaveAttribute("title", "src/reU+2067U+2066try.ts");
+		expect(fold.getAttribute("title")).not.toMatch(BIDI);
+	});
+
 	it("draws them as their code points in a diff it can't read too, and copies it as it came", async () => {
 		const user = userEvent.setup();
 		show(review([{ type: "diff", diff: COMMAND, filename: "notes" }]));

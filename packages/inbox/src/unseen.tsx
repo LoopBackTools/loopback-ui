@@ -20,7 +20,7 @@ export const holdsUnseen = (texts: ReadonlyArray<string | undefined>): boolean =
 
 /**
  * Text as `Characters` draws it, as plain text, for where the page can't draw a mark (a notification
- * the system draws): each character that draws nothing written as its code point.
+ * or a tooltip the system draws): each character that draws nothing written as its code point.
  */
 export const markedText = (text: string): string =>
 	text.replaceAll(new RegExp(UNSEEN.source, "gu"), codePoint);

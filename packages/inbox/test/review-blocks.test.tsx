@@ -7,6 +7,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { Diagram } from "../src/review/diagram.tsx";
 import type { DotAnswer } from "../src/review/dot.ts";
 import { Host, stamped } from "./host.tsx";
+import { BIDI, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -189,6 +190,28 @@ describe("a review's blocks", () => {
 		show();
 		expect(await screen.findByRole("img", { name: "Pricing card › CTA" })).toBeInTheDocument();
 		expect(screen.getByRole("img", { name: "Pro card › Badge" })).toBeInTheDocument();
+	});
+
+	it("names a region whose label holds characters that draw nothing by their code points in its tooltip", async () => {
+		const label = `Pricing card ${COMMAND}`;
+		show({
+			...review,
+			prompt: {
+				title: "Pricing",
+				content: [
+					{
+						type: "image",
+						uploadId: "u-pricing",
+						width: 880,
+						height: 500,
+						regions: [{ id: "cta", label, x: 478, y: 354, width: 228, height: 44 }],
+					},
+				],
+			},
+		});
+		const region = await screen.findByRole("img", { name: label });
+		expect(region).toHaveAttribute("title", `Pricing card ${COMMAND_SHOWN}`);
+		expect(region.getAttribute("title")).not.toMatch(BIDI);
 	});
 
 	it("outlines a region in B2F-0's dark, falling back to no orange", async () => {
