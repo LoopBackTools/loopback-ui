@@ -353,6 +353,67 @@ describe("a webhook's address with more riding on it", () => {
 	});
 });
 
+/** Thirty-two key characters that only the rule that knows a key by what it is made of reads. */
+const KEY_RUN = "q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8";
+
+/**
+ * A key given to its name with `=`, as `.env` and a shell write one, with no space: `_` and `=` are a
+ * key's characters too, so the name and the key are one run. Each with what Remove it leaves of it,
+ * and what redaction does: the name and its `=` stay.
+ */
+const NAMED_RUNS: ReadonlyArray<readonly [string, string, string]> = [
+	[`Set STRIPE_KEY=${KEY_RUN} then`, "Set STRIPE_KEY= then", "Set STRIPE_KEY=[redacted] then"],
+	[`export _private=${KEY_RUN}`, "export _private=", "export _private=[redacted]"],
+	[`DB_PASSWORD_2=${KEY_RUN}`, "DB_PASSWORD_2=", "DB_PASSWORD_2=[redacted]"],
+	[`a=${KEY_RUN}`, "a=", "a=[redacted]"],
+	// A key of a known shape, as hosted's scrubber redacted it.
+	["STRIPE_KEY=sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH", "STRIPE_KEY=", "STRIPE_KEY=[redacted]"],
+	// A value of 20, which reads as a key with its name's length, as it read before.
+	[
+		"A_LONG_SETTING_NAME=q8Zr2Lw9Xv4Bn7Tk1Hs6",
+		"A_LONG_SETTING_NAME=",
+		"A_LONG_SETTING_NAME=[redacted]",
+	],
+];
+
+/**
+ * Runs with an `=` in them that is no name's: base64's padding at the end of a key whose characters
+ * before it a name could be made of, with one `=` or two. Each goes whole: the last, 30 characters and
+ * two `=`, has nothing after its first `=` but the second, and would lose that alone.
+ */
+const PADDED_KEYS: ReadonlyArray<string> = [
+	`Key ${KEY_RUN}Gu4Na7Wb12= then`,
+	`Key ${KEY_RUN}Gu4Na7Wb1== then`,
+	`Key ${KEY_RUN.slice(0, 30)}== then`,
+];
+
+/** A name that reads as a key on its own, given a key: what Remove it left of it would warn again. */
+const NAME_LIKE_A_KEY = `Use ReleaseChannel2024ProductionMain=${KEY_RUN} now`;
+
+describe("a key's name and its = before the key, in one run", () => {
+	it.each(NAMED_RUNS)("stay with Remove it and redaction: %s", (text, left, redacted) => {
+		expect(looksLikeSecret(text)).toBe(true);
+		expect(withoutSecrets(text)).toBe(left);
+		expect(looksLikeSecret(left)).toBe(false);
+		expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+	});
+
+	it.each([`Key ${KEY_RUN} then`, ...PADDED_KEYS])(
+		"leave a run with no name as it was: %s",
+		(text) => {
+			expect(looksLikeSecret(text)).toBe(true);
+			expect(withoutSecrets(text)).toBe("Key then");
+			expect(redactSecrets(text, "[redacted]")).toBe("Key [redacted] then");
+		},
+	);
+
+	it("go with the key where the name reads as a key on its own, so one press clears both", () => {
+		expect(looksLikeSecret(NAME_LIKE_A_KEY)).toBe(true);
+		expect(withoutSecrets(NAME_LIKE_A_KEY)).toBe("Use now");
+		expect(redactSecrets(NAME_LIKE_A_KEY, "[redacted]")).toBe("Use [redacted] now");
+	});
+});
+
 /**
  * Each shape both lists knew, at the shorter of their two lengths after its prefix, eight, which
  * the warning reads, and at seven, which it doesn't: hosted's list asked ten or twenty.
@@ -614,6 +675,9 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...MISMATCHED_ENDS,
 	...CREDENTIALED_LINKS,
 	...WEBHOOK_TAILS,
+	...NAMED_RUNS.map(([text]) => text),
+	...PADDED_KEYS,
+	NAME_LIKE_A_KEY,
 ];
 
 /** Letters and digits, which a fuzzed user, password, host and path are made of. */

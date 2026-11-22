@@ -341,6 +341,16 @@ describe("the dock", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
+	it("keeps a key's name and its = when Remove it takes the key given to it", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(comment());
+		await user.paste("Set STRIPE_KEY=q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8 then");
+		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
+		expect(comment()).toHaveValue("Set STRIPE_KEY= then");
+		expect(screen.queryByRole("status")).toBeNull();
+	});
+
 	it.each([
 		"ghp_16C7e42F292c6912E7710c838347Ae178B4a",
 		"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFkYSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",

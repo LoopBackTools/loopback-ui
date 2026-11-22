@@ -11,8 +11,10 @@
  *
  * A pattern's whole match is the secret, or its `secret` group alone, and then what else it reads is
  * what names the secret: `Bearer `, `Basic `, a key's name and its `=` or `:`, a URL's `scheme://`
- * and its `@`. A match whose `secret` group took no part holds none. A name's prefix alone, as "an
- * sk_live_ key" says one, isn't a key: eight characters at least must follow it.
+ * and its `@`. A match whose `secret` group took no part holds none. Where a pattern's shape alone
+ * doesn't say, it says what in what it found is the secret: a run of a key's characters that starts
+ * with a name and its `=` holds the key after them. A name's prefix alone, as "an sk_live_ key" says
+ * one, isn't a key: eight characters at least must follow it.
  */
 
 /**
@@ -23,8 +25,11 @@
  */
 type Known = "shape" | "name";
 
-/** What a pattern found must also be to be a secret, where its shape alone doesn't say. */
-type Check = (found: string) => boolean;
+/**
+ * Where a pattern's shape alone doesn't say, what in what it found is the secret: where it starts and
+ * ends in it, or nothing where it holds none.
+ */
+type Within = (found: string) => readonly [number, number] | undefined;
 
 /** A git commit's id, forty lowercase hex characters: long and random, and no secret. */
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -63,11 +68,33 @@ const entropy = (run: string): number => {
 const readsAsKey = (run: string): boolean =>
 	!COMMIT.test(run) && keyLike(run) && entropy(run) >= 3.5;
 
+/** A name and the `=` that gives it a value, as `.env` and a shell write one: `STRIPE_KEY=`. */
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * The key in a run of 32 or more of a key's characters that reads as one: after a name and its `=`
+ * where the run starts with one, as `_` and `=` are a key's characters and so join `STRIPE_KEY=` to
+ * the key it is given, and the name is no secret; else all of the run. An `=` with nothing after it
+ * but more `=` is base64's padding, not a name's, and a name that reads as a key on its own goes with
+ * the key, as what Remove it left of it would warn again.
+ */
+const keyIn = (run: string): readonly [number, number] | undefined => {
+	if (!readsAsKey(run)) {
+		return undefined;
+	}
+
+	const name = NAME.exec(run)?.[0] ?? "";
+	const given = /[^=]/.test(run.slice(name.length));
+	const nameIsKey = name.length >= 32 && readsAsKey(name);
+
+	return [given && !nameIsKey ? name.length : 0, run.length];
+};
+
 /**
  * Each pattern, what shows the secret it finds is one, and, where its shape alone doesn't say, what
- * that secret must also be.
+ * in what it found is the secret.
  */
-const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp, Check?]> = [
+const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp, Within?]> = [
 	// A private key, PEM's or PGP's, from its first line to an END line of its own kind, or to the end
 	// where it was cut short before one.
 	[
@@ -127,10 +154,10 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp, Check?]> = [
 		"name",
 		/(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)[\w.-]{0,32}["']?\s*[:=]\s*(?<secret>\S+)/dgi,
 	],
-	// A key by what it is made of: a run of 32 or more of a key's characters that reads as one. A link
-	// is taken whole by the first branch, which holds no secret, as its paths and ids are long runs
-	// that aren't keys, and a run stops where a link starts.
-	["shape", /https?:\/\/\S+|(?<secret>(?:(?!https?:\/\/\S)[A-Za-z0-9+/=_-]){32,})/dg, readsAsKey],
+	// A key by what it is made of: a run of 32 or more of a key's characters that reads as one, less a
+	// name and its `=` it starts with. A link is taken whole by the first branch, which holds no
+	// secret, as its paths and ids are long runs that aren't keys, and a run stops where a link starts.
+	["shape", /https?:\/\/\S+|(?<secret>(?:(?!https?:\/\/\S)[A-Za-z0-9+/=_-]){32,})/dg, keyIn],
 ];
 
 // A `secret` group is read through the `d` flag's indices. A pattern with one and no flag would find
@@ -151,21 +178,24 @@ type Reader = "warning" | "redaction";
 
 /**
  * Where `match` found a secret, or nothing: all of it where its pattern has no `secret` group, else the
- * group, and nothing where the group took no part. Then nothing where what it found fails `check`.
+ * group, and nothing where the group took no part. Then, where its pattern says what in that is the
+ * secret (`within`), that, or nothing where it says it holds none.
  */
 const stretchOf = (
 	match: RegExpExecArray,
-	check: Check | undefined,
+	within: Within | undefined,
 ): readonly [number, number] | undefined => {
 	const whole: readonly [number, number] = [match.index, match.index + match[0].length];
 	const named = match.groups !== undefined && Object.hasOwn(match.groups, "secret");
-	const secret = named ? match.indices?.groups?.secret : whole;
+	const found = named ? match.indices?.groups?.secret : whole;
 
-	if (secret === undefined || (check !== undefined && !check(match.input.slice(...secret)))) {
-		return undefined;
+	if (found === undefined || within === undefined) {
+		return found;
 	}
 
-	return secret;
+	const secret = within(match.input.slice(...found));
+
+	return secret === undefined ? undefined : [found[0] + secret[0], found[0] + secret[1]];
 };
 
 /**
@@ -175,13 +205,13 @@ const stretchOf = (
 const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
 	const found: Array<readonly [number, number]> = [];
 
-	for (const [known, pattern, check] of SECRET_PATTERNS) {
+	for (const [known, pattern, within] of SECRET_PATTERNS) {
 		if (reader === "warning" && known !== "shape") {
 			continue;
 		}
 
 		for (const match of text.matchAll(pattern)) {
-			const stretch = stretchOf(match, check);
+			const stretch = stretchOf(match, within);
 
 			if (stretch !== undefined) {
 				found.push(stretch);
@@ -239,9 +269,10 @@ export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warni
 /**
  * `text` with every secret replaced with `replacement`, once where secrets overlap or meet: each
  * key `looksLikeSecret` reads, and each value only the words around it name, a key's name, `Bearer `
- * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
- * URL's `scheme://` and its `@`. A Slack or Discord webhook's address is replaced whole, to the next
- * space. Hosted's events Worker scrubs shared text with it, `[redacted]` for each secret.
+ * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, the
+ * key's own run too (`STRIPE_KEY=`), a URL's `scheme://` and its `@`. A Slack or Discord webhook's
+ * address is replaced whole, to the next space. Hosted's events Worker scrubs shared text with it,
+ * `[redacted]` for each secret.
  */
 export const redactSecrets = (text: string, replacement: string): string =>
 	replaced(text, secretsIn(text, "redaction"), replacement);
@@ -250,7 +281,8 @@ export const redactSecrets = (text: string, replacement: string): string =>
  * `text` with each secret `looksLikeSecret` warns of taken out, as `redactSecrets` would replace it,
  * and the spaces it leaves closed up: what is left of a reply once the person takes a pasted key out
  * of it. From a URL, that is its user and password: `scheme://` and the `@` stay, so the host's run
- * doesn't join the `//`. From a Slack or Discord webhook's address, it is all of the link, to the
+ * doesn't join the `//`. From a run that starts with a key's name and its `=`, it is the key after
+ * them: `STRIPE_KEY=` stays. From a Slack or Discord webhook's address, it is all of the link, to the
  * next space. Only what the warning read goes.
  */
 export const withoutSecrets = (text: string): string =>
