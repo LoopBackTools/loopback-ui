@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { draftKey, forgetDrafts } from "../src/drafts.ts";
+import { draftKey, forgetDrafts, sweepDrafts } from "../src/drafts.ts";
 import { Host, stamped } from "./host.tsx";
 
 const person = (id: string): Whoami => ({ space: "acme", actor: { id }, credential: "person" });
@@ -67,6 +67,20 @@ describe("drafts", () => {
 		localStorage.setItem("loopback.notify", "on");
 		forgetDrafts();
 		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
+	});
+
+	it("in a shape draftKey never writes are let go of by one sweep, and nothing else kept here is", () => {
+		localStorage.setItem(
+			'loopback.draft.["ada","q-shared"].comment',
+			'"sk_live_51Hx9fKz8abcdefgh"',
+		);
+		localStorage.setItem("loopback.draft.q-shared.comment", '"words"');
+		localStorage.setItem(draftKey("ada", shared, "comment"), '"more"');
+		localStorage.setItem("loopback.notify", "on");
+		sweepDrafts([]);
+		expect(Object.keys(localStorage).toSorted()).toEqual(
+			[draftKey("ada", shared, "comment"), "loopback.notify"].toSorted(),
+		);
 	});
 
 	it("never put a reply that reads as a secret in storage, though it is kept as the page lives", async () => {

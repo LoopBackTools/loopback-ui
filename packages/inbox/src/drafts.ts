@@ -51,14 +51,11 @@ export const forgetDrafts = (): void => {
  * Lets go of everything kept in this browser for each of `asks` that is closed: every part of its
  * draft, a reply flagged as looking like a secret included. A closed ask takes no reply, so nothing
  * kept for one would ever be sent, however it closed: answered here, by its agent, in the terminal or
- * from another device.
+ * from another device. A draft kept in a shape `draftKey` never writes, as drafts were kept before
+ * they were kept by reader, goes too: no one reads it back.
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.flatMap((ask) => (ask.status === "closed" ? [askKey(ask)] : [])));
-
-	if (closed.size === 0) {
-		return;
-	}
 
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
@@ -69,12 +66,12 @@ export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 			}
 
 			// `loopback.draft.<reader>.<askKey>.<part>`: the reader has no `.` in it and the part is a word,
-			// the ask's key whatever lies between, read as the contract reads one (`refOfKey`), so
-			// nothing else kept here is taken for one.
+			// the ask's key whatever lies between, read as the contract reads one (`refOfKey`). A key
+			// that doesn't read so, `draftKey` never wrote.
 			const rest = key.slice(DRAFTS.length);
 			const of = refOfKey(rest.slice(rest.indexOf(".") + 1, rest.lastIndexOf(".")));
 
-			if (of !== undefined && closed.has(askKey(of))) {
+			if (of === undefined || closed.has(askKey(of))) {
 				localStorage.removeItem(key);
 			}
 		}

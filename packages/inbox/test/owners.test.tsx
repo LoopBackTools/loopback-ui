@@ -319,6 +319,26 @@ describe("what is kept for an ask that closes", () => {
 		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).not.toBeNull();
 	});
 
+	it("lets go of drafts kept in a shape from before they were kept by reader, a secret included, with no ask closed", async () => {
+		keep();
+
+		// Kept by the ask's owner and id with no reader, and before that by the ask's id alone.
+		const old = ['loopback.draft.["bea","a1"].comment', "loopback.draft.q1.comment"];
+
+		localStorage.setItem(old[0] ?? "", JSON.stringify("sk_live_51Hx9fKz8abcdefgh"));
+		localStorage.setItem(old[1] ?? "", JSON.stringify("Thirty days"));
+		render(
+			<Host inbox={states([action("awaiting_human")])}>
+				<div style={{ height: 600 }}>
+					<Inbox selected={null} onSelect={() => {}} hrefFor={hrefFor} />
+				</div>
+			</Host>,
+		);
+		await waitFor(() => expect(old.map((key) => localStorage.getItem(key))).toEqual([null, null]));
+		expect(keys.map((key) => localStorage.getItem(key) !== null)).toEqual([true, true]);
+		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).not.toBeNull();
+	});
+
 	it("lets go of what is kept for a closed ask opened from outside the lists", async () => {
 		keep();
 		render(
