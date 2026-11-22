@@ -437,8 +437,9 @@ const NAME_LIKE_A_KEY = `Use ReleaseChannel2024ProductionMain=${KEY_RUN} now`;
 
 /**
  * A name that goes with its key all the same, with what Remove it leaves and what redaction does: one
- * that is a key of a known shape itself, and one whose key another secret runs on from, to an `=`
- * that, with the key taken out, would join the name into a run that reads as a key.
+ * that is a key of a known shape itself; one whose key another secret runs on from, to an `=` that,
+ * with the key taken out, would join the name into a run that reads as a key; and one an `@` follows
+ * with no space between, as a URL's credentials end at one.
  */
 const NAMES_THAT_GO: ReadonlyArray<readonly [string, string, string]> = [
 	[`Key AKIAIOSFODNN7EXAMPLE=${KEY_RUN} then`, "Key then", "Key [redacted] then"],
@@ -446,6 +447,12 @@ const NAMES_THAT_GO: ReadonlyArray<readonly [string, string, string]> = [
 		`Use ReleaseChannel2024Prod=${KEY_RUN}=${SHORT_JWT}=q8Zr2Lw9Xv now`,
 		"Use =q8Zr2Lw9Xv now",
 		"Use [redacted]=q8Zr2Lw9Xv now",
+	],
+	// A URL's password too long for the credentials' bound, which with the key out would fit it.
+	[
+		`Use x://u:STRIPE_KEY=${KEY_RUN.repeat(9)}@host now`,
+		"Use x://u:@host now",
+		"Use x://u:[redacted]@host now",
 	],
 ];
 
@@ -884,6 +891,10 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["one key's run", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8")],
 	["runs one character short of a key", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye.")],
 	["a key's name and its = before each run", repeated(`STRIPE_KEY=${TAIL} `)],
+	[
+		"a key's name and its = before each run, and no space before an @",
+		`${repeated(`STRIPE_KEY=${TAIL},`)}@`,
+	],
 ];
 
 describe("every pattern, on 200,000 characters built to read a run again from each start", () => {

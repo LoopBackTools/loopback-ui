@@ -261,8 +261,9 @@ const KEY_CHARACTER = /[A-Za-z0-9+/=_-]/;
 /**
  * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
  * stretches that overlap or meet are one. A name a secret was given to stays, as the first of such
- * stretches leaves it, unless another starts inside it, or a key's character follows the stretch:
- * taken out, the secret would leave the name joined to that, to read as a key again.
+ * stretches leaves it, unless another starts inside it, a key's character follows the stretch, or an
+ * `@` does before the next space: taken out, the secret would leave the name joined to that, to read
+ * as a key again, or short enough for credentials in a URL, which end at an `@`, to be read in it.
  */
 const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
 	const found: Array<Stretch> = [];
@@ -294,8 +295,24 @@ const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number
 		}
 	}
 
+	// Where the next space or `@` is from a stretch's end. The ends come in order, so the text is read
+	// once, forward: a stretch that ends before the last one found has that one as its own.
+	let stop = -1;
+
+	const stopFrom = (at: number): number => {
+		if (at > stop) {
+			const next = /[\s@]/g;
+			next.lastIndex = at;
+			stop = next.exec(text)?.index ?? text.length;
+		}
+
+		return stop;
+	};
+
 	return stretches.map(({ start, end, name }) => [
-		name > 0 && !KEY_CHARACTER.test(text.charAt(end)) ? start + name : start,
+		name > 0 && !KEY_CHARACTER.test(text.charAt(end)) && text.charAt(stopFrom(end)) !== "@"
+			? start + name
+			: start,
 		end,
 	]);
 };
