@@ -17,6 +17,8 @@ import {
 	DockButton,
 	DockField,
 	DockRow,
+	SEE_ONLY,
+	seesOnly,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
@@ -386,8 +388,9 @@ export function DenyIcon() {
  * Claude Code's permission prompt, answered from the inbox, as the permission prompt boards draw it:
  * the whole tool call (`ToolCall`), then, while it is the person's move, the dock. Allow is the main
  * move, with ⌘↵; once the box has words, Deny is, and carries them as the deny's message, and Allow,
- * which can't carry them, says so rather than drop them. Ask back and Dismiss are as on every ask. Someone the prompt is shared with may never decide it, as a hook's ask
- * lets no one but its owner, so they have the box and Ask back alone. A closed prompt is
+ * which can't carry them, says so rather than drop them. Ask back and Dismiss are as on every ask.
+ * Someone the prompt is shared with may only see it, as a hook's ask is only its owner's to answer:
+ * no move is theirs, Ask back is off, and the box takes no words (`SEE_ONLY`). A closed prompt is
  * `ClosedView`'s.
  */
 export function PermissionView({
@@ -432,7 +435,9 @@ function Answering({
 	// What Allow refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;
-	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const moves = useMoves(ask);
+	const { askBack: mayAskBack, decide, dismiss: dismissable } = moves;
+	const seeOnly = seesOnly(moves);
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const said = words.trim();
@@ -526,10 +531,10 @@ function Answering({
 						<DockField
 							ref={box}
 							label="Reason"
-							placeholder="Add a reason, or ask a question back"
+							placeholder={seeOnly ? SEE_ONLY : "Add a reason, or ask a question back"}
 							value={words}
 							onChange={setWords}
-							disabled={busy}
+							disabled={busy || seeOnly}
 						/>
 					}
 				>

@@ -12,7 +12,11 @@ const undefinedWayIn: Session = { ...unsaid, reauthenticate: undefined };
 
 /** A session with each kind of way in: one that leaves the page, and one that signs in in place. */
 const said: ReadonlyArray<Session> = [
-	{ ...unsaid, reauthenticate: (next) => window.location.assign(`/reauthenticate?next=${next}`) },
+	{
+		...unsaid,
+		reauthenticate: (next) =>
+			window.location.assign(`/reauthenticate?next=${encodeURIComponent(next)}`),
+	},
 	{ ...unsaid, reauthenticate: async () => {} },
 ];
 

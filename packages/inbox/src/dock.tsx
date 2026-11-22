@@ -1,4 +1,5 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
+import type { Permissions } from "@loopbacktools/client";
 import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
 import { createContext, use, useId, useRef, useState } from "react";
@@ -131,8 +132,9 @@ export function DockButton({
 /**
  * Ask back, on every ask's dock: a question to the agent from the dock's box, or with the box empty,
  * the way to it. It is the main move, with ⌘↵, where it is the only move that can carry the box's
- * words and there are words: for someone an ask is shared with who can't answer it, and on an update
- * an agent follows.
+ * words and there are words: for someone an agent's ask is shared with who can't answer it, and on
+ * an update an agent follows. It is off for someone a hook's ask is shared with, a permission prompt
+ * or a plan, which is theirs only to see (`SEE_ONLY`).
  */
 export function AskBackButton({
 	main = false,
@@ -454,6 +456,16 @@ export const fit = (box: HTMLTextAreaElement, max: number) => {
 	box.style.height = "auto";
 	box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, max)}px`;
 };
+
+/**
+ * What the dock's box says to someone an ask is shared with only to see, as a hook's ask is (a
+ * permission prompt, a plan): no move on it is theirs, so the box takes no words, and offers no
+ * question back.
+ */
+export const SEE_ONLY = "Shared with you to see";
+
+/** Whether the person may only see an ask: it is shared with them, and no move on it is theirs. */
+export const seesOnly = (moves: Permissions): boolean => moves.see && !moves.askBack;
 
 /**
  * The dock's box for words: one line until written in, growing to eight before it scrolls. A

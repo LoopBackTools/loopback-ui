@@ -645,13 +645,16 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
 	});
 
-	it("offers a colleague only Ask back on a plan, which only its owner decides", async () => {
+	it("offers a colleague no move on a plan: a hook opened it, so it is shared with them to see", async () => {
+		const audience: Audience = { workspace: false, groups: ["platform"], canDecide: false };
+
 		const plan: ReviewAsk = {
 			...shot(BEA),
 			id: "p1",
 			plan: true,
-			audience: { workspace: false, groups: ["platform"], canDecide: false },
-			permissions: adaMay(BEA.id, { workspace: false, groups: ["platform"], canDecide: false }),
+			// As the server stamps a plan for Ada: plan mode's hook opened it.
+			...stamped(BEA.id, audience, ADA.id, true),
+			raisedBy: BEA,
 			prompt: {
 				title: "Plan: move webhook retries onto a queue",
 				content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],
@@ -659,11 +662,15 @@ describe("an ask shared with the person", () => {
 		};
 
 		show(plan);
-		await waitFor(() => expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull());
+		const box = await screen.findByRole("textbox", { name: "Comment on the plan" });
+		// Once Loopback says who is reading, the box says the plan is theirs to see, and takes no words.
+		await waitFor(() => expect(box).toHaveAttribute("placeholder", "Shared with you to see"));
+		expect(box).toBeDisabled();
+		expect(screen.queryByPlaceholderText(/ask a question back/)).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Keep planning/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
-		expect(screen.getByRole("textbox", { name: "Comment on the plan" })).toBeVisible();
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
 		expect(screen.queryByRole("button", { name: /^Comment on/ })).toBeNull();
 		expect(document.querySelector("[data-quotable]")).toBeNull();
 	});
@@ -723,21 +730,6 @@ describe("an ask shared with the person", () => {
 		["a review", () => review({ ...SHARED, canDecide: false }), "Comment on the review"],
 		["an action", () => actionFor({ ...SHARED, canDecide: false }), "Comment"],
 		["an update", () => update(BEA, "u1", { ...SHARED, canDecide: false }), "Ask a question back"],
-		[
-			"a plan",
-			(): ReviewAsk => ({
-				...shot(BEA),
-				id: "p1",
-				plan: true,
-				audience: { workspace: true, groups: [], canDecide: false },
-				permissions: adaMay(BEA.id, { workspace: true, groups: [], canDecide: false }),
-				prompt: {
-					title: "Plan: move webhook retries onto a queue",
-					content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],
-				},
-			}),
-			"Comment on the plan",
-		],
 	] as const)(
 		"makes Ask back a colleague's main move on %s, with ⌘↵, once they write",
 		async (_, ask, label) => {

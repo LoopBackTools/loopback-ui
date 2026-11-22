@@ -18,6 +18,8 @@ export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";
 
+export { safeNext } from "./paths.ts";
+
 export type {
 	CreateWorkspace,
 	ExtensionPage,

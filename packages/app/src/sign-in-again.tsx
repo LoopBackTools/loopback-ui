@@ -6,6 +6,7 @@ import { createContext, use, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Action } from "./controls.tsx";
+import { safeNext } from "./paths.ts";
 import type { Session } from "./ports.ts";
 
 /**
@@ -68,8 +69,8 @@ export const useSignInAgain = (): SignInAgain => {
  * The prompt to sign in again, over whatever is on screen, and the way pages open it
  * (`useSignInAgain`). A decision, as Loopback draws one: its title and the choice, Sign in or
  * Cancel, side by side, or one above the other on a phone. Sign in takes the person through the
- * deployment's way in and back to the path they are on, and stays pressed while that runs; Cancel
- * leaves everything as it was.
+ * deployment's way in and back to the path they are on, as `safeNext` keeps it, and stays pressed
+ * while that runs; Cancel leaves everything as it was, and is there again once a way in fails.
  */
 export function SignInAgainPrompt({
 	reauthenticate,
@@ -89,12 +90,22 @@ export function SignInAgainPrompt({
 		}
 	};
 
-	const signIn = () => {
+	const signIn = async () => {
 		setBusy(true);
-		// A way in that fails says so itself: the prompt stays, to be pressed again.
-		void Promise.resolve(reauthenticate(`${pathname}${search}${hash}`))
-			.finally(() => setBusy(false))
-			.then(() => setOpen(false));
+		// Back to where they are, as the sign-in page sends someone on: a path in this app, or the inbox.
+		const next = safeNext(`${pathname}${search}${hash}`);
+
+		// A way in that throws and one that rejects end alike: the prompt stays, to be pressed again or
+		// closed, as the host's way in says what went wrong itself (`Session.reauthenticate`).
+		try {
+			await reauthenticate(next);
+			setOpen(false);
+		} catch (error) {
+			// oxlint-disable-next-line no-console -- the app has no log helper, and the host's error goes as is
+			console.error("Signing in again failed:", error);
+		} finally {
+			setBusy(false);
+		}
 	};
 
 	return (
@@ -111,7 +122,7 @@ export function SignInAgainPrompt({
 							size="md"
 							className="w-full sm:w-auto"
 							loading={busy}
-							onClick={signIn}
+							onClick={() => void signIn()}
 						>
 							Sign in
 						</Action>

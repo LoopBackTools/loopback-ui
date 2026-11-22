@@ -632,7 +632,8 @@ export function Commented({
 }) {
 	const live = ask.status === "awaiting_human";
 	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
-	// has nothing to comment on, only the dock's box to ask back with.
+	// has nothing to comment on, only the dock's box to ask back with, and on a plan, which a hook
+	// opened, not that: it is theirs only to see.
 	const { decide } = useMoves(ask);
 	const commenting = live && decide;
 	const snapshotId = useId();

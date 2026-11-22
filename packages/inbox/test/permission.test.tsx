@@ -652,6 +652,11 @@ describe("its dock", () => {
 		expect(screen.queryByRole("button", { name: /Deny/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		// Nothing offers them a question back: the box takes no words, and says it is theirs to see.
+		const box = screen.getByRole("textbox", { name: "Reason" });
+		expect(box).toBeDisabled();
+		expect(box).toHaveAttribute("placeholder", "Shared with you to see");
+		expect(screen.queryByPlaceholderText(/ask a question back/)).toBeNull();
 		// Words and ⌘↵ send nothing: the server would refuse an ask back with ask.denied.
 		await user.type(screen.getByRole("textbox"), "Not on a Friday");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");

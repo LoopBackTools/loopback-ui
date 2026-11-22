@@ -145,9 +145,11 @@ const exit = await Effect.runPromiseExit(signInAgain(client.removeGroup(id)));
 ```
 
 On that refusal the app asks the person, over whatever is on screen: "Sign in again to do this",
-Sign in or Cancel. Sign in calls the session's `reauthenticate` with the path they are on, which
-takes them through a fresh sign-in and back there, and they make the change again. Cancel leaves
-everything as it was. The page shows no error and nothing as done; any other refusal reaches it as
+Sign in or Cancel. Sign in calls the session's `reauthenticate` with the path they are on, as
+`safeNext` keeps it, which takes them through a fresh sign-in and back there, and they make the
+change again. `next` comes back through an address anyone can write, so the way back goes only to
+`safeNext(next)`, which the app exports. A way in that fails says so itself; the prompt stays, to
+try again or cancel. Cancel leaves everything as it was. The page shows no error and nothing as done; any other refusal reaches it as
 it would have. A deployment's own refusal of the kind goes through it too, as an `ApiError` with
 that status and code.
 

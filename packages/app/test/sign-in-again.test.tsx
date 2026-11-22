@@ -20,7 +20,7 @@ import userEvent from "@testing-library/user-event";
 import { Cause, Effect, Exit, Option } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createLoopbackApp, useSignInAgain } from "../src/index.ts";
+import { createLoopbackApp, safeNext, useSignInAgain } from "../src/index.ts";
 import type { LoopbackAppOptions } from "../src/index.ts";
 
 /** One of Ada's own asks, shared with no one yet. */
@@ -225,8 +225,8 @@ function Changes({ client }: { readonly client: LoopbackApi }) {
 /** Where the person is when they make the change, which signing in again brings them back to. */
 const AT = "/groups?tab=billing#members";
 
-/** The app, at `AT`, with the page that makes the changes, and the host's way to sign in again. */
-const open = (reauthenticate: LoopbackAppOptions["session"]["reauthenticate"]) => {
+/** The app, at `at`, with the page that makes the changes, and the host's way to sign in again. */
+const open = (reauthenticate: LoopbackAppOptions["session"]["reauthenticate"], at = AT) => {
 	const { state, client, fetch } = space();
 
 	const App = createLoopbackApp({
@@ -241,7 +241,7 @@ const open = (reauthenticate: LoopbackAppOptions["session"]["reauthenticate"]) =
 		},
 	});
 
-	window.history.replaceState(null, "", AT);
+	window.history.replaceState(null, "", at);
 
 	render(
 		<RegistryProvider>
@@ -372,6 +372,58 @@ describe("a change the server needs a recent sign-in for", () => {
 			expect(await screen.findByRole("alert")).toHaveTextContent("Not for you.");
 			expect(screen.queryByRole("alertdialog")).toBeNull();
 			expect(state.accepted).toEqual([]);
+		},
+	);
+
+	it("hands the way in only a path the sign-in page would go on to: the inbox for one it refuses", async () => {
+		const user = userEvent.setup();
+		const reauthenticate = vi.fn<(next: string) => void>();
+		// A backslash the URL keeps in a query, which a browser can read as a "/" elsewhere.
+		const refused = String.raw`/groups?tab=a\b`;
+		open(reauthenticate, refused);
+		expect(safeNext(`${window.location.pathname}${window.location.search}`)).toBe("/");
+
+		await user.click(await screen.findByRole("button", { name: "Remove Billing" }));
+		await user.click(within(await prompt()).getByRole("button", { name: "Sign in" }));
+		expect(reauthenticate).toHaveBeenCalledExactlyOnceWith("/");
+	});
+
+	it.each([
+		[
+			"throws",
+			(failure: Error) => () => {
+				throw failure;
+			},
+		],
+		[
+			"rejects",
+			(failure: Error) => async () => {
+				throw failure;
+			},
+		],
+	] as const)(
+		"can always be closed after a way in that %s, and stays to be pressed again",
+		async (_, failing) => {
+			const user = userEvent.setup();
+			// The app hands the failure on as an error, unshown: the host's way in says so itself.
+			const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+			const failure = new Error("The sign-in page is down.");
+			open(vi.fn<(next: string) => void | Promise<void>>(failing(failure)));
+
+			await user.click(await screen.findByRole("button", { name: "Remove Billing" }));
+			const dialog = await prompt();
+			await user.click(within(dialog).getByRole("button", { name: "Sign in" }));
+
+			await waitFor(() =>
+				expect(within(dialog).getByRole("button", { name: "Sign in" })).toBeEnabled(),
+			);
+			expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+			expect(logged).toHaveBeenCalledWith("Signing in again failed:", failure);
+			expect(screen.queryByRole("alert")).toBeNull();
+
+			await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+			await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+			logged.mockRestore();
 		},
 	);
 

@@ -30,6 +30,11 @@ export interface Session {
 	 * app calls it when the server refused a change because their sign-in isn't recent enough (403
 	 * `auth.reauthenticate`), as removing a group is, and they chose to sign in again; they then make
 	 * the change again. Not the page at `/sign-in`, which sends someone still signed in straight on.
+	 *
+	 * `next` is a path in the app, as `safeNext` keeps it. It comes back through an address anyone can
+	 * write, so on the way back the deployment sends the person on only to `safeNext(next)`, never to
+	 * the value as it came. A way in that fails says so itself, on its own page or in its own words:
+	 * the app shows the person nothing of the failure, and its prompt stays, to try again or cancel.
 	 */
 	readonly reauthenticate: (next: string) => void | Promise<void>;
 	/**

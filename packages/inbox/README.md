@@ -210,7 +210,9 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   ask by. Each ask offers its reader the moves the server stamps on it for them (`Ask.permissions`),
   which is Loopback's one rule: the ask's owner may do anything; someone it is shared with may see
   it and ask back, give a final answer only where its audience lets them decide, and never dismiss
-  or share it. An ask offers no move until Loopback says who is reading.
+  or share it. An ask a hook opened, a permission prompt or a plan, is theirs only to see: no move
+  on it is theirs, and its box says so and takes no words. An ask offers no move until Loopback says
+  who is reading.
 
 ## Stability
 
