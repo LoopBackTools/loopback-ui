@@ -454,6 +454,25 @@ const NAMES_THAT_GO: ReadonlyArray<readonly [string, string, string]> = [
 		"Use x://u:@host now",
 		"Use x://u:[redacted]@host now",
 	],
+	// A secret before it with no space between, whose removal would join a JWT's start to the name.
+	[
+		`Use eyJhdr.ab-whsec_abcdefgh+=.STRIPE_KEY=${KEY_RUN} now`,
+		"Use eyJhdr.ab-. now",
+		"Use eyJhdr.ab-[redacted].[redacted] now",
+	],
+];
+
+/**
+ * A name the warning takes with its key, where a value given to a password or a token runs on past
+ * it: redaction takes the name too, so it replaces all that Remove it takes out.
+ */
+const NAMES_DECIDED_ONCE: ReadonlyArray<readonly [string, string, string]> = [
+	[`Use password=${KEY_RUN}@db.internal now`, "Use @db.internal now", "Use [redacted] now"],
+	[
+		`Send token=${KEY_RUN}&email=ada@example.com now`,
+		"Send &email=ada@example.com now",
+		"Send [redacted] now",
+	],
 ];
 
 describe("a key's name and its = before the key, in one run", () => {
@@ -483,6 +502,31 @@ describe("a key's name and its = before the key, in one run", () => {
 		"go with the key where keeping them would leave a key: %s",
 		(text, left, redacted) => {
 			expect(looksLikeSecret(text)).toBe(true);
+			expect(withoutSecrets(text)).toBe(left);
+			expect(looksLikeSecret(left)).toBe(false);
+			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+		},
+	);
+
+	it.each([
+		[`token: STRIPE_KEY=${KEY_RUN} then`, "token: STRIPE_KEY= then", "token: [redacted] then"],
+		// Basic's credentials stop at the name's `_`, part of the way into it.
+		[
+			`Basic QWxhZGRpbjpvcGVu_X=${KEY_RUN} then`,
+			"Basic QWxhZGRpbjpvcGVu_X= then",
+			"Basic [redacted] then",
+		],
+	])(
+		"go with the key in redaction where words that name a secret reach into them, as Remove it keeps them: %s",
+		(text, left, redacted) => {
+			expect(withoutSecrets(text)).toBe(left);
+			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+		},
+	);
+
+	it.each(NAMES_DECIDED_ONCE)(
+		"go with the key in redaction where Remove it takes them: %s",
+		(text, left, redacted) => {
 			expect(withoutSecrets(text)).toBe(left);
 			expect(looksLikeSecret(left)).toBe(false);
 			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
@@ -755,6 +799,7 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...PADDED_KEYS,
 	NAME_LIKE_A_KEY,
 	...NAMES_THAT_GO.map(([text]) => text),
+	...NAMES_DECIDED_ONCE.map(([text]) => text),
 	...PUNCTUATED_HOOKS.map(([text]) => text),
 	...BRACKETED_HOOKS,
 ];
@@ -894,6 +939,10 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	[
 		"a key's name and its = before each run, and no space before an @",
 		`${repeated(`STRIPE_KEY=${TAIL},`)}@`,
+	],
+	[
+		"a key's name and its = after another secret each time, and no space at all",
+		repeated(`ghp_Zq9XZq9X.STRIPE_KEY=${TAIL},`),
 	],
 ];
 

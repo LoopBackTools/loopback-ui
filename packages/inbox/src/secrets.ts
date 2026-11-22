@@ -258,18 +258,12 @@ const stretchOf = (match: RegExpExecArray, within: Within | undefined): Stretch 
 /** A key's character, of the runs the rule that knows a key by what it is made of reads. */
 const KEY_CHARACTER = /[A-Za-z0-9+/=_-]/;
 
-/**
- * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
- * stretches that overlap or meet are one. A name a secret was given to stays, as the first of such
- * stretches leaves it, unless another starts inside it, a key's character follows the stretch, or an
- * `@` does before the next space: taken out, the secret would leave the name joined to that, to read
- * as a key again, or short enough for credentials in a URL, which end at an `@`, to be read in it.
- */
-const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
+/** Every stretch the patterns `known` by what is `known` find in `text`, in no order. */
+const foundIn = (text: string, known: Known): Array<Stretch> => {
 	const found: Array<Stretch> = [];
 
-	for (const [known, pattern, within] of SECRET_PATTERNS) {
-		if (reader === "warning" && known !== "shape") {
+	for (const [tag, pattern, within] of SECRET_PATTERNS) {
+		if (tag !== known) {
 			continue;
 		}
 
@@ -282,39 +276,108 @@ const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number
 		}
 	}
 
-	const stretches: Array<{ start: number; end: number; name: number }> = [];
+	return found;
+};
 
-	for (const each of found.toSorted((a, b) => a.start - b.start)) {
-		const last = stretches.at(-1);
+/**
+ * `stretches` in order, those that overlap or meet as one, which keeps the name the first of them
+ * leaves unless another starts inside it.
+ */
+const merged = (
+	stretches: ReadonlyArray<Stretch>,
+): Array<{ start: number; end: number; name: number }> => {
+	const one: Array<{ start: number; end: number; name: number }> = [];
+
+	for (const each of stretches.toSorted((a, b) => a.start - b.start)) {
+		const last = one.at(-1);
 
 		if (last !== undefined && each.start <= last.end) {
 			last.name = each.start < last.start + last.name ? 0 : last.name;
 			last.end = Math.max(last.end, each.end);
 		} else {
-			stretches.push({ ...each });
+			one.push({ ...each });
 		}
 	}
 
-	// Where the next space or `@` is from a stretch's end. The ends come in order, so the text is read
-	// once, forward: a stretch that ends before the last one found has that one as its own.
-	let stop = -1;
+	return one;
+};
 
-	const stopFrom = (at: number): number => {
-		if (at > stop) {
-			const next = /[\s@]/g;
-			next.lastIndex = at;
-			stop = next.exec(text)?.index ?? text.length;
+/**
+ * Where `pattern` next matches in `text` from a place, asked of places in order: the text is read
+ * once, forward, as a place before the last match found has that match as its own.
+ */
+const nextIn = (text: string, pattern: RegExp): ((from: number) => number) => {
+	let found = -1;
+
+	return (from) => {
+		if (from > found) {
+			const next = new RegExp(pattern.source, "g");
+			next.lastIndex = from;
+			found = next.exec(text)?.index ?? text.length;
 		}
 
-		return stop;
+		return found;
 	};
+};
 
-	return stretches.map(({ start, end, name }) => [
-		name > 0 && !KEY_CHARACTER.test(text.charAt(end)) && text.charAt(stopFrom(end)) !== "@"
-			? start + name
-			: start,
-		end,
-	]);
+/**
+ * Every secret in `text` known by its own shape, in order, with the name it was given to that stays:
+ * stretches that overlap or meet are one. The name the first of them leaves stays unless another
+ * starts inside it, a key's character follows the stretch, an `@` does before the next space, or
+ * another stretch ends after the last space before it. Taken out, a secret beside it would leave the
+ * name joined to more, to read as a key again, or short enough for credentials in a URL, which end at
+ * an `@`, to be read in it.
+ */
+const keysIn = (text: string): ReadonlyArray<Stretch> => {
+	const stopFrom = nextIn(text, /[\s@]/);
+	const spaceFrom = nextIn(text, /\s/);
+	// Where the stretch before ends, or -1 before the first.
+	let before = -1;
+
+	return merged(foundIn(text, "shape")).map(({ start, end, name }) => {
+		const stays =
+			name > 0 &&
+			!KEY_CHARACTER.test(text.charAt(end)) &&
+			text.charAt(stopFrom(end)) !== "@" &&
+			(before === -1 || spaceFrom(before) < start);
+
+		before = end;
+
+		return { start, end, name: stays ? name : 0 };
+	});
+};
+
+/**
+ * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
+ * stretches that overlap or meet are one. Whether a name stays is decided once, for the secrets known
+ * by their own shape (`keysIn`): redaction, which reads the words that name a secret too, takes a
+ * name only where one of those reaches into it, so it replaces all that the warning's Remove it takes.
+ */
+const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
+	const keys = keysIn(text);
+
+	if (reader === "warning") {
+		return keys.map(({ start, end, name }) => [start + name, end]);
+	}
+
+	const named = foundIn(text, "name").toSorted((a, b) => a.start - b.start);
+	// The furthest a stretch that a name's words find reaches, of those that start before where it is.
+	let reach = -1;
+	let at = 0;
+
+	const decided = keys.map(({ start, end, name }) => {
+		let next = named[at];
+
+		while (next !== undefined && next.start < start + name) {
+			reach = Math.max(reach, next.end);
+			at += 1;
+			next = named[at];
+		}
+
+		return { start: name > 0 && reach > start ? start : start + name, end, name: 0 };
+	});
+
+	return merged([...decided, ...named]).map(({ start, end }) => [start, end]);
 };
 
 /** `text` with `replacement` in place of each of `stretches`. */
