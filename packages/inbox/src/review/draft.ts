@@ -2,7 +2,7 @@ import { anchorProblem, contentAt, hasWords, listNotes } from "@loopbacktools/cl
 import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Types } from "effect";
-import { draftKey, useDraft } from "../drafts.ts";
+import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 
@@ -355,7 +355,7 @@ export interface ReviewDrafting {
  */
 export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	const { version } = ask;
-	const [kept, keep] = useDraft(draftKey(ask, "review"), keptReview(version), emptyAt(version));
+	const [kept, keep] = useDraft(useDraftKey(ask, "review"), keptReview(version), emptyAt(version));
 
 	const draft =
 		kept.version === version

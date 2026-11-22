@@ -192,7 +192,8 @@ const held = () => {
 };
 
 /** The person's comment on q1, as this browser keeps it until the reply has gone. */
-const firstComment = () => localStorage.getItem(draftKey({ id: "q1", owner: ADA.id }, "comment"));
+const firstComment = () =>
+	localStorage.getItem(draftKey(ADA.id, { id: "q1", owner: ADA.id }, "comment"));
 
 /** The inbox in a host that keeps which ask is open, from `initial`, each move it is told to make kept. */
 function Moving({

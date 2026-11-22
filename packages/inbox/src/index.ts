@@ -10,6 +10,8 @@ export {
 
 export { askKey, headline, type KnownAsk } from "./asks.ts";
 
+export { forgetDrafts } from "./drafts.ts";
+
 export { Inbox } from "./inbox.tsx";
 
 export { type SearchFilter, SearchButton, useSearch } from "./search.tsx";

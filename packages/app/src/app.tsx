@@ -3,7 +3,13 @@ import type { LinkComponentProps } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
 import { connectCommands, INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { AskRef, LoopbackApi } from "@loopbacktools/client";
-import { Inbox, InboxProvider, useAskWhoamiAgain, useWhoamiResult } from "@loopbacktools/inbox";
+import {
+	forgetDrafts,
+	Inbox,
+	InboxProvider,
+	useAskWhoamiAgain,
+	useWhoamiResult,
+} from "@loopbacktools/inbox";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
@@ -243,13 +249,37 @@ const noCover = (): ReactNode | undefined => undefined;
  */
 export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType => {
 	const { SignIn, continueAt } = options.session;
-	const useSignedIn = options.session.useSignedIn;
+	const useDeploymentSignedIn = options.session.useSignedIn;
 	const useList = options.workspaces.useList;
 	const usePreferred = options.workspaces.usePreferred ?? noPreference;
 	const useClient = options.workspaces.useClient;
 	const { create } = options.workspaces;
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
 	const useCover = options.extensions?.useCover ?? noCover;
+
+	/**
+	 * Who is signed in, as the deployment says, whose sign-out first lets go of every draft kept in
+	 * this browser: the next person to sign in finds none of this one's unsent words.
+	 */
+	const useSignedIn = (): Signed | null | undefined => {
+		const signedIn = useDeploymentSignedIn();
+
+		return useMemo(() => {
+			if (signedIn?.signOut === undefined) {
+				return signedIn;
+			}
+
+			const { signOut } = signedIn;
+
+			return {
+				...signedIn,
+				signOut: async () => {
+					forgetDrafts();
+					await signOut();
+				},
+			};
+		}, [signedIn]);
+	};
 
 	/** A page for someone signed in; anyone else is sent to sign in, and brought back after. */
 	function SignedIn({ children }: { readonly children: ReactNode }) {

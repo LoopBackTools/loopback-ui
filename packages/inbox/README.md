@@ -170,6 +170,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   client's `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and
   the tab's count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the
   inbox's words; `initials(name)` is an avatar's.
+- `forgetDrafts()` lets go of every unsent reply kept in this browser. The inbox keeps each draft
+  under the reader `whoami` names, so one person never opens another's; the app calls this at
+  sign-out, and a host that signs people out itself calls it too. A reply that reads as a secret is
+  never kept at all.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', once Loopback says. A whoami that never reached

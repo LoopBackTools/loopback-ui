@@ -8,7 +8,7 @@ import { Marked } from "../hits.tsx";
 import { useClient } from "../context.tsx";
 import type { InboxClient } from "../context.tsx";
 import { AskBackButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
-import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
@@ -165,7 +165,7 @@ export function UpdateView({
 }
 
 function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
-	const [question, setQuestion] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const [question, setQuestion] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Someone it is shared with marks it read only where its audience lets them decide.
 	const { askBack: mayAskBack, decide } = useMoves(ask);
 	// What Mark as read refuses is said for as long as the words it refused are in the box.

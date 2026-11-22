@@ -25,7 +25,7 @@ import {
 	fit,
 	useSendKey,
 } from "../dock.tsx";
-import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -675,8 +675,8 @@ function Answering({
 	const { questions } = ask.prompt;
 	const several = questions.length > 1;
 	const keys = questions.map((question, index) => questionKey(question, index));
-	const [drafts, setDrafts] = useDraft(draftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
-	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const [drafts, setDrafts] = useDraft(useDraftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
+	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	const { sending, error, send, refuse } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	// Someone it is shared with answers only where its audience lets them decide, and never

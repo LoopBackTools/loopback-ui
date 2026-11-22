@@ -122,8 +122,8 @@ afterEach(() => {
 
 /** What the person typed into the first ask's reply, as this browser keeps it until it is sent. */
 const kept = () => [
-	localStorage.getItem(draftKey(first, "answers")),
-	localStorage.getItem(draftKey(first, "comment")),
+	localStorage.getItem(draftKey(READER.actor.id, first, "answers")),
+	localStorage.getItem(draftKey(READER.actor.id, first, "comment")),
 ];
 
 /** Which asks the inbox was told were answered, each by the view of its own ask (`onReplied`). */

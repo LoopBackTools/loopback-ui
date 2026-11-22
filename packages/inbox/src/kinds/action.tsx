@@ -8,7 +8,7 @@ import { BODY, Prose } from "../content.tsx";
 import type { Ticks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
-import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -50,7 +50,7 @@ const keptTicks =
  */
 const useTicks = (ask: ActionAsk): readonly [Ticks, () => void] => {
 	const empty = useMemo((): KeptTicks => ({ version: ask.version, items: [] }), [ask.version]);
-	const [kept, keep] = useDraft(draftKey(ask, "ticks"), keptTicks(ask.version), empty);
+	const [kept, keep] = useDraft(useDraftKey(ask, "ticks"), keptTicks(ask.version), empty);
 	const ticked = new Set(kept.items);
 
 	const toggle = (item: number) =>
@@ -163,7 +163,7 @@ function Settled({ ask }: { readonly ask: ActionAsk }) {
 
 function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied: () => void }) {
 	const [ticks, untick] = useTicks(ask);
-	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Whether the dock asks why the person can't: its box then takes the reason, and Send sends it.
 	const [cant, setCant] = useState(false);
 	const { sending, error, send } = useSend(ask, onReplied);

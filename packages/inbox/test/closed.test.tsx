@@ -18,6 +18,12 @@ import { dayLabel } from "../src/time.ts";
 import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host, stamped } from "./host.tsx";
 
+// The ages here are minutes before now, and a day's label says whether a moment was today: held at
+// local noon, no run lands within half an hour of midnight, where yesterday's would read as today's.
+vi.useFakeTimers({ toFake: ["Date"] });
+
+vi.setSystemTime(new Date(2026, 10, 22, 12, 0));
+
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

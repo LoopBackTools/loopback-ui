@@ -19,7 +19,7 @@ import {
 	DockRow,
 	useSendKey,
 } from "../dock.tsx";
-import { draftKey, keptText, useDraft } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { isString } from "../guards.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
@@ -428,7 +428,7 @@ function Answering({
 	readonly ask: PermissionAsk;
 	readonly onReplied: () => void;
 }) {
-	const [words, setWords] = useDraft(draftKey(ask, "comment"), keptText, "");
+	const [words, setWords] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// What Allow refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;

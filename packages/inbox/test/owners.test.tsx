@@ -212,7 +212,7 @@ describe("asks named by owner and id", () => {
 		const box = await screen.findByRole("textbox", { name: "Comment" });
 		expect(box).toHaveValue("");
 		await user.type(box, "Thirty days");
-		expect(localStorage.getItem('loopback.draft.["bea","q1"].comment')).toBe(
+		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).toBe(
 			JSON.stringify("Thirty days"),
 		);
 	});
@@ -276,12 +276,15 @@ const states = (...open: Array<ReadonlyArray<Ask>>) =>
 
 describe("what is kept for an ask that closes", () => {
 	/** An action in Bea's store, open, whose reply the person was writing. */
-	const keys = ['loopback.draft.["bea","a1"].comment', 'loopback.draft.["bea","a1"].ticks'];
+	const keys = ['loopback.draft.ada.["bea","a1"].comment', 'loopback.draft.ada.["bea","a1"].ticks'];
 
 	const keep = () => {
 		localStorage.setItem(keys[0] ?? "", JSON.stringify("sk_test_51Hx9fKz8"));
 		localStorage.setItem(keys[1] ?? "", JSON.stringify({ version: 1, items: [0] }));
-		localStorage.setItem('loopback.draft.["bea","q1"].comment', JSON.stringify("Another ask's"));
+		localStorage.setItem(
+			'loopback.draft.ada.["bea","q1"].comment',
+			JSON.stringify("Another ask's"),
+		);
 	};
 
 	it("keeps an open ask's draft", async () => {
@@ -313,7 +316,7 @@ describe("what is kept for an ask that closes", () => {
 			</Host>,
 		);
 		await waitFor(() => expect(keys.map((key) => localStorage.getItem(key))).toEqual([null, null]));
-		expect(localStorage.getItem('loopback.draft.["bea","q1"].comment')).not.toBeNull();
+		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).not.toBeNull();
 	});
 
 	it("lets go of what is kept for a closed ask opened from outside the lists", async () => {

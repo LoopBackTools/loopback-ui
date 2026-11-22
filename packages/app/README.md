@@ -127,7 +127,7 @@ menu lists each workspace with how many people are in it and what waits there, w
 says (`people`, `waiting`), then the deployment's items and making a new one. The `Banner` sits above
 whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
-is something to sign out of. Folded to a rail, the list keeps both, as the mark and an avatar.
+is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
 
 ## Styling
 

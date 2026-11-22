@@ -286,7 +286,7 @@ describe("several questions", () => {
 		const user = userEvent.setup();
 		// As another version of this page might have left the draft: Seed check ticked twice.
 		localStorage.setItem(
-			`loopback.draft.${JSON.stringify([several.owner, several.id])}.answers`,
+			`loopback.draft.${READER.actor.id}.${JSON.stringify([several.owner, several.id])}.answers`,
 			JSON.stringify({
 				Database: { selected: [NEON.label], text: "" },
 				Region: { selected: ["Frankfurt"], text: "" },

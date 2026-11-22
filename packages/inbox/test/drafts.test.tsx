@@ -1,0 +1,97 @@
+import type { QuestionAsk, Whoami } from "@loopbacktools/client";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { draftKey, forgetDrafts } from "../src/drafts.ts";
+import { Host, stamped } from "./host.tsx";
+
+const person = (id: string): Whoami => ({ space: "acme", actor: { id }, credential: "person" });
+const ADA = person("ada");
+const BO = person("bo");
+
+/** A question Ada's agent raised and shared with the workspace: both see it, and each has a box of their own. */
+const shared: QuestionAsk = {
+	...stamped("ada", { workspace: true, groups: [], canDecide: true }, "bo"),
+	id: "q-shared",
+	kind: "question",
+	version: 1,
+	waiting: true,
+	thread: [],
+	project: "billing-api",
+	owner: "ada",
+	client: "claude-code 2.0.31",
+	status: "awaiting_human",
+	createdAt: new Date().toISOString(),
+	updatedAt: new Date().toISOString(),
+	prompt: { questions: [{ question: "Which host?", options: [{ label: "Neon" }] }] },
+};
+
+const open = (reader: Whoami) =>
+	render(
+		<Host reader={reader}>
+			<AskDetail ask={shared} />
+		</Host>,
+	);
+
+const box = () => screen.findByRole("textbox", { name: "Comment" });
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+describe("drafts", () => {
+	it("are the reader's own: what Ada wrote on a shared ask is not in Bo's box", async () => {
+		const user = userEvent.setup();
+		const first = open(ADA);
+		await user.type(await box(), "Ada's unsent words");
+		first.unmount();
+		open(BO);
+		expect(await box()).toHaveValue("");
+	});
+
+	it("come back for the same reader", async () => {
+		const user = userEvent.setup();
+		const first = open(ADA);
+		await user.type(await box(), "Ada's unsent words");
+		first.unmount();
+		open(ADA);
+		expect(await box()).toHaveValue("Ada's unsent words");
+	});
+
+	it("are all let go of by forgetDrafts, and nothing else kept here is", () => {
+		localStorage.setItem(draftKey("ada", shared, "comment"), '"words"');
+		localStorage.setItem(draftKey("bo", shared, "comment"), '"more"');
+		localStorage.setItem("loopback.notify", "on");
+		forgetDrafts();
+		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
+	});
+
+	it("never put a reply that reads as a secret in storage, though it is kept as the page lives", async () => {
+		const user = userEvent.setup();
+		open(ADA);
+		const secret = "sk_live_51Hx9fKz8abcdefgh";
+
+		await user.type(await box(), `The key is ${secret}`);
+
+		expect(await box()).toHaveValue(`The key is ${secret}`);
+
+		const everything = Object.keys(localStorage).map(
+			(key) => `${key}=${localStorage.getItem(key)}`,
+		);
+
+		expect(everything.join("\n")).not.toContain("sk_live");
+		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+	});
+
+	it("drop what was kept once the words typed on top of it read as a secret", async () => {
+		const user = userEvent.setup();
+		open(ADA);
+		await user.type(await box(), "Key: ");
+		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).not.toBeNull();
+		await user.type(await box(), "sk_live_51Hx9fKz8abcdefgh");
+		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+	});
+});

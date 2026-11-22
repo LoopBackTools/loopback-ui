@@ -450,6 +450,22 @@ describe("the header", () => {
 		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
 	});
 
+	it("lets go of every draft kept in this browser when the person signs out", async () => {
+		const user = userEvent.setup();
+		const { options, session } = deployment({ signedIn: null });
+		session.set({ signOut: () => session.set(null) });
+		localStorage.setItem(
+			'loopback.draft.ada.["ada","w-1"].comment',
+			JSON.stringify("Unsent words"),
+		);
+		localStorage.setItem("loopback.notify", "on");
+		open(options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Account" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
+		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
+	});
+
 	it("says when the browser has blocked notifications, rather than asking again", async () => {
 		const user = userEvent.setup();
 		const requestPermission = vi.fn<() => Promise<NotificationPermission>>();
