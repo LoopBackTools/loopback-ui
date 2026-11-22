@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const RETRY = `diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts
 --- a/src/webhooks/retry.ts
@@ -30,6 +30,7 @@ const review = (content: Array<Block>): Ask => ({
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",

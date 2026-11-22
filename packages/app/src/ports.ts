@@ -1,4 +1,4 @@
-import type { AudienceApi, LoopbackApi } from "@loopbacktools/client";
+import type { LoopbackApi } from "@loopbacktools/client";
 import type { Icon } from "@phosphor-icons/react";
 import type { ComponentType, ReactNode } from "react";
 
@@ -87,7 +87,7 @@ export interface Workspaces {
 	 * The client for one workspace, carrying a credential for it. A React hook, giving back the same
 	 * client for as long as the workspace stays open.
 	 */
-	readonly useClient: (workspace: string) => LoopbackApi & AudienceApi;
+	readonly useClient: (workspace: string) => LoopbackApi;
 	/** Making a new workspace, where the deployment lets people. */
 	readonly create?: CreateWorkspace;
 }

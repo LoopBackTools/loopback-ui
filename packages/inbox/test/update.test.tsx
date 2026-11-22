@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { markAllRead } from "../src/kinds/update.tsx";
 import { AskList } from "../src/list.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -31,6 +31,7 @@ const retries: UpdateAsk = {
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(2),
@@ -390,7 +391,12 @@ const unread = (id: string, version: number): UpdateAsk => ({
 	prompt: { title: `Update ${id}` },
 });
 
-const inbox = (open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
+const inbox = (open: Array<Ask>): InboxState => ({
+	status: "live",
+	open,
+	recent: [],
+	heard: new Map(),
+});
 
 describe("the Updates section", () => {
 	const question: Ask = {
@@ -401,6 +407,7 @@ describe("the Updates section", () => {
 		waiting: true,
 		project: "billing-api",
 		owner: "person-1",
+		...stamped("person-1"),
 		thread: [],
 		createdAt: minutesAgo(5),
 		updatedAt: minutesAgo(5),

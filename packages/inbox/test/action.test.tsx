@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -29,6 +29,7 @@ const action: ActionAsk = {
 	project: "billing-api",
 	client: "claude-code 2.0.31",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	thread: [],
 	createdAt: minutesAgo(3),
 	updatedAt: minutesAgo(3),

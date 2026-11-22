@@ -5,7 +5,7 @@ import { Profiler } from "react";
 import type Markdown from "react-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 /** How many times markdown has been drawn: each is a parse of its whole text. */
 const parses = vi.hoisted(() => ({ count: 0 }));
@@ -32,6 +32,7 @@ const review: ReviewAsk = {
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: new Date().toISOString(),

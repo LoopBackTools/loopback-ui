@@ -1,5 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
-import type { Ask, AudienceApi, InboxState, LoopbackApi } from "@loopbacktools/client";
+import { permissionsOf, UNSHARED } from "@loopbacktools/client";
+import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -31,6 +32,10 @@ const ask = (id: string, question: string): Ask => ({
 	version: 1,
 	waiting: true,
 	owner: "ada",
+	// As the server stamps an ask of Ada's own for her: raised by her agent, shared with no one.
+	raisedBy: { id: "ada" },
+	audience: UNSHARED,
+	permissions: permissionsOf({ owner: "ada", audience: UNSHARED }, { id: "ada", groups: [] }),
 	thread: [],
 	createdAt: "2026-11-01T10:00:00.000Z",
 	updatedAt: "2026-11-01T10:00:00.000Z",
@@ -49,10 +54,12 @@ const clientWith = (
 	agentSignIn: "oauth" | "token" = "oauth",
 	status: InboxState["status"] = "live",
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
-): LoopbackApi & AudienceApi => {
-	const state: InboxState = { status, open, recent: [] };
+): LoopbackApi => {
+	const state: InboxState = { status, open, recent: [], heard: new Map() };
 
 	return {
+		// Served where the page is, as the app's own Loopback is.
+		baseUrl: window.location.origin,
 		more: () => Effect.void,
 		groups: Effect.die("unused"),
 		createGroup: () => Effect.die("unused"),
@@ -132,9 +139,9 @@ const deployment = ({
 	extensions?: Extensions;
 } = {}) => {
 	const session = held<SignedIn | null | undefined>(signedIn);
-	const clients = new Map<string, LoopbackApi & AudienceApi>();
+	const clients = new Map<string, LoopbackApi>();
 
-	const clientFor = vi.fn<(workspace: string) => LoopbackApi & AudienceApi>((workspace) => {
+	const clientFor = vi.fn<(workspace: string) => LoopbackApi>((workspace) => {
 		const client =
 			clients.get(workspace) ??
 			clientWith(

@@ -170,10 +170,15 @@ const draw = (state: InboxState, selected: string | null) =>
 		</Host>,
 	);
 
-const showInbox = async (
-	state: InboxState = { status: "live", open: [], recent: [...RECENT] },
-	selected: string | null = null,
-) => {
+/** An inbox's state, live, holding `open` and the asks closed recently. */
+const holding = (open: Array<Ask>): InboxState => ({
+	status: "live",
+	open,
+	recent: [...RECENT],
+	heard: new Map(),
+});
+
+const showInbox = async (state: InboxState = holding([]), selected: string | null = null) => {
 	const user = userEvent.setup();
 	draw(state, selected);
 	await screen.findByRole("button", { name: "Search" });
@@ -213,7 +218,7 @@ describe("search", () => {
 		// Every timer under the test's hand, so the wait is measured, not raced.
 		vi.useFakeTimers();
 		vi.setSystemTime(WEDNESDAY);
-		draw({ status: "live", open: [], recent: [...RECENT] }, null);
+		draw(holding([]), null);
 		await act(() => vi.advanceTimersByTimeAsync(0));
 		fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
@@ -458,7 +463,7 @@ describe("search", () => {
 			thread: [],
 		};
 
-		const user = await showInbox({ status: "live", open: [action], recent: [...RECENT] }, "a-open");
+		const user = await showInbox(holding([action]), "a-open");
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
 			"Add the Neon connection string to the vault",
 		);
@@ -477,7 +482,7 @@ describe("search", () => {
 			thread: [],
 		};
 
-		const user = await showInbox({ status: "live", open: [review], recent: [...RECENT] }, "r-open");
+		const user = await showInbox(holding([review]), "r-open");
 		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.getByRole("searchbox")).toBeVisible();
@@ -558,7 +563,7 @@ describe("an ask opened from search", () => {
 
 	it("marks nothing in an ask opened while search is closed", async () => {
 		found = [neonQuestion];
-		const user = await showInbox({ status: "live", open: [neonQuestion], recent: [...RECENT] });
+		const user = await showInbox(holding([neonQuestion]));
 		const heading = await screen.findByRole("heading", { level: 1 });
 		expect(markedIn(heading)).toEqual([]);
 		await user.click(screen.getByRole("button", { name: "Search" }));

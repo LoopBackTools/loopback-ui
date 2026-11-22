@@ -20,7 +20,7 @@ import { Inbox } from "../src/index.ts";
 import { AskList } from "../src/list.tsx";
 import type { Mutable } from "../src/mutable.ts";
 import { FeedSocket, ticketFor } from "./feed.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 /** The person reading, as `whoami` names them. */
 const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
@@ -35,6 +35,9 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 
 const SHARED: Audience = { workspace: true, groups: [], canDecide: true };
 
+/** What the server stamps on an ask in `owner`'s store, shared as `audience` says, for Ada to do. */
+const adaMay = (owner: string, audience: Audience) => stamped(owner, audience, ADA.id).permissions;
+
 /** A question in `owner`'s store, with id q1 unless a test says, shared with the workspace. */
 const question = (owner: Actor, text: string, extra: Partial<QuestionAsk> = {}): QuestionAsk => ({
 	id: "q1",
@@ -47,6 +50,7 @@ const question = (owner: Actor, text: string, extra: Partial<QuestionAsk> = {}):
 	raisedBy: owner,
 	owner: owner.id,
 	audience: SHARED,
+	permissions: adaMay(owner.id, extra.audience ?? SHARED),
 	thread: [],
 	createdAt: minutesAgo(5),
 	updatedAt: minutesAgo(5),
@@ -66,6 +70,7 @@ const shot = (owner: Actor): ReviewAsk => ({
 	raisedBy: owner,
 	owner: owner.id,
 	audience: SHARED,
+	permissions: adaMay(owner.id, SHARED),
 	thread: [],
 	createdAt: minutesAgo(5),
 	updatedAt: minutesAgo(5),
@@ -81,9 +86,13 @@ let requests: Array<{ method: string; url: string }> = [];
 /** How Loopback answers each request, by its method and path: else a 404. */
 let answers = new Map<string, (url: URL) => Response>();
 
+/** What a page of a list waits on before it answers: nothing, unless `snapshots` holds it. */
+let pagesHeld: Promise<void> = Promise.resolve();
+
 beforeEach(() => {
 	requests = [];
 	answers = new Map();
+	pagesHeld = Promise.resolve();
 	FeedSocket.opened = [];
 	vi.stubGlobal("fetch", async (href: string, init?: RequestInit) => {
 		const url = new URL(href);
@@ -102,6 +111,10 @@ beforeEach(() => {
 
 		if (path.startsWith("/files/")) {
 			return new Response(PNG, { headers: { "content-type": "image/png" } });
+		}
+
+		if (path === "/asks") {
+			await pagesHeld;
 		}
 
 		const answer = answers.get(`${method} ${path}`);
@@ -126,6 +139,7 @@ const live = (open: ReadonlyArray<Ask>): InboxState => ({
 	status: "live",
 	open: [...open],
 	recent: [],
+	heard: new Map(),
 });
 
 /** An inbox holding `open`, in a host that opens `selected`. */
@@ -234,6 +248,7 @@ const action = (status: "awaiting_human" | "closed"): Ask => {
 		raisedBy: BEA,
 		owner: BEA.id,
 		audience: SHARED,
+		permissions: adaMay(BEA.id, SHARED),
 		thread: [],
 		createdAt: minutesAgo(5),
 		updatedAt: minutesAgo(status === "closed" ? 0 : 5),
@@ -255,6 +270,7 @@ const states = (...open: Array<ReadonlyArray<Ask>>) =>
 			status: "live",
 			open: asks.filter((ask) => ask.status !== "closed"),
 			recent: asks.filter((ask) => ask.status === "closed"),
+			heard: new Map(),
 		})),
 	).pipe(Stream.concat(Stream.never));
 
@@ -323,15 +339,26 @@ const showLive = () => {
 	);
 };
 
-/** Both feeds' snapshots: the person's own as given, the workspace's empty. */
+/**
+ * Both feeds' first snapshots, the person's own as given, the workspace's empty, with the asks they
+ * list. A snapshot on either feed lets go of every page loaded before it, so a page that landed
+ * between the two would rightly be asked for again: the feeds come in in either order, so a page
+ * the inbox asks for waits until both are in, which they are once it stops connecting and lists
+ * the asks.
+ */
 const snapshots = async (own: Snapshot) => {
 	await waitFor(() =>
 		expect(FeedSocket.opened.map((each) => each.feed).toSorted()).toEqual(["own", "workspace"]),
 	);
+	const held = Promise.withResolvers<void>();
+	pagesHeld = held.promise;
+
 	act(() => {
 		FeedSocket.of("own").frame({ type: "snapshot", snapshot: own });
 		FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
 	});
+	await screen.findByRole("navigation", { name: "Asks" });
+	held.resolve();
 };
 
 const closed = (id: string, minutes: number): QuestionAsk => ({
@@ -404,8 +431,14 @@ describe("a list that comes back short", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
 		);
-		// The feed reconnects: the server sends the same snapshot again, its first page and its place.
-		await snapshots({ open: first, recent: [], nextOpen: cursor });
+		// The person's feed reconnects: the server sends the same snapshot again, its first page and its
+		// place.
+		act(() => {
+			FeedSocket.of("own").frame({
+				type: "snapshot",
+				snapshot: { open: first, recent: [], nextOpen: cursor },
+			});
+		});
 		await waitFor(() =>
 			expect(requests).toEqual([
 				{ method: "GET", url: `/asks?open=true&before=${cursor}&limit=50` },
@@ -518,6 +551,7 @@ const known = () =>
 const review = (audience: Audience): ReviewAsk => ({
 	...shot(BEA),
 	audience,
+	permissions: adaMay(BEA.id, audience),
 	prompt: {
 		title: "Retry webhooks from a queue",
 		content: [
@@ -538,6 +572,7 @@ const actionFor = (audience: Audience): ActionAsk => ({
 	raisedBy: BEA,
 	owner: BEA.id,
 	audience,
+	permissions: adaMay(BEA.id, audience),
 	thread: [],
 	createdAt: minutesAgo(5),
 	updatedAt: minutesAgo(5),
@@ -555,6 +590,7 @@ const update = (owner: Actor, id: string, audience: Audience = SHARED): UpdateAs
 	raisedBy: owner,
 	owner: owner.id,
 	audience,
+	permissions: adaMay(owner.id, audience),
 	thread: [],
 	createdAt: minutesAgo(5),
 	updatedAt: minutesAgo(5),
@@ -610,6 +646,7 @@ describe("an ask shared with the person", () => {
 			id: "p1",
 			plan: true,
 			audience: { workspace: false, groups: ["platform"], canDecide: false },
+			permissions: adaMay(BEA.id, { workspace: false, groups: ["platform"], canDecide: false }),
 			prompt: {
 				title: "Plan: move webhook retries onto a queue",
 				content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],
@@ -688,6 +725,7 @@ describe("an ask shared with the person", () => {
 				id: "p1",
 				plan: true,
 				audience: { workspace: true, groups: [], canDecide: false },
+				permissions: adaMay(BEA.id, { workspace: true, groups: [], canDecide: false }),
 				prompt: {
 					title: "Plan: move webhook retries onto a queue",
 					content: [{ type: "markdown", filename: "~/.claude/plans/retries.md", text: "## Steps" }],

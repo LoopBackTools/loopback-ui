@@ -1,6 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { make } from "@loopbacktools/client";
-import type { AudienceApi, InboxState } from "@loopbacktools/client";
+import { make, permissionsOf, UNSHARED } from "@loopbacktools/client";
+import type { Audience, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Effect } from "effect";
 import type { Stream } from "effect";
 import { useState } from "react";
@@ -9,10 +9,20 @@ import { InboxProvider, NavigationContext } from "../src/context.tsx";
 import type { InboxNavigation } from "../src/context.tsx";
 
 /**
- * What a test's own client answers of what revision 4 adds beside `LoopbackApi`: no page more to
- * load for either list, and none of the calls on groups and sharing, which no page makes yet.
+ * What a test's own client answers of the lists' further pages and of groups and sharing: no page
+ * more to load for either list, and none of the calls on groups and sharing, which no page makes yet.
  */
-export const noAudience: AudienceApi = {
+export const noAudience: Pick<
+	LoopbackApi,
+	| "more"
+	| "groups"
+	| "createGroup"
+	| "renameGroup"
+	| "removeGroup"
+	| "setMembers"
+	| "people"
+	| "setAudience"
+> = {
 	more: () => Effect.void,
 	groups: Effect.die("unused"),
 	createGroup: () => Effect.die("unused"),
@@ -21,6 +31,25 @@ export const noAudience: AudienceApi = {
 	setMembers: () => Effect.die("unused"),
 	people: Effect.die("unused"),
 	setAudience: () => Effect.die("unused"),
+};
+
+/**
+ * What the server stamps on an ask in `owner`'s store as `reader` reads it, its owner unless named:
+ * raised by the owner's agent, shared as `audience` says, with no one unless it says, and what the
+ * contract's rule lets the reader do with it (`permissionsOf`). The inbox holds only asks shared with
+ * its reader, so they are taken to be in the groups it is shared with.
+ */
+export const stamped = (owner: string, audience: Audience = UNSHARED, reader: string = owner) => {
+	const groups = [...audience.groups];
+
+	return {
+		raisedBy: { id: owner },
+		audience,
+		permissions: permissionsOf(
+			{ owner, audience: { ...audience, groups } },
+			{ id: reader, groups },
+		),
+	};
 };
 
 /** Where a component drawn on its own is told to go; nowhere, unless a test says. */

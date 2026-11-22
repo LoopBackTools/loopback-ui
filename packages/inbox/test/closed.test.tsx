@@ -16,7 +16,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
 import { dayLabel } from "../src/time.ts";
 import { FeedSocket, ticketFor } from "./feed.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
 
@@ -36,6 +36,7 @@ const answered: QuestionAsk = {
 	waiting: false,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: daysAgo(8),
 	updatedAt: daysAgo(8),
@@ -82,6 +83,7 @@ const sweep: ReviewAsk = {
 	waiting: false,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: daysAgo(1),
 	updatedAt: minutesAgo(30),
@@ -141,6 +143,7 @@ const approvedReview: ReviewAsk = {
 	waiting: false,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(40),
 	updatedAt: minutesAgo(5),
@@ -193,6 +196,7 @@ const done: ActionAsk = {
 	waiting: false,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(30),
 	updatedAt: minutesAgo(10),
@@ -216,6 +220,7 @@ const read: UpdateAsk = {
 	waiting: false,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(30),
 	updatedAt: minutesAgo(10),
@@ -292,7 +297,12 @@ const show = (ask: Ask) =>
 /** An inbox the test moves on, as the feed would: its asks, then each change. */
 const feed = (recent: ReadonlyArray<Ask>) =>
 	Effect.runSync(
-		SubscriptionRef.make<InboxState>({ status: "live", open: [], recent: [...recent] }),
+		SubscriptionRef.make<InboxState>({
+			status: "live",
+			open: [],
+			recent: [...recent],
+			heard: new Map(),
+		}),
 	);
 
 const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selected: string | null) =>
@@ -435,7 +445,11 @@ describe("archiving", () => {
 		expect(sent[0]?.method).toBe("POST");
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
 		// The feed hears of it, and the ask leaves Recent; it stays open all the same.
-		act(() => Effect.runSync(SubscriptionRef.set(inbox, { status: "live", open: [], recent: [] })));
+		act(() =>
+			Effect.runSync(
+				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+			),
+		);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
 		expect(screen.getByRole("button", { name: "Unarchive" })).toBeVisible();
 		expect(screen.getByText("Archived")).toBeVisible();
@@ -449,11 +463,20 @@ describe("archiving", () => {
 		showInbox(inbox, "q9");
 		await user.click(await screen.findByRole("button", { name: "Archive" }));
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
-		act(() => Effect.runSync(SubscriptionRef.set(inbox, { status: "live", open: [], recent: [] })));
+		act(() =>
+			Effect.runSync(
+				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+			),
+		);
 		// Unarchived on another device: back in Recent, a copy that last changed when this one did.
 		act(() =>
 			Effect.runSync(
-				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [{ ...answered }] }),
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [{ ...answered }],
+					heard: new Map(),
+				}),
 			),
 		);
 		expect(await screen.findByRole("button", { name: "Archive" })).toBeVisible();
@@ -556,7 +579,7 @@ describe("an ask the inbox doesn't hold", () => {
 		const shared: QuestionAsk = {
 			...answered,
 			owner: "person-priya",
-			audience: { workspace: true, groups: [], canDecide: false },
+			...stamped("person-priya", { workspace: true, groups: [], canDecide: false }, ME.id),
 		};
 
 		let answer = unanswered;
@@ -597,6 +620,7 @@ describe("an ask the inbox doesn't hold", () => {
 				type: "ask.removed",
 				askId: "q9",
 				owner: "person-priya",
+				...stamped("person-priya"),
 			}),
 		);
 		// It stays as it was while Loopback is asked for it, by its owner and id.
@@ -622,6 +646,7 @@ const openQuestion = (id: string, minutes: number, question: string): QuestionAs
 	waiting: true,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	createdAt: minutesAgo(minutes),
 	updatedAt: minutesAgo(minutes),

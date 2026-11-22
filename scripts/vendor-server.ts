@@ -5,12 +5,14 @@
  *     pnpm vendor:server <path to a clean loopback-server checkout>
  *
  * A checkout with uncommitted changes is refused: its commit wouldn't say what was vendored. The
- * script runs `pnpm pack:unreleased` there, clears `vendor/` of every earlier tarball, copies the
- * three the pin names, writes `vendor/SOURCE` as hosted's `scripts/vendor.sh` writes its server line
- * (the repository, the commit packed and the pin), points the overrides in `pnpm-workspace.yaml` at
- * the tarballs, sets the catalog's entry the packages take the client as a peer at (`withServerPeer`),
- * and installs. The tarballs are named for the version the pin names, which changes
- * with every commit packed.
+ * script runs `pnpm pack:unreleased` there and reads the pin it prints last with the server's own
+ * `readPin`. It clears `vendor/` of every earlier tarball, copies the three the pin names, writes
+ * `vendor/SOURCE` with the server's `sourceLine` (the repository, the commit packed and the pin, as
+ * `readSource` reads it back), points the overrides in `pnpm-workspace.yaml` at the tarballs, sets the
+ * catalog's entry the packages take the client as a peer at (`withServerPeer`), and installs. The
+ * tarballs are named for the version the pin names, which changes with every commit packed. A
+ * refusal is told through the server's `runReleaseScript`, without a stack, before anything in
+ * `vendor/` has changed.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -22,32 +24,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { PackRefusal, readPin, runReleaseScript, sourceLine } from "@loopbacktools/server/release";
 import { peerRange } from "./ui-line.ts";
 
 /** The packages of the server line, in the order they depend on each other. */
 const PACKAGES = ["contract", "server", "client"] as const;
 
-/** Why the script stopped, said without a stack: nothing in `vendor/` has changed. */
-class RefusalError extends Error {}
-
-/** The pin `pack:unreleased` prints last: `{ version: "…", commit: "…", manifest: "…" }`. */
-export const pinOf = (packOutput: string): string | undefined =>
-	packOutput
-		.split("\n")
-		.findLast((line) => /^\s*\{ version: "/.test(line))
-		?.trim();
-
-/** The version a pin names. */
-export const versionOf = (pin: string): string | undefined =>
-	/\{ version: "([^"]+)"/.exec(pin)?.[1];
-
 /** The tarballs of the server line at a version, as `pnpm pack` names them. */
 export const tarballsOf = (version: string): ReadonlyArray<string> =>
 	PACKAGES.map((name) => `loopbacktools-${name}-${version}.tgz`);
-
-/** `vendor/SOURCE`'s line: the repository, the commit packed, and the pin. */
-export const sourceLine = (commit: string, pin: string): string =>
-	`loopback-server ${commit} ${pin}`;
 
 /**
  * The workspace file with each package's override pointed at its tarball in `vendor/`, and every other
@@ -59,7 +44,7 @@ export const withOverrides = (workspaceYaml: string, version: string): string =>
 		const line = new RegExp(`^(\\s*)"@loopbacktools/${name}": .*$`, "m");
 
 		if (!line.test(yaml)) {
-			throw new RefusalError(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
+			throw new PackRefusal(`pnpm-workspace.yaml has no override for "@loopbacktools/${name}".`);
 		}
 
 		return yaml.replace(
@@ -77,7 +62,7 @@ export const withServerPeer = (workspaceYaml: string, version: string): string =
 	const line = /^ {2}"@loopbacktools\/client": (?!file:).*$/m;
 
 	if (!line.test(workspaceYaml)) {
-		throw new RefusalError(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
+		throw new PackRefusal(`pnpm-workspace.yaml's catalog has no "@loopbacktools/client".`);
 	}
 
 	return workspaceYaml.replace(line, `  "@loopbacktools/client": ${peerRange(version)}`);
@@ -111,7 +96,7 @@ const vendorServer = (checkout: string): void => {
 	const dirty = dirtyProblem(run("git", ["-C", checkout, "status", "--porcelain"]), checkout);
 
 	if (dirty !== undefined) {
-		throw new RefusalError(dirty);
+		throw new PackRefusal(dirty);
 	}
 
 	let packed: string;
@@ -123,27 +108,17 @@ const vendorServer = (checkout: string): void => {
 		// string, read with `encoding: "utf8"`, or null where the command didn't start.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check of its stdout would read a thrown null as empty output, where this throws on it
 		const output = (error as { stdout?: string }).stdout ?? "";
-		throw new RefusalError(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
+		throw new PackRefusal(`pnpm pack:unreleased failed in ${checkout}:\n${output}`);
 	}
 
-	const pin = pinOf(packed);
-
-	if (pin === undefined) {
-		throw new RefusalError(`pnpm pack:unreleased in ${checkout} printed no pin:\n${packed}`);
-	}
-
-	const version = versionOf(pin);
-
-	if (version === undefined) {
-		throw new RefusalError(`The pin names no version: ${pin}`);
-	}
-
-	const tarballs = tarballsOf(version);
+	// The pin the pack printed last, read as the server writes it: a line that isn't is refused.
+	const pin = readPin(packed);
+	const tarballs = tarballsOf(pin.version);
 
 	for (const name of tarballs) {
 		if (!existsSync(join(checkout, "release", name))) {
-			throw new RefusalError(
-				`${join(checkout, "release", name)} is missing, which the pin names: ${pin}`,
+			throw new PackRefusal(
+				`${join(checkout, "release", name)} is missing, which the pin names: ${pin.version}`,
 			);
 		}
 	}
@@ -151,11 +126,13 @@ const vendorServer = (checkout: string): void => {
 	const workspace = join(root, "pnpm-workspace.yaml");
 
 	const overridden = withServerPeer(
-		withOverrides(readFileSync(workspace, "utf8"), version),
-		version,
+		withOverrides(readFileSync(workspace, "utf8"), pin.version),
+		pin.version,
 	);
 
-	const source = `${sourceLine(run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim(), pin)}\n`;
+	// The commit checked out is the one packed, which a line whose pin names another is refused for.
+	const packedAt = run("git", ["-C", checkout, "rev-parse", "HEAD"]).trim();
+	const source = `${sourceLine({ repo: "loopback-server", packed: packedAt, pin })}\n`;
 
 	for (const name of readdirSync(vendor)) {
 		if (/^loopbacktools-.*\.tgz$/.test(name)) {
@@ -182,16 +159,6 @@ if (import.meta.main) {
 		console.error("usage: pnpm vendor:server <path to a clean loopback-server checkout>");
 		process.exitCode = 2;
 	} else {
-		try {
-			vendorServer(resolve(checkout));
-		} catch (error) {
-			if (!(error instanceof RefusalError)) {
-				throw error;
-			}
-
-			// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
-			console.error(`vendor:server: ${error.message}`);
-			process.exitCode = 1;
-		}
+		await runReleaseScript("vendor:server", async () => vendorServer(resolve(checkout)));
 	}
 }

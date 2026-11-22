@@ -5,13 +5,14 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const base = {
 	waiting: true,
 	thread: [],
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	status: "awaiting_human" as const,
 	createdAt: "2026-11-21T10:00:00.000Z",
 	updatedAt: "2026-11-21T10:00:00.000Z",

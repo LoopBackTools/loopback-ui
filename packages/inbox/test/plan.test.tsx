@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { HitsContext } from "../src/hits.tsx";
 import { queryStems } from "../src/words.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -44,6 +44,7 @@ const planOf = (text: string, id = "p-retries", title = TITLE): ReviewAsk => ({
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(1),

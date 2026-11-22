@@ -1,7 +1,18 @@
+import { permissionsOf, UNSHARED } from "@loopbacktools/client";
 import type { Ask } from "@loopbacktools/client";
 
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
+
+/**
+ * What the server stamps on each of Sam's own asks as Sam reads it: raised by Sam's agent, shared
+ * with no one, and every move Sam's, by the contract's rule for an ask's owner (`permissionsOf`).
+ */
+export const OWN = {
+	raisedBy: ME,
+	audience: UNSHARED,
+	permissions: permissionsOf({ owner: ME.id, audience: UNSHARED }, { id: ME.id, groups: [] }),
+};
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -136,6 +147,7 @@ const showcase = (
 	project: "billing-api",
 	client: CLIENT,
 	owner: ME.id,
+	...OWN,
 	thread: [],
 	createdAt: ago(minutes),
 	updatedAt: ago(minutes),
@@ -160,6 +172,7 @@ export const fixtures = (): Fixtures => ({
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
+			...OWN,
 			thread: [],
 			createdAt: ago(2),
 			updatedAt: ago(2),
@@ -199,6 +212,7 @@ export const fixtures = (): Fixtures => ({
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
+			...OWN,
 			thread: [],
 			createdAt: ago(14),
 			updatedAt: ago(14),
@@ -227,6 +241,7 @@ export const fixtures = (): Fixtures => ({
 			project: "marketing-site",
 			client: CLIENT,
 			owner: ME.id,
+			...OWN,
 			thread: [],
 			createdAt: ago(62),
 			updatedAt: ago(62),
@@ -250,6 +265,7 @@ export const fixtures = (): Fixtures => ({
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
+			...OWN,
 			createdAt: ago(9),
 			updatedAt: ago(6),
 			prompt: {
@@ -334,6 +350,7 @@ export const soloFixtures = (): Fixtures => ({
 			project: "dotfiles",
 			client: CLIENT,
 			owner: ME.id,
+			...OWN,
 			thread: [],
 			createdAt: ago(4),
 			updatedAt: ago(4),
@@ -366,6 +383,7 @@ function closed(id: string, question: string, project: string, minutes: number):
 		project,
 		client: CLIENT,
 		owner: ME.id,
+		...OWN,
 		createdAt: ago(minutes + 5),
 		updatedAt: ago(minutes),
 		closedAt: ago(minutes),

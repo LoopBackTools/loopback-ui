@@ -7,7 +7,7 @@ import { Effect, SubscriptionRef } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InboxProvider, useInbox } from "../src/context.tsx";
 import { Inbox, SearchButton, useAttention } from "../src/index.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const ME = { id: "me", name: "Zane Brooks" };
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -22,6 +22,7 @@ const question = (id: string, minutes: number, extra: Partial<QuestionAsk> = {})
 	project: "billing-api",
 	client: "claude-code 2.0.31",
 	owner: ME.id,
+	...stamped(ME.id),
 	thread: [],
 	createdAt: minutesAgo(minutes),
 	updatedAt: minutesAgo(minutes),
@@ -74,7 +75,14 @@ const hrefFor = (ref: AskRef) => `/w/acme/asks/${ref.id}`;
 
 /** An inbox the test moves, as the feed would. */
 const inboxOf = (open: ReadonlyArray<Ask>) =>
-	Effect.runSync(SubscriptionRef.make<InboxState>({ status: "live", open: [...open], recent: [] }));
+	Effect.runSync(
+		SubscriptionRef.make<InboxState>({
+			status: "live",
+			open: [...open],
+			recent: [],
+			heard: new Map(),
+		}),
+	);
 
 const moved = (ref: SubscriptionRef.SubscriptionRef<InboxState>, state: InboxState) =>
 	act(() => Effect.runSync(SubscriptionRef.set(ref, state)));
@@ -129,7 +137,7 @@ describe("search's results", () => {
 		);
 		const results = await searchFor(user, "neon");
 		expect(within(results).getByText("Agent waiting")).toBeVisible();
-		moved(ref, { status: "live", open: [], recent: [answeredOf(neon)] });
+		moved(ref, { status: "live", open: [], recent: [answeredOf(neon)], heard: new Map() });
 		await waitFor(() => expect(within(results).getByText("Answered")).toBeVisible());
 		expect(within(results).queryByText("Agent waiting")).toBeNull();
 	});
@@ -218,7 +226,12 @@ describe("attention while search has a narrow screen to itself", () => {
 		await waitFor(() => expect(document.title).toBe("(1) Loopback"));
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.getByRole("searchbox")).toBeVisible();
-		moved(ref, { status: "live", open: [question("q-b", 0), question("q-a", 5)], recent: [] });
+		moved(ref, {
+			status: "live",
+			open: [question("q-b", 0), question("q-a", 5)],
+			recent: [],
+			heard: new Map(),
+		});
 		await waitFor(() => expect(document.title).toBe("(2) Loopback"));
 		expect(raised).toEqual(["Question q-b?"]);
 	});

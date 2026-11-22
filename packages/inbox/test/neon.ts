@@ -1,4 +1,5 @@
 import type { ActionAsk, Actor, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
+import { stamped } from "./host.tsx";
 
 /** The person searching, as `whoami` names them. */
 export const ME: Actor = { id: "me", name: "Zane Brooks" };
@@ -16,6 +17,7 @@ const common = {
 	project: "billing-api",
 	client: "claude-code 2.0.31",
 	owner: ME.id,
+	...stamped(ME.id),
 } as const;
 
 const HOSTS = [

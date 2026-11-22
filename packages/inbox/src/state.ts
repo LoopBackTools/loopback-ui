@@ -1,19 +1,12 @@
-import { initialInbox, RECENT_LIMIT } from "@loopbacktools/client";
-import type {
-	ApiError,
-	AskRef,
-	AudienceApi,
-	InboxState,
-	LoopbackApi,
-	Whoami,
-} from "@loopbacktools/client";
+import { initialInbox, PAGE_SIZE } from "@loopbacktools/client";
+import type { ApiError, AskRef, InboxState, LoopbackApi, Whoami } from "@loopbacktools/client";
 import { Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
 import { askKey, refOfKey } from "./asks.ts";
 
 /** The client the inbox reads and answers through: revision 4's, with the pages of its lists. */
-export type InboxClient = LoopbackApi & AudienceApi;
+export type InboxClient = LoopbackApi;
 
 /**
  * Everything here is kept per client, so a host that switches the inbox to another space, by
@@ -21,7 +14,7 @@ export type InboxClient = LoopbackApi & AudienceApi;
  */
 
 /** How many asks a list's first page holds: fewer, with more to come, and the list came back short. */
-const PAGE = RECENT_LIMIT;
+const PAGE = PAGE_SIZE;
 
 /** One of the inbox's lists, as the client's `more` names it. */
 export type List = "open" | "recent";

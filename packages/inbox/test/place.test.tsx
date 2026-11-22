@@ -2,7 +2,7 @@ import type { Ask, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 /**
  * jsdom lays nothing out, so this is a browser's layout as far as a reading place goes: every
@@ -55,6 +55,7 @@ const base = {
 	thread: [],
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	status: "awaiting_human" as const,
 	createdAt: "2026-11-21T10:00:00.000Z",
 	updatedAt: "2026-11-21T10:00:00.000Z",

@@ -10,7 +10,7 @@ import { isJsonObject } from "../src/guards.ts";
 import type { Json } from "../src/json.ts";
 import { Inbox } from "../src/index.ts";
 import { snoozeChoices } from "../src/time.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
 
@@ -39,6 +39,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 		project: "billing-api",
 		client: "claude-code 2.0.31",
 		owner: ME.id,
+		...stamped(ME.id),
 		createdAt: asked,
 		updatedAt: asked,
 		thread: [],
@@ -142,7 +143,12 @@ afterEach(() => {
 /** An inbox the test moves on, as the feed would. */
 const feed = (state: InboxState) => Effect.runSync(SubscriptionRef.make<InboxState>(state));
 
-const live = (...open: Array<QuestionAsk>): InboxState => ({ status: "live", open, recent: [] });
+const live = (...open: Array<QuestionAsk>): InboxState => ({
+	status: "live",
+	open,
+	recent: [],
+	heard: new Map(),
+});
 
 /** The tab's title and notifications, as the app's header keeps them with `useAttention`. */
 function Attention() {

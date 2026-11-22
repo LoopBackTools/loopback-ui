@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
-import { Host, noAudience } from "./host.tsx";
+import { Host, noAudience, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -53,6 +53,7 @@ const review: ReviewAsk = {
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(40),
@@ -133,6 +134,7 @@ const question: QuestionAsk = {
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: minutesAgo(9),
 	updatedAt: minutesAgo(9),
@@ -209,10 +211,11 @@ const selectText = (words: string) => {
 
 /** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
 const space = (open: Array<Ask>): InboxClient => {
-	const state: InboxState = { status: "live", open, recent: [] };
+	const state: InboxState = { status: "live", open, recent: [], heard: new Map() };
 
 	return {
 		...noAudience,
+		baseUrl: "http://loopback.test",
 		whoami: Effect.succeed({
 			space: "acme",
 			actor: { id: "person-1", name: "Ada" },

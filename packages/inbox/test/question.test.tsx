@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import type { Mutable } from "../src/mutable.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -13,6 +13,7 @@ const base = {
 	thread: [],
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	status: "awaiting_human" as const,
 	createdAt: minutesAgo(2),

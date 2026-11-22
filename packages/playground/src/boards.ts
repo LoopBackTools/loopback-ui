@@ -8,7 +8,7 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { ME, PRICING_REGIONS } from "./fixtures.ts";
+import { ME, OWN, PRICING_REGIONS } from "./fixtures.ts";
 import type { Fixtures } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
@@ -64,6 +64,7 @@ const common = {
 	project: "billing-api",
 	client: CLIENT,
 	owner: ME.id,
+	...OWN,
 	thread: [],
 } as const;
 

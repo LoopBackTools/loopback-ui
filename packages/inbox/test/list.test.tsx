@@ -11,7 +11,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskList } from "../src/list.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	kind: "question",
@@ -22,6 +22,7 @@ const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	waiting: false,
 	project: "loopback",
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: "2026-10-28T10:00:00.000Z",
 	updatedAt: "2026-10-28T10:00:00.000Z",
@@ -31,6 +32,7 @@ const inbox = (open: Array<Ask>, recent: Array<Ask>): InboxState => ({
 	status: "live",
 	open,
 	recent,
+	heard: new Map(),
 });
 
 afterEach(() => {
@@ -102,6 +104,7 @@ describe("the ask list", () => {
 			was: "poll",
 			id: "u1",
 			owner: "person-1",
+			...stamped("person-1"),
 			status: "awaiting_human",
 			waiting: false,
 			createdAt: "2026-10-28T11:00:00.000Z",
@@ -156,6 +159,7 @@ describe("the sections", () => {
 		waiting: false,
 		project: "billing-api",
 		owner: "person-1",
+		...stamped("person-1"),
 		thread: [],
 		createdAt: ago(20),
 		updatedAt: ago(20),

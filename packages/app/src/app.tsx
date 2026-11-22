@@ -1,7 +1,7 @@
 import { LinkProvider, Loader } from "@cloudflare/kumo";
 import type { LinkComponentProps } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
-import type { AskRef, AudienceApi, LoopbackApi } from "@loopbacktools/client";
+import type { AskRef, LoopbackApi } from "@loopbacktools/client";
 import { Inbox, InboxProvider, useWhoami } from "@loopbacktools/inbox";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
@@ -120,9 +120,7 @@ function PersonOnly({
 const PLUGIN_INSTALL = "claude plugin install loopback --marketplace LoopBackTools/loopback";
 
 /** How agents sign in to a client's deployment, as its server says. */
-const agentSignInAtom = Atom.family((client: LoopbackApi & AudienceApi) =>
-	Atom.make(client.agentSignIn),
-);
+const agentSignInAtom = Atom.family((client: LoopbackApi) => Atom.make(client.agentSignIn));
 
 /** A line of help under something to copy. */
 function Hint({ children }: { readonly children: ReactNode }) {
@@ -139,7 +137,7 @@ function Connect({
 	client,
 }: {
 	readonly workspace: string;
-	readonly client: LoopbackApi & AudienceApi;
+	readonly client: LoopbackApi;
 }) {
 	const signIn = useAtomValue(agentSignInAtom(client));
 

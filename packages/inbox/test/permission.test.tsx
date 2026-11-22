@@ -14,7 +14,7 @@ import { isPermission, outcomeOf } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
 import { AskList } from "../src/list.tsx";
 import { shownInput } from "../src/kinds/permission.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -34,6 +34,7 @@ const prompt = (id: string, question: string, permission: PermissionRequest): Pe
 	waiting: true,
 	project: "billing-api",
 	owner: "person-zane",
+	...stamped("person-zane"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(0),
@@ -667,6 +668,7 @@ describe("a closed permission prompt", () => {
 			status: "live",
 			open: [deploy],
 			recent: [allowed, { ...denied, id: "p-denied" }],
+			heard: new Map(),
 		};
 
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });

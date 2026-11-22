@@ -12,7 +12,7 @@ import type {
 import { needsYou } from "@loopbacktools/inbox";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
-import { ME, fixtures as teamFixtures } from "./fixtures.ts";
+import { ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
 import type { Fixtures } from "./fixtures.ts";
 
 /** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
@@ -136,12 +136,14 @@ export const playgroundClient = (
 	const inboxOf = (): InboxState => {
 		const all = [...asks.values()];
 
+		// The lists hold every ask the playground has, so its feed hears of none past where they stop.
 		return {
 			status: "live",
 			open: all.filter((ask) => ask.status !== "closed").toSorted(newestFirst),
 			recent: all
 				.filter((ask) => ask.status === "closed" && ask.archivedAt === undefined)
 				.toSorted(lastClosedFirst),
+			heard: new Map(),
 		};
 	};
 
@@ -337,6 +339,7 @@ export const playgroundClient = (
 				project: "billing-api",
 				client: "claude-code 2.0.31",
 				owner: ME.id,
+				...OWN,
 				thread: [],
 				createdAt: at,
 				updatedAt: at,
@@ -380,6 +383,8 @@ export const playgroundClient = (
 		});
 
 	const client: InboxClient = {
+		// The playground's Loopback is the page itself, so it is served where the page is.
+		baseUrl: window.location.origin,
 		whoami: Effect.succeed({
 			space: "playground",
 			actor: ME,

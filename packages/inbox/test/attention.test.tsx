@@ -2,6 +2,7 @@ import type { Ask, AskRef, InboxState, UpdateAsk } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAttention, useNotifications } from "../src/attention.ts";
+import { stamped } from "./host.tsx";
 
 const ask = (id: string, question: string): Ask => ({
 	kind: "question",
@@ -12,12 +13,18 @@ const ask = (id: string, question: string): Ask => ({
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",
 });
 
-const live = (...open: Array<Ask>): InboxState => ({ status: "live", open, recent: [] });
+const live = (...open: Array<Ask>): InboxState => ({
+	status: "live",
+	open,
+	recent: [],
+	heard: new Map(),
+});
 
 /** An ask the person snoozed for an hour. */
 const snoozed = (id: string, question: string): Ask => ({
@@ -34,6 +41,7 @@ const update = (id: string, title: string): UpdateAsk => ({
 	waiting: false,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: "2026-11-15T10:00:00.000Z",
 	updatedAt: "2026-11-15T10:00:00.000Z",

@@ -5,8 +5,13 @@
  * revision still open), this one is too.
  */
 import { join } from "node:path";
+import {
+	isUnreleased,
+	PackRefusal,
+	readSource,
+	unreleasedRevision,
+} from "@loopbacktools/server/release";
 import type { PackOptions } from "@loopbacktools/server/release";
-import { versionOf } from "./vendor-server.ts";
 
 /** The UI line's packages, and what each must ship, packed from the workspace at `root`. */
 export const uiLine = (root: string) => ({
@@ -28,18 +33,19 @@ export const uiLine = (root: string) => ({
 });
 
 /**
- * The open revision an unreleased server line is stamped with: `pnpm pack:unreleased` there appends
- * `r<revision>.g<short sha>` to the version's prerelease (`0.8.0-dev.0.r4.gce6683f`), or makes it
- * the prerelease (`0.8.0-r4.g34fd463`). `undefined` for a released line.
+ * The server line's version `vendor/SOURCE` pins, read with the server's own reader. A note that
+ * isn't as the server writes it is refused with its `PinRefusal`, and one with no server line with a
+ * `PackRefusal`.
  */
-export const revisionOf = (version: string): number | undefined => {
-	const revision = /^\d+\.\d+\.\d+-(?:.+\.)?r(\d+)\.g[0-9a-f]+$/.exec(version)?.[1];
+export const vendoredServer = (source: string): string => {
+	const server = readSource(source).find(({ repo }) => repo === "loopback-server");
 
-	return revision === undefined ? undefined : Number(revision);
+	if (server === undefined) {
+		throw new PackRefusal("vendor/SOURCE pins no server line");
+	}
+
+	return server.pin.version;
 };
-
-/** The server line's version `vendor/SOURCE` pins. */
-export const vendoredServer = (source: string): string | undefined => versionOf(source);
 
 /**
  * The range the UI's packages take the server line's client at: the vendored version exactly while
@@ -47,19 +53,19 @@ export const vendoredServer = (source: string): string | undefined => versionOf(
  * within its minor, once it is released.
  */
 export const peerRange = (version: string): string =>
-	revisionOf(version) === undefined ? `^${version}` : version;
+	isUnreleased(version) ? version : `^${version}`;
 
 /** Why the UI line can't be released on the vendored server line, if it can't. */
 export const releaseRefusal = (server: string): string | undefined =>
-	revisionOf(server) === undefined
-		? undefined
-		: `the server line vendored in vendor/ is unreleased (${server}): a release built on it could never be installed as released, so pack this line with pnpm pack:unreleased, or vendor a released server line first`;
+	isUnreleased(server)
+		? `the server line vendored in vendor/ is unreleased (${server}): a release built on it could never be installed as released, so pack this line with pnpm pack:unreleased, or vendor a released server line first`
+		: undefined;
 
 /** Why the UI line can't be packed unreleased on the vendored server line, if it can't. */
 export const unreleasedRefusal = (server: string): string | undefined =>
-	revisionOf(server) === undefined
-		? `the server line vendored in vendor/ is released (${server}): pack this line with pnpm pack:release`
-		: undefined;
+	isUnreleased(server)
+		? undefined
+		: `the server line vendored in vendor/ is released (${server}): pack this line with pnpm pack:release`;
 
 /**
  * The UI line packed unreleased, for vendoring into hosted while the server line it is built on is:
@@ -69,5 +75,5 @@ export const unreleasedRefusal = (server: string): string | undefined =>
 export const unreleasedOptions = (root: string, server: string): PackOptions => ({
 	...uiLine(root),
 	unreleased: true,
-	openRevision: revisionOf(server),
+	openRevision: unreleasedRevision(server),
 });

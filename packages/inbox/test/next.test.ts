@@ -1,6 +1,7 @@
 import type { Ask, AskRef, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { focusOf, nextAfter } from "../src/hooks.ts";
+import { stamped } from "./host.tsx";
 
 const ask = (id: string): Ask => ({
 	kind: "question",
@@ -10,6 +11,7 @@ const ask = (id: string): Ask => ({
 	version: 1,
 	waiting: false,
 	owner: "person-1",
+	...stamped("person-1"),
 	thread: [],
 	createdAt: "2026-10-28T10:00:00.000Z",
 	updatedAt: "2026-10-28T10:00:00.000Z",
@@ -40,7 +42,12 @@ describe("after answering, the inbox opens", () => {
 	});
 });
 
-const live = (open: Array<Ask>) => ({ status: "live" as const, open, recent: [] });
+const live = (open: Array<Ask>) => ({
+	status: "live" as const,
+	open,
+	recent: [],
+	heard: new Map(),
+});
 
 describe("the inbox shows", () => {
 	const now = Date.parse("2026-11-18T14:30:00.000Z");
@@ -77,6 +84,7 @@ describe("the inbox shows", () => {
 			version: 1,
 			waiting: false,
 			owner: "person-1",
+			...stamped("person-1"),
 			thread: [],
 			createdAt: "2026-11-18T14:00:00.000Z",
 			updatedAt: "2026-11-18T14:00:00.000Z",

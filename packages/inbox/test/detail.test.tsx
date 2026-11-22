@@ -4,13 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { clientName } from "../src/people.tsx";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 const base = {
 	waiting: true,
 	thread: [],
 	project: "loopback",
 	owner: "person-1",
+	...stamped("person-1"),
 	createdAt: "2026-10-27T10:00:00.000Z",
 	updatedAt: "2026-10-27T10:00:00.000Z",
 	status: "awaiting_human" as const,
@@ -314,6 +315,7 @@ describe("a message from a newer version of Loopback", () => {
 			was: "poll",
 			id: "u1",
 			owner: "person-1",
+			...stamped("person-1"),
 			status: "awaiting_human",
 			waiting: true,
 			createdAt: "2026-10-27T10:00:00.000Z",

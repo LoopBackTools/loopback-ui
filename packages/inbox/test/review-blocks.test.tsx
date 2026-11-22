@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Diagram } from "../src/review/diagram.tsx";
 import type { DotAnswer } from "../src/review/dot.ts";
-import { Host } from "./host.tsx";
+import { Host, stamped } from "./host.tsx";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -24,6 +24,7 @@ const review: ReviewAsk = {
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
+	...stamped("person-1"),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: "2026-11-18T10:00:00.000Z",

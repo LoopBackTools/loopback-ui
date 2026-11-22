@@ -10,7 +10,7 @@ import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
 import type { Mutable } from "../src/mutable.ts";
 import { reloadPage } from "../src/page.ts";
-import { noAudience } from "./host.tsx";
+import { noAudience, stamped } from "./host.tsx";
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the inbox reloads with window.location.reload, which jsdom won't let a test replace or watch (it can't be redefined), so the only other stand-in is a seam in the inbox: a change to its props or to what production runs
 vi.mock("../src/page.ts", () => ({ reloadPage: vi.fn<() => void>() }));
@@ -32,6 +32,7 @@ const question = (
 		waiting: true,
 		project: "loopback",
 		owner: (raisedBy ?? ADA).id,
+		...stamped((raisedBy ?? ADA).id),
 		thread: [],
 		createdAt: "2026-10-31T10:00:00.000Z",
 		updatedAt: "2026-10-31T10:00:00.000Z",
@@ -47,10 +48,11 @@ const question = (
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
 const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
-	const state: InboxState = { status: "live", open, recent: [] };
+	const state: InboxState = { status: "live", open, recent: [], heard: new Map() };
 
 	const client: InboxClient = {
 		...noAudience,
+		baseUrl: "http://loopback.test",
 		whoami: Effect.succeed({ space: "acme", actor: me, credential: "person" }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
@@ -258,7 +260,12 @@ describe("a reply that lands once the person has moved on", () => {
 		const { client, sent, land } = held();
 
 		const feed = Effect.runSync(
-			SubscriptionRef.make<InboxState>({ status: "live", open: threeAsks(), recent: [] }),
+			SubscriptionRef.make<InboxState>({
+				status: "live",
+				open: threeAsks(),
+				recent: [],
+				heard: new Map(),
+			}),
 		);
 
 		render(
@@ -280,6 +287,7 @@ describe("a reply that lands once the person has moved on", () => {
 					status: "live",
 					open: rest,
 					recent: first === undefined ? [] : [{ ...first, status: "closed" }],
+					heard: new Map(),
 				}),
 			),
 		);
@@ -324,7 +332,7 @@ const fed = (open: Array<Ask>) => {
 	const { client } = space(ADA, open);
 
 	const feed = Effect.runSync(
-		SubscriptionRef.make<InboxState>({ status: "live", open, recent: [] }),
+		SubscriptionRef.make<InboxState>({ status: "live", open, recent: [], heard: new Map() }),
 	);
 
 	const moves: Array<string | null> = [];
@@ -343,7 +351,12 @@ const fed = (open: Array<Ask>) => {
 	) =>
 		act(() =>
 			Effect.runPromise(
-				SubscriptionRef.set(feed, { status, open: state.open, recent: state.recent }),
+				SubscriptionRef.set(feed, {
+					status,
+					open: state.open,
+					recent: state.recent,
+					heard: new Map(),
+				}),
 			),
 		);
 

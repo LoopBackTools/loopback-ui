@@ -26,11 +26,12 @@ pnpm vendor:server <path to a clean loopback-server checkout>
 ```
 
 The checkout is packed at its HEAD, so a checkout with uncommitted changes is refused. Give it a
-checkout of your own, never one another session works in. The script replaces the tarballs in
-`vendor/`, writes `vendor/SOURCE` (the repository, the commit packed and the pin), points the
-overrides at the new tarballs, sets the catalog's `@loopbacktools/client`, the range the packages
-take the client at as a peer (the vendored version exactly while it is unreleased, a range from it
-once released), and runs `pnpm install`.
+checkout of your own, never one another session works in. The script reads the pin the pack prints
+with the server line's own `readPin`, refusing one that isn't as the server writes it, replaces the
+tarballs in `vendor/`, writes `vendor/SOURCE` (the repository, the commit packed and the pin),
+points the overrides at the new tarballs, sets the catalog's `@loopbacktools/client`, the range the
+packages take the client at as a peer (the vendored version exactly while it is unreleased, a range
+from it once released), and runs `pnpm install`.
 
 ## Releasing
 

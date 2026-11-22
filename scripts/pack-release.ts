@@ -12,7 +12,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { PackRefusal as PackRefusalError, packRelease } from "@loopbacktools/server/release";
+import { PackRefusal, packRelease, runReleaseScript } from "@loopbacktools/server/release";
 import type { PackOptions } from "@loopbacktools/server/release";
 import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
 
@@ -24,31 +24,15 @@ export const packReleaseAt = async (
 	root: string,
 	pack: (options: PackOptions) => ReturnType<typeof packRelease> | Promise<undefined> = packRelease,
 ): Promise<void> => {
-	const server = vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8"));
-
-	if (server === undefined) {
-		throw new PackRefusalError("vendor/SOURCE pins no server line");
-	}
-
-	const refused = releaseRefusal(server);
+	const refused = releaseRefusal(vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8")));
 
 	if (refused !== undefined) {
-		throw new PackRefusalError(refused);
+		throw new PackRefusal(refused);
 	}
 
 	await pack(uiLine(root));
 };
 
 if (import.meta.main) {
-	try {
-		await packReleaseAt(resolve(import.meta.dirname, ".."));
-	} catch (error) {
-		if (!(error instanceof PackRefusalError)) {
-			throw error;
-		}
-
-		// oxlint-disable-next-line no-console -- the script's output: a direct write would throw on a closed pipe, where console stays quiet
-		console.error(`pack-release: ${error.message}`);
-		process.exitCode = 1;
-	}
+	await runReleaseScript("pack-release", () => packReleaseAt(resolve(import.meta.dirname, "..")));
 }

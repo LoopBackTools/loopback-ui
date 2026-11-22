@@ -1,6 +1,7 @@
 import type { ActionAsk, Question, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { askKey, headline, isPlan, mayDismiss, movesOf } from "../src/asks.ts";
+import { stamped } from "./host.tsx";
 
 const common = {
 	id: "qa7mzdab",
@@ -9,6 +10,7 @@ const common = {
 	waiting: true,
 	project: "billing-api",
 	owner: "ada",
+	...stamped("ada"),
 	thread: [],
 	createdAt: "2026-11-18T10:00:00.000Z",
 	updatedAt: "2026-11-18T10:00:00.000Z",

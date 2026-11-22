@@ -7,13 +7,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { packReleaseAt } from "./pack-release.ts";
 import { uiLine } from "./ui-line.ts";
 
+const COMMIT = "ce6683f0123456789abcdef0123456789abcdef0";
+
 /** A workspace whose vendor/SOURCE pins the server line at `version`. */
 const vendoring = (version: string): string => {
 	const root = mkdtempSync(join(tmpdir(), "pack-release-"));
 	mkdirSync(join(root, "vendor"));
 	writeFileSync(
 		join(root, "vendor/SOURCE"),
-		`loopback-server ce6683f { version: "${version}", commit: "ce6683f", manifest: "f00" }\n`,
+		`loopback-server ${COMMIT} { version: "${version}", commit: "${COMMIT}", manifest: "${"f00".padEnd(64, "0")}" }\n`,
 	);
 	roots.push(root);
 
