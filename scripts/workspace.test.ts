@@ -18,11 +18,24 @@ const excludes = (text: string): ReadonlyArray<{ spec: string; comment: string }
 		return [];
 	}
 
-	return lines
-		.slice(from + 1)
-		.map((line) => /^ {2}- "([^"]+)"(.*)$/.exec(line))
-		.filter((match) => match !== null)
-		.map((match) => ({ spec: match[1] ?? "", comment: match[2] ?? "" }));
+	const items: Array<{ spec: string; comment: string }> = [];
+
+	for (const line of lines.slice(from + 1)) {
+		if (!line.startsWith("  -")) {
+			break;
+		}
+
+		const match = /^ {2}- (?:"([^"]+)"|'([^']+)'|([^\s"'#]+))(.*)$/.exec(line);
+		const spec = match?.[1] ?? match?.[2] ?? match?.[3];
+
+		if (match === null || spec === undefined) {
+			throw new Error(`minimumReleaseAgeExclude has an entry this test can't read: ${line}`);
+		}
+
+		items.push({ spec, comment: match[4] ?? "" });
+	}
+
+	return items;
 };
 
 /** Every package at a version the lockfile holds, as `name@version`. */

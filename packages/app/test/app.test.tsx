@@ -248,16 +248,26 @@ describe("the app", () => {
 		await waitFor(() => expect(here()).toBe("/w/acme"));
 	});
 
-	it.each(["%09", "%0A", "%0D"])(
-		"sends someone signing in nowhere but this app, past a control character (%s) the browser strips",
-		async (control) => {
-			const user = userEvent.setup();
-			open(
-				deployment({ signedIn: null }).options,
-				`/sign-in?next=/${control}/elsewhere.example/steal`,
-			);
-			await user.click(await screen.findByRole("button", { name: "Sign in, then go to /" }));
-			await waitFor(() => expect(here()).toBe("/w/acme"));
+	it.each([
+		"/%09/elsewhere.example/steal",
+		"/%0A/elsewhere.example/steal",
+		"/%0D/elsewhere.example/steal",
+	])("sends someone signing in nowhere but this app, past next=%s", async (next) => {
+		const user = userEvent.setup();
+		open(deployment({ signedIn: null }).options, `/sign-in?next=${next}`);
+		await user.click(await screen.findByRole("button", { name: "Sign in, then go to /" }));
+		await waitFor(() => expect(here()).toBe("/w/acme"));
+	});
+
+	it.each(["/.//elsewhere.example/steal", "/%2e%2e//elsewhere.example/steal"])(
+		"hands sign-in %s as given, which the browser resolves on this origin, not as a re-parsed //elsewhere.example",
+		async (next) => {
+			open(deployment({ signedIn: null }).options, `/sign-in?next=${next}`);
+			const button = await screen.findByRole("button", { name: /^Sign in, then go to / });
+			const handed = (button.textContent ?? "").replace("Sign in, then go to ", "");
+
+			expect(handed).toBe(new URLSearchParams(`next=${next}`).get("next"));
+			expect(new URL(handed, window.location.href).origin).toBe(window.location.origin);
 		},
 	);
 

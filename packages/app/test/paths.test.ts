@@ -20,6 +20,17 @@ describe("safeNext", () => {
 		expect(safeNext(next)).toBe("/");
 	});
 
+	it.each(["/.//evil.example/x", "/%2e%2e//evil.example/x"])(
+		"returns %s as given, never re-parsed into a protocol-relative path",
+		(next) => {
+			const kept = safeNext(next);
+
+			expect(kept).toBe(next);
+			expect(kept.startsWith("//")).toBe(false);
+			expect(new URL(kept, "https://app.test").origin).toBe("https://app.test");
+		},
+	);
+
 	it("keeps a path, its query and its hash", () => {
 		expect(safeNext("/w/acme/asks/acme-1?owner=ada#top")).toBe("/w/acme/asks/acme-1?owner=ada#top");
 		expect(safeNext("/")).toBe("/");
