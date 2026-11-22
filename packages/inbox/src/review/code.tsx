@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { Characters } from "../unseen.tsx";
 
 /**
  * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column
@@ -24,8 +25,9 @@ const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-def
  * given: a click picks the line, and with Shift held runs on from the last one picked. `marked` says
  * which lines a comment is on. Lines too long for the box scroll it sideways, or with `wrap` wrap
  * inside it, as a permission prompt's Write shows its file: whole, and never wider than the card.
- * Drawn again only when what it is given changes: thousands of lines aren't drawn again for each key
- * the person types beside them.
+ * Each character that draws nothing shows as its code point (`Characters`). Drawn again only when
+ * what it is given changes: thousands of lines aren't drawn again for each key the person types
+ * beside them.
  */
 export const CodeLines = memo(function CodeLines({
 	code,
@@ -97,7 +99,7 @@ export const CodeLines = memo(function CodeLines({
 										: "whitespace-pre"
 								} ${on ? MARKED_TEXT : CODE_TEXT}`}
 							>
-								{text === "" ? " " : text}
+								{text === "" ? " " : <Characters words={text} />}
 							</code>
 						</div>
 					);
@@ -176,9 +178,10 @@ export function CopyButton({ text }: { readonly text: string }) {
 
 /**
  * Code with no file and no lines to number, shown as it came: a snippet in markdown, or a diff that
- * can't be read as one. Plain, in the code box's greys, with a Copy button beside it. Lines too long
- * for the box scroll it sideways, or with `wrap` wrap inside it, as a plan's must: words scrolled past
- * the box's edge are words the person approving it never sees.
+ * can't be read as one. Plain, in the code box's greys, each character that draws nothing as its
+ * code point, with a Copy button beside it that copies the code as it came. Lines too long for the
+ * box scroll it sideways, or with `wrap` wrap inside it, as a plan's must: words scrolled past the
+ * box's edge are words the person approving it never sees.
  */
 export function PlainCode({
 	code,
@@ -197,7 +200,7 @@ export function PlainCode({
 				}`}
 			>
 				<code className="loopback-code text-(--loopback-line-text,var(--text-color-kumo-default))">
-					{text}
+					<Characters words={text} />
 				</code>
 			</pre>
 			<CopyButton text={text} />

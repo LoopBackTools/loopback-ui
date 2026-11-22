@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, stamped } from "./host.tsx";
+import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
 const RETRY = `diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts
 --- a/src/webhooks/retry.ts
@@ -124,5 +125,29 @@ describe("a review's diffs", () => {
 		const text = screen.getByText("Moved the retry into a queue.", { selector: "code" });
 		expect(text.children).toHaveLength(0);
 		expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+	});
+
+	it("draws each character of a line that draws nothing as its code point", () => {
+		show(
+			review([
+				{
+					type: "diff",
+					diff: `--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,1 +1,1 @@\n-const ok = true;\n+${CODE}\n`,
+				},
+			]),
+		);
+		const file = screen.getByRole("region", { name: "src/a.ts" });
+		expect(rowsOf(file)).toEqual(["1−const ok = true;", `1+${CODE_SHOWN}`]);
+		expect(within(file).getAllByText("U+2069")).toHaveLength(3);
+		expect(document.body.textContent).not.toMatch(BIDI);
+	});
+
+	it("draws them as their code points in a diff it can't read too, and copies it as it came", async () => {
+		const user = userEvent.setup();
+		show(review([{ type: "diff", diff: COMMAND, filename: "notes" }]));
+		expect(document.querySelector("pre code")?.textContent).toBe(COMMAND_SHOWN);
+		expect(document.body.textContent).not.toMatch(BIDI);
+		await user.click(screen.getByRole("button", { name: "Copy" }));
+		expect(await navigator.clipboard.readText()).toBe(COMMAND);
 	});
 });

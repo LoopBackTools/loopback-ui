@@ -1,5 +1,6 @@
 import { createContext, use } from "react";
 import type { HastNode, HastRoot } from "./hast.ts";
+import { Characters } from "./unseen.tsx";
 import { marked } from "./words.ts";
 import type { Matched } from "./words.ts";
 
@@ -18,22 +19,33 @@ const HIT = "font-bold text-(--loopback-hit,#ffffff)";
 
 /**
  * Plain text an ask's view draws (a title, a choice, an answer), with the words a search found in it
- * bold, while the ask was opened from its results; as it is, otherwise.
+ * bold, while the ask was opened from its results; as it is, otherwise. With `unseen`, each of its
+ * characters that draws nothing shows as its code point (`Characters`), as a permission prompt's
+ * title shows the command it names.
  */
-export function Marked({ text, lit = true }: { readonly text: string; readonly lit?: boolean }) {
+export function Marked({
+	text,
+	lit = true,
+	unseen = false,
+}: {
+	readonly text: string;
+	readonly lit?: boolean;
+	readonly unseen?: boolean;
+}) {
 	const hits = useHits();
+	const drawn = (words: string) => (unseen ? <Characters words={words} /> : words);
 
 	if (hits === null) {
-		return text;
+		return drawn(text);
 	}
 
 	return placed(marked(text, hits)).map((part) =>
 		part.hit ? (
 			<strong key={part.at} data-hit="" className={lit ? HIT : "font-bold"}>
-				{part.text}
+				{drawn(part.text)}
 			</strong>
 		) : (
-			<span key={part.at}>{part.text}</span>
+			<span key={part.at}>{drawn(part.text)}</span>
 		),
 	);
 }

@@ -18,6 +18,7 @@ import type { Mark } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
+import { Characters } from "./unseen.tsx";
 
 /** The code a fenced block holds, without the line break the fence ends it with. */
 const fencedOf = (node: HastElement | undefined): string =>
@@ -282,8 +283,9 @@ const COPYABLE =
 
 /**
  * An action's steps, as BOQ-0 sets them: each list item a step under a rule, with a box to tick in
- * place of its number, its words muted once ticked; a fenced block a command, and a quote a message
- * to pass on, each with Copy.
+ * place of its number, its words muted once ticked; a fenced block a command, each character of it
+ * that draws nothing as its code point, and a quote a message to pass on, each with Copy, which
+ * copies it as it came.
  */
 const stepComponents: Components = {
 	...markdownComponents,
@@ -296,7 +298,9 @@ const stepComponents: Components = {
 		return (
 			<figure aria-label="Command" className={`${COPYABLE} md:items-center`}>
 				<pre className="loopback-code min-w-0 flex-1 text-[15px] leading-[22px] font-medium whitespace-pre-wrap text-kumo-default md:text-[16px] md:leading-6">
-					<code>{command}</code>
+					<code>
+						<Characters words={command} />
+					</code>
 				</pre>
 				<CopyButton text={command} />
 			</figure>

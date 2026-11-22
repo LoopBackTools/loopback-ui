@@ -4,6 +4,7 @@ import { Match } from "effect";
 import { Fragment, memo, useState } from "react";
 import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
+import { Characters } from "./unseen.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
 
@@ -91,9 +92,10 @@ const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line
 
 /**
  * A file's lines in one column, as AYI-0 draws them: each numbered as the side it is on numbers it
- * (a removed line by the old file, every other by the new), the numbers held still as code scrolls.
- * Where `onLine` is given, a line's number is a button that picks it for a comment, by that number
- * and side; a line `marked` is white, as a line a comment is on.
+ * (a removed line by the old file, every other by the new), the numbers held still as code scrolls,
+ * each character that draws nothing as its code point. Where `onLine` is given, a line's number is a
+ * button that picks it for a comment, by that number and side; a line `marked` is white, as a line a
+ * comment is on.
  */
 function Lines({
 	file,
@@ -153,7 +155,7 @@ function Lines({
 											on ? MARKED_TEXT : CODE_TONE[line.kind]
 										}`}
 									>
-										{line.text === "" ? " " : line.text}
+										{line.text === "" ? " " : <Characters words={line.text} />}
 									</code>
 								</div>
 							);
@@ -273,8 +275,9 @@ const wordsTag = Match.type<DiffLine["kind"]>().pipe(
  * An edit's lines, as DLN-0 draws a permission prompt's Edit: in one quiet box, with no file heading
  * and no numbers, as an edit's strings carry no place in their file. Each line is 30 high, its sign
  * in a 44-wide column, then its words at 15/22, wrapping where they run past the box, as nothing of a
- * tool call is cut. A removed line is a deletion and an added one an insertion, to a screen reader.
- * A line no line break ends says so under it, as git does.
+ * tool call is cut, and each character that draws nothing shows as its code point. A removed line
+ * is a deletion and an added one an insertion, to a screen reader. A line no line break ends says
+ * so under it, as git does.
  */
 function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
@@ -297,7 +300,7 @@ function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
 							<Words
 								className={`loopback-code min-w-0 flex-1 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
 							>
-								{line.text === "" ? " " : line.text}
+								{line.text === "" ? " " : <Characters words={line.text} />}
 							</Words>
 						</div>
 						{line.noNewline === true ? (

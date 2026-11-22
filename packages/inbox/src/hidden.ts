@@ -8,6 +8,7 @@ import { unified } from "unified";
 import type { PluggableList } from "unified";
 import { isString } from "./guards.ts";
 import type { HastNode, HastRoot, PropertyValue } from "./hast.ts";
+import { UNSEEN } from "./unseen.tsx";
 
 /**
  * Whether raw HTML in markdown is a comment: what a plan's markdown draws as nothing. Any other HTML
@@ -58,16 +59,6 @@ const drawsAWord = (text: string): boolean =>
 	Array.from(text).some(
 		(character) => /[\p{L}\p{N}]/u.test(character) && !INVISIBLE.test(character),
 	);
-
-/**
- * A character that draws nothing and that nothing needs: default-ignorable, but for the joiner and
- * the selectors that shape an emoji. A line holding one flags, and Raw shows each as its code point.
- */
-export const UNSEEN = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
-
-/** A code point as Raw names it: "U+E0041". */
-export const codePoint = (character: string): string =>
-	`U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 
 /**
  * The languages a fence may name and have its name taken as syntax: the first word of its info

@@ -12,8 +12,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPermission, outcomeOf } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
+import { isString } from "../src/guards.ts";
 import { AskList } from "../src/list.tsx";
 import { Host, stamped } from "./host.tsx";
+import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -388,6 +390,112 @@ describe("a permission prompt", () => {
 		show(plain);
 		expect(screen.getByText(/The server's markdown/)).toBeVisible();
 		expect(screen.queryByText(TERMINAL)).toBeNull();
+	});
+});
+
+/** The line over a call that holds a character that draws nothing, as plan Raw's warning is set. */
+const UNSEEN_WARNING =
+	"This request has characters that don't show. Each is marked below by its code point.";
+
+/** Whether `first` comes before `second` in the page. */
+const before = (first: Element, second: Element) =>
+	(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe("a call holding characters that draw nothing", () => {
+	it("draws each in the command as its code point, the command in its logical order, under the warning", () => {
+		show(
+			prompt("p-trojan", `Run "${COMMAND}"?`, {
+				tool: "Bash",
+				input: JSON.stringify({ command: COMMAND }),
+				cwd: CWD,
+			}),
+		);
+		const part = screen.getByRole("region", { name: "Command" });
+		const code = part.querySelector("code");
+		expect(code?.textContent).toBe(COMMAND_SHOWN);
+		expect(code?.textContent).not.toMatch(BIDI);
+		expect(within(part).getByText("U+2067")).toBeVisible();
+		expect(within(part).getAllByText("U+2069")).toHaveLength(3);
+		const warning = screen.getByText(UNSEEN_WARNING);
+		expect(warning).toBeVisible();
+		expect(before(warning, part)).toBe(true);
+		// The title the server worded from the command shows them too.
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`Run "${COMMAND_SHOWN}"?`);
+		expect(document.body.textContent).not.toMatch(BIDI);
+	});
+
+	it("draws each in an edit's new string as its code point, under the warning", () => {
+		show(
+			prompt("p-trojan-edit", "Edit src/a.ts?", {
+				tool: "Edit",
+				input: JSON.stringify({
+					file_path: `${CWD}/src/a.ts`,
+					old_string: "const ok = true;",
+					new_string: CODE,
+				}),
+				cwd: CWD,
+			}),
+		);
+		expect(added()).toEqual([CODE_SHOWN]);
+		expect(screen.getByText(UNSEEN_WARNING)).toBeVisible();
+		expect(document.body.textContent).not.toMatch(BIDI);
+	});
+
+	it.each<[string, string, string, Readonly<Record<string, string>> | string]>([
+		["why", "Why, in Claude Code's words", "Bash", { command: "ls", description: COMMAND }],
+		["a Write's file", "Content", "Write", { file_path: `${CWD}/src/a.ts`, content: CODE }],
+		["a file's path", "File", "Write", { file_path: `${CWD}/src/\u202Ests.exe` }],
+		["a fetch's URL", "URL", "WebFetch", { url: "https://e.example/\u2067x" }],
+		["a field's value", "Input", "mcp__github__search_code", { query: COMMAND }],
+		["a field's name", "Input", "mcp__github__search_code", { "query\u2066": "loopback" }],
+		["input that isn't an object", "Input", "Bash", JSON.stringify(["sh", "-c", COMMAND])],
+	])("draws each in %s as its code point, under the warning", (_, label, tool, input) => {
+		show(
+			prompt("p-trojan-part", `Use ${tool}?`, {
+				tool,
+				input: isString(input) ? input : JSON.stringify(input),
+				cwd: CWD,
+			}),
+		);
+		const part = screen.getByRole("region", { name: label });
+		expect(within(part).getAllByText(/^U\+[0-9A-F]{4,}$/).length).toBeGreaterThan(0);
+		expect(part.textContent).not.toMatch(BIDI);
+		expect(screen.getByText(UNSEEN_WARNING)).toBeVisible();
+		expect(document.body.textContent).not.toMatch(BIDI);
+	});
+
+	it("draws a file's path beside its change with each as its code point", () => {
+		show(
+			prompt("p-trojan-path", "Edit?", {
+				tool: "Edit",
+				input: JSON.stringify({
+					file_path: `${CWD}/src/\u202Ests.exe`,
+					old_string: "a",
+					new_string: "b",
+				}),
+				cwd: CWD,
+			}),
+		);
+		expect(
+			within(screen.getByRole("region", { name: "Change" })).getByText("U+202E"),
+		).toBeVisible();
+		expect(screen.getByText(UNSEEN_WARNING)).toBeVisible();
+		expect(document.body.textContent).not.toMatch(BIDI);
+	});
+
+	it("warns of nothing, and marks nothing, where every character shows, an emoji's joiner too", () => {
+		show(
+			prompt("p-emoji", 'Run "echo 👩\u200D💻"?', {
+				tool: "Bash",
+				input: JSON.stringify({ command: "echo 👩\u200D💻" }),
+				cwd: CWD,
+			}),
+		);
+		expect(screen.getByRole("region", { name: "Command" }).querySelector("code")).toHaveTextContent(
+			"echo 👩\u200D💻",
+		);
+		expect(screen.queryByText(UNSEEN_WARNING)).toBeNull();
+		expect(screen.queryByText(/^U\+/)).toBeNull();
 	});
 });
 

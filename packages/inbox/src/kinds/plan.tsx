@@ -11,10 +11,11 @@ import {
 	SplitButton,
 	useSendKey,
 } from "../dock.tsx";
-import { codePoint, hiddenLines, UNSEEN } from "../hidden.ts";
+import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
+import { Characters, Warning } from "../unseen.tsx";
 import { Commented, dockAside, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
@@ -165,77 +166,11 @@ function PlanFile({
 	);
 }
 
-/** The warning's mark, as D7B-0 draws it. */
-function WarningMark() {
-	return (
-		<svg
-			aria-hidden
-			width="18"
-			height="18"
-			viewBox="0 0 24 24"
-			className="shrink-0 text-(--loopback-caution-mark,#f2b65a)"
-		>
-			<path
-				d="M12 3.5 21.5 20h-19L12 3.5Z"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="2"
-				strokeLinejoin="round"
-			/>
-			<path
-				d="M12 10v4.5M12 17.2v.3"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="2"
-				strokeLinecap="round"
-			/>
-		</svg>
-	);
-}
-
 /**
  * One line of the plan as written, in the page's sans font as everything is (D7B-0). A token too long
  * for the card breaks where it has to, so no line runs past the card.
  */
 const LINE = "text-[15px] leading-6 whitespace-pre-wrap wrap-anywhere";
-
-/**
- * A line as written, each character that draws nothing (`UNSEEN`: a tag character, a zero-width
- * space) shown as its code point in the hidden line's style, so Raw never hides one.
- */
-function Characters({ words }: { readonly words: string }) {
-	const parts: Array<ReactNode> = [];
-	let run = "";
-	let at = 0;
-
-	for (const character of words) {
-		if (UNSEEN.test(character)) {
-			if (run !== "") {
-				parts.push(run);
-			}
-
-			run = "";
-			parts.push(
-				<span
-					key={at}
-					className="mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)"
-				>
-					{codePoint(character)}
-				</span>,
-			);
-		} else {
-			run += character;
-		}
-
-		at += character.length;
-	}
-
-	if (run !== "") {
-		parts.push(run);
-	}
-
-	return <>{parts}</>;
-}
 
 /**
  * A plan's markdown as it is written, line by line, as D7B-0 draws it: a blank line a short gap, and
@@ -280,14 +215,11 @@ function Written({
 		// D7B-0 sets the plan as written 20 below its file, where the rendered plan's rule is 28 below.
 		<div className="-mt-2 flex flex-col gap-4">
 			{count === 0 ? null : (
-				<p className="flex items-center gap-3 rounded-[10px] border border-(--loopback-caution-edge,#f2b65a40) bg-(--loopback-caution,#f2b65a14) px-4 py-3 text-[15px] leading-[22px] text-(--loopback-caution-text,#f7d8a0)">
-					<WarningMark />
-					<span>
-						{count === 1
-							? "This plan has a line that doesn't show when it's rendered. It's highlighted below."
-							: `This plan has ${count} lines that don't show when it's rendered. They're highlighted below.`}
-					</span>
-				</p>
+				<Warning>
+					{count === 1
+						? "This plan has a line that doesn't show when it's rendered. It's highlighted below."
+						: `This plan has ${count} lines that don't show when it's rendered. They're highlighted below.`}
+				</Warning>
 			)}
 			<div className="flex flex-col gap-1.5 rounded-xl border border-(--loopback-figure-edge,#ffffff14) bg-(--loopback-figure,#0f1013) px-5 py-[18px] text-(--loopback-line-text,#c4c4c8)">
 				{runs.map((run) =>

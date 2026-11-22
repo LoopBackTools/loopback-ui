@@ -29,6 +29,7 @@ import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import { Characters, holdsUnseen, Warning } from "../unseen.tsx";
 
 /** A permission prompt: a question carrying the tool call it is about (`isPermission`). */
 export type PermissionAsk = QuestionAsk & { readonly permission: PermissionRequest };
@@ -71,7 +72,8 @@ const LABEL = "text-[15px] leading-[22px] font-semibold text-kumo-subtle";
 /**
  * What a call runs or fetches, or input shown whole, in a box on the figure's ground, as DG8-0 boxes
  * the command: 17/26 on a wide screen, with the command's prompt beside it, and 16/24 on a phone,
- * with none (DV1-0). Its lines are kept, and a line too long for the box wraps.
+ * with none (DV1-0). Its lines are kept, a line too long for the box wraps, and each character that
+ * draws nothing shows as its code point (`Characters`).
  */
 function Boxed({
 	prompt = false,
@@ -100,13 +102,16 @@ function Boxed({
 				</span>
 			) : null}
 			<code className="loopback-code min-w-0 flex-1 text-[16px] leading-6 font-medium whitespace-pre-wrap text-kumo-strong md:text-[17px] md:leading-[26px]">
-				{children}
+				<Characters words={children} />
 			</code>
 		</div>
 	);
 }
 
-/** A part of the call under its name, and anything beside the name, as DLN-0 sets a file's path. */
+/**
+ * A part of the call under its name, and anything beside the name, as DLN-0 sets a file's path, each
+ * of its characters that draws nothing as its code point.
+ */
 function Part({
 	label,
 	beside,
@@ -129,7 +134,7 @@ function Part({
 				</span>
 				{beside === undefined ? null : (
 					<span className="text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
-						{beside}
+						<Characters words={beside} />
 					</span>
 				)}
 			</h2>
@@ -140,7 +145,8 @@ function Part({
 
 /**
  * The fields of the input drawn as key and value rows, as DG8-0 does, in a box, each under a faint
- * rule, the key in a 240-wide column; on a phone each a line of the key and its value (DV1-0).
+ * rule, the key in a 240-wide column; on a phone each a line of the key and its value (DV1-0). Each
+ * character of either that draws nothing shows as its code point.
  */
 function Rows({
 	label,
@@ -158,8 +164,12 @@ function Rows({
 					{rows.map((row) => (
 						// An object's keys are its own: no two fields share one.
 						<div key={row.key}>
-							<dt className="inline text-kumo-subtle">{row.key}</dt>{" "}
-							<dd className="inline whitespace-pre-wrap">{row.value}</dd>
+							<dt className="inline text-kumo-subtle">
+								<Characters words={row.key} />
+							</dt>{" "}
+							<dd className="inline whitespace-pre-wrap">
+								<Characters words={row.value} />
+							</dd>
 						</div>
 					))}
 				</dl>
@@ -170,9 +180,11 @@ function Rows({
 							key={row.key}
 							className="flex border-b border-(--loopback-row-rule,#ffffff0f) px-4 py-2.5 last:border-b-0"
 						>
-							<dt className="w-60 shrink-0 pr-4 text-kumo-subtle">{row.key}</dt>
+							<dt className="w-60 shrink-0 pr-4 text-kumo-subtle">
+								<Characters words={row.key} />
+							</dt>
 							<dd className="min-w-0 flex-1 whitespace-pre-wrap text-(--loopback-comment-text,#e4e4e7)">
-								{row.value}
+								<Characters words={row.value} />
 							</dd>
 						</div>
 					))}
@@ -218,8 +230,9 @@ function TerminalToo() {
  * keeps it: a command and why, in Claude Code's words (DG8-0); an edit as its diff, under the file it
  * changes (DLN-0); a Write's file, every line of it; a fetch's URL; input that isn't a JSON object, as
  * it came; then every other field as a row ("Other input", or "Input" where nothing is drawn on its
- * own, as for a tool this page doesn't know). Everything wraps; nothing is cut. `terminal` ends it
- * with the line that the terminal is asking too.
+ * own, as for a tool this page doesn't know). Everything wraps; nothing is cut. Each character that
+ * draws nothing shows as its code point, and where any part holds one, plan Raw's warning is above
+ * the call. `terminal` ends it with the line that the terminal is asking too.
  */
 export function ToolCall({
 	ask,
@@ -243,8 +256,31 @@ export function ToolCall({
 
 	const drawn = command !== undefined || file !== undefined || url !== undefined;
 
+	// Whether any part drawn holds a character that draws nothing: read once for the call, not for
+	// each key the person types beside it, as a Write's file can be thousands of lines.
+	const unseen = useMemo(
+		() =>
+			holdsUnseen([
+				command,
+				why,
+				path,
+				before,
+				after,
+				content,
+				url,
+				whole,
+				...rows.flatMap((row) => [row.key, row.value]),
+			]),
+		[command, why, path, before, after, content, url, whole, rows],
+	);
+
 	return (
 		<div className="flex flex-col gap-4 pt-[18px] [overflow-wrap:anywhere] md:gap-5 md:pt-6">
+			{unseen ? (
+				<Warning>
+					{"This request has characters that don't show. Each is marked below by its code point."}
+				</Warning>
+			) : null}
 			{command === undefined ? null : (
 				<Part label="Command">
 					<Boxed prompt>{command}</Boxed>
@@ -253,7 +289,7 @@ export function ToolCall({
 			{why === undefined ? null : (
 				<Part label="Why, in Claude Code's words" gap="gap-1.5">
 					<p className="text-[16px] leading-[25px] whitespace-pre-wrap text-(--loopback-body,#d4d4d8) md:text-[17px] md:leading-7">
-						{why}
+						<Characters words={why} />
 					</p>
 				</Part>
 			)}
@@ -292,8 +328,9 @@ export function ToolCall({
 /**
  * The top of a permission prompt's card: who asked, "asked for permission", and whose move it is,
  * then the question as the server worded it, plain, never read as markdown, as a command's stars
- * and backticks are its own. A closed prompt's has Archive at the right of who asked, and its reason,
- * where it closed without the person's reply, under the title (`under`).
+ * and backticks are its own, each character that draws nothing as its code point. A closed prompt's
+ * has Archive at the right of who asked, and its reason, where it closed without the person's reply,
+ * under the title (`under`).
  */
 export function PermissionHead({
 	ask,
@@ -312,7 +349,7 @@ export function PermissionHead({
 			<h1
 				className={`${ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
 			>
-				<Marked text={question} />
+				<Marked text={question} unseen />
 			</h1>
 			{under}
 		</header>
