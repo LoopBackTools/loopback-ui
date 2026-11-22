@@ -1,6 +1,6 @@
 import type { ActionAsk, Question, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
-import { askKey, headline, isPlan, mayDismiss, movesOf } from "../src/asks.ts";
+import { askKey, headline, isPlan } from "../src/asks.ts";
 import { stamped } from "./host.tsx";
 
 const common = {
@@ -64,45 +64,5 @@ describe("asks", () => {
 	it("tells a plan from a review", () => {
 		expect(isPlan(reviewAsk({ plan: true }))).toBe(true);
 		expect(isPlan(reviewAsk({ plan: false }))).toBe(false);
-	});
-});
-
-describe("what the person reading may reply with", () => {
-	const shared = { workspace: true, groups: [], canDecide: false } as const;
-	const deciding = { ...shared, canDecide: true } as const;
-
-	it("lets an ask's owner make every move, whoever it is shared with", () =>
-		expect(movesOf({ owner: "ada", audience: shared }, "ada")).toEqual({
-			askBack: true,
-			decide: true,
-			dismiss: true,
-		}));
-
-	it("lets a colleague ask back, decide only where the audience lets them, and never dismiss", () => {
-		expect(movesOf({ owner: "bea", audience: shared }, "ada")).toEqual({
-			askBack: true,
-			decide: false,
-			dismiss: false,
-		});
-		expect(movesOf({ owner: "bea", audience: deciding }, "ada")).toEqual({
-			askBack: true,
-			decide: true,
-			dismiss: false,
-		});
-	});
-
-	it("offers every move until the inbox knows who is reading", () =>
-		expect(movesOf({ owner: "bea", audience: shared }, undefined)).toEqual({
-			askBack: true,
-			decide: true,
-			dismiss: true,
-		}));
-
-	it("dismisses by one rule: the owner, or anyone before whoami answers", () => {
-		expect(mayDismiss({ owner: "ada" }, "ada")).toBe(true);
-		expect(mayDismiss({ owner: "bea" }, undefined)).toBe(true);
-		expect(mayDismiss({ owner: "bea" }, "ada")).toBe(false);
-		// An ask whose audience can't be read, as one from a newer Loopback, is no one else's to dismiss.
-		expect(movesOf({ owner: "bea" }, "ada").dismiss).toBe(false);
 	});
 });

@@ -680,7 +680,7 @@ function Answering({
 	const busy = sending !== null;
 	// Someone it is shared with answers only where its audience lets them decide, and never
 	// dismisses it: their choices are then shown, not picked.
-	const { decide, dismiss: dismissable } = useMoves(ask);
+	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
@@ -920,7 +920,7 @@ function Answering({
 		pick(index, option.label);
 	});
 	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
-	const asking = !decide && words !== "";
+	const asking = mayAskBack && !decide && words !== "";
 	useSendKey(
 		decide ? (ready ? () => void sendAll() : null) : asking ? () => void askBack() : null,
 		busy,
@@ -988,7 +988,7 @@ function Answering({
 					<AskBackButton
 						main={asking}
 						loading={sending === "ask"}
-						disabled={busy}
+						disabled={busy || !mayAskBack}
 						onClick={() => void askBack()}
 					/>
 					{dismissable ? (

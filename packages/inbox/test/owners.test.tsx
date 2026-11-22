@@ -597,6 +597,7 @@ const update = (owner: Actor, id: string, audience: Audience = SHARED): UpdateAs
 	prompt: { title: `${owner.name}'s retries are live`, body: "Landing first time." },
 });
 
+/** An ask of a kind this page can't read, in `owner`'s store, with what the server stamps for Ada. */
 const unknown = (owner: Actor): Ask => ({
 	kind: "unknown",
 	was: "poll",
@@ -604,6 +605,7 @@ const unknown = (owner: Actor): Ask => ({
 	status: "awaiting_human",
 	waiting: true,
 	owner: owner.id,
+	permissions: adaMay(owner.id, SHARED),
 	createdAt: minutesAgo(5),
 	updatedAt: minutesAgo(5),
 });

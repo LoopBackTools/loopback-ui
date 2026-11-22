@@ -170,7 +170,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	const busy = sending !== null;
 	// Someone it is shared with says Done or can't only where its audience lets them decide, and
 	// never dismisses it.
-	const { decide, dismiss: dismissable } = useMoves(ask);
+	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	const words = comment.trim();
 	const wide = useWide();
 	const { steps } = ask.prompt;
@@ -240,7 +240,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
 	// Someone who can't say Done asks back with ⌘↵ once they've written something to ask.
-	const asking = !decide && words !== "";
+	const asking = mayAskBack && !decide && words !== "";
 	useSendKey(
 		!decide ? (asking ? askBack : null) : cant ? (words === "" ? null : cantDo) : done,
 		busy,
@@ -343,7 +343,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 							<AskBackButton
 								main={asking}
 								loading={sending === "ask"}
-								disabled={busy}
+								disabled={busy || !mayAskBack}
 								onClick={askBack}
 							/>
 							{dismissable ? (

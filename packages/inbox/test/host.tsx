@@ -1,6 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { make, permissionsOf, UNSHARED } from "@loopbacktools/client";
-import type { Audience, InboxState, LoopbackApi } from "@loopbacktools/client";
+import type { Audience, InboxState, LoopbackApi, Whoami } from "@loopbacktools/client";
 import { Effect } from "effect";
 import type { Stream } from "effect";
 import { useState } from "react";
@@ -59,6 +59,9 @@ export const stayPut: InboxNavigation = {
 	hrefFor: (ask) => `/asks/${ask.id}`,
 };
 
+/** Who reads the asks most tests show: person-1, their owner, as `stamped` stamps them for. */
+export const READER: Whoami = { space: "acme", actor: { id: "person-1" }, credential: "person" };
+
 /**
  * What a host gives the inbox: a registry, a client signed in with a token, and navigation. The
  * client is made on first render, so it sends through whatever `fetch` the test has stubbed, always
@@ -69,15 +72,19 @@ export function Host({
 	children,
 	navigation = stayPut,
 	inbox,
+	reader,
 }: {
 	readonly children: ReactNode;
 	readonly navigation?: InboxNavigation;
 	readonly inbox?: Stream.Stream<InboxState>;
+	/** Who `whoami` says is reading, at once; left out, the test's own Loopback is asked. */
+	readonly reader?: Whoami;
 }) {
 	const [client] = useState(() => {
 		const made = make({ baseUrl: "http://loopback.test", token: "token" });
+		const read = reader === undefined ? made : { ...made, whoami: Effect.succeed(reader) };
 
-		return inbox === undefined ? made : { ...made, inbox };
+		return inbox === undefined ? read : { ...read, inbox };
 	});
 
 	return (

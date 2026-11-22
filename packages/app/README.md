@@ -77,8 +77,10 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - `/w/:workspace` and `/w/:workspace/asks/:id?owner=<owner>`: a workspace's inbox, through the
   client `useClient` gives for it, with an ask open by its id and its owner, the person whose store
   holds it (`workspacePath(workspace, ask)`). The server's links to asks are of this form; a link
-  with no `?owner=` names no ask, and says nothing is there. Someone signed in with one of their agents'
-  credentials, as the server says, is told to sign in with their inbox token instead.
+  with no `?owner=` names no ask, and says nothing is there. Nothing opens until the server says
+  who is signed in; where it couldn't, the page says so, with why, Try again and Sign out. Someone
+  signed in with one of their agents' credentials is told so, in the deployment's words for its
+  sign-in (`session.agentCredential`), or else in neutral ones, with Sign out.
 - `/w/:workspace/connect`: how to connect an agent, beside the list. Whether agents sign in with OAuth
   or send a token comes from the server itself.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to

@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
-import { Host, noAudience, stamped } from "./host.tsx";
+import { Host, noAudience, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -157,7 +157,7 @@ afterEach(() => {
 
 const show = (ask: ReviewAsk) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);

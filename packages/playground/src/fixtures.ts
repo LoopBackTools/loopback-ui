@@ -4,6 +4,12 @@ import type { Ask } from "@loopbacktools/client";
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
 
+/** Priya, a teammate, whose agent asks in the playground's workspace too. */
+const PRIYA = { id: "person-priya", name: "Priya Shah" } as const;
+
+/** What Priya shares with the workspace: everyone sees it, and only she decides. */
+const PRIYAS_AUDIENCE = { workspace: true, groups: [], canDecide: false };
+
 /**
  * What the server stamps on each of Sam's own asks as Sam reads it: raised by Sam's agent, shared
  * with no one, and every move Sam's, by the contract's rule for an ask's owner (`permissionsOf`).
@@ -265,6 +271,35 @@ export const fixtures = (): Fixtures => ({
 					{
 						type: "markdown",
 						text: "## Start free\n\nEvery workspace gets a generous allowance of asks each month. Bring your own agents: Claude Code, Codex, Cursor, or anything that speaks MCP.\n\n## Team\n\nShared inboxes, members and roles, and a history you can search. Billed per seat, monthly or yearly.\n\n- Unlimited workspaces\n- Sign in with your company's identity provider\n- Priority support",
+					},
+				],
+			},
+		},
+		// Priya's, shared with the workspace without letting anyone else decide: Sam may ask back, and
+		// nothing more, as the server stamps it for Sam.
+		{
+			id: "q-priya-flags",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: PRIYA.id,
+			raisedBy: PRIYA,
+			audience: PRIYAS_AUDIENCE,
+			permissions: permissionsOf(
+				{ owner: PRIYA.id, audience: PRIYAS_AUDIENCE },
+				{ id: ME.id, groups: [] },
+			),
+			thread: [],
+			createdAt: ago(3),
+			updatedAt: ago(3),
+			prompt: {
+				questions: [
+					{
+						question: "Ship the retry queue behind a flag first?",
+						options: [{ label: "Behind a flag" }, { label: "Straight on" }],
 					},
 				],
 			},

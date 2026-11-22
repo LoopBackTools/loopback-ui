@@ -334,9 +334,9 @@ function PlanDock(props: VerdictDockProps) {
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone to decide: one shared with someone lets them ask back.
-	const { decide, dismiss } = useMoves(props.ask);
+	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
-	const asking = !decide && verdicts.worded;
+	const asking = mayAskBack && !decide && verdicts.worded;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
@@ -396,7 +396,7 @@ function PlanDock(props: VerdictDockProps) {
 			<AskBackButton
 				main={asking}
 				loading={sending === "ask"}
-				disabled={busy}
+				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}
 			/>
 			{dismiss ? (

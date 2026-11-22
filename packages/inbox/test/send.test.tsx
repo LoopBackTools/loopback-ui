@@ -5,7 +5,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const base = {
 	waiting: true,
@@ -173,7 +173,7 @@ describe("replies on two asks at once", () => {
 			const land = hold(first.id);
 			vi.spyOn(console, "error").mockImplementation(() => {});
 			render(
-				<Host>
+				<Host reader={READER}>
 					<OneAtATime asks={[first, other]} />
 				</Host>,
 			);
@@ -206,7 +206,7 @@ describe("replies on two asks at once", () => {
 		const user = userEvent.setup();
 		const land = hold(first.id);
 		render(
-			<Host>
+			<Host reader={READER}>
 				<section aria-label="First">
 					<AskDetail ask={first} onReplied={() => advanced.push(first.id)} />
 				</section>

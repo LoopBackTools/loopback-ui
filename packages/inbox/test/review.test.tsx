@@ -2,7 +2,7 @@ import type { Ask } from "@loopbacktools/client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 /**
  * A hunk an agent wrote by hand, its range counting two new lines where it gives four: the contract
@@ -45,7 +45,7 @@ const rowsOf = (card: HTMLElement) =>
 describe("a review's diff, numbered", () => {
 	it("numbers only the lines its hunk's range counts, as the contract does, and offers only those for a note", () => {
 		render(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={review} />
 			</Host>,
 		);

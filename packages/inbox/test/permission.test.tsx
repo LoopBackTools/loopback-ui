@@ -110,24 +110,18 @@ const notJson = prompt("p-garbled", "Use Bash with not json {?", {
 /** Audience of a prompt shared with the workspace: a hook's ask never lets anyone else decide. */
 const HOOK_AUDIENCE: Audience = { workspace: true, groups: [], canDecide: false };
 
-/** Who `whoami` says is reading, or nobody, which offers every move. */
-let reader: Actor | undefined;
+/** Who `whoami` says is reading: Zane, whose prompts these are, unless a test says. */
+let reader: Actor = ME;
 let sent: Array<{ url: string; reply: Reply }> = [];
 
 /** Whether Loopback is down, answering every reply 503. */
 let down = false;
 
 beforeEach(() => {
-	reader = undefined;
+	reader = ME;
 	sent = [];
 	down = false;
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-		if (url.endsWith("/whoami")) {
-			return reader === undefined
-				? new Response(null, { status: 404 })
-				: Response.json({ space: "acme", actor: reader, credential: "person" });
-		}
-
 		if (!url.includes("/reply")) {
 			return new Response(null, { status: 404 });
 		}
@@ -150,7 +144,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={{ space: "acme", actor: reader, credential: "person" }}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -538,7 +532,7 @@ describe("its dock", () => {
 	it("offers a colleague the box and Ask back, with no Allow, no Deny and no Dismiss, and Ask back ⌘↵ once they write", async () => {
 		const user = userEvent.setup();
 		reader = ME;
-		show({ ...deploy, owner: BEA.id, raisedBy: BEA, audience: HOOK_AUDIENCE });
+		show({ ...deploy, owner: BEA.id, ...stamped(BEA.id, HOOK_AUDIENCE, ME.id), raisedBy: BEA });
 		await waitFor(() => expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull());
 		expect(screen.queryByRole("button", { name: /Deny/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
@@ -560,8 +554,7 @@ describe("its dock", () => {
 	it("keeps every move for the prompt's owner, whoever it is shared with", async () => {
 		reader = ME;
 		show({ ...deploy, owner: ME.id, raisedBy: ME, audience: HOOK_AUDIENCE });
-		// Until whoami answers, the prompt is someone's ("Zane Brooks's agent") and every move is
-		// offered anyway; once it has, the header names the person's own agent by its client.
+		// Whoami has answered: the header names the person's own agent by its client.
 		expect(await screen.findByText(/^Claude Code in/)).toHaveTextContent(
 			"Claude Code in billing-api asked for permission just now",
 		);

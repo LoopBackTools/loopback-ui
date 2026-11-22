@@ -32,7 +32,7 @@ import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./known.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
-import { useMe } from "./people.tsx";
+import { useMe, WhoamiFailed } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { UpdateBanner } from "./update.tsx";
@@ -437,6 +437,7 @@ export function Inbox({
 										)}
 										{rail ? <RailDivider /> : null}
 										{rail ? null : <UpdateBanner />}
+										{rail ? null : <WhoamiFailed />}
 										{search !== null ? (
 											<SearchPanel key={search.run} />
 										) : choosing && !rail ? (

@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -96,7 +96,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={{ ...READER, actor: { id: "person-zane" } }}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);

@@ -1,5 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { permissionsOf, UNSHARED } from "@loopbacktools/client";
+import { ApiError, permissionsOf, UNSHARED } from "@loopbacktools/client";
 import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -718,7 +718,7 @@ describe("a deployment's cover", () => {
 });
 
 describe("the kind of credential someone signs in with", () => {
-	it("refuses an agent's token, naming the inbox token as the one to sign in with", async () => {
+	it("refuses an agent's credential in neutral words where the deployment gives none of its own", async () => {
 		const user = userEvent.setup();
 		const signOut = vi.fn<() => void>();
 		open(
@@ -726,26 +726,76 @@ describe("the kind of credential someone signs in with", () => {
 			"/w/acme",
 		);
 		expect(
-			await screen.findByRole("heading", { level: 1, name: "That's an agent's token" }),
+			await screen.findByRole("heading", { level: 1, name: "That's an agent's sign-in" }),
 		).toBeInTheDocument();
-		expect(screen.getByText(/Sign in with your inbox token instead/)).toBeVisible();
+		expect(screen.getByText(/Sign out, and sign in as yourself/)).toBeVisible();
+		expect(screen.queryByText(/token/)).toBeNull();
 		expect(screen.queryByText("A question in acme?")).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Sign out" }));
 		expect(signOut).toHaveBeenCalledOnce();
+	});
+
+	it("refuses it in the deployment's own words, as its session gives them", async () => {
+		const { options } = deployment({ whoami: signedInWith("agent") });
+		open(
+			{
+				...options,
+				session: {
+					...options.session,
+					agentCredential: {
+						title: "That's an agent's token",
+						description:
+							"Agents ask with it, and only you can answer. Sign in with your inbox token.",
+					},
+				},
+			},
+			"/w/acme",
+		);
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "That's an agent's token" }),
+		).toBeInTheDocument();
+		expect(screen.getByText(/Sign in with your inbox token\./)).toBeVisible();
 	});
 
 	it("opens the inbox for the person's own", async () => {
 		open(deployment({ whoami: signedInWith("person") }).options, "/w/acme");
 		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
 		await act(async () => {});
-		expect(screen.queryByText("That's an agent's token")).toBeNull();
+		expect(screen.queryByText("That's an agent's sign-in")).toBeNull();
 	});
 
-	it("opens the inbox until the server says which kind it is", async () => {
+	it("opens nothing until the server says who is signed in", async () => {
 		open(deployment({ whoami: Effect.never }).options, "/w/acme");
-		expect(await screen.findAllByText("A question in acme?")).not.toHaveLength(0);
-		await act(async () => {});
-		expect(screen.queryByText("That's an agent's token")).toBeNull();
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
+		expect(screen.queryByText("A question in acme?")).toBeNull();
+		expect(screen.queryByText("That's an agent's sign-in")).toBeNull();
+	});
+
+	it("shows a whoami that failed as a failure, and asks again with Try again", async () => {
+		const user = userEvent.setup();
+		let asked = 0;
+
+		const refused = Effect.suspend(() => {
+			asked += 1;
+
+			return Effect.fail(
+				new ApiError({ status: 403, code: "auth.unauthorized", message: "Sign in again." }),
+			);
+		});
+
+		open(deployment({ whoami: refused }).options, "/w/acme");
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "Loopback couldn't say who you are" }),
+		).toBeInTheDocument();
+		expect(screen.getByText(/Sign in again\./)).toBeVisible();
+		expect(screen.queryByText("A question in acme?")).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Try again" }));
+		await waitFor(() => expect(asked).toBe(2));
 	});
 });
 

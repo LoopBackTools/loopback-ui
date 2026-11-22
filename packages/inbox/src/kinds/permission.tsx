@@ -493,7 +493,7 @@ function Answering({
 	// What Allow refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;
-	const { decide, dismiss: dismissable } = useMoves(ask);
+	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const said = words.trim();
@@ -547,7 +547,7 @@ function Answering({
 
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" });
 	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
-	useSendKey(decide ? (denying ? deny : allow) : denying ? askBack : null, busy);
+	useSendKey(decide ? (denying ? deny : allow) : denying && mayAskBack ? askBack : null, busy);
 
 	const allowButton = (
 		<DockButton
@@ -601,7 +601,7 @@ function Answering({
 						<AskBackButton
 							main={!decide && denying}
 							loading={sending === "ask"}
-							disabled={busy}
+							disabled={busy || !mayAskBack}
 							onClick={askBack}
 						/>
 						{dismissable ? (

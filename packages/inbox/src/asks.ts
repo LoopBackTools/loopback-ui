@@ -1,9 +1,8 @@
-import { askKey, hasWords, permissionsOf } from "@loopbacktools/client";
+import { askKey, hasWords } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
 	AskRef,
-	Audience,
 	InboxState,
 	PermissionRequest,
 	QuestionAsk,
@@ -33,55 +32,6 @@ export const refOfKey = (key: string): AskRef => {
 
 	return { id, owner };
 };
-
-/** What the person reading may reply to an ask with: a question back, a final answer, a dismissal. */
-export interface Moves {
-	readonly askBack: boolean;
-	readonly decide: boolean;
-	readonly dismiss: boolean;
-}
-
-const EVERY_MOVE: Moves = { askBack: true, decide: true, dismiss: true };
-
-/** Whose an ask is and who it is shared with, as an ask carries them. */
-export interface Shared {
-	readonly owner: string;
-	readonly audience?: Audience | undefined;
-}
-
-/**
- * What the person reading, `me` by their id, may reply to an ask with, by the rule Loopback refuses
- * replies by (`permissionsOf`): its owner anything; someone it is shared with a question back, a
- * final answer only where its audience lets them decide, and never a dismissal (`mayDismiss`). An
- * ask with no audience offers anyone else every move but Dismiss, and any ask offers every move
- * until the inbox knows who is reading. The inbox holds only asks shared with the person, so they
- * are taken to be in the groups it is shared with.
- */
-export const movesOf = (ask: Shared, me: string | undefined): Moves => {
-	const { owner, audience } = ask;
-	const dismiss = mayDismiss(ask, me);
-
-	if (audience === undefined || me === undefined || owner === me) {
-		return { ...EVERY_MOVE, dismiss };
-	}
-
-	const groups = [...audience.groups];
-
-	const { askBack, decide } = permissionsOf(
-		{ owner, audience: { ...audience, groups } },
-		{ id: me, groups },
-	);
-
-	return { askBack, decide, dismiss };
-};
-
-/**
- * Whether the person reading, `me` by their id, may dismiss an ask: its owner, and anyone until the
- * inbox knows who is reading. No audience lets anyone else dismiss, so this needs none: an ask of a
- * kind this page can't read, whose audience it can't read either, is dismissed by the same rule.
- */
-export const mayDismiss = (ask: { readonly owner: string }, me: string | undefined): boolean =>
-	me === undefined || ask.owner === me;
 
 /** "A", "A and B", "A, B and C". */
 const listed = (words: ReadonlyArray<string>): string =>

@@ -20,6 +20,14 @@ export { useAttention, useNotifications } from "./attention.ts";
 
 export { useNow } from "./hooks.ts";
 
-export { asker, initials, useMe, useWhoami, whoIs } from "./people.tsx";
+export {
+	asker,
+	initials,
+	useAskWhoamiAgain,
+	useMe,
+	useWhoami,
+	useWhoamiResult,
+	whoIs,
+} from "./people.tsx";
 
 export { type ButtonTone, buttonTone } from "./tone.ts";

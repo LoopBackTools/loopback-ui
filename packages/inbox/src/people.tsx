@@ -1,17 +1,25 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { Actor, Ask, Whoami } from "@loopbacktools/client";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { Banner } from "@cloudflare/kumo";
+import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/client";
+import { WarningCircle } from "@phosphor-icons/react";
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { movesOf } from "./asks.ts";
-import type { Moves, Shared } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import { whoamiAtom } from "./state.ts";
+
+/**
+ * Whether Loopback has said who the inbox is signed in as: being found out, said, or a failure, which
+ * a page shows as one, once a whoami that met a blip has been asked again.
+ */
+export const useWhoamiResult = (): AsyncResult.AsyncResult<Whoami, ApiError> =>
+	useAtomValue(whoamiAtom(useClient()));
 
 /**
  * Who the inbox is signed in as, with their role and the kind of credential they signed in with,
  * once Loopback says: `undefined` until then, or when it couldn't.
  */
 export const useWhoami = (): Whoami | undefined =>
-	AsyncResult.getOrElse(useAtomValue(whoamiAtom(useClient())), () => undefined);
+	AsyncResult.getOrElse(useWhoamiResult(), () => undefined);
 
 /** Who the inbox is signed in as, as the deployment names them, once it knows. */
 export const useMyself = (): Actor | undefined => useWhoami()?.actor;
@@ -19,8 +27,54 @@ export const useMyself = (): Actor | undefined => useWhoami()?.actor;
 /** Who the inbox is signed in as, by their id, once it knows. */
 export const useMe = (): string | undefined => useMyself()?.id;
 
-/** What the person reading may reply to an ask with (`movesOf`): what its dock offers them. */
-export const useMoves = (ask: Shared): Moves => movesOf(ask, useMe());
+/** Asks Loopback again who the inbox is signed in as: what Try again does once a whoami failed. */
+export const useAskWhoamiAgain = (): (() => void) => useAtomRefresh(whoamiAtom(useClient()));
+
+/** No move at all: what an ask offers until Loopback says who is reading it. */
+const NO_MOVE: Permissions = {
+	see: false,
+	askBack: false,
+	decide: false,
+	dismiss: false,
+	share: false,
+};
+
+/**
+ * What the person reading may do with an ask, as the server stamps it on the ask for them
+ * (`Ask.permissions`): what its dock offers. Nothing until Loopback says who is reading, or where it
+ * couldn't, and nothing on an ask that says nothing, as one of a kind this page can't read may not.
+ */
+export const useMoves = (ask: Ask): Permissions =>
+	useWhoami() === undefined || ask.permissions === undefined ? NO_MOVE : ask.permissions;
+
+/**
+ * Says so when Loopback couldn't say who the inbox is signed in as, which no move can be made without,
+ * with why and a way to ask again.
+ */
+export function WhoamiFailed() {
+	const result = useWhoamiResult();
+	const askAgain = useAskWhoamiAgain();
+	const failure = AsyncResult.error(result);
+
+	if (!AsyncResult.isFailure(result) || result.waiting) {
+		return null;
+	}
+
+	return (
+		<Banner
+			size="sm"
+			variant="error"
+			className="m-2"
+			icon={<WarningCircle />}
+			title="Loopback couldn't say who you are"
+			description={`Nothing can be answered until it does. ${Option.match(failure, {
+				onNone: () => "It gave no reason.",
+				onSome: (error) => error.message,
+			})}`}
+			action={<Banner.Action onClick={askAgain}>Try again</Banner.Action>}
+		/>
+	);
+}
 
 /**
  * Someone the deployment named, as the person reading sees them: "You" for themselves, and for anyone

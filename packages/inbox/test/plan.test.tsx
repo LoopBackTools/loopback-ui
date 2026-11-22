@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { HitsContext } from "../src/hits.tsx";
 import { queryStems } from "../src/words.ts";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -265,7 +265,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -659,7 +659,7 @@ describe("a plan's text", () => {
 			const title = titleOf(text);
 			const stems = queryStems(text);
 			render(
-				<Host>
+				<Host reader={READER}>
 					<HitsContext value={stems}>
 						<AskDetail ask={planOf(text, "p-agreement-hits", title)} />
 					</HitsContext>

@@ -1,5 +1,5 @@
 import { initialInbox, PAGE_SIZE } from "@loopbacktools/client";
-import type { ApiError, AskRef, InboxState, LoopbackApi, Whoami } from "@loopbacktools/client";
+import type { ApiError, AskRef, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
@@ -134,9 +134,22 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 	Atom.make(() => client.update, { initialValue: "none" as const }),
 );
 
-/** Who a client is signed in as, and with what kind of credential, once Loopback says. */
+/**
+ * Who a client is signed in as, and with what kind of credential, once Loopback says. A whoami that
+ * never reached Loopback, or met it failing, is asked again a few times, backing off; one refused for
+ * any other reason, or still failing after that, stays a failure, which the page shows: it never
+ * reads as no one, nor as anyone.
+ */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
-	Atom.make(client.whoami.pipe(Effect.catch(() => Effect.succeed<Whoami | undefined>(undefined)))),
+	Atom.make(
+		client.whoami.pipe(
+			Effect.retry({
+				while: (error) => error.status === 0 || error.status >= 500,
+				schedule: Schedule.exponential("500 millis").pipe(Schedule.jittered),
+				times: 5,
+			}),
+		),
+	),
 );
 
 /** An upload, by its id, and the ask that shows it, whose owner's store holds it. */

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Match } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -173,7 +173,7 @@ afterEach(() => {
 
 const show = (ask: ReviewAsk = review) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -618,7 +618,7 @@ describe("a draft across versions", () => {
 		);
 		// The agent's new version arrives after the refusal, and the review is drawn afresh.
 		view.rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail
 					ask={{
 						...review,
@@ -669,7 +669,7 @@ describe("a draft across versions", () => {
 		};
 
 		view.rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={shifted} />
 			</Host>,
 		);
@@ -712,7 +712,7 @@ describe("a draft across versions", () => {
 		};
 
 		view.rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={moved} />
 			</Host>,
 		);
@@ -766,7 +766,7 @@ describe("a draft across versions", () => {
 		};
 
 		view.rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={changed} />
 			</Host>,
 		);

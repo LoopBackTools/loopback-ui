@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { make } from "@loopbacktools/client";
 import type { Ask, InboxState, Reply, UpdateAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -6,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { markAllRead } from "../src/kinds/update.tsx";
 import { AskList } from "../src/list.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -140,7 +141,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -277,7 +278,7 @@ describe("an update", () => {
 		};
 
 		rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={edited} />
 			</Host>,
 		);
@@ -398,6 +399,11 @@ const inbox = (open: Array<Ask>): InboxState => ({
 	heard: new Map(),
 });
 
+/** A host whose reader is person-1, whose updates these are. */
+const ReadByOwner = ({ children }: { readonly children: ReactNode }) => (
+	<Host reader={READER}>{children}</Host>
+);
+
 describe("the Updates section", () => {
 	const question: Ask = {
 		id: "q-region",
@@ -419,7 +425,7 @@ describe("the Updates section", () => {
 		render(
 			<AskList inbox={inbox([unread("u1", 1), question, unread("u2", 4)])} selected={null} />,
 			{
-				wrapper: Host,
+				wrapper: ReadByOwner,
 			},
 		);
 		await user.click(screen.getByRole("button", { name: "Mark all read" }));
@@ -430,7 +436,9 @@ describe("the Updates section", () => {
 	});
 
 	it("lists an update the agent is editing by when it last did", () => {
-		render(<AskList inbox={inbox([retries, progress])} selected={null} />, { wrapper: Host });
+		render(<AskList inbox={inbox([retries, progress])} selected={null} />, {
+			wrapper: ReadByOwner,
+		});
 		expect(screen.getByText("billing-api · edited just now")).toBeVisible();
 		expect(screen.getByText("billing-api · 2 min")).toBeVisible();
 	});
@@ -439,7 +447,7 @@ describe("the Updates section", () => {
 		const user = userEvent.setup();
 		refused.add("u2");
 		render(<AskList inbox={inbox([unread("u1", 1), unread("u2", 4)])} selected={null} />, {
-			wrapper: Host,
+			wrapper: ReadByOwner,
 		});
 		await user.click(screen.getByRole("button", { name: "Mark all read" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent(

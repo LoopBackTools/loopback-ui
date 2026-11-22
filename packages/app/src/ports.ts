@@ -31,6 +31,12 @@ export interface Session {
 	 * place of routing to `next`. Given the sign-in page's query; `undefined` for no such page.
 	 */
 	readonly continueAt?: (search: URLSearchParams) => string | undefined;
+	/**
+	 * What the app says to someone signed in with one of their agents' credentials, which answers
+	 * nothing, in the deployment's own words for how a person signs in: a title and a line under it,
+	 * above Sign out. Neutral words, which name no way of signing in, where it gives none.
+	 */
+	readonly agentCredential?: { readonly title: string; readonly description: string };
 }
 
 /** A workspace someone can open: one Loopback space. */

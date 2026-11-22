@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import type { Mutable } from "../src/mutable.ts";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -105,7 +105,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -351,7 +351,7 @@ describe("a change the agent made while the person answers", () => {
 		await user.click(choice("Crunchy Bridge"));
 
 		rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={at(2, [NEON, SUPABASE])} />
 			</Host>,
 		);
@@ -432,7 +432,7 @@ describe("an agent's change while the person types", () => {
 		await user.click(comment());
 		await user.keyboard("Keep them for ");
 		rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={keep(2, "30 days")} />
 			</Host>,
 		);
@@ -448,7 +448,7 @@ describe("an agent's change while the person types", () => {
 		const { rerender } = show(keep(1, "For good"));
 		screen.getByRole("button", { name: /Ask back/ }).focus();
 		rerender(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={keep(2, "30 days")} />
 			</Host>,
 		);

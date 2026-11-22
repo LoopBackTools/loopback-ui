@@ -12,7 +12,7 @@ import {
 	useState,
 } from "react";
 import type { ReactNode } from "react";
-import { askKey, isPermission, isPlan, mayDismiss } from "./asks.ts";
+import { askKey, isPermission, isPlan } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
@@ -23,7 +23,7 @@ import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import { reloadPage } from "./page.ts";
-import { useMe } from "./people.tsx";
+import { useMoves } from "./people.tsx";
 import { FailureContext } from "./send.ts";
 import type { Shown } from "./send.ts";
 
@@ -44,7 +44,8 @@ function CannotShow({
 	readonly newer?: boolean;
 }) {
 	const { onSelect } = useNavigation();
-	const dismissable = mayDismiss(ask, useMe());
+	// Dismissed only by someone the ask says may: one of a kind this page can't read may not say.
+	const dismissable = useMoves(ask).dismiss;
 	const client = useClient();
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);

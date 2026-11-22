@@ -170,11 +170,16 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   words; `initials(name)` is an avatar's.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
-  the person's own or one of their agents'.
+  the person's own or one of their agents', once Loopback says. A whoami that never reached
+  Loopback, or met it failing, is asked again a few times, backing off; one refused for any other
+  reason stays a failure. `useWhoamiResult()` says which, being found out, said or failed, and
+  `useAskWhoamiAgain()` asks again, as the inbox's own Try again does above the list.
 - Asks are named by their owner and id (`AskRef`), as two people's asks can share an id: `selected`,
   `onSelect` and `hrefFor` take one, and `askKey(ask)`, the contract's, is the one string to key an
-  ask by. Someone an ask is shared with is offered only the moves Loopback lets them make: Ask back,
-  a final answer only where the ask's audience lets them decide, and never Dismiss.
+  ask by. Each ask offers its reader the moves the server stamps on it for them (`Ask.permissions`),
+  which is Loopback's one rule: the ask's owner may do anything; someone it is shared with may see
+  it and ask back, give a final answer only where its audience lets them decide, and never dismiss
+  or share it. An ask offers no move until Loopback says who is reading.
 
 ## Stability
 

@@ -1,9 +1,9 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { make } from "@loopbacktools/client";
-import { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vitest";
-import { fileAtom } from "../src/state.ts";
+import { fileAtom, whoamiAtom } from "../src/state.ts";
 
 /** The engine's own collector, which tests otherwise can't call. */
 setFlagsFromString("--expose_gc");
@@ -47,4 +47,60 @@ it("stops downloading a file once nothing shows it", async () => {
 	expect(downloads[0]?.aborted).toBe(false);
 	unmount();
 	await vi.waitFor(() => expect(downloads[0]?.aborted).toBe(true));
+});
+
+/** Who `whoami` says is signed in, in these tests. */
+const ADA = { space: "acme", actor: { id: "ada", name: "Ada Lovelace" }, credential: "person" };
+
+it("retries a whoami that met the network, and knows who is signed in once it answers", async () => {
+	let asked = 0;
+
+	const client = make({
+		baseUrl: "http://loopback.test",
+		token: "token",
+		fetch: async () => {
+			asked += 1;
+
+			if (asked === 1) {
+				throw new TypeError("Failed to fetch");
+			}
+
+			return Response.json(ADA);
+		},
+	});
+
+	const registry = AtomRegistry.make();
+	const unmount = registry.mount(whoamiAtom(client));
+	// The first retry comes after half a second, give or take its jitter.
+	await vi.waitFor(
+		() => expect(AsyncResult.isSuccess(registry.get(whoamiAtom(client)))).toBe(true),
+		{
+			timeout: 2000,
+		},
+	);
+	expect(AsyncResult.getOrElse(registry.get(whoamiAtom(client)), () => undefined)).toEqual(ADA);
+	expect(asked).toBe(2);
+	unmount();
+});
+
+it("keeps a whoami refused for another reason as a failure, never as no one", async () => {
+	let asked = 0;
+
+	const client = make({
+		baseUrl: "http://loopback.test",
+		token: "token",
+		fetch: async () => {
+			asked += 1;
+
+			return Response.json({ code: "ask.denied", message: "Not yours." }, { status: 403 });
+		},
+	});
+
+	const registry = AtomRegistry.make();
+	const unmount = registry.mount(whoamiAtom(client));
+	await vi.waitFor(() =>
+		expect(AsyncResult.isFailure(registry.get(whoamiAtom(client)))).toBe(true),
+	);
+	expect(asked).toBe(1);
+	unmount();
 });

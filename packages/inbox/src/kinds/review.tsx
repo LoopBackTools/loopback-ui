@@ -418,9 +418,9 @@ function ReviewDock(props: VerdictDockProps) {
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
-	const { decide, dismiss } = useMoves(props.ask);
+	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
-	const asking = !decide && verdicts.worded;
+	const asking = mayAskBack && !decide && verdicts.worded;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
@@ -473,7 +473,7 @@ function ReviewDock(props: VerdictDockProps) {
 			<AskBackButton
 				main={asking}
 				loading={sending === "ask"}
-				disabled={busy}
+				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}
 			/>
 			{dismiss ? (

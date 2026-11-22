@@ -2,7 +2,8 @@ import { LinkProvider, Loader } from "@cloudflare/kumo";
 import type { LinkComponentProps } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
 import type { AskRef, LoopbackApi } from "@loopbacktools/client";
-import { Inbox, InboxProvider, useWhoami } from "@loopbacktools/inbox";
+import { Inbox, InboxProvider, useAskWhoamiAgain, useWhoamiResult } from "@loopbacktools/inbox";
+import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
@@ -82,38 +83,71 @@ function NotFound() {
 	);
 }
 
+/** What the app says to someone signed in with an agent's credential, where the deployment doesn't. */
+const AGENT_CREDENTIAL = {
+	title: "That's an agent's sign-in",
+	description: "Agents ask with it, and only you can answer. Sign out, and sign in as yourself.",
+};
+
 /**
- * The inbox for someone signed in with a person's own credential; for one of their agents', a page
- * saying so instead, with the way to sign out and back in with the inbox token, as an agent's token
- * answers nothing. Until Loopback says who is signed in, or where it couldn't, the inbox opens.
+ * The inbox for someone signed in with a person's own credential, once Loopback says who is signed
+ * in, and nothing until then. For one of their agents', a page saying so, in the deployment's words
+ * (`Session.agentCredential`) or neutral ones, with Sign out, as an agent's credential answers
+ * nothing. Where Loopback couldn't say, after asking again through a blip, a page saying so, with
+ * why, Try again and Sign out.
  */
 function PersonOnly({
 	signedIn,
+	refusal = AGENT_CREDENTIAL,
 	children,
 }: {
 	readonly signedIn: Signed;
+	readonly refusal?: { readonly title: string; readonly description: string } | undefined;
 	readonly children: ReactNode;
 }) {
-	const whoami = useWhoami();
-
-	if (whoami === undefined || whoami.credential === "person") {
-		return children;
-	}
-
+	const whoami = useWhoamiResult();
+	const askAgain = useAskWhoamiAgain();
 	const { signOut } = signedIn;
 
-	return (
-		<CardPage
-			title="That's an agent's token"
-			description="Agents ask with it, and only you can answer. Sign in with your inbox token instead."
-		>
-			{signOut === undefined ? null : (
-				<Action tone="primary" wide onClick={() => void signOut()}>
-					Sign out
-				</Action>
-			)}
-		</CardPage>
-	);
+	const signOutButton =
+		signOut === undefined ? null : (
+			<Action
+				tone={AsyncResult.isFailure(whoami) ? "secondary" : "primary"}
+				wide
+				onClick={() => void signOut()}
+			>
+				Sign out
+			</Action>
+		);
+
+	return AsyncResult.match(whoami, {
+		onInitial: () => <Waiting />,
+		onFailure: (failed) =>
+			failed.waiting ? (
+				<Waiting />
+			) : (
+				<CardPage
+					title="Loopback couldn't say who you are"
+					description={Option.match(AsyncResult.error(failed), {
+						onNone: () => "It gave no reason.",
+						onSome: (error) => error.message,
+					})}
+				>
+					<Action tone="primary" wide onClick={askAgain}>
+						Try again
+					</Action>
+					{signOutButton}
+				</CardPage>
+			),
+		onSuccess: ({ value }) =>
+			value.credential === "person" ? (
+				children
+			) : (
+				<CardPage title={refusal.title} description={refusal.description}>
+					{signOutButton}
+				</CardPage>
+			),
+	});
 }
 
 /** Installs the Claude Code plugin, which holds only hooks: one command for every deployment. */
@@ -345,7 +379,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 
 		return (
 			<InboxProvider client={client}>
-				<PersonOnly signedIn={signedIn}>
+				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
 					<Inbox
 						selected={selected}
 						onSelect={onSelect}

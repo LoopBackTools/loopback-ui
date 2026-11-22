@@ -5,7 +5,7 @@ import { Profiler } from "react";
 import type Markdown from "react-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 /** How many times markdown has been drawn: each is a parse of its whole text. */
 const parses = vi.hoisted(() => ({ count: 0 }));
@@ -70,7 +70,7 @@ afterEach(() => {
 it("doesn't draw a block's markdown again while the person writes a comment or in the dock", async () => {
 	const user = userEvent.setup();
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={review} />
 		</Host>,
 	);
@@ -90,7 +90,7 @@ it("doesn't draw the review again for a selection that hasn't changed", () => {
 	let commits = 0;
 	render(
 		<Profiler id="review" onRender={() => (commits += 1)}>
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={review} />
 			</Host>
 		</Profiler>,

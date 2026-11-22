@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { clientName } from "../src/people.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, READER, stamped } from "./host.tsx";
 
 const base = {
 	waiting: true,
@@ -64,7 +64,7 @@ afterEach(() => {
 
 const show = (ask: Ask) =>
 	render(
-		<Host>
+		<Host reader={READER}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
@@ -445,7 +445,7 @@ describe("moving on", () => {
 		const user = userEvent.setup();
 		const replied = vi.fn<() => void>();
 		render(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={review} onReplied={replied} />
 			</Host>,
 		);
@@ -462,7 +462,7 @@ describe("moving on", () => {
 		const user = userEvent.setup();
 		const replied = vi.fn<() => void>();
 		render(
-			<Host>
+			<Host reader={READER}>
 				<AskDetail ask={review} onReplied={replied} />
 			</Host>,
 		);

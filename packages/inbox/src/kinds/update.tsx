@@ -10,7 +10,6 @@ import type { InboxClient } from "../context.tsx";
 import { AskBackButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
-import { movesOf } from "../asks.ts";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { useSend } from "../send.ts";
@@ -45,7 +44,8 @@ export const markAllRead = (
 /**
  * The Updates section's Mark all read, on the right of its heading, as CBS-0 draws it; under the
  * heading, how many weren't marked read, if any weren't, which stay in the section to try again.
- * It marks those the person may mark read (`movesOf`).
+ * It marks those the person may mark read, as the server stamps each (`Ask.permissions`), and is off
+ * until Loopback says who they are.
  */
 export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> }) {
 	const client = useClient();
@@ -60,7 +60,8 @@ export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> 
 		try {
 			// Only those the person may mark read: an update someone shares without letting them decide
 			// stays for its owner to read.
-			const theirs = updates.filter(isUpdate).filter((update) => movesOf(update, me).decide);
+			const theirs = updates.filter(isUpdate).filter((update) => update.permissions.decide);
+
 			setMissed((await markAllRead(client, theirs)).length);
 		} finally {
 			setSending(false);
@@ -71,7 +72,7 @@ export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> 
 		<>
 			<button
 				type="button"
-				disabled={sending}
+				disabled={sending || me === undefined}
 				aria-busy={sending || undefined}
 				onClick={() => void markAll()}
 				className="ml-auto cursor-pointer text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:text-kumo-default disabled:cursor-default disabled:opacity-35"
@@ -166,7 +167,7 @@ export function UpdateView({
 function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
 	const [question, setQuestion] = useDraft(draftKey(ask, "comment"), keptText, "");
 	// Someone it is shared with marks it read only where its audience lets them decide.
-	const { decide } = useMoves(ask);
+	const { askBack: mayAskBack, decide } = useMoves(ask);
 	// What Mark as read refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, question);
 	const busy = sending !== null;
@@ -176,7 +177,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	// A question written for an agent that follows the update makes Ask back the main move, with
 	// ⌘↵, so the keys never mark it read and drop the question, as A48-0 makes Request changes the
 	// main move once something is drafted. Otherwise Mark as read is.
-	const asking = ask.waiting && words !== "";
+	const asking = mayAskBack && ask.waiting && words !== "";
 
 	// Marking it read closes it, and would drop what is written: the words go with Ask back while an
 	// agent follows the update, and while none does, there is no one to hear them.
@@ -235,7 +236,7 @@ function Unread({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 			main={asking}
 			loading={sending === "ask"}
 			// No one hears a question back but an agent that follows the update.
-			disabled={busy || !ask.waiting}
+			disabled={busy || !ask.waiting || !mayAskBack}
 			onClick={askBack}
 		/>
 	);
