@@ -248,6 +248,19 @@ describe("the app", () => {
 		await waitFor(() => expect(here()).toBe("/w/acme"));
 	});
 
+	it.each(["%09", "%0A", "%0D"])(
+		"sends someone signing in nowhere but this app, past a control character (%s) the browser strips",
+		async (control) => {
+			const user = userEvent.setup();
+			open(
+				deployment({ signedIn: null }).options,
+				`/sign-in?next=/${control}/elsewhere.example/steal`,
+			);
+			await user.click(await screen.findByRole("button", { name: "Sign in, then go to /" }));
+			await waitFor(() => expect(here()).toBe("/w/acme"));
+		},
+	);
+
 	it("loads the server's page a sign-in continues to, once signed in, and nowhere else", async () => {
 		const user = userEvent.setup();
 		const { options } = deployment({ signedIn: null, continueAt: authorize });
