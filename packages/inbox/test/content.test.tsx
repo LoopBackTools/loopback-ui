@@ -69,12 +69,14 @@ describe("an image in an agent's markdown", () => {
 	it("draws a path on the inbox's own origin as its alt text, never as an image", () => {
 		const { container } = render(<Prose text="![x](/api/auth/magic-link/verify?token=t)" />);
 		expect(container.querySelector("img")).toBeNull();
+		expect(container.querySelector("a")).toBeNull();
 		expect(container.textContent).toContain("x");
 	});
 
 	it("draws an image from another origin as its alt text, never as an image", () => {
 		const { container } = render(<Prose text="![x](https://e.example/a.png)" />);
 		expect(container.querySelector("img")).toBeNull();
+		expect(container.querySelector("a")).toBeNull();
 		expect(container.textContent).toContain("x");
 	});
 
@@ -95,5 +97,34 @@ describe("an image in an agent's markdown", () => {
 	it("still draws a data image", () => {
 		const { container } = render(<Prose text="![x](data:image/png;base64,AAAA)" />);
 		expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+	});
+
+	// The wrapper keeps a `blob:` or `data:` URL only on an image's `src`: a link to one stays blank.
+	const MODES = {
+		default: {},
+		plan: { plan: { title: "A plan" } },
+		live: { live: true },
+		marked: { marks: [], under: () => null },
+		steps: { ticks: NO_TICKS },
+	} as const;
+
+	describe.each(Object.entries(MODES))("in %s mode", (_mode, props) => {
+		it.each(["data:text/html,hi", "blob:https://e.example/1"])(
+			"blanks a link's href to %s",
+			(url) => {
+				const { container } = render(<Prose text={`- [x](${url})`} {...props} />);
+				const link = container.querySelector("a");
+				expect(link?.getAttribute("href")).toBe("");
+			},
+		);
+
+		it("keeps an image's data source and blanks the href of the link around it", () => {
+			const { container } = render(
+				<Prose text="- see [![x](data:image/png;base64,AA)](data:text/html,hi)" {...props} />,
+			);
+
+			expect(container.querySelector("a")?.getAttribute("href")).toBe("");
+			expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AA");
+		});
 	});
 });

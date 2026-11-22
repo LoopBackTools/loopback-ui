@@ -24,7 +24,7 @@ import { Characters, markingUnseen } from "./unseen.tsx";
 const fencedOf = (node: HastElement | undefined): string =>
 	(elementOf(node)?.children ?? []).map(wordsOf).join("").replace(/\n$/, "");
 
-/** The sources an upload's image has: made by the inbox itself, never fetched from anywhere. */
+/** The sources a markdown image may keep: `blob:` and `data:` hold their bytes in the page, so drawing one never fetches anything. */
 const UPLOADED = /^(?:blob|data):/i;
 
 /** A link's or image's URL as react-markdown keeps it, but an upload's image source kept as it is. */

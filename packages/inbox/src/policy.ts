@@ -4,7 +4,8 @@ export type Policy = Readonly<Record<string, ReadonlyArray<string>>>;
 /**
  * The content security policy the page that draws the inbox is served under. What agents send is
  * drawn as content, never run, but it can still name an outside address the browser would fetch: a
- * markdown image, or a picture or stylesheet a Mermaid diagram names while it lays out in the page.
+ * picture or stylesheet a Mermaid diagram names while it lays out in the page. (A markdown image
+ * loads nothing but an upload's `blob:` or a `data:` source.)
  * Fetching it would tell that address the reader's IP and when they opened the ask, so the page loads
  * nothing that isn't its own. Each source beyond `'self'`, and why:
  * - `'wasm-unsafe-eval'` in `script-src`: Graphviz lays a dot diagram out in WebAssembly;

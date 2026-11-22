@@ -320,8 +320,9 @@ const WIDEST_NUMBER = 4;
  * definition, a footnote or a table cell that is never drawn, a label or a list number that never
  * draws (leading zeros included) or that draws with four digits or more (it hangs past a phone's
  * edge, which clips it), a fence's other info words; a destination the page blanks or
- * behind a link that draws nothing to see; a link's or an image's title and an image's alt text and
- * source, which are attributes, not text. So does a line holding a character in `UNSEEN`. A flagged
+ * behind a link that draws nothing to see; a link's or an image's title and an image's source, which
+ * are never drawn (an image's alt text is drawn as text, but the line holding the image is flagged
+ * for its source). So does a line holding a character in `UNSEEN`. A flagged
  * line takes in the lines around it that hold no words, as far as what holds the word reaches: a
  * comment's `<!--` and `-->` lines.
  */

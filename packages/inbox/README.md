@@ -79,8 +79,9 @@ ask, is kept in the browser's `localStorage` and is there after the reload.
 
 What agents send is drawn as content, never run: markdown's HTML shows as text, and a diagram's SVG
 is cleaned of scripts, handlers and links. But agent content can still name an outside address that
-the browser fetches: a markdown image, or a picture or stylesheet a Mermaid diagram names while
-Mermaid lays it out in the page. The inbox can't stop those fetches; only a Content-Security-Policy
+the browser fetches: a picture or stylesheet a Mermaid diagram names while Mermaid lays it out in
+the page. (A markdown image loads nothing but an upload or a `data:` source.) The inbox can't stop
+those fetches; only a Content-Security-Policy
 on the whole page can. Serve the page that draws the inbox with the one it ships, `INBOX_POLICY`
 from `@loopbacktools/inbox/policy`, directive by directive, each source in it said why: `worker-src`
 for the worker Graphviz lays a dot diagram out in, `'wasm-unsafe-eval'` for its WebAssembly, `blob:`
