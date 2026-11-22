@@ -105,6 +105,22 @@ expect(
 ).toEqual([]);
 ```
 
+## Secrets
+
+The inbox warns before a reply that looks like a secret goes, by one list of the shapes a secret is
+known by, and exports it as `@loopbacktools/inbox/secrets` for anything else that has to find one.
+It imports nothing, so it runs in a Worker as well as the page, and it reads text in time in
+proportion to its length, whatever the text. `looksLikeSecret(text)` says whether text holds a
+secret, `withoutSecrets(text)` takes each out, and `redactSecrets(text, replacement)` puts
+`replacement` in place of each, keeping what names it: `Bearer `, `Basic `, a key's name and its `=`
+or `:`, a URL's `scheme://` and its `@`.
+
+```ts
+import { redactSecrets } from "@loopbacktools/inbox/secrets";
+
+redactSecrets("password=hunter2", "[redacted]"); // "password=[redacted]"
+```
+
 ## Styling
 
 The components are styled with [Kumo](https://www.npmjs.com/package/@cloudflare/kumo) and Tailwind 4

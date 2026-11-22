@@ -155,4 +155,10 @@ describe("the workspace's dependencies", () => {
 			expect(await offenders(part, allowed)).toEqual([]);
 		},
 	);
+
+	// `@loopbacktools/inbox/secrets` runs in hosted's events Worker as well as in the browser, and a
+	// Worker has no React and no DOM.
+	it("let the inbox's secrets list import nothing, as it runs in a Worker too", async () => {
+		expect(await reader.importsOf("packages/inbox/src/secrets.ts")).toEqual([]);
+	});
 });

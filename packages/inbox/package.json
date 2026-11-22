@@ -20,6 +20,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./policy": "./src/policy.ts",
+		"./secrets": "./src/secrets.ts",
 		"./styles.css": "./styles.css"
 	},
 	"publishConfig": {
@@ -31,6 +32,10 @@
 			"./policy": {
 				"types": "./dist/src/policy.d.ts",
 				"default": "./dist/src/policy.js"
+			},
+			"./secrets": {
+				"types": "./dist/src/secrets.d.ts",
+				"default": "./dist/src/secrets.js"
 			},
 			"./styles.css": "./styles.css"
 		},

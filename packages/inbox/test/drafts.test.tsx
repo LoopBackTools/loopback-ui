@@ -86,6 +86,18 @@ describe("drafts", () => {
 		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
 	});
 
+	it("never put a pasted key of a shape hosted's list brought in storage", async () => {
+		const user = userEvent.setup();
+		open(ADA);
+		await user.click(await box());
+		await user.paste("Post to https://discord.com/api/v10/webhooks/123456/abc-DEF_ghi");
+
+		expect(await box()).toHaveValue(
+			"Post to https://discord.com/api/v10/webhooks/123456/abc-DEF_ghi",
+		);
+		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+	});
+
 	it("drop what was kept once the words typed on top of it read as a secret", async () => {
 		const user = userEvent.setup();
 		open(ADA);

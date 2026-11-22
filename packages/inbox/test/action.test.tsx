@@ -316,6 +316,19 @@ describe("the dock", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
+	it("warns of a pasted key of a shape hosted's list brought, and takes out only the key", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(comment());
+		await user.paste("Use Bearer 8f2c1d9e7b6a5f4e3d2c1b0a for it");
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"That looks like a secret. Replies are stored, so it's safer left out.",
+		);
+		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
+		expect(comment()).toHaveValue("Use Bearer for it");
+		expect(screen.queryByRole("status")).toBeNull();
+	});
+
 	it("warns of a secret in the reason too", async () => {
 		const user = userEvent.setup();
 		show(action);
