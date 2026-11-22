@@ -17,8 +17,6 @@ import {
 	DockButton,
 	DockField,
 	DockRow,
-	SEE_ONLY,
-	seesOnly,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
@@ -390,7 +388,7 @@ export function DenyIcon() {
  * move, with ⌘↵; once the box has words, Deny is, and carries them as the deny's message, and Allow,
  * which can't carry them, says so rather than drop them. Ask back and Dismiss are as on every ask.
  * Someone the prompt is shared with may only see it, as a hook's ask is only its owner's to answer:
- * no move is theirs, Ask back is off, and the box takes no words (`SEE_ONLY`). A closed prompt is
+ * no move is theirs, Ask back is greyed out, and nothing in the box is sent. A closed prompt is
  * `ClosedView`'s.
  */
 export function PermissionView({
@@ -435,9 +433,7 @@ function Answering({
 	// What Allow refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;
-	const moves = useMoves(ask);
-	const { askBack: mayAskBack, decide, dismiss: dismissable } = moves;
-	const seeOnly = seesOnly(moves);
+	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const said = words.trim();
@@ -531,10 +527,10 @@ function Answering({
 						<DockField
 							ref={box}
 							label="Reason"
-							placeholder={seeOnly ? SEE_ONLY : "Add a reason, or ask a question back"}
+							placeholder="Add a reason, or ask a question back"
 							value={words}
 							onChange={setWords}
-							disabled={busy || seeOnly}
+							disabled={busy}
 						/>
 					}
 				>

@@ -662,11 +662,15 @@ describe("an ask shared with the person", () => {
 		};
 
 		show(plan);
-		const box = await screen.findByRole("textbox", { name: "Comment on the plan" });
-		// Once Loopback says who is reading, the box says the plan is theirs to see, and takes no words.
-		await waitFor(() => expect(box).toHaveAttribute("placeholder", "Shared with you to see"));
-		expect(box).toBeDisabled();
-		expect(screen.queryByPlaceholderText(/ask a question back/)).toBeNull();
+		// The dock keeps its box, as every ask's does, with Ask back greyed out.
+		expect(await screen.findByRole("textbox", { name: "Comment on the plan" })).toBeVisible();
+		// Long enough for whoami to have answered, which says what Ada may do with it.
+		await act(
+			async () =>
+				new Promise((done) => {
+					setTimeout(done, 50);
+				}),
+		);
 		expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Keep planning/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();

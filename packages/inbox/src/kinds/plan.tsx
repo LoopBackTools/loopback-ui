@@ -8,8 +8,6 @@ import {
 	Dock,
 	DockButton,
 	DockField,
-	SEE_ONLY,
-	seesOnly,
 	SplitButton,
 	useSendKey,
 } from "../dock.tsx";
@@ -273,10 +271,8 @@ function PlanDock(props: VerdictDockProps) {
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
-	// theirs only to see, with no move, Ask back off and a box that takes no words (`SEE_ONLY`).
-	const moves = useMoves(props.ask);
-	const { askBack: mayAskBack, decide, dismiss } = moves;
-	const seeOnly = seesOnly(moves);
+	// theirs only to see, with no move: Ask back is greyed out, and nothing in the box is sent.
+	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
 	const asking = mayAskBack && !decide && verdicts.worded;
 	useSendKey(
@@ -327,10 +323,10 @@ function PlanDock(props: VerdictDockProps) {
 				<DockField
 					ref={box}
 					label="Comment on the plan"
-					placeholder={seeOnly ? SEE_ONLY : "Add a comment, or ask a question back"}
+					placeholder="Add a comment, or ask a question back"
 					value={draft.draft.comment}
 					onChange={draft.comment}
-					disabled={busy || seeOnly}
+					disabled={busy}
 				/>
 			}
 		>
