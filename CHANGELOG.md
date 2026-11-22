@@ -3,7 +3,7 @@
 ## Unreleased (0.8.0-dev.0)
 
 - Peer ranges: `@cloudflare/kumo` `^2.15.0`, `effect` and `@effect/atom-react` `^4.1.4`, `react` and `react-dom` `^19.2.0`, and `@loopbacktools/client` the vendored server version (see below). The app also takes `react-router` `^8.3.0` and `@loopbacktools/inbox` as peers.
-- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at 183f2f5, packed unreleased as 0.8.0-dev.0.r4.g183f2f5 while revision 4 is open).
+- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at 2be7d04, packed unreleased as 0.8.0-dev.0.r4.g2be7d04 while revision 4 is open).
 - The inbox sits on a canvas: floating list and ask cards, a resizable list that folds to a rail, the reply docked over the ask, and reviews' diffs drawn file by file.
 - On a phone the reply is the same dock, with every move the desktop has.
 - `Inbox` takes an optional `footer` prop, shown at the foot of the list. The inbox exports `useSidebar()` and the `Sidebar` type, so a header or footer in the list can draw itself compact on the rail.
@@ -78,5 +78,5 @@
 - A closed question's icon is Phosphor's plain ChatCircle, as the closed and search boards draw it; an open one is ChatCircleDots.
 - The playground ranks search results as FTS5's bm25 does, so EJ6-0's come in the board's order.
 - `pnpm pack:unreleased` packs the UI line while the server line vendored in `vendor/` is unreleased, for vendoring into hosted, never for publishing: the same tarballs, manifest and pin as `pnpm pack:release`, every package at a prerelease naming the server line's open revision and this line's commit (`0.8.0-dev.0.r4.g<short sha>`), the app's peer on the inbox stamped the same way, and private. `pnpm pack:release` refuses while the vendored server line is unreleased.
-- The packages' peer on `@loopbacktools/client` comes from the workspace's catalog, which `pnpm vendor:server` sets to the vendored server version exactly while it is unreleased (`0.8.0-dev.0.r4.g183f2f5` now), and to a range from it once released. `pnpm vendor:server`, `pnpm pack:release` and `pnpm pack:unreleased` read a pin and `vendor/SOURCE` with the server line's own readers (`readPin`, `readSource`, `isUnreleased` from `@loopbacktools/server/release`), and refuse one that isn't as the server writes it.
+- The packages' peer on `@loopbacktools/client` comes from the workspace's catalog, which `pnpm vendor:server` sets to the vendored server version exactly while it is unreleased (`0.8.0-dev.0.r4.g2be7d04` now), and to a range from it once released. `pnpm vendor:server`, `pnpm pack:release` and `pnpm pack:unreleased` read a pin and `vendor/SOURCE` with the server line's own readers (`readPin`, `readSource`, `isUnreleased` from `@loopbacktools/server/release`), and refuse one that isn't as the server writes it.
 - Recent, opened, lists its four most recent asks, then "Show all N" for every one, as DXI-0 and E40-0 draw it; Show all opens search on Closed with no words.
