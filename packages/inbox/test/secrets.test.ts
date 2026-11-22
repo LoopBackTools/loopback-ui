@@ -668,12 +668,28 @@ describe("Remove it", () => {
 	});
 });
 
-/** How long `run` takes, in milliseconds by the clock. */
-const timed = (run: () => void): number => {
-	const started = performance.now();
-	run();
+/** CPU time in microseconds, as Node gives it. */
+interface CpuUsage {
+	readonly user: number;
+	readonly system: number;
+}
 
-	return performance.now() - started;
+/**
+ * The Node process this file runs in: vitest forks one for each file it runs at a time, so its CPU
+ * time is this file's own. The inbox is typed for the browser, which has no `process`.
+ */
+declare const process: { cpuUsage(previous?: CpuUsage): CpuUsage };
+
+/**
+ * How long `run` takes, in milliseconds of the process's own CPU time, not the clock's: the gate
+ * runs every package's tests at once, and the clock counts the time the others are given too.
+ */
+const timed = (run: () => void): number => {
+	const started = process.cpuUsage();
+	run();
+	const { user, system } = process.cpuUsage(started);
+
+	return (user + system) / 1000;
 };
 
 /** `start` over and over, to 200,000 characters or just past. */
@@ -726,11 +742,18 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 describe("every pattern, on 200,000 characters built to read a run again from each start", () => {
-	it.each(ATTACKS)("reads %s in under 100 ms", (_what, text) => {
+	it("is timed by its own CPU, not by time it spends waiting, as other tests are given", () => {
+		// 150 ms asleep: what the clock counts while the gate runs every package's tests at once.
+		expect(
+			timed(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150)),
+		).toBeLessThan(100);
+	});
+
+	it.each(ATTACKS)("reads %s in under 100 ms of CPU", (_what, text) => {
 		expect(timed(() => looksLikeSecret(text))).toBeLessThan(100);
 	});
 
-	it.each(ATTACKS)("redacts %s in under 100 ms", (_what, text) => {
+	it.each(ATTACKS)("redacts %s in under 100 ms of CPU", (_what, text) => {
 		expect(timed(() => redactSecrets(text, "[redacted]"))).toBeLessThan(100);
 	});
 });
