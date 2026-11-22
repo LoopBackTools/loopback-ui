@@ -1,8 +1,8 @@
 import type { Block, Spot } from "@loopbacktools/client";
 import { createContext, createElement, use, useMemo } from "react";
 import type { ReactNode } from "react";
-import Markdown from "react-markdown";
-import type { Components } from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
+import type { Components, UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Types } from "effect";
 import { checking, checklistComponents } from "./checklist.tsx";
@@ -24,12 +24,30 @@ import { Characters, markingUnseen } from "./unseen.tsx";
 const fencedOf = (node: HastElement | undefined): string =>
 	(elementOf(node)?.children ?? []).map(wordsOf).join("").replace(/\n$/, "");
 
+/** The sources an upload's image has: made by the inbox itself, never fetched from anywhere. */
+const UPLOADED = /^(?:blob|data):/i;
+
+/** A link's or image's URL as react-markdown keeps it, but an upload's image source kept as it is. */
+const keepingUploads =
+	(transform: (url: string) => string): UrlTransform =>
+	(url, key, node) =>
+		key === "src" && node.tagName === "img" && UPLOADED.test(url) ? url : transform(url);
+
 const markdownComponents: Components = {
 	a: ({ href, children }) => (
 		<a href={href} target="_blank" rel="noreferrer noopener">
 			{children}
 		</a>
 	),
+	// Images come only from uploads, which the inbox draws itself as `blob:` (or `data:`) sources. Any
+	// other source, a path on the inbox's own origin included, would load as the person's browser
+	// (cookies and all), so it is drawn as its alt text.
+	img: ({ src, alt }) =>
+		isString(src) && UPLOADED.test(src) ? (
+			<img src={src} alt={alt ?? ""} />
+		) : (
+			<Characters words={alt ?? ""} />
+		),
 	// A fenced block, with or without a language, on one line or several. Code in a sentence stays in
 	// it: only a fence is drawn inside a `pre`.
 	pre: ({ node }) => <PlainCode code={fencedOf(node)} />,
@@ -474,12 +492,8 @@ export function Prose({
 		return (
 			<Markdown
 				remarkPlugins={pipeline?.remarkPlugins ?? REMARK}
-				{...(pipeline === undefined
-					? {}
-					: {
-							remarkRehypeOptions: pipeline.remarkRehypeOptions,
-							urlTransform: pipeline.urlTransform,
-						})}
+				urlTransform={keepingUploads(pipeline?.urlTransform ?? defaultUrlTransform)}
+				{...(pipeline === undefined ? {} : { remarkRehypeOptions: pipeline.remarkRehypeOptions })}
 				rehypePlugins={pipeline === undefined ? rehype : [...pipeline.rehypePlugins, ...rehype]}
 				components={
 					steps

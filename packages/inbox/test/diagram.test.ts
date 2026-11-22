@@ -78,6 +78,15 @@ describe("a drawn diagram", () => {
 		expect(out).toContain('href="#n1"');
 	});
 
+	it("drops xml:base, which points a link beside it somewhere else", () => {
+		const out = cleanSvg(
+			'<svg xmlns="http://www.w3.org/2000/svg"><image id="i" href="#frag" xml:base="https://e.example/"/></svg>',
+		);
+
+		expect(out).not.toMatch(/xml:base|e\.example/);
+		expect(out).toContain('href="#frag"');
+	});
+
 	it("keeps out HTML that would leave the drawing and act on the page", () => {
 		const out = cleanSvg(
 			'<svg xmlns="http://www.w3.org/2000/svg"><g><text>t</text></g><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=https://evil"/><img src="x"/><set attributeName="href" to="https://evil"/></svg>',

@@ -69,6 +69,12 @@ const isHandler = (attribute: Attr) => /^on/i.test(attribute.localName);
 const linksOut = (attribute: Attr) =>
 	attribute.localName.toLowerCase() === "href" && !attribute.value.trim().startsWith("#");
 
+/** The XML namespace: `xml:base` and `xml:space` live in it. */
+const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
+
+/** Whether an attribute is in the XML namespace: `xml:base` changes where a relative link points. */
+const isXml = (attribute: Attr) => attribute.namespaceURI === XML_NAMESPACE;
+
 /**
  * What lets CSS hide a token from a plain scan: an escape, a comment, a CR or a form feed (the browser
  * ends a string at one, where a scanner may not), or a CR written as a character reference.
@@ -180,16 +186,20 @@ const isSvg = (element: Element): element is SVGSVGElement => element.localName 
 
 /**
  * Takes from an element, and from everything in it, what would run, navigate or fetch: elements in a
- * namespace other than the drawing's, or not among `KEPT`; handlers and links out; and from CSS, in
- * `style` elements and every attribute, whatever fetches from elsewhere (`inertCss`), a `style`
- * emptied and an attribute dropped where its CSS can't be read as the browser reads it. Comments and
+ * namespace other than the drawing's, or not among `KEPT`; handlers, links out and every attribute
+ * in the XML namespace (`xml:base`); and from CSS, in `style` elements and every attribute, whatever
+ * fetches from elsewhere (`inertCss`), a `style` emptied and an attribute dropped where its CSS
+ * can't be read as the browser reads it. Comments and
  * processing instructions go, and CDATA becomes plain text: an HTML parser would read any of them as
  * markup. Its attributes and children are copied first: both are live, and taking one out would skip
  * the next.
  */
 const clean = (element: Element, namespace: string | null) => {
 	for (const attribute of Array.from(element.attributes)) {
-		const inert = isHandler(attribute) || linksOut(attribute) ? null : inertCss(attribute.value);
+		const inert =
+			isHandler(attribute) || linksOut(attribute) || isXml(attribute)
+				? null
+				: inertCss(attribute.value);
 
 		if (inert === null) {
 			element.removeAttributeNode(attribute);

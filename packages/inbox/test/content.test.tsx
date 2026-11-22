@@ -64,3 +64,36 @@ describe("code an agent wrote, holding characters that draw nothing", () => {
 		expect(await clipboard()).toBe(`${CODE}\n`);
 	});
 });
+
+describe("an image in an agent's markdown", () => {
+	it("draws a path on the inbox's own origin as its alt text, never as an image", () => {
+		const { container } = render(<Prose text="![x](/api/auth/magic-link/verify?token=t)" />);
+		expect(container.querySelector("img")).toBeNull();
+		expect(container.textContent).toContain("x");
+	});
+
+	it("draws an image from another origin as its alt text, never as an image", () => {
+		const { container } = render(<Prose text="![x](https://e.example/a.png)" />);
+		expect(container.querySelector("img")).toBeNull();
+		expect(container.textContent).toContain("x");
+	});
+
+	it("draws the alt text's unseen characters as their code points", () => {
+		const { container } = render(<Prose text={`![a\u2067b](/x)`} />);
+		expect(container.querySelector("img")).toBeNull();
+		expect(container.textContent).toContain("U+2067");
+		expect(container.textContent).not.toMatch(BIDI);
+	});
+
+	it("still draws an upload's blob image", () => {
+		const { container } = render(<Prose text="![x](blob:https://inbox.example/1b2c)" />);
+		expect(container.querySelector("img")?.getAttribute("src")).toBe(
+			"blob:https://inbox.example/1b2c",
+		);
+	});
+
+	it("still draws a data image", () => {
+		const { container } = render(<Prose text="![x](data:image/png;base64,AAAA)" />);
+		expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+	});
+});
