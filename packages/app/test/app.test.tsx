@@ -112,11 +112,21 @@ const held = <A,>(initial: A) => {
 	};
 };
 
-/** Lets a rejection nobody handled reach the process. */
-const settle = () =>
-	new Promise<void>((resolve) => {
-		setTimeout(resolve, 50);
+/**
+ * Waits for the host's sign-out to have settled, then for one turn of the runtime, which is when it
+ * reports a rejection nobody handled.
+ */
+const settle = async (signOut?: {
+	readonly mock: { readonly results: ReadonlyArray<{ readonly value: unknown }> };
+}) => {
+	for (const { value } of signOut?.mock.results ?? []) {
+		await Promise.resolve(value).catch(() => undefined);
+	}
+
+	await new Promise<void>((resolve) => {
+		setImmediate(resolve);
 	});
+};
 
 const DRAFT = 'loopback.draft.ada.["ada","w-1"].comment';
 
@@ -542,7 +552,7 @@ describe("the header", () => {
 			open(options, "/w/acme/connect");
 			await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
 			await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-			await settle();
+			await settle(signOut);
 			expect(signOut).toHaveBeenCalledOnce();
 			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
 			expect(here()).toBe("/w/acme/connect");
@@ -559,12 +569,12 @@ describe("the header", () => {
 			});
 
 			localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
-			open(options, "/w/acme");
+			open(options, "/w/acme/connect");
 			await user.click(await screen.findByRole("button", { name: "Sign out" }));
-			await settle();
+			await settle(signOut);
 			expect(signOut).toHaveBeenCalledOnce();
 			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
-			expect(here()).toBe("/w/acme");
+			expect(here()).toBe("/w/acme/connect");
 			expect(unhandled).toEqual([]);
 		});
 

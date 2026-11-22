@@ -20,7 +20,8 @@ import { createRoot } from "react-dom/client";
 
 const App = createLoopbackApp({
 	session: {
-		// Who is signed in: undefined while loading, null for nobody.
+		// Who is signed in: undefined while loading, null for nobody. A `signOut` that rejects means
+		// they are still signed in: show them why, and the app keeps their drafts and stays put.
 		useSignedIn: () => {
 			const user = useYourSession();
 			return user === undefined ? undefined : user === null ? null : { name: user.email, signOut };
