@@ -1,6 +1,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { make } from "@loopbacktools/client";
+import { Effect, Option, Stream } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vitest";
 import { fileAtom, whoamiAtom } from "../src/state.ts";
@@ -104,3 +105,27 @@ it("keeps a whoami refused for another reason as a failure, never as no one", as
 	expect(asked).toBe(1);
 	unmount();
 });
+
+/** What the client says of the code that answered whoami, once it has, for a response naming `revision`. */
+const updateAfter = async (revision: string) => {
+	const client = make({
+		baseUrl: "http://loopback.test",
+		token: "token",
+		fetch: async () => Response.json(ADA, { headers: { "Loopback-Revision": revision } }),
+	});
+
+	await Effect.runPromise(client.whoami);
+
+	return await Effect.runPromise(Stream.runHead(client.update));
+};
+
+it("requires an update once a response names a later revision as the server writes it", async () => {
+	expect(await updateAfter("5")).toEqual(Option.some("required"));
+});
+
+it.each(["05", "5.0", "0x5", "5e0", "+5"])(
+	"takes a revision written as %j for no later revision, as no server writes it so",
+	async (revision) => {
+		expect(await updateAfter(revision)).toEqual(Option.some("none"));
+	},
+);

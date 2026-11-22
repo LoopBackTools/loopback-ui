@@ -1,3 +1,4 @@
+import { UNSHARED } from "@loopbacktools/client";
 import type { Ask, Reply, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -44,7 +45,7 @@ const planOf = (text: string, id = "p-retries", title = TITLE): ReviewAsk => ({
 	waiting: true,
 	project: "billing-api",
 	owner: "person-1",
-	...stamped("person-1"),
+	...stamped("person-1", UNSHARED, "person-1", true),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(1),

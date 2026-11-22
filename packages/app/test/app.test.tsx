@@ -33,7 +33,10 @@ const ask = (id: string, question: string): Ask => ({
 	// As the server stamps an ask of Ada's own for her: raised by her agent, shared with no one.
 	raisedBy: { id: "ada" },
 	audience: UNSHARED,
-	permissions: permissionsOf({ owner: "ada", audience: UNSHARED }, { id: "ada", groups: [] }),
+	permissions: permissionsOf(
+		{ owner: "ada", hook: false, audience: UNSHARED },
+		{ id: "ada", groups: [] },
+	),
 	thread: [],
 	createdAt: "2026-11-01T10:00:00.000Z",
 	updatedAt: "2026-11-01T10:00:00.000Z",

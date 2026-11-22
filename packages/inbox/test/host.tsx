@@ -37,16 +37,22 @@ export const noAudience: Pick<
  * What the server stamps on an ask in `owner`'s store as `reader` reads it, its owner unless named:
  * raised by the owner's agent, shared as `audience` says, with no one unless it says, and what the
  * contract's rule lets the reader do with it (`permissionsOf`). The inbox holds only asks shared with
- * its reader, so they are taken to be in the groups it is shared with.
+ * its reader, so they are taken to be in the groups it is shared with. `hook` is whether a hook raised it, a
+ * permission prompt or a plan, which only its owner may answer or ask back on.
  */
-export const stamped = (owner: string, audience: Audience = UNSHARED, reader: string = owner) => {
+export const stamped = (
+	owner: string,
+	audience: Audience = UNSHARED,
+	reader: string = owner,
+	hook = false,
+) => {
 	const groups = [...audience.groups];
 
 	return {
 		raisedBy: { id: owner },
 		audience,
 		permissions: permissionsOf(
-			{ owner, audience: { ...audience, groups } },
+			{ owner, hook, audience: { ...audience, groups } },
 			{ id: reader, groups },
 		),
 	};

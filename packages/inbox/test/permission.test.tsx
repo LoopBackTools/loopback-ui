@@ -1,3 +1,4 @@
+import { UNSHARED } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -35,7 +36,7 @@ const prompt = (id: string, question: string, permission: PermissionRequest): Pe
 	waiting: true,
 	project: "billing-api",
 	owner: "person-zane",
-	...stamped("person-zane"),
+	...stamped("person-zane", UNSHARED, "person-zane", true),
 	client: "claude-code 2.0.31",
 	thread: [],
 	createdAt: minutesAgo(0),
@@ -637,26 +638,25 @@ describe("its dock", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("offers a colleague the box and Ask back, with no Allow, no Deny and no Dismiss, and Ask back ⌘↵ once they write", async () => {
+	it("offers a colleague no move: a permission prompt is shared with them to see, and Ask back is refused", async () => {
 		const user = userEvent.setup();
 		reader = ME;
-		show({ ...deploy, owner: BEA.id, ...stamped(BEA.id, HOOK_AUDIENCE, ME.id), raisedBy: BEA });
+		show({
+			...deploy,
+			owner: BEA.id,
+			...stamped(BEA.id, HOOK_AUDIENCE, ME.id, true),
+			raisedBy: BEA,
+		});
+		expect(await screen.findByText("wrangler deploy --env production")).toBeVisible();
 		await waitFor(() => expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull());
 		expect(screen.queryByRole("button", { name: /Deny/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
-		expect(screen.getByRole("textbox")).toBeVisible();
-		// ⌘↵ answers nothing; once there are words, it asks them back, the colleague's one move.
-		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		expect(sent).toHaveLength(0);
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		// Words and ⌘↵ send nothing: the server would refuse an ask back with ask.denied.
 		await user.type(screen.getByRole("textbox"), "Not on a Friday");
-		expect(screen.getByRole("button", { name: /Ask back/ })).toHaveAttribute(
-			"data-tone",
-			"primary",
-		);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "Not on a Friday" });
+		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		expect(sent).toHaveLength(0);
 	});
 
 	it("keeps every move for the prompt's owner, whoever it is shared with", async () => {

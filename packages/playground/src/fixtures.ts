@@ -17,7 +17,10 @@ const PRIYAS_AUDIENCE = { workspace: true, groups: [], canDecide: false };
 export const OWN = {
 	raisedBy: ME,
 	audience: UNSHARED,
-	permissions: permissionsOf({ owner: ME.id, audience: UNSHARED }, { id: ME.id, groups: [] }),
+	permissions: permissionsOf(
+		{ owner: ME.id, hook: false, audience: UNSHARED },
+		{ id: ME.id, groups: [] },
+	),
 };
 
 /** A moment `minutes` before the playground opened. */
@@ -289,7 +292,7 @@ export const fixtures = (): Fixtures => ({
 			raisedBy: PRIYA,
 			audience: PRIYAS_AUDIENCE,
 			permissions: permissionsOf(
-				{ owner: PRIYA.id, audience: PRIYAS_AUDIENCE },
+				{ owner: PRIYA.id, hook: false, audience: PRIYAS_AUDIENCE },
 				{ id: ME.id, groups: [] },
 			),
 			thread: [],
