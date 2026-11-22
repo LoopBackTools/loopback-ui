@@ -14,6 +14,7 @@ import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
 import { stampLabel } from "../time.ts";
+import { Characters } from "../unseen.tsx";
 import { ActionHead, ClosedSteps } from "./action.tsx";
 import { DenyIcon, PermissionHead, ToolCall } from "./permission.tsx";
 import type { PermissionAsk } from "./permission.tsx";
@@ -157,7 +158,7 @@ function LastWords({ ask, spaced = false }: { readonly ask: KnownAsk; readonly s
 					</span>
 				</p>
 				<p className="text-[17px] leading-7 whitespace-pre-line text-(--loopback-body,#d4d4d8)">
-					{said.words}
+					<Characters words={said.words} />
 				</p>
 			</div>
 		</div>

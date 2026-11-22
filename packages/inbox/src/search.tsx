@@ -21,6 +21,7 @@ import { KindIcon, Waiting } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
+import { Characters } from "./unseen.tsx";
 import { marked, matchedLine, queryStems } from "./words.ts";
 import type { Matched } from "./words.ts";
 
@@ -431,10 +432,12 @@ function Bold({ line, lit = true }: { readonly line: Matched; readonly lit?: boo
 	return placed(line).map((part) =>
 		part.hit ? (
 			<strong key={part.at} className={`font-bold ${lit ? "text-(--loopback-hit,#ffffff)" : ""}`}>
-				{part.text}
+				<Characters words={part.text} />
 			</strong>
 		) : (
-			<span key={part.at}>{part.text}</span>
+			<span key={part.at}>
+				<Characters words={part.text} />
+			</span>
 		),
 	);
 }

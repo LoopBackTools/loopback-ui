@@ -26,6 +26,7 @@ import {
 	waitingOf,
 } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
+import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
@@ -192,7 +193,7 @@ function Row({
 						closed && !selected ? "text-(--loopback-body)" : "text-kumo-default"
 					} ${ask.status === "awaiting_human" ? "font-semibold" : ""}`}
 				>
-					{headline(ask)}
+					<Marked text={headline(ask)} />
 				</span>
 				<span className="flex items-center justify-between gap-3">
 					<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
@@ -455,7 +456,9 @@ function RailItem({
 			delay={150}
 			content={
 				<span className="flex max-w-72 flex-col gap-0.5 py-0.5">
-					<span className="text-[14px] leading-5 font-semibold">{headline(ask)}</span>
+					<span className="text-[14px] leading-5 font-semibold">
+						<Marked text={headline(ask)} />
+					</span>
 					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
 						{metaOf(ask, now)}
 						{waiting === null ? null : (

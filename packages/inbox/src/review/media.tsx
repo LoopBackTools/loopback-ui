@@ -6,13 +6,14 @@ import { use } from "react";
 import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { ShownAsk, useClient } from "../context.tsx";
 import { fileAtom } from "../state.ts";
+import { Characters } from "../unseen.tsx";
 import { pointOf } from "./anchor.ts";
 
 /** A caption under an image, a video or a diagram, as CBS-0's chart has. */
 export function Caption({ children }: { readonly children: string }) {
 	return (
 		<figcaption className="text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
-			{children}
+			<Characters words={children} />
 		</figcaption>
 	);
 }

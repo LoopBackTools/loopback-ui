@@ -29,12 +29,28 @@ export type HastNode =
 	| { readonly type: "raw"; readonly value: string }
 	| { readonly type: "comment" | "doctype" };
 
-/** The words of a node, as they are written: a line break as a new line. Built once, as it recurses. */
+/**
+ * The property of an element drawn in place of a character, naming the character it stands for: a
+ * mark of a character that draws nothing (`markingUnseen`), which shows its code point instead.
+ */
+export const STANDS_FOR = "dataStandsFor";
+
+/**
+ * The words of a node, as they are written: a line break as a new line, and an element drawn in
+ * place of a character (`STANDS_FOR`) as that character, so what copies them copies them as they
+ * came. Built once, as it recurses.
+ */
 export const wordsOf: (node: HastNode) => string = Match.type<HastNode>().pipe(
 	Match.when({ type: "text" }, (text) => text.value),
-	Match.when({ type: "element" }, (element) =>
-		element.tagName === "br" ? "\n" : element.children.map(wordsOf).join(""),
-	),
+	Match.when({ type: "element" }, (element) => {
+		const stands = element.properties[STANDS_FOR];
+
+		if (isString(stands)) {
+			return stands;
+		}
+
+		return element.tagName === "br" ? "\n" : element.children.map(wordsOf).join("");
+	}),
 	Match.orElse(() => ""),
 );
 

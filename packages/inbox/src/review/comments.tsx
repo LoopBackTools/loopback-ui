@@ -4,6 +4,7 @@ import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { isMe, useMe } from "../people.tsx";
 import { BottomSheet } from "../sheet.tsx";
+import { Characters } from "../unseen.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 import { ComposingContext, NoteCard, resolverOf } from "./notes.tsx";
 import { placeOf } from "./rounds.ts";
@@ -262,7 +263,9 @@ function FoldedNote({
 				<DoneMark />
 				<span className="line-clamp-2 min-w-0 text-[14px] leading-5 text-kumo-subtle">
 					{by === undefined ? "Resolved" : `Resolved by ${by}`}:{" "}
-					<span className="text-(--loopback-body,var(--text-color-kumo-default))">{words}</span>
+					<span className="text-(--loopback-body,var(--text-color-kumo-default))">
+						<Characters words={words} />
+					</span>
 				</span>
 			</button>
 			{open ? <NoteCard ask={ask} note={note} draft={draft} column /> : null}

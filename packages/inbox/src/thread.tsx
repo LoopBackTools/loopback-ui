@@ -3,6 +3,7 @@ import type { Entry, QuestionAnswer, Reply } from "@loopbacktools/client";
 import { cantBefore, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
+import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow } from "./hooks.ts";
 import { useMe, whoIs } from "./people.tsx";
@@ -56,7 +57,8 @@ function PersonSaid({
 	return (
 		<div className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-lg bg-kumo-tint px-[18px] py-4">
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
-				{title} <span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
+				<Characters words={title} />{" "}
+				<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
 			</p>
 			{body === undefined ? null : <Prose text={body} className={SAID} />}
 		</div>

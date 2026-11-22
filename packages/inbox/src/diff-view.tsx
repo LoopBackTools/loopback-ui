@@ -224,9 +224,17 @@ function FileDiff({
 			>
 				<Caret open={open} />
 				<span className="min-w-0 truncate text-[16px] leading-6">
-					{file.from === undefined ? null : <span>{file.from} → </span>}
-					<span>{folder}</span>
-					<span className="font-semibold text-kumo-default">{name}</span>
+					{file.from === undefined ? null : (
+						<span>
+							<Characters words={file.from} /> →{" "}
+						</span>
+					)}
+					<span>
+						<Characters words={folder} />
+					</span>
+					<span className="font-semibold text-kumo-default">
+						<Characters words={name} />
+					</span>
 				</span>
 				<span className="shrink-0 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
 					{changedOf(file)}
@@ -342,7 +350,9 @@ export const DiffBlock = memo(function DiffBlock({
 		return (
 			<div className="flex flex-col gap-2">
 				{block.filename === undefined ? null : (
-					<p className="text-[15px] leading-[22px] text-kumo-subtle">{block.filename}</p>
+					<p className="text-[15px] leading-[22px] text-kumo-subtle">
+						<Characters words={block.filename} />
+					</p>
 				)}
 				<PlainCode code={block.diff} />
 			</div>

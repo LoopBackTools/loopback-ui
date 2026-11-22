@@ -25,6 +25,16 @@ describe("code an agent wrote, holding characters that draw nothing", () => {
 		expect(await clipboard()).toBe(COMMAND);
 	});
 
+	it("draws each in an action's message as its code point, and copies the message as it came", async () => {
+		const user = userEvent.setup();
+		render(<Prose text={`1. Tell Sam:\n\n   > Run ${COMMAND} now.`} ticks={NO_TICKS} />);
+		const message = screen.getByRole("figure", { name: "Message" });
+		expect(message.querySelector("p")?.textContent).toBe(`Run ${COMMAND_SHOWN} now.`);
+		expect(message.textContent).not.toMatch(BIDI);
+		await user.click(within(message).getByRole("button", { name: "Copy" }));
+		expect(await clipboard()).toBe(`Run ${COMMAND} now.`);
+	});
+
 	it.each([
 		["a review's", undefined],
 		["a plan's", { title: "Ship it" }],

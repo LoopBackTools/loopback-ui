@@ -18,7 +18,7 @@ import type { Mark } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
-import { Characters } from "./unseen.tsx";
+import { Characters, markingUnseen } from "./unseen.tsx";
 
 /** The code a fenced block holds, without the line break the fence ends it with. */
 const fencedOf = (node: HastElement | undefined): string =>
@@ -401,7 +401,8 @@ const CHECKING = [checking];
  * nothing, the heading its title was taken from is left out, and each link keeps the href its URL
  * transform leaves, exactly as `hiddenLines` measures; its fenced code wraps, so none of it scrolls
  * out of view. In an ask opened from search, the words it looked for are bold (`useHits`), outside
- * code, as a last step `planMarkdown` never takes.
+ * code, as a last step `planMarkdown` never takes. Last of all, and always, each character that
+ * draws nothing, in its words or its inline code, is marked by its code point (`markingUnseen`).
  */
 export function Prose({
 	text,
@@ -460,8 +461,13 @@ export function Prose({
 					? NO_PLUGINS
 					: [marking(marked, QUOTED)];
 
-		// Marked last, once comments have found their words and steps their items.
-		const rehype = looked === "" ? own : [...own, markingWords(new Set(looked.split(" ")))];
+		// Marked last, once comments have found their words and steps their items, and each character
+		// that draws nothing after that, so a comment's quote is found as it was written.
+		const rehype =
+			looked === ""
+				? [...own, markingUnseen]
+				: [...own, markingWords(new Set(looked.split(" "))), markingUnseen];
+
 		// A plan's is drawn as `hiddenLines` measures it, from the one definition both use.
 		const pipeline = title === undefined ? undefined : planMarkdown(title);
 
@@ -505,7 +511,11 @@ export function Prose({
 
 /** The file a block is from, named above it. */
 function FileName({ children }: { readonly children: string }) {
-	return <p className="text-[15px] leading-[22px] text-kumo-subtle">{children}</p>;
+	return (
+		<p className="text-[15px] leading-[22px] text-kumo-subtle">
+			<Characters words={children} />
+		</p>
+	);
 }
 
 /**

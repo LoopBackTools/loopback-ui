@@ -349,7 +349,7 @@ export function PermissionHead({
 			<h1
 				className={`${ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
 			>
-				<Marked text={question} unseen />
+				<Marked text={question} />
 			</h1>
 			{under}
 		</header>

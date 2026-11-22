@@ -22,6 +22,7 @@ import {
 	useMoves,
 	useMyself,
 } from "../people.tsx";
+import { Characters } from "../unseen.tsx";
 import { anchorWords } from "./anchor.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 
@@ -277,7 +278,9 @@ function AnchorLine({
 			<div className="flex items-center gap-2">
 				<PinNumber number={number} mine={mine} />
 				<span className={ON}>
-					{words ?? (block?.type === "image" ? block.caption : undefined) ?? "On the image"}
+					<Characters
+						words={words ?? (block?.type === "image" ? block.caption : undefined) ?? "On the image"}
+					/>
 				</span>
 			</div>
 		);
@@ -291,7 +294,7 @@ function AnchorLine({
 					: "border-(--loopback-quote-edge,var(--color-kumo-line)) text-kumo-subtle"
 			}`}
 		>
-			{words}
+			<Characters words={words} />
 		</p>
 	);
 }
@@ -365,7 +368,9 @@ function Turn({
 		) : (
 			<div className={said}>
 				<Byline avatar={<AgentAvatar />} name={agent} when={age(turn.at, now)} />
-				<p className={words}>{turn.reply}</p>
+				<p className={words}>
+					<Characters words={turn.reply ?? ""} />
+				</p>
 			</div>
 		);
 	}
@@ -379,7 +384,9 @@ function Turn({
 						name={nameOf(turn.by)}
 						when={age(turn.at, now)}
 					/>
-					<p className={words}>{turn.text}</p>
+					<p className={words}>
+						<Characters words={turn.text ?? ""} />
+					</p>
 				</div>
 			) : null}
 			{turn.resolved ? (
@@ -701,7 +708,9 @@ function SentCard({
 
 	const words =
 		first?.author === "human" && hasWords(first.text) ? (
-			<p className={column ? COLUMN_WORDS : WORDS}>{first.text}</p>
+			<p className={column ? COLUMN_WORDS : WORDS}>
+				<Characters words={first.text ?? ""} />
+			</p>
 		) : null;
 
 	const replyBox = writing ? (
@@ -914,7 +923,7 @@ export function DroppedNotice({
 							<p
 								className={`border-l-2 border-(--loopback-quote-edge,var(--color-kumo-line)) pl-2.5 ${ON}`}
 							>
-								{words}
+								<Characters words={words} />
 							</p>
 						)}
 						<p className={WORDS}>{note.text}</p>

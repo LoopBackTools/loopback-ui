@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
+import { STANDS_FOR } from "./hast.ts";
+import type { HastNode, HastRoot } from "./hast.ts";
 
 /**
  * A character that draws nothing and that nothing needs: default-ignorable, but for the joiner and
  * the selectors that shape an emoji. Bidi's controls are among them, which reorder the words around
  * them without drawing themselves, so that a command reads as other than it runs (Trojan Source). A
- * plan's line holding one flags, and wherever a person approves what an agent wrote each draws as its
- * code point (`Characters`).
+ * plan's line holding one flags, and wherever a person reads what an agent or another person wrote
+ * each draws as its code point (`Characters`, `markingUnseen`).
  */
 export const UNSEEN = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
 
@@ -17,49 +18,111 @@ export const codePoint = (character: string): string =>
 export const holdsUnseen = (texts: ReadonlyArray<string | undefined>): boolean =>
 	texts.some((text) => text !== undefined && UNSEEN.test(text));
 
+/** A mark of a character that draws nothing, in the hidden line's style, as plan Raw first drew one. */
+const MARK =
+	"mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)";
+
+/** A run of text as it draws: what shows, as it is, or one character that draws nothing. */
+interface Run {
+	readonly text: string;
+	readonly unseen: boolean;
+	/** Where it starts in the text: a key that stays its own. */
+	readonly at: number;
+}
+
+/** Text in runs: what shows between each character that draws nothing, and each such character. */
+const runsOf = (words: string): ReadonlyArray<Run> => {
+	const runs: Array<Run> = [];
+	let shown = "";
+	let start = 0;
+	let at = 0;
+
+	for (const character of words) {
+		if (UNSEEN.test(character)) {
+			if (shown !== "") {
+				runs.push({ text: shown, unseen: false, at: start });
+			}
+
+			runs.push({ text: character, unseen: true, at });
+			shown = "";
+			start = at + character.length;
+		} else {
+			shown += character;
+		}
+
+		at += character.length;
+	}
+
+	if (shown !== "") {
+		runs.push({ text: shown, unseen: false, at: start });
+	}
+
+	return runs;
+};
+
 /**
- * Text an agent wrote as it is, each character that draws nothing (`UNSEEN`: a bidi control, a tag
- * character, a zero-width space) shown as its code point in the hidden line's style, so nothing a
- * person approves hides one or is reordered by one. The text itself is unchanged: what copies it
- * copies it as it came.
+ * Text an agent or another person wrote, as it is, each character that draws nothing (`UNSEEN`: a
+ * bidi control, a tag character, a zero-width space) shown as its code point in the hidden line's
+ * style, so nothing a person reads hides one or is reordered by one. The text itself is unchanged:
+ * what copies it copies it as it came.
  */
 export function Characters({ words }: { readonly words: string }) {
 	if (!UNSEEN.test(words)) {
 		return words;
 	}
 
-	const parts: Array<ReactNode> = [];
-	let run = "";
-	let at = 0;
+	return (
+		<>
+			{runsOf(words).map((run) =>
+				run.unseen ? (
+					<span key={run.at} className={MARK}>
+						{codePoint(run.text)}
+					</span>
+				) : (
+					run.text
+				),
+			)}
+		</>
+	);
+}
 
-	for (const character of words) {
-		if (UNSEEN.test(character)) {
-			if (run !== "") {
-				parts.push(run);
+/** Text as nodes of the HTML tree: each character that draws nothing a mark that stands for it. */
+const markedNodes = (text: string): Array<HastNode> =>
+	runsOf(text).map((run) =>
+		run.unseen
+			? {
+					type: "element",
+					tagName: "span",
+					properties: { [STANDS_FOR]: run.text, className: MARK.split(" ") },
+					children: [{ type: "text", value: codePoint(run.text) }],
+				}
+			: { type: "text", value: run.text },
+	);
+
+/**
+ * A rehype plugin for markdown an agent or another person wrote: each character that draws nothing,
+ * in its words and its inline code, is drawn as `Characters` draws it, a mark naming its code point
+ * that stands for it (`STANDS_FOR`), so what is copied from the tree (`wordsOf`) is copied as it came.
+ * A fenced block is left as it is: its own box draws it through `Characters`. It runs on what the
+ * page draws alone, never in `planMarkdown`, which `hiddenLines` measures.
+ */
+export const markingUnseen = () => (tree: HastRoot) => {
+	const visit = (element: { children: Array<HastNode> }) => {
+		element.children = element.children.flatMap((child): Array<HastNode> => {
+			if (child.type === "text") {
+				return UNSEEN.test(child.value) ? markedNodes(child.value) : [child];
 			}
 
-			run = "";
-			parts.push(
-				<span
-					key={at}
-					className="mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)"
-				>
-					{codePoint(character)}
-				</span>,
-			);
-		} else {
-			run += character;
-		}
+			if (child.type === "element" && child.tagName !== "pre") {
+				visit(child);
+			}
 
-		at += character.length;
-	}
+			return [child];
+		});
+	};
 
-	if (run !== "") {
-		parts.push(run);
-	}
-
-	return <>{parts}</>;
-}
+	visit(tree);
+};
 
 /** The warning's mark, as D7B-0 draws it. */
 function WarningMark() {
