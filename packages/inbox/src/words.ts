@@ -1,28 +1,18 @@
-import { hasWords, questionKey } from "@loopbacktools/client";
-import type { Ask, Block, Entry, Question } from "@loopbacktools/client";
-import remarkGfm from "remark-gfm";
-import { headline } from "./asks.ts";
-import remarkParse from "remark-parse";
+import { plainLines, questionKey, searchWords, splitWords } from "@loopbacktools/client";
+import type { Ask, Entry, Question, SearchWords } from "@loopbacktools/client";
 import { stemmer } from "stemmer";
-import { unified } from "unified";
+import { headline } from "./asks.ts";
 
 /**
- * Words as the server's search finds them (loopback-server's `core/domain/search.ts`): split where
- * `ftsQuery` splits a query and the index's `unicode61` tokenizer splits what it holds, at anything
- * that isn't a letter, a number or a mark that combines with one; folded as `unicode61` folds them,
- * accents and case aside; and stemmed as FTS5's `porter` tokenizer stems them, so "retries" finds
- * "retry". The UI marks the words a search found with these, and so bolds what the server matched.
+ * Words as the server's search finds them: an ask's words as the contract reads them for the index
+ * (`searchWords`), split where its `unicode61` tokenizer splits them (`splitWords`); folded as
+ * `unicode61` folds them, accents and case aside; and stemmed as FTS5's `porter` tokenizer stems
+ * them, so "retries" finds "retry". The UI marks the words a search found with these, and so bolds
+ * what the server matched.
  */
-
-/** Anything that isn't a letter, a number or a combining mark: where words part. */
-const BETWEEN_WORDS = /[^\p{L}\p{N}\p{M}]+/u;
 
 /** A word: a run of letters, numbers and combining marks. */
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
-
-/** A text's words, as `ftsQuery` splits a query: punctuation and FTS5's own syntax part them. */
-export const splitWords = (text: string): ReadonlyArray<string> =>
-	text.split(BETWEEN_WORDS).filter((word) => word !== "");
 
 /** A word without its accents and in lower case, as `unicode61` holds it (`remove_diacritics`). */
 export const fold = (word: string): string =>
@@ -74,95 +64,9 @@ export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
 	return { parts };
 };
 
-/** A node of markdown's tree, as far as reading its words goes. */
-interface MarkdownNode {
-	readonly type: string;
-	readonly value?: string | undefined;
-	readonly alt?: string | null | undefined;
-	readonly children?: ReadonlyArray<MarkdownNode> | undefined;
-}
-
-/** Markdown's parser, as the inbox draws markdown: CommonMark with GitHub's tables and the rest. */
-const parser = unified().use(remarkParse).use(remarkGfm);
-
-/**
- * The words a node shows, as markdown draws it: its text and code, a link's words, an image's alt,
- * a line break as a space. HTML shows none: the server's `plainText` drops comments and tags, so no
- * word a comment hides is a line, and a tag's words between its two halves stay.
- */
-const shownOf = (node: MarkdownNode): string => {
-	switch (node.type) {
-		case "text":
-		case "inlineCode":
-			return node.value ?? "";
-		case "html":
-		case "footnoteReference":
-			return "";
-		case "break":
-			return " ";
-		case "image":
-		case "imageReference":
-			return node.alt ?? "";
-		default:
-			return (node.children ?? []).map(shownOf).join("");
-	}
-};
-
-/** Whitespace as a reader sees it: each run one space, none at either end. */
-const collapsed = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
-
-/**
- * The lines markdown reads as, block by block, as it is drawn: each paragraph and heading one line,
- * however its source is wrapped, so each list item is one; a table a line a row; code a line a line.
- * HTML, definitions and footnotes, which `plainText` leaves out, give none.
- */
-const blocksOf = (node: MarkdownNode): Array<string> => {
-	switch (node.type) {
-		case "paragraph":
-		case "heading":
-			return [collapsed(shownOf(node))];
-		case "tableRow":
-			return [collapsed((node.children ?? []).map(shownOf).join(" "))];
-		case "code":
-			return (node.value ?? "").split("\n");
-		case "html":
-		case "definition":
-		case "footnoteDefinition":
-		case "thematicBreak":
-			return [];
-		default:
-			return (node.children ?? []).flatMap(blocksOf);
-	}
-};
-
-/** The lines of markdown already read, by its text: a result reads the same asks on every key. */
-const read = new Map<string, ReadonlyArray<string>>();
-
-/** How many markdown texts `read` holds before it starts again. */
-const READ_HELD = 500;
-
-/** Markdown as it reads, a block at a time, as it is drawn: its lines with words in them. */
-const prose = (markdown: string | undefined): ReadonlyArray<string> => {
-	if (markdown === undefined || !hasWords(markdown)) {
-		return [];
-	}
-
-	const held = read.get(markdown);
-
-	if (held !== undefined) {
-		return held;
-	}
-
-	const lines = blocksOf(parser.parse(markdown)).filter(hasWords);
-
-	if (read.size >= READ_HELD) {
-		read.clear();
-	}
-
-	read.set(markdown, lines);
-
-	return lines;
-};
+/** Markdown the person wrote, as it reads, a block a line (`plainLines`): none where there is none. */
+const prose = (markdown: string | undefined): ReadonlyArray<string> =>
+	markdown === undefined ? [] : plainLines(markdown);
 
 /** Whether a reply is the person's own: theirs by name, or in an inbox that names no one. */
 const isMine = (entry: Entry, me: string | undefined): boolean =>
@@ -217,89 +121,35 @@ const answersOf = (ask: Ask, me: string | undefined): ReadonlyArray<string> => {
 	});
 };
 
-/** What one turn of the thread says, as the index holds it: every reply, note and message in it. */
-const turnWords = (entry: Entry): ReadonlyArray<string> => {
-	if (entry.author === "agent") {
-		return [
-			...prose(entry.message),
-			...(entry.notes ?? []).flatMap((move) => prose(move.reply)),
-			...prose(entry.closed),
-		];
+/** An ask's words as the index holds them, read once for each copy of an ask: copies never change. */
+const read = new WeakMap<Ask, SearchWords>();
+
+const wordsOf = (ask: Ask): SearchWords => {
+	const held = read.get(ask);
+
+	if (held !== undefined) {
+		return held;
 	}
 
-	const { reply } = entry;
+	const words = searchWords(ask);
+	read.set(ask, words);
 
-	switch (reply.outcome) {
-		case "answered":
-			return [
-				...reply.answers.flatMap((answer) => [...answer.selected, ...prose(answer.text)]),
-				...prose(reply.comment),
-			];
-		case "approved":
-			return [...prose(reply.comment), ...(reply.notes ?? []).flatMap((note) => prose(note.text))];
-		case "changes_requested":
-			return [
-				...prose(reply.comment),
-				...(reply.notes ?? []).flatMap((note) => prose(note.text)),
-				...(reply.replies ?? []).flatMap((item) => prose(item.text)),
-			];
-		case "done":
-			return prose(reply.note);
-		case "cant_do":
-			return prose(reply.reason);
-		case "follow_up":
-			return prose(reply.question);
-		default:
-			return [];
-	}
-};
-
-/** What a block shows that the index finds by words: markdown as it reads, captions, region labels. */
-const blockWords = (block: Block): ReadonlyArray<string> => {
-	switch (block.type) {
-		case "markdown":
-			return prose(block.text);
-		case "image":
-			return [...prose(block.caption), ...(block.regions ?? []).map((region) => region.label)];
-		case "video":
-		case "diagram":
-			return prose(block.caption);
-		default:
-			return [];
-	}
+	return words;
 };
 
 /**
  * What an ask shows, in the index's order, its title left out: the title carries its own bold. A
- * question ask is titled by its question where it has one (`headline`), which is then left out too.
+ * question ask is titled by its question where it has one (`headline`), whose lines are then left
+ * out too.
  */
-const shownWords = (ask: Ask): ReadonlyArray<string> => {
-	switch (ask.kind) {
-		case "question": {
-			const title = headline(ask);
-
-			return [
-				...prose(ask.prompt.context),
-				...ask.prompt.questions.flatMap((question) => [
-					...(question.header === undefined ? [] : [question.header]),
-					...(question.question === title ? [] : prose(question.question)),
-					...(question.options ?? []).flatMap((option) => [
-						option.label,
-						...prose(option.description),
-					]),
-				]),
-			];
-		}
-
-		case "review":
-			return [...prose(ask.prompt.summary), ...ask.prompt.content.flatMap(blockWords)];
-		case "action":
-			return prose(ask.prompt.steps);
-		case "update":
-			return [...prose(ask.prompt.body), ...(ask.prompt.content ?? []).flatMap(blockWords)];
-		default:
-			return [];
+const shownWords = (ask: Ask, words: SearchWords): ReadonlyArray<string> => {
+	if (ask.kind !== "question") {
+		return words.shown;
 	}
+
+	const title = new Set(plainLines(headline(ask)));
+
+	return words.shown.filter((line) => !title.has(line));
 };
 
 /** A line's sentences: each ends at a full stop, a question mark or an exclamation mark. */
@@ -360,8 +210,9 @@ export const matchedLine = (
 		return undefined;
 	}
 
-	const thread = ask.kind === "unknown" ? [] : ask.thread.toReversed().flatMap(turnWords);
-	const candidates = [...answersOf(ask, me), ...thread, ...shownWords(ask)];
+	const words = wordsOf(ask);
+	const thread = words.turns.toReversed().flat();
+	const candidates = [...answersOf(ask, me), ...thread, ...shownWords(ask, words)];
 
 	for (const candidate of candidates) {
 		for (const line of candidate.split("\n")) {

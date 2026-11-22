@@ -4,13 +4,24 @@ Two React packages, built on the client and on no part of the server.
 
 ## The packages
 
-- **`@loopbacktools/inbox`** is the inbox as components. It exports `InboxProvider`, `Inbox`, the hooks
-  `useClient`, `useInbox`, `useSidebar`, `useAttention`, `useNotifications` and `useMe`, `whoIs`, and the
-  types `InboxNavigation` and `Sidebar`. A host renders `Inbox` inside `InboxProvider` and a
-  `RegistryProvider`, and draws its own header and footer in the list through `Inbox`'s props.
+- **`@loopbacktools/inbox`** is the inbox as components. A host renders `Inbox` inside `InboxProvider`
+  and a `RegistryProvider`, and draws its own header and footer in the list through `Inbox`'s props.
+  It exports (`packages/inbox/src/index.ts`):
+  - `InboxProvider`, `Inbox`, `SearchButton`, and `Sheet` and `Lane` for a host's own sheets;
+  - the hooks `useClient`, `useInbox`, `useSidebar`, `useSearch`, `useAttention`, `useNotifications`,
+    `useNow`, `useMe`, `useWhoami`, `useWhoamiResult` and `useAskWhoamiAgain`;
+  - `askKey` and `headline` for naming an ask, `asker`, `whoIs` and `initials` for naming people,
+    and `buttonTone`;
+  - the types `InboxClient`, `InboxNavigation`, `Sidebar`, `SearchFilter`, `KnownAsk` and
+    `ButtonTone`;
+  - and, from `@loopbacktools/inbox/policy`, the content policy the inbox needs (`INBOX_POLICY`) and
+    the checks a deployment holds its page's policy to.
 - **`@loopbacktools/app`** is the inbox, routed, with its header and pages. It exports
-  `createLoopbackApp(options)`, which gives a component to render; `Page` and `Section` for a
-  deployment's own pages; `connectPath` and `workspacePath`; and the types of its ports.
+  (`packages/app/src/index.ts`) `createLoopbackApp(options)`, which gives a component to render; the
+  parts a deployment draws its own pages with, `Page`, `Section`, `CardPage`, `Notice`, `Row` and
+  `Rows`, `Action`, `ActionLink`, `Actions`, `Field`, `Line`, `Options`, `Select`, `Switch`, `Avatar`,
+  `IconTile`, `WorkspaceTile`, `Mark` and `Wordmark`; and the types of its ports. Its subpaths give
+  the page's head (`/shell`), the Vite preamble (`/vite`) and the base styles (`/styles.css`).
 
 `packages/playground` is private: a Vite app on an in-memory client, for working on the UI without a
 server.
@@ -25,7 +36,13 @@ else from it:
 - **`workspaces`** lists the workspaces the person can open (`useList`), gives the client for one
   (`useClient`), and optionally says which opens first (`usePreferred`) and makes a new one (`create`).
 - **`extensions`** is optional: the deployment's own `pages`, items for the `workspaceMenu` and the
-  `accountMenu`, and a `Banner` above a workspace's inbox.
+  `accountMenu`, a `Banner` above a workspace's inbox, and `useCover`, which draws in place of the ask
+  that would open by itself.
+
+The app's routes are the contract's (`INBOX_ROUTES`: `/w/:space`, `/w/:space/asks/:askId` and
+`/w/:space/connect`), and every link to one is built with its `inboxPath` and `connectPath`, which
+the client re-exports, so a link an agent hands out leads where the app serves. A deployment's own
+page beside a workspace's list names it by `:space`.
 
 The ports are the whole seam. The app holds no sign-in, billing or workspace logic of any deployment.
 
@@ -64,6 +81,19 @@ It fails on:
 A front end of your own needs only `@loopbacktools/client`, and the contract's types, which the client
 is built on. The inbox and the app are optional layers on the client. Between the two, a host that
 wants our inbox's state without our markup uses `InboxProvider` and the hooks, and leaves `Inbox` out.
+
+The inbox and the app restate none of the rules the contract and the client own: they read them, so
+a front end of your own reads the same. The words search finds an ask by and the inbox bolds
+(`searchWords`), a permission prompt's parts and its choices (`toolCallParts`, `ALLOW`, `DENY`,
+`allowsCall`), whether answers fit a question ask (`answersProblem`), what a review showed at a
+version (`contentAt`), an ask's key and its inverse (`askKey`, `refOfKey`), the limits a front end
+checks before it sends (`LIMITS`), the refusal codes (`CODES`), the inbox's paths (`INBOX_ROUTES`,
+`inboxPath`), the commands that connect an agent (`connectCommands`, from the client's `baseUrl`,
+wherever the page is served), and which asks are the person's (`needsYou`, `isSnoozed`) are all the
+contract's or the client's. So is what the inbox holds of an ask: the client's inbox, its lists and
+what its feeds heard past where they stop (`heard`). Only an ask open beside the list that the inbox
+holds none of, archived or older than its lists, is fetched by its owner and id, and only until the
+feeds hear it change.
 
 ## The release line
 

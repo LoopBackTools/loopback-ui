@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPermission, outcomeOf } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
 import { AskList } from "../src/list.tsx";
-import { shownInput } from "../src/kinds/permission.tsx";
 import { Host, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -291,13 +290,14 @@ describe("a permission prompt", () => {
 		expect(screen.getByText(TERMINAL)).toBeVisible();
 	});
 
-	it("shows an array or a bare value whole too, as it isn't an object of fields", () => {
-		expect(shownInput({ tool: "Bash", input: '["ls", "-la"]', cwd: CWD })).toEqual({
-			rows: [],
-			whole: '["ls", "-la"]',
-		});
-		expect(shownInput({ tool: "Bash", input: "42", cwd: CWD })).toEqual({ rows: [], whole: "42" });
-	});
+	it.each(['["ls", "-la"]', "42"])(
+		"shows %s whole too, as it isn't an object of fields",
+		(input) => {
+			show(prompt("p-whole", "Use Bash?", { tool: "Bash", input, cwd: CWD }));
+			expect(screen.getByText(input)).toBeVisible();
+			expect(screen.queryAllByRole("term")).toEqual([]);
+		},
+	);
 
 	it("lists every field of a tool it doesn't know", () => {
 		show(unknownTool);
@@ -308,18 +308,18 @@ describe("a permission prompt", () => {
 	});
 
 	it("takes a field the server would draw as a row where it isn't a string, as the server does", () => {
-		expect(
-			shownInput({
+		show(
+			prompt("p-array", "Use Bash?", {
 				tool: "Bash",
 				input: JSON.stringify({ command: ["wrangler", "deploy"], description: "Deploy" }),
 				cwd: CWD,
 			}),
-		).toEqual({
-			rows: [
-				{ key: "command", value: '["wrangler","deploy"]' },
-				{ key: "description", value: "Deploy" },
-			],
-		});
+		);
+		expect(rows()).toEqual([
+			["command", '["wrangler","deploy"]'],
+			["description", "Deploy"],
+		]);
+		expect(screen.queryByText("Command")).toBeNull();
 	});
 
 	it("wraps every part of the call inside the card, never cutting it or scrolling it sideways", () => {

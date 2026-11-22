@@ -3,12 +3,12 @@ import type { Actor, Ask, AskRef, InboxState, Reply, Update } from "@loopbacktoo
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream, SubscriptionRef } from "effect";
+import type { Types } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
 import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
-import type { Mutable } from "../src/mutable.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience, stamped } from "./host.tsx";
 
@@ -23,7 +23,7 @@ const question = (
 	text: string,
 	raisedBy?: Actor,
 ): Extract<Ask, { readonly kind: "question" }> => {
-	const ask: Mutable<Extract<Ask, { readonly kind: "question" }>> = {
+	const ask: Types.Mutable<Extract<Ask, { readonly kind: "question" }>> = {
 		kind: "question",
 		prompt: { questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }] },
 		id,

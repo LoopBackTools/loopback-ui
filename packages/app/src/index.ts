@@ -18,8 +18,6 @@ export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";
 
-export { connectPath, workspacePath } from "./paths.ts";
-
 export type {
 	CreateWorkspace,
 	ExtensionPage,

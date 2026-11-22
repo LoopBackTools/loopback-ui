@@ -8,7 +8,7 @@ export {
 	useSidebar,
 } from "./context.tsx";
 
-export { askKey, headline, type KnownAsk, needsYou } from "./asks.ts";
+export { askKey, headline, type KnownAsk } from "./asks.ts";
 
 export { Inbox } from "./inbox.tsx";
 

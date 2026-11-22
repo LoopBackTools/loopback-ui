@@ -1,4 +1,5 @@
 import { Tooltip } from "@cloudflare/kumo";
+import { isSnoozed } from "@loopbacktools/client";
 import type { Ask, InboxState } from "@loopbacktools/client";
 import {
 	ChatCircle,
@@ -20,7 +21,6 @@ import {
 	editedAt,
 	headline,
 	isPermission,
-	isSnoozed,
 	outcomeOf,
 	sectionsOf,
 	waitingOf,

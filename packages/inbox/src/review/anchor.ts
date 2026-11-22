@@ -1,4 +1,4 @@
-import { diffFiles } from "@loopbacktools/client";
+import { diffFiles, LIMITS } from "@loopbacktools/client";
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
 import { isString } from "../guards.ts";
@@ -31,9 +31,24 @@ export const pointOf = (
 export const ASIDE = "data-aside";
 
 /**
+ * Words selected for a note, kept to the most Loopback takes of a quote (`LIMITS.quoteLength`): cut
+ * where the last word that fits ends, so what the note is on still reads as words of the block, or at
+ * the limit itself where one word runs past it.
+ */
+const capped = (words: string): string => {
+	if (words.length <= LIMITS.quoteLength) {
+		return words;
+	}
+
+	const end = words.lastIndexOf(" ", LIMITS.quoteLength);
+
+	return words.slice(0, end > 0 ? end : LIMITS.quoteLength);
+};
+
+/**
  * The words selected in `block`, whitespace as a reader sees it (each run one space, none at the
  * ends), when the selection lies inside the block and nothing the inbox drew beside its words is in
- * it. `undefined` otherwise.
+ * it, kept to the most a quote may hold (`capped`). `undefined` otherwise.
  */
 export const quoteIn = (block: HTMLElement, selection: Selection): string | undefined => {
 	if (selection.rangeCount === 0 || selection.isCollapsed) {
@@ -54,7 +69,7 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 
 	const words = selection.toString().replaceAll(/\s+/g, " ").trim();
 
-	return words === "" ? undefined : words;
+	return words === "" ? undefined : capped(words);
 };
 
 /** A number at two digits at least, as a clock writes its minutes and seconds. */

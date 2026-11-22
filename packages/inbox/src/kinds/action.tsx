@@ -2,6 +2,7 @@ import type { ActionAsk, ReplyBody } from "@loopbacktools/client";
 import { Check, Prohibit, Warning } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type { Types } from "effect";
 import { lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import type { Ticks } from "../content.tsx";
@@ -16,7 +17,6 @@ import { useSend } from "../send.ts";
 import { isJsonObject } from "../guards.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { Thread } from "../thread.tsx";
-import type { Mutable } from "../mutable.ts";
 
 /** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
 const STEPS =
@@ -208,7 +208,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	};
 
 	const done = () => {
-		const body: Mutable<Extract<ReplyBody, { readonly outcome: "done" }>> = {
+		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "done" }>> = {
 			outcome: "done",
 			version: ask.version,
 		};

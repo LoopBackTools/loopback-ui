@@ -28,6 +28,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { ComponentType, MouseEvent, ReactNode, RefObject } from "react";
+import type { Types } from "effect";
 import { BlockView, BODY, Prose } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
@@ -61,7 +62,6 @@ import {
 import type { Composing, ReviewLayout } from "../review/notes.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
-import type { Mutable } from "../mutable.ts";
 
 /**
  * Where each video is, a whole second at a time, for its "Comment at" button: only that button
@@ -255,7 +255,7 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	if (verdict.outcome === "approved") {
 		const { notes, ...rest } = verdict;
-		const body: Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
+		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
 
 		if (notes !== undefined) {
 			body.notes = [...notes];
@@ -265,7 +265,10 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	}
 
 	const { notes, replies, ...rest } = verdict;
-	const body: Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = { ...rest };
+
+	const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = {
+		...rest,
+	};
 
 	if (notes !== undefined) {
 		body.notes = [...notes];
@@ -576,7 +579,7 @@ const roundAndComments = (ask: ReviewAsk, tree: NoteTree): RoundAndComments => {
 									: ", all resolved"
 				}`;
 
-	const said: Mutable<RoundAndComments> = {};
+	const said: Types.Mutable<RoundAndComments> = {};
 
 	if (ask.version > 1) {
 		said.round = `Round ${ask.version}`;
@@ -733,7 +736,7 @@ export function Commented({
 		}
 
 		setProblem(null);
-		const composing: Mutable<Composing> = { key: draft.add(on), was: null };
+		const composing: Types.Mutable<Composing> = { key: draft.add(on), was: null };
 
 		if (file !== undefined) {
 			composing.file = file;
@@ -751,7 +754,7 @@ export function Commented({
 		(number: number, block: Block) =>
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
 			const path = filesOf(block)[file];
-			const sided: Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
+			const sided: Types.Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
 
 			if (block.type === "diff") {
 				sided.side = side;
@@ -874,7 +877,7 @@ export function Commented({
 		const byId = new Map(open.map((each) => [each.id, each]));
 		const marked = lineMarks[index];
 		const picked = linePicks[index];
-		const hooks: Mutable<BlockHooks> = {};
+		const hooks: Types.Mutable<BlockHooks> = {};
 
 		if (marked !== undefined) {
 			hooks.marked = marked;
@@ -905,7 +908,7 @@ export function Commented({
 
 			hooks.onSpot = (spot) => {
 				const region = block.type === "image" ? regionAt(block, spot) : undefined;
-				const at: Mutable<Anchor> = { block: number, point: spot };
+				const at: Types.Mutable<Anchor> = { block: number, point: spot };
 
 				if (region !== undefined) {
 					at.region = region.id;

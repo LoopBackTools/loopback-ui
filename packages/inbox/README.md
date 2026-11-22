@@ -17,7 +17,7 @@ how your app moves between asks:
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
 import { Inbox, InboxProvider } from "@loopbacktools/inbox";
-import { type AskRef, make } from "@loopbacktools/client";
+import { type AskRef, inboxPath, make } from "@loopbacktools/client";
 import { useMemo } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -26,8 +26,9 @@ function Asks({ workspace }: { readonly workspace: string }) {
 	const [search] = useSearchParams();
 	const owner = search.get("owner");
 	const navigate = useNavigate();
-	// An ask by its id and its owner, the person whose store holds it: ids are unique only there.
-	const pathOf = (ask: AskRef) => `/w/${workspace}/asks/${ask.id}?owner=${ask.owner}`;
+	// An ask by its id and its owner, the person whose store holds it: ids are unique only there. The
+	// contract's paths (`INBOX_ROUTES`), each part encoded, as the server's links to asks are.
+	const pathOf = (ask: AskRef) => inboxPath(workspace, ask);
 	// A client per workspace: hand over another, and the inbox follows that one instead.
 	const client = useMemo(
 		() => make({ baseUrl: location.origin, token: () => tokenFor(workspace) }),
@@ -37,7 +38,7 @@ function Asks({ workspace }: { readonly workspace: string }) {
 		<InboxProvider client={client}>
 			<Inbox
 				selected={askId === undefined || owner === null ? null : { id: askId, owner }}
-				onSelect={(ask) => navigate(ask === null ? `/w/${workspace}` : pathOf(ask))}
+				onSelect={(ask) => navigate(ask === null ? inboxPath(workspace) : pathOf(ask))}
 				hrefFor={pathOf}
 			/>
 		</InboxProvider>
@@ -144,9 +145,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   folded and stemmed as its FTS5 `porter unicode61` tokenizer is), its project, date and how it
   ended, or Archived. A search by words comes in one page, the best matches first; a list without
   words, as Recent's "Show all N" opens (Closed, no words), comes a page at a time as the person
-  scrolls. A result opens by its id, though the inbox's lists don't hold it, and while search stays
-  open, the ask opened from it marks the words searched for: in its title, its markdown (code aside)
-  and a question's labels, choices and answers.
+  scrolls. Each result shows the ask as the inbox holds it, where it does, so it moves as the feeds
+  hear it change. A result opens as the search found it, though the inbox's lists don't hold it, and
+  while search stays open, the ask opened from it marks the words searched for: in its title, its
+  markdown (code aside) and a question's labels, choices and answers.
 - `useSearch()` is that search's state, for controls of your own: `open`, `start(from?)` to open it
   afresh, filtered (`"all"`, `"open"` or `"closed"`, `SearchFilter`) and with words, and `close()`.
   Outside an `Inbox` it is closed and does nothing.
@@ -164,10 +166,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   settings can undo.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
-  `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's.
-  `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and the tab's
-  count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the inbox's
-  words; `initials(name)` is an avatar's.
+  `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
+  client's `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and
+  the tab's count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the
+  inbox's words; `initials(name)` is an avatar's.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', once Loopback says. A whoami that never reached

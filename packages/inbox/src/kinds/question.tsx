@@ -1,5 +1,5 @@
 import { Loader, Text } from "@cloudflare/kumo";
-import { hasWords, plainText, questionKey } from "@loopbacktools/client";
+import { answersProblem, hasWords, plainText, questionKey } from "@loopbacktools/client";
 import type {
 	Choice,
 	Question,
@@ -11,6 +11,7 @@ import { PaperPlaneRight } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
 import { use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
+import type { Types } from "effect";
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
@@ -34,7 +35,6 @@ import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
 import type { Json, JsonObject } from "../json.ts";
 import { buttonTone } from "../tone.ts";
-import type { Mutable } from "../mutable.ts";
 
 /** What the person has picked and written for one question, and not yet sent. */
 export interface AnswerDraft {
@@ -63,8 +63,9 @@ const keptAnswers = (kept: Json) => {
 			// What the answer kept, where it is an object: an array keeps neither.
 			const { selected, text }: JsonObject = isJsonObject(value) ? value : {};
 
+			// Each choice once, as the person sees it ticked and Loopback takes it.
 			const draft: AnswerDraft = {
-				selected: Array.isArray(selected) ? selected.filter(isString) : [],
+				selected: Array.isArray(selected) ? [...new Set(selected.filter(isString))] : [],
 				text: isString(text) ? text : "",
 			};
 
@@ -676,7 +677,7 @@ function Answering({
 	const keys = questions.map((question, index) => questionKey(question, index));
 	const [drafts, setDrafts] = useDraft(draftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
 	const [comment, setComment] = useDraft(draftKey(ask, "comment"), keptText, "");
-	const { sending, error, send } = useSend(ask, onReplied);
+	const { sending, error, send, refuse } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	// Someone it is shared with answers only where its audience lets them decide, and never
 	// dismisses it: their choices are then shown, not picked.
@@ -684,14 +685,15 @@ function Answering({
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
-	const ready = answers.length === questions.length;
+	// Whether the answers fit the questions, as Loopback holds a reply to them (`answersProblem`).
+	const ready = answersProblem(questions, answers) === null;
 	const words = comment.trim();
 	const commentBox = useRef<HTMLTextAreaElement | null>(null);
 	const wide = useWide();
 	const id = useId();
 
 	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): ReplyBody => {
-		const body: Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
+		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
 			outcome: "answered",
 			version: ask.version,
 			answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
@@ -709,11 +711,22 @@ function Answering({
 		setComment("");
 	};
 
-	const sendAll = async () => {
-		if (await send("send", answeredWith(answers))) {
+	/** Sends answers that fit the questions; of any that don't, says why, as Loopback would refuse them. */
+	const sendAnswers = async (key: string, answering: ReadonlyArray<QuestionAnswer>) => {
+		const problem = answersProblem(questions, answering);
+
+		if (problem !== null) {
+			refuse(problem);
+
+			return;
+		}
+
+		if (await send(key, answeredWith(answering))) {
 			clear();
 		}
 	};
+
+	const sendAll = () => sendAnswers("send", answers);
 
 	const askBack = async () => {
 		if (words === "") {
@@ -835,11 +848,7 @@ function Answering({
 		if (several) {
 			fold(key);
 		} else {
-			void send(label, answeredWith(answersOf(questions, next))).then((went) => {
-				if (went) {
-					clear();
-				}
-			});
+			void sendAnswers(label, answersOf(questions, next));
 		}
 	};
 

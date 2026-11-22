@@ -1,19 +1,19 @@
 import { DatePicker, DropdownMenu } from "@cloudflare/kumo";
 import { Popover } from "@cloudflare/kumo/primitives/popover";
+import { isSnoozed } from "@loopbacktools/client";
 import type { ApiError, Ask } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
+import type { Types } from "effect";
 import { useId, useRef, useState } from "react";
-import { isSnoozed, waitingOf } from "./asks.ts";
+import { waitingOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
-import { useRemember } from "./known.ts";
 import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { snoozeChoices, untilLabel } from "./time.ts";
 import { WaitingDot } from "./waiting.tsx";
-import type { Mutable } from "./mutable.ts";
 
 /** The clock the boards draw on Snooze, on its button and in the phone's bar. */
 function Clock({ size, stroke }: { readonly size: number; readonly stroke: number }) {
@@ -116,13 +116,9 @@ interface Moves {
 	readonly wake: () => Promise<boolean>;
 }
 
-/**
- * Snoozes and wakes `ask`. The ask each call answers with is remembered (`useRemember`), so the card
- * shows it snoozed or awake at once, before the feed hears of it.
- */
+/** Snoozes and wakes `ask`: the card shows it snoozed or awake as the inbox's feeds hear of it. */
 const useMoves = (ask: KnownAsk): Moves => {
 	const client = useClient();
-	const remember = useRemember();
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 
@@ -133,8 +129,6 @@ const useMoves = (ask: KnownAsk): Moves => {
 		setBusy(false);
 
 		if (Exit.isSuccess(exit)) {
-			remember([exit.value]);
-
 			return true;
 		}
 
@@ -516,7 +510,7 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	const me = useMe();
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
-	const said: Mutable<Pick<Parts, "until" | "note">> = {};
+	const said: Types.Mutable<Pick<Parts, "until" | "note">> = {};
 
 	if (isSnoozed(ask, now) && ask.snoozedUntil !== undefined) {
 		said.until = `Until ${untilLabel(ask.snoozedUntil, new Date(now))}`;

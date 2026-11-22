@@ -3,7 +3,6 @@ import type { ApiError, AskRef, InboxState, LoopbackApi } from "@loopbacktools/c
 import { Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
-import { askKey, refOfKey } from "./asks.ts";
 
 /** The client the inbox reads and answers through: revision 4's, with the pages of its lists. */
 export type InboxClient = LoopbackApi;
@@ -162,6 +161,17 @@ type Shown = (
 const uploads = new WeakMap<InboxClient, Shown>();
 
 /**
+ * An upload as `fileAtom` keeps it: its id, and the owner and id of the ask that shows it. Compared
+ * by what it holds, as `Atom.family` compares its keys, so the same upload shown by the same ask is
+ * one atom however often it is asked for.
+ */
+interface Upload {
+	readonly uploadId: string;
+	readonly owner: string;
+	readonly id: string;
+}
+
+/**
  * An uploaded file as an object URL, released when nothing shows it any more, its download called off
  * then if Loopback has yet to answer it: an image, a choice's picture or a video alike. Each is read
  * from the store of the ask that shows it, so it is kept by both: the same upload id in two people's
@@ -176,16 +186,11 @@ export const fileAtom = (client: InboxClient): Shown => {
 		return held;
 	}
 
-	const family = Atom.family((key: string) => {
-		// SAFETY: `shown` below makes every key, the JSON of an ask's key and an upload's id.
-		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of a key not of that pair, which this reads as it is
-		const [ask, uploadId] = JSON.parse(key) as [string, string];
-		const shownBy = refOfKey(ask);
-
+	const family = Atom.family(({ uploadId, owner, id }: Upload) => {
 		// Only making the URL is held from interruption, as `acquireRelease` holds what it acquires, so a
 		// URL made is always revoked; the download is not, and nothing showing the file calls it off.
 		return Atom.make(
-			Effect.flatMap(client.file(uploadId, shownBy), (blob) =>
+			Effect.flatMap(client.file(uploadId, { id, owner }), (blob) =>
 				Effect.acquireRelease(
 					Effect.sync(() => URL.createObjectURL(blob)),
 					(url) => Effect.sync(() => URL.revokeObjectURL(url)),
@@ -194,7 +199,7 @@ export const fileAtom = (client: InboxClient): Shown => {
 		);
 	});
 
-	const shown: Shown = (uploadId, shownBy) => family(JSON.stringify([askKey(shownBy), uploadId]));
+	const shown: Shown = (uploadId, { owner, id }) => family({ uploadId, owner, id });
 	uploads.set(client, shown);
 
 	return shown;

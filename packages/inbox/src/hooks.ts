@@ -1,7 +1,8 @@
+import { isSnoozed, needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { askKey, isSnoozed, needsYou, refOf } from "./asks.ts";
+import { askKey, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -54,19 +55,16 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 	return top === undefined ? null : refOf(top);
 };
 
-/** The asks the person's own agents raised: what "Mine" shows. */
+/** The asks the person's own agents raised, which their store holds (`owner`): what "Mine" shows. */
 export const onlyMine = (inbox: InboxState, me: string): InboxState => {
-	const mine = (ask: Ask) => ask.raisedBy?.id === me;
+	const mine = (ask: Ask) => ask.owner === me;
 
 	return { ...inbox, open: inbox.open.filter(mine), recent: inbox.recent.filter(mine) };
 };
 
 /** Whether anyone else's agents have asked here; only then is there a "Mine" to pick. */
 export const shared = (inbox: InboxState, me: string | undefined): boolean =>
-	me !== undefined &&
-	[...inbox.open, ...inbox.recent].some(
-		(ask) => ask.raisedBy !== undefined && ask.raisedBy.id !== me,
-	);
+	me !== undefined && [...inbox.open, ...inbox.recent].some((ask) => ask.owner !== me);
 
 /** Which asks the list shows. */
 export type Filter = "all" | "mine";

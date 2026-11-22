@@ -441,18 +441,20 @@ describe("archiving", () => {
 		const inbox = feed([answered]);
 		showInbox(inbox, "q9");
 		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.url).toMatch(/\/asks\/q9\/archive\?owner=person-zane$/);
 		expect(sent[0]?.method).toBe("POST");
-		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
-		// The feed hears of it, and the ask leaves Recent; it stays open all the same.
+		// The feed hears of it, and the ask leaves Recent and everything the feed holds; it stays open
+		// all the same, as the archive answered, with nothing fetched.
 		act(() =>
 			Effect.runSync(
 				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
 			),
 		);
+		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
-		expect(screen.getByRole("button", { name: "Unarchive" })).toBeVisible();
 		expect(screen.getByText("Archived")).toBeVisible();
+		expect(sent).toHaveLength(1);
 	});
 
 	it("follows the inbox once it hears the ask change again, as after an unarchive elsewhere", async () => {
@@ -462,12 +464,13 @@ describe("archiving", () => {
 		const inbox = feed([answered]);
 		showInbox(inbox, "q9");
 		await user.click(await screen.findByRole("button", { name: "Archive" }));
-		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
+		await waitFor(() => expect(sent).toHaveLength(1));
 		act(() =>
 			Effect.runSync(
 				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
 			),
 		);
+		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
 		// Unarchived on another device: back in Recent, a copy that last changed when this one did.
 		act(() =>
 			Effect.runSync(
@@ -734,8 +737,8 @@ describe("an open ask older than the inbox's first page", () => {
 		act(() => FeedSocket.of("own").frame({ type: "ask.updated", ask: changed }));
 		expect(await screen.findByText("Which region first, now Dublin is open?")).toBeVisible();
 		expect(screen.queryByText("Which region first?")).toBeNull();
-		// Once to open it, and once for the change the feed heard.
-		expect(fetched).toBe(2);
+		// Once to open it: the change is what the feed heard, past where the lists stop.
+		expect(fetched).toBe(1);
 	});
 
 	it("shows it closed, with no dock, once the agent closes it, and fetches it no more", async () => {

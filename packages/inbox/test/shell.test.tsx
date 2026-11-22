@@ -142,7 +142,7 @@ describe("search's results", () => {
 		expect(within(results).queryByText("Agent waiting")).toBeNull();
 	});
 
-	it("follow a reply the person sent, before the feed hears of it", async () => {
+	it("follow a reply the person sent, as the feed hears of it", async () => {
 		found = [neon];
 		replied = (ask) => (ask.kind === "question" ? answeredOf(ask) : ask);
 		const ref = inboxOf([neon]);
@@ -164,6 +164,8 @@ describe("search's results", () => {
 		render(view({ id: "q-neon", owner: ME.id }));
 		const results = await searchFor(user, "neon");
 		await user.click(screen.getByRole("button", { name: /^1 ?Yes/ }));
+		expect(within(results).getByText("Agent waiting")).toBeVisible();
+		moved(ref, { status: "live", open: [], recent: [answeredOf(neon)], heard: new Map() });
 		await waitFor(() => expect(within(results).getByText("Answered")).toBeVisible());
 	});
 

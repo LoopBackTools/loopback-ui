@@ -306,6 +306,9 @@ importers:
       '@loopbacktools/client':
         specifier: file:../../vendor/loopbacktools-client-0.8.0-dev.0.r4.g183f2f5.tgz
         version: file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g183f2f5.tgz(effect@4.1.4)
+      '@loopbacktools/contract':
+        specifier: file:../../vendor/loopbacktools-contract-0.8.0-dev.0.r4.g183f2f5.tgz
+        version: file:vendor/loopbacktools-contract-0.8.0-dev.0.r4.g183f2f5.tgz(effect@4.1.4)
       '@loopbacktools/inbox':
         specifier: workspace:*
         version: link:../inbox

@@ -271,6 +271,24 @@ describe("commenting on a review", () => {
 		});
 	});
 
+	it("keeps a quote to the most words Loopback takes, ending where a word does", async () => {
+		const user = userEvent.setup();
+		const words = Array.from({ length: 240 }, (_, at) => `word${at}`).join(" ");
+		show({
+			...review,
+			prompt: { ...review.prompt, content: [{ type: "markdown", text: words }] },
+		});
+		selectText(words);
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Too long to quote whole.");
+		await requestChanges(user);
+		const { quote = "" } = lastNote().on;
+		expect(words.length).toBeGreaterThan(1000);
+		expect(quote.length).toBeLessThanOrEqual(1000);
+		expect(quote.length).toBeGreaterThan(990);
+		expect(words.startsWith(`${quote} `)).toBe(true);
+	});
+
 	it("comments on lines of code by the numbers the block shows", async () => {
 		const user = userEvent.setup();
 		show();

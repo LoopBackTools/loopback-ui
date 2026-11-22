@@ -1,12 +1,14 @@
 import { ApiError } from "@loopbacktools/client";
-import type { ReplyBody } from "@loopbacktools/client";
+import type { CODES, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Exit } from "effect";
+import type { Types } from "effect";
 import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
-import { useRemember } from "./known.ts";
-import type { Mutable } from "./mutable.ts";
+
+/** What Loopback refuses a reply with when the agent changed the ask before it landed. */
+const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
 
 /**
  * Why a reply didn't go through, in the person's terms. The agent changed the ask before it landed;
@@ -14,7 +16,7 @@ import type { Mutable } from "./mutable.ts";
  * sent again. Whichever it was, the agent has nothing yet.
  */
 const failureOf = (cause: unknown): Failure => {
-	if (cause instanceof ApiError && cause.status === 409 && cause.code === "ask.changed") {
+	if (cause instanceof ApiError && cause.status === 409 && cause.code === CHANGED) {
 		return {
 			title: "It changed before your answer landed",
 			description: "Look at what changed, then send again.",
@@ -73,7 +75,6 @@ export interface Sending {
  */
 export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
 	const client = useClient();
-	const remember = useRemember();
 	const [sending, setSending] = useState<string | null>(null);
 	const held = use(FailureContext);
 	const [own, setOwn] = useState<Shown | null>(null);
@@ -86,9 +87,6 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		setSending(null);
 
 		if (Exit.isSuccess(exit)) {
-			// The ask as the reply left it, for search's rows and a card shown outside the lists, before
-			// the feed hears of it.
-			remember([exit.value]);
 			onSent();
 
 			return true;
@@ -100,7 +98,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	};
 
 	const refuse = (title: string) => {
-		const refused: Mutable<Shown> = { failure: { title } };
+		const refused: Types.Mutable<Shown> = { failure: { title } };
 
 		if (about !== undefined) {
 			refused.about = about;

@@ -1,9 +1,10 @@
 import { DropdownMenu, Loader } from "@cloudflare/kumo";
-import { useAtomValue } from "@effect/atom-react";
+import { LIMITS, PAGE_SIZE } from "@loopbacktools/client";
 import type { Ask, AskPage } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Match } from "effect";
-import { use, useCallback, useEffect, useId, useRef, useState } from "react";
+import type { Types } from "effect";
+import { use, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { askKey, headline, outcomeOf } from "./asks.ts";
 import {
 	AskLink,
@@ -16,25 +17,20 @@ import {
 import type { SearchFilter } from "./context.tsx";
 import { placed } from "./hits.tsx";
 import { useNow, useWide } from "./hooks.ts";
-import { knownAtom, shownCopy, useListed, useRemember } from "./known.ts";
 import { KindIcon, Waiting } from "./list.tsx";
 import { useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
 import { marked, matchedLine, queryStems } from "./words.ts";
 import type { Matched } from "./words.ts";
-import type { Mutable } from "./mutable.ts";
 
 export { type SearchFilter, useSearch } from "./context.tsx";
 
 /** How long typing waits after the last key before it searches. */
 const WAIT = 200;
 
-/** How many asks a page of results holds. */
-const PAGE = 50;
-
-/** The most a query may hold, as the server takes it. */
-const LONGEST_QUERY = 500;
+/** How many asks a page of results holds: a page's worth, as the server pages its lists. */
+const PAGE = PAGE_SIZE;
 
 /** The magnifier EJ6-0 draws, in the header and in the field. */
 function Magnifier({ size, stroke }: { readonly size: number; readonly stroke: number }) {
@@ -118,7 +114,7 @@ const requestOf = (
 		return null;
 	}
 
-	const request: Mutable<Request> = {};
+	const request: Types.Mutable<Request> = {};
 
 	if (words !== "") {
 		request.query = words;
@@ -158,8 +154,7 @@ const nextOf = (page: AskPage) =>
 	page.nextBefore === undefined ? {} : ({ next: page.nextBefore } as const);
 
 /**
- * The asks a request finds: the first page once the request changes, and each next one by `more`,
- * each remembered (`useRemember`) so a result opens by its id though the inbox's lists don't hold it.
+ * The asks a request finds: the first page once the request changes, and each next one by `more`.
  * What the last request found stays on screen, `fresh` false, while the next one's page is on its way.
  * A page still on its way once the person has searched again, or closed search, is called off, and
  * what it found is dropped: a page of an earlier search never joins a later one's, though the same
@@ -167,7 +162,6 @@ const nextOf = (page: AskPage) =>
  */
 const useFound = (request: Request | null) => {
 	const client = useClient();
-	const remember = useRemember();
 	const key = request === null ? null : JSON.stringify(request);
 	const [found, setFound] = useState<Found | null>(null);
 	// The next page on its way, called off with the first page it carries on from.
@@ -196,7 +190,6 @@ const useFound = (request: Request | null) => {
 				return;
 			}
 
-			remember(exit.value.items);
 			setFound({ request: key, items: exit.value.items, ...nextOf(exit.value) });
 		});
 
@@ -204,7 +197,7 @@ const useFound = (request: Request | null) => {
 			asking.abort();
 			paging.current?.abort();
 		};
-	}, [key, client, remember]);
+	}, [key, client]);
 
 	const more = useCallback(() => {
 		if (found?.request !== key || found.paging === true || found.next === undefined) {
@@ -232,14 +225,13 @@ const useFound = (request: Request | null) => {
 			}
 
 			const held = new Set(items.map(askKey));
-			remember(exit.value.items);
 			setFound({
 				request: asked,
 				items: [...items, ...exit.value.items.filter((ask) => !held.has(askKey(ask)))],
 				...nextOf(exit.value),
 			});
 		});
-	}, [found, key, client, remember]);
+	}, [found, key, client]);
 
 	return key === null
 		? { found: null, fresh: false, more }
@@ -573,14 +565,23 @@ const projectsOf = (asks: ReadonlyArray<Ask>): ReadonlyArray<string> =>
  * next loading as the end of the results comes on screen. Escape, or Cancel on a phone, closes it.
  */
 export function SearchPanel() {
-	const { from, close, query, setQuery, setOpened } = use(SearchContext);
+	const { from, close, query, setQuery, setOpened, shown } = use(SearchContext);
 	const wide = useWide();
 	const inbox = useInbox();
 	const now = useNow();
 	const { selected } = useNavigation();
 	const selectedKey = selected === null ? null : askKey(selected);
-	const known = useAtomValue(knownAtom(useClient()));
-	const listed = useListed();
+
+	// Every ask the inbox holds, by key: in its lists, or heard of by its feeds past where they stop.
+	const held = useMemo(
+		() =>
+			new Map([
+				...inbox.heard,
+				...[...inbox.open, ...inbox.recent].map((ask) => [askKey(ask), ask] as const),
+			]),
+		[inbox],
+	);
+
 	const field = useRef<HTMLInputElement>(null);
 	const [text, setText] = useState(from.query ?? "");
 	const [filter, setFilter] = useState<SearchFilter>(from.filter ?? "all");
@@ -637,7 +638,7 @@ export function SearchPanel() {
 				aria-label="Search"
 				placeholder="Search"
 				value={text}
-				maxLength={LONGEST_QUERY}
+				maxLength={LIMITS.queryLength}
 				onChange={(event) => setText(event.target.value)}
 				onKeyDown={(event) => {
 					// Enter is the field's: ⌘↵ here never makes the open ask's main move.
@@ -675,10 +676,12 @@ export function SearchPanel() {
 		</div>
 	);
 
-	// Each result as its card would show it (`shownCopy`): the inbox's copy as the feed moves it, or
-	// the copy the page last met, as a reply's answer or an archive since the result came.
+	// Each result as its card shows it (`useAskFor`): the inbox's copy where it holds one, which its
+	// feeds keep as they hear every reply, snooze and archive; the card's, for the ask it shows; or
+	// else as the search found it.
 	const results = (found?.items ?? []).map(
-		(ask) => shownCopy(listed.get(askKey(ask)), known.get(askKey(ask)) ?? ask) ?? ask,
+		(ask) =>
+			held.get(askKey(ask)) ?? (shown !== undefined && askKey(shown) === askKey(ask) ? shown : ask),
 	);
 
 	// A page on its way: the request's first, while the last request's results stay, or its next.
@@ -747,7 +750,7 @@ export function SearchPanel() {
 									selected={askKey(ask) === selectedKey}
 									now={now}
 									wide={wide}
-									onOpen={() => setOpened(askKey(ask))}
+									onOpen={() => setOpened(ask)}
 								/>
 							))}
 						</ol>

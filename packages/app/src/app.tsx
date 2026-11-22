@@ -1,6 +1,7 @@
 import { LinkProvider, Loader } from "@cloudflare/kumo";
 import type { LinkComponentProps } from "@cloudflare/kumo";
 import { useAtomValue } from "@effect/atom-react";
+import { connectCommands, INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { AskRef, LoopbackApi } from "@loopbacktools/client";
 import { Inbox, InboxProvider, useAskWhoamiAgain, useWhoamiResult } from "@loopbacktools/inbox";
 import { Option } from "effect";
@@ -24,7 +25,7 @@ import { CardPage } from "./card-page.tsx";
 import { Action, ActionLink } from "./controls.tsx";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
-import { safeNext, workspacePath } from "./paths.ts";
+import { safeNext } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
 
 function Waiting() {
@@ -150,9 +151,6 @@ function PersonOnly({
 	});
 }
 
-/** Installs the Claude Code plugin, which holds only hooks: one command for every deployment. */
-const PLUGIN_INSTALL = "claude plugin install loopback --marketplace LoopBackTools/loopback";
-
 /** How agents sign in to a client's deployment, as its server says. */
 const agentSignInAtom = Atom.family((client: LoopbackApi) => Atom.make(client.agentSignIn));
 
@@ -165,7 +163,11 @@ function Hint({ children }: { readonly children: ReactNode }) {
 	);
 }
 
-/** How to connect an agent to a workspace, as the server says its agents sign in. */
+/**
+ * How to connect an agent to a workspace, as the server says its agents sign in: the commands that
+ * connect one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
+ * is not always where this page is.
+ */
 function Connect({
 	workspace,
 	client,
@@ -179,13 +181,16 @@ function Connect({
 		return <Waiting />;
 	}
 
-	const { origin } = window.location;
-	const mcp = `${origin}/mcp`;
 	const oauth = AsyncResult.isSuccess(signIn) && signIn.value === "oauth";
+
+	const { mcp, addServer, installPlugin, llmsTxt } = connectCommands(
+		client.baseUrl,
+		oauth ? "oauth" : "token",
+	);
 
 	return (
 		<Page
-			back={{ to: workspacePath(workspace), label: "Back to the inbox" }}
+			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
 			title="Connect an agent"
 			description={
 				oauth
@@ -194,27 +199,20 @@ function Connect({
 			}
 		>
 			<Section title="Claude Code">
-				<CopyBox
-					command
-					text={
-						oauth
-							? `claude mcp add --scope user --transport http loopback ${mcp}`
-							: `claude mcp add --scope user --transport http loopback ${mcp} --header "Authorization: Bearer $LOOPBACK_TOKEN"`
-					}
-				/>
+				<CopyBox command text={addServer} />
 				<Hint>
 					{oauth
 						? "Then run /mcp in Claude Code and sign in when it asks."
 						: "With the token in LOOPBACK_TOKEN, in the shell you run it from."}
 				</Hint>
-				<CopyBox command text={PLUGIN_INSTALL} />
+				<CopyBox command text={installPlugin} />
 				<Hint>
 					Then install the plugin, so every question comes here without your having to ask for it.
 					It needs nothing else.
 				</Hint>
 			</Section>
 			<Section title="Or have your agent do it">
-				<CopyBox text={`Connect yourself to Loopback as ${origin}/llms.txt says.`} />
+				<CopyBox text={`Connect yourself to Loopback as ${llmsTxt} says.`} />
 				<Hint>
 					{oauth
 						? "Paste this to your agent. It sets up what it can, and tells you when to sign in."
@@ -314,7 +312,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const workspace = list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id;
 
 		if (workspace !== undefined) {
-			return <Navigate to={workspacePath(workspace)} replace />;
+			return <Navigate to={inboxPath(workspace)} replace />;
 		}
 
 		return (
@@ -338,7 +336,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 						create={create}
 						open={making}
 						onOpenChange={setMaking}
-						onMade={(id) => void navigate(workspacePath(id))}
+						onMade={(id) => void navigate(inboxPath(id))}
 					/>
 				)}
 			</>
@@ -371,11 +369,11 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const navigate = useNavigate();
 
 		const onSelect = useCallback(
-			(ask: AskRef | null) => void navigate(workspacePath(workspace, ask ?? undefined)),
+			(ask: AskRef | null) => void navigate(inboxPath(workspace, ask ?? undefined)),
 			[navigate, workspace],
 		);
 
-		const hrefFor = useCallback((ask: AskRef) => workspacePath(workspace, ask), [workspace]);
+		const hrefFor = useCallback((ask: AskRef) => inboxPath(workspace, ask), [workspace]);
 
 		return (
 			<InboxProvider client={client}>
@@ -431,7 +429,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	 * and a link to an ask that names no owner leads nowhere, as ids are unique only within a store.
 	 */
 	function Theirs({ Page: Shown }: { readonly Page?: ComponentType }) {
-		const { workspace: named, askId } = useParams();
+		const { space: named, askId } = useParams();
 		// The ask open, by its id and, from `?owner=`, the person whose store holds it.
 		const [search] = useSearchParams();
 		const owner = search.get("owner");
@@ -474,7 +472,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 
 	/** How to connect an agent, beside the list of the workspace it asks in. */
 	function ConnectPage() {
-		const { workspace = "" } = useParams();
+		const { space: workspace = "" } = useParams();
 
 		return <Connect workspace={workspace} client={useClient(workspace)} />;
 	}
@@ -486,7 +484,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 					<Routes>
 						<Route path="/sign-in" element={<SignInPage />} />
 						<Route
-							path="/w/:workspace"
+							path={INBOX_ROUTES.space}
 							element={
 								<SignedIn>
 									<Theirs />
@@ -494,7 +492,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							}
 						/>
 						<Route
-							path="/w/:workspace/asks/:askId"
+							path={INBOX_ROUTES.ask}
 							element={
 								<SignedIn>
 									<Theirs />
@@ -502,7 +500,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							}
 						/>
 						<Route
-							path="/w/:workspace/connect"
+							path={INBOX_ROUTES.connect}
 							element={
 								<SignedIn>
 									<Theirs Page={ConnectPage} />

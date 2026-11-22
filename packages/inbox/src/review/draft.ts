@@ -1,11 +1,10 @@
-import { anchorProblem, hasWords } from "@loopbacktools/client";
+import { anchorProblem, contentAt, hasWords, listNotes } from "@loopbacktools/client";
 import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Types } from "effect";
 import { draftKey, useDraft } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
-import { contentAt } from "./rounds.ts";
-import type { Mutable } from "../mutable.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
@@ -63,7 +62,9 @@ export function verdictOf(
 		.filter((note) => hasWords(note.text))
 		.map((note) => ({ on: note.on, text: note.text.trim() }));
 
-	const said: Mutable<Pick<Approved, "version" | "comment" | "notes">> = { version: draft.version };
+	const said: Types.Mutable<Pick<Approved, "version" | "comment" | "notes">> = {
+		version: draft.version,
+	};
 
 	if (comment !== "") {
 		said.comment = comment;
@@ -84,7 +85,9 @@ export function verdictOf(
 			return [];
 		}
 
-		const kept: Mutable<NonNullable<ChangesRequested["replies"]>[number]> = { note: reply.note };
+		const kept: Types.Mutable<NonNullable<ChangesRequested["replies"]>[number]> = {
+			note: reply.note,
+		};
 
 		if (text !== "") {
 			kept.text = text;
@@ -97,7 +100,7 @@ export function verdictOf(
 		return [kept];
 	});
 
-	const verdict: Mutable<ChangesRequested> = { outcome, ...said };
+	const verdict: Types.Mutable<ChangesRequested> = { outcome, ...said };
 
 	if (replies.length !== 0) {
 		verdict.replies = replies;
@@ -105,10 +108,6 @@ export function verdictOf(
 
 	return verdict;
 }
-
-/** "n1", "n1 and n2", "n1, n2 and n3". */
-const listed = (ids: ReadonlyArray<string>): string =>
-	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1) ?? ""}`;
 
 /**
  * Why approving would lose something: a reply with words, which only a request for changes carries,
@@ -123,8 +122,8 @@ export const approvalProblem = (draft: ReviewDraft, changes: string): string | n
 	}
 
 	return worded.length === 1
-		? `Your reply on ${listed(worded)} goes with ${changes}.`
-		: `Your replies on ${listed(worded)} go with ${changes}.`;
+		? `Your reply on ${listNotes(worded)} goes with ${changes}.`
+		: `Your replies on ${listNotes(worded)} go with ${changes}.`;
 };
 
 /** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */

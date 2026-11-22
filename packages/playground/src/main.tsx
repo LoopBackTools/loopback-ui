@@ -1,6 +1,7 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { Action, createLoopbackApp, Notice } from "@loopbacktools/app";
 import type { WorkspaceSummary } from "@loopbacktools/app";
+import { INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { Stream } from "effect";
@@ -205,11 +206,11 @@ const App = createLoopbackApp({
 	},
 	extensions: {
 		pages: [
-			{ path: "/w/:workspace/settings", Page: Settings, signedIn: true, inApp: true },
+			{ path: `${INBOX_ROUTES.space}/settings`, Page: Settings, signedIn: true, inApp: true },
 			{ path: "/account", Page: Account, signedIn: true, inApp: true },
 		],
 		workspaceMenu: (workspace) => [
-			{ label: "Members and settings", icon: Gear, to: `/w/${workspace}/settings` },
+			{ label: "Members and settings", icon: Gear, to: `${inboxPath(workspace)}/settings` },
 		],
 		accountMenu: [{ label: "Your account", icon: Person, to: "/account" }],
 		Banner: Passkey,

@@ -1,4 +1,11 @@
-import { askKey, hasWords } from "@loopbacktools/client";
+import {
+	allowsCall,
+	askKey,
+	hasWords,
+	isSnoozed,
+	listNotes,
+	needsYou,
+} from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -10,7 +17,7 @@ import type {
 	ReviewAsk,
 	UnknownAsk,
 } from "@loopbacktools/client";
-import type { Mutable } from "./mutable.ts";
+import type { Types } from "effect";
 
 /** An ask of a kind this page knows how to draw. */
 export type KnownAsk = Exclude<Ask, UnknownAsk>;
@@ -23,21 +30,6 @@ export { askKey };
 
 /** An ask as the inbox names it to its host and to Loopback: its owner and id, and nothing else of it. */
 export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner });
-
-/** The ask a key names (`askKey`): its owner and id, as the JSON array the contract writes holds them. */
-export const refOfKey = (key: string): AskRef => {
-	// SAFETY: every key the inbox reads is one `askKey` wrote, the JSON of an ask's owner and id.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of a key not of that pair, which this reads as it is
-	const [owner, id] = JSON.parse(key) as [string, string];
-
-	return { id, owner };
-};
-
-/** "A", "A and B", "A, B and C". */
-const listed = (words: ReadonlyArray<string>): string =>
-	words.length <= 1
-		? (words[0] ?? "")
-		: `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
 
 /**
  * What an ask is called in a list or a notification. A question ask with one question by that
@@ -54,7 +46,7 @@ export const headline = (ask: Ask): string => {
 			);
 
 			return questions.length > 1 && headers.length === questions.length
-				? listed(headers)
+				? listNotes(headers)
 				: (questions[0]?.question ?? "");
 		}
 
@@ -64,17 +56,6 @@ export const headline = (ask: Ask): string => {
 			return ask.prompt.title;
 	}
 };
-
-/** Whether the person has put an ask out of sight until a later time, which has not yet come. */
-export const isSnoozed = (ask: Ask, now: number): boolean =>
-	ask.status !== "closed" && ask.snoozedUntil !== undefined && Date.parse(ask.snoozedUntil) > now;
-
-/**
- * Whether an ask is the person's to answer now: what Your turn lists, what opens by itself, and what
- * the tab counts and notifies of. An update only wants reading, and a snoozed ask waits until it wakes.
- */
-export const needsYou = (ask: Ask, now: number): boolean =>
-	ask.status === "awaiting_human" && ask.kind !== "update" && !isSnoozed(ask, now);
 
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
@@ -111,22 +92,6 @@ export const isPermission = (
 	ask: Ask,
 ): ask is QuestionAsk & { readonly permission: PermissionRequest } =>
 	ask.kind === "question" && ask.permission !== undefined;
-
-/** The choice of a permission prompt that allows its call, as the server offers it. */
-export const ALLOW = "Allow";
-
-/** The choice of a permission prompt that denies its call. */
-export const DENY = "Deny";
-
-/**
- * Whether an answer to a permission prompt allows its call: Allow picked, alone, as the server reads
- * it. Words alone, or Deny, never do.
- */
-export const allowsCall = (reply: Extract<Reply, { readonly outcome: "answered" }>): boolean => {
-	const [answer] = reply.answers;
-
-	return answer?.selected.length === 1 && answer.selected[0] === ALLOW;
-};
 
 /** How an ask closed, in a word. */
 export type Outcome =
@@ -192,7 +157,7 @@ export const endingOf = (ask: Ask): Ending | null => {
 	const last = ask.kind === "unknown" ? undefined : ask.thread.at(-1);
 
 	if (last?.author === "human") {
-		const ending: Mutable<Extract<Ending, { readonly by: "person" }>> = {
+		const ending: Types.Mutable<Extract<Ending, { readonly by: "person" }>> = {
 			by: "person",
 			at: last.at,
 			reply: last.reply,
@@ -262,7 +227,7 @@ export const lastWords = (ask: Ask): LastWords | undefined => {
 			continue;
 		}
 
-		const last: Mutable<LastWords> = { words, at: entry.at };
+		const last: Types.Mutable<LastWords> = { words, at: entry.at };
 
 		if (entry.by !== undefined) {
 			last.who = entry.by;
@@ -355,7 +320,7 @@ export const cantBefore = (ask: Ask): CantBefore | undefined => {
 		return undefined;
 	}
 
-	const cant: Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
+	const cant: Types.Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
 
 	if (said.by !== undefined) {
 		cant.by = said.by;

@@ -1,8 +1,8 @@
+import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
 import {
-	allowsCall,
 	cantBefore,
 	editedAt,
 	endingOf,

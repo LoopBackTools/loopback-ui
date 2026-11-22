@@ -13,6 +13,7 @@
 		"@effect/atom-react": "catalog:",
 		"@loopbacktools/app": "workspace:*",
 		"@loopbacktools/client": "0.8.0-dev.0",
+		"@loopbacktools/contract": "0.8.0-dev.0",
 		"@loopbacktools/inbox": "workspace:*",
 		"@phosphor-icons/react": "catalog:",
 		"effect": "catalog:",

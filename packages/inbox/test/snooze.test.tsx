@@ -207,6 +207,10 @@ const row = (name: string): HTMLElement => {
 const snoozing = (ask: QuestionAsk) => (body: Json | undefined) =>
 	Response.json({ ...ask, snoozedUntil: isJsonObject(body) ? body["until"] : undefined });
 
+/** The feed hears an ask as a move left it, as Loopback tells every page the person has open. */
+const hears = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, ...open: Array<QuestionAsk>) =>
+	act(() => Effect.runSync(SubscriptionRef.set(inbox, live(...open))));
+
 describe("the snooze menu", () => {
 	it("offers the board's times, and none of this evening once it's past", () => {
 		const afternoon = new Date(2026, 10, 18, 14, 30);
@@ -241,7 +245,8 @@ describe("the snooze menu", () => {
 		const user = userEvent.setup();
 		const ask = postgres(WEDNESDAY);
 		answers.set("POST /asks/q1/snooze", snoozing(ask));
-		showInbox(feed(live(ask)), "q1");
+		const inbox = feed(live(ask));
+		showInbox(inbox, "q1");
 		await user.click(await screen.findByRole("button", { name: "Snooze" }));
 		expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
 			"In an hour 15:12",
@@ -257,7 +262,8 @@ describe("the snooze menu", () => {
 			method: "POST",
 			body: { until: THURSDAY_MORNING.toISOString() },
 		});
-		// The answer is remembered: the card says so before the feed hears of it.
+		// The card says so as the feed hears of it.
+		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() });
 		expect(await screen.findByRole("button", { name: "Until Thu 09:00" })).toBeVisible();
 	});
 
@@ -284,7 +290,8 @@ describe("the snooze menu", () => {
 		const ask = postgres(WEDNESDAY);
 		const snoozed = { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() };
 		answers.set("DELETE /asks/q1/snooze", () => Response.json(ask));
-		showInbox(feed(live(snoozed)), "q1");
+		const inbox = feed(live(snoozed));
+		showInbox(inbox, "q1");
 		await user.click(await screen.findByRole("button", { name: "Until Thu 09:00" }));
 		const items = await screen.findAllByRole("menuitem");
 		expect(items[0]).toHaveTextContent("Unsnooze");
@@ -294,6 +301,7 @@ describe("the snooze menu", () => {
 			url: expect.stringMatching(/\/asks\/q1\/snooze\?owner=person-zane$/),
 			method: "DELETE",
 		});
+		hears(inbox, ask);
 		expect(await screen.findByRole("button", { name: "Snooze" })).toBeVisible();
 	});
 
@@ -302,7 +310,8 @@ describe("the snooze menu", () => {
 		const user = userEvent.setup();
 		const ask = postgres(WEDNESDAY);
 		answers.set("POST /asks/q1/snooze", snoozing(ask));
-		showInbox(feed(live(ask)), "q1");
+		const inbox = feed(live(ask));
+		showInbox(inbox, "q1");
 		await user.click(await screen.findByRole("button", { name: "Snooze" }));
 		await user.click(await screen.findByRole("menuitem", { name: "Pick a date and time" }));
 		const picker = await screen.findByRole("dialog", { name: "Pick a date and time" });
@@ -321,6 +330,7 @@ describe("the snooze menu", () => {
 		await user.click(snooze);
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ until: new Date(2026, 10, 18, 16, 30).toISOString() });
+		hears(inbox, { ...ask, snoozedUntil: new Date(2026, 10, 18, 16, 30).toISOString() });
 		expect(await screen.findByRole("button", { name: "Until 16:30" })).toBeVisible();
 		expect(screen.queryByRole("dialog", { name: "Pick a date and time" })).toBeNull();
 	});
@@ -331,7 +341,8 @@ describe("the snooze menu", () => {
 		const user = userEvent.setup();
 		const ask = postgres(WEDNESDAY);
 		answers.set("POST /asks/q1/snooze", snoozing(ask));
-		showInbox(feed(live(ask)), "q1");
+		const inbox = feed(live(ask));
+		showInbox(inbox, "q1");
 		await user.click(await screen.findByRole("button", { name: "Snooze" }));
 		const sheet = screen.getByRole("dialog", { name: "Snooze until" });
 		expect(sheet).toBeVisible();
@@ -352,6 +363,7 @@ describe("the snooze menu", () => {
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ until: THURSDAY_MORNING.toISOString() });
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() });
 		expect(screen.getByRole("button", { name: /Until Thu 09:00/ })).toBeVisible();
 	});
 });

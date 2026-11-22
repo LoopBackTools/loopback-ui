@@ -2,8 +2,8 @@ import type { Ask, Choice, Question, QuestionAsk, Reply } from "@loopbacktools/c
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Types } from "effect";
 import { AskDetail } from "../src/detail.tsx";
-import type { Mutable } from "../src/mutable.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -282,6 +282,28 @@ describe("several questions", () => {
 		expect(within(question(2)).getByRole("button", { name: "Change" })).toHaveFocus();
 	});
 
+	it("sends a choice a kept draft holds twice once, as Loopback takes each choice once", async () => {
+		const user = userEvent.setup();
+		// As another version of this page might have left the draft: Seed check ticked twice.
+		localStorage.setItem(
+			`loopback.draft.${JSON.stringify([several.owner, several.id])}.answers`,
+			JSON.stringify({
+				Database: { selected: [NEON.label], text: "" },
+				Region: { selected: ["Frankfurt"], text: "" },
+				Checks: { selected: ["Seed check", "Seed check"], text: "" },
+			}),
+		);
+		show(several);
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		const reply = sent[0]?.reply;
+		expect(reply?.outcome === "answered" ? reply.answers : null).toEqual([
+			{ question: "Database", selected: [NEON.label] },
+			{ question: "Region", selected: ["Frankfurt"] },
+			{ question: "Checks", selected: ["Seed check"] },
+		]);
+	});
+
 	it("keeps what was written and picked across a reload", async () => {
 		const user = userEvent.setup();
 		show(several);
@@ -300,7 +322,7 @@ describe("several questions", () => {
 
 /** The ask at `version`, its Database offering `options`, replacing the version before it. */
 const at = (version: number, options: ReadonlyArray<Choice>, message?: string): QuestionAsk => {
-	const said: Mutable<
+	const said: Types.Mutable<
 		Pick<Extract<QuestionAsk["thread"][number], { readonly author: "agent" }>, "message">
 	> = {};
 

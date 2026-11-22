@@ -13,12 +13,12 @@ import type {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Stream } from "effect";
+import type { Types } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InboxNavigation } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
 import { AskList } from "../src/list.tsx";
-import type { Mutable } from "../src/mutable.ts";
 import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host, stamped } from "./host.tsx";
 
@@ -238,7 +238,7 @@ describe("asks named by owner and id", () => {
 });
 
 const action = (status: "awaiting_human" | "closed"): Ask => {
-	const opened: Mutable<Omit<Extract<Ask, { readonly kind: "action" }>, "prompt">> = {
+	const opened: Types.Mutable<Omit<Extract<Ask, { readonly kind: "action" }>, "prompt">> = {
 		id: "a1",
 		kind: "action",
 		status,

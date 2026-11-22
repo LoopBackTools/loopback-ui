@@ -1,15 +1,17 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
+import { needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { askKey, needsYou } from "./asks.ts";
+import { askKey } from "./asks.ts";
 import {
 	NavigationContext,
 	RailContext,
 	RootContext,
 	SearchContext,
 	SidebarContext,
+	TellAsk,
 	useClient,
 	useInbox,
 } from "./context.tsx";
@@ -30,7 +32,7 @@ import {
 } from "./hooks.ts";
 import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
-import { useAskFor } from "./known.ts";
+import { useAskFor } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe, WhoamiFailed } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
@@ -241,7 +243,7 @@ export function Inbox({
 	const listShown = picked === null && main === undefined;
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
 	// archived, found by a search or linked to, is loaded by its owner and id.
-	const { ask: selected, missing, loading, failure } = useAskFor(focused);
+	const { ask: selected, missing, loading, failure, tell } = useAskFor(focused);
 	const [width, resize] = useSidebarWidth();
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
@@ -291,8 +293,11 @@ export function Inbox({
 	);
 
 	const setOpened = useCallback(
-		(opened: string) => setSearch((was) => (was === null ? was : { ...was, opened })),
-		[],
+		(ask: Ask) => {
+			setSearch((was) => (was === null ? was : { ...was, opened: askKey(ask) }));
+			tell(ask);
+		},
+		[tell],
 	);
 
 	// Another workspace, as the host hands over another client, starts without the last one's search:
@@ -346,6 +351,7 @@ export function Inbox({
 		setQuery,
 		opened: search?.opened ?? null,
 		setOpened,
+		shown: selected,
 	};
 
 	// The host's selection, as of the last view the person saw, by its key: `null` with nothing
@@ -487,7 +493,9 @@ export function Inbox({
 										main
 									) : selected !== undefined ? (
 										<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
-											<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
+											<TellAsk value={tell}>
+												<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
+											</TellAsk>
 										</HitsContext>
 									) : missing ? (
 										<InsteadOfAsk>

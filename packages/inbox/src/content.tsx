@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Markdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Types } from "effect";
 import { checking, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
@@ -11,7 +12,6 @@ import { isNumber, isString } from "./guards.ts";
 import { elementOf, wordsOf } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
-import type { Mutable } from "./mutable.ts";
 import { markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
 import type { Mark } from "./review/anchor.ts";
@@ -574,7 +574,7 @@ export function BlockView({
 	readonly plan?: { readonly title: string } | undefined;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
-	const picks: Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
+	const picks: Types.Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
 
 	if (onLine !== undefined) {
 		picks.onLine = onLine;
@@ -584,7 +584,7 @@ export function BlockView({
 		picks.marked = marked;
 	}
 
-	const quoted: Mutable<Pick<BlockHooks, "marks" | "under">> = {};
+	const quoted: Types.Mutable<Pick<BlockHooks, "marks" | "under">> = {};
 
 	if (marks !== undefined) {
 		quoted.marks = marks;

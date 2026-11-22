@@ -1,10 +1,11 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { ApiError, permissionsOf, UNSHARED } from "@loopbacktools/client";
+import { ApiError, INBOX_ROUTES, permissionsOf, UNSHARED } from "@loopbacktools/client";
 import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
+import type { Types } from "effect";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLoopbackApp } from "../src/index.ts";
@@ -17,9 +18,6 @@ import type {
 } from "../src/index.ts";
 import { loadPage } from "../src/location.ts";
 import { commandParts, Page, Section } from "../src/page.tsx";
-
-/** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the app loads a page with window.location.assign, which jsdom won't let a test replace or watch (it can't be redefined), so the only other stand-in is a seam in the app: a change to its props or to what production runs
 vi.mock("../src/location.ts", () => ({ loadPage: vi.fn<(url: string) => void>() }));
@@ -54,12 +52,13 @@ const clientWith = (
 	agentSignIn: "oauth" | "token" = "oauth",
 	status: InboxState["status"] = "live",
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
+	// Served where the page is, as the app's own Loopback is, unless a test says.
+	baseUrl: string = window.location.origin,
 ): LoopbackApi => {
 	const state: InboxState = { status, open, recent: [], heard: new Map() };
 
 	return {
-		// Served where the page is, as the app's own Loopback is.
-		baseUrl: window.location.origin,
+		baseUrl,
 		more: () => Effect.void,
 		groups: Effect.die("unused"),
 		createGroup: () => Effect.die("unused"),
@@ -125,8 +124,11 @@ const deployment = ({
 	continueAt,
 	asks,
 	whoami,
+	edge,
 }: {
 	continueAt?: (search: URLSearchParams) => string | undefined;
+	/** Where each workspace's Loopback is served, as its client names it: where the page is, unless a test says. */
+	edge?: string;
 	/** The asks each workspace holds: one question of its own unless a test says. */
 	asks?: Array<Ask>;
 	whoami?: LoopbackApi["whoami"];
@@ -149,6 +151,7 @@ const deployment = ({
 				agents,
 				connection,
 				whoami,
+				edge,
 			);
 
 		clients.set(workspace, client);
@@ -156,7 +159,7 @@ const deployment = ({
 		return client;
 	});
 
-	const signing: Mutable<LoopbackAppOptions["session"]> = {
+	const signing: Types.Mutable<LoopbackAppOptions["session"]> = {
 		useSignedIn: session.use,
 		SignIn: ({ next }) => (
 			<button type="button" onClick={() => session.set({ name: "Ada" })}>
@@ -169,21 +172,25 @@ const deployment = ({
 		signing.continueAt = continueAt;
 	}
 
-	const listing: Mutable<Pick<LoopbackAppOptions["workspaces"], "useList" | "usePreferred">> = {
-		useList: () => workspaces,
-	};
+	const listing: Types.Mutable<Pick<LoopbackAppOptions["workspaces"], "useList" | "usePreferred">> =
+		{
+			useList: () => workspaces,
+		};
 
 	if (preferred !== undefined) {
 		listing.usePreferred = () => preferred;
 	}
 
-	const spaces: Mutable<LoopbackAppOptions["workspaces"]> = { ...listing, useClient: clientFor };
+	const spaces: Types.Mutable<LoopbackAppOptions["workspaces"]> = {
+		...listing,
+		useClient: clientFor,
+	};
 
 	if (create !== undefined) {
 		spaces.create = create;
 	}
 
-	const options: Mutable<LoopbackAppOptions> = { session: signing, workspaces: spaces };
+	const options: Types.Mutable<LoopbackAppOptions> = { session: signing, workspaces: spaces };
 
 	if (extensions !== undefined) {
 		options.extensions = extensions;
@@ -552,11 +559,11 @@ describe("the workspace switcher", () => {
 });
 
 describe("pages beside the list", () => {
-	it("draws a deployment's page marked in-app beside the workspace's list, its banner above", async () => {
+	it("draws a deployment's page marked in-app beside the list of the workspace its path names, its banner above", async () => {
 		const extensions: Extensions = {
 			pages: [
 				{
-					path: "/w/:workspace/settings",
+					path: `${INBOX_ROUTES.space}/settings`,
 					Page: () => (
 						<Page back={{ to: "/", label: "Back" }} title="Settings">
 							<Section title="Members">Nobody yet</Section>
@@ -569,9 +576,16 @@ describe("pages beside the list", () => {
 			Banner: () => <p>Add a passkey</p>,
 		};
 
-		open(deployment({ extensions }).options, "/w/acme/settings");
+		const { options, clientFor } = deployment({
+			workspaces: [ACME, BETA],
+			preferred: "beta",
+			extensions,
+		});
+
+		open(options, "/w/acme/settings");
 		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
 		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(clientFor).toHaveBeenLastCalledWith("acme");
 		expect(screen.getByText("Add a passkey")).toBeInTheDocument();
 		// Drawn in the app, the list is the way back.
 		expect(screen.queryByRole("link", { name: "Back" })).toBeNull();
@@ -683,7 +697,7 @@ describe("a deployment's cover", () => {
 			useCover: () => <p>Your agents are waiting</p>,
 			pages: [
 				{
-					path: "/w/:workspace/settings",
+					path: `${INBOX_ROUTES.space}/settings`,
 					signedIn: true,
 					inApp: true,
 					Page: () => (
@@ -846,6 +860,25 @@ describe("connecting an agent", () => {
 			commandParts("claude plugin install loopback --marketplace LoopBackTools/loopback"),
 		).toEqual(["claude plugin install loopback", "--marketplace LoopBackTools/loopback"]);
 	});
+
+	it.each(["oauth", "token"] as const)(
+		"names where Loopback is served, as its client does, though the page is served elsewhere, where agents sign in with %s",
+		async (agents) => {
+			const edge = "https://loopback.example.workers.dev";
+			open(deployment({ agents, edge }).options, "/w/acme/connect");
+			const add = `claude mcp add --scope user --transport http loopback ${edge}/mcp`;
+			expect(
+				await toCopy(
+					agents === "oauth" ? add : `${add} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
+				),
+			).toBeInTheDocument();
+			expect(await toCopy(`${edge}/mcp`)).toBeInTheDocument();
+			expect(
+				screen.getByText(`Connect yourself to Loopback as ${edge}/llms.txt says.`),
+			).toBeInTheDocument();
+			expect(document.body.textContent).not.toContain(location.origin);
+		},
+	);
 
 	it.each(["oauth", "token"] as const)(
 		"says to install the plugin, or to hand the agent llms.txt, where agents sign in with %s",

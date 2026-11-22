@@ -10,8 +10,8 @@ import {
 	Section,
 	Select,
 	Switch,
-	workspacePath,
 } from "@loopbacktools/app";
+import { inboxPath } from "@loopbacktools/client";
 import { Key, TerminalWindow } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -32,14 +32,14 @@ const ROLES = [
 
 /** A workspace's settings, as a deployment draws them in the app: hosted's, from its design. */
 export function Settings() {
-	const { workspace = "" } = useParams();
+	const { space: workspace = "" } = useParams();
 	const [sharing, setSharing] = useState(false);
 	const [invite, setInvite] = useState("member");
 	const [confirm, setConfirm] = useState("");
 
 	return (
 		<Page
-			back={{ to: workspacePath(workspace), label: "Back to the inbox" }}
+			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
 			title="Bison Labs"
 			description="Everyone in a workspace sees and answers what its agents ask."
 		>

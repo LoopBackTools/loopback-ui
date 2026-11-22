@@ -1,4 +1,13 @@
-import { ApiError, askKey } from "@loopbacktools/client";
+import {
+	ApiError,
+	askKey,
+	cursorOf,
+	isNewer,
+	needsYou,
+	PAGE_SIZE,
+	positionOf,
+	problem,
+} from "@loopbacktools/client";
 import type {
 	Ask,
 	AskPage,
@@ -7,16 +16,16 @@ import type {
 	Entry,
 	Group,
 	InboxState,
+	List,
+	Position,
 	ReplyBody,
 } from "@loopbacktools/client";
-import { needsYou } from "@loopbacktools/inbox";
+import { askPosition } from "@loopbacktools/contract";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
+import type { Types } from "effect";
 import { ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
 import type { Fixtures } from "./fixtures.ts";
-
-/** `T` with its fields writable: an object of it built a field at a time, then handed on as a `T`. */
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
 const PEOPLE = [
@@ -46,12 +55,17 @@ const ARRIVALS = [
 	"Rename RETRIES to WEBHOOK_RETRIES while we're here?",
 ] as const;
 
-/** A refusal, as the server words it. */
-const refuse = (status: number, code: string, message: string) =>
-	Effect.fail(new ApiError({ status, code, message }));
+/** A refusal, as the server words it, with a code the contract declares. */
+const refuse = (status: number, code: Parameters<typeof problem>[0], message: string) =>
+	Effect.fail(new ApiError({ status, ...problem(code, message) }));
 
-const newestFirst = (a: Ask, b: Ask) => b.createdAt.localeCompare(a.createdAt);
-const lastClosedFirst = (a: Ask, b: Ask) => (b.closedAt ?? "").localeCompare(a.closedAt ?? "");
+/** One of the inbox's lists in its order, as the server orders it: newest first by position. */
+const inOrder = (asks: ReadonlyArray<Ask>, list: List): Array<Ask> =>
+	asks.toSorted((a, b) => {
+		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
+
+		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
+	});
 
 /** How many of the words an ask's text has anywhere in it, matched case-insensitively. */
 const matches = (ask: Ask, words: ReadonlyArray<string>): number => {
@@ -101,18 +115,35 @@ export interface Playground {
 }
 
 /**
- * A page of `items` after the cursor `before`, the id of the last ask of the page before, and
- * where the next carries on while more are left.
+ * A page of `items`, in their order newest first by where each is `placed`, from past the cursor
+ * `before`, and where the next carries on while more are left: the cursor of the last ask it holds,
+ * as the server writes one (`cursorOf`). A cursor the server could not have written is refused.
  */
-const pageOf = (items: ReadonlyArray<Ask>, before: string | undefined, limit = 50): AskPage => {
-	const from = before === undefined ? 0 : items.findIndex((ask) => ask.id === before) + 1;
-	const page = items.slice(from, from + limit);
+const pageOf = (
+	items: ReadonlyArray<Ask>,
+	placed: (ask: Ask) => Position,
+	before: string | undefined,
+	limit = PAGE_SIZE,
+) => {
+	const stop = before === undefined ? undefined : positionOf(before);
+
+	if (before !== undefined && stop === undefined) {
+		return refuse(422, "asks.cursor_invalid", `"${before}" is not a cursor this API wrote.`);
+	}
+
+	const past = stop === undefined ? items : items.filter((ask) => isNewer(stop, placed(ask)));
+	const page = past.slice(0, limit);
 	const last = page.at(-1);
 
-	return from + limit < items.length && last !== undefined
-		? { items: page, nextBefore: last.id }
-		: { items: page };
+	return Effect.succeed<AskPage>(
+		past.length > limit && last !== undefined
+			? { items: page, nextBefore: cursorOf(placed(last)) }
+			: { items: page },
+	);
 };
+
+/** Where an ask is in a search's list without words: by the moment it last changed, as the server reads its cursor. */
+const changedAt = (ask: Ask): Position => ({ at: Date.parse(ask.updatedAt), id: "" });
 
 /**
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
@@ -139,10 +170,14 @@ export const playgroundClient = (
 		// The lists hold every ask the playground has, so its feed hears of none past where they stop.
 		return {
 			status: "live",
-			open: all.filter((ask) => ask.status !== "closed").toSorted(newestFirst),
-			recent: all
-				.filter((ask) => ask.status === "closed" && ask.archivedAt === undefined)
-				.toSorted(lastClosedFirst),
+			open: inOrder(
+				all.filter((ask) => ask.status !== "closed"),
+				"open",
+			),
+			recent: inOrder(
+				all.filter((ask) => ask.status === "closed" && ask.archivedAt === undefined),
+				"recent",
+			),
 			heard: new Map(),
 		};
 	};
@@ -161,7 +196,7 @@ export const playgroundClient = (
 			const ask = asks.get(askKey(ref));
 
 			return ask === undefined
-				? refuse(404, "ask.not_found", `No ask ${ref.id}.`)
+				? refuse(404, "not_found", `No ask ${ref.id}.`)
 				: Effect.succeed(ask);
 		});
 
@@ -215,7 +250,7 @@ export const playgroundClient = (
 				body.outcome === "changes_requested" ||
 				body.outcome === "cant_do";
 
-			const moved: Mutable<Ask> = {
+			const moved: Types.Mutable<Ask> = {
 				...ask,
 				status: handed ? "awaiting_agent" : "closed",
 				waiting: false,
@@ -242,7 +277,7 @@ export const playgroundClient = (
 		});
 
 	const list: InboxClient["list"] = (page = {}) =>
-		Effect.sync((): AskPage => {
+		Effect.suspend(() => {
 			const all = [...asks.values()];
 			const { query, project, open: wantOpen, before, limit } = page;
 
@@ -253,7 +288,9 @@ export const playgroundClient = (
 
 			if (words.length === 0 && project === undefined) {
 				// Without words or a project, one of the inbox's lists, a page at a time.
-				return pageOf(wantOpen === true ? inboxOf().open : inboxOf().recent, before, limit);
+				const listed: List = wantOpen === true ? "open" : "recent";
+
+				return pageOf(inboxOf()[listed], (ask) => askPosition(ask, listed), before, limit);
 			}
 
 			const kept = all.filter(
@@ -271,8 +308,10 @@ export const playgroundClient = (
 			);
 
 			// A search by words comes in one page, as the server's does; a project's asks without words
-			// come a page at a time.
-			return words.length > 0 ? { items } : pageOf(items, before, limit);
+			// come a page at a time, the last changed first.
+			return words.length > 0
+				? Effect.succeed<AskPage>({ items })
+				: pageOf(items, changedAt, before, limit);
 		});
 
 	const snooze = (ref: AskRef, until: string) =>
@@ -356,7 +395,7 @@ export const playgroundClient = (
 			const group = groups.get(id);
 
 			return group === undefined
-				? refuse(404, "group.not_found", `No group ${id}.`)
+				? refuse(404, "not_found", `No group ${id}.`)
 				: Effect.succeed(group);
 		});
 
@@ -370,7 +409,7 @@ export const playgroundClient = (
 	const setAudience = (ref: AskRef, audience: Audience) =>
 		Effect.flatMap(found(ref), (ask) => {
 			if (ask.kind === "unknown" || ask.owner !== ME.id) {
-				return refuse(404, "ask.not_found", `No ask ${ref.id} of yours.`);
+				return refuse(404, "not_found", `No ask ${ref.id} of yours.`);
 			}
 
 			const unknown = audience.groups.find((id) => !groups.has(id));
@@ -408,7 +447,8 @@ export const playgroundClient = (
 			const path = files[uploadId];
 
 			if (path === undefined) {
-				return refuse(404, "not_found", `No upload ${uploadId}.`);
+				// As the server answers a download of a file no ask holds.
+				return refuse(404, "not_found", `No file ${uploadId}.`);
 			}
 
 			return Effect.tryPromise({

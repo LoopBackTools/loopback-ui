@@ -14,7 +14,7 @@ pnpm add @loopbacktools/app @loopbacktools/inbox @loopbacktools/client @cloudfla
 ```tsx
 import { RegistryProvider } from "@effect/atom-react";
 import { createLoopbackApp } from "@loopbacktools/app";
-import { make } from "@loopbacktools/client";
+import { INBOX_ROUTES, inboxPath, make } from "@loopbacktools/client";
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -55,10 +55,16 @@ const App = createLoopbackApp({
 		},
 	},
 	extensions: {
-		pages: [{ path: "/account", Page: Account, signedIn: true, inApp: true }],
+		pages: [
+			{ path: "/account", Page: Account, signedIn: true, inApp: true },
+			// A page beside a workspace's list names it as the app's routes do: `:space`.
+			{ path: `${INBOX_ROUTES.space}/members`, Page: Members, signedIn: true, inApp: true },
+		],
 		accountMenu: [{ label: "Your account", to: "/account" }],
-		workspaceMenu: (workspace) => [{ label: "Members", to: `/w/${workspace}/members` }],
+		workspaceMenu: (workspace) => [{ label: "Members", to: `${inboxPath(workspace)}/members` }],
 		Banner: ({ workspace }) => <YourBanner workspace={workspace} />,
+		// Optional: what to draw in place of the ask that would open by itself, if anything.
+		useCover: (workspace) => useYourCover(workspace),
 	},
 });
 
@@ -74,15 +80,18 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 
 ## What it serves
 
-- `/w/:workspace` and `/w/:workspace/asks/:id?owner=<owner>`: a workspace's inbox, through the
-  client `useClient` gives for it, with an ask open by its id and its owner, the person whose store
-  holds it (`workspacePath(workspace, ask)`). The server's links to asks are of this form; a link
+- `/w/:space` and `/w/:space/asks/:askId?owner=<owner>`, the contract's `INBOX_ROUTES`: a
+  workspace's inbox, through the client `useClient` gives for it, with an ask open by its id and its
+  owner, the person whose store holds it (`inboxPath(space, ask)`, from the client). The server's
+  links to asks are built the same way (its `APP_INBOX`); a link
   with no `?owner=` names no ask, and says nothing is there. Nothing opens until the server says
   who is signed in; where it couldn't, the page says so, with why, Try again and Sign out. Someone
   signed in with one of their agents' credentials is told so, in the deployment's words for its
   sign-in (`session.agentCredential`), or else in neutral ones, with Sign out.
-- `/w/:workspace/connect`: how to connect an agent, beside the list. Whether agents sign in with OAuth
-  or send a token comes from the server itself.
+- `/w/:space/connect` (`connectPath(space)`): how to connect an agent, beside the list. Its commands
+  name where the workspace's Loopback is served, as its client does (`baseUrl`), which need not be
+  where the app is (`connectCommands`). Whether agents sign in with OAuth or send a token comes from
+  the server itself.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
   authorization an agent started, say.

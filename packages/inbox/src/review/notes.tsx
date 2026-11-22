@@ -1,4 +1,4 @@
-import { hasWords } from "@loopbacktools/client";
+import { contentAt, hasWords } from "@loopbacktools/client";
 import type {
 	Actor,
 	Anchor,
@@ -24,7 +24,6 @@ import {
 } from "../people.tsx";
 import { anchorWords } from "./anchor.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
-import { contentAt } from "./rounds.ts";
 
 /** Where a review's comments sit: beside the card, in a column of their own, or under what each is on. */
 export type ReviewLayout = "inline" | "side";

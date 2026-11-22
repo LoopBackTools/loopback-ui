@@ -1,3 +1,4 @@
+import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { useState } from "react";
 import { askKey } from "./asks.ts";
@@ -32,10 +33,11 @@ export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 				continue;
 			}
 
-			// `loopback.draft.<askKey>.<part>`: the part is a word, the key whatever lies before it.
-			const of = key.slice(DRAFTS.length, key.lastIndexOf("."));
+			// `loopback.draft.<askKey>.<part>`: the part is a word, the ask's key whatever lies before it,
+			// read as the contract reads one (`refOfKey`), so nothing else kept here is taken for one.
+			const of = refOfKey(key.slice(DRAFTS.length, key.lastIndexOf(".")));
 
-			if (closed.has(of)) {
+			if (of !== undefined && closed.has(askKey(of))) {
 				localStorage.removeItem(key);
 			}
 		}

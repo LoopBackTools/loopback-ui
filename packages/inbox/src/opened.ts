@@ -1,0 +1,138 @@
+import { ApiError, askKey } from "@loopbacktools/client";
+import type { Ask, AskRef } from "@loopbacktools/client";
+import { Cause, Effect, Exit } from "effect";
+import type { Types } from "effect";
+import { useCallback, useEffect, useState } from "react";
+import { useClient, useInbox } from "./context.tsx";
+
+/**
+ * What Loopback last told the page of the ask open beside the list, by its key, for while the inbox
+ * holds no copy of it: the ask as a fetch, the search it was opened from or a move on it answered
+ * with it (`tell`), or that it has no such ask, or why a fetch failed.
+ */
+type Told =
+	| { readonly key: string; readonly ask: Ask }
+	| { readonly key: string; readonly missing: true }
+	| { readonly key: string; readonly failure: string };
+
+/** The ask open beside the list, as `useAskFor` finds it. */
+export interface AskFor {
+	readonly ask?: Ask;
+	/** Loopback has no such ask, or none the person may read any more: it answered 404. */
+	readonly missing: boolean;
+	/** Being fetched by its owner and id. */
+	readonly loading: boolean;
+	/** Why fetching it failed, where Loopback didn't answer that it has none. */
+	readonly failure?: string;
+	/**
+	 * Takes an ask as Loopback answered with it, for while the inbox holds no copy of it: as a search
+	 * found it, for the card it opens, or as a move on it left it. An archive takes an ask out of
+	 * everything the inbox's feeds hold, so only its answer says how the ask now is.
+	 */
+	readonly tell: (ask: Ask) => void;
+}
+
+/** Whether `a` changed after `b`, by when each last changed. */
+const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+
+/**
+ * The ask open beside the list, named by its owner and id: the inbox's copy, in its lists or among
+ * the asks its feeds heard of past where the lists stop (`heard`), which the feeds keep current as
+ * they hear every change to it. Where the inbox holds none, as for an ask archived, or closed before
+ * the asks its lists have loaded, what Loopback last told the page of it: the copy the search it was
+ * opened from found, or a move's answer (`tell`), or else a fetch by its owner and id, made once.
+ * What Loopback told is let go once the feeds hold the ask again, a copy once they hear the ask
+ * change after it, so nothing told outlives what they heard: should the ask leave them again, it is
+ * fetched afresh. While it is fetched, the copy last shown stays on screen, so an ask that leaves the
+ * lists doesn't blink out before Loopback says where it went; a fetch for an ask the person has
+ * moved on from is called off.
+ */
+export const useAskFor = (ref: AskRef | null): AskFor => {
+	const key = ref === null ? null : askKey(ref);
+	// The ask by its parts, the same for as long as they are, however a host names it.
+	const owner = ref?.owner;
+	const id = ref?.id;
+	const client = useClient();
+	const inbox = useInbox();
+	const [shown, setShown] = useState<{ readonly key: string; readonly ask: Ask } | null>(null);
+	const [told, setTold] = useState<Told | null>(null);
+
+	const held =
+		key === null
+			? undefined
+			: ([...inbox.open, ...inbox.recent].find((each) => askKey(each) === key) ??
+				inbox.heard.get(key));
+
+	const settled = told?.key === key ? told : null;
+
+	// What Loopback told before the feeds held the ask again, or heard it change, is theirs to say now.
+	const outlived =
+		held !== undefined && settled !== null && (!("ask" in settled) || newer(held, settled.ask));
+
+	const found = held ?? (settled !== null && "ask" in settled ? settled.ask : undefined);
+
+	// Only once the inbox has its lists can it say an ask isn't in them.
+	const wanted =
+		key !== null && held === undefined && settled === null && inbox.status !== "connecting";
+
+	useEffect(() => {
+		if (!wanted || key === null || owner === undefined || id === undefined) {
+			return undefined;
+		}
+
+		const asking = new AbortController();
+
+		void Effect.runPromiseExit(client.ask({ id, owner }), { signal: asking.signal }).then(
+			(exit) => {
+				if (asking.signal.aborted) {
+					return;
+				}
+
+				if (Exit.isSuccess(exit)) {
+					setTold({ key, ask: exit.value });
+
+					return;
+				}
+
+				const failure = Cause.squash(exit.cause);
+				setTold(
+					failure instanceof ApiError && failure.status === 404
+						? { key, missing: true }
+						: { key, failure: failure instanceof Error ? failure.message : "no reason given" },
+				);
+			},
+		);
+
+		return () => asking.abort();
+	}, [wanted, key, owner, id, client]);
+
+	if (outlived) {
+		setTold(null);
+	}
+
+	if (found !== undefined && key !== null && (shown?.key !== key || shown.ask !== found)) {
+		setShown({ key, ask: found });
+	}
+
+	const tell = useCallback((ask: Ask) => setTold({ key: askKey(ask), ask }), [setTold]);
+	const asked: Types.Mutable<Pick<AskFor, "ask">> = {};
+
+	if (found !== undefined) {
+		asked.ask = found;
+	} else if (wanted && shown !== null && shown.key === key) {
+		asked.ask = shown.ask;
+	}
+
+	const asking: Types.Mutable<AskFor> = {
+		...asked,
+		missing: settled !== null && "missing" in settled,
+		loading: wanted,
+		tell,
+	};
+
+	if (settled !== null && "failure" in settled) {
+		asking.failure = settled.failure;
+	}
+
+	return asking;
+};

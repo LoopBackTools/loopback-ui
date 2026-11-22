@@ -1,3 +1,4 @@
+import { ALLOW, DENY } from "@loopbacktools/client";
 import type {
 	ActionAsk,
 	Ask,
@@ -554,7 +555,7 @@ const permissionPrompt = (
 	waiting: true,
 	createdAt: ago(minutes),
 	updatedAt: ago(minutes),
-	prompt: { questions: [{ question, options: [{ label: "Allow" }, { label: "Deny" }] }] },
+	prompt: { questions: [{ question, options: [{ label: ALLOW }, { label: DENY }] }] },
 	permission: { tool, input: JSON.stringify(input), cwd: CWD },
 });
 
@@ -1034,7 +1035,7 @@ function recentFixtures(): Array<Ask> {
 				{ command: "pnpm db:migrate", description: "Apply the dead-letters migration to staging." },
 				125,
 			),
-			{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Allow"] }] },
+			{ outcome: "answered", version: 1, answers: [{ question: "1", selected: [ALLOW] }] },
 			120,
 		),
 		approved("s-recent-pricing", "Pricing page copy, first pass", 180, "marketing-site"),

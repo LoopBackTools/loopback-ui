@@ -1,7 +1,8 @@
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { wordsOf } from "../src/hast.ts";
-import { fold, marked, matchedLine, queryStems, splitWords } from "../src/words.ts";
+import { splitWords } from "@loopbacktools/client";
+import { fold, marked, matchedLine, queryStems } from "../src/words.ts";
 import type { Matched } from "../src/words.ts";
 import { answeredHost, answeredMany, before, ME, neonAction, neonPlan, titleOnly } from "./neon.ts";
 

@@ -1,5 +1,5 @@
 import { anchorProblem } from "@loopbacktools/client";
-import type { Block, NoteNode, ReviewAsk } from "@loopbacktools/client";
+import type { Block, NoteNode } from "@loopbacktools/client";
 
 /**
  * Where an earlier round's note sits in the version shown: the first block whose text holds its
@@ -19,23 +19,4 @@ export const placeOf = (note: NoteNode, content: ReadonlyArray<Block>): number |
 	);
 
 	return at === -1 ? undefined : at + 1;
-};
-
-/** What a review showed at `version`, as the agent's turn that replaced it keeps it, if one did. */
-export const contentAt = (ask: ReviewAsk, version: number): ReadonlyArray<Block> | undefined => {
-	if (version === ask.version) {
-		return ask.prompt.content;
-	}
-
-	for (const entry of ask.thread) {
-		if (
-			entry.author === "agent" &&
-			entry.replaced?.kind === "review" &&
-			entry.replaced.version === version
-		) {
-			return entry.replaced.prompt.content;
-		}
-	}
-
-	return undefined;
 };

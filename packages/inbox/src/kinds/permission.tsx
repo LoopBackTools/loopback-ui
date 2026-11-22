@@ -1,8 +1,14 @@
-import { questionKey } from "@loopbacktools/client";
-import type { PermissionRequest, QuestionAsk, ReplyBody } from "@loopbacktools/client";
+import { ALLOW, DENY, questionKey, toolCallParts } from "@loopbacktools/client";
+import type {
+	PermissionRequest,
+	QuestionAsk,
+	ReplyBody,
+	ToolCallParts,
+} from "@loopbacktools/client";
+import type { Types } from "effect";
 import { useId, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
-import { ALLOW, DENY, headline } from "../asks.ts";
+import { headline } from "../asks.ts";
 import { DiffBlock } from "../diff-view.tsx";
 import {
 	AskBackButton,
@@ -14,139 +20,34 @@ import {
 	useSendKey,
 } from "../dock.tsx";
 import { draftKey, keptText, useDraft } from "../drafts.ts";
-import { isJsonObject, isString } from "../guards.ts";
+import { isString } from "../guards.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
-import { parseJson } from "../json.ts";
-import type { JsonObject } from "../json.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
-import type { Mutable } from "../mutable.ts";
 
 /** A permission prompt: a question carrying the tool call it is about (`isPermission`). */
 export type PermissionAsk = QuestionAsk & { readonly permission: PermissionRequest };
 
-/** One field of a tool call's input: a string as it is; anything else as compact JSON. */
-export interface InputRow {
+/** One field of a tool call's input, as a row shows it: a string as it is; anything else as compact JSON. */
+interface InputRow {
 	readonly key: string;
 	readonly value: string;
 }
 
-/** What a tool call shows: its parts drawn on their own, then every other field as a row. */
-export interface ShownInput {
-	/** A Bash call's command. */
-	readonly command?: string;
-	/** What a Bash call is for, in Claude Code's words. */
-	readonly why?: string;
-	/** The file an Edit or a Write acts on. */
-	readonly file?: string;
-	/** What an Edit replaces, and what with. */
-	readonly before?: string;
-	readonly after?: string;
-	/** What a Write writes. */
-	readonly content?: string;
-	/** The page a WebFetch fetches. */
-	readonly url?: string;
-	/** Every other field, in the input's order. */
-	readonly rows: ReadonlyArray<InputRow>;
-	/** Input that isn't a JSON object, as the hook passed it. */
-	readonly whole?: string;
-}
-
-/** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
-const fieldsOf = (input: string): JsonObject | undefined => {
-	try {
-		const parsed = parseJson(input);
-
-		return isJsonObject(parsed) ? parsed : undefined;
-	} catch {
-		return undefined;
-	}
-};
-
 /**
- * What a tool call shows: the parts drawn on their own, then every other field as a row. Input that
- * isn't a JSON object comes back as `whole`.
- *
- * It takes the fields the server's `permissionPrompt` takes, each only where it is a string: Bash's
- * `command`, and its `description` where it has one; Edit's `file_path`, then its `old_string` and
- * `new_string`; Write's `file_path`, then its `content`; WebFetch's `url`. Every other field is a
- * row, in the input's order, so nothing the person's Allow covers goes unseen.
+ * The fields of a tool call the contract leaves to the rest (`toolCallParts`), as rows, in the
+ * input's order, so nothing the person's Allow covers goes unseen.
  */
-export const shownInput = (request: PermissionRequest): ShownInput => {
-	const fields = fieldsOf(request.input);
-
-	if (fields === undefined) {
-		return { rows: [], whole: request.input };
-	}
-
-	const { tool } = request;
-	const taken = new Set<string>();
-
-	/** A string field of the input, taken out of the rows where it is one. */
-	const take = (name: string): string | undefined => {
-		const value = fields[name];
-
-		if (!isString(value)) {
-			return undefined;
-		}
-
-		taken.add(name);
-
-		return value;
-	};
-
-	const command = tool === "Bash" ? take("command") : undefined;
-	const why = command === undefined ? undefined : take("description");
-	const file = tool === "Edit" || tool === "Write" ? take("file_path") : undefined;
-	const content = tool === "Write" && file !== undefined ? take("content") : undefined;
-	const before = tool === "Edit" && file !== undefined ? take("old_string") : undefined;
-	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
-	const url = tool === "WebFetch" ? take("url") : undefined;
-	const parts: Mutable<Omit<ShownInput, "rows">> = {};
-
-	if (command !== undefined) {
-		parts.command = command;
-	}
-
-	if (why !== undefined) {
-		parts.why = why;
-	}
-
-	if (file !== undefined) {
-		parts.file = file;
-	}
-
-	if (before !== undefined) {
-		parts.before = before;
-	}
-
-	if (after !== undefined) {
-		parts.after = after;
-	}
-
-	if (content !== undefined) {
-		parts.content = content;
-	}
-
-	if (url !== undefined) {
-		parts.url = url;
-	}
-
-	return {
-		...parts,
-		rows: Object.entries(fields)
-			.filter(([key]) => !taken.has(key))
-			.map(([key, value]) => ({
-				key,
-				value: isString(value) ? value : JSON.stringify(value),
-			})),
-	};
-};
+const rowsOf = (rest: ToolCallParts["rest"]): ReadonlyArray<InputRow> =>
+	Object.entries(rest).map(([key, value]) => ({
+		key,
+		value: isString(value) ? value : JSON.stringify(value),
+	}));
 
 /**
  * A file's path as the card names it: from the folder the session works in, that folder's name
@@ -329,8 +230,9 @@ export function ToolCall({
 }) {
 	const phone = !useWide();
 	const { permission } = ask;
-	const shown = useMemo(() => shownInput(permission), [permission]);
-	const { command, why, file, before, after, content, url, rows, whole } = shown;
+	const parts = useMemo(() => toolCallParts(permission), [permission]);
+	const { command, description: why, file, before, after, content, url, whole } = parts;
+	const rows = useMemo(() => rowsOf(parts.rest), [parts]);
 	const path = file === undefined ? undefined : pathShown(file, permission.cwd);
 	const edit = file !== undefined && (before !== undefined || after !== undefined);
 
@@ -502,7 +404,7 @@ function Answering({
 	const key = question === undefined ? "1" : questionKey(question, 0);
 
 	const answer = (choice: string, comment: string): ReplyBody => {
-		const body: Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
+		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
 			outcome: "answered",
 			version: ask.version,
 			answers: [{ question: key, selected: [choice] }],

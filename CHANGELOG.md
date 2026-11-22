@@ -3,7 +3,7 @@
 ## Unreleased (0.8.0-dev.0)
 
 - Peer ranges: `@cloudflare/kumo` `^2.15.0`, `effect` and `@effect/atom-react` `^4.1.4`, `react` and `react-dom` `^19.2.0`, and `@loopbacktools/client` the vendored server version (see below). The app also takes `react-router` `^8.3.0` and `@loopbacktools/inbox` as peers.
-- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at 51774bc, packed unreleased as 0.8.0-dev.0.r4.g51774bc while revision 4 is open).
+- Built and tested against the server build vendored in `vendor/` (loopback-server `revision-4` at 183f2f5, packed unreleased as 0.8.0-dev.0.r4.g183f2f5 while revision 4 is open).
 - The inbox sits on a canvas: floating list and ask cards, a resizable list that folds to a rail, the reply docked over the ask, and reviews' diffs drawn file by file.
 - On a phone the reply is the same dock, with every move the desktop has.
 - `Inbox` takes an optional `footer` prop, shown at the foot of the list. The inbox exports `useSidebar()` and the `Sidebar` type, so a header or footer in the list can draw itself compact on the rail.
@@ -63,7 +63,13 @@
 - What is kept in the browser for an ask (its draft words, picks, comments and ticks, a reply flagged as a secret included) is let go once the ask closes, however it closed.
 - An action with one step counts "0 of 1 step ticked".
 - The list's resize handle is drawn in the label grey: orange means only an agent waiting.
-- Search's results follow the inbox: a row shows the same copy of its ask as the card it opens (the inbox's as the feed moves it, or one the page met since, a reply's answer included), so an answered ask's row says Answered rather than Agent waiting. A one-question ask's matched line never repeats its question, its title.
+- Search's results follow the inbox: a row shows the same copy of its ask as the card it opens (the inbox's as its feeds hear it change, or the card's own for an ask they don't hold), so an answered ask's row says Answered rather than Agent waiting. A one-question ask's matched line never repeats its question, its title.
+- The inbox restates none of the contract's and the client's rules, and reads them instead: search's words and the hits it bolds (`searchWords`), a permission prompt's parts and its Allow and Deny (`toolCallParts`, `ALLOW`, `DENY`, `allowsCall`), what a review showed at a version (`contentAt`), an ask's key read back (`refOfKey`), the limits on a search's words and a note's quote (`LIMITS`), refusal codes (`CODES`), which asks are the person's (`needsYou`, `isSnoozed`) and the list of notes in a sentence (`listNotes`). "My agents'" lists the asks the person's store holds (`owner`).
+- A question ask's answers are checked as Loopback checks them before they are sent (`answersProblem`), and a choice a kept draft holds twice is sent once, so it is never refused for it.
+- A note's quote is kept to the 1,000 characters Loopback takes, cut where the last word that fits ends, so selecting more no longer has the whole review refused.
+- The inbox keeps no asks of its own beside the client's: an ask the person moved on (answered, snoozed, woken, unarchived) shows as the client's feeds hear it, and an ask open beside the list that they hold none of, archived or older than the lists, is fetched once by its owner and id, or shown as the search it was opened from found it, or as its archive answered. It is no longer fetched again each time the inbox changes: what the feeds heard of it past where the lists stop (`heard`) is what it shows. A fetch for an ask the person has moved on from is called off.
+- The app routes by the contract's paths (`INBOX_ROUTES`: `/w/:space`, `/w/:space/asks/:askId`, `/w/:space/connect`) and links with its `inboxPath` and `connectPath`: the app's own `workspacePath` and `connectPath` are gone, and a deployment's page beside a workspace's list names it `:space`. The inbox no longer exports `needsYou`: it is the client's.
+- The page on connecting an agent names where the workspace's Loopback is served, as its client does (`baseUrl`), with the contract's commands (`connectCommands`), not the page's own origin, which an inbox served elsewhere doesn't serve MCP or `llms.txt` from.
 - On a narrow screen, search hides the host's header rather than unmounting it, so the tab's count and notifications (`useAttention`) carry on while it is open.
 - Search closes when the host switches workspace, its words, filter and project going with it.
 - `useNow(asks?)` is exported: the time from the page's one clock, ticking every half minute and the moment the first of `asks` the person snoozed wakes. Every caller reads the same time, as hosted's wall will. The inbox's own parts share that clock.

@@ -2,16 +2,16 @@ import { questionKey } from "@loopbacktools/client";
 import type { QuestionAsk } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
-import { useEffect, useState } from "react";
+import type { Types } from "effect";
+import { use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { endingOf, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts";
 import type { KnownAsk } from "../asks.ts";
 import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
-import { useClient } from "../context.tsx";
+import { TellAsk, useClient } from "../context.tsx";
 import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
-import { useRemember } from "../known.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
 import { stampLabel } from "../time.ts";
 import { ActionHead, ClosedSteps } from "./action.tsx";
@@ -22,7 +22,6 @@ import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./ques
 import { ReviewView } from "./review.tsx";
 import type { ClosedParts } from "./review.tsx";
 import { Said } from "./update.tsx";
-import type { Mutable } from "../mutable.ts";
 
 const nothing = () => {};
 
@@ -55,12 +54,13 @@ function ArchiveIcon() {
 /**
  * Archive, or Unarchive once the person has archived the ask, at the far right of a closed ask's
  * header, as DXI-0, E40-0 and EJ6-0 draw it; on a phone, its box alone. The ask the call answers
- * with is remembered (`useRemember`), so the ask stays open as it now is, though archiving takes it
- * out of Recent. Where the call fails, it says so beside the button.
+ * with is told to the card (`TellAsk`), so the ask stays open as it now is, though archiving takes
+ * it out of Recent and out of everything the inbox's feeds hold. Where the call fails, it says so
+ * beside the button.
  */
 export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	const client = useClient();
-	const remember = useRemember();
+	const tell = use(TellAsk);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 	const archived = ask.archivedAt !== undefined;
@@ -77,7 +77,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 		setBusy(false);
 
 		if (Exit.isSuccess(exit)) {
-			remember([exit.value]);
+			tell(exit.value);
 
 			return;
 		}
@@ -320,7 +320,7 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 				<ClosedQuestion ask={ask} actions={actions} under={reason} />
 			);
 		case "review": {
-			const parts: Mutable<ClosedParts> = { actions };
+			const parts: Types.Mutable<ClosedParts> = { actions };
 
 			if (reason !== undefined) {
 				parts.reason = reason;

@@ -111,14 +111,17 @@ export interface MenuItem {
  * sits inside the app, a card beside the list as an ask is.
  */
 export interface ExtensionPage {
-	/** Where it is, as a route path: `/account`, or `/w/:workspace/settings`. */
+	/**
+	 * Where it is, as a route path: `/account`, or one under a workspace's, `/w/:space/settings`, as
+	 * the contract's `INBOX_ROUTES.space` names a workspace's inbox.
+	 */
 	readonly path: string;
 	readonly Page: ComponentType;
 	/** Whether it is for someone signed in; anyone else is sent to sign in, and back. */
 	readonly signedIn: boolean;
 	/**
 	 * Whether it is drawn inside the app, beside the list of the workspace its path names
-	 * (`:workspace`) or else of the one the person prefers. Only for a page for someone signed in.
+	 * (`:space`) or else of the one the person prefers. Only for a page for someone signed in.
 	 */
 	readonly inApp?: boolean;
 }

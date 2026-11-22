@@ -1,4 +1,5 @@
 import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
+import { connectPath, inboxPath } from "@loopbacktools/client";
 import type { AskRef } from "@loopbacktools/client";
 import {
 	SearchButton,
@@ -20,7 +21,6 @@ import {
 import { forwardRef, useCallback, useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import { Link, useNavigate } from "react-router";
-import { connectPath, workspacePath } from "./paths.ts";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
@@ -158,7 +158,7 @@ function WorkspaceSwitcher({
 						{list.map((candidate) => (
 							<DropdownMenu.Item
 								key={candidate.id}
-								onClick={() => void navigate(workspacePath(candidate.id))}
+								onClick={() => void navigate(inboxPath(candidate.id))}
 							>
 								<span className="flex w-full items-center gap-3 py-1">
 									<WorkspaceTile name={candidate.name} current={candidate.id === workspace} />
@@ -193,7 +193,7 @@ function WorkspaceSwitcher({
 					create={create}
 					open={making}
 					onOpenChange={setMaking}
-					onMade={(id) => void navigate(workspacePath(id))}
+					onMade={(id) => void navigate(inboxPath(id))}
 				/>
 			)}
 		</>
@@ -364,7 +364,7 @@ export function Header({
 	const { collapsed } = useSidebar();
 
 	const open = useCallback(
-		(ask: AskRef) => void navigate(workspacePath(workspace, ask)),
+		(ask: AskRef) => void navigate(inboxPath(workspace, ask)),
 		[navigate, workspace],
 	);
 
@@ -393,7 +393,7 @@ export function Header({
 		return (
 			<header className="flex flex-col items-center gap-1">
 				<Link
-					to={workspacePath(workspace)}
+					to={inboxPath(workspace)}
 					aria-label="Loopback"
 					className="flex h-11 w-12 items-center justify-center rounded-[10px]"
 				>
@@ -418,7 +418,7 @@ export function Header({
 				// beside the ask, as the opaque colour the card shows over the canvas.
 				className="flex min-h-11 items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
 			>
-				<Link to={workspacePath(workspace)} className="shrink-0 rounded-md">
+				<Link to={inboxPath(workspace)} className="shrink-0 rounded-md">
 					<Wordmark />
 				</Link>
 				{connection === null ? null : (

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { initialInbox } from "@loopbacktools/client";
-import type { AskRef, InboxState, Update } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState, Update } from "@loopbacktools/client";
 import { AsyncResult } from "effect/reactivity";
 import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
@@ -68,6 +68,13 @@ export const NavigationContext = createContext<InboxNavigation | null>(null);
  * owner's store: the uploads it shows.
  */
 export const ShownAsk = createContext<KnownAsk | null>(null);
+
+/**
+ * Hands the card beside the list an ask as a move on it left it, as Loopback answered the move, for
+ * while the inbox holds no copy of it (`useAskFor`): an archive takes an ask out of everything the
+ * inbox's feeds hold, so only its answer says how the ask now is. Outside an `Inbox`, nothing takes it.
+ */
+export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 
 /**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it
@@ -188,7 +195,10 @@ export interface SearchState extends Search {
 	readonly setQuery: (query: string) => void;
 	/** The ask the person opened from the results, by its key. */
 	readonly opened: string | null;
-	readonly setOpened: (key: string) => void;
+	/** Opens a result: the card beside the list starts from it as the search found it. */
+	readonly setOpened: (ask: Ask) => void;
+	/** The ask the card beside the list shows, as it shows it, for its result to show the same. */
+	readonly shown: Ask | undefined;
 }
 
 export const SearchContext = createContext<SearchState>({
@@ -200,6 +210,7 @@ export const SearchContext = createContext<SearchState>({
 	setQuery: () => {},
 	opened: null,
 	setOpened: () => {},
+	shown: undefined,
 });
 
 /**

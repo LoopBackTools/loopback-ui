@@ -1,6 +1,7 @@
+import { needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { askKey, headline, needsYou, refOf } from "./asks.ts";
+import { askKey, headline, refOf } from "./asks.ts";
 import { useNow } from "./hooks.ts";
 
 const NOTIFY_KEY = "loopback.notify";
