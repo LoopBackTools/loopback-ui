@@ -26,10 +26,20 @@
 type Known = "shape" | "name";
 
 /**
- * Where a pattern's shape alone doesn't say, what in what it found is the secret: where it starts and
- * ends in it, or nothing where it holds none.
+ * A secret's stretch of text: where it starts and ends, and how many of its first characters are a
+ * name it was given to (`STRIPE_KEY=`), which stays where nothing would join it to more (`secretsIn`).
  */
-type Within = (found: string) => readonly [number, number] | undefined;
+interface Stretch {
+	readonly start: number;
+	readonly end: number;
+	readonly name: number;
+}
+
+/**
+ * Where a pattern's shape alone doesn't say, what in what it found is the secret, as a stretch of
+ * that, or nothing where it holds none.
+ */
+type Within = (found: string) => Stretch | undefined;
 
 /** A git commit's id, forty lowercase hex characters: long and random, and no secret. */
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -72,13 +82,13 @@ const readsAsKey = (run: string): boolean =>
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /**
- * The key in a run of 32 or more of a key's characters that reads as one: after a name and its `=`
- * where the run starts with one, as `_` and `=` are a key's characters and so join `STRIPE_KEY=` to
- * the key it is given, and the name is no secret; else all of the run. An `=` with nothing after it
- * but more `=` is base64's padding, not a name's, and a name that reads as a key on its own goes with
- * the key, as what Remove it left of it would warn again.
+ * The key in a run of 32 or more of a key's characters that reads as one: all of the run, the name
+ * and its `=` it starts with being the name it was given to, as `_` and `=` are a key's characters
+ * and so join `STRIPE_KEY=` to its key. An `=` with nothing after it but more `=` is base64's padding,
+ * not a name's, and a name that reads as a key on its own is the key's, as what Remove it left of it
+ * would warn again.
  */
-const keyIn = (run: string): readonly [number, number] | undefined => {
+const keyIn = (run: string): Stretch | undefined => {
 	if (!readsAsKey(run)) {
 		return undefined;
 	}
@@ -87,7 +97,7 @@ const keyIn = (run: string): readonly [number, number] | undefined => {
 	const given = /[^=]/.test(run.slice(name.length));
 	const nameIsKey = name.length >= 32 && readsAsKey(name);
 
-	return [given && !nameIsKey ? name.length : 0, run.length];
+	return { start: 0, end: run.length, name: given && !nameIsKey ? name.length : 0 };
 };
 
 /**
@@ -181,29 +191,38 @@ type Reader = "warning" | "redaction";
  * group, and nothing where the group took no part. Then, where its pattern says what in that is the
  * secret (`within`), that, or nothing where it says it holds none.
  */
-const stretchOf = (
-	match: RegExpExecArray,
-	within: Within | undefined,
-): readonly [number, number] | undefined => {
+const stretchOf = (match: RegExpExecArray, within: Within | undefined): Stretch | undefined => {
 	const whole: readonly [number, number] = [match.index, match.index + match[0].length];
 	const named = match.groups !== undefined && Object.hasOwn(match.groups, "secret");
 	const found = named ? match.indices?.groups?.secret : whole;
 
-	if (found === undefined || within === undefined) {
-		return found;
+	if (found === undefined) {
+		return undefined;
 	}
 
-	const secret = within(match.input.slice(...found));
+	const [start, end] = found;
 
-	return secret === undefined ? undefined : [found[0] + secret[0], found[0] + secret[1]];
+	const secret =
+		within === undefined
+			? { start: 0, end: end - start, name: 0 }
+			: within(match.input.slice(start, end));
+
+	return secret === undefined
+		? undefined
+		: { start: start + secret.start, end: start + secret.end, name: secret.name };
 };
+
+/** A key's character, of the runs the rule that knows a key by what it is made of reads. */
+const KEY_CHARACTER = /[A-Za-z0-9+/=_-]/;
 
 /**
  * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
- * stretches that overlap or meet are one.
+ * stretches that overlap or meet are one. A name a secret was given to stays, as the first of such
+ * stretches leaves it, unless another starts inside it, or a key's character follows the stretch:
+ * taken out, the secret would leave the name joined to that, to read as a key again.
  */
 const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
-	const found: Array<readonly [number, number]> = [];
+	const found: Array<Stretch> = [];
 
 	for (const [known, pattern, within] of SECRET_PATTERNS) {
 		if (reader === "warning" && known !== "shape") {
@@ -219,19 +238,23 @@ const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number
 		}
 	}
 
-	const stretches: Array<[number, number]> = [];
+	const stretches: Array<{ start: number; end: number; name: number }> = [];
 
-	for (const [start, end] of found.toSorted(([a], [b]) => a - b)) {
+	for (const each of found.toSorted((a, b) => a.start - b.start)) {
 		const last = stretches.at(-1);
 
-		if (last !== undefined && start <= last[1]) {
-			last[1] = Math.max(last[1], end);
+		if (last !== undefined && each.start <= last.end) {
+			last.name = each.start < last.start + last.name ? 0 : last.name;
+			last.end = Math.max(last.end, each.end);
 		} else {
-			stretches.push([start, end]);
+			stretches.push({ ...each });
 		}
 	}
 
-	return stretches;
+	return stretches.map(({ start, end, name }) => [
+		name > 0 && !KEY_CHARACTER.test(text.charAt(end)) ? start + name : start,
+		end,
+	]);
 };
 
 /** `text` with `replacement` in place of each of `stretches`. */

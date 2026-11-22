@@ -390,6 +390,20 @@ const PADDED_KEYS: ReadonlyArray<string> = [
 /** A name that reads as a key on its own, given a key: what Remove it left of it would warn again. */
 const NAME_LIKE_A_KEY = `Use ReleaseChannel2024ProductionMain=${KEY_RUN} now`;
 
+/**
+ * A name that goes with its key all the same, with what Remove it leaves and what redaction does: one
+ * that is a key of a known shape itself, and one whose key another secret runs on from, to an `=`
+ * that, with the key taken out, would join the name into a run that reads as a key.
+ */
+const NAMES_THAT_GO: ReadonlyArray<readonly [string, string, string]> = [
+	[`Key AKIAIOSFODNN7EXAMPLE=${KEY_RUN} then`, "Key then", "Key [redacted] then"],
+	[
+		`Use ReleaseChannel2024Prod=${KEY_RUN}=${SHORT_JWT}=q8Zr2Lw9Xv now`,
+		"Use =q8Zr2Lw9Xv now",
+		"Use [redacted]=q8Zr2Lw9Xv now",
+	],
+];
+
 describe("a key's name and its = before the key, in one run", () => {
 	it.each(NAMED_RUNS)("stay with Remove it and redaction: %s", (text, left, redacted) => {
 		expect(looksLikeSecret(text)).toBe(true);
@@ -412,6 +426,16 @@ describe("a key's name and its = before the key, in one run", () => {
 		expect(withoutSecrets(NAME_LIKE_A_KEY)).toBe("Use now");
 		expect(redactSecrets(NAME_LIKE_A_KEY, "[redacted]")).toBe("Use [redacted] now");
 	});
+
+	it.each(NAMES_THAT_GO)(
+		"go with the key where keeping them would leave a key: %s",
+		(text, left, redacted) => {
+			expect(looksLikeSecret(text)).toBe(true);
+			expect(withoutSecrets(text)).toBe(left);
+			expect(looksLikeSecret(left)).toBe(false);
+			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+		},
+	);
 });
 
 /**
@@ -678,6 +702,7 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...NAMED_RUNS.map(([text]) => text),
 	...PADDED_KEYS,
 	NAME_LIKE_A_KEY,
+	...NAMES_THAT_GO.map(([text]) => text),
 ];
 
 /** Letters and digits, which a fuzzed user, password, host and path are made of. */
@@ -764,10 +789,9 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
  * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too; for a
  * webhook's address, which runs to the next space, ones with a tail and a comma and no space at all,
- * the comma making each a start of its own), and for
- * the entropy rule one 200,000-character run and runs one character short of a key. The warning reads
- * a key's own shape alone, so the patterns that words around a secret name (Bearer, Basic, a key's
- * name) are timed by `redactSecrets` alone.
+ * the comma making each a start of its own), and for the entropy rule one 200,000-character run, runs one character short of a key, and runs
+ * each after a key's name and its `=`. The warning reads a key's own shape alone, so the patterns
+ * that words around a secret name (Bearer, Basic, a key's name) are timed by `redactSecrets` alone.
  */
 const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a JWT's start after every hyphen", "eyJ-".repeat(50_000)],
@@ -803,6 +827,7 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["one long name", "token".repeat(40_000)],
 	["one key's run", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8")],
 	["runs one character short of a key", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye.")],
+	["a key's name and its = before each run", repeated(`STRIPE_KEY=${TAIL} `)],
 ];
 
 describe("every pattern, on 200,000 characters built to read a run again from each start", () => {
