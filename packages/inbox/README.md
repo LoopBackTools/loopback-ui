@@ -109,17 +109,17 @@ expect(
 
 The inbox warns before a reply that looks like a secret goes, by one list of the patterns a secret
 is known by, and exports it as `@loopbacktools/inbox/secrets` for anything else that has to find
-one. It imports nothing, so it runs in a Worker as well as the page, and it reads text in time in
-proportion to its length, whatever the text.
+one. It imports nothing, so it runs in a Worker as well as the page.
 
 Each pattern knows a secret by its own shape (a private key, a JWT, a webhook's address, credentials
 in a URL, a token or key by its prefix, or a long run of random characters) or by the words around
 it that name it (a key's name and its `=` or `:`, `Bearer`, `Basic`). `looksLikeSecret(text)` says
 whether text holds a key by its own shape, which is what the inbox warns of: the same naming words
-come up as often where there is no secret. `withoutSecrets(text)` takes out all of each match it
-warns of, so nothing it warns of is left. `redactSecrets(text, replacement)` reads every pattern,
-named ones too, and puts `replacement` in place of each secret, keeping what names it: `Bearer `,
-`Basic `, a key's name and its `=` or `:`, a URL's `scheme://` and its `@`.
+come up as often where there is no secret. `withoutSecrets(text)` takes out all of what the warning
+read, so one press of Remove it clears what it warned of; from a URL it takes the user, password and
+`@`, so what is left is still a link. `redactSecrets(text, replacement)` reads every pattern, named
+ones too, and puts `replacement` in place of each secret, keeping what names it: `Bearer `, `Basic `,
+a key's name and its `=` or `:`, a URL's `scheme://` and its `@`.
 
 ```ts
 import { redactSecrets } from "@loopbacktools/inbox/secrets";

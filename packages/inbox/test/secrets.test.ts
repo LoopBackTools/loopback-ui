@@ -271,10 +271,35 @@ describe("the inbox's warning", () => {
 		expect(redactSecrets("password: hunter2", "[redacted]")).toBe("password: [redacted]");
 	});
 
-	it("takes all of a URL's credentials out, its scheme and @ too, with Remove it", () => {
+	it("takes a URL's user, password and @ out with Remove it, leaving the link", () => {
 		expect(
 			withoutSecrets("Connect to postgres://admin:hunter2-s3cret@db.internal:5432/app now"),
-		).toBe("Connect to db.internal:5432/app now");
+		).toBe("Connect to postgres://db.internal:5432/app now");
+	});
+
+	it("leaves a link with a commit's id in its path, in one press, once its credentials go", () => {
+		const left = withoutSecrets(
+			"Pull from https://ci:t0ken@git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
+		);
+
+		expect(left).toBe(
+			"Pull from https://git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
+		);
+		expect(looksLikeSecret(left)).toBe(false);
+	});
+
+	it.each([
+		["see my-postgres://u:p4ss@h now", "see my-postgres://h now"],
+		["e.g.redis://:p4ss@cache:6379", "e.g.redis://cache:6379"],
+	])("keeps the words joined to a URL's scheme in %s", (text, left) => {
+		expect(withoutSecrets(text)).toBe(left);
+	});
+
+	it("reads a run that a link starts straight after without the link's own letters", () => {
+		// Twenty-eight characters, too few for the entropy rule; with the link's `https` they'd be 33.
+		expect(
+			looksLikeSecret("See q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jchttps://dash.example.com/overview"),
+		).toBe(false);
 	});
 });
 
@@ -509,6 +534,18 @@ describe("redactSecrets(text, \"[redacted]\"), on hosted's scrubber's vectors", 
 	});
 });
 
+/**
+ * Credentials in links whose paths hold long runs that aren't keys: a commit's id, a digest, a
+ * dashboard's id. The entropy rule leaves a link alone, so once the credentials go, the rest must
+ * still be a link.
+ */
+const CREDENTIALED_LINKS = [
+	"Pull from https://ci:t0ken@git.internal/org/repo/commit/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 please",
+	"See https://admin:hunter2@grafana.internal/d/q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8/overview",
+	"Get https://u:p4ss@registry.example.com/v2/app/blobs/sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+	"Open http://ops:pa55word@dash.internal/workers/9f86d081884c7d659a2feaa0c55ad015/overview",
+];
+
 /** Every vector of both lists, the inbox's and hosted's, each kind of secret and each kind of words. */
 const EVERY_VECTOR: ReadonlyArray<string> = [
 	...UI_KEYS,
@@ -523,6 +560,7 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...NAMED_ONLY,
 	...SHORTEST.map((prefix) => `Use ${prefix}Zq9XZq9X then`),
 	...MISMATCHED_ENDS,
+	...CREDENTIALED_LINKS,
 ];
 
 describe("Remove it", () => {
@@ -545,9 +583,10 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
 /**
  * Text an agent could send to make a pattern read the same run again from every start in it, which
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
- * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too), and a
- * 200,000-character run for the entropy rule. The warning reads a key's own shape alone, so the
- * patterns that words around a secret name (Bearer, Basic, a key's name) are timed by `redactSecrets`.
+ * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too), and for
+ * the entropy rule one 200,000-character run and runs one character short of a key. The warning reads
+ * a key's own shape alone, so the patterns that words around a secret name (Bearer, Basic, a key's
+ * name) are timed by `redactSecrets` alone.
  */
 const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a JWT's start after every hyphen", "eyJ-".repeat(50_000)],
@@ -574,6 +613,7 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a password's name", repeated("password")],
 	["one long name", "token".repeat(40_000)],
 	["one key's run", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8")],
+	["runs one character short of a key", repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye.")],
 ];
 
 describe("every pattern, on 200,000 characters built to read a run again from each start", () => {
