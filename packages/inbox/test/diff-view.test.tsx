@@ -152,9 +152,11 @@ describe("a review's diffs", () => {
 				},
 			]),
 		);
+
 		const fold = within(screen.getByRole("region", { name: path })).getByRole("button", {
 			name: `Fold ${path}`,
 		});
+
 		expect(fold).toHaveAttribute("title", "src/reU+2067U+2066try.ts");
 		expect(fold.getAttribute("title")).not.toMatch(BIDI);
 	});
