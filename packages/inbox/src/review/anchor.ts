@@ -1,8 +1,9 @@
+import { diffFiles } from "@loopbacktools/client";
 import type { Anchor, Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
-import { diffFiles, splitPath } from "../diff.ts";
 import { isString } from "../guards.ts";
 import type { PropertyValue } from "../hast.ts";
+import { splitPath } from "../path.ts";
 
 /** A fraction from 0 to 1, to four places: as finely as a pointer can place a spot. */
 const fraction = (value: number, of: number): number =>
@@ -106,15 +107,7 @@ const diffFileOf = (
 	line: number,
 	side: "old" | "new",
 ): string | undefined =>
-	diffFiles(block.diff, block.filename).find((file) =>
-		file.hunks.some((hunk) =>
-			hunk.lines.some((each) =>
-				side === "old"
-					? each.kind !== "added" && each.old === line
-					: each.kind !== "removed" && each.new === line,
-			),
-		),
-	)?.path;
+	diffFiles(block.diff, block.filename).find((file) => file[side].has(line))?.path;
 
 /**
  * What a comment is on, in words, for its card: the quote, the lines and their file ("retry.ts, lines

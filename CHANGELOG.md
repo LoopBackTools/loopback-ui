@@ -47,6 +47,7 @@
 - A dot diagram is laid out in a worker of its own, so a dense graph never freezes the inbox: past two seconds the worker is stopped and the diagram's source shows, as for one that can't be drawn. Each diagram's source is drawn once, however often it is shown. A page that sets a Content-Security-Policy needs `'wasm-unsafe-eval'` in `script-src` for it, as the inbox README says.
 - A draft comment follows its words when a new version moves them to another part, and a comment on lines, a spot or a whole part follows a part that only moved.
 - Someone a review or a plan is shared with who can't give it a verdict has nothing to comment on or reply to: only the dock's box, to ask back with.
+- A diff's lines are drawn and numbered from the contract's parse (`diffFiles`, through the client), so the inbox numbers only the lines a note may be on: a line past what its hunk's range counts, as an agent's hand-written diff can give, is drawn unnumbered, where the inbox's own parse numbered it and the note on it was refused.
 - Typing beside a long review is as quick as beside a short one: a diff's files are read once for its text, a quote's place once for its block, and a diff's or code's lines are drawn again only when their marks change.
 - Code in a table's cells and head is never set under 14px.
 - An image on a phone is drawn at its own shape, as tall as it is; only a wide screen caps its height.

@@ -1,8 +1,8 @@
-import type { Block } from "@loopbacktools/client";
+import { diffFiles } from "@loopbacktools/client";
+import type { Block, DiffFile, DiffLine } from "@loopbacktools/client";
 import { Match } from "effect";
 import { Fragment, memo, useState } from "react";
-import { diffFiles, hiddenBetween, splitPath } from "./diff.ts";
-import type { DiffFile, DiffLine } from "./diff.ts";
+import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
@@ -63,19 +63,8 @@ function Hidden({ lines }: { readonly lines: number }) {
 	);
 }
 
-/** The row between two of a file's hunks: how many lines lie hidden there, where any do. */
-const gapBefore = (file: DiffFile, at: number) => {
-	const before = file.hunks[at - 1];
-	const hunk = file.hunks[at];
-
-	if (before === undefined || hunk === undefined) {
-		return null;
-	}
-
-	const hidden = hiddenBetween(before, hunk);
-
-	return hidden === 0 ? null : <Hidden lines={hidden} />;
-};
+/** The row before one of a file's hunks: how many lines lie hidden there, where any do. */
+const gapBefore = (hidden: number) => (hidden === 0 ? null : <Hidden lines={hidden} />);
 
 /** Picking a diff's lines for a comment, by the number each side gives a line. */
 export interface LinePicks {
@@ -118,7 +107,7 @@ function Lines({
 				{file.hunks.map((hunk, at) => (
 					// Hunks never move within a file: their place is their identity.
 					<Fragment key={at}>
-						{gapBefore(file, at)}
+						{gapBefore(hunk.hiddenBefore)}
 						{hunk.lines.map((line, index) => {
 							const side = line.kind === "removed" ? "old" : "new";
 							const number = line.kind === "removed" ? line.old : line.new;

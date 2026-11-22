@@ -1,5 +1,6 @@
 import {
 	anchorProblem,
+	diffFiles,
 	foldNotes,
 	hasWords,
 	regionAt,
@@ -33,7 +34,6 @@ import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
-import { diffFiles } from "../diff.ts";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";

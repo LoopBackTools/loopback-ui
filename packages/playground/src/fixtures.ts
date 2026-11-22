@@ -130,7 +130,20 @@ const DOT = `digraph retries {
   Retrier -> DEAD_LETTERS [label="sixth failure"];
 }`;
 
-/** A review of each kind of block the playground has no other ask for: code, video and diagrams. */
+/** The agent's own change to the retry settings, written by hand with its hunk under-counted. */
+const HAND_WRITTEN_DIFF = `--- a/src/webhooks/retry.ts
++++ b/src/webhooks/retry.ts
+@@ -26,1 +26,2 @@
+-export const MAX_ATTEMPTS = 5;
++export const MAX_ATTEMPTS = 6;
++export const BASE_DELAY_SECONDS = 2;
++export const JITTER_SECONDS = 1;
+`;
+
+/**
+ * A review of each kind of block the playground has no other ask for: code, video, diagrams, and a
+ * diff written by hand.
+ */
 const showcase = (
 	id: string,
 	minutes: number,
@@ -288,7 +301,7 @@ export const fixtures = (): Fixtures => ({
 			"x-code",
 			40,
 			"Backoff for the retry queue",
-			"The plan's step, and the code that does it.",
+			"The plan's step, the code that does it, and the change as the agent wrote it.",
 			[
 				{
 					type: "markdown",
@@ -302,6 +315,9 @@ export const fixtures = (): Fixtures => ({
 					startLine: 23,
 					code: "/** Seconds before an attempt: 2, 4, 8, 16, 32, 64, plus up to a second of jitter. */\nexport const backoff = (attempt: number) => 2 ** attempt + Math.random();\n\nexport const MAX_ATTEMPTS = 6;",
 				},
+				// A diff the agent wrote by hand, its hunk counting two new lines where it gives three, as
+				// an agent's can: the third is drawn unnumbered, as no note may be on it.
+				{ type: "diff", diff: HAND_WRITTEN_DIFF },
 			],
 		),
 		showcase(

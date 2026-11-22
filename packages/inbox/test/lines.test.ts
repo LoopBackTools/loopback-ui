@@ -1,5 +1,5 @@
+import { diffFiles } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
-import { parseDiff } from "../src/diff.ts";
 import { replaceDiff } from "../src/review/lines.ts";
 
 describe("an edit as a diff", () => {
@@ -39,7 +39,7 @@ describe("an edit as a diff", () => {
 	});
 
 	it("reads a line git marks as having no line break after it", () => {
-		const [file] = parseDiff(replaceDiff("a\nb", "a\nb\n", "f"));
+		const [file] = diffFiles(replaceDiff("a\nb", "a\nb\n", "f"));
 		expect(file?.hunks[0]?.lines).toEqual([
 			{ kind: "context", old: 1, new: 1, text: "a" },
 			{ kind: "removed", old: 2, text: "b", noNewline: true },
@@ -48,7 +48,7 @@ describe("an edit as a diff", () => {
 	});
 
 	it("reads back as the edit it is, a line starting with a sign included", () => {
-		const [file] = parseDiff(replaceDiff("-- a\n++ b\nsame", "-- a\n++ c\nsame", "f"));
+		const [file] = diffFiles(replaceDiff("-- a\n++ b\nsame", "-- a\n++ c\nsame", "f"));
 		expect(file?.hunks[0]?.lines.map((line) => [line.kind, line.text])).toEqual([
 			["context", "-- a"],
 			["removed", "++ b"],
@@ -65,7 +65,7 @@ describe("an edit as a diff", () => {
 		).join("\n");
 
 		const diff = replaceDiff(before, after, "f");
-		const [file] = parseDiff(diff);
+		const [file] = diffFiles(diff);
 		expect(file?.removed).toBe(3000);
 		expect(file?.added).toBe(3000);
 		expect(diff).toContain("@@ -1,3000 +1,3000 @@\n");

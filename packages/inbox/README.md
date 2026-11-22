@@ -65,7 +65,9 @@ themselves compact on the rail.
 
 A review's diffs are shown file by file in one column, as the boards draw them: each file under its
 path, folding by it, its lines numbered as each side numbers them, added and removed lines tinted, the
-code plain.
+code plain. The lines are read and numbered by the contract's `diffFiles`, from the client, so every
+numbered line is one a note may be on: a line past what its hunk's range counts, as an agent's
+hand-written diff can give, is drawn unnumbered.
 
 When Loopback is updated under the page, the inbox says so above the list. A later deploy is offered
 as a reload. A later revision of the contract reloads the page, your app around it included, the next
