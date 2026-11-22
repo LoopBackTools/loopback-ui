@@ -34,23 +34,18 @@ The ports are the whole seam. The app holds no sign-in, billing or workspace log
 The inbox imports `@loopbacktools/client`. The app imports the client and `@loopbacktools/inbox`.
 Neither imports `@loopbacktools/server`, so a deployment's server can change without them.
 
-`scripts/architecture.test.ts` reads every `.ts` and `.tsx` file under `packages/inbox/src` and
-`packages/app/src`, the two released packages, `.d.ts` files aside. `packages/playground` is private
-and released by nothing, so it is not read. It finds a file's imports in two ways:
+`scripts/architecture.test.ts` reads every module under `packages/inbox/src` and `packages/app/src`,
+the two released packages: each TypeScript, JavaScript and JSX file, declaration files included.
+`packages/playground` is private and released by nothing, so it is not read.
 
-- **A JavaScript lexer** (`es-module-lexer`) reads the file with its TypeScript erased, type-only
-  imports and exports kept as plain ones.
-  - In a `.ts` file it reads every `import` and `export … from` statement, and every runtime
-    `import()` whose specifier is a string, or a template literal, read as a pattern with a `*` for
-    each substitution. One whose specifier is computed (`import(name)`) isn't read.
-  - In a `.tsx` file it reads only the `import` and `export … from` statements that start a line, as
-    oxfmt writes them, since it can't read JSX.
-- **A pattern** reads the raw source for `import(` followed by a quoted string, wherever it is. That
-  finds an `import("…")` in a type, which erasing the types removes, and one in JSX.
-  - It also matches one in a comment or a string, which then counts as an import.
-  - It misses one with a comment before its specifier (`import(/* … */ "…")`) or a template literal.
-    In a `.ts` file the lexer still reads such a runtime `import()`; in a type or in JSX, nothing
-    does.
+It reads a file's imports through the import reader in `tools/architecture/`, which loopback-server,
+loopback-ui, hosted's repo and self-host share as one tree: `scripts/tooling.test.ts` holds the
+folder to the server's git tree hash, computed from the files on disk, so a copy that drifts fails.
+The reader parses a file with TypeScript's own parser, so it sees every way the file names a module,
+wherever it is: an import or export declaration, type-only ones included, `import x = require()`,
+`import()` and `require()`, a type that names a module (`import("…").T`), a reference directive and a
+module augmentation, in a `.tsx` file as in any other, and nothing in a comment or a string. A path
+is judged by where it leads, with `.` and `..` resolved, not by how it is spelled.
 
 It fails on:
 
@@ -60,8 +55,9 @@ It fails on:
 - an `@loopbacktools/*` import the package does not declare as a peer, since the release check holds
   a line to the peers its packages declare and to nothing else;
 - any other import that not every deployment shares, such as a sign-in library;
-- a relative import that leaves its package;
-- a run that finds no files.
+- a path that leads outside its package;
+- a module named only as the code runs (`import(name)`), since no rule can read which it is;
+- a folder that isn't there, or holds no module.
 
 ## Headless by default
 
