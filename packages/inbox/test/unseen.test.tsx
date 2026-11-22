@@ -269,3 +269,20 @@ describe("a mark, to a screen reader", () => {
 		expect(container.querySelector("pre code")?.textContent).toBe(COMMAND_SHOWN);
 	});
 });
+
+describe("a mark, in a box that wraps anywhere", () => {
+	it("is kept whole on one line, wherever it is drawn", () => {
+		const { container } = render(
+			<Prose text={`Run \`${COMMAND}\` or ${CODE}.\n\n\`\`\`\n${COMMAND}\n\`\`\``} />,
+		);
+
+		const marks = within(container).getAllByRole("img", { name: /^hidden character / });
+
+		// In prose and inline code (the markdown's marks) and in a fence (`Characters`').
+		expect(marks).toHaveLength(18);
+
+		for (const mark of marks) {
+			expect(mark).toHaveClass("whitespace-nowrap");
+		}
+	});
+});

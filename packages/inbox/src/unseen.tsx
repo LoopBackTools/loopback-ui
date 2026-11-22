@@ -28,9 +28,12 @@ export const markedText = (text: string): string =>
 /** What a screen reader names a mark: the hidden character it stands for, by its code point. */
 const nameOf = (character: string): string => `hidden character ${codePoint(character)}`;
 
-/** A mark of a character that draws nothing, in the hidden line's style, as plan Raw first drew one. */
+/**
+ * A mark of a character that draws nothing, in the hidden line's style, as plan Raw first drew one:
+ * kept whole on one line, as a box that wraps anywhere would otherwise break it inside "U+2067".
+ */
 const MARK =
-	"mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)";
+	"mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 whitespace-nowrap text-(--loopback-caution-text,#f7d8a0)";
 
 /** A run of text as it draws: what shows, as it is, or one character that draws nothing. */
 interface Run {
