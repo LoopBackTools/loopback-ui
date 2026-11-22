@@ -34,6 +34,7 @@ import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { safeNext } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
 import { SignInAgainPrompt } from "./sign-in-again.tsx";
+import { signedOut } from "./sign-out.ts";
 
 function Waiting() {
 	return (
@@ -122,7 +123,7 @@ function PersonOnly({
 			<Action
 				tone={AsyncResult.isFailure(whoami) ? "secondary" : "primary"}
 				wide
-				onClick={() => void signOut()}
+				onClick={() => void signedOut(signOut)}
 			>
 				Sign out
 			</Action>
@@ -259,8 +260,10 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const useCover = options.extensions?.useCover ?? noCover;
 
 	/**
-	 * Who is signed in, as the deployment says, whose sign-out first lets go of every draft kept in
-	 * this browser: the next person to sign in finds none of this one's unsent words.
+	 * Who is signed in, as the deployment says, whose sign-out lets go of every draft kept in this
+	 * browser once it has gone through: the next person to sign in finds none of this one's unsent
+	 * words. A sign-out that rejects leaves the person signed in and their drafts where they are, and
+	 * the rejection passes on unchanged.
 	 */
 	const useSignedIn = (): Signed | null | undefined => {
 		const signedIn = useDeploymentSignedIn();
@@ -275,8 +278,8 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 			return {
 				...signedIn,
 				signOut: async () => {
-					forgetDrafts();
 					await signOut();
+					forgetDrafts();
 				},
 			};
 		}, [signedIn]);

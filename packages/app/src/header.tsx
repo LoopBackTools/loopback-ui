@@ -23,6 +23,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
+import { signedOut } from "./sign-out.ts";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
 import { Mark, Wordmark } from "./wordmark.tsx";
 
@@ -262,8 +263,9 @@ export function Account({
 		signOut === undefined
 			? undefined
 			: async () => {
-					await signOut();
-					await navigate("/");
+					if (await signedOut(signOut)) {
+						await navigate("/");
+					}
 				};
 
 	return (

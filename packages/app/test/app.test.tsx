@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import type { Types } from "effect";
 import { useSyncExternalStore } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLoopbackApp } from "../src/index.ts";
 import type {
 	CreateWorkspace,
@@ -111,6 +111,14 @@ const held = <A,>(initial: A) => {
 			),
 	};
 };
+
+/** Lets a rejection nobody handled reach the process. */
+const settle = () =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, 50);
+	});
+
+const DRAFT = 'loopback.draft.ada.["ada","w-1"].comment';
 
 const ACME: WorkspaceSummary = { id: "acme", name: "Acme" };
 const BETA: WorkspaceSummary = { id: "beta", name: "Beta" };
@@ -481,6 +489,106 @@ describe("the header", () => {
 		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
 		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
 		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
+	});
+
+	it("keeps the drafts until the host's sign-out has gone through", async () => {
+		const user = userEvent.setup();
+		const { options, session } = deployment({ signedIn: null });
+		const held = Promise.withResolvers<void>();
+		session.set({ signOut: () => held.promise });
+		localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
+		open(options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Account" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+		expect(localStorage.getItem(DRAFT)).not.toBeNull();
+		act(() => {
+			session.set(null);
+			held.resolve();
+		});
+		await waitFor(() => expect(localStorage.getItem(DRAFT)).toBeNull());
+	});
+
+	it("goes home (and on to the workspace) after a sign-out that went through, from the account menu", async () => {
+		const user = userEvent.setup();
+		const { options, session } = deployment({ signedIn: null });
+		session.set({ name: "Ada", signOut: () => undefined });
+		open(options, "/w/acme/connect");
+		await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+		await waitFor(() => expect(here()).toBe("/w/acme"));
+	});
+
+	describe("when the host refuses to sign the person out", () => {
+		const unhandled: Array<Error> = [];
+
+		const record = (reason: Error) => {
+			unhandled.push(reason);
+		};
+
+		beforeEach(() => {
+			unhandled.length = 0;
+			process.on("unhandledRejection", record);
+		});
+
+		afterEach(() => {
+			process.off("unhandledRejection", record);
+		});
+
+		it("keeps their drafts, stays where they are and raises nothing, from the account menu", async () => {
+			const user = userEvent.setup();
+			const signOut = vi.fn<() => Promise<void>>(() => Promise.reject(new Error("refused")));
+			const { options } = deployment({ signedIn: { name: "Ada", signOut } });
+			localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
+			open(options, "/w/acme/connect");
+			await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
+			await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+			await settle();
+			expect(signOut).toHaveBeenCalledOnce();
+			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
+			expect(here()).toBe("/w/acme/connect");
+			expect(unhandled).toEqual([]);
+		});
+
+		it("does the same from the agent-credential page's button", async () => {
+			const user = userEvent.setup();
+			const signOut = vi.fn<() => Promise<void>>(() => Promise.reject(new Error("refused")));
+
+			const { options } = deployment({
+				whoami: signedInWith("agent"),
+				signedIn: { name: "Ada", signOut },
+			});
+
+			localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
+			open(options, "/w/acme");
+			await user.click(await screen.findByRole("button", { name: "Sign out" }));
+			await settle();
+			expect(signOut).toHaveBeenCalledOnce();
+			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
+			expect(here()).toBe("/w/acme");
+			expect(unhandled).toEqual([]);
+		});
+
+		it("does the same when the sign-out throws at once", async () => {
+			const user = userEvent.setup();
+
+			const { options } = deployment({
+				signedIn: {
+					name: "Ada",
+					signOut: () => {
+						throw new Error("refused");
+					},
+				},
+			});
+
+			localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
+			open(options, "/w/acme/connect");
+			await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
+			await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+			await settle();
+			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
+			expect(here()).toBe("/w/acme/connect");
+			expect(unhandled).toEqual([]);
+		});
 	});
 
 	it("says when the browser has blocked notifications, rather than asking again", async () => {

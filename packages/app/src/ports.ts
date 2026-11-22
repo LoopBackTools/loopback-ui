@@ -10,7 +10,10 @@ import type { ComponentType, ReactNode } from "react";
 export interface SignedIn {
 	/** How to show them, such as their name or email address, when the deployment knows. */
 	readonly name?: string;
-	/** Signs them out, where there is something to sign out of. */
+	/**
+	 * Signs them out, where there is something to sign out of. A `signOut` that rejects means they
+	 * are still signed in: the host shows them why, and the app keeps their drafts and stays put.
+	 */
 	readonly signOut?: () => void | Promise<void>;
 }
 
