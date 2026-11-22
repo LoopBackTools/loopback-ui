@@ -14,16 +14,50 @@ const ORDINARY = [
 	"https://dash.cloudflare.com/9f86d081884c7d659a2feaa0c55ad015/workers/overview",
 ];
 
+/** The keys the inbox's own list read, each by its shape. */
+const UI_KEYS = [
+	"sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
+	`ghp_${"a1B2".repeat(9)}`,
+	"AKIAIOSFODNN7EXAMPLE",
+	"xoxb-1234-5678-abcdEFGH",
+	"-----BEGIN OPENSSH PRIVATE KEY-----",
+	"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl",
+	"q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8",
+];
+
+/** The rest of the shapes the inbox's own list read. */
+const UI_MORE_KEYS = [
+	"It's in. The secret is whsec_8f3KqP2LmZx9Tn4",
+	"sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+	"rk_live_51Hx2bEwqKp3Zt9Ls0aBcDe",
+	`gho_${"Zq9X".repeat(9)}`,
+	`ghs_${"Zq9X".repeat(9)}`,
+	`github_pat_11ABCDEFG0${"x9Y8".repeat(6)}`,
+	"ASIAY34FZKBOKMUTVV7A",
+	"xoxp-2048-4096-QwErTyUiOp",
+	"-----BEGIN RSA PRIVATE KEY-----",
+	"-----BEGIN PRIVATE KEY-----",
+];
+
+/** Keys the entropy rule reads, and a known shape inside a link. */
+const UI_KEYS_BY_RULE = [
+	// A 64-character hex key.
+	"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+	// A base64 key, with its + and /.
+	"dGhpcyBpcyBh+IHNlY3JldCBrZXkgZm9y/IHRlc3Rpbmc9OTk=",
+	// A known shape is a key wherever it is, in a link too.
+	"https://hooks.example.com/in?key=sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
+];
+
+/** Replies the inbox's own tests take a secret out of. */
+const UI_REPLIES = [
+	"It's in. The secret is whsec_8f3KqP2LmZx9Tn4",
+	"Key AKIAIOSFODNN7EXAMPLE, then q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8 too",
+	"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n",
+];
+
 describe("looksLikeSecret", () => {
-	it.each([
-		"sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
-		`ghp_${"a1B2".repeat(9)}`,
-		"AKIAIOSFODNN7EXAMPLE",
-		"xoxb-1234-5678-abcdEFGH",
-		"-----BEGIN OPENSSH PRIVATE KEY-----",
-		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl",
-		"q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8",
-	])("reads %s as a secret", (text) => expect(looksLikeSecret(text)).toBe(true));
+	it.each(UI_KEYS)("reads %s as a secret", (text) => expect(looksLikeSecret(text)).toBe(true));
 
 	it.each([
 		"item Stripe test",
@@ -31,18 +65,7 @@ describe("looksLikeSecret", () => {
 		"the quick brown fox jumps over the lazy dog again",
 	])("doesn't read %s as one", (text) => expect(looksLikeSecret(text)).toBe(false));
 
-	it.each([
-		"It's in. The secret is whsec_8f3KqP2LmZx9Tn4",
-		"sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-		"rk_live_51Hx2bEwqKp3Zt9Ls0aBcDe",
-		`gho_${"Zq9X".repeat(9)}`,
-		`ghs_${"Zq9X".repeat(9)}`,
-		`github_pat_11ABCDEFG0${"x9Y8".repeat(6)}`,
-		"ASIAY34FZKBOKMUTVV7A",
-		"xoxp-2048-4096-QwErTyUiOp",
-		"-----BEGIN RSA PRIVATE KEY-----",
-		"-----BEGIN PRIVATE KEY-----",
-	])("reads %s, among the rest of the shapes, as a secret", (text) =>
+	it.each(UI_MORE_KEYS)("reads %s, among the rest of the shapes, as a secret", (text) =>
 		expect(looksLikeSecret(text)).toBe(true),
 	);
 
@@ -63,14 +86,9 @@ describe("looksLikeSecret", () => {
 		expect(looksLikeSecret(text)).toBe(false),
 	);
 
-	it.each([
-		// A 64-character hex key.
-		"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-		// A base64 key, with its + and /.
-		"dGhpcyBpcyBh+IHNlY3JldCBrZXkgZm9y/IHRlc3Rpbmc9OTk=",
-		// A known shape is a key wherever it is, in a link too.
-		"https://hooks.example.com/in?key=sk_live_51Hx2bEwqKp3Zt9Ls0aBcDeFgH",
-	])("reads the key %s as a secret", (text) => expect(looksLikeSecret(text)).toBe(true));
+	it.each(UI_KEYS_BY_RULE)("reads the key %s as a secret", (text) =>
+		expect(looksLikeSecret(text)).toBe(true),
+	);
 });
 
 describe("withoutSecrets", () => {
@@ -102,6 +120,9 @@ describe("withoutSecrets", () => {
 /** A JWT whose parts are each too short for the entropy rule, so only the JWT pattern reads it. */
 const SHORT_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXZhbHVl";
 
+/** An unsigned JWT (`alg: none`): a header and a payload, and an empty signature. */
+const UNSIGNED_JWT = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.";
+
 describe("a JWT", () => {
 	it("is read straight after a hyphen, as a word boundary before it read it", () => {
 		expect(looksLikeSecret(`x-${SHORT_JWT}`)).toBe(true);
@@ -109,45 +130,27 @@ describe("a JWT", () => {
 	});
 
 	it("is read unsigned, its signature empty, as hosted's list read it", () => {
-		expect(redactSecrets("eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0. then", "[redacted]")).toBe(
-			"[redacted] then",
-		);
+		expect(redactSecrets(`${UNSIGNED_JWT} then`, "[redacted]")).toBe("[redacted] then");
 	});
 });
 
 /**
- * Each shape hosted's list brought, in a vector only its own pattern reads: no run in it is long
- * enough, or varied enough, for the entropy rule. Made up for these tests, each shaped like the real
- * one; what names the secret stays, the secret goes.
+ * Each key hosted's list brought that is known by its own shape, in a vector only its own pattern
+ * reads: no run in it is long enough, or varied enough, for the entropy rule. Made up for these tests,
+ * each shaped like the real one; redacted, what names the secret stays and the secret goes.
  */
-const HOSTED_SECRETS: ReadonlyArray<readonly [string, string, string]> = [
+const HOSTED_KEYS: ReadonlyArray<readonly [string, string, string]> = [
 	[
 		"a PGP private key's first line",
 		"Key: -----BEGIN PGP PRIVATE KEY BLOCK-----",
 		"Key: [redacted]",
 	],
-	[
-		"an AWS secret access key, as its config names it",
-		"aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY in the profile",
-		"aws_secret_access_key = [redacted] in the profile",
-	],
-	["a value given to SECRET_KEY", "SECRET_KEY=django-insecure-0abc", "SECRET_KEY=[redacted]"],
 	["a GitLab token", "Use glpat-xxxxxxxxxxxxxxxxxxxx here", "Use [redacted] here"],
 	["an npm token", `Publish with npm_${"aB3".repeat(12)} then`, "Publish with [redacted] then"],
 	[
 		"a webhook signing secret",
 		"Sign with whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw then",
 		"Sign with [redacted] then",
-	],
-	[
-		"Basic credentials, the word in lower case",
-		"Authorization: basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
-		"Authorization: basic [redacted]",
-	],
-	[
-		"Basic credentials, the word in capitals",
-		"AUTHORIZATION: BASIC QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
-		"AUTHORIZATION: BASIC [redacted]",
 	],
 	[
 		"a Slack webhook",
@@ -175,11 +178,6 @@ const HOSTED_SECRETS: ReadonlyArray<readonly [string, string, string]> = [
 		"Maps uses [redacted] on the page",
 	],
 	[
-		"a Bearer token",
-		"Authorization: Bearer 8f2c1d9e7b6a5f4e3d2c1b0a",
-		"Authorization: Bearer [redacted]",
-	],
-	[
 		"credentials in a URL",
 		"Connect to postgres://admin:hunter2-s3cret@db.internal:5432/app",
 		"Connect to postgres://[redacted]@db.internal:5432/app",
@@ -189,14 +187,59 @@ const HOSTED_SECRETS: ReadonlyArray<readonly [string, string, string]> = [
 	["a Stripe restricted test key", `Use rk_test_${"Zq9X".repeat(3)} then`, "Use [redacted] then"],
 ];
 
-describe("the shapes hosted's list brought", () => {
-	it.each(HOSTED_SECRETS)("reads %s as a secret", (_what, text) => {
+/**
+ * Each secret hosted's list brought that only the words around it name: a value given to a key's
+ * name, and Basic and Bearer credentials. Redacted, the name stays and the value goes; the inbox
+ * doesn't warn of them, as the same words name no secret as often as one.
+ */
+const HOSTED_NAMED: ReadonlyArray<readonly [string, string, string]> = [
+	[
+		"an AWS secret access key, as its config names it",
+		"aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY in the profile",
+		"aws_secret_access_key = [redacted] in the profile",
+	],
+	["a value given to SECRET_KEY", "SECRET_KEY=django-insecure-0abc", "SECRET_KEY=[redacted]"],
+	[
+		"Basic credentials, the word in lower case",
+		"Authorization: basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+		"Authorization: basic [redacted]",
+	],
+	[
+		"Basic credentials, the word in capitals",
+		"AUTHORIZATION: BASIC QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+		"AUTHORIZATION: BASIC [redacted]",
+	],
+	[
+		"a Bearer token",
+		"Authorization: Bearer 8f2c1d9e7b6a5f4e3d2c1b0a",
+		"Authorization: Bearer [redacted]",
+	],
+];
+
+/** Words that name a secret, or a value, or nothing secret at all: the inbox warns of none of them. */
+const NAMED_ONLY = [
+	"The password: ask Priya",
+	"Tokens: 1500 used",
+	"const token = getToken();",
+	"Use the basic ReactComponent here",
+	"BASIC AUTHENTICATION is disabled",
+	"type Config = { password: string; host: string }",
+	"token = see the vault, then ping me",
+	"password: hunter2 and more",
+	"password: hunter2\nThanks",
+];
+
+describe("the keys hosted's list brought", () => {
+	it.each(HOSTED_KEYS)("reads %s as a secret", (_what, text) => {
 		expect(looksLikeSecret(text)).toBe(true);
 	});
 
-	it.each(HOSTED_SECRETS)("redacts %s, keeping what names it", (_what, text, redacted) => {
-		expect(redactSecrets(text, "[redacted]")).toBe(redacted);
-	});
+	it.each([...HOSTED_KEYS, ...HOSTED_NAMED])(
+		"redacts %s, keeping what names it",
+		(_what, text, redacted) => {
+			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+		},
+	);
 
 	it.each([
 		"Basic authentication is off for the API.",
@@ -207,6 +250,80 @@ describe("the shapes hosted's list brought", () => {
 	])("leave %s alone", (text) => {
 		expect(looksLikeSecret(text)).toBe(false);
 		expect(redactSecrets(text, "[redacted]")).toBe(text);
+	});
+});
+
+describe("the inbox's warning", () => {
+	it.each(HOSTED_NAMED)(
+		"isn't raised by %s, which only the words around it name",
+		(_what, text) => {
+			expect(looksLikeSecret(text)).toBe(false);
+			expect(withoutSecrets(text)).toBe(text);
+		},
+	);
+
+	it.each(NAMED_ONLY)("isn't raised by %s, nor does Remove it take any of it", (text) => {
+		expect(looksLikeSecret(text)).toBe(false);
+		expect(withoutSecrets(text)).toBe(text);
+	});
+
+	it("leaves a value given to a password to redaction, which still replaces it", () => {
+		expect(redactSecrets("password: hunter2", "[redacted]")).toBe("password: [redacted]");
+	});
+
+	it("takes all of a URL's credentials out, its scheme and @ too, with Remove it", () => {
+		expect(
+			withoutSecrets("Connect to postgres://admin:hunter2-s3cret@db.internal:5432/app now"),
+		).toBe("Connect to db.internal:5432/app now");
+	});
+});
+
+/**
+ * Each shape both lists knew, at the shorter of their two lengths after its prefix, eight, which
+ * the warning reads, and at seven, which it doesn't: hosted's list asked ten or twenty.
+ */
+const SHORTEST: ReadonlyArray<string> = [
+	"sk_live_",
+	"sk_test_",
+	"rk_live_",
+	"rk_test_",
+	"whsec_",
+	"ghp_",
+	"gho_",
+	"ghu_",
+	"ghs_",
+	"ghr_",
+	"github_pat_",
+	"xoxa-",
+	"xoxb-",
+	"xoxp-",
+	"xoxr-",
+	"xoxs-",
+];
+
+describe("the shorter length after a prefix both lists knew", () => {
+	it.each(SHORTEST)("reads %s with eight characters after it as a secret", (prefix) => {
+		expect(looksLikeSecret(`Use ${prefix}Zq9XZq9X then`)).toBe(true);
+	});
+
+	it.each(SHORTEST)("doesn't read %s with seven after it as one", (prefix) => {
+		expect(looksLikeSecret(`Use ${prefix}Zq9XZq9 then`)).toBe(false);
+	});
+});
+
+/**
+ * A private key whose END line isn't its own kind's: the block runs on to the end of the text, as
+ * the inbox's own list read one cut short, rather than stopping at another kind's END.
+ */
+const MISMATCHED_ENDS: ReadonlyArray<string> = [
+	"Key: -----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END OPENSSH PRIVATE KEY BLOCK-----\nsk_li",
+	"Key: -----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGVhYmZk\n-----END PGP PRIVATE KEY-----\nmore of it",
+];
+
+describe("a private key", () => {
+	it.each(MISMATCHED_ENDS)("runs to the end past an END line of another kind, in %s", (text) => {
+		expect(redactSecrets(text, "[redacted]")).toBe("Key: [redacted]");
+		expect(withoutSecrets(text)).toBe("Key:");
 	});
 });
 
@@ -392,6 +509,28 @@ describe("redactSecrets(text, \"[redacted]\"), on hosted's scrubber's vectors", 
 	});
 });
 
+/** Every vector of both lists, the inbox's and hosted's, each kind of secret and each kind of words. */
+const EVERY_VECTOR: ReadonlyArray<string> = [
+	...UI_KEYS,
+	...UI_MORE_KEYS,
+	...UI_KEYS_BY_RULE,
+	...UI_REPLIES,
+	`x-${SHORT_JWT}`,
+	`${UNSIGNED_JWT} then`,
+	...HOSTED_KEYS.map(([, text]) => text),
+	...HOSTED_NAMED.map(([, text]) => text),
+	...HOSTED_CASES.map(([, text]) => text),
+	...NAMED_ONLY,
+	...SHORTEST.map((prefix) => `Use ${prefix}Zq9XZq9X then`),
+	...MISMATCHED_ENDS,
+];
+
+describe("Remove it", () => {
+	it.each(EVERY_VECTOR)("leaves nothing the warning reads, in one press, of %s", (text) => {
+		expect(looksLikeSecret(withoutSecrets(text))).toBe(false);
+	});
+});
+
 /** How long `run` takes, in milliseconds by the clock. */
 const timed = (run: () => void): number => {
 	const started = performance.now();
@@ -406,7 +545,9 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
 /**
  * Text an agent could send to make a pattern read the same run again from every start in it, which
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
- * start, and a 200,000-character run for the entropy rule.
+ * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too), and a
+ * 200,000-character run for the entropy rule. The warning reads a key's own shape alone, so the
+ * patterns that words around a secret name (Bearer, Basic, a key's name) are timed by `redactSecrets`.
  */
 const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a JWT's start after every hyphen", "eyJ-".repeat(50_000)],
@@ -416,6 +557,8 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a Discord webhook's address", repeated("https://discord.com/api/v10/webhooks/")],
 	["a URL's scheme and name", repeated("https://a:")],
 	["a URL's scheme", repeated("a://")],
+	["a URL's scheme and name before every @", repeated("a://b:@")],
+	["a password's colons before every @", repeated(`${":".repeat(255)}@`)],
 	["an sk- key's start", repeated("sk-")],
 	["a Stripe key's start", repeated("sk_live_")],
 	["a GitHub token's start", repeated("ghp_")],

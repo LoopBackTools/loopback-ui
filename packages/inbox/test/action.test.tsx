@@ -316,16 +316,41 @@ describe("the dock", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
-	it("warns of a pasted key of a shape hosted's list brought, and takes out only the key", async () => {
+	it("warns of pasted credentials in a URL, and Remove it takes all of them out in one press", async () => {
 		const user = userEvent.setup();
 		show(action);
 		await user.click(comment());
-		await user.paste("Use Bearer 8f2c1d9e7b6a5f4e3d2c1b0a for it");
+		await user.paste("Connect to postgres://admin:hunter2-s3cret@db.internal:5432/app now");
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"That looks like a secret. Replies are stored, so it's safer left out.",
 		);
 		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
-		expect(comment()).toHaveValue("Use Bearer for it");
+		expect(comment()).toHaveValue("Connect to db.internal:5432/app now");
+		expect(screen.queryByRole("status")).toBeNull();
+	});
+
+	it.each([
+		"ghp_16C7e42F292c6912E7710c838347Ae178B4a",
+		"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFkYSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+		"AKIAIOSFODNN7EXAMPLE",
+	])("warns of the pasted key %s, known by its shape", async (key) => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(comment());
+		await user.paste(`The key is ${key} for now`);
+		expect(screen.getByRole("status")).toBeVisible();
+	});
+
+	it.each([
+		"The password: ask Priya",
+		"Tokens: 1500 used",
+		"const token = getToken();",
+		"Use the basic ReactComponent here",
+	])("doesn't warn of %s, words that only name a secret", async (words) => {
+		const user = userEvent.setup();
+		show(action);
+		await user.type(comment(), words);
+		expect(comment()).toHaveValue(words);
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 

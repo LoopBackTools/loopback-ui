@@ -1,5 +1,5 @@
 /**
- * The one list of the shapes a secret is known by, and the rule that knows a key by what it is made
+ * The one list of the patterns a secret is known by, and the rule that knows a key by what it is made
  * of. The inbox warns of what it finds before a reply goes, and hosted's events Worker replaces it in
  * shared text before that text is stored, so the two never differ on what a secret is. It imports
  * nothing, as it runs in a browser and in a Worker alike.
@@ -9,54 +9,96 @@
  * person's tab (200,000 characters of `eyJ-` took seconds). So a repeat that a start inside it could
  * begin again is bounded, or read once from the first start.
  *
- * A pattern's whole match is the secret, or, where the words around a secret are what show it is one,
- * its `secret` group alone, and what names it stays: `Bearer `, `Basic `, a key's name and its `=` or
- * `:`, a URL's `scheme://` and its `@`. A match whose `secret` group took no part holds none. A name's
- * prefix alone, as "an sk_live_ key" says one, isn't a key: eight characters at least must follow it.
+ * A pattern's whole match is the secret, or its `secret` group alone, and then what else it reads is
+ * what names the secret: `Bearer `, `Basic `, a key's name and its `=` or `:`, a URL's `scheme://`
+ * and its `@`. A match whose `secret` group took no part holds none. A name's prefix alone, as "an
+ * sk_live_ key" says one, isn't a key: eight characters at least must follow it.
  */
-const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
-	// A private key, PEM's or PGP's, from its first line to its last, or to the end where it was cut
-	// short before it.
-	/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|[\s\S]*)/g,
+
+/**
+ * What shows a secret is one: its own `shape`, as a key's prefix and its length do, or only the words
+ * around it that `name` it, as a key's name, `Bearer ` and `Basic ` do. The inbox warns of a key's
+ * own shape alone, as the same words name no secret as often as one ("Tokens: 1500 used",
+ * `const token = getToken();`); redaction replaces both.
+ */
+type Known = "shape" | "name";
+
+const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp]> = [
+	// A private key, PEM's or PGP's, from its first line to an END line of its own kind, or to the end
+	// where it was cut short before one.
+	[
+		"shape",
+		/-----BEGIN [A-Z ]*PRIVATE KEY(?<block> BLOCK)?-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY\k<block>-----|[\s\S]*)/g,
+	],
 	// A JWT: a JSON header, a payload and a signature, base64url; or, unsigned (`alg: none`), a JSON
 	// header and payload and no signature. Read from the first `eyJ` in a run of base64url, as the last
 	// branch takes the rest of the run when it holds no JWT: every later `eyJ` in it, as after each
 	// `-`, ends at the same `.` and would fail as the first did, so none is read again.
-	/\b(?:(?<secret>eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.)|eyJ[A-Za-z0-9_-]*)/dg,
+	[
+		"shape",
+		/\b(?:(?<secret>eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.)|eyJ[A-Za-z0-9_-]*)/dg,
+	],
 	// A Slack or a Discord webhook's address, which lets anyone holding it post: Discord's with its
 	// API's version in it or without.
-	/\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+/g,
-	/\bhttps:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g,
+	["shape", /\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+/g],
+	[
+		"shape",
+		/\bhttps:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g,
+	],
 	// Credentials in a URL, `scheme://user:password@host`: the user possibly empty, and the password
 	// anything but a space or an @. Read back from each `@`, which no password holds, so a run is read
 	// once: read forward from each scheme, the next 256 characters were read again from each.
-	/(?<=\b[a-z][a-z0-9+.-]{0,31}:\/\/(?<secret>[^\s:@/]{0,256}:[^\s@]{1,256}))@/dgi,
+	[
+		"shape",
+		/(?<=(?<scheme>\b[a-z][a-z0-9+.-]{0,31}:\/\/)(?<secret>[^\s:@/]{0,256}:[^\s@]{1,256}))@/dgi,
+	],
 	// OpenAI's and Anthropic's `sk-…` keys; Stripe's secret and restricted keys, and a webhook signing
 	// secret, Stripe's or Svix's.
-	/\bsk-[A-Za-z0-9_-]{20,}/g,
-	/\b[rs]k_(?:live|test)_[A-Za-z0-9]{8,}/g,
-	/\bwhsec_[A-Za-z0-9+/=]{8,}/g,
+	["shape", /\bsk-[A-Za-z0-9_-]{20,}/g],
+	["shape", /\b[rs]k_(?:live|test)_[A-Za-z0-9]{8,}/g],
+	["shape", /\bwhsec_[A-Za-z0-9+/=]{8,}/g],
 	// GitHub's personal, OAuth, user, server and refresh tokens, and its fine-grained personal ones.
-	/\bgh[pousr]_[A-Za-z0-9]{8,}/g,
-	/\bgithub_pat_[A-Za-z0-9_]{8,}/g,
+	["shape", /\bgh[pousr]_[A-Za-z0-9]{8,}/g],
+	["shape", /\bgithub_pat_[A-Za-z0-9_]{8,}/g],
 	// GitLab's personal tokens, npm's tokens, and Slack's bot, user, app and refresh tokens.
-	/\bglpat-[A-Za-z0-9_-]{20,}/g,
-	/\bnpm_[A-Za-z0-9]{36}\b/g,
-	/\bxox[abprs]-[A-Za-z0-9-]{8,}/g,
+	["shape", /\bglpat-[A-Za-z0-9_-]{20,}/g],
+	["shape", /\bnpm_[A-Za-z0-9]{36}\b/g],
+	["shape", /\bxox[abprs]-[A-Za-z0-9-]{8,}/g],
 	// An AWS access key's id, a long-lived one's or a session's, and a Google API key.
-	/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
-	/\bAIza[0-9A-Za-z_-]{35}/g,
+	["shape", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+	["shape", /\bAIza[0-9A-Za-z_-]{35}/g],
 	// A bearer token: one with a digit in it, so "Bearer authentication" is left alone.
-	/\bBearer\s+(?=[A-Za-z0-9._~+/-]*\d)(?<secret>[A-Za-z0-9._~+/-]{8,}=*)/dgi,
+	["name", /\bBearer\s+(?=[A-Za-z0-9._~+/-]*\d)(?<secret>[A-Za-z0-9._~+/-]{8,}=*)/dgi],
 	// HTTP Basic credentials, base64, after `Basic` in any case: with two capitals in them, so "Basic
 	// authentication" is left alone. The word's cases are spelled out, as an `i` flag would read any
 	// letter as a capital.
-	/\b[Bb][Aa][Ss][Ii][Cc]\s+(?=(?:[a-z0-9+/]{0,200}[A-Z]){2})(?<secret>[A-Za-z0-9+/]{12,}={0,2})/dg,
+	[
+		"name",
+		/\b[Bb][Aa][Ss][Ii][Cc]\s+(?=(?:[a-z0-9+/]{0,200}[A-Z]){2})(?<secret>[A-Za-z0-9+/]{12,}={0,2})/dg,
+	],
 	// A value given to a password, secret, token or key, by a name that holds the word, as
 	// `aws_secret_access_key`, `SECRET_KEY`, `AccountKey` or `private_key` do, quoted as JSON or YAML
 	// has it or not. The match starts at the word, so what comes before it in the name costs no tries.
-	/(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)[\w.-]{0,32}["']?\s*[:=]\s*(?<secret>\S+)/dgi,
+	[
+		"name",
+		/(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key)[\w.-]{0,32}["']?\s*[:=]\s*(?<secret>\S+)/dgi,
+	],
 ];
+
+// A `secret` group is read through the `d` flag's indices. A pattern with one and no flag would find
+// nothing and say nothing of it, so the list refuses to load instead.
+for (const [, pattern] of SECRET_PATTERNS) {
+	if (pattern.source.includes("(?<secret>") && !pattern.hasIndices) {
+		throw new Error(`The secret pattern /${pattern.source}/ has a secret group but no d flag.`);
+	}
+}
+
+/**
+ * Who reads text for secrets. The inbox's `warning` reads a key's own shape alone, and its Remove it
+ * takes out all of each match it warned of, what names a key included, so one press leaves nothing it
+ * warns of. `redaction` reads every pattern, and replaces each secret, keeping what names it.
+ */
+type Reader = "warning" | "redaction";
 
 /** A link: the entropy rule leaves it alone, as its paths and ids are long runs that aren't keys. */
 const LINK = /https?:\/\/\S+/g;
@@ -94,22 +136,61 @@ const entropy = (run: string): number => {
 	return bits;
 };
 
-/** Where `match` found a secret: its `secret` group, where its pattern has one, or all of it. */
-const stretchOf = (match: RegExpExecArray): readonly [number, number] | undefined =>
-	match.groups === undefined
-		? [match.index, match.index + match[0].length]
-		: match.indices?.groups?.secret;
+/**
+ * All that `match` read: the match and every group in it, as credentials in a URL read their scheme
+ * and their user and password behind the `@` they match.
+ */
+const reachOf = (match: RegExpExecArray): readonly [number, number] => {
+	let start = match.index;
+	let end = match.index + match[0].length;
+
+	for (const span of match.indices ?? []) {
+		// A group that took no part in the match has no span.
+		if (span !== undefined) {
+			start = Math.min(start, span[0]);
+			end = Math.max(end, span[1]);
+		}
+	}
+
+	return [start, end];
+};
 
 /**
- * Every stretch of `text` that reads as a secret, by where it starts and ends, in order: stretches
- * that overlap or meet are one.
+ * Where `match` found a secret, for `reader`: all of it where its pattern has no `secret` group;
+ * otherwise nothing where the group took no part, and else the group for redaction and all the match
+ * read for the warning.
  */
-const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
+const stretchOf = (
+	match: RegExpExecArray,
+	reader: Reader,
+): readonly [number, number] | undefined => {
+	if (match.groups === undefined || !Object.hasOwn(match.groups, "secret")) {
+		return [match.index, match.index + match[0].length];
+	}
+
+	const secret = match.indices?.groups?.secret;
+
+	if (secret === undefined) {
+		return undefined;
+	}
+
+	return reader === "redaction" ? secret : reachOf(match);
+};
+
+/**
+ * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
+ * stretches that overlap or meet are one.
+ */
+const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
 	const found: Array<readonly [number, number]> = [];
 
-	for (const pattern of SECRET_PATTERNS) {
+	for (const [known, pattern] of SECRET_PATTERNS) {
+		if (reader === "warning" && known !== "shape") {
+			continue;
+		}
+
 		for (const match of text.matchAll(pattern)) {
-			const stretch = stretchOf(match);
+			const stretch = stretchOf(match, reader);
 
 			if (stretch !== undefined) {
 				found.push(stretch);
@@ -117,7 +198,8 @@ const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
 		}
 	}
 
-	// Links blanked out, each character for a space, so a run's place is still its place in `text`.
+	// A key's own shape, by what it is made of. Links blanked out, each character for a space, so a
+	// run's place is still its place in `text`.
 	const unlinked = text.replaceAll(LINK, (link) => " ".repeat(link.length));
 
 	for (const match of unlinked.matchAll(RUN)) {
@@ -145,46 +227,56 @@ const secretsIn = (text: string): ReadonlyArray<readonly [number, number]> => {
 	return stretches;
 };
 
+/** `text` with `replacement` in place of each of `stretches`. */
+const replaced = (
+	text: string,
+	stretches: ReadonlyArray<readonly [number, number]>,
+	replacement: string,
+): string => {
+	let kept = "";
+	let from = 0;
+
+	for (const [start, end] of stretches) {
+		kept += `${text.slice(from, start)}${replacement}`;
+		from = end;
+	}
+
+	return `${kept}${text.slice(from)}`;
+};
+
 /**
- * Whether text holds something that reads as a secret:
- * - a known key's shape, anywhere in it, links included: a private key, PEM's or PGP's; a JWT; a
- *   Slack or Discord webhook's address; credentials in a URL; an `sk-` key; a Stripe key or webhook
- *   signing secret; a GitHub, GitLab, npm or Slack token; an AWS access key's id; a Google API key;
- *   a Bearer token or Basic credentials; or a value given to a password, secret, token or key by its
- *   name;
+ * Whether text holds a key known by its own shape, which the inbox warns of before a reply goes:
+ * - anywhere in it, links included: a private key, PEM's or PGP's; a JWT; a Slack or Discord
+ *   webhook's address; credentials in a URL; an `sk-` key; a Stripe key or webhook signing secret; a
+ *   GitHub, GitLab, npm or Slack token; an AWS access key's id; or a Google API key;
  * - or, outside a link, a run of 32 or more of a key's characters (`[A-Za-z0-9+/=_-]`) that holds 12
  *   or more in a row with no `/`, `_` or `-`, mixing letters and digits, and carries 3.5 bits a
  *   character or more. A git commit's id, forty lowercase hex characters, is not one.
  *
- * So a branch, a path, a variable's name or a dashboard's link reads as the words it is.
+ * So a branch, a path, a variable's name or a dashboard's link reads as the words it is, and so do
+ * words that only name a secret, as a key's name, `Bearer` and `Basic` do: `redactSecrets` reads
+ * those too.
  */
-export const looksLikeSecret = (text: string): boolean => secretsIn(text).length > 0;
+export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warning").length > 0;
 
 /**
- * `text` with every stretch that reads as a secret, by `looksLikeSecret`'s rule, replaced with
- * `replacement`, once where stretches overlap or meet. What names a secret stays: `Bearer `, `Basic `,
- * a key's name and its `=` or `:`, a URL's `scheme://` and its `@`. Hosted's events Worker scrubs
- * shared text with it, `[redacted]` for each secret.
+ * `text` with every secret replaced with `replacement`, once where secrets overlap or meet: each
+ * key `looksLikeSecret` reads, and each value only the words around it name, a key's name, `Bearer `
+ * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
+ * URL's `scheme://` and its `@`. Hosted's events Worker scrubs shared text with it, `[redacted]` for
+ * each secret.
  */
-export const redactSecrets = (text: string, replacement: string): string => {
-	let redacted = "";
-	let from = 0;
-
-	for (const [start, end] of secretsIn(text)) {
-		redacted += `${text.slice(from, start)}${replacement}`;
-		from = end;
-	}
-
-	return `${redacted}${text.slice(from)}`;
-};
+export const redactSecrets = (text: string, replacement: string): string =>
+	replaced(text, secretsIn(text, "redaction"), replacement);
 
 /**
- * `text` with every stretch that reads as a secret taken out, by `looksLikeSecret`'s rule, and the
- * spaces it leaves closed up: what is left of a reply once the person takes a pasted key out of it.
- * Only what the warning flagged goes.
+ * `text` with all of each match `looksLikeSecret` warns of taken out, what names a key included, as a
+ * URL's `scheme://` and `@` around its user and password, and the spaces it leaves closed up: what is
+ * left of a reply once the person takes a pasted key out of it. Only what the warning flagged goes,
+ * and nothing it warns of is left.
  */
 export const withoutSecrets = (text: string): string =>
-	redactSecrets(text, "")
+	replaced(text, secretsIn(text, "warning"), "")
 		.replaceAll(/[ \t]{2,}/g, " ")
 		.replaceAll(/[ \t]+$/gm, "")
 		.trim();

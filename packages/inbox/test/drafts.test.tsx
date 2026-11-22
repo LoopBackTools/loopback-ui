@@ -98,6 +98,19 @@ describe("drafts", () => {
 		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
 	});
 
+	it.each([
+		"The password: ask Priya",
+		"Tokens: 1500 used",
+		"const token = getToken();",
+		"Use the basic ReactComponent here",
+	])("keep %s, words that only name a secret, in storage", async (words) => {
+		const user = userEvent.setup();
+		open(ADA);
+		await user.type(await box(), words);
+
+		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBe(JSON.stringify(words));
+	});
+
 	it("drop what was kept once the words typed on top of it read as a secret", async () => {
 		const user = userEvent.setup();
 		open(ADA);
