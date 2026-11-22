@@ -341,6 +341,16 @@ describe("the dock", () => {
 		expect(screen.queryByRole("status")).toBeNull();
 	});
 
+	it("keeps a markdown link's ) and the full stop after a pasted webhook when Remove it takes the webhook", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(comment());
+		await user.paste("See [the hook](https://hooks.slack.com/services/T000/B000/XXXXXXXX).");
+		await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Remove it" }));
+		expect(comment()).toHaveValue("See [the hook]().");
+		expect(screen.queryByRole("status")).toBeNull();
+	});
+
 	it("keeps a key's name and its = when Remove it takes the key given to it", async () => {
 		const user = userEvent.setup();
 		show(action);

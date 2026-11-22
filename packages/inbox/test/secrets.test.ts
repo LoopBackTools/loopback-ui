@@ -353,6 +353,51 @@ describe("a webhook's address with more riding on it", () => {
 	});
 });
 
+const SLACK_HOOK = "https://hooks.slack.com/services/T000/B000/XXXXXXXX";
+const DISCORD_HOOK = "https://discord.com/api/v10/webhooks/123456/abc-DEF_ghi";
+
+/**
+ * Punctuation touching a webhook's link that ends the sentence, or the markdown around the link,
+ * rather than the link: a full stop, a comma, `;`, `:`, `!`, `?`, and a `)` or `]` nothing in the
+ * link opens. Each with what Remove it leaves, and what redaction does: the punctuation stays.
+ */
+const PUNCTUATED_HOOKS: ReadonlyArray<readonly [string, string, string]> = [
+	[`Post to ${SLACK_HOOK}.`, "Post to .", "Post to [redacted]."],
+	[`See [the hook](${SLACK_HOOK}) now`, "See [the hook]() now", "See [the hook]([redacted]) now"],
+	[`Post to ${DISCORD_HOOK}, then wait`, "Post to , then wait", "Post to [redacted], then wait"],
+	[`Is it ${SLACK_HOOK}?`, "Is it ?", "Is it [redacted]?"],
+	[`(Post to ${DISCORD_HOOK}).`, "(Post to ).", "(Post to [redacted])."],
+	[`[${SLACK_HOOK}]`, "[]", "[[redacted]]"],
+	[
+		`Use ${SLACK_HOOK}; then ${DISCORD_HOOK}: done!`,
+		"Use ; then : done!",
+		"Use [redacted]; then [redacted]: done!",
+	],
+	// What rides on the link still goes with it; the full stop after it stays.
+	[`Post to ${SLACK_HOOK}?${TAIL}.`, "Post to .", "Post to [redacted]."],
+	[`Post to ${DISCORD_HOOK}#${TAIL}!?`, "Post to !?", "Post to [redacted]!?"],
+];
+
+/** A `)` the link opens a `(` for is the link's own, and goes with it. */
+const BRACKETED_HOOKS: ReadonlyArray<string> = [
+	`Post to ${SLACK_HOOK}?q=(${TAIL}) now`,
+	`Post to ${DISCORD_HOOK}/x[${TAIL}] now`,
+];
+
+describe("punctuation touching a webhook's address", () => {
+	it.each(PUNCTUATED_HOOKS)("stays where it ends the link: %s", (text, left, redacted) => {
+		expect(looksLikeSecret(text)).toBe(true);
+		expect(withoutSecrets(text)).toBe(left);
+		expect(looksLikeSecret(left)).toBe(false);
+		expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+	});
+
+	it.each(BRACKETED_HOOKS)("goes with the link where the link opens it: %s", (text) => {
+		expect(withoutSecrets(text)).toBe("Post to now");
+		expect(redactSecrets(text, "[redacted]")).toBe("Post to [redacted] now");
+	});
+});
+
 /** Thirty-two key characters that only the rule that knows a key by what it is made of reads. */
 const KEY_RUN = "q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye8";
 
@@ -703,6 +748,8 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...PADDED_KEYS,
 	NAME_LIKE_A_KEY,
 	...NAMES_THAT_GO.map(([text]) => text),
+	...PUNCTUATED_HOOKS.map(([text]) => text),
+	...BRACKETED_HOOKS,
 ];
 
 /** Letters and digits, which a fuzzed user, password, host and path are made of. */
@@ -789,7 +836,8 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
  * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too; for a
  * webhook's address, which runs to the next space, ones with a tail and a comma and no space at all,
- * the comma making each a start of its own), and for the entropy rule one 200,000-character run, runs one character short of a key, and runs
+ * the comma making each a start of its own, and ones with the punctuation it leaves off at the end),
+ * and for the entropy rule one 200,000-character run, runs one character short of a key, and runs
  * each after a key's name and its `=`. The warning reads a key's own shape alone, so the patterns
  * that words around a secret name (Bearer, Basic, a key's name) are timed by `redactSecrets` alone.
  */
@@ -806,6 +854,14 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	[
 		"a Discord webhook's address and a tail",
 		repeated(`https://discord.com/api/v10/webhooks/1/x.${TAIL},`),
+	],
+	[
+		"a webhook's address and a run of punctuation to the end",
+		`https://hooks.slack.com/services/T0/B0/x${").".repeat(100_000)}`,
+	],
+	[
+		"webhooks' addresses, each with a run of ) after it",
+		repeated(`https://discord.com/api/v10/webhooks/1/x${")".repeat(40)}`),
 	],
 	["a URL's scheme and name", repeated("https://a:")],
 	["a URL's scheme", repeated("a://")],

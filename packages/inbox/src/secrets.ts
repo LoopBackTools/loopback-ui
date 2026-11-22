@@ -13,8 +13,9 @@
  * what names the secret: `Bearer `, `Basic `, a key's name and its `=` or `:`, a URL's `scheme://`
  * and its `@`. A match whose `secret` group took no part holds none. Where a pattern's shape alone
  * doesn't say, it says what in what it found is the secret: a run of a key's characters that starts
- * with a name and its `=` holds the key after them. A name's prefix alone, as "an sk_live_ key" says
- * one, isn't a key: eight characters at least must follow it.
+ * with a name and its `=` holds the key after them, and a webhook's link ends before the punctuation
+ * that ends the sentence. A name's prefix alone, as "an sk_live_ key" says one, isn't a key: eight
+ * characters at least must follow it.
  */
 
 /**
@@ -100,6 +101,42 @@ const keyIn = (run: string): Stretch | undefined => {
 	return { start: 0, end: run.length, name: given && !nameIsKey ? name.length : 0 };
 };
 
+/** Punctuation that ends a sentence or a clause, where it touches a link, rather than the link. */
+const SENTENCE = ".,;:!?";
+
+/** How many times `character` comes up in `text`. */
+const countOf = (text: string, character: string): number => text.split(character).length - 1;
+
+/**
+ * A link to the next space, less the punctuation that ends it and not the link: a run at its end of
+ * full stops, commas, `;`, `:`, `!` and `?`, and of `)` and `]` that nothing in the link opens, as
+ * a markdown link's address closes. What rides on the link before that is its own, and stays with it.
+ */
+const linkIn = (link: string): Stretch => {
+	// How many more `)` and `]` the link closes than it opens: so many at its end are left off.
+	let parens = countOf(link, ")") - countOf(link, "(");
+	let brackets = countOf(link, "]") - countOf(link, "[");
+	let end = link.length;
+
+	while (end > 0) {
+		const last = link.charAt(end - 1);
+
+		if (SENTENCE.includes(last)) {
+			end -= 1;
+		} else if (last === ")" && parens > 0) {
+			parens -= 1;
+			end -= 1;
+		} else if (last === "]" && brackets > 0) {
+			brackets -= 1;
+			end -= 1;
+		} else {
+			break;
+		}
+	}
+
+	return { start: 0, end, name: 0 };
+};
+
 /**
  * Each pattern, what shows the secret it finds is one, and, where its shape alone doesn't say, what
  * in what it found is the secret.
@@ -122,12 +159,18 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [Known, RegExp, Within?]> = [
 	// A Slack or a Discord webhook's address, which lets anyone holding it post: Discord's with its
 	// API's version in it or without. The address is the secret, so all of the link is, to the next
 	// space: what rides on it past where its path stops (a `?`, a `.`, a `#`) goes with it, rather than
-	// being left on its own to read as a key. Nothing follows the run to the space, so a start that
-	// reaches it never fails and reads nothing again.
-	["shape", /\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+\S*/g],
+	// being left on its own to read as a key, but not the punctuation that ends the sentence or the
+	// markdown around it (`linkIn`). Nothing follows the run to the space, so a start that reaches it
+	// never fails and reads nothing again.
+	[
+		"shape",
+		/\bhttps:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/_-]+\S*/g,
+		linkIn,
+	],
 	[
 		"shape",
 		/\bhttps:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+\S*/g,
+		linkIn,
 	],
 	// Credentials in a URL, `scheme://user:password@host`: the user possibly empty, and the password
 	// anything but a space or an @. Read back from each `@`, which no password holds, so a run is read
@@ -294,8 +337,9 @@ export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warni
  * key `looksLikeSecret` reads, and each value only the words around it name, a key's name, `Bearer `
  * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, the
  * key's own run too (`STRIPE_KEY=`), a URL's `scheme://` and its `@`. A Slack or Discord webhook's
- * address is replaced whole, to the next space. Hosted's events Worker scrubs shared text with it,
- * `[redacted]` for each secret.
+ * address is replaced whole, to the next space, less the punctuation that ends the sentence or the
+ * markdown around it. Hosted's events Worker scrubs shared text with it, `[redacted]` for each
+ * secret.
  */
 export const redactSecrets = (text: string, replacement: string): string =>
 	replaced(text, secretsIn(text, "redaction"), replacement);
@@ -306,7 +350,8 @@ export const redactSecrets = (text: string, replacement: string): string =>
  * of it. From a URL, that is its user and password: `scheme://` and the `@` stay, so the host's run
  * doesn't join the `//`. From a run that starts with a key's name and its `=`, it is the key after
  * them: `STRIPE_KEY=` stays. From a Slack or Discord webhook's address, it is all of the link, to the
- * next space. Only what the warning read goes.
+ * next space, less a full stop, a comma or a markdown link's `)` that ends it. Only what the warning
+ * read goes.
  */
 export const withoutSecrets = (text: string): string =>
 	replaced(text, secretsIn(text, "warning"), "")
