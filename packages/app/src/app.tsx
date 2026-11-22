@@ -33,6 +33,7 @@ import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { safeNext } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
+import { SignInAgainPrompt } from "./sign-in-again.tsx";
 
 function Waiting() {
 	return (
@@ -248,7 +249,7 @@ const noCover = (): ReactNode | undefined => undefined;
  * The deployment's hooks are bound here, once: the app's pages call the same ones on every render.
  */
 export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType => {
-	const { SignIn, continueAt } = options.session;
+	const { SignIn, continueAt, reauthenticate } = options.session;
 	const useDeploymentSignedIn = options.session.useSignedIn;
 	const useList = options.workspaces.useList;
 	const usePreferred = options.workspaces.usePreferred ?? noPreference;
@@ -511,55 +512,57 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		return (
 			<BrowserRouter>
 				<LinkProvider component={RouterLink}>
-					<Routes>
-						<Route path="/sign-in" element={<SignInPage />} />
-						<Route
-							path={INBOX_ROUTES.space}
-							element={
-								<SignedIn>
-									<Theirs />
-								</SignedIn>
-							}
-						/>
-						<Route
-							path={INBOX_ROUTES.ask}
-							element={
-								<SignedIn>
-									<Theirs />
-								</SignedIn>
-							}
-						/>
-						<Route
-							path={INBOX_ROUTES.connect}
-							element={
-								<SignedIn>
-									<Theirs Page={ConnectPage} />
-								</SignedIn>
-							}
-						/>
-						{pages.map(({ path, Page: Shown, signedIn, inApp = false }) => (
+					<SignInAgainPrompt reauthenticate={reauthenticate}>
+						<Routes>
+							<Route path="/sign-in" element={<SignInPage />} />
 							<Route
-								key={path}
-								path={path}
+								path={INBOX_ROUTES.space}
 								element={
-									signedIn ? (
-										<SignedIn>{inApp ? <Theirs Page={Shown} /> : <Shown />}</SignedIn>
-									) : (
-										<Shown />
-									)
+									<SignedIn>
+										<Theirs />
+									</SignedIn>
 								}
 							/>
-						))}
-						<Route
-							path="/"
-							element={
-								<SignedIn>
-									<Home />
-								</SignedIn>
-							}
-						/>
-						<Route path="*" element={<NotFound />} />
-					</Routes>
+							<Route
+								path={INBOX_ROUTES.ask}
+								element={
+									<SignedIn>
+										<Theirs />
+									</SignedIn>
+								}
+							/>
+							<Route
+								path={INBOX_ROUTES.connect}
+								element={
+									<SignedIn>
+										<Theirs Page={ConnectPage} />
+									</SignedIn>
+								}
+							/>
+							{pages.map(({ path, Page: Shown, signedIn, inApp = false }) => (
+								<Route
+									key={path}
+									path={path}
+									element={
+										signedIn ? (
+											<SignedIn>{inApp ? <Theirs Page={Shown} /> : <Shown />}</SignedIn>
+										) : (
+											<Shown />
+										)
+									}
+								/>
+							))}
+							<Route
+								path="/"
+								element={
+									<SignedIn>
+										<Home />
+									</SignedIn>
+								}
+							/>
+							<Route path="*" element={<NotFound />} />
+						</Routes>
+					</SignInAgainPrompt>
 				</LinkProvider>
 			</BrowserRouter>
 		);

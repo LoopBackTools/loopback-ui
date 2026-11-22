@@ -169,6 +169,10 @@ const deployment = ({
 				Sign in, then go to {next}
 			</button>
 		),
+		// Signing in again is sign-in-again.test.tsx's: here nothing asks for it.
+		reauthenticate: () => {
+			throw new Error("Nothing here asks the person to sign in again.");
+		},
 	};
 
 	if (continueAt !== undefined) {

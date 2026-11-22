@@ -31,8 +31,10 @@ server.
 A deployment fills in `LoopbackAppOptions` in a short entry file of its own, and the app needs nothing
 else from it:
 
-- **`session`** says who is signed in (`useSignedIn`), and holds the `SignIn` page and, optionally,
-  `continueAt` for a page of the server's that follows sign-in.
+- **`session`** says who is signed in (`useSignedIn`), and holds the `SignIn` page, the way a
+  signed-in person signs in afresh (`reauthenticate`), which the app offers where the server refuses
+  a change for a stale sign-in, and, optionally, `continueAt` for a page of the server's that follows
+  sign-in.
 - **`workspaces`** lists the workspaces the person can open (`useList`), gives the client for one
   (`useClient`), and optionally says which opens first (`usePreferred`) and makes a new one (`create`).
 - **`extensions`** is optional: the deployment's own `pages`, items for the `workspaceMenu` and the

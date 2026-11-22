@@ -161,6 +161,8 @@ const App = createLoopbackApp({
 	session: {
 		useSignedIn: () => ({ name: ME.name, signOut: () => {} }),
 		SignIn: () => null,
+		// The in-memory client never asks for a fresh sign-in: there is none to take.
+		reauthenticate: () => {},
 	},
 	workspaces: {
 		useList,

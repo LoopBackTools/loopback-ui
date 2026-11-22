@@ -27,6 +27,8 @@ const App = createLoopbackApp({
 		},
 		// Shown at /sign-in; once someone is signed in, the app sends them on to `next`.
 		SignIn: ({ next }) => <YourSignIn returnTo={next} />,
+		// A fresh sign-in for someone already signed in, and back to `next`: see "Signing in again".
+		reauthenticate: (next) => yourFreshSignIn({ returnTo: next }),
 		// Optional: a page of the server's that signing in continues to, loaded in full.
 		continueAt: (search) =>
 			search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined,
@@ -128,6 +130,26 @@ says (`people`, `waiting`), then the deployment's items and making a new one. Th
 whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
+
+## Signing in again
+
+Where the deployment asks for a recent sign-in, the server refuses some changes to someone whose
+sign-in isn't: removing a group, setting who is in one, and changing who may decide an ask. It
+answers 403 `auth.reauthenticate`, and changes nothing. A page that makes such a change, the app's
+or a deployment's, runs it through `useSignInAgain`:
+
+```tsx
+const signInAgain = useSignInAgain();
+const exit = await Effect.runPromiseExit(signInAgain(client.removeGroup(id)));
+// Some where it went, None where the person was asked to sign in again; any other refusal fails.
+```
+
+On that refusal the app asks the person, over whatever is on screen: "Sign in again to do this",
+Sign in or Cancel. Sign in calls the session's `reauthenticate` with the path they are on, which
+takes them through a fresh sign-in and back there, and they make the change again. Cancel leaves
+everything as it was. The page shows no error and nothing as done; any other refusal reaches it as
+it would have. A deployment's own refusal of the kind goes through it too, as an `ApiError` with
+that status and code.
 
 ## Styling
 

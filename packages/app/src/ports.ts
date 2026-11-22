@@ -26,6 +26,13 @@ export interface Session {
 	 */
 	readonly SignIn: ComponentType<{ readonly next: string }>;
 	/**
+	 * Takes someone signed in through a fresh sign-in, and back to `next`, the path they were on. The
+	 * app calls it when the server refused a change because their sign-in isn't recent enough (403
+	 * `auth.reauthenticate`), as removing a group is, and they chose to sign in again; they then make
+	 * the change again. Not the page at `/sign-in`, which sends someone still signed in straight on.
+	 */
+	readonly reauthenticate: (next: string) => void | Promise<void>;
+	/**
 	 * Where someone at the sign-in page goes once signed in, when it is a page of the server's
 	 * rather than the app's, as an authorization an agent started is. The app loads it in full, in
 	 * place of routing to `next`. Given the sign-in page's query; `undefined` for no such page.
