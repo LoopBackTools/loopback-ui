@@ -30,7 +30,7 @@ import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
-import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
 import { MarkAllRead } from "./kinds/update.tsx";
 import { untilLabel } from "./time.ts";
 
@@ -380,8 +380,8 @@ function Unloaded() {
 }
 
 /**
- * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's, those
- * snoozed until later, and those closed, Recent open to its first four and Show all. A section with
+ * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's (folded
+ * away by default), those snoozed until later, and those closed, Recent open to its first four and Show all. A section with
  * nothing in it is left out.
  */
 export function AskList({
@@ -394,12 +394,13 @@ export function AskList({
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
+	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
 
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
-			{yours.length === 0 && updates.length === 0 && theirs.length === 0 ? (
+			{yours.length === 0 && updates.length === 0 ? (
 				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
 				</p>
@@ -413,7 +414,13 @@ export function AskList({
 				unread
 				action={<MarkAllRead updates={updates} />}
 			/>
-			<Section title="Waiting on the agent" asks={theirs} selected={selected} now={now} />
+			<Section
+				title="Waiting on the agent"
+				asks={theirs}
+				selected={selected}
+				now={now}
+				collapse={{ open: theirsOpen, toggle: toggleTheirs }}
+			/>
 			<Section
 				title="Snoozed"
 				asks={snoozed}
@@ -497,8 +504,8 @@ function RailItem({
 
 /**
  * The list folded to a rail: an icon for every ask in play, the person's turn first, then updates to
- * read, then those waiting on the agent, quieter. A dot marks an agent blocked on the person;
- * hovering names the ask. Snoozed and closed asks wait for the list in full.
+ * read. A dot marks an agent blocked on the person; hovering names the ask. Asks waiting on the
+ * agent, snoozed and closed asks wait for the list in full.
  */
 export function AskRail({
 	inbox,
@@ -509,13 +516,12 @@ export function AskRail({
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
-	const { yours, updates, theirs } = sectionsOf(inbox, now);
+	const { yours, updates } = sectionsOf(inbox, now);
 
 	const groups = (
 		[
 			["yours", yours],
 			["updates", updates],
-			["theirs", theirs],
 		] as const
 	).filter(([, group]) => group.length > 0);
 

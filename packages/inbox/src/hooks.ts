@@ -195,6 +195,12 @@ const useFold = (key: string, initially: boolean) => {
  */
 export const useRecentOpen = () => useFold("loopback.recent", false);
 
+/**
+ * Whether the Waiting on the agent section is open. Closed by default: those asks are the agent's
+ * move, not the person's, so they stay a click away and the list is clear.
+ */
+export const useTheirsOpen = () => useFold("loopback.theirs", false);
+
 /** Whether the Snoozed section is open. Open by default: a snoozed ask is still the person's. */
 export const useSnoozedOpen = () => useFold("loopback.snoozed", true);
 

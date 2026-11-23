@@ -10,7 +10,7 @@ import { ChatCircle, ChatCircleDots } from "@phosphor-icons/react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AskList } from "../src/list.tsx";
+import { AskList, AskRail } from "../src/list.tsx";
 import { Host, stamped } from "./host.tsx";
 
 const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
@@ -327,5 +327,50 @@ describe("the sections", () => {
 		// Closed by the agent.
 		expect(within(row("Old plan")).getByText("Closed")).toBeVisible();
 		expect(within(row("Deployed")).getByText("Read")).toBeVisible();
+	});
+});
+
+describe("the Waiting on the agent section", () => {
+	const waiting = (id: string) => ask(id, "awaiting_agent");
+
+	it("is folded by default, its count in the heading, and stays open once opened", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show([waiting("w1"), waiting("w2")], []);
+		const heading = screen.getByRole("button", { name: /^Waiting on the agent\s*2/ });
+		expect(heading).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByText("Question w1?")).toBeNull();
+
+		await user.click(heading);
+		expect(screen.getByText("Question w1?")).toBeInTheDocument();
+		expect(localStorage.getItem("loopback.theirs")).toBe("open");
+
+		rerender(<AskList inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
+		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+	});
+
+	it("still says nothing needs the person when only the agent's asks are open", () => {
+		show([waiting("w1")], []);
+		expect(screen.getByText("Nothing needs you right now.")).toBeInTheDocument();
+	});
+
+	it("does not say it while the person has a turn", () => {
+		show([waiting("w1"), ask("mine", "awaiting_human")], []);
+		expect(screen.queryByText("Nothing needs you right now.")).toBeNull();
+	});
+});
+
+describe("the rail", () => {
+	it("has no group for the asks waiting on the agent", () => {
+		render(
+			<AskRail
+				inbox={inbox([ask("mine", "awaiting_human"), ask("w1", "awaiting_agent")], [])}
+				selected={null}
+			/>,
+			{ wrapper: Host },
+		);
+		expect(screen.getAllByRole("link")).toHaveLength(1);
 	});
 });
