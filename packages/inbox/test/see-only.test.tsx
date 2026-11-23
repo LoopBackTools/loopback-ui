@@ -163,7 +163,11 @@ for (const [width, narrow] of [
 		}
 
 		for (const [kind, make] of Object.entries({ ...ASKING, ...HOOKS })) {
-			it(`the header says who the ask waits for, not that it waits for you (${kind})`, async () => {
+			if (kind === "question") {
+				continue;
+			}
+
+			it(`the header says who the ask waits for in place of waiting for you (${kind})`, async () => {
 				render(
 					<Host>
 						<AskDetail ask={make()} />
@@ -171,9 +175,20 @@ for (const [width, narrow] of [
 				);
 				expect(await screen.findByText("Waiting for Priya")).toBeVisible();
 				expect(screen.queryByText(/Waiting for your answer/)).toBeNull();
-				expect(screen.queryByText(/Blocking:/)).toBeNull();
 			});
 		}
+
+		it("the header keeps what blocks the agent, as the owner sees it (question)", async () => {
+			render(
+				<Host>
+					<AskDetail ask={question()} />
+				</Host>,
+			);
+			expect(await screen.findByText(/Blocking:/)).toHaveTextContent(
+				"Blocking: creating the production database",
+			);
+			expect(screen.queryByText(/Waiting for/)).toBeNull();
+		});
 
 		it("a question's own-words box is gone for someone who can't answer it, its choices stay", async () => {
 			render(

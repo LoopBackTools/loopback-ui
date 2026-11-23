@@ -337,7 +337,8 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
  * it when the agent said; quiet once the move is the agent's; once the ask is closed, how it ended.
  */
 function Status({ ask }: { readonly ask: KnownAsk }) {
-	// Someone who can't decide it sees whose move it is, named, never that it waits for them.
+	// Someone who can't decide it is told whose move it is, named, where the owner is told it is theirs;
+	// what blocks the agent is said to both.
 	const sharee = useSharee(ask);
 
 	if (ask.status === "awaiting_human") {
@@ -346,10 +347,12 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
-				{sharee !== null ? (
-					`Waiting for ${sharee.owner}`
-				) : waiting.blocking === undefined ? (
-					"Waiting for your answer"
+				{waiting.blocking === undefined ? (
+					sharee === null ? (
+						"Waiting for your answer"
+					) : (
+						`Waiting for ${sharee.owner}`
+					)
 				) : (
 					<>
 						Blocking: <Characters words={waiting.blocking} />
