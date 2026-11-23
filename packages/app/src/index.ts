@@ -14,6 +14,12 @@ export {
 	Switch,
 } from "./controls.tsx";
 
+export { GroupsPage } from "./groups/list.tsx";
+
+export { matches, pageOf } from "./groups/paging.ts";
+
+export { groupsMenuItem, groupsPages } from "./groups/routes.ts";
+
 export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";

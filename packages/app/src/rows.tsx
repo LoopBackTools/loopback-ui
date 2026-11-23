@@ -38,7 +38,7 @@ export function Row({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<li className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-kumo-hairline px-4 py-3 last:border-b-0">
+		<li className="relative flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-kumo-hairline px-4 py-3 last:border-b-0">
 			{lead}
 			<span className="flex min-w-0 flex-1 basis-40 flex-col gap-px">
 				<span className="text-[16px] leading-[23px] font-semibold text-kumo-default">

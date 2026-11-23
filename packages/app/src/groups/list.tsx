@@ -1,0 +1,235 @@
+import { useAtomValue } from "@effect/atom-react";
+import { mayManageGroups, inboxPath } from "@loopbacktools/client";
+import type { Actor, ApiError, Group, LoopbackApi } from "@loopbacktools/client";
+import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
+import { CaretRight, MagnifyingGlass, Plus, Users } from "@phosphor-icons/react";
+import { Cause, Effect, Exit, Option } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { Action, Field } from "../controls.tsx";
+import { Page } from "../page.tsx";
+import { Row, Rows } from "../rows.tsx";
+import { useSignInAgain } from "../sign-in-again.tsx";
+import { matches, PAGE, pageOf } from "./paging.ts";
+
+const groupsAtom = Atom.family((client: LoopbackApi) => Atom.make(client.groups));
+const peopleAtom = Atom.family((client: LoopbackApi) => Atom.make(client.people));
+
+/** What a new group is called until its page renames it. */
+const NEW_GROUP = "New group";
+
+/** What a deployment that lists no people says in place of its groups. */
+const NO_PEOPLE =
+	"This Loopback signs people in through your own identity provider, so it doesn't have a list of people to put in a group. Share asks with everyone instead.";
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** What a group holds: how many people, and the first two by name, as the boards draw it. */
+const holds = (group: Group, names: ReadonlyMap<string, string>): string => {
+	const total = group.members.length;
+
+	if (total === 0) {
+		return "No people";
+	}
+
+	const known = group.members.flatMap((id) => names.get(id) ?? []);
+	const named = total > 3 ? known.slice(0, 2) : known;
+	const left = total - named.length;
+
+	const who =
+		named.length === 0
+			? ""
+			: left > 0 && total > 3
+				? ` · ${named.join(", ")} and ${left} more`
+				: ` · ${named.slice(0, -1).join(", ")}${named.length > 1 ? " and " : ""}${named.at(-1)}`;
+
+	return `${count(total, "person", "people")}${who}`;
+};
+
+const failure = (cause: Cause.Cause<unknown>): string => {
+	const error = Cause.squash(cause);
+
+	return error instanceof Error && error.message !== "" ? error.message : "That didn't go through.";
+};
+
+/**
+ * A workspace's groups: how many, a search, and a page of them at a time, each opening its group
+ * under `base`. Owners and admins can make one; anyone else only reads. A deployment that lists no
+ * people has no one to put in a group, and says so.
+ */
+export function GroupsPage({
+	workspace,
+	base,
+}: {
+	readonly workspace: string;
+	/** The path rows link under: a group is at `${base}/${id}`. */
+	readonly base: string;
+}) {
+	const client = useClient();
+	const groups = useAtomValue(groupsAtom(client));
+	const people = useAtomValue(peopleAtom(client));
+	const whoami = useWhoamiResult();
+	const role = useWhoami()?.role;
+	const signInAgain = useSignInAgain();
+	const navigate = useNavigate();
+	const [query, setQuery] = useState("");
+	const [shown, setShown] = useState(PAGE);
+	const [making, setMaking] = useState(false);
+	const [refused, setRefused] = useState<string | null>(null);
+
+	const listed: ReadonlyArray<Actor> | undefined = AsyncResult.isSuccess(people)
+		? people.value.people
+		: undefined;
+
+	// An empty list of people is the client's form of "this deployment lists no one".
+	const noPeople = listed?.length === 0;
+
+	const mayMake = role !== undefined && mayManageGroups(role) && !noPeople;
+
+	const ready =
+		AsyncResult.isSuccess(groups) &&
+		!AsyncResult.isInitial(people) &&
+		!AsyncResult.isInitial(whoami);
+
+	const make = async () => {
+		setMaking(true);
+		setRefused(null);
+		const exit = await Effect.runPromiseExit(signInAgain(client.createGroup(NEW_GROUP)));
+		setMaking(false);
+
+		if (Exit.isFailure(exit)) {
+			setRefused(failure(exit.cause));
+
+			return;
+		}
+
+		// Some where it went through; none where the person was asked to sign in again.
+		if (Option.isSome(exit.value)) {
+			await navigate(`${base}/${encodeURIComponent(exit.value.value.id)}`);
+		}
+	};
+
+	const body = () => {
+		if (AsyncResult.isFailure(groups)) {
+			return (
+				<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+					{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
+						onNone: () => "no reason given",
+						onSome: (error: ApiError) => error.message,
+					})}`}
+				</p>
+			);
+		}
+
+		if (!ready) {
+			return null;
+		}
+
+		if (noPeople) {
+			return <p className="text-[16px] leading-[25px] text-kumo-subtle">{NO_PEOPLE}</p>;
+		}
+
+		const names = new Map(
+			(listed ?? []).flatMap((person) =>
+				person.name === undefined ? [] : [[person.id, person.name]],
+			),
+		);
+
+		const found = groups.value.groups.filter((group) => matches(query, group.name));
+		const { rows, more } = pageOf(found, shown);
+
+		return (
+			<div className="flex flex-col gap-3.5">
+				<div className="flex flex-wrap items-center gap-x-2.5 gap-y-3">
+					<p className="text-[15px] leading-[22px] text-kumo-subtle">
+						{count(found.length, "group", "groups")}
+					</p>
+					<div className="ml-auto flex min-w-0 flex-wrap items-center gap-2.5 max-md:w-full">
+						<div className="relative flex min-w-0 flex-1 md:w-[280px] md:flex-none">
+							<MagnifyingGlass
+								aria-hidden
+								size={16}
+								className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-kumo-subtle"
+							/>
+							<Field
+								label="Find a group"
+								labelAt="hidden"
+								type="search"
+								placeholder="Find a group"
+								value={query}
+								onChange={(event) => {
+									setQuery(event.target.value);
+									setShown(PAGE);
+								}}
+								className="w-full pl-10"
+							/>
+						</div>
+						{mayMake ? (
+							<Action
+								tone="primary"
+								size="md"
+								icon={<Plus size={14} weight="bold" />}
+								loading={making}
+								onClick={() => void make()}
+							>
+								{NEW_GROUP}
+							</Action>
+						) : null}
+					</div>
+				</div>
+				{refused === null ? null : (
+					<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
+						{refused}
+					</p>
+				)}
+				{rows.length === 0 ? null : (
+					<Rows label="Groups">
+						{rows.map((group) => (
+							<Row
+								key={group.id}
+								lead={
+									<span
+										aria-hidden
+										className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-white/5 text-kumo-default"
+									>
+										<Users size={20} />
+									</span>
+								}
+								title={
+									<Link
+										to={`${base}/${encodeURIComponent(group.id)}`}
+										className="rounded-md after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-kumo-line"
+									>
+										{group.name}
+									</Link>
+								}
+								detail={holds(group, names)}
+							>
+								<CaretRight aria-hidden size={16} className="text-kumo-subtle" />
+							</Row>
+						))}
+					</Rows>
+				)}
+				{more === 0 ? null : (
+					<div className="flex items-center justify-between gap-3 px-1">
+						<p className="text-[14px] leading-5 text-kumo-subtle">{`${rows.length} of ${found.length}`}</p>
+						<Action tone="secondary" size="sm" onClick={() => setShown(shown + PAGE)}>
+							{`Show ${more} more`}
+						</Action>
+					</div>
+				)}
+			</div>
+		);
+	};
+
+	return (
+		<Page
+			key={workspace}
+			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
+			title="Groups"
+		>
+			{body()}
+		</Page>
+	);
+}
