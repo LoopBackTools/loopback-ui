@@ -1,100 +1,13 @@
-import { UNSHARED } from "@loopbacktools/client";
 import type { Ask, Audience, Reply } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, READER, stamped } from "./host.tsx";
+import { at, common, KINDS } from "./kinds.ts";
 
 const LINE =
 	"The agent isn't connected. It can still answer when it's back, or you can dismiss this.";
-
-const at = new Date(Date.now() - 60_000).toISOString();
-
-const common = {
-	version: 1,
-	status: "awaiting_agent" as const,
-	project: "billing-api",
-	owner: "person-1",
-	thread: [],
-	createdAt: at,
-	updatedAt: at,
-};
-
-/** One ask of each kind the dock draws, each the agent's move. */
-const KINDS: ReadonlyArray<readonly [string, (waiting: boolean, hook?: boolean) => Ask]> = [
-	[
-		"question",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "question",
-			waiting,
-			...stamped("person-1"),
-			prompt: { questions: [{ question: "Which region?" }] },
-		}),
-	],
-	[
-		"permission prompt",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "question",
-			waiting,
-			...stamped("person-1", UNSHARED, "person-1", true),
-			prompt: {
-				questions: [{ question: "Run it?", options: [{ label: "Allow" }, { label: "Deny" }] }],
-			},
-			permission: { tool: "Bash", input: JSON.stringify({ command: "ls" }), cwd: "/work" },
-		}),
-	],
-	[
-		"action",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "action",
-			waiting,
-			...stamped("person-1"),
-			prompt: { title: "Add the key", steps: "1. Add it.\n" },
-		}),
-	],
-	[
-		"review",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "review",
-			plan: false,
-			waiting,
-			...stamped("person-1"),
-			prompt: { title: "Keep the old routes?", content: [] },
-		}),
-	],
-	[
-		"plan",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "review",
-			plan: true,
-			waiting,
-			...stamped("person-1", UNSHARED, "person-1", true),
-			prompt: { title: "Plan: queues", content: [{ type: "markdown", text: "# Plan\n\nDo it." }] },
-		}),
-	],
-	[
-		"update",
-		(waiting) => ({
-			...common,
-			id: "k",
-			kind: "update",
-			waiting,
-			...stamped("person-1"),
-			prompt: { title: "Deployed" },
-		}),
-	],
-];
 
 let sent: Array<{ url: string; reply: Reply }> = [];
 

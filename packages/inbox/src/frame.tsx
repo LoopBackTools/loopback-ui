@@ -320,7 +320,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 					)}
 				</svg>
 				{ending.by === "agent"
-					? `Closed by ${asker(ask, me)} ${when}`
+					? ending.server === true
+						? `Closed ${when}`
+						: `Closed by ${asker(ask, me)} ${when}`
 					: `${whoIs(ending.who, me)} ${endedWith(ask, ending.reply)} ${when}`}
 			</span>
 			{ask.archivedAt === undefined ? null : (

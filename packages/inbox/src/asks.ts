@@ -146,7 +146,13 @@ export const outcomeOf = (ask: Ask): Outcome | null => {
  * reply last is the agent's close.
  */
 export type Ending =
-	| { readonly by: "agent"; readonly at: string; readonly reason?: string }
+	| {
+			readonly by: "agent";
+			readonly at: string;
+			readonly reason?: string;
+			/** Where the server closed it, not the agent: `expiry` when nothing waited on it for an hour. */
+			readonly server?: true;
+	  }
 	| { readonly by: "person"; readonly at: string; readonly reply: Reply; readonly who?: Actor };
 
 export const endingOf = (ask: Ask): Ending | null => {
@@ -172,9 +178,18 @@ export const endingOf = (ask: Ask): Ending | null => {
 
 	const at = ask.closedAt ?? last?.at ?? ask.updatedAt;
 
-	return last?.closed !== undefined && hasWords(last.closed)
-		? { by: "agent", at, reason: last.closed }
-		: { by: "agent", at };
+	const closed: Types.Mutable<Extract<Ending, { readonly by: "agent" }>> = { by: "agent", at };
+
+	if (last?.closed !== undefined && hasWords(last.closed)) {
+		closed.reason = last.closed;
+	}
+
+	// A close with origin `expiry` is the server's own, by the hooks job: no agent said it.
+	if (last?.author === "agent" && last.origin === "expiry") {
+		closed.server = true;
+	}
+
+	return closed;
 };
 
 /** The words a reply carries, if the person wrote any: a comment, a note, a reason, a question. */

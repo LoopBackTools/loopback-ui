@@ -118,8 +118,18 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
  * Why the agent closed the ask, in its words, under the title and before anything else, as E40-0
  * draws "Claude Code's reason".
  */
-function Reason({ ask, reason }: { readonly ask: KnownAsk; readonly reason: string }) {
-	const label = `${asker(ask, useMe())}'s reason`;
+function Reason({
+	ask,
+	reason,
+	server,
+}: {
+	readonly ask: KnownAsk;
+	readonly reason: string;
+	/** Whether the server closed it: its reason is then the close's own words, no agent's. */
+	readonly server: boolean;
+}) {
+	const me = useMe();
+	const label = server ? "Why it closed" : `${asker(ask, me)}'s reason`;
 
 	return (
 		<section
@@ -308,7 +318,7 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 
 	const reason =
 		ending?.by === "agent" && ending.reason !== undefined ? (
-			<Reason ask={ask} reason={ending.reason} />
+			<Reason ask={ask} reason={ending.reason} server={ending.server === true} />
 		) : undefined;
 
 	const actions = <ArchiveButton ask={ask} />;
