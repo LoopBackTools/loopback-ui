@@ -330,9 +330,9 @@ describe("the sections", () => {
 	});
 });
 
-describe("the Waiting on the agent section", () => {
-	const waiting = (id: string) => ask(id, "awaiting_agent");
+const waiting = (id: string) => ask(id, "awaiting_agent");
 
+describe("the Waiting on the agent section", () => {
 	it("is folded by default, its count in the heading, and stays open once opened", async () => {
 		const user = userEvent.setup();
 		const { rerender } = show([waiting("w1"), waiting("w2")], []);

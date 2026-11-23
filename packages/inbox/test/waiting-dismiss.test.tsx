@@ -147,14 +147,18 @@ describe.each(KINDS)("an %s waiting on its agent", (_name, make) => {
 	it("shows neither to someone who can't dismiss it", async () => {
 		const audience: Audience = { workspace: true, groups: [], canDecide: true };
 		const mine = make(false);
-		const shared = {
+		const hook = mine.kind === "review" && mine.plan === true;
+
+		const shared: Ask = {
 			...mine,
-			...stamped("person-2", audience, "person-1", mine.kind === "review" && mine.plan === true),
+			...stamped("person-2", audience, "person-1", hook),
 			owner: "person-2",
-		} as Ask;
+		};
+
 		expect(shared.permissions?.dismiss).toBe(false);
 		show(shared);
 		await screen.findByRole("article");
+
 		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 		expect(screen.queryByText(LINE)).toBeNull();
 	});

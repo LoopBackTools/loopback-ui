@@ -230,7 +230,8 @@ export const playgroundClient = (
 				return refuse(409, "ask.closed", "This ask has already been answered.");
 			}
 
-			if (ask.status === "awaiting_agent") {
+			// As the server has it, the owner may dismiss an ask even while the agent owes a move.
+			if (ask.status === "awaiting_agent" && body.outcome !== "dismissed") {
 				return refuse(409, "ask.agent_turn", "The agent owes an answer before you can reply.");
 			}
 
