@@ -367,6 +367,7 @@ function Answers({
 	sending,
 	onPick,
 	onWords,
+	owned,
 	className,
 }: {
 	readonly question: Question;
@@ -377,6 +378,8 @@ function Answers({
 	readonly sending: string | null;
 	readonly onPick: (label: string) => void;
 	readonly onWords: (text: string) => void;
+	/** Whether the person may answer in their own words: not someone who can only ask back. */
+	readonly owned: boolean;
 	readonly className: string;
 }) {
 	return (
@@ -395,12 +398,14 @@ function Answers({
 					onPick={() => onPick(option.label)}
 				/>
 			))}
-			<OwnWords
-				value={draft.text}
-				onChange={onWords}
-				disabled={busy}
-				multi={question.multiSelect === true}
-			/>
+			{owned ? (
+				<OwnWords
+					value={draft.text}
+					onChange={onWords}
+					disabled={busy}
+					multi={question.multiSelect === true}
+				/>
+			) : null}
 		</div>
 	);
 }
@@ -976,6 +981,7 @@ function Answering({
 				sending={sending}
 				onPick={(label) => pick(index, label)}
 				onWords={(text) => write(key, text)}
+				owned={decide}
 				className={className}
 			/>
 		);

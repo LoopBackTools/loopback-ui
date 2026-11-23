@@ -35,6 +35,7 @@ const question = (): Ask => ({
 	...base,
 	id: "q1",
 	kind: "question",
+	blocking: "creating the production database",
 	...sharedWith(false),
 	prompt: { questions: [{ question: "Keep dead letters?", options: [{ label: "Yes" }] }] },
 });
@@ -160,6 +161,31 @@ for (const [width, narrow] of [
 				expect(screen.queryByRole("button", { name: /Ask back|Dismiss|Send/ })).toBeNull();
 			});
 		}
+
+		for (const [kind, make] of Object.entries({ ...ASKING, ...HOOKS })) {
+			it(`the header says who the ask waits for, not that it waits for you (${kind})`, async () => {
+				render(
+					<Host>
+						<AskDetail ask={make()} />
+					</Host>,
+				);
+				expect(await screen.findByText("Waiting for Priya")).toBeVisible();
+				expect(screen.queryByText(/Waiting for your answer/)).toBeNull();
+				expect(screen.queryByText(/Blocking:/)).toBeNull();
+			});
+		}
+
+		it("a question's own-words box is gone for someone who can't answer it, its choices stay", async () => {
+			render(
+				<Host>
+					<AskDetail ask={question()} />
+				</Host>,
+			);
+			expect(await screen.findByPlaceholderText("Ask Priya's agent a question")).toBeVisible();
+			expect(screen.queryByRole("textbox", { name: "Your own words" })).toBeNull();
+			expect(screen.getAllByRole("textbox")).toHaveLength(1);
+			expect(screen.getByRole("button", { name: /Yes/ })).toBeDisabled();
+		});
 
 		if (narrow) {
 			it("a phone gets the same line and button", async () => {

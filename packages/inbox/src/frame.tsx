@@ -15,7 +15,7 @@ import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
-import { asker, useMe, whoIs } from "./people.tsx";
+import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
@@ -337,13 +337,18 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
  * it when the agent said; quiet once the move is the agent's; once the ask is closed, how it ended.
  */
 function Status({ ask }: { readonly ask: KnownAsk }) {
+	// Someone who can't decide it sees whose move it is, named, never that it waits for them.
+	const sharee = useSharee(ask);
+
 	if (ask.status === "awaiting_human") {
 		const waiting = waitingOf(ask);
 
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
-				{waiting.blocking === undefined ? (
+				{sharee !== null ? (
+					`Waiting for ${sharee.owner}`
+				) : waiting.blocking === undefined ? (
 					"Waiting for your answer"
 				) : (
 					<>
