@@ -1,5 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { Action, createLoopbackApp, Notice } from "@loopbacktools/app";
+import { Action, createLoopbackApp, groupsMenuItem, groupsPages, Notice } from "@loopbacktools/app";
 import type { WorkspaceSummary } from "@loopbacktools/app";
 import { INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { InboxClient } from "@loopbacktools/inbox";
@@ -9,7 +9,14 @@ import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { boardFixtures, SIDEBARS, searchFixtures } from "./boards.ts";
 import { playgroundClient, signInAgain } from "./client.ts";
-import { emptyFixtures, fixtures, ME, soloFixtures, uploads } from "./fixtures.ts";
+import {
+	emptyFixtures,
+	fixtures,
+	ME,
+	noPeopleFixtures,
+	soloFixtures,
+	uploads,
+} from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
 import "./styles.css";
 
@@ -33,6 +40,17 @@ const spaces: Array<Space> = [
 		summary: { id: "boards", name: "Boards", people: 3 },
 		playground: playgroundClient(boardFixtures, uploads),
 	},
+	// The team workspace again, for the sharing and groups boards: the same asks, people and groups,
+	// without hosted's passkey banner.
+	{
+		summary: { id: "sharing", name: "Bison Labs", people: 12 },
+		playground: playgroundClient(fixtures),
+	},
+	// A deployment that lists no people, so a group has no one to hold: the Groups board that says so.
+	{
+		summary: { id: "no-people", name: "Bison Labs", people: 12 },
+		playground: playgroundClient(noPeopleFixtures),
+	},
 	// The asks the search boards find, and nothing else that their words find.
 	{
 		summary: { id: "search", name: "Search", people: 1 },
@@ -41,7 +59,7 @@ const spaces: Array<Space> = [
 ];
 
 /** The workspaces the board harness screenshots, against boards that draw no banner. */
-const BOARD_WORKSPACES: ReadonlySet<string> = new Set(["boards", "search"]);
+const BOARD_WORKSPACES: ReadonlySet<string> = new Set(["boards", "search", "sharing", "no-people"]);
 
 /** The workspaces as the switcher shows them, each with what waits in it now. */
 const read = (): ReadonlyArray<WorkspaceSummary> =>
@@ -211,11 +229,16 @@ const App = createLoopbackApp({
 		pages: [
 			{ path: `${INBOX_ROUTES.space}/settings`, Page: Settings, signedIn: true, inApp: true },
 			{ path: "/account", Page: Account, signedIn: true, inApp: true },
+			...groupsPages(`${INBOX_ROUTES.space}/groups`),
 		],
 		workspaceMenu: (workspace) => [
 			{ label: "Members and settings", icon: Gear, to: `${inboxPath(workspace)}/settings` },
 		],
-		accountMenu: [{ label: "Your account", icon: Person, to: "/account" }],
+		accountMenu: [
+			{ label: "Your account", icon: Person, to: "/account" },
+			// As a self-hosted deployment lists it: in the account menu, here for the sharing workspace.
+			groupsMenuItem("sharing"),
+		],
 		Banner: Passkey,
 	},
 });

@@ -252,6 +252,7 @@ export const fixtures = (): Fixtures => ({
 			status: "awaiting_human",
 			version: 1,
 			waiting: true,
+			blocking: "creating the production database",
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
@@ -520,6 +521,12 @@ export const fixtures = (): Fixtures => ({
 		closed("c-6", "Which region first?", "billing-api", 1500),
 	],
 });
+
+/**
+ * The team workspace as a deployment that lists no people holds it: the same asks, and no one to put
+ * in a group, as the client reads an empty `/people`.
+ */
+export const noPeopleFixtures = (): Fixtures => ({ ...fixtures(), people: [], groups: [] });
 
 /** What a workspace of the person's own opens with: one question waiting on them. */
 export const soloFixtures = (): Fixtures => ({
