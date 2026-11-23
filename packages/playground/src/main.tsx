@@ -8,7 +8,7 @@ import { Stream } from "effect";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { boardFixtures, SIDEBARS, searchFixtures } from "./boards.ts";
-import { playgroundClient } from "./client.ts";
+import { playgroundClient, signInAgain } from "./client.ts";
 import { emptyFixtures, fixtures, ME, soloFixtures, uploads } from "./fixtures.ts";
 import { Account, Settings } from "./pages.tsx";
 import "./styles.css";
@@ -161,8 +161,9 @@ const App = createLoopbackApp({
 	session: {
 		useSignedIn: () => ({ name: ME.name, signOut: () => {} }),
 		SignIn: () => null,
-		// The in-memory client never asks for a fresh sign-in: there is none to take.
-		reauthenticate: () => {},
+		// Signing in again makes Sam's sign-in recent, for the changes the in-memory client refuses
+		// without one, as a deployment's way in would.
+		reauthenticate: () => signInAgain(),
 	},
 	workspaces: {
 		useList,

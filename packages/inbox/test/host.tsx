@@ -6,11 +6,12 @@ import type { Stream } from "effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { InboxProvider, NavigationContext } from "../src/context.tsx";
-import type { InboxNavigation } from "../src/context.tsx";
+import type { InboxNavigation, SignInAgain } from "../src/context.tsx";
 
 /**
  * What a test's own client answers of the lists' further pages and of groups and sharing: no page
- * more to load for either list, and none of the calls on groups and sharing, which no page makes yet.
+ * more to load for either list, a workspace with no groups and no one listed, which the Share control
+ * reads, and none of the calls that change groups or sharing, which these tests never make.
  */
 export const noAudience: Pick<
 	LoopbackApi,
@@ -24,12 +25,12 @@ export const noAudience: Pick<
 	| "setAudience"
 > = {
 	more: () => Effect.void,
-	groups: Effect.die("unused"),
+	groups: Effect.succeed({ groups: [] }),
 	createGroup: () => Effect.die("unused"),
 	renameGroup: () => Effect.die("unused"),
 	removeGroup: () => Effect.die("unused"),
 	setMembers: () => Effect.die("unused"),
-	people: Effect.die("unused"),
+	people: Effect.succeed({ people: [] }),
 	setAudience: () => Effect.die("unused"),
 };
 
@@ -73,18 +74,21 @@ export const READER: Whoami = { space: "acme", actor: { id: "person-1" }, creden
  * client is made on first render, so it sends through whatever `fetch` the test has stubbed, always
  * with its URL as a string, which is what each test's `fetch` takes. With
  * `inbox`, the client's inbox is that stream, as a test moves it, in place of the event socket's.
+ * With `signInAgain`, changes the server may refuse for a stale sign-in run through it, as a host's.
  */
 export function Host({
 	children,
 	navigation = stayPut,
 	inbox,
 	reader,
+	signInAgain,
 }: {
 	readonly children: ReactNode;
 	readonly navigation?: InboxNavigation;
 	readonly inbox?: Stream.Stream<InboxState>;
 	/** Who `whoami` says is reading, at once; left out, the test's own Loopback is asked. */
 	readonly reader?: Whoami;
+	readonly signInAgain?: SignInAgain;
 }) {
 	const [client] = useState(() => {
 		const made = make({ baseUrl: "http://loopback.test", token: "token" });
@@ -95,7 +99,7 @@ export function Host({
 
 	return (
 		<RegistryProvider>
-			<InboxProvider client={client}>
+			<InboxProvider client={client} {...(signInAgain === undefined ? {} : { signInAgain })}>
 				<NavigationContext value={navigation}>{children}</NavigationContext>
 			</InboxProvider>
 		</RegistryProvider>

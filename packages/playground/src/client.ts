@@ -27,12 +27,34 @@ import type { Types } from "effect";
 import { ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
 import type { Fixtures } from "./fixtures.ts";
 
-/** Everyone the playground's groups can hold: Sam, and the teammates whose agents ask too. */
-const PEOPLE = [
-	ME,
-	{ id: "person-2", name: "Priya Shah" },
-	{ id: "person-3", name: "Marcus Lee" },
-] as const;
+/** How long a sign-in counts as recent, for a change that needs one: changing who may answer an ask. */
+const FRESH = 10 * 60_000;
+
+/** Until when Sam's sign-in counts as recent: the playground opens signed in long before. */
+let freshUntil = 0;
+
+/**
+ * Signs Sam in again, as a deployment's way in would once the app's prompt to sign in again is
+ * answered: their sign-in counts as recent for ten minutes, in every workspace.
+ */
+export const signInAgain = (): void => {
+	freshUntil = Date.now() + FRESH;
+};
+
+/** Whether a hook opened an ask, as the store that holds it knows: a permission prompt, or a plan. */
+const hookOpened = (ask: Ask): boolean =>
+	(ask.kind === "question" && ask.permission !== undefined) || (ask.kind === "review" && ask.plan);
+
+/** Who may give an ask a final answer under an audience, as the server reads it. */
+const decidersOf = (audience: Audience): ReadonlySet<string> =>
+	new Set(audience.canDecide ? [...(audience.workspace ? ["w"] : []), ...audience.groups] : []);
+
+/** Whether two audiences let the same people give an ask a final answer. */
+const sameDeciders = (before: Audience, after: Audience): boolean => {
+	const [was, is] = [decidersOf(before), decidersOf(after)];
+
+	return was.size === is.size && [...was].every((principal) => is.has(principal));
+};
 
 /** How long the playground's agent takes to take its turn. */
 const AGENT_THINKS = 4000;
@@ -151,15 +173,17 @@ const changedAt = (ask: Ask): Position => ({ at: Date.parse(ask.updatedAt), id: 
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
  * few seconds later and hands it back, with a message: on an update as on any other kind. Snoozing,
  * archiving and search work on what it holds, and so do groups and sharing, Sam being the
- * workspace's owner, though no page draws them yet. `raise` has an agent ask something new, as one
- * would while the person is elsewhere: what the tab's count and notifications are for. `files` are
- * the uploads it holds, each the path the playground serves it at, by its upload id.
+ * workspace's owner, its people and groups those the fixtures give. Sharing is refused as the server
+ * refuses it: a group the workspace doesn't have, a hook's ask for others to answer, and a change of
+ * who may answer while Sam's sign-in isn't recent (`signInAgain`). `raise` has an agent ask something
+ * new, as one would while the person is elsewhere: what the tab's count and notifications are for.
+ * `files` are the uploads it holds, each the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
 	fixtures: () => Fixtures = teamFixtures,
 	files: Readonly<Record<string, string>> = {},
 ): Playground => {
-	const { open, recent } = fixtures();
+	const { open, recent, people = [ME], groups: listed = [] } = fixtures();
 	/** Every ask, archived ones too, by its owner and id: what `ask` and search read. */
 	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [askKey(ask), ask]));
 
@@ -388,7 +412,7 @@ export const playgroundClient = (
 		}, afterSeconds * 1000);
 
 	/** The workspace's groups, by id, made, renamed and filled as an owner would. */
-	const groups = new Map<string, Group>();
+	const groups = new Map<string, Group>(listed.map((group) => [group.id, group]));
 	let made = 0;
 
 	const groupOf = (id: string) =>
@@ -406,20 +430,49 @@ export const playgroundClient = (
 		return group;
 	};
 
-	/** Shares one of Sam's own asks, as only its owner may. */
+	/**
+	 * Shares one of Sam's own asks, as only its owner may, keeping each group once, in order, as the
+	 * server keeps them.
+	 */
 	const setAudience = (ref: AskRef, audience: Audience) =>
 		Effect.flatMap(found(ref), (ask) => {
 			if (ask.kind === "unknown" || ask.owner !== ME.id) {
 				return refuse(404, "not_found", `No ask ${ref.id} of yours.`);
 			}
 
-			const unknown = audience.groups.find((id) => !groups.has(id));
+			const unknown = audience.groups.filter((id) => !groups.has(id));
 
-			if (unknown !== undefined) {
-				return refuse(422, "audience.unknown_group", `The workspace has no group ${unknown}.`);
+			if (unknown.length > 0) {
+				return refuse(
+					422,
+					"audience.unknown_group",
+					`This workspace has no group ${unknown.join(", ")}.`,
+				);
 			}
 
-			return Effect.succeed(put({ ...ask, audience, updatedAt: new Date().toISOString() }));
+			if (audience.canDecide && hookOpened(ask)) {
+				return refuse(
+					422,
+					"audience.hook_undecidable",
+					"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
+				);
+			}
+
+			if (!sameDeciders(ask.audience, audience) && Date.now() >= freshUntil) {
+				return refuse(
+					403,
+					"auth.reauthenticate",
+					"Sign in again to change who may decide this ask: it needs a recent sign-in.",
+				);
+			}
+
+			const kept: Audience = {
+				workspace: audience.workspace,
+				groups: [...new Set(audience.groups)].toSorted(),
+				canDecide: audience.canDecide,
+			};
+
+			return Effect.succeed(put({ ...ask, audience: kept, updatedAt: new Date().toISOString() }));
 		});
 
 	const client: InboxClient = {
@@ -464,7 +517,10 @@ export const playgroundClient = (
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 		// Every list is held whole: there is never a page more to load.
 		more: () => Effect.void,
-		groups: Effect.sync(() => ({ groups: [...groups.values()] })),
+		// By name, as the server lists them.
+		groups: Effect.sync(() => ({
+			groups: [...groups.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
+		})),
 		createGroup: (name) =>
 			Effect.sync(() => {
 				made += 1;
@@ -478,7 +534,7 @@ export const playgroundClient = (
 			}),
 		setMembers: (id, members) =>
 			Effect.map(groupOf(id), (group) => keep({ ...group, members: [...new Set(members)] })),
-		people: Effect.succeed({ people: [...PEOPLE] }),
+		people: Effect.succeed({ people: [...people] }),
 		setAudience,
 	};
 

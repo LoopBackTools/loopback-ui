@@ -151,6 +151,19 @@ export const whoamiAtom = Atom.family((client: InboxClient) =>
 	),
 );
 
+/**
+ * A client's workspace's groups, by name, with the people in each: what the Share control offers,
+ * and what names the groups an ask is shared with. Read only while the control needs them, and
+ * asked for afresh as its menu opens.
+ */
+export const groupsAtom = Atom.family((client: InboxClient) => Atom.make(client.groups));
+
+/**
+ * Everyone a client's workspace lists, once: none on a deployment whose gate names no one up front,
+ * which therefore has no one to put in a group.
+ */
+export const peopleAtom = Atom.family((client: InboxClient) => Atom.make(client.people));
+
 /** An upload, by its id, and the ask that shows it, whose owner's store holds it. */
 type Shown = (
 	uploadId: string,
