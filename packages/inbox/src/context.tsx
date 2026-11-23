@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { initialInbox } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState, Update } from "@loopbacktools/client";
+import { Effect, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
@@ -14,18 +15,43 @@ export type { InboxClient };
 const ClientContext = createContext<InboxClient | null>(null);
 
 /**
+ * A change run so that the server wanting a fresh sign-in asks the person to sign in again: some of
+ * what the change gave back, or none where the server refused it so, and nothing changed. Any other
+ * failure fails as the change did.
+ */
+export type SignInAgain = <A, E, R>(
+	change: Effect.Effect<A, E, R>,
+) => Effect.Effect<Option.Option<A>, E, R>;
+
+/** Without a host's own, a change gives back what it gave, and fails as it failed. */
+const plainSignInAgain: SignInAgain = (change) => Effect.map(change, Option.some);
+
+const SignInAgainContext = createContext<SignInAgain>(plainSignInAgain);
+
+/**
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
- * client, for another space or another person, and the inbox follows that one instead.
+ * client, for another space or another person, and the inbox follows that one instead. A host that
+ * asks the person to sign in again where the server wants it hands over its `signInAgain`, for the
+ * changes the inbox makes that the server may refuse so.
  */
 export function InboxProvider({
 	client,
+	signInAgain = plainSignInAgain,
 	children,
 }: {
 	readonly client: InboxClient;
+	readonly signInAgain?: SignInAgain;
 	readonly children: ReactNode;
 }) {
-	return <ClientContext value={client}>{children}</ClientContext>;
+	return (
+		<ClientContext value={client}>
+			<SignInAgainContext value={signInAgain}>{children}</SignInAgainContext>
+		</ClientContext>
+	);
 }
+
+/** How the inbox runs a change the server may refuse for a stale sign-in: the host's, or a plain run. */
+export const useSignInAgainPort = (): SignInAgain => use(SignInAgainContext);
 
 /** The client the nearest `InboxProvider` holds. */
 export const useClient = (): InboxClient => {

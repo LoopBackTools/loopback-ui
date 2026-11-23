@@ -165,6 +165,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   `Inbox`'s `selected`, `onSelect` and `hrefFor` make. `KnownAsk` is an ask of a kind this inbox
   knows how to draw. `buttonTone` and its `ButtonTone` are the inbox's button colours, for a host's
   own buttons beside them.
+- `InboxProvider` also takes an optional `signInAgain` (a `SignInAgain`): how a host runs a change the
+  server may refuse for a stale sign-in, giving back some of its result, or none once the person is
+  asked to sign in again. Without one a change gives back what it gave. `useSignInAgainPort()` is the
+  one in hand, for the changes the inbox makes.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
   a header or footer that draws itself compact there.

@@ -33,7 +33,7 @@ import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { safeNext } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
-import { SignInAgainPrompt } from "./sign-in-again.tsx";
+import { SignInAgainPrompt, useSignInAgain } from "./sign-in-again.tsx";
 import { signedOut } from "./sign-out.ts";
 
 function Waiting() {
@@ -401,6 +401,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		// A page, or an ask the person opened, comes before the deployment's cover.
 		const main = page ?? (selected === null ? cover : undefined);
 		const navigate = useNavigate();
+		const signInAgain = useSignInAgain();
 
 		const onSelect = useCallback(
 			(ask: AskRef | null) => void navigate(inboxPath(workspace, ask ?? undefined)),
@@ -410,7 +411,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const hrefFor = useCallback((ask: AskRef) => inboxPath(workspace, ask), [workspace]);
 
 		return (
-			<InboxProvider client={client}>
+			<InboxProvider client={client} signInAgain={signInAgain}>
 				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
 					<Inbox
 						selected={selected}

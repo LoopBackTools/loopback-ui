@@ -36,7 +36,9 @@ export type {
 
 export { Row, Rows } from "./rows.tsx";
 
-export { type SignInAgain, useSignInAgain } from "./sign-in-again.tsx";
+export { useSignInAgain } from "./sign-in-again.tsx";
+
+export type { SignInAgain } from "@loopbacktools/inbox";
 
 export { Avatar, IconTile, WorkspaceTile } from "./tiles.tsx";
 
