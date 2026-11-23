@@ -120,7 +120,9 @@ read, as `redactSecrets` would replace it, so one press of Remove it clears what
 URL it takes the user and password and leaves `scheme://` and the `@`, and from a long run of random
 characters that starts with a key's name and its `=` (`STRIPE_KEY=…`) it takes the key and leaves the
 name. A Slack or Discord webhook's secret is its whole link, to the next space, with whatever rides
-on it after its path, less the punctuation that ends it: a full stop, or a markdown link's `)`.
+on it after its path, less the punctuation that ends it: a full stop, or a markdown link's `)`. A
+secret typed hard against the word or link beside it goes with what taking it out alone would join
+into a key or bare, such as credentials in a URL glued after a key, so one press still clears it.
 `redactSecrets(text, replacement)` reads every pattern, named ones too, and puts `replacement` in
 place of each secret, keeping what names it: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
 URL's `scheme://` and its `@`.

@@ -16,6 +16,10 @@
  * with a name and its `=` holds the key after them, and a webhook's link ends before the punctuation
  * that ends the sentence. A name's prefix alone, as "an sk_live_ key" says one, isn't a key: eight
  * characters at least must follow it.
+ *
+ * Remove it closes up what it takes out, so a key typed hard against the word or link beside it can,
+ * taken out alone, join its neighbours into a key or bare one that its neighbour hid. What Remove it
+ * would leave is read again for those, and they go with it, for Remove it and redaction alike.
  */
 
 /**
@@ -348,13 +352,80 @@ const keysIn = (text: string): ReadonlyArray<Stretch> => {
 };
 
 /**
+ * How many times more what Remove it would leave is read: a key that one removal joins or bares can,
+ * taken out in turn, join or bare another, as a link glued to the next one does, and text built to go
+ * deeper than this is read no more often, so Remove it and redaction cost four passes over the text
+ * at most.
+ */
+const READINGS = 3;
+
+/**
+ * Every key Remove it takes out of `text` in one press, in order, with the name it was given to that
+ * stays: those `keysIn` reads, and those that taking them out would join or bare. A key typed hard
+ * against the word or link beside it is read on its own, so taking it out alone joins its neighbours,
+ * which can read as a key (a JWT's start and its signature, either side of a webhook signing secret),
+ * or bares one its neighbour hid (a webhook's address or credentials in a URL, which no word boundary
+ * or scheme in reach started, after a key; a link's path, once a token took its `https`). So what
+ * Remove it would leave is read again, and each key found there is taken from `text` too, with all it
+ * spans, until nothing more is found or `READINGS` more readings have been made. A name found there
+ * stays as it does in what was left, but where a key taken before starts inside it (`merged`).
+ */
+const keysToTakeIn = (text: string): ReadonlyArray<Stretch> => {
+	let keys = keysIn(text);
+
+	for (let reading = 0; reading < READINGS && keys.length > 0; reading += 1) {
+		// What Remove it would leave, and where in `text` each of its characters was.
+		const was = new Int32Array(text.length);
+		let left = "";
+		let length = 0;
+		let from = 0;
+
+		const keep = (to: number): void => {
+			left += text.slice(from, to);
+
+			for (let at = from; at < to; at += 1) {
+				was[length] = at;
+				length += 1;
+			}
+		};
+
+		for (const { start, end, name } of keys) {
+			keep(start + name);
+			from = end;
+		}
+
+		keep(text.length);
+
+		const more = keysIn(left);
+
+		if (more.length === 0) {
+			break;
+		}
+
+		const place = (at: number): number => was[at] ?? 0;
+
+		keys = merged([
+			...keys,
+			...more.map(({ start, end, name }) => ({
+				start: place(start),
+				end: place(end - 1) + 1,
+				name,
+			})),
+		]);
+	}
+
+	return keys;
+};
+
+/**
  * Every stretch of `text` that `reader` reads as a secret, by where it starts and ends, in order:
- * stretches that overlap or meet are one. Whether a name stays is decided once, for the secrets known
- * by their own shape (`keysIn`): redaction, which reads the words that name a secret too, takes a
- * name only where one of those reaches into it, so it replaces all that the warning's Remove it takes.
+ * stretches that overlap or meet are one, and each key that taking them out would join or bare is
+ * taken too (`keysToTakeIn`). Whether a name stays is decided once, for the secrets known by their own
+ * shape: redaction, which reads the words that name a secret too, takes a name only where one of those
+ * reaches into it, so it replaces all that the warning's Remove it takes.
  */
 const secretsIn = (text: string, reader: Reader): ReadonlyArray<readonly [number, number]> => {
-	const keys = keysIn(text);
+	const keys = keysToTakeIn(text);
 
 	if (reader === "warning") {
 		return keys.map(({ start, end, name }) => [start + name, end]);
@@ -408,9 +479,10 @@ const replaced = (
  *
  * So a branch, a path, a variable's name or a dashboard's link reads as the words it is, and so do
  * words that only name a secret, as a key's name, `Bearer` and `Basic` do: `redactSecrets` reads
- * those too.
+ * those too. What Remove it takes is read again only for what taking it out would join or bare, so
+ * one reading says whether there is any.
  */
-export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warning").length > 0;
+export const looksLikeSecret = (text: string): boolean => keysIn(text).length > 0;
 
 /**
  * `text` with every secret replaced with `replacement`, once where secrets overlap or meet: each
@@ -418,8 +490,9 @@ export const looksLikeSecret = (text: string): boolean => secretsIn(text, "warni
  * or `Basic `. What names a secret stays: `Bearer `, `Basic `, a key's name and its `=` or `:`, the
  * key's own run too (`STRIPE_KEY=`), a URL's `scheme://` and its `@`. A Slack or Discord webhook's
  * address is replaced whole, to the next space, less the punctuation that ends the sentence or the
- * markdown around it. Hosted's events Worker scrubs shared text with it, `[redacted]` for each
- * secret.
+ * markdown around it. A key typed hard against the word or link beside it is replaced with what
+ * Remove it would take with it: what taking it out alone would join into a key, or bare. Hosted's
+ * events Worker scrubs shared text with it, `[redacted]` for each secret.
  */
 export const redactSecrets = (text: string, replacement: string): string =>
 	replaced(text, secretsIn(text, "redaction"), replacement);
@@ -431,7 +504,8 @@ export const redactSecrets = (text: string, replacement: string): string =>
  * doesn't join the `//`. From a run that starts with a key's name and its `=`, it is the key after
  * them: `STRIPE_KEY=` stays. From a Slack or Discord webhook's address, it is all of the link, to the
  * next space, less a full stop, a comma or a markdown link's `)` that ends it. Only what the warning
- * read goes.
+ * read goes, and with a key typed hard against the word or link beside it, what taking it out alone
+ * would join into a key, or bare, so one press clears it: the next press found nothing more.
  */
 export const withoutSecrets = (text: string): string =>
 	replaced(text, secretsIn(text, "warning"), "")

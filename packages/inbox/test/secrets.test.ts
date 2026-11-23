@@ -535,6 +535,113 @@ describe("a key's name and its = before the key, in one run", () => {
 });
 
 /**
+ * A secret typed hard against the word or link beside it, with what one press of Remove it leaves
+ * and what redaction does. Taken out alone, each would join or bare a secret that only the next press
+ * read: a webhook's address after a key, which no word boundary started; credentials in a URL after a
+ * key, their scheme then more than 32 characters from one; a link's path, once a token took its
+ * `https`, and a key's name in it staying as it would on the next press; a JWT whose middle a webhook
+ * signing secret broke; and, two deep, a link's path and then the webhook's address glued after it.
+ */
+const GLUED: ReadonlyArray<readonly [string, string, string]> = [
+	[`Post to ${KEY_RUN}${SLACK_HOOK} now`, "Post to now", "Post to [redacted] now"],
+	[`Post to ${KEY_RUN}${DISCORD_HOOK} now`, "Post to now", "Post to [redacted] now"],
+	[
+		`Pull from ${KEY_RUN}https://ci:t0ken@git.internal/org/repo now`,
+		"Pull from https://@git.internal/org/repo now",
+		"Pull from [redacted]https://[redacted]@git.internal/org/repo now",
+	],
+	[
+		`See ghp_${TAIL}https://grafana.internal/d/${KEY_RUN}/overview now`,
+		"See ://grafana. now",
+		"See [redacted]://grafana.[redacted] now",
+	],
+	[
+		`See ghp_${TAIL}https://dash.example.com/x?id=${KEY_RUN} now`,
+		"See ://dash.example.com/x?id= now",
+		"See [redacted]://dash.example.com/x?id=[redacted] now",
+	],
+	["Use eyJhdr.ab-whsec_abcdefgh+=.sigsig now", "Use now", "Use [redacted] now"],
+	[
+		`See ghp_${TAIL}https://example.com/${KEY_RUN}${SLACK_HOOK} now`,
+		"See ://example. now",
+		"See [redacted]://example.[redacted] now",
+	],
+];
+
+/**
+ * `count` replies of two to four secrets, links and words glued with no space between, built by
+ * mulberry32 from a fixed seed so each run reads the same ones.
+ */
+const gluedReplies = (count: number): ReadonlyArray<string> => {
+	let seed = 2026;
+
+	const below = (limit: number): number => {
+		seed = (seed + 0x6d_2b_79_f5) | 0;
+		let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
+		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+
+		return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+	};
+
+	const run = (length: number, from = ALPHANUMERIC): string =>
+		Array.from({ length }, () => from.charAt(below(from.length))).join("");
+
+	const pieces: ReadonlyArray<() => string> = [
+		() => run(32 + below(9)),
+		() => `ghp_${run(36)}`,
+		() => `AKIA${run(16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")}`,
+		() => `${SHORT_JWT.slice(0, 37)}${run(20)}`,
+		() => `eyJ${run(6)}.${run(4)}-`,
+		() => `whsec_${run(12)}+=`,
+		() => `.${run(6)}`,
+		() => `https://example.com/${run(34)}`,
+		() => `https://hooks.slack.com/services/T0/B0/${run(24)}`,
+		() => `https://discord.com/api/webhooks/123/${run(30)}`,
+		() => `https://ci:${run(8)}@git.internal/${run(32)}`,
+		() => `postgres://u:${run(8)}@db/${run(40, "0123456789abcdef")}`,
+		() => `STRIPE_KEY=${run(32)}`,
+		() => ["the", "see", "and"][below(3)] ?? "",
+	];
+
+	return Array.from({ length: count }, () => {
+		const glued = Array.from(
+			{ length: 2 + below(3) },
+			() => pieces[below(pieces.length)]?.() ?? "",
+		).join("");
+
+		return `Use ${glued} now`;
+	});
+};
+
+describe("a secret glued to the word or link beside it", () => {
+	it.each(GLUED)(
+		"goes in one press of Remove it, with what its going would join or bare: %s",
+		(text, left, redacted) => {
+			expect(looksLikeSecret(text)).toBe(true);
+			expect(withoutSecrets(text)).toBe(left);
+			expect(looksLikeSecret(left)).toBe(false);
+			expect(withoutSecrets(left)).toBe(left);
+			expect(redactSecrets(left, "[redacted]")).toBe(left);
+			expect(redactSecrets(text, "[redacted]")).toBe(redacted);
+		},
+	);
+
+	it("leaves nothing the warning or redaction reads, in one press, of 3,000 glued replies", () => {
+		const stuck = gluedReplies(3000).filter((text) => {
+			const left = withoutSecrets(text);
+
+			return (
+				looksLikeSecret(left) ||
+				withoutSecrets(left) !== left ||
+				redactSecrets(left, "[redacted]") !== left
+			);
+		});
+
+		expect({ count: stuck.length, first: stuck.slice(0, 3) }).toEqual({ count: 0, first: [] });
+	});
+});
+
+/**
  * Each shape both lists knew, at the shorter of their two lengths after its prefix, eight, which
  * the warning reads, and at seven, which it doesn't: hosted's list asked ten or twenty.
  */
@@ -802,6 +909,7 @@ const EVERY_VECTOR: ReadonlyArray<string> = [
 	...NAMES_DECIDED_ONCE.map(([text]) => text),
 	...PUNCTUATED_HOOKS.map(([text]) => text),
 	...BRACKETED_HOOKS,
+	...GLUED.map(([text]) => text),
 ];
 
 /** Letters and digits, which a fuzzed user, password, host and path are made of. */
@@ -890,8 +998,10 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
  * webhook's address, which runs to the next space, ones with a tail and a comma and no space at all,
  * the comma making each a start of its own, and ones with the punctuation it leaves off at the end),
  * and for the entropy rule one 200,000-character run, runs one character short of a key, and runs
- * each after a key's name and its `=`. The warning reads a key's own shape alone, so the patterns
- * that words around a secret name (Bearer, Basic, a key's name) are timed by `redactSecrets` alone.
+ * each after a key's name and its `=`; and, as Remove it and redaction read again what taking a
+ * secret out would leave, secrets glued to one another so that each one's going joins or bares the
+ * next. The warning reads a key's own shape alone, so the patterns that words around a secret name
+ * (Bearer, Basic, a key's name) are timed by `redactSecrets` alone.
  */
 const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	["a JWT's start after every hyphen", "eyJ-".repeat(50_000)],
@@ -944,6 +1054,18 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 		"a key's name and its = after another secret each time, and no space at all",
 		repeated(`ghp_Zq9XZq9X.STRIPE_KEY=${TAIL},`),
 	],
+	[
+		"JWTs that a webhook signing secret breaks, one after another with no space",
+		repeated("eyJhdr.ab-whsec_abcdefgh+=.sigsig,"),
+	],
+	[
+		"credentials in a URL glued after a key, one after another with no space",
+		repeated(`${KEY_RUN}https://ci:t0ken@h,`),
+	],
+	[
+		"links whose https a token took, each with a webhook's address glued after its path",
+		repeated(`ghp_${TAIL}https://example.com/${KEY_RUN}${SLACK_HOOK} `),
+	],
 ];
 
 describe("every pattern, on 200,000 characters built to read a run again from each start", () => {
@@ -960,6 +1082,10 @@ describe("every pattern, on 200,000 characters built to read a run again from ea
 
 	it.each(ATTACKS)("redacts %s in under 100 ms of CPU", (_what, text) => {
 		expect(timed(() => redactSecrets(text, "[redacted]"))).toBeLessThan(100);
+	});
+
+	it.each(ATTACKS)("takes the secrets out of %s in under 100 ms of CPU", (_what, text) => {
+		expect(timed(() => withoutSecrets(text))).toBeLessThan(100);
 	});
 });
 
