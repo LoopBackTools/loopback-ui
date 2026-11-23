@@ -278,6 +278,41 @@ export const fixtures = (): Fixtures => ({
 				],
 			},
 		},
+		// Choices with pictures, any of which can be ticked.
+		{
+			id: "q-launch-shots",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: false,
+			project: "marketing-site",
+			client: CLIENT,
+			owner: ME.id,
+			...OWN,
+			thread: [],
+			createdAt: ago(30),
+			updatedAt: ago(30),
+			prompt: {
+				questions: [
+					{
+						question: "Which shots of the pricing page go in the launch post?",
+						multiSelect: true,
+						options: [
+							{
+								label: "The whole page",
+								description: "Both plans side by side, as a visitor first sees them.",
+								image: "u-pricing",
+							},
+							{
+								label: "The Pro card alone",
+								description: "Cropped to the card, for the post's header.",
+								image: "u-pricing",
+							},
+						],
+					},
+				],
+			},
+		},
 		// Priya's, shared with the workspace without letting anyone else decide: Sam may ask back, and
 		// nothing more, as the server stamps it for Sam.
 		{

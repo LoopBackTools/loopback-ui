@@ -133,6 +133,71 @@ describe("the steps", () => {
 		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
 	});
 
+	it("ticks a step from anywhere in its row: its words and the room around them", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByText("Open the Loopback vault in 1Password."));
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		const row = step(/Tell Sam/).closest("li");
+		expect(row).not.toBeNull();
+		await user.click(row ?? document.body);
+		expect(step(/Tell Sam/)).toBeChecked();
+		await user.click(screen.getByText("Open the Loopback vault in 1Password."));
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("ticks nothing from a step's command or message, which are there to copy", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(within(codeBlock()).getByText("op item create --vault Loopback"));
+		await user.click(within(codeBlock()).getByRole("button", { name: /Copy/ }));
+		const message = screen.getByRole("figure", { name: "Message" });
+		await user.click(within(message).getByText(/The Stripe test key is in the Loopback vault/));
+		expect(screen.getByText("0 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("ticks only the step a click is in, a step's own steps apart from it", async () => {
+		const user = userEvent.setup();
+		show({
+			...action,
+			id: "a-nested",
+			prompt: {
+				...action.prompt,
+				steps: "1. Open the vault.\n   1. Find the Loopback folder.\n2. Make the item.\n",
+			},
+		});
+		await user.click(screen.getByText("Find the Loopback folder."));
+		expect(step(/Find the Loopback folder/)).toBeChecked();
+		expect(step(/^Open the vault/)).not.toBeChecked();
+	});
+
+	it("leaves a step as it is when its words are selected rather than clicked", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer([
+			{ keys: "[MouseLeft>]", target: words, offset: 0, coords: { clientX: 100, clientY: 20 } },
+			{ target: words, offset: 8, coords: { clientX: 160, clientY: 20 } },
+			{ keys: "[/MouseLeft]", target: words, offset: 8, coords: { clientX: 160, clientY: 20 } },
+		]);
+		expect(document.getSelection()?.toString()).toBe("Open the");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("ticks a step when the hand moved a little as it clicked, catching a letter on the way", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer([
+			{ keys: "[MouseLeft>]", target: words, offset: 0, coords: { clientX: 100, clientY: 20 } },
+			{ target: words, offset: 1, coords: { clientX: 104, clientY: 21 } },
+			{ keys: "[/MouseLeft]", target: words, offset: 1, coords: { clientX: 104, clientY: 21 } },
+		]);
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		expect(document.getSelection()?.toString()).toBe("");
+	});
+
 	it("names each step's box by its own words, not by the command or message under it", () => {
 		show(action);
 		expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual([

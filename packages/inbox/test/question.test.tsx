@@ -86,6 +86,13 @@ beforeEach(() => {
 	sent = [];
 	answer = () => Response.json({ ...several, status: "closed" });
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+		// A choice's picture, as Loopback serves an upload.
+		if (new URL(url).pathname.includes("/files/")) {
+			return new Response(new Uint8Array([137, 80, 78, 71]), {
+				headers: { "content-type": "image/png" },
+			});
+		}
+
 		if (!new URL(url).pathname.endsWith("/reply")) {
 			return new Response(null, { status: 404 });
 		}
@@ -483,6 +490,52 @@ describe("an agent's change while the person types", () => {
 		await user.click(screen.getByText("How long should dead letters be kept?"));
 		await user.keyboard("2");
 		await waitFor(() => expect(sent).toHaveLength(1));
+	});
+});
+
+describe("a choice's row", () => {
+	/** A question whose choices have pictures, any of which can be ticked. */
+	const pictured: QuestionAsk = {
+		...base,
+		id: "q-pictured",
+		kind: "question",
+		version: 1,
+		prompt: {
+			questions: [
+				{
+					question: "Which shots of the pricing page go in the launch post?",
+					multiSelect: true,
+					options: [
+						{
+							label: "The whole page",
+							description: "Both plans side by side.",
+							image: "u-pricing",
+						},
+						{ label: "The Pro card alone", image: "u-pricing" },
+					],
+				},
+			],
+		},
+	};
+
+	it("ticks from anywhere in the row: its box, its words and its picture", async () => {
+		const user = userEvent.setup();
+		show(pictured);
+		const row = screen.getByRole("checkbox", { name: /The whole page/ });
+		await user.click(within(row).getByText("Both plans side by side."));
+		expect(row).toBeChecked();
+		await waitFor(() => expect(row.querySelector("img")).not.toBeNull());
+		await user.click(row.querySelector("img") ?? row);
+		expect(row).not.toBeChecked();
+		await user.click(within(row).getByText("The whole page"));
+		expect(row).toBeChecked();
+	});
+
+	it("keeps a picture from being dragged away, so a click whose hand moves still ticks its row", async () => {
+		show(pictured);
+		const row = screen.getByRole("checkbox", { name: /The Pro card alone/ });
+		await waitFor(() => expect(row.querySelector("img")).not.toBeNull());
+		expect(row.querySelector("img")).toHaveAttribute("draggable", "false");
 	});
 });
 

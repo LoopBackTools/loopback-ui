@@ -189,6 +189,9 @@ function ChoicePicture({ uploadId }: { readonly uploadId: string }) {
 		<img
 			src={result.value}
 			alt=""
+			// Inside its choice's row, a click whose hand moves a little picks the choice: never a drag
+			// of the picture away.
+			draggable={false}
 			className="mt-2 max-h-48 max-w-full self-start rounded-md border border-(--loopback-edge,var(--color-kumo-line))"
 		/>
 	);
@@ -265,7 +268,7 @@ function ChoiceRow({
 			aria-describedby={described.length === 0 ? undefined : described.join(" ")}
 			disabled={disabled}
 			onClick={onPick}
-			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors disabled:opacity-60 md:px-5 md:py-4 ${
+			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors enabled:cursor-pointer disabled:opacity-60 md:px-5 md:py-4 ${
 				on
 					? "border-(--loopback-choice-on-edge,var(--color-kumo-brand)) bg-(--loopback-choice-on,var(--color-kumo-tint))"
 					: "border-(--loopback-edge,var(--color-kumo-line)) bg-(--loopback-choice,var(--color-kumo-elevated)) enabled:hover:bg-(--loopback-row-hover)"
