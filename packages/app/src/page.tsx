@@ -19,6 +19,7 @@ export const InAppContext = createContext(false);
 export function Page({
 	back,
 	above,
+	lead,
 	title,
 	description,
 	children,
@@ -27,22 +28,39 @@ export function Page({
 	readonly back: { readonly to: string; readonly label: string };
 	/** Drawn above the heading, close to it: a page's breadcrumb to the list it belongs to. */
 	readonly above?: ReactNode;
+	/** A tile beside the breadcrumb and heading: what the page is about, as a group's icon. */
+	readonly lead?: ReactNode;
 	readonly title: string;
 	readonly description?: string;
 	readonly children: ReactNode;
 }) {
-	const body = (
+	const heading = (
 		<>
 			{above === undefined ? null : <div className="mb-0.5">{above}</div>}
 			<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
 				{title}
 			</h1>
+		</>
+	);
+
+	const body = (
+		<>
+			{lead === undefined ? (
+				heading
+			) : (
+				<div className="flex items-center gap-4">
+					{lead}
+					<div className="flex min-w-0 flex-col">{heading}</div>
+				</div>
+			)}
 			{description === undefined ? null : (
 				<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3 md:text-[17px] md:leading-7">
 					{description}
 				</p>
 			)}
-			<div className="flex flex-col pt-6">{children}</div>
+			{children === null || children === undefined ? null : (
+				<div className="flex flex-col pt-6">{children}</div>
+			)}
 		</>
 	);
 

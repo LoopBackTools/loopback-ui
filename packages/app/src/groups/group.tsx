@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { mayManageGroups } from "@loopbacktools/client";
 import type { Actor, Group } from "@loopbacktools/client";
 import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
-import { CaretLeft, MagnifyingGlass, UserMinus } from "@phosphor-icons/react";
+import { CaretRight, MagnifyingGlass, Users } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -239,7 +239,7 @@ export function GroupPage({
 										<Action
 											tone="ghost"
 											size="sm"
-											icon={<UserMinus size={16} />}
+											className="w-24"
 											onClick={() =>
 												void setMembers(here.members.filter((each) => each !== member))
 											}
@@ -323,11 +323,21 @@ export function GroupPage({
 				group === undefined ? undefined : (
 					<Link
 						to={base}
-						className="inline-flex w-fit items-center gap-1.5 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
+						className="inline-flex w-fit items-center gap-2 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
 					>
-						<CaretLeft aria-hidden size={14} />
 						Groups
+						<CaretRight aria-hidden size={14} />
 					</Link>
+				)
+			}
+			lead={
+				group === undefined ? undefined : (
+					<span
+						aria-hidden
+						className="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-white/5 text-kumo-default"
+					>
+						<Users size={24} />
+					</span>
 				)
 			}
 			title={group?.name ?? "Group"}

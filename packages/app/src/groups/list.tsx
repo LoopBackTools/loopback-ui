@@ -126,10 +126,6 @@ export function GroupsPage({
 			return null;
 		}
 
-		if (noPeople) {
-			return <p className="text-[16px] leading-[25px] text-kumo-subtle">{NO_PEOPLE}</p>;
-		}
-
 		const names = new Map(
 			(listed ?? []).flatMap((person) =>
 				person.name === undefined ? [] : [[person.id, person.name]],
@@ -229,6 +225,7 @@ export function GroupsPage({
 						{rows.map((group) => (
 							<Row
 								key={group.id}
+								roomy
 								lead={
 									<span
 										aria-hidden
@@ -269,8 +266,9 @@ export function GroupsPage({
 			key={workspace}
 			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
 			title="Groups"
+			{...(noPeople && ready ? { description: NO_PEOPLE } : {})}
 		>
-			{body()}
+			{noPeople && ready ? null : body()}
 		</Page>
 	);
 }

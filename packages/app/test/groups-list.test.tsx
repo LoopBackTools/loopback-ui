@@ -299,6 +299,18 @@ describe("the Groups list", () => {
 		expect(screen.queryByRole("button", { name: "New group" })).toBeNull();
 		expect(screen.queryByRole("searchbox")).toBeNull();
 	});
+
+	it("says so where a page's description goes, with no empty body under it", async () => {
+		open(space({ role: "owner", groups: [], people: [] }));
+
+		const sentence = await screen.findByText(/signs people in through your own identity provider/);
+		const heading = screen.getByRole("heading", { level: 1, name: "Groups" });
+
+		// The board puts the sentence straight under the title, as a description, and draws nothing
+		// below it: an empty body would add space of its own.
+		expect(heading.nextElementSibling).toBe(sentence);
+		expect(sentence.nextElementSibling).toBeNull();
+	});
 });
 
 describe("the Groups menu item", () => {

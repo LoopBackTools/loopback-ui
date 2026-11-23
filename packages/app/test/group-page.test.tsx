@@ -195,6 +195,28 @@ describe("a group's page", () => {
 		await waitFor(() => expect(rows()).toHaveLength(4));
 	});
 
+	it("Add people lists everyone with no search, and shows those already in the group as In Design", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", group: DESIGN });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "Add people" }));
+
+		const picker = screen.getByRole("group", { name: "Add people" });
+		const inside = within(picker).getAllByText("In Design");
+		expect(inside).toHaveLength(DESIGN.members.length);
+
+		for (const member of DESIGN.members) {
+			const name = PEOPLE.find((person) => person.id === member)?.name ?? "";
+			expect(within(rowOf(name, picker)).queryByRole("button", { name: "Add" })).toBeNull();
+		}
+
+		// Everyone else is there to add.
+		expect(within(picker).getAllByRole("button", { name: "Add" })).toHaveLength(
+			PEOPLE.length - DESIGN.members.length,
+		);
+	});
+
 	it("Remove takes someone out", async () => {
 		const user = userEvent.setup();
 		const held = space({ role: "owner", group: DESIGN });
