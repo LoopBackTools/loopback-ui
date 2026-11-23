@@ -195,7 +195,7 @@ export function Thread({
 					))}
 				</div>
 			)}
-			{ask.status === "awaiting_agent" && ask.waiting && askedBack(ask) ? (
+			{ask.status === "awaiting_agent" && askedBack(ask) ? (
 				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
 					<span className="flex h-[26px] items-center">
 						<WaitingDot tone="quiet" />

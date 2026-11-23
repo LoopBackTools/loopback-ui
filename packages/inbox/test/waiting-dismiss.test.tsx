@@ -133,10 +133,11 @@ describe.each(KINDS)("an %s waiting on its agent", (_name, make) => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("says the agent isn't connected when none waits, and nothing when one does", async () => {
+	it("never says the agent isn't connected, whether or not an agent follows it", async () => {
 		const { unmount } = show(make(false));
-		expect(await screen.findByText(LINE)).toBeVisible();
-		expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+		expect(await screen.findByRole("button", { name: "Dismiss" })).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.queryByText(/isn't connected/)).toBeNull();
 		unmount();
 
 		show(make(true));
@@ -144,7 +145,7 @@ describe.each(KINDS)("an %s waiting on its agent", (_name, make) => {
 		expect(screen.queryByText(LINE)).toBeNull();
 	});
 
-	it("shows neither to someone who can't dismiss it", async () => {
+	it("shows no Dismiss to someone who can't dismiss it", async () => {
 		const audience: Audience = { workspace: true, groups: [], canDecide: true };
 		const mine = make(false);
 		const hook = mine.kind === "review" && mine.plan === true;
@@ -177,24 +178,16 @@ const asked = (waiting: boolean): Ask => ({
 });
 
 describe("the body's line for a question asked back", () => {
-	it("shows while the agent is connected", async () => {
-		show(asked(true));
+	it.each([true, false])("shows as it always did, with waiting %s", async (waiting) => {
+		show(asked(waiting));
 		expect(await screen.findByText(BODY_LINE)).toBeVisible();
 		expect(screen.queryByText(LINE)).toBeNull();
 	});
 
-	it("goes while it isn't, the dock's line saying so", async () => {
-		show(asked(false));
-		expect(await screen.findByText(LINE)).toBeVisible();
-		expect(screen.queryByText(BODY_LINE)).toBeNull();
-	});
-
-	it("goes for someone who can't dismiss, the header still saying where it stands", async () => {
+	it("shows to someone who can't dismiss it too", async () => {
 		const audience: Audience = { workspace: true, groups: [], canDecide: true };
 		show({ ...asked(false), ...stamped("person-2", audience, "person-1"), owner: "person-2" });
-		await screen.findByRole("article");
-		expect(screen.queryByText(BODY_LINE)).toBeNull();
-		expect(screen.queryByText(LINE)).toBeNull();
-		expect(screen.getByText("Waiting on the agent")).toBeVisible();
+		expect(await screen.findByText(BODY_LINE)).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	});
 });
