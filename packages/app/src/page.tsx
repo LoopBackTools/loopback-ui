@@ -18,18 +18,22 @@ export const InAppContext = createContext(false);
  */
 export function Page({
 	back,
+	above,
 	title,
 	description,
 	children,
 }: {
 	/** The way back, for a page drawn alone: inside the app, the list beside it is the way back. */
 	readonly back: { readonly to: string; readonly label: string };
+	/** Drawn above the heading, close to it: a page's breadcrumb to the list it belongs to. */
+	readonly above?: ReactNode;
 	readonly title: string;
 	readonly description?: string;
 	readonly children: ReactNode;
 }) {
 	const body = (
 		<>
+			{above === undefined ? null : <div className="mb-0.5">{above}</div>}
 			<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
 				{title}
 			</h1>

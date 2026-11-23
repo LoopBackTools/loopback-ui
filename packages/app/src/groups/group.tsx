@@ -123,17 +123,8 @@ export function GroupPage({
 
 		return (
 			<div className="flex flex-col gap-6">
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-					<div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-						<Link
-							to={base}
-							className="inline-flex w-fit items-center gap-1.5 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
-						>
-							<CaretLeft aria-hidden size={14} />
-							Groups
-						</Link>
-					</div>
-					{may && naming === null ? (
+				{may && naming === null ? (
+					<div className="flex justify-end md:-mt-16">
 						<Action
 							tone="secondary"
 							size="sm"
@@ -144,8 +135,8 @@ export function GroupPage({
 						>
 							Rename
 						</Action>
-					) : null}
-				</div>
+					</div>
+				) : null}
 				{may && naming !== null ? (
 					<form
 						className="flex flex-wrap items-center gap-2.5"
@@ -289,6 +280,17 @@ export function GroupPage({
 		<Page
 			key={workspace}
 			back={{ to: base, label: "Back to Groups" }}
+			above={
+				group === undefined ? undefined : (
+					<Link
+						to={base}
+						className="inline-flex w-fit items-center gap-1.5 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
+					>
+						<CaretLeft aria-hidden size={14} />
+						Groups
+					</Link>
+				)
+			}
 			title={group?.name ?? "Group"}
 		>
 			{!ready ? null : group === undefined ? (

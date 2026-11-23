@@ -4,7 +4,9 @@ import type { Actor, Group, ProblemCode, Role } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router";
 import { createLoopbackApp, groupsPages } from "../src/index.ts";
+import { Page } from "../src/page.tsx";
 
 afterEach(cleanup);
 
@@ -368,5 +370,31 @@ describe("a group's page", () => {
 		expect(screen.getByText("u-1")).toBeInTheDocument();
 		expect(screen.queryByText("Left the workspace")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
+	});
+});
+
+describe("the breadcrumb above a page's title", () => {
+	it("comes before the heading in the group's page", async () => {
+		open(space({ role: "owner", group: DESIGN }));
+
+		const heading = await screen.findByRole("heading", { level: 1, name: "Design" });
+		const crumb = screen.getByRole("link", { name: "Groups" });
+
+		expect(crumb.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it("a Page without the slot draws its heading first, as before", () => {
+		render(
+			<MemoryRouter>
+				<Page back={{ to: "/", label: "Back" }} title="Settings">
+					<p>Body</p>
+				</Page>
+			</MemoryRouter>,
+		);
+
+		const heading = screen.getByRole("heading", { level: 1, name: "Settings" });
+
+		// Straight under the way back, with nothing drawn between.
+		expect(heading.previousElementSibling).toBe(screen.getByRole("link", { name: "Back" }));
 	});
 });
