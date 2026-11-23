@@ -992,6 +992,14 @@ const timed = (run: () => void): number => {
 const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / start.length));
 
 /**
+ * Secrets glued so that each removal bares the next five deep: a token takes a link's `https`, the
+ * link's path then reads as a key, and its going bares credentials, a run and credentials again. Glued
+ * after itself, each copy goes two deeper, so Remove it would read text of it again without end.
+ */
+const DEEP_CHAIN =
+	"y-ghp_1JYhttps://.om/api/wltdEo7y3kJ6nL3sX3hKrHYJXhttp://@t.3YzxPszyTpnm6d8cjVUWaL2tpostgres://:T@";
+
+/**
  * Text an agent could send to make a pattern read the same run again from every start in it, which
  * froze the inbox's tab: the two that took seconds, then one for each pattern built from its own
  * start (for credentials in a URL, which is read back from its `@`, ones with an `@` too; for a
@@ -1000,7 +1008,8 @@ const repeated = (start: string): string => start.repeat(Math.ceil(200_000 / sta
  * and for the entropy rule one 200,000-character run, runs one character short of a key, and runs
  * each after a key's name and its `=`; and, as Remove it and redaction read again what taking a
  * secret out would leave, secrets glued to one another so that each one's going joins or bares the
- * next. The warning reads a key's own shape alone, so the patterns that words around a secret name
+ * next, and a chain of them as deep as the text is long, alone and after runs one character short of
+ * a key, which every reading again reads. The warning reads a key's own shape alone, so the patterns that words around a secret name
  * (Bearer, Basic, a key's name) are timed by `redactSecrets` alone.
  */
 const ATTACKS: ReadonlyArray<readonly [string, string]> = [
@@ -1065,6 +1074,11 @@ const ATTACKS: ReadonlyArray<readonly [string, string]> = [
 	[
 		"links whose https a token took, each with a webhook's address glued after its path",
 		repeated(`ghp_${TAIL}https://example.com/${KEY_RUN}${SLACK_HOOK} `),
+	],
+	["a chain of joins as deep as the text is long", repeated(DEEP_CHAIN)],
+	[
+		"a chain of joins deeper than Remove it reads again, after runs one character short of a key",
+		`${repeated("q8Zr2Lw9Xv4Bn7Tk1Hs6Pd3Mf0Jc5Ye.")}${DEEP_CHAIN.repeat(10)}`,
 	],
 ];
 
