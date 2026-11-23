@@ -123,6 +123,9 @@ name. A Slack or Discord webhook's secret is its whole link, to the next space, 
 on it after its path, less the punctuation that ends it: a full stop, or a markdown link's `)`. A
 secret typed hard against the word or link beside it goes with what taking it out alone would join
 into a key or bare, such as credentials in a URL glued after a key, so one press still clears it.
+Only the run between spaces around each place Remove it closes up is read again, up to a sixteenth
+of the text's length and 16,384 characters in all, so a run past that, or a private key's first line,
+which holds spaces, can still need a second press.
 `redactSecrets(text, replacement)` reads every pattern, named ones too, and puts `replacement` in
 place of each secret, keeping what names it: `Bearer `, `Basic `, a key's name and its `=` or `:`, a
 URL's `scheme://` and its `@`.

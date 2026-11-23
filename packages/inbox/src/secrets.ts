@@ -18,8 +18,11 @@
  * characters at least must follow it.
  *
  * Remove it closes up what it takes out, so a key typed hard against the word or link beside it can,
- * taken out alone, join its neighbours into a key or bare one that its neighbour hid. What Remove it
- * would leave is read again for those, and they go with it, for Remove it and redaction alike.
+ * taken out alone, join its neighbours into a key or bare one that its neighbour hid. The run between
+ * spaces around each place it closes up is read again for those, and they go with it, for Remove it
+ * and redaction alike, so one press clears them. Two can still need another press: a run past what is
+ * read again in all, a sixteenth of the text's length and 16,384 characters, and a private key's
+ * first line, which holds spaces.
  */
 
 /**
@@ -352,12 +355,224 @@ const keysIn = (text: string): ReadonlyArray<Stretch> => {
 };
 
 /**
- * How many times more what Remove it would leave is read: a key that one removal joins or bares can,
- * taken out in turn, join or bare another, as a link glued to the next one does, and text built to go
- * deeper than this is read no more often, so Remove it and redaction cost four passes over the text
- * at most.
+ * How many characters of what Remove it would leave of `text` it may read again: a sixteenth of the
+ * text's length and 16,384 more. A reply is read again until nothing more is found, however deep its
+ * joins go, unless the runs around them are longer than this; and no text built to be read again
+ * costs more than a sixteenth of a reading more, and a few milliseconds.
  */
-const READINGS = 3;
+const rereadFor = (text: string): number => (text.length >>> 4) + 16_384;
+
+/** The index of the first of `keys`, in order, that ends at `at` or after it, or `keys.length`. */
+const firstEndingFrom = (keys: ReadonlyArray<Stretch>, at: number): number => {
+	let low = 0;
+	let high = keys.length;
+
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+
+		if ((keys[middle]?.end ?? at) < at) {
+			low = middle + 1;
+		} else {
+			high = middle;
+		}
+	}
+
+	return low;
+};
+
+/**
+ * `keys` with `found` taken as well, both in order, as `merged` would make them one, and those of the
+ * result that `found` reached. Only the keys around `found` are read, so a few found among many keys
+ * cost little.
+ */
+const takenWith = (keys: ReadonlyArray<Stretch>, found: ReadonlyArray<Stretch>) => {
+	const first = found[0];
+	const last = found.at(-1);
+
+	if (first === undefined || last === undefined) {
+		return { keys: keys.slice(), fresh: [] };
+	}
+
+	// The keys that could overlap or meet one found: from the first that ends at the first found's
+	// start, up to the first that starts after the last found's end.
+	const low = firstEndingFrom(keys, first.start);
+	let high = low;
+
+	while ((keys[high]?.start ?? Number.POSITIVE_INFINITY) <= last.end) {
+		high += 1;
+	}
+
+	const one: Array<{ start: number; end: number; name: number }> = [];
+	const reached: Array<boolean> = [];
+	let index = low;
+	let next = 0;
+
+	while (index < high || next < found.length) {
+		const key = index < high ? keys[index] : undefined;
+		const more = found[next];
+		const isFound = more !== undefined && (key === undefined || more.start < key.start);
+		const each = isFound ? more : key;
+
+		if (each === undefined) {
+			break;
+		}
+
+		if (isFound) {
+			next += 1;
+		} else {
+			index += 1;
+		}
+
+		const before = one.at(-1);
+
+		if (before !== undefined && each.start <= before.end) {
+			before.name = each.start < before.start + before.name ? 0 : before.name;
+			before.end = Math.max(before.end, each.end);
+			reached[one.length - 1] = (reached[one.length - 1] ?? false) || isFound;
+		} else {
+			one.push({ start: each.start, end: each.end, name: each.name });
+			reached.push(isFound);
+		}
+	}
+
+	return {
+		keys: keys.slice(0, low).concat(one, keys.slice(high)),
+		fresh: one.filter((_, at) => reached[at] ?? false),
+	};
+};
+
+/**
+ * A space, a tab or a line break: what ends a run read again (`runFrom` reads the same). A run goes on
+ * over any other space a pattern reads as one, so it is read in the run as in the text.
+ */
+const SPACE = /[\t-\r ]/g;
+
+/** Where in `text` the first space, tab or line break at `at` or after it is, or the text's end. */
+const spaceFrom = (text: string, at: number): number => {
+	SPACE.lastIndex = at;
+
+	return SPACE.exec(text)?.index ?? text.length;
+};
+
+/**
+ * Where in `text` the run that ends at `at` starts, after the space, tab or line break before it or at
+ * the start, or -1 where it is longer than `limit`.
+ */
+const runFrom = (text: string, at: number, limit: number): number => {
+	let from = at;
+
+	while (from > 0 && at - from <= limit) {
+		const code = text.charCodeAt(from - 1);
+
+		if (code === 32 || (code >= 9 && code <= 13)) {
+			break;
+		}
+
+		from -= 1;
+	}
+
+	return at - from > limit ? -1 : from;
+};
+
+/**
+ * A run of `text`, from a space to a space, by where it starts and ends and the indexes in `keys` of
+ * the first key inside it and of the first after it.
+ */
+type Run = readonly [from: number, to: number, first: number, last: number];
+
+/**
+ * The run around where Remove it closes up `text` once it takes `place`, `keys[index]`: back to the
+ * space before it and on to the space after, past a space inside a key it takes, as a private key's
+ * lines hold one. It starts at -1 where it reaches back further than `limit`.
+ */
+const runAround = (
+	text: string,
+	keys: ReadonlyArray<Stretch>,
+	index: number,
+	place: Stretch,
+	limit: number,
+): Run => {
+	let from = runFrom(text, place.start + place.name, limit);
+	let first = index;
+
+	for (
+		let before = keys[first - 1];
+		from !== -1 && before !== undefined && before.end >= from;
+		before = keys[first - 1]
+	) {
+		first -= 1;
+
+		if (before.start + before.name < from) {
+			from = runFrom(text, before.start + before.name, limit);
+		}
+	}
+
+	let to = spaceFrom(text, place.end);
+	let last = index + 1;
+
+	for (
+		let after = keys[last];
+		after !== undefined && after.start + after.name <= to;
+		after = keys[last]
+	) {
+		last += 1;
+
+		if (after.end > to) {
+			to = spaceFrom(text, after.end);
+		}
+	}
+
+	return [from, to, first, last];
+};
+
+/** How many characters of `run` Remove it leaves, of those `keys` doesn't take. */
+const keptOf = (keys: ReadonlyArray<Stretch>, [from, to, first, last]: Run): number => {
+	let size = to - from;
+
+	for (let index = first; index < last; index += 1) {
+		const key = keys[index];
+		size -= key === undefined ? 0 : key.end - key.start - key.name;
+	}
+
+	return size;
+};
+
+/**
+ * What Remove it would leave of each of `runs` of `text`, one to a line, `size` characters in all, and
+ * where in `text` each of its characters was, or -1 for a line's end.
+ */
+const leftOf = (
+	text: string,
+	keys: ReadonlyArray<Stretch>,
+	runs: ReadonlyArray<Run>,
+	size: number,
+) => {
+	let left = "";
+	const was = new Int32Array(size + runs.length);
+	let length = 0;
+
+	for (const [from, to, first, last] of runs) {
+		for (let index = first, at = from; at < to; index += 1) {
+			const key = index < last ? keys[index] : undefined;
+			const upTo = key === undefined ? to : key.start + key.name;
+
+			left += text.slice(at, upTo);
+
+			for (let character = at; character < upTo; character += 1) {
+				was[length] = character;
+				length += 1;
+			}
+
+			at = key === undefined ? to : key.end;
+		}
+
+		left += "\n";
+		was[length] = -1;
+		length += 1;
+	}
+
+	return { left, was };
+};
 
 /**
  * Every key Remove it takes out of `text` in one press, in order, with the name it was given to that
@@ -365,53 +580,71 @@ const READINGS = 3;
  * against the word or link beside it is read on its own, so taking it out alone joins its neighbours,
  * which can read as a key (a JWT's start and its signature, either side of a webhook signing secret),
  * or bares one its neighbour hid (a webhook's address or credentials in a URL, which no word boundary
- * or scheme in reach started, after a key; a link's path, once a token took its `https`). So what
- * Remove it would leave is read again, and each key found there is taken from `text` too, with all it
- * spans, until nothing more is found or `READINGS` more readings have been made. A name found there
- * stays as it does in what was left, but where a key taken before starts inside it (`merged`).
+ * or scheme in reach started, after a key; a link's path, once a token took its `https`).
+ *
+ * So what Remove it would leave around each place it closes up, from the space before to the space
+ * after, is read again, and each key found there is taken from `text` too, with all it spans, and read
+ * around in turn, until nothing more is found. Only those runs change, and every pattern but a private
+ * key's reads within one run, as a key's name does: so this takes what the next presses would, but a
+ * private key's first line, which holds spaces. A run longer than what is left of `rereadFor` isn't
+ * read again. A name found again stays as it does in what was left, but where a key taken before
+ * starts inside it (`merged`).
  */
 const keysToTakeIn = (text: string): ReadonlyArray<Stretch> => {
-	let keys = keysIn(text);
+	let keys: ReadonlyArray<Stretch> = keysIn(text);
+	// The keys Remove it takes, or now takes more of, whose places are read around next.
+	let fresh = keys;
+	let budget = rereadFor(text);
 
-	for (let reading = 0; reading < READINGS && keys.length > 0; reading += 1) {
-		// What Remove it would leave, and where in `text` each of its characters was.
-		const was = new Int32Array(text.length);
-		let left = "";
-		let length = 0;
-		let from = 0;
+	while (fresh.length > 0) {
+		const runs: Array<Run> = [];
+		let size = 0;
+		// Where the last run read around ends, and the index in `keys` of the key read around.
+		let reached = -1;
+		let index = 0;
 
-		const keep = (to: number): void => {
-			left += text.slice(from, to);
-
-			for (let at = from; at < to; at += 1) {
-				was[length] = at;
-				length += 1;
+		for (const place of fresh) {
+			while (index < keys.length && keys[index] !== place) {
+				index += 1;
 			}
-		};
 
-		for (const { start, end, name } of keys) {
-			keep(start + name);
-			from = end;
+			if (budget === 0 || place.start + place.name < reached) {
+				continue;
+			}
+
+			const run = runAround(text, keys, index, place, budget);
+			const [from, to, first, last] = run;
+			const kept = from === -1 ? Number.POSITIVE_INFINITY : keptOf(keys, run);
+			reached = to;
+
+			// A run that is a key's name and nothing more reads as no key: a name stays only where it
+			// reads as none on its own, and a key that starts where it does goes with it (`keysIn`).
+			const alone = last - first === 1 && keys[first]?.start === from && keys[first]?.end === to;
+
+			if (kept > 0 && kept <= budget && !alone) {
+				budget -= kept;
+				size += kept;
+				runs.push(run);
+			}
 		}
 
-		keep(text.length);
+		if (runs.length === 0) {
+			break;
+		}
 
-		const more = keysIn(left);
+		const { left, was } = leftOf(text, keys, runs, size);
+
+		const more = keysIn(left).map(({ start, end, name }) => ({
+			start: was[start] ?? 0,
+			end: (was[end - 1] ?? 0) + 1,
+			name,
+		}));
 
 		if (more.length === 0) {
 			break;
 		}
 
-		const place = (at: number): number => was[at] ?? 0;
-
-		keys = merged([
-			...keys,
-			...more.map(({ start, end, name }) => ({
-				start: place(start),
-				end: place(end - 1) + 1,
-				name,
-			})),
-		]);
+		({ keys, fresh } = takenWith(keys, more));
 	}
 
 	return keys;
@@ -505,7 +738,9 @@ export const redactSecrets = (text: string, replacement: string): string =>
  * them: `STRIPE_KEY=` stays. From a Slack or Discord webhook's address, it is all of the link, to the
  * next space, less a full stop, a comma or a markdown link's `)` that ends it. Only what the warning
  * read goes, and with a key typed hard against the word or link beside it, what taking it out alone
- * would join into a key, or bare, so one press clears it: the next press found nothing more.
+ * would join into a key, or bare, so one press clears it, but where what it leaves isn't read again
+ * (`keysToTakeIn`): a run past a sixteenth of the text's length and 16,384 characters read again in
+ * all, or a private key's first line, which holds spaces.
  */
 export const withoutSecrets = (text: string): string =>
 	replaced(text, secretsIn(text, "warning"), "")
