@@ -204,9 +204,55 @@ describe("the Groups list", () => {
 		open(held);
 
 		await user.click(await screen.findByRole("button", { name: "New group" }));
+		// Nothing is made by opening it, and the name field is ready to type in.
+		expect(held.created).toEqual([]);
+		expect(screen.getByRole("textbox", { name: "Group name" })).toHaveFocus();
+
+		await user.keyboard("  Release  ");
+		await user.click(screen.getByRole("button", { name: "Make group" }));
 
 		await waitFor(() => expect(window.location.pathname).toBe("/w/w1/groups/made"));
-		expect(held.created).toEqual([{ name: "New group" }]);
+		expect(held.created).toEqual([{ name: "Release" }]);
+	});
+
+	it("a blank name makes nothing", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", groups: [DESIGN] });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "New group" }));
+		await user.keyboard("   {Enter}");
+		await user.click(screen.getByRole("button", { name: "Make group" }));
+
+		expect(held.created).toEqual([]);
+		expect(window.location.pathname).toBe("/w/w1/groups");
+		expect(screen.getByRole("textbox", { name: "Group name" })).toBeInTheDocument();
+	});
+
+	it("Escape makes nothing", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", groups: [DESIGN] });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "New group" }));
+		await user.keyboard("Release{Escape}");
+
+		expect(screen.queryByRole("textbox", { name: "Group name" })).toBeNull();
+		expect(screen.getByRole("button", { name: "New group" })).toBeInTheDocument();
+		expect(held.created).toEqual([]);
+		expect(window.location.pathname).toBe("/w/w1/groups");
+	});
+
+	it("leaving the field empty closes it and makes nothing", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", groups: [DESIGN] });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "New group" }));
+		await user.click(screen.getByRole("searchbox", { name: "Find a group" }));
+
+		expect(screen.queryByRole("textbox", { name: "Group name" })).toBeNull();
+		expect(held.created).toEqual([]);
 	});
 
 	it("says in one plain line when a limit stops a new group, and stays", async () => {
@@ -224,11 +270,14 @@ describe("the Groups list", () => {
 		);
 
 		await user.click(await screen.findByRole("button", { name: "New group" }));
+		await user.keyboard("Release{Enter}");
 
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"This workspace has as many groups as it can hold.",
 		);
 		expect(window.location.pathname).toBe("/w/w1/groups");
+		// What was typed stays, to try again.
+		expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Release");
 	});
 
 	it("a member sees the list but no New group", async () => {

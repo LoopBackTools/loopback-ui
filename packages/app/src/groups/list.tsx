@@ -16,8 +16,8 @@ import { matches, PAGE, pageOf } from "./paging.ts";
 const groupsAtom = Atom.family((client: LoopbackApi) => Atom.make(client.groups));
 const peopleAtom = Atom.family((client: LoopbackApi) => Atom.make(client.people));
 
-/** What a new group is called until its page renames it. */
-const NEW_GROUP = "New group";
+/** The most characters a group's name may run to, as the server holds it. */
+const NAME_LENGTH = 80;
 
 /** What a deployment that lists no people says in place of its groups. */
 const NO_PEOPLE =
@@ -76,6 +76,8 @@ export function GroupsPage({
 	const [query, setQuery] = useState("");
 	const [shown, setShown] = useState(PAGE);
 	const [making, setMaking] = useState(false);
+	/** What is typed in the name of a group about to be made; `null` while none is. */
+	const [naming, setNaming] = useState<string | null>(null);
 	const [refused, setRefused] = useState<string | null>(null);
 
 	const listed: ReadonlyArray<Actor> | undefined = AsyncResult.isSuccess(people)
@@ -92,10 +94,10 @@ export function GroupsPage({
 		!AsyncResult.isInitial(people) &&
 		!AsyncResult.isInitial(whoami);
 
-	const make = async () => {
+	const make = async (name: string) => {
 		setMaking(true);
 		setRefused(null);
-		const exit = await Effect.runPromiseExit(signInAgain(client.createGroup(NEW_GROUP)));
+		const exit = await Effect.runPromiseExit(signInAgain(client.createGroup(name)));
 		setMaking(false);
 
 		if (Exit.isFailure(exit)) {
@@ -165,19 +167,60 @@ export function GroupsPage({
 								className="w-full pl-10"
 							/>
 						</div>
-						{mayMake ? (
+						{mayMake && naming === null ? (
 							<Action
 								tone="primary"
 								size="md"
 								icon={<Plus size={14} weight="bold" />}
-								loading={making}
-								onClick={() => void make()}
+								onClick={() => {
+									setRefused(null);
+									setNaming("");
+								}}
 							>
-								{NEW_GROUP}
+								New group
 							</Action>
 						) : null}
 					</div>
 				</div>
+				{mayMake && naming !== null ? (
+					<form
+						className="flex flex-wrap items-center gap-2.5"
+						onSubmit={(event) => {
+							event.preventDefault();
+							const name = naming.trim();
+
+							// Nothing is made without a name.
+							if (name !== "" && !making) {
+								void make(name);
+							}
+						}}
+						onKeyDown={(event) => {
+							if (event.key === "Escape" && !making) {
+								setNaming(null);
+								setRefused(null);
+							}
+						}}
+						onBlur={(event) => {
+							// Leaving it empty, for anywhere but its own button, puts it away.
+							if (naming.trim() === "" && !event.currentTarget.contains(event.relatedTarget)) {
+								setNaming(null);
+							}
+						}}
+					>
+						<Field
+							label="Group name"
+							labelAt="hidden"
+							placeholder="New group name"
+							autoFocus
+							maxLength={NAME_LENGTH}
+							value={naming}
+							onChange={(event) => setNaming(event.target.value)}
+						/>
+						<Action tone="primary" size="md" type="submit" loading={making}>
+							Make group
+						</Action>
+					</form>
+				) : null}
 				{refused === null ? null : (
 					<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
 						{refused}
