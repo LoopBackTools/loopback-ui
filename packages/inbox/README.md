@@ -203,9 +203,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
-  client's `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and
-  the tab's count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the
-  inbox's words; `initials(name)` is an avatar's.
+  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
+  the tab's count have it: the client's `needsYou`, and the person may decide it, so an ask shared
+  with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an ask and its agent in
+  the inbox's words; `initials(name)` is an avatar's.
 - `forgetDrafts()` lets go of every unsent reply kept in this browser. The inbox keeps each draft
   under the reader `whoami` names, so one person never opens another's; the app calls this at
   sign-out, and a host that signs people out itself calls it too. A reply that reads as a secret is

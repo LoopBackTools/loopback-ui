@@ -63,6 +63,8 @@ export interface Sections {
 	readonly yours: ReadonlyArray<Ask>;
 	/** Updates not yet read. */
 	readonly updates: ReadonlyArray<Ask>;
+	/** Shared with the person to see and ask back only, so it waits on someone else: Waiting on others. */
+	readonly others: ReadonlyArray<Ask>;
 	/** Those with the agent: Waiting on the agent. */
 	readonly theirs: ReadonlyArray<Ask>;
 	/** Those the person snoozed, until each wakes. */
@@ -71,12 +73,27 @@ export interface Sections {
 	readonly recent: ReadonlyArray<Ask>;
 }
 
+/**
+ * Whether an ask needs this person: it needs someone, and they may answer it. An ask shared with them
+ * to see only never does, whatever `needsYou` says. The server stamps `decide` for the reader, always
+ * true for their own asks; an ask that says nothing of it (one this page can't read) is not theirs to
+ * answer.
+ */
+export const needsMe = (ask: Ask, now: number): boolean =>
+	needsYou(ask, now) && ask.permissions?.decide === true;
+
 export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 	const awake = inbox.open.filter((ask) => !isSnoozed(ask, now));
 
 	return {
-		yours: awake.filter((ask) => needsYou(ask, now)),
+		yours: awake.filter((ask) => needsMe(ask, now)),
 		updates: awake.filter((ask) => ask.kind === "update" && ask.status === "awaiting_human"),
+		others: awake.filter(
+			(ask) =>
+				ask.status === "awaiting_human" &&
+				ask.kind !== "update" &&
+				ask.permissions?.decide !== true,
+		),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
 		recent: inbox.recent,

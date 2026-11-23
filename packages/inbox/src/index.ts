@@ -10,7 +10,7 @@ export {
 	useSignInAgainPort,
 } from "./context.tsx";
 
-export { askKey, headline, type KnownAsk } from "./asks.ts";
+export { askKey, headline, needsMe, type KnownAsk } from "./asks.ts";
 
 export { forgetDrafts } from "./drafts.ts";
 

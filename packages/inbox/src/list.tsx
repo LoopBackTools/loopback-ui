@@ -396,7 +396,7 @@ export function AskList({
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
-	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
+	const { yours, updates, others, theirs, snoozed, recent } = sectionsOf(inbox, now);
 
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
@@ -406,6 +406,7 @@ export function AskList({
 				</p>
 			) : null}
 			<Section title="Your turn" asks={yours} selected={selected} now={now} />
+			<Section title="Waiting on others" asks={others} selected={selected} now={now} />
 			<Section
 				title="Updates"
 				asks={updates}
@@ -503,8 +504,8 @@ function RailItem({
 }
 
 /**
- * The list folded to a rail: an icon for every ask in play, the person's turn first, then updates to
- * read. A dot marks an agent blocked on the person; hovering names the ask. Asks waiting on the
+ * The list folded to a rail: an icon for every ask in play, the person's turn first, then what waits on others,
+ * then updates to read. A dot marks an agent blocked on the person; hovering names the ask. Asks waiting on the
  * agent, snoozed and closed asks wait for the list in full.
  */
 export function AskRail({
@@ -516,11 +517,12 @@ export function AskRail({
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
-	const { yours, updates } = sectionsOf(inbox, now);
+	const { yours, updates, others } = sectionsOf(inbox, now);
 
 	const groups = (
 		[
 			["yours", yours],
+			["others", others],
 			["updates", updates],
 		] as const
 	).filter(([, group]) => group.length > 0);

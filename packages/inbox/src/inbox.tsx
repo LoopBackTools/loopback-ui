@@ -1,10 +1,9 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import { needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { askKey } from "./asks.ts";
+import { askKey, needsMe } from "./asks.ts";
 import {
 	NavigationContext,
 	RailContext,
@@ -367,7 +366,7 @@ export function Inbox({
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
 	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
-	const yours = inbox.open.filter((ask) => needsYou(ask, now));
+	const yours = inbox.open.filter((ask) => needsMe(ask, now));
 
 	const advance = (answered: Ask, sentFrom: string | null) => {
 		if (selection.current === sentFrom) {

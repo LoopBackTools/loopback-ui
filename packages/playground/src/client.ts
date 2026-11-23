@@ -3,7 +3,6 @@ import {
 	askKey,
 	cursorOf,
 	isNewer,
-	needsYou,
 	PAGE_SIZE,
 	positionOf,
 	problem,
@@ -21,6 +20,7 @@ import type {
 	ReplyBody,
 } from "@loopbacktools/client";
 import { askPosition } from "@loopbacktools/contract";
+import { needsMe } from "@loopbacktools/inbox";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
@@ -482,7 +482,7 @@ export const playgroundClient = (
 		setAudience,
 	};
 
-	const waiting = () => inboxOf().open.filter((ask) => needsYou(ask, Date.now())).length;
+	const waiting = () => inboxOf().open.filter((ask) => needsMe(ask, Date.now())).length;
 	const listeners = new Set<() => void>();
 
 	const onChange = (listener: () => void) => {
