@@ -29,6 +29,7 @@ import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import { useWaitingDock } from "../waiting-dock.tsx";
 import { Characters, holdsUnseen, Warning } from "../unseen.tsx";
 
 /** A permission prompt: a question carrying the tool call it is about (`isPermission`). */
@@ -402,19 +403,26 @@ export function PermissionView({
 		return <Answering ask={ask} onReplied={onReplied} />;
 	}
 
-	return <Settled ask={ask} />;
+	return <Settled ask={ask} onReplied={onReplied} />;
 }
 
 /**
  * A prompt that is the agent's move, after the person asked back: the call, and what each said, with
  * no dock until the agent answers. The terminal still asks meanwhile.
  */
-function Settled({ ask }: { readonly ask: PermissionAsk }) {
+function Settled({
+	ask,
+	onReplied,
+}: {
+	readonly ask: PermissionAsk;
+	readonly onReplied: () => void;
+}) {
 	const wide = useWide();
 	const { decide } = useMoves(ask);
+	const dock = useWaitingDock(ask, onReplied);
 
 	return (
-		<Frame>
+		<Frame dock={dock}>
 			<PermissionHead ask={ask} />
 			<ToolCall ask={ask} terminal={wide && decide} />
 			<Thread ask={ask} />

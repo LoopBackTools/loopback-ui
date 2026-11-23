@@ -17,6 +17,7 @@ import { useSend } from "../send.ts";
 import { isJsonObject } from "../guards.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { Thread } from "../thread.tsx";
+import { useWaitingDock } from "../waiting-dock.tsx";
 
 /** The steps' words: 17/28 as BOQ-0 sets them, 16/25 on a phone (C8S-0). */
 const STEPS =
@@ -137,19 +138,20 @@ export function ActionView({
 		return <Doing ask={ask} onReplied={onReplied} />;
 	}
 
-	return <Settled ask={ask} />;
+	return <Settled ask={ask} onReplied={onReplied} />;
 }
 
 /**
  * An action that is the agent's move: the steps still tick while it owes the next one. A closed
  * action is `ClosedView`'s.
  */
-function Settled({ ask }: { readonly ask: ActionAsk }) {
+function Settled({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied: () => void }) {
 	const [ticks] = useTicks(ask);
+	const dock = useWaitingDock(ask, onReplied);
 	const { steps } = ask.prompt;
 
 	return (
-		<Frame>
+		<Frame dock={dock}>
 			<ActionHead ask={ask} />
 			{steps === undefined ? null : (
 				<div className="pt-5 md:pt-7">

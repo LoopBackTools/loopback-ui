@@ -33,6 +33,7 @@ import { useSend } from "../send.ts";
 import { isJsonObject, isString } from "../guards.ts";
 import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
+import { useWaitingDock } from "../waiting-dock.tsx";
 import type { Json, JsonObject } from "../json.ts";
 import { buttonTone } from "../tone.ts";
 
@@ -648,10 +649,16 @@ export function QuestionView({
 		return <Answering ask={ask} onReplied={onReplied} />;
 	}
 
+	return <Agents ask={ask} onReplied={onReplied} />;
+}
+
+/** A question the agent is answering: what was asked, with Dismiss for the one whose agent has gone. */
+function Agents({ ask, onReplied }: { readonly ask: QuestionAsk; readonly onReplied: () => void }) {
 	const { questions } = ask.prompt;
+	const dock = useWaitingDock(ask, onReplied);
 
 	return (
-		<Frame>
+		<Frame dock={dock}>
 			<QuestionHead ask={ask} />
 			{questions.length > 1 ? (
 				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">

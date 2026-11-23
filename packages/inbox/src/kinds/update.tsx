@@ -14,6 +14,7 @@ import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import { useWaitingDock } from "../waiting-dock.tsx";
 
 /** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
 const WORDS =
@@ -156,8 +157,15 @@ export function UpdateView({
 		return <Unread ask={ask} onReplied={onReplied} />;
 	}
 
+	return <Agents ask={ask} onReplied={onReplied} />;
+}
+
+/** An update the agent is answering: only read, with Dismiss for the one whose agent has gone. */
+function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+	const dock = useWaitingDock(ask, onReplied);
+
 	return (
-		<Frame>
+		<Frame dock={dock}>
 			<Said ask={ask} />
 			<Thread ask={ask} />
 		</Frame>

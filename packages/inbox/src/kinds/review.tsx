@@ -35,6 +35,7 @@ import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
+import { useWaitingDock } from "../waiting-dock.tsx";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
@@ -631,6 +632,8 @@ export function Commented({
 	readonly closed?: ClosedParts;
 }) {
 	const live = ask.status === "awaiting_human";
+	// While it is the agent's move: Dismiss, for a review whose agent has gone.
+	const waitingDock = useWaitingDock(ask, onReplied);
 	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
 	// has nothing to comment on, only the dock's box to ask back with, and on a plan, which a hook
 	// opened, not even that: it is theirs only to see, its Ask back greyed out.
@@ -1072,7 +1075,9 @@ export function Commented({
 								/>
 							),
 						}
-					: {})}
+					: waitingDock === undefined
+						? {}
+						: { dock: waitingDock })}
 				{...(mode === "side"
 					? { aside: <CommentsColumn ask={ask} draft={draft} comments={comments} /> }
 					: {})}
