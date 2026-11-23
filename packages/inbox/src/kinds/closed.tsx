@@ -114,9 +114,16 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	);
 }
 
+/** The box a close's reason sits in, under the title. */
+const REASON_BOX =
+	"mt-5 flex flex-col gap-1.5 rounded-xl border border-(--loopback-rule,#ffffff14) bg-(--loopback-note,#ffffff0a) px-5 py-4 md:px-[22px] md:py-[18px]";
+
+const REASON_WORDS = "text-[17px] text-kumo-strong [--prose-leading:28px]";
+
 /**
- * Why the agent closed the ask, in its words, under the title and before anything else, as E40-0
- * draws "Claude Code's reason".
+ * Why the ask closed, under the title and before anything else: the agent's reason in its words, as
+ * E40-0 draws "Claude Code's reason"; where the server closed it, the close's own line alone, with no
+ * heading, as it words it.
  */
 function Reason({
 	ask,
@@ -129,15 +136,21 @@ function Reason({
 	readonly server: boolean;
 }) {
 	const me = useMe();
-	const label = server ? "Why it closed" : `${asker(ask, me)}'s reason`;
+
+	if (server) {
+		return (
+			<div className={REASON_BOX}>
+				<Prose text={reason} className={REASON_WORDS} />
+			</div>
+		);
+	}
+
+	const label = `${asker(ask, me)}'s reason`;
 
 	return (
-		<section
-			aria-label={label}
-			className="mt-5 flex flex-col gap-1.5 rounded-xl border border-(--loopback-rule,#ffffff14) bg-(--loopback-note,#ffffff0a) px-5 py-4 md:px-[22px] md:py-[18px]"
-		>
+		<section aria-label={label} className={REASON_BOX}>
 			<h2 className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">{label}</h2>
-			<Prose text={reason} className="text-[17px] text-kumo-strong [--prose-leading:28px]" />
+			<Prose text={reason} className={REASON_WORDS} />
 		</section>
 	);
 }

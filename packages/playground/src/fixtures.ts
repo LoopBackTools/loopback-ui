@@ -383,6 +383,7 @@ export const fixtures = (): Fixtures => ({
 		),
 	],
 	recent: [
+		expired("c-expired", "Pin the Stripe API version in the webhook handler?", "billing-api", 70),
 		closed("c-1", "Use Workers Cache for the marketing site?", "marketing-site", 95),
 		closed("c-2", "Name the dead-letter bucket", "billing-api", 140),
 		closed("c-3", "Ship the OG card as D?", "marketing-site", 210),
@@ -448,6 +449,31 @@ function closed(id: string, question: string, project: string, minutes: number):
 				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 				at: ago(minutes),
 			},
+		],
+	};
+}
+
+/**
+ * A question the server closed itself (`expiry`): its agent went away and nothing waited on it for an
+ * hour. The close's words are the server's, which the inbox shows as they come.
+ */
+function expired(id: string, question: string, project: string, minutes: number): Ask {
+	return {
+		id,
+		kind: "question",
+		status: "closed",
+		version: 1,
+		waiting: false,
+		project,
+		client: CLIENT,
+		owner: ME.id,
+		...OWN,
+		createdAt: ago(minutes + 65),
+		updatedAt: ago(minutes),
+		closedAt: ago(minutes),
+		prompt: { questions: [{ question, options: [{ label: "Pin it" }, { label: "Leave it" }] }] },
+		thread: [
+			{ author: "agent", closed: "The agent didn't respond.", origin: "expiry", at: ago(minutes) },
 		],
 	};
 }
