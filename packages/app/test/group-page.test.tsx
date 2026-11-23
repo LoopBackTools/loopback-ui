@@ -277,6 +277,21 @@ describe("a group's page", () => {
 		expect(screen.getByRole("heading", { level: 1, name: "Design" })).toBeInTheDocument();
 	});
 
+	it("one press of Remove group removes nothing", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", group: DESIGN });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "Remove group" }));
+
+		expect(held.sent).toEqual([]);
+		expect(screen.getByRole("button", { name: "Remove Design" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+		expect(screen.queryByRole("button", { name: "Remove group" })).toBeNull();
+		// What the section says stays as it was.
+		expect(screen.getByText("Remove this group")).toBeInTheDocument();
+	});
+
 	it("Remove group asks once, removes it, and goes back to Groups", async () => {
 		const user = userEvent.setup();
 		const held = space({ role: "owner", group: DESIGN });
@@ -289,15 +304,34 @@ describe("a group's page", () => {
 				"Asks shared with Design stop reaching its people. Nobody leaves the workspace.",
 			),
 		).toBeInTheDocument();
-		expect(held.sent).toEqual([]);
 
 		await user.click(screen.getByRole("button", { name: "Remove group" }));
+		await user.click(screen.getByRole("button", { name: "Remove Design" }));
 
 		await waitFor(() =>
 			expect(held.sent).toEqual([{ method: "DELETE", path: "/groups/design", body: undefined }]),
 		);
 		await waitFor(() => expect(window.location.pathname).toBe("/w/w1/groups"));
 		expect(confirm).not.toHaveBeenCalled();
+	});
+
+	it("Cancel removes nothing", async () => {
+		const user = userEvent.setup();
+		const held = space({ role: "owner", group: DESIGN });
+		open(held);
+
+		await user.click(await screen.findByRole("button", { name: "Remove group" }));
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+		expect(screen.getByRole("button", { name: "Remove group" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Remove Design" })).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Remove group" }));
+		await user.keyboard("{Escape}");
+
+		expect(screen.getByRole("button", { name: "Remove group" })).toBeInTheDocument();
+		expect(held.sent).toEqual([]);
+		expect(window.location.pathname).toBe("/w/w1/groups/design");
 	});
 
 	it("a member sees the people but can't change them", async () => {

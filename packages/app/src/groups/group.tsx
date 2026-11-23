@@ -5,7 +5,7 @@ import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
 import { CaretLeft, MagnifyingGlass, UserMinus } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Action, Field } from "../controls.tsx";
 import { Page } from "../page.tsx";
@@ -56,6 +56,18 @@ export function GroupPage({
 	const [naming, setNaming] = useState<string | null>(null);
 	const [refused, setRefused] = useState<string | null>(null);
 	const busy = useRef(false);
+	/** Whether Remove group has been pressed once, and the group waits on a second press. */
+	const [removing, setRemoving] = useState(false);
+	const asking = useRef<HTMLDivElement>(null);
+
+	// Pressing it moves focus to Cancel, the way out.
+	useEffect(() => {
+		if (removing) {
+			Array.from(asking.current?.querySelectorAll("button") ?? [])
+				.find((button) => button.textContent === "Cancel")
+				?.focus();
+		}
+	}, [removing]);
 
 	const listed: ReadonlyArray<Actor> | undefined = AsyncResult.isSuccess(people)
 		? people.value.people
@@ -249,7 +261,14 @@ export function GroupPage({
 					</div>
 				)}
 				{may ? (
-					<div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-kumo-hairline pt-7">
+					<div
+						className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-kumo-hairline pt-7"
+						onKeyDown={(event) => {
+							if (event.key === "Escape" && removing) {
+								setRemoving(false);
+							}
+						}}
+					>
 						<div className="flex min-w-60 flex-1 flex-col gap-0.5">
 							<h2 className="text-[17px] leading-6 font-semibold text-kumo-default">
 								Remove this group
@@ -258,18 +277,38 @@ export function GroupPage({
 								{`Asks shared with ${here.name} stop reaching its people. Nobody leaves the workspace.`}
 							</p>
 						</div>
-						<Action
-							tone="secondary"
-							size="sm"
-							className="border-[color-mix(in_srgb,var(--color-kumo-danger)_40%,transparent)]! text-kumo-danger!"
-							onClick={() =>
-								void change(client.removeGroup(id), () => {
-									void navigate(base);
-								})
-							}
-						>
-							Remove group
-						</Action>
+						<div ref={asking} className="flex items-center gap-2.5">
+							{removing ? (
+								<>
+									<Action
+										tone="danger"
+										size="sm"
+										onClick={() =>
+											void change(client.removeGroup(id), () => {
+												void navigate(base);
+											})
+										}
+									>
+										{`Remove ${here.name}`}
+									</Action>
+									<Action tone="secondary" size="sm" onClick={() => setRemoving(false)}>
+										Cancel
+									</Action>
+								</>
+							) : (
+								<Action
+									tone="secondary"
+									size="sm"
+									className="border-[color-mix(in_srgb,var(--color-kumo-danger)_40%,transparent)]! text-kumo-danger!"
+									onClick={() => {
+										setRefused(null);
+										setRemoving(true);
+									}}
+								>
+									Remove group
+								</Action>
+							)}
+						</div>
 					</div>
 				) : null}
 			</div>
