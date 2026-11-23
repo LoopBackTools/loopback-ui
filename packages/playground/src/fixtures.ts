@@ -307,6 +307,40 @@ export const fixtures = (): Fixtures => ({
 				],
 			},
 		},
+		// Priya's Claude Code asking permission, shared with the workspace: a hook's ask, which Sam only
+		// sees.
+		{
+			id: "q-priya-deploy",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: PRIYA.id,
+			raisedBy: PRIYA,
+			audience: PRIYAS_AUDIENCE,
+			permissions: permissionsOf(
+				{ owner: PRIYA.id, hook: true, audience: PRIYAS_AUDIENCE },
+				{ id: ME.id, groups: [] },
+			),
+			thread: [],
+			createdAt: ago(2),
+			updatedAt: ago(2),
+			prompt: {
+				questions: [
+					{
+						question: 'Run "wrangler deploy --env production"?',
+						options: [{ label: "Allow" }, { label: "Deny" }],
+					},
+				],
+			},
+			permission: {
+				tool: "Bash",
+				input: JSON.stringify({ command: "wrangler deploy --env production" }),
+				cwd: "/Users/priya/code/billing-api",
+			},
+		},
 		{
 			id: "q-v1-routes",
 			kind: "question",

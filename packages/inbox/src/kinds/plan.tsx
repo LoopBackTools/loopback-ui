@@ -8,12 +8,15 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
 	SplitButton,
 	useSendKey,
 } from "../dock.tsx";
 import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
 import { Commented, dockAside, useVerdicts } from "./review.tsx";
@@ -271,12 +274,17 @@ function PlanDock(props: VerdictDockProps) {
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
-	// theirs only to see, with no move: Ask back is greyed out, and nothing in the box is sent.
+	// theirs only to see, and their dock is one line saying who can answer (`SeeOnlyLine`).
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
-	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && verdicts.worded;
+	const sharee = useSharee(props.ask);
 	useSendKey(
-		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		decide
+			? changing
+				? requestChanges
+				: approve
+			: sharee?.canAsk === true
+				? verdicts.askBack
+				: null,
 		busy,
 	);
 
@@ -314,16 +322,24 @@ function PlanDock(props: VerdictDockProps) {
 		</DockButton>
 	);
 
+	if (sharee !== null && !sharee.canAsk) {
+		return <SeeOnlyLine owner={sharee.owner} />;
+	}
+
 	return (
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={dockAside({ ...props, count: verdicts.count })}
+			aside={
+				sharee === null ? dockAside({ ...props, count: verdicts.count }) : answersThis(sharee.owner)
+			}
 			field={
 				<DockField
 					ref={box}
 					label="Comment on the plan"
-					placeholder="Add a comment, or ask a question back"
+					placeholder={
+						sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+					}
 					value={draft.draft.comment}
 					onChange={draft.comment}
 					disabled={busy}
@@ -332,7 +348,7 @@ function PlanDock(props: VerdictDockProps) {
 		>
 			{!decide ? null : changing ? [keepButton, approveButton] : [approveButton, keepButton]}
 			<AskBackButton
-				main={asking}
+				main={sharee?.canAsk === true}
 				loading={sending === "ask"}
 				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}

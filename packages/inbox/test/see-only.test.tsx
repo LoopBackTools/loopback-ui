@@ -1,0 +1,183 @@
+import type { Actor, Ask, Audience } from "@loopbacktools/client";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { Host, stamped } from "./host.tsx";
+
+/** Priya raised every ask here, and Ada is who reads them. */
+const PRIYA: Actor = { id: "priya", name: "Priya" };
+const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
+
+/** Shared with the workspace, and saying nobody it is shared with may decide. */
+const SEEING: Audience = { workspace: true, groups: [], canDecide: false };
+
+const at = "2026-11-22T10:00:00.000Z";
+
+const base = {
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	owner: PRIYA.id,
+	thread: [],
+	createdAt: at,
+	updatedAt: at,
+} as const;
+
+/** What the server stamps on Priya's ask for Ada: `hook` is whether Claude Code's hook opened it. */
+const sharedWith = (hook: boolean) => ({
+	...stamped(PRIYA.id, SEEING, ADA.id, hook),
+	raisedBy: PRIYA,
+});
+
+const question = (): Ask => ({
+	...base,
+	id: "q1",
+	kind: "question",
+	...sharedWith(false),
+	prompt: { questions: [{ question: "Keep dead letters?", options: [{ label: "Yes" }] }] },
+});
+
+const review = (): Ask => ({
+	...base,
+	id: "r1",
+	kind: "review",
+	plan: false,
+	...sharedWith(false),
+	prompt: { title: "Retry design", content: [{ type: "markdown", text: "Retry with backoff." }] },
+});
+
+const plan = (): Ask => ({
+	...base,
+	id: "p1",
+	kind: "review",
+	plan: true,
+	...sharedWith(true),
+	prompt: { title: "Plan: retries", content: [{ type: "markdown", text: "1. Add a queue." }] },
+});
+
+const action = (): Ask => ({
+	...base,
+	id: "a1",
+	kind: "action",
+	...sharedWith(false),
+	prompt: { title: "Add the key", steps: "1. Open the vault." },
+});
+
+const permission = (): Ask => ({
+	...base,
+	id: "x1",
+	kind: "question",
+	...sharedWith(true),
+	prompt: {
+		questions: [
+			{ question: 'Run "wrangler deploy"?', options: [{ label: "Allow" }, { label: "Deny" }] },
+		],
+	},
+	permission: { tool: "Bash", input: JSON.stringify({ command: "wrangler deploy" }), cwd: "/repo" },
+});
+
+/** The asks Ada can ask back on, which she may not decide, and the hook's, which she only sees. */
+const ASKING = { question, review, action } as const;
+const HOOKS = { plan, permission } as const;
+
+/** A phone's width, where the inbox draws the dock at a thumb's size. */
+const phone = () =>
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: false,
+		media: query,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+	}));
+
+beforeEach(() => {
+	vi.stubGlobal("fetch", async (url: string) =>
+		new URL(url).pathname.endsWith("/whoami")
+			? Response.json({ space: "acme", actor: ADA, credential: "person" })
+			: new Response(null, { status: 404 }),
+	);
+});
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+/** The buttons of the dock, enabled, by name. */
+const moves = (names: ReadonlyArray<string>) =>
+	names.filter((move) =>
+		screen
+			.queryAllByRole("button", { name: new RegExp(`^${move}`) })
+			.some((button) => !button.hasAttribute("disabled")),
+	);
+
+const ALL = ["Send", "Allow", "Deny", "Approve", "Done", "Ask back", "Dismiss"];
+
+for (const [width, narrow] of [
+	["desktop", false],
+	["390px", true],
+] as const) {
+	describe(`${width}: someone who can only see an ask`, () => {
+		beforeEach(() => {
+			if (narrow) {
+				phone();
+			}
+		});
+
+		for (const [kind, make] of Object.entries(ASKING)) {
+			it(`see and ask back: the field asks the owner's agent (${kind})`, async () => {
+				render(
+					<Host>
+						<AskDetail ask={make()} />
+					</Host>,
+				);
+				const field = await screen.findByPlaceholderText("Ask Priya's agent a question");
+				expect(field).toBeVisible();
+				expect(screen.getByText("Priya answers this one. You can ask back.")).toBeVisible();
+				await waitFor(() => expect(moves(ALL)).toEqual(["Ask back"]));
+				expect(screen.queryByPlaceholderText(/or ask a question back/)).toBeNull();
+				// The one move is the main one, as the primary button is drawn.
+				expect(screen.getByRole("button", { name: /^Ask back/ })).toHaveAttribute(
+					"data-tone",
+					"primary",
+				);
+			});
+		}
+
+		for (const [kind, make] of Object.entries(HOOKS)) {
+			it(`a hook's ask shared see-only shows one line and no field (${kind})`, async () => {
+				render(
+					<Host>
+						<AskDetail ask={make()} />
+					</Host>,
+				);
+				expect(await screen.findByText("Only Priya can answer this.")).toBeVisible();
+				expect(screen.queryByRole("textbox")).toBeNull();
+				expect(screen.queryByPlaceholderText(/ask a question back/)).toBeNull();
+				expect(moves(ALL)).toEqual([]);
+				expect(screen.queryByRole("button", { name: /Ask back|Dismiss|Send/ })).toBeNull();
+			});
+		}
+
+		if (narrow) {
+			it("a phone gets the same line and button", async () => {
+				render(
+					<Host>
+						<AskDetail ask={question()} />
+					</Host>,
+				);
+				expect(await screen.findByPlaceholderText("Ask Priya's agent a question")).toBeVisible();
+				expect(moves(ALL)).toEqual(["Ask back"]);
+				cleanup();
+				render(
+					<Host>
+						<AskDetail ask={permission()} />
+					</Host>,
+				);
+				expect(await screen.findByText("Only Priya can answer this.")).toBeVisible();
+			});
+		}
+	});
+}

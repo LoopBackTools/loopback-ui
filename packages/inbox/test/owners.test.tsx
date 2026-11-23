@@ -682,19 +682,13 @@ describe("an ask shared with the person", () => {
 		};
 
 		show(plan);
-		// The dock keeps its box, as every ask's does, with Ask back greyed out.
-		expect(await screen.findByRole("textbox", { name: "Comment on the plan" })).toBeVisible();
-		// Long enough for whoami to have answered, which says what Ada may do with it.
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 50);
-				}),
-		);
+		// The whole dock is one line saying who can: no box, no Ask back, as BEA's board draws it.
+		expect(await screen.findByText(`Only ${BEA.name} can answer this.`)).toBeVisible();
+		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Keep planning/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		expect(screen.queryByRole("button", { name: /Ask back/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Comment on/ })).toBeNull();
 		expect(document.querySelector("[data-quotable]")).toBeNull();
 	});
@@ -763,7 +757,13 @@ describe("an ask shared with the person", () => {
 			);
 			show(ask());
 			const askBack = await screen.findByRole("button", { name: /Ask back/ });
-			await waitFor(() => expect(askBack).not.toHaveAttribute("aria-keyshortcuts"));
+
+			// An update's Ask back turns main once they write; a dock for someone who can ask back has
+			// it main from the first (`useSharee`).
+			if (label === "Ask a question back") {
+				await waitFor(() => expect(askBack).not.toHaveAttribute("aria-keyshortcuts"));
+			}
+
 			await user.type(screen.getByRole("textbox", { name: label }), "Who decides this?");
 			expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 			expect(askBack).toHaveAttribute("data-tone", "primary");

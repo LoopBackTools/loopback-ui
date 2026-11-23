@@ -22,13 +22,16 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
 	fit,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { isJsonObject, isString } from "../guards.ts";
 import { useUpload } from "../review/media.tsx";
@@ -689,6 +692,7 @@ function Answering({
 	// Someone it is shared with answers only where its audience lets them decide, and never
 	// dismisses it: their choices are then shown, not picked.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const sharee = useSharee(ask);
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
@@ -935,17 +939,23 @@ function Answering({
 		event.preventDefault();
 		pick(index, option.label);
 	});
-	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && words !== "";
 	useSendKey(
-		decide ? (ready ? () => void sendAll() : null) : asking ? () => void askBack() : null,
+		decide
+			? ready
+				? () => void sendAll()
+				: null
+			: sharee?.canAsk === true
+				? () => void askBack()
+				: null,
 		busy,
 	);
 
 	const [only] = questions;
 
 	const aside = !decide
-		? null
+		? sharee?.canAsk === true
+			? answersThis(sharee.owner)
+			: null
 		: several
 			? `${answers.length} of ${questions.length} answered`
 			: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
@@ -974,47 +984,55 @@ function Answering({
 	return (
 		<Frame
 			dock={
-				<Dock
-					phone={!wide}
-					error={error}
-					aside={aside}
-					field={
-						<DockField
-							ref={commentBox}
-							label="Comment"
-							placeholder="Add a comment, or ask a question back"
-							value={comment}
-							onChange={setComment}
-							disabled={busy}
+				sharee !== null && !sharee.canAsk ? (
+					<SeeOnlyLine owner={sharee.owner} />
+				) : (
+					<Dock
+						phone={!wide}
+						error={error}
+						aside={aside}
+						field={
+							<DockField
+								ref={commentBox}
+								label="Comment"
+								placeholder={
+									sharee === null
+										? "Add a comment, or ask a question back"
+										: askTheAgent(sharee.owner)
+								}
+								value={comment}
+								onChange={setComment}
+								disabled={busy}
+							/>
+						}
+					>
+						{decide ? (
+							<DockButton
+								tone="primary"
+								icon={<PaperPlaneRight size={16} />}
+								keys
+								loading={sending === "send"}
+								disabled={busy || !ready}
+								onClick={() => void sendAll()}
+							>
+								Send
+							</DockButton>
+						) : null}
+						<AskBackButton
+							main={sharee?.canAsk === true}
+							loading={sending === "ask"}
+							disabled={busy || !mayAskBack}
+							onClick={() => void askBack()}
 						/>
-					}
-				>
-					{decide ? (
-						<DockButton
-							tone="primary"
-							icon={<PaperPlaneRight size={16} />}
-							keys
-							loading={sending === "send"}
-							disabled={busy || !ready}
-							onClick={() => void sendAll()}
-						>
-							Send
-						</DockButton>
-					) : null}
-					<AskBackButton
-						main={asking}
-						loading={sending === "ask"}
-						disabled={busy || !mayAskBack}
-						onClick={() => void askBack()}
-					/>
-					{dismissable ? (
-						<DismissButton
-							loading={sending === "dismiss"}
-							disabled={busy}
-							onClick={() => void dismiss()}
-						/>
-					) : null}
-				</Dock>
+						{dismissable ? (
+							<DismissButton
+								loading={sending === "dismiss"}
+								disabled={busy}
+								onClick={() => void dismiss()}
+							/>
+						) : null}
+					</Dock>
+				)
 			}
 		>
 			<QuestionHead ask={ask} />

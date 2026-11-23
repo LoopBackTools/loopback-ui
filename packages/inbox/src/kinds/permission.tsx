@@ -16,6 +16,9 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
 	DockRow,
 	useSendKey,
 } from "../dock.tsx";
@@ -24,7 +27,7 @@ import { isString } from "../guards.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useSend } from "../send.ts";
@@ -389,7 +392,7 @@ export function DenyIcon() {
  * move, with ⌘↵; once the box has words, Deny is, and carries them as the deny's message, and Allow,
  * which can't carry them, says so rather than drop them. Ask back and Dismiss are as on every ask.
  * Someone the prompt is shared with may only see it, as a hook's ask is only its owner's to answer:
- * no move is theirs, Ask back is greyed out, and nothing in the box is sent. A closed prompt is
+ * no move is theirs, and their dock is one line saying who can answer (`SeeOnlyLine`). A closed prompt is
  * `ClosedView`'s.
  */
 export function PermissionView({
@@ -442,6 +445,7 @@ function Answering({
 	const { sending, error, send, refuse } = useSend(ask, onReplied, words);
 	const busy = sending !== null;
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const sharee = useSharee(ask);
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const said = words.trim();
@@ -494,8 +498,8 @@ function Answering({
 	};
 
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" });
-	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
-	useSendKey(decide ? (denying ? deny : allow) : denying && mayAskBack ? askBack : null, busy);
+	// Someone who can't answer it asks back with ⌘↵, which takes them to the box until they've written.
+	useSendKey(decide ? (denying ? deny : allow) : sharee?.canAsk === true ? askBack : null, busy);
 
 	const allowButton = (
 		<DockButton
@@ -528,35 +532,44 @@ function Answering({
 	return (
 		<Frame
 			dock={
-				<Dock
-					phone={!wide}
-					error={error}
-					field={
-						<DockField
-							ref={box}
-							label="Reason"
-							placeholder="Add a reason, or ask a question back"
-							value={words}
-							onChange={setWords}
-							disabled={busy}
-						/>
-					}
-				>
-					{decide ? (
-						<DockRow>{denying ? [denyButton, allowButton] : [allowButton, denyButton]}</DockRow>
-					) : null}
-					<DockRow>
-						<AskBackButton
-							main={!decide && denying}
-							loading={sending === "ask"}
-							disabled={busy || !mayAskBack}
-							onClick={askBack}
-						/>
-						{dismissable ? (
-							<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
+				sharee !== null && !sharee.canAsk ? (
+					<SeeOnlyLine owner={sharee.owner} />
+				) : (
+					<Dock
+						phone={!wide}
+						error={error}
+						{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
+						field={
+							<DockField
+								ref={box}
+								label="Reason"
+								placeholder={
+									sharee === null
+										? "Add a reason, or ask a question back"
+										: askTheAgent(sharee.owner)
+								}
+								value={words}
+								onChange={setWords}
+								disabled={busy}
+							/>
+						}
+					>
+						{decide ? (
+							<DockRow>{denying ? [denyButton, allowButton] : [allowButton, denyButton]}</DockRow>
 						) : null}
-					</DockRow>
-				</Dock>
+						<DockRow>
+							<AskBackButton
+								main={!decide && (denying || sharee?.canAsk === true)}
+								loading={sending === "ask"}
+								disabled={busy || !mayAskBack}
+								onClick={askBack}
+							/>
+							{dismissable ? (
+								<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
+							) : null}
+						</DockRow>
+					</Dock>
+				)
 			}
 		>
 			<PermissionHead ask={ask} />

@@ -47,6 +47,27 @@ const NO_MOVE: Permissions = {
 export const useMoves = (ask: Ask): Permissions =>
 	useWhoami() === undefined || ask.permissions === undefined ? NO_MOVE : ask.permissions;
 
+/** Someone an ask is shared with who can't decide it, and who raised it. */
+export interface Sharee {
+	/** Who raised the ask, as the dock names them: their name, or "the owner" where it has none. */
+	readonly owner: string;
+	/** Whether they may ask the owner's agent back; otherwise the ask is theirs only to see. */
+	readonly canAsk: boolean;
+}
+
+/**
+ * Whether the person reading is one an ask is shared with who may neither decide nor dismiss it
+ * (`useMoves`), and so gets a dock of their own, never the owner's with its controls greyed out. Null
+ * for the owner, for anyone who may decide, and until Loopback says who is reading.
+ */
+export const useSharee = (ask: Ask): Sharee | null => {
+	const { see, askBack, decide, dismiss } = useMoves(ask);
+
+	return !see || decide || dismiss
+		? null
+		: { owner: ask.raisedBy?.name ?? "the owner", canAsk: askBack };
+};
+
 /**
  * Says so when Loopback couldn't say who the inbox is signed in as, which no move can be made without,
  * with why and a way to ask again.

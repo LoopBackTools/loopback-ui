@@ -33,11 +33,21 @@ import { BlockView, BODY, Prose } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { useRailWhile } from "../context.tsx";
-import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
+	useSendKey,
+} from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { useWide } from "../hooks.ts";
-import { useMe, useMoves } from "../people.tsx";
+import { useMe, useMoves, useSharee } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
 import {
 	CommentsButton,
@@ -423,10 +433,15 @@ function ReviewDock(props: VerdictDockProps) {
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
-	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && verdicts.worded;
+	const sharee = useSharee(props.ask);
 	useSendKey(
-		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		decide
+			? changing
+				? requestChanges
+				: approve
+			: sharee?.canAsk === true
+				? verdicts.askBack
+				: null,
 		busy,
 	);
 
@@ -457,16 +472,24 @@ function ReviewDock(props: VerdictDockProps) {
 		</DockButton>
 	);
 
+	if (sharee !== null && !sharee.canAsk) {
+		return <SeeOnlyLine owner={sharee.owner} />;
+	}
+
 	return (
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={dockAside({ ...props, count: verdicts.count })}
+			aside={
+				sharee === null ? dockAside({ ...props, count: verdicts.count }) : answersThis(sharee.owner)
+			}
 			field={
 				<DockField
 					ref={box}
 					label="Comment on the review"
-					placeholder="Add a comment, or ask a question back"
+					placeholder={
+						sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+					}
 					value={draft.draft.comment}
 					onChange={draft.comment}
 					disabled={busy}
@@ -475,7 +498,7 @@ function ReviewDock(props: VerdictDockProps) {
 		>
 			{!decide ? null : changing ? [changesButton, approveButton] : [approveButton, changesButton]}
 			<AskBackButton
-				main={asking}
+				main={sharee?.canAsk === true}
 				loading={sending === "ask"}
 				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}
@@ -636,7 +659,7 @@ export function Commented({
 	const waitingDock = useWaitingDock(ask, onReplied);
 	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
 	// has nothing to comment on, only the dock's box to ask back with, and on a plan, which a hook
-	// opened, not even that: it is theirs only to see, its Ask back greyed out.
+	// opened, not even that: it is theirs only to see, with one line for a dock (`SeeOnlyLine`).
 	const { decide } = useMoves(ask);
 	const commenting = live && decide;
 	const snapshotId = useId();
