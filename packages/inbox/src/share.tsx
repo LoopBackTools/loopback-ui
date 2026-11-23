@@ -1,6 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { DropdownMenu } from "@cloudflare/kumo";
-import { Menu } from "@cloudflare/kumo/primitives/menu";
 import { askKey } from "@loopbacktools/client";
 import type { ApiError, Audience, Group, GroupList } from "@loopbacktools/client";
 import { Cause, Effect, Exit, Option } from "effect";
@@ -446,9 +445,13 @@ const ownKeys = (event: KeyboardEvent<HTMLInputElement>) => {
 	}
 };
 
-/** A row of the Share menu, Kumo's item set as EXI-0 sets it, filled while ticked. */
+/**
+ * A row of the Share menu, Kumo's item set as EXI-0 sets it, filled while ticked. Kumo's checkbox item
+ * draws a tick of its own while ticked, its one child that says it is (`*:data-checked`), which the
+ * row hides for the board's box; nor does a row dim while a change is on its way.
+ */
 const ROW =
-	"flex h-11 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 text-[16px] leading-6 text-kumo-default outline-none data-checked:bg-(--loopback-snooze-on,#ffffff14) data-disabled:cursor-default data-highlighted:bg-(--loopback-snooze-on,#ffffff14)";
+	"flex h-11 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-0 text-[16px] leading-6 text-kumo-default outline-none data-checked:bg-(--loopback-snooze-on,#ffffff14) data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:bg-(--loopback-snooze-on,#ffffff14) *:data-checked:hidden";
 
 /** How many people a choice reaches, beside it. */
 const COUNT = "shrink-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums";
@@ -457,8 +460,18 @@ const COUNT = "shrink-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums
 const SEGMENTS =
 	"flex gap-[3px] rounded-[9px] border border-(--loopback-snooze-edge,#ffffff1f) bg-(--loopback-button,#ffffff0a) p-[3px]";
 
+/**
+ * One of "They can"'s choices, Kumo's radio item set as EXI-0 sets it: filled while chosen, which a
+ * highlight keeps, and ringed while highlighted. The fill goes by whether it is chosen, not by Kumo's
+ * highlight, so the two never contend for the background.
+ */
 const SEGMENT =
-	"flex h-9 flex-1 basis-0 cursor-pointer items-center justify-center rounded-md text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-subtle outline-none data-checked:bg-(--loopback-header-open,#ffffff1f) data-checked:text-kumo-default data-disabled:cursor-default data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
+	"flex h-9 flex-1 basis-0 cursor-pointer items-center justify-center rounded-md px-0 py-0 text-[15px] leading-[22px] font-medium whitespace-nowrap outline-none data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
+
+const SEGMENT_ON =
+	"bg-(--loopback-header-open,#ffffff1f) text-kumo-default data-highlighted:bg-(--loopback-header-open,#ffffff1f)";
+
+const SEGMENT_OFF = "text-kumo-subtle data-highlighted:bg-transparent";
 
 const NOTE_LINE = "text-[15px] leading-[22px] text-(--loopback-snooze-note,#c4c4c8)";
 
@@ -503,7 +516,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 		<>
 			<DropdownMenu.Group className="flex flex-col">
 				<DropdownMenu.Label className={MENU_TITLE}>Share with</DropdownMenu.Label>
-				<Menu.CheckboxItem
+				<DropdownMenu.CheckboxItem
 					checked={chosen.everyone}
 					disabled={off}
 					onCheckedChange={(on) => change({ ...chosen, everyone: on })}
@@ -517,7 +530,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 							<span className={COUNT}>{offered.everyone}</span>
 						</>
 					)}
-				</Menu.CheckboxItem>
+				</DropdownMenu.CheckboxItem>
 			</DropdownMenu.Group>
 			{offered.offer ? (
 				<>
@@ -540,7 +553,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 							const on = chosen.groups.includes(group.id);
 
 							return (
-								<Menu.CheckboxItem
+								<DropdownMenu.CheckboxItem
 									key={group.id}
 									checked={on}
 									disabled={off}
@@ -550,7 +563,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 									<Box on={on} phone={false} />
 									<span className="min-w-0 flex-1 truncate">{group.name}</span>{" "}
 									<span className={COUNT}>{group.members.length}</span>
-								</Menu.CheckboxItem>
+								</DropdownMenu.CheckboxItem>
 							);
 						})}
 						{offered.more === 0 ? null : (
@@ -575,7 +588,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 				<DropdownMenu.Label className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">
 					They can
 				</DropdownMenu.Label>
-				<Menu.RadioGroup
+				<DropdownMenu.RadioGroup
 					value={canOf(sharing)}
 					disabled={off}
 					onValueChange={(value) => {
@@ -586,11 +599,15 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 					className={SEGMENTS}
 				>
 					{(sharing.hook ? SEE_ONLY : CAN).map((can) => (
-						<Menu.RadioItem key={can.value} value={can.value} className={SEGMENT}>
+						<DropdownMenu.RadioItem
+							key={can.value}
+							value={can.value}
+							className={`${SEGMENT} ${canOf(sharing) === can.value ? SEGMENT_ON : SEGMENT_OFF}`}
+						>
 							{can.label}
-						</Menu.RadioItem>
+						</DropdownMenu.RadioItem>
 					))}
-				</Menu.RadioGroup>
+				</DropdownMenu.RadioGroup>
 				{sharing.hook ? <p className={NOTE_LINE}>{HOOK_LINE}</p> : null}
 			</DropdownMenu.Group>
 		</>
