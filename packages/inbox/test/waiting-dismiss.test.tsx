@@ -163,3 +163,38 @@ describe.each(KINDS)("an %s waiting on its agent", (_name, make) => {
 		expect(screen.queryByText(LINE)).toBeNull();
 	});
 });
+
+const BODY_LINE = "The agent has your question and will answer here.";
+
+const asked = (waiting: boolean): Ask => ({
+	...common,
+	id: "k",
+	kind: "question",
+	waiting,
+	...stamped("person-1"),
+	prompt: { questions: [{ question: "Which region?" }] },
+	thread: [{ author: "human", reply: { outcome: "follow_up", question: "Who calls it?" }, at }],
+});
+
+describe("the body's line for a question asked back", () => {
+	it("shows while the agent is connected", async () => {
+		show(asked(true));
+		expect(await screen.findByText(BODY_LINE)).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+	});
+
+	it("goes while it isn't, the dock's line saying so", async () => {
+		show(asked(false));
+		expect(await screen.findByText(LINE)).toBeVisible();
+		expect(screen.queryByText(BODY_LINE)).toBeNull();
+	});
+
+	it("goes for someone who can't dismiss, the header still saying where it stands", async () => {
+		const audience: Audience = { workspace: true, groups: [], canDecide: true };
+		show({ ...asked(false), ...stamped("person-2", audience, "person-1"), owner: "person-2" });
+		await screen.findByRole("article");
+		expect(screen.queryByText(BODY_LINE)).toBeNull();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.getByText("Waiting on the agent")).toBeVisible();
+	});
+});
