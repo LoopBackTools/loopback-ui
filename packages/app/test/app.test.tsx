@@ -113,14 +113,19 @@ const held = <A,>(initial: A) => {
 };
 
 /**
- * Waits for the host's sign-out to have settled, then for one turn of the runtime, which is when it
- * reports a rejection nobody handled.
+ * Waits for each call of the host's sign-out to have settled, by what it returned or threw: what it
+ * returned is awaited, a rejection too, and a call that threw at once has settled already. Then waits
+ * for one turn of the runtime, which is when it reports a rejection nobody handled.
  */
-const settle = async (signOut?: {
-	readonly mock: { readonly results: ReadonlyArray<{ readonly value: unknown }> };
+const settle = async (signOut: {
+	readonly mock: {
+		readonly results: ReadonlyArray<{ readonly type: string; readonly value: unknown }>;
+	};
 }) => {
-	for (const { value } of signOut?.mock.results ?? []) {
-		await Promise.resolve(value).catch(() => undefined);
+	for (const { type, value } of signOut.mock.results) {
+		if (type === "return") {
+			await Promise.resolve(value).catch(() => undefined);
+		}
 	}
 
 	await new Promise<void>((resolve) => {
@@ -581,20 +586,17 @@ describe("the header", () => {
 		it("does the same when the sign-out throws at once", async () => {
 			const user = userEvent.setup();
 
-			const { options } = deployment({
-				signedIn: {
-					name: "Ada",
-					signOut: () => {
-						throw new Error("refused");
-					},
-				},
+			const signOut = vi.fn<() => void>(() => {
+				throw new Error("refused");
 			});
 
+			const { options } = deployment({ signedIn: { name: "Ada", signOut } });
 			localStorage.setItem(DRAFT, JSON.stringify("Unsent words"));
 			open(options, "/w/acme/connect");
 			await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
 			await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-			await settle();
+			await settle(signOut);
+			expect(signOut).toHaveBeenCalledOnce();
 			expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify("Unsent words"));
 			expect(here()).toBe("/w/acme/connect");
 			expect(unhandled).toEqual([]);
