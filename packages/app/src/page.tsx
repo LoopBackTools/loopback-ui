@@ -32,7 +32,11 @@ export function Page({
 	readonly lead?: ReactNode;
 	readonly title: string;
 	readonly description?: string;
-	readonly children: ReactNode;
+	/**
+	 * What goes under the heading. Whatever is passed is drawn, `null` too; a page given none at all,
+	 * as one whose description says everything, ends at its description.
+	 */
+	readonly children?: ReactNode;
 }) {
 	const heading = (
 		<>
@@ -58,9 +62,7 @@ export function Page({
 					{description}
 				</p>
 			)}
-			{children === null || children === undefined ? null : (
-				<div className="flex flex-col pt-6">{children}</div>
-			)}
+			{children === undefined ? null : <div className="flex flex-col pt-6">{children}</div>}
 		</>
 	);
 

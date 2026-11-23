@@ -13,6 +13,7 @@ import {
 	Line,
 	Notice,
 	Options,
+	Page,
 	Row,
 	Rows,
 	Section,
@@ -339,6 +340,37 @@ describe("options", () => {
 		expect(screen.getByRole("group", { name: "Workspaces" })).toBeInTheDocument();
 		expect(screen.getByText("Workspaces")).toHaveClass("sr-only");
 		expect(screen.getByRole("radio", { name: /Bison Labs/ })).not.toBeChecked();
+	});
+});
+
+describe("a page's body", () => {
+	it("is drawn for whatever a caller passes, null too, as hosted's unreadable workspace does", () => {
+		render(
+			<MemoryRouter>
+				<Page back={{ to: "/", label: "Back" }} title="This workspace couldn't be read">
+					{null}
+				</Page>
+			</MemoryRouter>,
+		);
+
+		// The body under the heading is there, empty: the card keeps its room below the heading.
+		const body = screen.getByRole("heading", {
+			level: 1,
+			name: "This workspace couldn't be read",
+		}).nextElementSibling;
+
+		expect(body).toBeInstanceOf(HTMLDivElement);
+		expect(body).toBeEmptyDOMElement();
+	});
+
+	it("is not drawn where a caller gives it no body at all", () => {
+		render(
+			<MemoryRouter>
+				<Page back={{ to: "/", label: "Back" }} title="Groups" description="Nothing to list." />
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByText("Nothing to list.").nextElementSibling).toBeNull();
 	});
 });
 

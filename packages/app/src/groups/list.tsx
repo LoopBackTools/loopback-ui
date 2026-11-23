@@ -266,9 +266,8 @@ export function GroupsPage({
 			key={workspace}
 			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
 			title="Groups"
-			{...(noPeople && ready ? { description: NO_PEOPLE } : {})}
-		>
-			{noPeople && ready ? null : body()}
-		</Page>
+			// Where the deployment lists no people, the sentence that says so is all the page holds.
+			{...(noPeople && ready ? { description: NO_PEOPLE } : { children: body() })}
+		/>
 	);
 }
