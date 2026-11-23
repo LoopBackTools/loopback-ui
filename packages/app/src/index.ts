@@ -14,9 +14,13 @@ export {
 	Switch,
 } from "./controls.tsx";
 
+export { GroupPage } from "./groups/group.tsx";
+
 export { GroupsPage } from "./groups/list.tsx";
 
 export { matches, pageOf } from "./groups/paging.ts";
+
+export { AddPeople } from "./groups/picker.tsx";
 
 export { groupsMenuItem, groupsPages } from "./groups/routes.ts";
 

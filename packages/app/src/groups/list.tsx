@@ -1,20 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mayManageGroups, inboxPath } from "@loopbacktools/client";
-import type { Actor, ApiError, Group, LoopbackApi } from "@loopbacktools/client";
+import type { Actor, ApiError, Group } from "@loopbacktools/client";
 import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
 import { CaretRight, MagnifyingGlass, Plus, Users } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Action, Field } from "../controls.tsx";
 import { Page } from "../page.tsx";
 import { Row, Rows } from "../rows.tsx";
 import { useSignInAgain } from "../sign-in-again.tsx";
+import { groupsAtom, peopleAtom } from "./atoms.ts";
 import { matches, PAGE, pageOf } from "./paging.ts";
-
-const groupsAtom = Atom.family((client: LoopbackApi) => Atom.make(client.groups));
-const peopleAtom = Atom.family((client: LoopbackApi) => Atom.make(client.people));
 
 /** The most characters a group's name may run to, as the server holds it. */
 const NAME_LENGTH = 80;
