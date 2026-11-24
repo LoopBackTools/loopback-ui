@@ -183,8 +183,9 @@ export const useSendKey = (move: (() => void) | null, busy: boolean) => {
 const PhoneContext = createContext(false);
 
 /**
- * One of the dock's moves: the main one filled, the others outlined, dismissing plain. Every dock,
- * on any screen, draws its moves with this, so their corners and colours match.
+ * One of the dock's moves: the main one filled, the others outlined, dismissing plain, and
+ * discarding what the person wrote in red. Every dock, on any screen, draws its moves with this, so
+ * their corners and colours match.
  */
 export function DockButton({
 	tone,
@@ -192,10 +193,12 @@ export function DockButton({
 	loading = false,
 	disabled = false,
 	keys = false,
+	describedBy,
+	ref,
 	onClick,
 	children,
 }: {
-	readonly tone: Exclude<ButtonTone, "danger">;
+	readonly tone: ButtonTone;
 	readonly icon?: ReactNode;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
@@ -204,6 +207,10 @@ export function DockButton({
 	 * phone has no keyboard to learn it on.
 	 */
 	readonly keys?: boolean;
+	/** The id of what says why it is greyed out, for assistive technology to say with it. */
+	readonly describedBy?: string;
+	/** The button itself, for a move that hands focus to it. */
+	readonly ref?: Ref<HTMLButtonElement>;
 	readonly onClick: () => void;
 	readonly children: ReactNode;
 }) {
@@ -211,10 +218,12 @@ export function DockButton({
 
 	return (
 		<button
+			ref={ref}
 			type="button"
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
 			aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
+			aria-describedby={describedBy}
 			data-tone={tone}
 			onClick={onClick}
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
@@ -260,11 +269,14 @@ export function AskBackButton({
 	main = false,
 	loading,
 	disabled,
+	describedBy,
 	onClick,
 }: {
 	readonly main?: boolean;
 	readonly loading: boolean;
 	readonly disabled: boolean;
+	/** The id of what says why it is greyed out (`DockButton`'s). */
+	readonly describedBy?: string;
 	readonly onClick: () => void;
 }) {
 	return (
@@ -274,6 +286,7 @@ export function AskBackButton({
 			keys={main}
 			loading={loading}
 			disabled={disabled}
+			{...(describedBy === undefined ? {} : { describedBy })}
 			onClick={onClick}
 		>
 			Ask back
