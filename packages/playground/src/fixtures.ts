@@ -176,6 +176,16 @@ const showcase = (
 	prompt: { title, summary, content },
 });
 
+/** How long dead letters could be kept, the middle way the agent added once asked. */
+const RETENTION = [
+	{ label: "30 days", description: "Enough to replay a bad deploy's failures, then gone." },
+	{ label: "90 days", description: "A quarter: long enough for a monthly audit to find them." },
+	{ label: "For good", description: "Every failed event, kept in R2 for audits." },
+];
+
+const RETENTION_CONTEXT =
+	"Failed webhooks land in the DEAD_LETTERS bucket after their sixth attempt. Nothing reads them yet: they are there for replaying a bad deploy's failures by hand, and for the finance team's audits, which ask for any event that never applied. R2 storage is about a cent a gigabyte a month, and a dead letter is a few kilobytes, so even keeping every one is pennies.\n\nWhat changes is how long someone can come back for one. Thirty days covers a bad deploy found late. Anything longer is for audits, which look back a quarter at a time.";
+
 /** The asks a playground's inbox opens with: those open, and those closed. */
 export interface Fixtures {
 	readonly open: Array<Ask>;
@@ -277,6 +287,51 @@ export const fixtures = (): Fixtures => ({
 					},
 				],
 			},
+		},
+		// Asked back, and answered with a change: the agent's answer and the new choice it added.
+		{
+			id: "q-retention",
+			kind: "question",
+			status: "awaiting_human",
+			version: 2,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: ME.id,
+			...OWN,
+			createdAt: ago(20),
+			updatedAt: ago(8),
+			prompt: {
+				questions: [{ question: "How long should dead letters be kept?", options: RETENTION }],
+				context: RETENTION_CONTEXT,
+			},
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Does R2 charge to read them back?" },
+					at: ago(12),
+					by: ME,
+				},
+				{
+					author: "agent",
+					message:
+						"No: R2 has no egress fees, so reading a dead letter back costs nothing. I've added 90 days as a middle way.",
+					replaced: {
+						kind: "question",
+						version: 1,
+						prompt: {
+							questions: [
+								{
+									question: "How long should dead letters be kept?",
+									options: RETENTION.filter((option) => option.label !== "90 days"),
+								},
+							],
+							context: RETENTION_CONTEXT,
+						},
+					},
+					at: ago(8),
+				},
+			],
 		},
 		// Choices with pictures, any of which can be ticked.
 		{

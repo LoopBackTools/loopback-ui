@@ -473,17 +473,20 @@ describe("the dock", () => {
 });
 
 describe("another way, after can't", () => {
-	it("shows the other way with the Changed line", () => {
+	it("shows the other way with the Changed line, and the can't and the agent's answer in the thread, in order", () => {
 		show(otherWay);
-		expect(screen.getByText(/Changed .* ago/)).toBeVisible();
-		expect(
-			screen.getByText("You don't have the vault, so this now goes through Priya, who does."),
-		).toBeVisible();
-		expect(
-			screen.getByText("You said: I don't have access to that vault. Priya does."),
-		).toBeVisible();
-		// Said once, in the Changed line: not again in the thread under the steps.
-		expect(screen.queryByText(/couldn't do this/)).toBeNull();
+		expect(screen.getByText(/^Changed .* ago\.$/)).toBeVisible();
+		const turns = [...document.querySelectorAll("[data-turn]")].map((turn) => turn.textContent);
+		expect(turns).toEqual([
+			expect.stringMatching(
+				/^You couldn't do this .*I don't have access to that vault\. Priya does\.$/,
+			),
+			expect.stringMatching(
+				/You don't have the vault, so this now goes through Priya, who does\.$/,
+			),
+		]);
+		// Said once, in the thread: never quoted over the steps.
+		expect(screen.queryByText(/You said:/)).toBeNull();
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
 			"Ask Priya to add the Stripe test key",
 		);

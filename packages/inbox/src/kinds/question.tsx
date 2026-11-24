@@ -706,7 +706,7 @@ function Agents({ ask, onReplied }: { readonly ask: QuestionAsk; readonly onRepl
 					))}
 				</ol>
 			) : null}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }
@@ -1149,7 +1149,7 @@ function Answering({
 			) : (
 				answersFor(0, "pt-6 md:pt-8")
 			)}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }

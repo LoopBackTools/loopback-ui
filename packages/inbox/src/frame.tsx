@@ -2,17 +2,8 @@ import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
-import {
-	cantBefore,
-	editedAt,
-	endingOf,
-	isPermission,
-	isPlan,
-	lastChange,
-	waitingOf,
-} from "./asks.ts";
+import { editedAt, endingOf, isPermission, isPlan, lastChange, waitingOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { Prose } from "./content.tsx";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, whoIs } from "./people.tsx";
@@ -427,49 +418,27 @@ export function CardHeader({
 }
 
 /**
- * That the agent changed what the ask shows, when, and what it said as it did: "Changed 3 min ago.
- * I added Dublin." Where the change answered the person's "can't", what they said under it, as C3K-0
- * quotes it: "You said: I don't have access to production Stripe." Nothing while the ask is as the
- * agent first sent it.
+ * That the agent changed what the ask shows, and when: "Changed 3 min ago." What it said as it did,
+ * and what the person said that it answered, stay in the thread in the order they were said, the
+ * newest last (`Thread`), never pulled up here above what came before them. Nothing while the ask is
+ * as the agent first sent it.
  */
 export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
-	const me = useMe();
 	const change = lastChange(ask);
 
 	if (change === undefined) {
 		return null;
 	}
 
-	const cant = cantBefore(ask);
-
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
 			<span className="mt-[3px] flex shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))">
 				<Turning size={20} weight={2} />
 			</span>
-			<div className="flex min-w-0 flex-col gap-1">
-				<div className="text-[16px] leading-[26px] text-(--loopback-body)">
-					<strong className="font-semibold text-kumo-default">
-						Changed {ago(change.at, now)}.
-					</strong>
-					{change.message === undefined ? null : (
-						<>
-							{" "}
-							{/* The agent's markdown, its first paragraph running on from "Changed". */}
-							<Prose
-								text={change.message}
-								className="inline [--prose-leading:26px] [&>p:first-child]:inline"
-							/>
-						</>
-					)}
-				</div>
-				{cant === undefined ? null : (
-					<p className="text-[15px] leading-[22px] whitespace-pre-line text-(--loopback-label,var(--text-color-kumo-subtle))">
-						{whoIs(cant.by, me)} said: <Characters words={cant.reason} />
-					</p>
-				)}
-			</div>
+			<p className="min-w-0 text-[16px] leading-[26px] font-semibold text-kumo-default">
+				Changed {ago(change.at, now)}.
+			</p>
 		</div>
 	);
 }

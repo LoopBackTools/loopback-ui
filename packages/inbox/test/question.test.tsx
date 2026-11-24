@@ -369,10 +369,12 @@ const at = (version: number, options: ReadonlyArray<Choice>, message?: string): 
 };
 
 describe("a change the agent made while the person answers", () => {
-	it("shows what changed with the agent's message, and tags the new choices New", () => {
+	it("says it changed, with the agent's message in the thread, and tags the new choices New", () => {
 		show(at(2, [NEON, SUPABASE], "Crunchy Bridge is out: no branching."));
-		expect(screen.getByText(/Changed 3 min ago/)).toBeVisible();
-		expect(screen.getByText("Crunchy Bridge is out: no branching.")).toBeVisible();
+		expect(screen.getByText("Changed 3 min ago.")).toBeVisible();
+		expect(
+			screen.getByText("Crunchy Bridge is out: no branching.").closest("[data-turn]"),
+		).toHaveTextContent(/^Changed 3 min ago/);
 		expect(within(choice("Neon, on the Scale plan")).getByText("New")).toBeVisible();
 		expect(within(choice("Supabase, on Pro")).queryByText("New")).toBeNull();
 	});

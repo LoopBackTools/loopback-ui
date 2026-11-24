@@ -158,7 +158,7 @@ function Settled({ ask, onReplied }: { readonly ask: ActionAsk; readonly onRepli
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }
@@ -363,7 +363,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }

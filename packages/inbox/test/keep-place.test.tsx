@@ -105,6 +105,12 @@ const opened = (ask: Ask) => (
 	</Host>
 );
 
+/** Scrolls `main` to `top`, as the person scrolling it does: the browser says so as it scrolls. */
+const scrollTo = (main: HTMLElement, top: number) => {
+	main.scrollTop = top;
+	main.dispatchEvent(new Event("scroll"));
+};
+
 /** Opens `ask`, then goes to another and comes back to it. */
 const awayAndBack = (rerender: (ui: ReturnType<typeof opened>) => void, ask: Ask) => {
 	rerender(opened(other));
@@ -183,9 +189,9 @@ describe("going to another ask and coming back", () => {
 			throw new Error("No main.");
 		}
 
-		main.scrollTop = 250;
+		scrollTo(main, 250);
 		rerender(opened(other));
-		main.scrollTop = 40;
+		scrollTo(main, 40);
 		rerender(opened(host));
 		expect(main.scrollTop).toBe(250);
 		rerender(opened(other));

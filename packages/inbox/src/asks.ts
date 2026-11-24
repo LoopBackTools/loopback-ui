@@ -269,12 +269,11 @@ export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
 };
 
 /**
- * When the agent last changed what an ask shows, and what it said as it did: its newest move that
- * replaced a version. `undefined` while the ask is as the agent first sent it.
+ * When the agent last changed what an ask shows: its newest move that replaced a version. What it
+ * said as it did is a turn of the thread, where it was said. `undefined` while the ask is as the
+ * agent first sent it.
  */
-export const lastChange = (
-	ask: Ask,
-): { readonly at: string; readonly message?: string } | undefined => {
+export const lastChange = (ask: Ask): { readonly at: string } | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
@@ -283,13 +282,7 @@ export const lastChange = (
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
 
-	if (change?.author !== "agent") {
-		return undefined;
-	}
-
-	return change.message !== undefined && hasWords(change.message)
-		? { at: change.at, message: change.message }
-		: { at: change.at };
+	return change?.author === "agent" ? { at: change.at } : undefined;
 };
 
 /**
@@ -301,48 +294,6 @@ export const editedAt = (ask: Ask): string | undefined =>
 	ask.kind === "update" && ask.status !== "closed" && ask.version > 1
 		? (lastChange(ask)?.at ?? ask.updatedAt)
 		: undefined;
-
-/** What the person last said an agent couldn't do: when, why, and who said it. */
-export interface CantBefore {
-	readonly at: string;
-	readonly reason: string;
-	readonly by?: Actor;
-}
-
-/**
- * What the person said when they couldn't do what the agent then changed: their "can't", and why,
- * when it is the last thing they said before the agent's last change, which answers it, as C3K-0
- * quotes it. `undefined` when the change answered anything else, or the ask is as first sent.
- */
-export const cantBefore = (ask: Ask): CantBefore | undefined => {
-	if (ask.kind === "unknown") {
-		return undefined;
-	}
-
-	const change = ask.thread.findLastIndex(
-		(entry) => entry.author === "agent" && entry.replaced !== undefined,
-	);
-
-	const said = ask.thread
-		.slice(0, Math.max(change, 0))
-		.findLast((entry) => entry.author === "human");
-
-	if (said?.author !== "human" || said.reply.outcome !== "cant_do") {
-		return undefined;
-	}
-
-	if (!hasWords(said.reply.reason)) {
-		return undefined;
-	}
-
-	const cant: Types.Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
-
-	if (said.by !== undefined) {
-		cant.by = said.by;
-	}
-
-	return cant;
-};
 
 /** Whether a review is a plan the agent finished, for approval before it starts. */
 export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>
