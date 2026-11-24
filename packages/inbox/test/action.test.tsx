@@ -187,6 +187,34 @@ describe("the steps", () => {
 		expect(step(/Open the Loopback vault/)).not.toBeChecked();
 	});
 
+	it("selects a word of a step with a double click, leaving the step as it was", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toBe("Loopback");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("selects a step's words with a triple click, leaving the step as it was", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toContain("Open the Loopback vault in 1Password.");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("leaves a ticked step ticked when its words are double-clicked", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(step(/Open the Loopback vault/));
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toBe("Loopback");
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+	});
+
 	it("ticks a step when the hand moved a little as it clicked, catching a letter on the way", async () => {
 		const user = userEvent.setup();
 		show(action);

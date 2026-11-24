@@ -352,9 +352,9 @@ const OWN_MOVES = "button, a, input, textarea, select, figure";
 const SLOP = 8;
 
 /**
- * Whether a click in a step's row ticks it: one on its words or the room around them, in this step
- * and not a step of its own under it, and not the end of selecting its words. A press whose hand
- * moved less than `SLOP` is a click, whatever letter it caught on the way.
+ * Whether a single click in a step's row ticks it: one on its words or the room around them, in this
+ * step and not a step of its own under it, and not the end of selecting its words. A press whose
+ * hand moved less than `SLOP` is a click, whatever letter it caught on the way.
  */
 const ticksStep = (
 	event: MouseEvent<HTMLLIElement>,
@@ -414,6 +414,8 @@ function Step({
 	const on = ticks?.ticked.has(step) === true;
 	// Where the pointer was pressed in the row, to tell a click from a drag that selects its words.
 	const pressed = useRef<{ readonly x: number; readonly y: number } | null>(null);
+	// Whether the last single click ticked or unticked the step, for a second click to undo.
+	const clicked = useRef(false);
 
 	return (
 		// The box is the step's control, for the keyboard and assistive technology; the row only widens
@@ -424,7 +426,26 @@ function Step({
 				pressed.current = { x: event.clientX, y: event.clientY };
 			}}
 			onClick={(event) => {
-				if (ticks !== null && ticksStep(event, pressed.current)) {
+				if (ticks === null) {
+					return;
+				}
+
+				// A double click selects a word and a triple click the line, each of its clicks a click
+				// of its own: the second undoes what the first did to the step, and neither it nor the
+				// third touches it or what they selected.
+				if (event.detail > 1) {
+					if (event.detail === 2 && clicked.current) {
+						ticks.toggle(step);
+					}
+
+					clicked.current = false;
+
+					return;
+				}
+
+				clicked.current = ticksStep(event, pressed.current);
+
+				if (clicked.current) {
 					ticks.toggle(step);
 				}
 			}}
