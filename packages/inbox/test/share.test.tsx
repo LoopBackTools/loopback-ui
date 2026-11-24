@@ -162,24 +162,26 @@ afterEach(() => {
 
 /**
  * Loopback's answer to sharing `ask`, as the server gives it: the ask with the audience asked for,
- * or 422 for a group the workspace doesn't have, changing nothing.
+ * or 422 for a group the workspace doesn't have (`listed` now), changing nothing.
  */
-const sharing = (ask: QuestionAsk) => (body: Json | undefined) => {
-	const groups = isJsonObject(body) && Array.isArray(body["groups"]) ? body["groups"] : [];
-	const unknown = groups.filter((id) => !GROUPS.some((group) => group.id === id));
+const sharing =
+	(ask: QuestionAsk, listed: () => ReadonlyArray<Group> = () => GROUPS) =>
+	(body: Json | undefined) => {
+		const groups = isJsonObject(body) && Array.isArray(body["groups"]) ? body["groups"] : [];
+		const unknown = groups.filter((id) => !listed().some((group) => group.id === id));
 
-	if (unknown.length > 0) {
-		return Response.json(
-			{
-				code: "audience.unknown_group",
-				message: `This workspace has no group ${unknown.join(", ")}.`,
-			},
-			{ status: 422 },
-		);
-	}
+		if (unknown.length > 0) {
+			return Response.json(
+				{
+					code: "audience.unknown_group",
+					message: `This workspace has no group ${unknown.join(", ")}.`,
+				},
+				{ status: 422 },
+			);
+		}
 
-	return Response.json({ ...ask, audience: body });
-};
+		return Response.json({ ...ask, audience: body });
+	};
 
 const feed = (state: InboxState) => Effect.runSync(SubscriptionRef.make<InboxState>(state));
 
@@ -356,6 +358,35 @@ describe("the Share control", () => {
 		});
 		expect(await screen.findByRole("button", { name: "Shared with Design +1" })).toBeVisible();
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("a group removed while the menu is open is dropped before sending", async () => {
+		const user = userEvent.setup();
+		let listed = GROUPS;
+		answers.set("GET /groups", () => Response.json({ groups: listed }));
+		const ask = postgres(DESIGN_SEES);
+		answers.set(
+			"PUT /asks/q1/audience",
+			sharing(ask, () => listed),
+		);
+		showAsk(ask);
+		const menu = await openMenu(user, "Shared with Design");
+		// Someone else removes Design now, while the menu is open.
+		listed = GROUPS.filter((group) => group.id !== "g-design");
+		await user.click(within(menu).getByRole("menuitemcheckbox", { name: "Backend 6" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.body).toEqual({ workspace: false, groups: ["g-backend"], canDecide: false });
+		expect(await screen.findByRole("button", { name: "Shared with Backend" })).toBeVisible();
+		expect(screen.queryByRole("alert")).toBeNull();
+		// The menu shows the groups as they are now.
+		await waitFor(() =>
+			expect(who(menu)).toEqual([
+				"Everyone in this workspace 12",
+				"Backend 6",
+				"Design 2",
+				"Release 3",
+			]),
+		);
 	});
 
 	it("two groups with one name are two choices", async () => {

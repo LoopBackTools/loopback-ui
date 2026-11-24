@@ -8,7 +8,7 @@ import { use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { isPermission, isPlan, refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { TellAsk, useClient, useSignInAgainPort } from "./context.tsx";
+import { TellAsk, useClient, useGroupsAgain, useSignInAgainPort } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import { useMoves } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
@@ -177,8 +177,9 @@ interface Sharing {
 
 /**
  * Shares `ask` as the person chooses, each change sent as they make it, through the host's
- * sign-in-again: changing who may answer it needs a recent sign-in. Groups `/groups` no longer lists
- * are dropped before each send. A stale sign-in has the host ask the person to sign in again, and
+ * sign-in-again: changing who may answer it needs a recent sign-in. Each send reads `/groups` again
+ * first, for the menu too, and drops the groups it no longer lists, one removed while the menu was
+ * open among them. A stale sign-in has the host ask the person to sign in again, and
  * changes nothing here, saying nothing: the menu closes for the host's prompt, to be opened again
  * once they have signed in. Any other refusal says why, in one line. Whether they may
  * answer means nothing while the ask is shared with no one, so a choice of it then is held until
@@ -187,6 +188,7 @@ interface Sharing {
 const useSharing = (ask: KnownAsk): Sharing => {
 	const client = useClient();
 	const signInAgain = useSignInAgainPort();
+	const groupsAgain = useGroupsAgain();
 	const tell = use(TellAsk);
 	const hook = isPermission(ask) || isPlan(ask);
 	const [open, setOpenState] = useState(false);
@@ -218,9 +220,9 @@ const useSharing = (ask: KnownAsk): Sharing => {
 			return;
 		}
 
-		const audience = audienceOf(next, groups, hook);
+		const shown = audienceOf(next, groups, hook);
 
-		if (nobody(audience) && nobody(audienceOf(chosenOf(current), groups, hook))) {
+		if (nobody(shown) && nobody(audienceOf(chosenOf(current), groups, hook))) {
 			setPending(next);
 
 			return;
@@ -230,9 +232,17 @@ const useSharing = (ask: KnownAsk): Sharing => {
 		setBusy(true);
 		setFailed(null);
 
-		void Effect.runPromiseExit(
-			signInAgain(client.setAudience(refOf(ask), { ...audience, groups: [...audience.groups] })),
-		).then((exit) => {
+		// What is sent names only the groups `/groups` lists now, read as it is sent.
+		const sending = Effect.flatMap(groupsAgain, (fresh) => {
+			const audience = audienceOf(next, fresh.groups, hook);
+
+			return Effect.map(
+				signInAgain(client.setAudience(refOf(ask), { ...audience, groups: [...audience.groups] })),
+				(answer) => ({ audience, answer }),
+			);
+		});
+
+		void Effect.runPromiseExit(sending).then((exit) => {
 			setBusy(false);
 			setPending(null);
 
@@ -240,7 +250,7 @@ const useSharing = (ask: KnownAsk): Sharing => {
 				const failure = Cause.squash(exit.cause);
 
 				setFailed(
-					`It was not ${nobody(audience) ? "unshared" : "shared"}: ${
+					`It was not ${nobody(shown) ? "unshared" : "shared"}: ${
 						failure instanceof Error ? failure.message : "no reason given"
 					}`,
 				);
@@ -248,14 +258,16 @@ const useSharing = (ask: KnownAsk): Sharing => {
 				return;
 			}
 
+			const { audience, answer } = exit.value;
+
 			// None: the sign-in was stale, and the host is asking the person to sign in again.
-			if (Option.isNone(exit.value)) {
+			if (Option.isNone(answer)) {
 				setOpenState(false);
 
 				return;
 			}
 
-			const answered = exit.value.value;
+			const answered = answer.value;
 			setCurrent("audience" in answered ? answered.audience : audience);
 			tell(answered);
 		});
