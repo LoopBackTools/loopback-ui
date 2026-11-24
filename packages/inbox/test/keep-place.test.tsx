@@ -1,4 +1,4 @@
-import type { ActionAsk, Ask, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
+import type { ActionAsk, Ask, Entry, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
@@ -94,6 +94,16 @@ const review: ReviewAsk = {
 		content: [{ type: "markdown", text: "Start free, then pay per seat." }],
 	},
 };
+
+/** `ask` at its next version: the agent changed it, keeping what it `replaced`. */
+const changed = <A extends QuestionAsk | ReviewAsk>(
+	ask: A,
+	replaced: Extract<Entry, { readonly author: "agent" }>["replaced"],
+): A => ({
+	...ask,
+	version: ask.version + 1,
+	thread: [...ask.thread, { author: "agent", message: "Changed it.", replaced, at }],
+});
 
 /** Another ask to go to and come back from. */
 const other: QuestionAsk = {
@@ -294,6 +304,25 @@ describe("going to another ask and coming back", () => {
 		expect(screen.getByRole("heading", { name: "What runs before each deploy?" })).toBeVisible();
 		awayAndBack(rerender, several);
 		expect(screen.getByRole("heading", { name: "What runs before each deploy?" })).toBeVisible();
+	});
+
+	it("opens the next turn of several questions at the first not answered, whichever was open on the last", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(opened(several));
+		await user.click(screen.getByRole("button", { name: /^Checks/ }));
+		rerender(opened(changed(several, { kind: "question", version: 1, prompt: several.prompt })));
+		expect(screen.getByRole("heading", { name: "Which host?" })).toBeVisible();
+		expect(screen.queryByRole("heading", { name: "What runs before each deploy?" })).toBeNull();
+	});
+
+	it("lets go of a comment being written on a review's last version, its words kept as a draft", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(opened(review));
+		await user.click(screen.getByRole("button", { name: /^Comment on part 1/ }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Say per seat sooner");
+		rerender(opened(changed(review, { kind: "review", version: 1, prompt: review.prompt })));
+		expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+		expect(screen.getByText("Say per seat sooner")).toBeVisible();
 	});
 
 	it("holds the place it was left at while what is in it lays out late, as a picture arrives", () => {

@@ -94,12 +94,14 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const show = (ask: Ask) =>
-	render(
-		<Host reader={{ ...READER, actor: { id: "person-zane" } }}>
-			<AskDetail ask={ask} />
-		</Host>,
-	);
+/** `ask` in the inbox, as zane, its owner, reads it. */
+const shown = (ask: Ask) => (
+	<Host reader={{ ...READER, actor: { id: "person-zane" } }}>
+		<AskDetail ask={ask} />
+	</Host>
+);
+
+const show = (ask: Ask) => render(shown(ask));
 
 /** Every request the inbox made but the one asking who is signed in, which any ask makes. */
 const fetches = () => calls.filter((url) => !url.endsWith("/whoami"));
@@ -497,6 +499,28 @@ describe("another way, after can't", () => {
 		show(otherWay);
 		await user.click(screen.getByRole("button", { name: /^Done/ }));
 		expect(sent[0]?.reply).toEqual({ outcome: "done", version: 2 });
+	});
+
+	it("opens the other way with Done once the can't is sent and the agent has answered", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		await user.type(screen.getByRole("textbox", { name: "Can't do this" }), "No access to it");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		expect(sent[0]?.reply.outcome).toBe("cant_do");
+		rerender(shown(otherWay));
+		expect(screen.getByRole("button", { name: /^Done/ })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Can't do this" })).toBeEnabled();
+		expect(screen.queryByRole("textbox", { name: "Can't do this" })).toBeNull();
+	});
+
+	it("opens a new version with Done, though the dock was asking why on the last", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		rerender(shown(otherWay));
+		expect(screen.getByRole("button", { name: /^Done/ })).toBeEnabled();
+		expect(screen.queryByRole("textbox", { name: "Can't do this" })).toBeNull();
 	});
 });
 

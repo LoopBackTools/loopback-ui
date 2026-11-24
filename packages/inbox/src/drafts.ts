@@ -1,7 +1,8 @@
 import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { use, useState } from "react";
-import { askKey, turnOf } from "./asks.ts";
+import { askKey, turnOf, turnsOf } from "./asks.ts";
+import type { KnownAsk } from "./asks.ts";
 import { isJsonObject, isString } from "./guards.ts";
 import { parseJson } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -29,6 +30,16 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
 
 	return me === undefined ? undefined : draftKey(me, ask, part);
 };
+
+/**
+ * Where the signed-in person keeps one part of what they had open in `ask` at the turn it is at
+ * (`turnsOf`), as `useDraftKey` does: the ask's next turn, the agent's answer or its new version,
+ * opens as though nothing was, as each turn's view, drawn afresh, did before the page kept any of
+ * it. The part is written with the turn after an `@`, never a `.`, so the key reads back as a
+ * draft's (`sweepDrafts`).
+ */
+export const useTurnKey = (ask: KnownAsk, part: string): string | undefined =>
+	useDraftKey(ask, `${part}@${turnsOf(ask)}`);
 
 /**
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret

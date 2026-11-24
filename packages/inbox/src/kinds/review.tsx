@@ -36,7 +36,7 @@ import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
-import { useDraftKey, usePageDraft } from "../drafts.ts";
+import { usePageDraft, useTurnKey } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { useWide } from "../hooks.ts";
@@ -669,9 +669,10 @@ export function Commented({
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
 
-	// The comment being written, kept for the page, so going to another ask and back finds it open.
+	// The comment being written, kept for the page while the review is at this turn, so going to
+	// another ask and back finds it open; on the next, its words are a draft like any other.
 	const [composingAt, setComposing] = usePageDraft(
-		useDraftKey(ask, "composing"),
+		useTurnKey(ask, "composing"),
 		keptComposing,
 		null,
 	);

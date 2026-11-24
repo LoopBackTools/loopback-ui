@@ -25,7 +25,7 @@ import {
 	fit,
 	useSendKey,
 } from "../dock.tsx";
-import { keptText, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey, usePageDraft, useTurnKey } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -825,9 +825,9 @@ function Answering({
 	};
 
 	// Which of several questions are folded to their answers, and the one the person opened with
-	// Change or a click; otherwise the first not folded is open. Kept for the page, so going to
-	// another ask and back finds the same question open.
-	const [opened, keepOpened] = usePageDraft(useDraftKey(ask, "open"), keptOpened, null);
+	// Change or a click; otherwise the first not folded is open. Kept for the page while the ask is
+	// at this turn, so going to another ask and back finds the same question open.
+	const [opened, keepOpened] = usePageDraft(useTurnKey(ask, "open"), keptOpened, null);
 
 	const [folded, setFolded] = useState<ReadonlySet<string>>(
 		() => new Set(opened?.folded ?? keys.filter((key) => answered.has(key))),
