@@ -10,6 +10,7 @@ import {
 	useAskWhoamiAgain,
 	useWhoamiResult,
 } from "@loopbacktools/inbox";
+import type { Walled } from "@loopbacktools/inbox";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
@@ -244,6 +245,9 @@ const noPreference = (): string | undefined => undefined;
 /** A deployment that covers nothing: the ask opens by itself. */
 const noCover = (): ReactNode | undefined => undefined;
 
+/** A deployment that walls nothing: every ask's moves are there, as a self-hosted Loopback's are. */
+const noWall = (): Walled | undefined => undefined;
+
 /**
  * The Loopback app, for a deployment to render: its inbox, a page on connecting agents, and the
  * deployment's own pages, routed by path. Render it inside a `RegistryProvider`, as the inbox needs.
@@ -258,6 +262,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const { create } = options.workspaces;
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
 	const useCover = options.extensions?.useCover ?? noCover;
+	const useWalled = options.extensions?.useWalled ?? noWall;
 
 	/**
 	 * Who is signed in, as the deployment says, whose sign-out lets go of every draft kept in this
@@ -398,6 +403,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedInHere();
 		const client = useClient(workspace);
 		const cover = useCover(workspace);
+		const walled = useWalled(workspace);
 		// A page, or an ask the person opened, comes before the deployment's cover.
 		const main = page ?? (selected === null ? cover : undefined);
 		const navigate = useNavigate();
@@ -417,6 +423,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 						onSelect={onSelect}
 						hrefFor={hrefFor}
 						{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
+						{...(walled === undefined ? {} : { walled })}
 						{...(main === undefined
 							? {}
 							: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}

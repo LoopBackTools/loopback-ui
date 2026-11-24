@@ -35,6 +35,7 @@ import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import type { DockAside } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { usePageDraft } from "../drafts.ts";
@@ -403,9 +404,10 @@ export const useVerdicts = (
 };
 
 /**
- * What the dock says on the left of its moves: what goes with the verdict ("2 comments"); in Side,
- * with nothing drafted, the comments still open ("2 open comments", B6C-0). A phone's has "2 comments"
- * as the way to the review's comments, in their sheet (ASS-0).
+ * What the dock says on the left of its moves (`Dock`'s `aside`): what goes with the verdict ("2
+ * comments"); in Side, with nothing drafted, the comments still open ("2 open comments", B6C-0). A
+ * phone's has "2 comments" there as the way to the review's comments, in their sheet (ASS-0), which
+ * stays while the workspace is walled (`Dock`'s `comments`).
  */
 export const dockAside = ({
 	mode,
@@ -415,22 +417,24 @@ export const dockAside = ({
 	count,
 }: Pick<VerdictDockProps, "mode" | "tree" | "comments" | "onComments"> & {
 	readonly count: number;
-}): ReactNode => {
+}): DockAside => {
 	const open = tree.open.length;
 
 	if (mode === "phone") {
-		return comments === 0 ? null : <CommentsButton count={comments} onClick={onComments} />;
+		return comments === 0
+			? {}
+			: { comments: <CommentsButton count={comments} onClick={onComments} /> };
 	}
 
 	if (count > 0) {
-		return count === 1 ? "1 comment" : `${count} comments`;
+		return { aside: count === 1 ? "1 comment" : `${count} comments` };
 	}
 
 	if (mode === "side" && open > 0) {
-		return open === 1 ? "1 open comment" : `${open} open comments`;
+		return { aside: open === 1 ? "1 open comment" : `${open} open comments` };
 	}
 
-	return null;
+	return {};
 };
 
 /**
@@ -484,7 +488,7 @@ function ReviewDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={dockAside({ ...props, count: verdicts.count })}
+			{...dockAside({ ...props, count: verdicts.count })}
 			field={
 				<DockField
 					ref={box}

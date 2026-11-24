@@ -91,6 +91,28 @@ export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 export const SnoozedHome = createContext<(ask: AskRef) => void>(() => {});
 
 /**
+ * A workspace past its plan's limit, as its host says: Loopback refuses every agent's call there, so
+ * no agent could collect a reply, and the inbox sends none. Its asks read, snooze and wake as ever,
+ * and what the person writes, picks or comments on is kept for when the wall lifts.
+ */
+export interface Walled {
+	/** The host's own words on the limit, its plan and when it resets, drawn as given. */
+	readonly line: string;
+	/**
+	 * The host's way to subscribe, behind a Subscribe button: the host opens its own dialog from it.
+	 * Without it, as for someone who isn't an owner, the line stands alone.
+	 */
+	readonly onSubscribe?: () => void;
+}
+
+/**
+ * The wall over the workspace's replies, as `Inbox` is given it: every dock's box and moves give way
+ * to its line, ⌘↵ presses nothing, and nothing is sent. `null` where there is none, as outside an
+ * `Inbox`.
+ */
+export const WalledContext = createContext<Walled | null>(null);
+
+/**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it
  * nowhere they chose, as `AskDetail` keeps it: until they click or focus something, a key typed then
  * is no answer of theirs (a digit picks no choice). `current` is read as a key comes.

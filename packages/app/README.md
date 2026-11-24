@@ -68,6 +68,8 @@ const App = createLoopbackApp({
 		Banner: ({ workspace }) => <YourBanner workspace={workspace} />,
 		// Optional: what to draw in place of the ask that would open by itself, if anything.
 		useCover: (workspace) => useYourCover(workspace),
+		// Optional: a wall over the workspace's replies, past its plan's limit: { line, onSubscribe? }.
+		useWalled: (workspace) => useYourWall(workspace),
 	},
 });
 
@@ -131,6 +133,10 @@ says (`people`, `waiting`), then the deployment's items and making a new one. Th
 whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
+
+`useWalled`, where the deployment walls a workspace's replies past its plan's limit, gives the inbox
+its `walled` (the inbox's `Walled`): every open ask's moves give way to its line, and Subscribe where
+it offers one, until it is `undefined` again.
 
 ## Signing in again
 

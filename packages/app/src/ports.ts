@@ -1,4 +1,5 @@
 import type { LoopbackApi } from "@loopbacktools/client";
+import type { Walled } from "@loopbacktools/inbox";
 import type { Icon } from "@phosphor-icons/react";
 import type { ComponentType, ReactNode } from "react";
 
@@ -156,6 +157,13 @@ export interface Extensions {
 	 * `undefined` draws nothing, and the inbox is as it would be without it.
 	 */
 	readonly useCover?: (workspace: string) => ReactNode | undefined;
+	/**
+	 * The deployment's wall over a workspace's replies, while it is past its plan's limit: the
+	 * inbox's `walled`, its line, and its Subscribe for someone who may (`Walled`). Every open ask's
+	 * moves give way to it, and come back with what the person wrote once it is `undefined` again. A
+	 * hook, called on every render of the workspace's inbox; `undefined` walls nothing.
+	 */
+	readonly useWalled?: (workspace: string) => Walled | undefined;
 }
 
 export interface LoopbackAppOptions {

@@ -3,7 +3,8 @@ import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
-import { useInboxKeys } from "./context.tsx";
+import { useInboxKeys, WalledContext } from "./context.tsx";
+import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
@@ -159,11 +160,13 @@ const useFit = (
 /**
  * ⌘↵, or Ctrl↵ off Apple's keyboards, makes `move`, the dock's main move, wherever focus is in the
  * inbox: an ask that opens by itself has nothing focused. Nothing while `move` is `null`, as when the
- * main move has nothing to send yet, or while a reply is on its way.
+ * main move has nothing to send yet, or while a reply is on its way, and nothing while the workspace
+ * is walled, when the dock has no move to press (`Walled`).
  */
 export const useSendKey = (move: (() => void) | null, busy: boolean) => {
+	const walled = use(WalledContext) !== null;
 	useInboxKeys((event) => {
-		if (busy || move === null) {
+		if (walled || busy || move === null) {
 			return;
 		}
 
@@ -650,62 +653,149 @@ export function DockField({
 	);
 }
 
+/** A dock, as a kind draws one: what failed, its box, what is beside its moves, and its moves. */
+interface DockProps extends DockAside {
+	readonly phone?: boolean;
+	readonly error: Failure | null;
+	readonly field?: ReactNode;
+	/** The moves, the main one first. */
+	readonly children: ReactNode;
+}
+
+/** What a dock draws on the left of its moves. */
+export interface DockAside {
+	/** A hint, or a count of what goes with the reply. */
+	readonly aside?: ReactNode;
+	/**
+	 * A phone's way to a review's comments ("2 comments"), where a hint would be. It stays while the
+	 * workspace is walled, as commenting does.
+	 */
+	readonly comments?: ReactNode;
+}
+
+/** The dock's surface, over the bottom of the ask. */
+const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3";
+
+/**
+ * What is beside a dock's moves: beside them while it has room to read on a line or two; above them,
+ * on a line of its own, where they would squeeze it narrower than that.
+ */
+function Hint({ children }: { readonly children: ReactNode }) {
+	return (
+		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+			{children}
+		</div>
+	);
+}
+
 /**
  * The reply, docked over the bottom of the ask: what failed, if sending did, a box for words where
  * the ask takes them, and every move the ask allows, with a hint or what goes with them on the left.
  * A phone's is the same dock at a thumb's size, its moves sharing the width and wrapping onto a
  * second row where the screen is narrow, and its hint above them.
+ *
+ * While the workspace is walled (`Walled`) every dock, of every kind, is the wall's (`WallDock`). The
+ * ask's own view stays mounted around it, so what the person wrote is in the box again once the wall
+ * lifts.
  */
-export function Dock({
-	phone = false,
-	error,
-	field,
-	aside,
-	children,
-}: {
-	readonly phone?: boolean;
-	readonly error: Failure | null;
-	readonly field?: ReactNode;
-	/** On the left of the moves: a hint, or a count of what goes with the reply. */
-	readonly aside?: ReactNode;
-	/** The moves, the main one first. */
-	readonly children: ReactNode;
-}) {
-	const dock = useRef<HTMLDivElement | null>(null);
-	const row = useRef<HTMLDivElement | null>(null);
-	useFit(dock, row, !phone);
-
-	const hint =
-		aside === undefined || aside === null ? null : (
-			// Beside the moves while it has room to read on a line or two; above them, on a line of its
-			// own, where they would squeeze it narrower than that.
-			<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
-				{aside}
-			</div>
-		);
+export function Dock(props: DockProps) {
+	const walled = use(WalledContext);
+	const { phone = false, comments } = props;
 
 	return (
 		<PhoneContext value={phone}>
-			<div ref={dock} className="surface-dock group/dock flex flex-col gap-2.5 p-3">
-				<SendError error={error} />
-				{field}
-				{phone ? (
-					<>
-						{hint}
-						<div className="flex flex-wrap gap-2">{children}</div>
-					</>
-				) : (
-					<div className="flex flex-wrap items-center gap-2">
-						{hint ?? <div className="flex-1" />}
-						<div
-							ref={row}
-							className="flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
-						>
-							{children}
-						</div>
-					</div>
-				)}
-			</div>
+			{walled === null ? (
+				<MovesDock {...props} phone={phone} />
+			) : (
+				<WallDock walled={walled} phone={phone} comments={comments} />
+			)}
 		</PhoneContext>
+	);
+}
+
+/**
+ * The wall's dock: its line where the box was, and Subscribe, the main move, where the host offers
+ * it, in place of the moves. A phone's way to a review's comments stays, as commenting does.
+ */
+function WallDock({
+	walled,
+	phone,
+	comments,
+}: {
+	readonly walled: Walled;
+	readonly phone: boolean;
+	readonly comments: ReactNode;
+}) {
+	const line = (
+		// Said as it appears, as the moves give way to it.
+		<p
+			role="status"
+			className="min-w-[min(100%,12rem)] flex-1 px-1 py-2 text-[15px] leading-[22px] text-kumo-default"
+		>
+			{walled.line}
+		</p>
+	);
+
+	const subscribe =
+		walled.onSubscribe === undefined ? null : (
+			<DockButton tone="primary" onClick={walled.onSubscribe}>
+				Subscribe
+			</DockButton>
+		);
+
+	return (
+		<div className={SURFACE}>
+			{phone ? (
+				<>
+					{line}
+					{comments === undefined ? null : <Hint>{comments}</Hint>}
+					{subscribe === null ? null : <div className="flex">{subscribe}</div>}
+				</>
+			) : (
+				<div className="flex flex-wrap items-center gap-2">
+					{line}
+					{subscribe}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** The dock with the ask's moves, fitted to its width on a wide screen (`useFit`). */
+function MovesDock({
+	phone,
+	error,
+	field,
+	aside,
+	comments,
+	children,
+}: DockProps & { readonly phone: boolean }) {
+	const dock = useRef<HTMLDivElement | null>(null);
+	const row = useRef<HTMLDivElement | null>(null);
+	useFit(dock, row, !phone);
+	const beside = aside ?? comments;
+	const hint = beside === undefined || beside === null ? null : <Hint>{beside}</Hint>;
+
+	return (
+		<div ref={dock} className={SURFACE}>
+			<SendError error={error} />
+			{field}
+			{phone ? (
+				<>
+					{hint}
+					<div className="flex flex-wrap gap-2">{children}</div>
+				</>
+			) : (
+				<div className="flex flex-wrap items-center gap-2">
+					{hint ?? <div className="flex-1" />}
+					<div
+						ref={row}
+						className="flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
+					>
+						{children}
+					</div>
+				</div>
+			)}
+		</div>
 	);
 }

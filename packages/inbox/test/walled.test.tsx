@@ -1,0 +1,534 @@
+import { RegistryProvider } from "@effect/atom-react";
+import { UNSHARED } from "@loopbacktools/client";
+import type { Actor, Ask, AskRef, InboxState, ReplyBody } from "@loopbacktools/client";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Effect, Stream } from "effect";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { draftKey } from "../src/drafts.ts";
+import { Inbox, InboxProvider } from "../src/index.ts";
+import type { InboxClient, Walled } from "../src/index.ts";
+import { noAudience, stamped } from "./host.tsx";
+
+const ADA: Actor = { id: "person-1", name: "Ada" };
+
+/** Hosted's words for a workspace past its plan's limit, as the inbox draws them, unchanged. */
+const LINE = "Your agents can't reach you until Monday, when this week's limit resets.";
+
+const at = new Date(Date.now() - 5 * 60_000).toISOString();
+
+const common = {
+	version: 1,
+	status: "awaiting_human" as const,
+	waiting: true,
+	project: "billing-api",
+	owner: ADA.id,
+	...stamped(ADA.id),
+	thread: [],
+	createdAt: at,
+	updatedAt: at,
+};
+
+/** A question answered in the person's own words: its one box is the dock's. */
+const question: Ask = {
+	...common,
+	id: "q",
+	kind: "question",
+	prompt: { questions: [{ question: "Which region should the queue run in?" }] },
+};
+
+/** A question whose one choice, picked, is the answer: picking it sends it. */
+const choosing: Ask = {
+	...common,
+	id: "c",
+	kind: "question",
+	prompt: {
+		questions: [
+			{ question: "Which Postgres host?", options: [{ label: "Neon" }, { label: "Supabase" }] },
+		],
+	},
+};
+
+const permission: Ask = {
+	...common,
+	id: "p",
+	kind: "question",
+	...stamped(ADA.id, UNSHARED, ADA.id, true),
+	prompt: {
+		questions: [{ question: "Run it?", options: [{ label: "Allow" }, { label: "Deny" }] }],
+	},
+	permission: { tool: "Bash", input: JSON.stringify({ command: "ls" }), cwd: "/work" },
+};
+
+const action: Ask = {
+	...common,
+	id: "a",
+	kind: "action",
+	prompt: { title: "Add the Stripe key", steps: "1. Open the dashboard.\n2. Add the key.\n" },
+};
+
+const review: Ask = {
+	...common,
+	id: "r",
+	kind: "review",
+	plan: false,
+	prompt: {
+		title: "Keep the old routes?",
+		content: [
+			{
+				type: "markdown",
+				filename: "docs/routes.md",
+				text: "Keep the old routes for a week, then remove them.",
+			},
+		],
+	},
+};
+
+const plan: Ask = {
+	...common,
+	id: "pl",
+	kind: "review",
+	plan: true,
+	...stamped(ADA.id, UNSHARED, ADA.id, true),
+	prompt: { title: "Plan: queues", content: [{ type: "markdown", text: "# Plan\n\nDo it." }] },
+};
+
+/** An update its agent follows: a question back goes to it. */
+const update: Ask = {
+	...common,
+	id: "u",
+	kind: "update",
+	prompt: { title: "Deployed to staging" },
+};
+
+/**
+ * Each kind of ask the person answers, with the move that sends what they wrote in the dock's box
+ * once the wall lifts, as the dock makes it the main one, and what that sends.
+ */
+const KINDS: ReadonlyArray<
+	readonly [name: string, ask: Ask, move: string, outcome: ReplyBody["outcome"]]
+> = [
+	["question", question, "Send", "answered"],
+	["permission prompt", permission, "Deny", "answered"],
+	["action", action, "Done", "done"],
+	["review", review, "Request changes", "changes_requested"],
+	["plan", plan, "Keep planning", "changes_requested"],
+	["update", update, "Ask back", "follow_up"],
+];
+
+/** Every move that sends a reply, on any kind, by the words it is named by. */
+const REPLY =
+	/^(Send|Approve|Request changes|Keep planning|Allow|Deny|Done|Can't do this|Got it|Ask back|Dismiss|Discard your note)\b/;
+
+/** A space as its client sees it: the asks it holds, and every reply and snooze sent to it. */
+const space = (open: ReadonlyArray<Ask>) => {
+	const replies: Array<{ readonly ask: string; readonly reply: ReplyBody }> = [];
+	const snoozes: Array<{ readonly ask: string; readonly until: string | null }> = [];
+	const state: InboxState = { status: "live", open: [...open], recent: [], heard: new Map() };
+	const find = (ref: AskRef): Ask => open.find((ask) => ask.id === ref.id) ?? question;
+
+	const client: InboxClient = {
+		...noAudience,
+		baseUrl: "http://loopback.test",
+		whoami: Effect.succeed({ space: "acme", actor: ADA, credential: "person" }),
+		snapshot: Effect.die("unused"),
+		ask: () => Effect.die("unused"),
+		list: () => Effect.die("unused"),
+		reply: (ref, reply) =>
+			Effect.sync(() => {
+				replies.push({ ask: ref.id, reply });
+
+				return { ...find(ref), status: "closed" as const };
+			}),
+		snooze: (ref, until) =>
+			Effect.sync(() => {
+				snoozes.push({ ask: ref.id, until });
+
+				return { ...find(ref), snoozedUntil: until };
+			}),
+		wake: (ref) =>
+			Effect.sync(() => {
+				snoozes.push({ ask: ref.id, until: null });
+
+				return find(ref);
+			}),
+		archive: () => Effect.die("unused"),
+		unarchive: () => Effect.die("unused"),
+		file: () => Effect.die("unused"),
+		agentSignIn: Effect.die("unused"),
+		events: Stream.empty,
+		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
+		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+	};
+
+	return { client, replies, snoozes };
+};
+
+/** The inbox with `ask` open, as a host keeps it, walled while `walled` says. */
+function Opened({ ask, walled }: { readonly ask: AskRef; readonly walled: Walled | undefined }) {
+	const [selected, setSelected] = useState<AskRef | null>(ask);
+
+	return (
+		<Inbox
+			selected={selected}
+			onSelect={setSelected}
+			hrefFor={(each) => `/w/acme/asks/${each.id}`}
+			{...(walled === undefined ? {} : { walled })}
+		/>
+	);
+}
+
+/**
+ * Opens `ask` in a host's inbox, walled as `walled` says. `wall` hands the inbox another `walled`,
+ * as hosted does when the person subscribes or the week resets: `undefined` lifts the wall.
+ */
+const show = (ask: Ask, walled?: Walled, open: ReadonlyArray<Ask> = [ask]) => {
+	const { client, replies, snoozes } = space(open);
+
+	const tree = (now: Walled | undefined) => (
+		<RegistryProvider>
+			<InboxProvider client={client}>
+				<div style={{ height: 800 }}>
+					<Opened ask={{ id: ask.id, owner: ask.owner }} walled={now} />
+				</div>
+			</InboxProvider>
+		</RegistryProvider>
+	);
+
+	const view = render(tree(walled));
+
+	return { replies, snoozes, wall: (now: Walled | undefined) => view.rerender(tree(now)) };
+};
+
+/** The reply dock, docked over the open ask. */
+const dock = (): HTMLElement => {
+	const found = document.querySelector<HTMLElement>(".surface-dock");
+
+	if (found === null) {
+		throw new Error("No dock is drawn.");
+	}
+
+	return found;
+};
+
+/** The dock's buttons, by their names. */
+const dockButtons = () =>
+	within(dock())
+		.queryAllByRole("button")
+		.map((button) => button.textContent);
+
+/** The row an ask is listed in. */
+const row = (ask: AskRef): HTMLElement => {
+	const found = document.querySelector<HTMLElement>(`nav a[href="/w/acme/asks/${ask.id}"]`);
+
+	if (found === null) {
+		throw new Error(`No row lists ${ask.id}.`);
+	}
+
+	return found;
+};
+
+/** Whatever on the page sends a reply, by its name. */
+const replyMoves = () =>
+	screen.queryAllByRole("button").filter((button) => REPLY.test(button.textContent ?? ""));
+
+/** The open ask's heading, once it is drawn: a plan's own markdown may head it again. */
+const opened = async (): Promise<HTMLElement | undefined> =>
+	(await screen.findAllByRole("heading", { level: 1 }))[0];
+
+/** A screen too narrow for the list and an ask side by side, as a phone's is. */
+const phone = () =>
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: false,
+		media: query,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+	}));
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
+	it("reads as it does, in the list and opened, with the wall's line and Subscribe for its moves", async () => {
+		const user = userEvent.setup();
+		const onSubscribe = vi.fn<() => void>();
+		const { replies } = show(ask, { line: LINE, onSubscribe });
+		expect(await opened()).toBeVisible();
+		expect(
+			within(screen.getByRole("navigation", { name: "Asks" })).getAllByRole("link"),
+		).toHaveLength(1);
+		// Said as it appears, and nothing else of the dock's: no hint, no box, no failure.
+		expect(within(dock()).getByRole("status")).toHaveTextContent(LINE);
+		expect(dock().textContent).toBe(`${LINE}Subscribe`);
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		expect(within(dock()).queryByRole("textbox")).toBeNull();
+		expect(replyMoves()).toEqual([]);
+		await user.click(within(dock()).getByRole("button", { name: "Subscribe" }));
+		expect(onSubscribe).toHaveBeenCalledOnce();
+		expect(replies).toEqual([]);
+	});
+
+	it("offers only the line to someone who may not subscribe", async () => {
+		show(ask, { line: LINE });
+		await opened();
+		expect(dock().textContent).toBe(LINE);
+		expect(dockButtons()).toEqual([]);
+		expect(replyMoves()).toEqual([]);
+	});
+
+	it("sends nothing on ⌘↵, with words drafted that the keys would send", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(ask);
+		await opened();
+		await user.type(within(dock()).getByRole("textbox"), "Hold on");
+		wall({ line: LINE, onSubscribe: () => {} });
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await user.keyboard("{Control>}{Enter}{/Control}");
+		expect(replies).toEqual([]);
+		expect(within(dock()).getByText(LINE)).toBeVisible();
+	});
+
+	it("snoozes, and wakes, while walled", async () => {
+		const user = userEvent.setup();
+		const { snoozes, replies } = show(ask, { line: LINE, onSubscribe: () => {} });
+		await opened();
+		expect(within(dock()).getByText(LINE)).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Snooze" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^In an hour/ }));
+		await waitFor(() => expect(snoozes).toEqual([{ ask: ask.id, until: expect.any(String) }]));
+		cleanup();
+
+		const snoozed = { ...ask, snoozedUntil: new Date(Date.now() + 3_600_000).toISOString() };
+		const again = show(snoozed, { line: LINE, onSubscribe: () => {} });
+		await opened();
+		expect(within(dock()).getByText(LINE)).toBeVisible();
+		await user.click(screen.getByRole("button", { name: /^Until / }));
+		await user.click((await screen.findAllByRole("menuitem"))[0]!);
+		await waitFor(() => expect(again.snoozes).toEqual([{ ask: ask.id, until: null }]));
+		expect([...replies, ...again.replies]).toEqual([]);
+	});
+
+	it("keeps what the person wrote while walled, and gives the moves back with it once the wall lifts", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(ask);
+		await opened();
+		await user.type(within(dock()).getByRole("textbox"), "Use eu-west, please");
+		wall({ line: LINE, onSubscribe: () => {} });
+		expect(within(dock()).queryByRole("textbox")).toBeNull();
+		expect(replyMoves()).toEqual([]);
+		// The week resets, or the person subscribes: the dock comes back, nothing reloaded.
+		wall(undefined);
+		expect(within(dock()).getByRole("textbox")).toHaveValue("Use eu-west, please");
+		expect(within(dock()).queryByText(LINE)).toBeNull();
+		await user.click(within(dock()).getByRole("button", { name: move }));
+		await waitFor(() => expect(replies).toHaveLength(1));
+		expect(replies[0]?.reply.outcome).toBe(outcome);
+		expect(JSON.stringify(replies[0]?.reply)).toContain("Use eu-west, please");
+	});
+
+	it("keeps it through going to another ask and back behind the wall", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(ask, undefined, [ask, choosing]);
+		await opened();
+		await user.type(within(dock()).getByRole("textbox"), "Use eu-west, please");
+		wall({ line: LINE, onSubscribe: () => {} });
+		await user.click(row(choosing));
+		expect(await screen.findByRole("button", { name: /Neon/ })).toBeVisible();
+		await user.click(row(ask));
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Neon/ })).toBeNull());
+		expect(dock().textContent).toBe(`${LINE}Subscribe`);
+		wall(undefined);
+		expect(within(dock()).getByRole("textbox")).toHaveValue("Use eu-west, please");
+		expect(replies).toEqual([]);
+	});
+
+	it("draws the line and Subscribe on a phone, at a thumb's size, with no moves", async () => {
+		phone();
+		const user = userEvent.setup();
+		const onSubscribe = vi.fn<() => void>();
+		show(ask, { line: LINE, onSubscribe });
+		expect(await opened()).toBeVisible();
+		// Said as it appears, and nothing else of the dock's: no hint, no box, no failure.
+		expect(within(dock()).getByRole("status")).toHaveTextContent(LINE);
+		expect(dock().textContent).toBe(`${LINE}Subscribe`);
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		expect(within(dock()).getByRole("button", { name: "Subscribe" })).toHaveClass("h-11");
+		expect(replyMoves()).toEqual([]);
+		await user.click(within(dock()).getByRole("button", { name: "Subscribe" }));
+		expect(onSubscribe).toHaveBeenCalledOnce();
+	});
+});
+
+describe("a walled workspace's question with choices", () => {
+	it("keeps a pick as a pick, sending nothing, and sends it with Send once the wall lifts", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(choosing, { line: LINE, onSubscribe: () => {} });
+		await user.click(await screen.findByRole("button", { name: /Neon/ }));
+		expect(screen.getByRole("button", { name: /Neon/ })).toHaveAttribute("aria-pressed", "true");
+		// A digit picks as a click does: a pick, kept.
+		await user.keyboard("2");
+		expect(screen.getByRole("button", { name: /Supabase/ })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+		expect(replies).toEqual([]);
+		wall(undefined);
+		await user.click(within(dock()).getByRole("button", { name: "Send" }));
+		await waitFor(() => expect(replies).toHaveLength(1));
+		expect(replies[0]?.reply).toMatchObject({
+			outcome: "answered",
+			answers: [{ question: "1", selected: ["Supabase"] }],
+		});
+	});
+});
+
+describe("a walled workspace's review", () => {
+	it("takes a comment as a draft, which goes with Request changes once the wall lifts", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(review, { line: LINE, onSubscribe: () => {} });
+		(await screen.findByRole("button", { name: "Comment on docs/routes.md" })).focus();
+		await user.keyboard("{Enter}");
+		await user.keyboard("A week is too short.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		expect(screen.getByText("A week is too short.")).toBeVisible();
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		expect(replies).toEqual([]);
+		wall(undefined);
+		expect(within(dock()).getByText("1 comment")).toBeVisible();
+		await user.click(within(dock()).getByRole("button", { name: "Request changes" }));
+		await waitFor(() => expect(replies).toHaveLength(1));
+		expect(replies[0]?.reply).toMatchObject({
+			outcome: "changes_requested",
+			notes: [{ on: { block: 1 }, text: "A week is too short." }],
+		});
+	});
+
+	it("keeps a phone's way to its comments beside the line", async () => {
+		phone();
+		const user = userEvent.setup();
+		show(review, { line: LINE, onSubscribe: () => {} });
+		(await screen.findByRole("button", { name: "Comment on docs/routes.md" })).focus();
+		await user.keyboard("{Enter}");
+		await user.keyboard("A week is too short.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		expect(dockButtons()).toEqual(["1 comment", "Subscribe"]);
+		await user.click(within(dock()).getByRole("button", { name: "1 comment" }));
+		expect(
+			within(screen.getByRole("dialog", { name: "Comments" })).getByText("A week is too short."),
+		).toBeVisible();
+	});
+});
+
+describe("a walled workspace's update", () => {
+	it("draws the wall over the step that asks before Got it drops a note, keeping the note", async () => {
+		const user = userEvent.setup();
+		// A note written while the agent followed it; the agent follows no longer.
+		const unfollowed = { ...update, waiting: false };
+		localStorage.setItem(draftKey(ADA.id, unfollowed, "comment"), JSON.stringify("Which bucket?"));
+		const { replies, wall } = show(unfollowed);
+		await user.click(await screen.findByRole("button", { name: "Got it" }));
+		expect(screen.getByRole("button", { name: "Discard your note" })).toBeVisible();
+		wall({ line: LINE, onSubscribe: () => {} });
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		expect(screen.queryByRole("button", { name: "Discard your note" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		wall(undefined);
+		expect(within(dock()).getByRole("textbox")).toHaveValue("Which bucket?");
+		expect(replies).toEqual([]);
+	});
+});
+
+describe("⌘↵ behind the wall", () => {
+	it("takes no step of the dock's either, so none is there once the wall lifts", async () => {
+		const user = userEvent.setup();
+		const unfollowed = { ...update, waiting: false };
+		localStorage.setItem(draftKey(ADA.id, unfollowed, "comment"), JSON.stringify("Which bucket?"));
+		const { replies, wall } = show(unfollowed, { line: LINE, onSubscribe: () => {} });
+		await opened();
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		wall(undefined);
+		expect(await screen.findByRole("button", { name: "Got it" })).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Discard your note" })).toBeNull();
+		expect(within(dock()).getByRole("textbox")).toHaveValue("Which bucket?");
+		expect(replies).toEqual([]);
+	});
+});
+
+describe("a walled workspace's action", () => {
+	it("keeps the steps ticked before the wall and behind it", async () => {
+		const user = userEvent.setup();
+
+		const steps: Ask = {
+			...action,
+			prompt: {
+				title: "Add the Stripe key",
+				steps: "- [ ] Open the dashboard.\n- [ ] Add the key.\n",
+			},
+		};
+
+		const { replies, wall } = show(steps);
+		await opened();
+		const [first, second] = screen.getAllByRole("checkbox");
+		await user.click(first!);
+		wall({ line: LINE, onSubscribe: () => {} });
+		expect(dockButtons()).toEqual(["Subscribe"]);
+		expect(first).toBeChecked();
+		await user.click(second!);
+		expect(second).toBeChecked();
+		wall(undefined);
+		expect(within(dock()).getByText("2 of 2 steps ticked")).toBeVisible();
+		expect(replies).toEqual([]);
+	});
+});
+
+describe("a walled workspace's ask on the agent's move", () => {
+	it("draws the line in place of Dismiss", async () => {
+		const { replies } = show({ ...question, status: "awaiting_agent" }, { line: LINE });
+		await opened();
+		expect(dock().textContent).toBe(LINE);
+		expect(dockButtons()).toEqual([]);
+		expect(replyMoves()).toEqual([]);
+		expect(replies).toEqual([]);
+	});
+});
+
+describe("a walled workspace's ask this page can't show", () => {
+	const unknown: Ask = {
+		kind: "unknown",
+		was: "poll",
+		id: "x",
+		owner: ADA.id,
+		...stamped(ADA.id),
+		status: "awaiting_human",
+		waiting: true,
+		createdAt: at,
+		updatedAt: at,
+	};
+
+	it("draws the line and Subscribe in place of Dismiss", async () => {
+		const user = userEvent.setup();
+		const onSubscribe = vi.fn<() => void>();
+		show(unknown, { line: LINE, onSubscribe });
+		expect(await screen.findByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveTextContent(LINE);
+		expect(replyMoves()).toEqual([]);
+		await user.click(screen.getByRole("button", { name: "Subscribe" }));
+		expect(onSubscribe).toHaveBeenCalledOnce();
+	});
+
+	it("draws the line alone for someone who may not subscribe, and Dismiss again once the wall lifts", async () => {
+		const { wall } = show(unknown, { line: LINE });
+		expect(await screen.findByText(LINE)).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
+		expect(replyMoves()).toEqual([]);
+		wall(undefined);
+		expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+	});
+});

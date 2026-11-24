@@ -188,6 +188,15 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   card at the ask's width that takes the screen on a phone, with the way back to the list. `banner`
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
+- `Inbox`'s `walled` (a `Walled`) is your wall over the workspace's replies, while it is past its
+  plan's limit and Loopback refuses its agents' calls, so none could collect a reply. Every ask reads,
+  snoozes and wakes as ever, but nothing is sent: each dock's box and moves, on every kind, give way to
+  `line`, your own words on the plan and when it resets, and to a Subscribe button that calls
+  `onSubscribe`, where you give it (an owner's, say; anyone else reads the line alone). ⌘↵ presses
+  nothing, and a choice whose pick would send it is kept as a pick. What the person writes, picks,
+  ticks or comments on a review is kept, and a phone's way to a review's comments stays. Hand over
+  another `walled`, or none, and each dock is back as it was, with their drafts in it and nothing to
+  reload. Left out, as a self-hosted Loopback leaves it, nothing is walled.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
   title counts what needs them, as Your turn lists it (`needsYou`): no snoozed ask. A new ask raises
   a notification while they're looking elsewhere, in another tab or another app; clicking it opens

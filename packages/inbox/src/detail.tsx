@@ -15,7 +15,7 @@ import {
 import type { ReactNode } from "react";
 import { askKey, isPermission, isPlan, turnOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
+import { FocusTaken, ShownAsk, useClient, useNavigation, WalledContext } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
@@ -33,7 +33,8 @@ const nothing = () => {};
 
 /**
  * An ask the inbox could not draw, with the moves still open to the person: dismissing it, and, for
- * one sent by a newer version of Loopback than this page, reloading to see it.
+ * one sent by a newer version of Loopback than this page, reloading to see it. While the workspace is
+ * walled (`Walled`), the wall's line, and Subscribe where the host offers it, stand in for Dismiss.
  */
 function CannotShow({
 	ask,
@@ -47,7 +48,8 @@ function CannotShow({
 }) {
 	const { onSelect } = useNavigation();
 	// Dismissed only by someone the ask says may: one of a kind this page can't read may not say.
-	const dismissable = useMoves(ask).dismiss;
+	const dismissable = useMoves(ask).dismiss && ask.status !== "closed";
+	const walled = use(WalledContext);
 	const client = useClient();
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
@@ -97,6 +99,11 @@ function CannotShow({
 					description={failed}
 				/>
 			)}
+			{dismissable && walled !== null ? (
+				<p role="status" className="text-[15px] leading-[22px] text-kumo-default">
+					{walled.line}
+				</p>
+			) : null}
 			<div className="flex gap-2">
 				{newer ? (
 					<Button
@@ -109,7 +116,7 @@ function CannotShow({
 						Reload
 					</Button>
 				) : null}
-				{ask.status === "closed" || !dismissable ? null : (
+				{!dismissable ? null : walled === null ? (
 					<Button
 						className="w-fit"
 						variant="ghost"
@@ -119,6 +126,10 @@ function CannotShow({
 						onClick={() => void dismiss()}
 					>
 						Dismiss
+					</Button>
+				) : walled.onSubscribe === undefined ? null : (
+					<Button className="w-fit" variant="primary" size="lg" onClick={walled.onSubscribe}>
+						Subscribe
 					</Button>
 				)}
 			</div>

@@ -324,7 +324,7 @@ function PlanDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={dockAside({ ...props, count: verdicts.count })}
+			{...dockAside({ ...props, count: verdicts.count })}
 			field={
 				<DockField
 					ref={box}

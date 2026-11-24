@@ -18,3 +18,9 @@ To see the tab's count and a notification, turn notifications on with the bell, 
 `loopbackPlayground.raise(10)` in the browser's console, and switch to another tab or app: an agent
 asks something new ten seconds later. It's dark, as Loopback is; `?mode=light` shows the light
 theme.
+
+To see a walled workspace, as hosted walls one past its plan's limit, open the playground with
+`?walled` (an owner's, with Subscribe) or `?walled=member` (the line alone), or run
+`loopbackPlayground.wall("owner")` or `loopbackPlayground.wall("member")` in the console. Every ask's
+moves give way to the wall's line; Subscribe, or `loopbackPlayground.lift()`, lifts it, and the dock
+comes back with what was written in it.

@@ -6,6 +6,7 @@ export {
 	useClient,
 	useInbox,
 	useSidebar,
+	type Walled,
 } from "./context.tsx";
 
 export { askKey, headline, type KnownAsk } from "./asks.ts";

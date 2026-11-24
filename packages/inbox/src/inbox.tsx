@@ -15,8 +15,9 @@ import {
 	TellAsk,
 	useClient,
 	useInbox,
+	WalledContext,
 } from "./context.tsx";
-import type { InboxClient, InboxNavigation, SearchFrom, SearchState } from "./context.tsx";
+import type { InboxClient, InboxNavigation, SearchFrom, SearchState, Walled } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
@@ -104,6 +105,10 @@ function FoldButton({
  * or folded to a rail of icons. `header` sits at the top of the list and `footer` at its foot: the
  * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
  * on the rail. On a phone the list and the ask take the screen in turn.
+ *
+ * `walled` is the host's wall over the workspace's replies while it is past its plan's limit
+ * (`Walled`): every ask's dock draws its line, and Subscribe where it offers one, in place of its
+ * box and moves. A new `walled`, or none, puts the dock back, with whatever the person wrote in it.
  */
 export function Inbox({
 	selected: picked,
@@ -113,6 +118,7 @@ export function Inbox({
 	footer,
 	banner,
 	main,
+	walled,
 }: InboxNavigation & {
 	readonly header?: ReactNode;
 	readonly footer?: ReactNode;
@@ -123,6 +129,8 @@ export function Inbox({
 	readonly banner?: ReactNode;
 	/** A page of the host's own, open beside the list in place of an ask: drawn in a `Sheet`. */
 	readonly main?: ReactNode;
+	/** The host's wall over every reply, while the workspace is past its plan's limit. */
+	readonly walled?: Walled;
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const everything = useInbox();
@@ -472,7 +480,12 @@ export function Inbox({
 											<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
 												<TellAsk value={tell}>
 													<SnoozedHome value={(ask) => home(ask, choice)}>
-														<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
+														<WalledContext value={walled ?? null}>
+															<AskDetail
+																ask={selected}
+																onReplied={() => advance(selected, choice)}
+															/>
+														</WalledContext>
 													</SnoozedHome>
 												</TellAsk>
 											</HitsContext>

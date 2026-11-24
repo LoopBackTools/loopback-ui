@@ -897,6 +897,43 @@ describe("a deployment's cover", () => {
 	});
 });
 
+describe("a deployment's wall over a workspace's replies", () => {
+	const LINE = "Your agents can't reach you until Monday.";
+
+	it("puts its line and Subscribe in the open ask's dock, in place of its moves, until it lifts", async () => {
+		const user = userEvent.setup();
+		const onSubscribe = vi.fn<() => void>();
+
+		const wall = held<{ line: string; onSubscribe: () => void } | undefined>({
+			line: LINE,
+			onSubscribe,
+		});
+
+		const asked: Array<string> = [];
+
+		const extensions: Extensions = {
+			useWalled: (workspace) => {
+				asked.push(workspace);
+
+				return wall.use();
+			},
+		};
+
+		open(deployment({ extensions }).options, "/w/acme/asks/acme-1?owner=ada");
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		expect(screen.getByText(LINE)).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^(Send|Ask back|Dismiss)/ })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Subscribe" }));
+		expect(onSubscribe).toHaveBeenCalledOnce();
+		expect(new Set(asked)).toEqual(new Set(["acme"]));
+		// Subscribed: the moves come back, nothing reloaded.
+		act(() => wall.set(undefined));
+		expect(await screen.findByRole("button", { name: /^Send/ })).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
+	});
+});
+
 describe("the kind of credential someone signs in with", () => {
 	it("refuses an agent's credential in neutral words where the deployment gives none of its own", async () => {
 		const user = userEvent.setup();
