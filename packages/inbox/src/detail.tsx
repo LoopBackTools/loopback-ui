@@ -4,6 +4,7 @@ import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/rea
 import { Cause, Effect, Exit } from "effect";
 import {
 	Component,
+	use,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -22,6 +23,7 @@ import { PlanView } from "./kinds/plan.tsx";
 import { QuestionView } from "./kinds/question.tsx";
 import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
+import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
 import { useMoves } from "./people.tsx";
 import { FailureContext } from "./send.ts";
@@ -302,6 +304,54 @@ const keepPlace = (within: Element, scroller: HTMLElement, place: Place): void =
 };
 
 /**
+ * What scrolls an ask's view: the nearest element around its card that scrolls up and down, the
+ * inbox's `main`, or beside a review's comments the card's own column.
+ */
+const scrollerFor = (box: Element): HTMLElement | null => {
+	const card = box.querySelector("article") ?? box.firstElementChild;
+
+	return card === null ? null : scrollerOf(card);
+};
+
+/** The moves that say the person is scrolling for themselves. */
+const SCROLLING = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Holds `scroller` at where `at` says, as what it scrolls finishes laying out (a picture, a diagram
+ * or a highlighted block of code that loads late moves what is under it), until the person scrolls
+ * for themselves or a second and a half has passed. Returns what stops it.
+ */
+const settle = (scroller: HTMLElement, at: () => number): (() => void) => {
+	const put = () => {
+		scroller.scrollTop = at();
+	};
+
+	put();
+	const observer = new ResizeObserver(put);
+
+	for (const child of scroller.children) {
+		observer.observe(child);
+	}
+
+	const stop = () => {
+		observer.disconnect();
+		clearTimeout(timer);
+
+		for (const move of SCROLLING) {
+			scroller.removeEventListener(move, stop);
+		}
+	};
+
+	const timer = setTimeout(stop, 1500);
+
+	for (const move of SCROLLING) {
+		scroller.addEventListener(move, stop, { passive: true });
+	}
+
+	return stop;
+};
+
+/**
  * Notes where the person's focus is as the view it is drawn with is let go: its layout effect's
  * cleanup runs while that view, and the focus in it, are still on the page.
  */
@@ -321,11 +371,47 @@ function Leaving({ onLeave }: { readonly onLeave: () => void }) {
  * until the person clicks or focuses something, so a key typed meanwhile, a digit above all, answers
  * nothing.
  */
-function KeepsFocus({ turn, children }: { readonly turn: string; readonly children: ReactNode }) {
+function KeepsFocus({
+	askAt,
+	turn,
+	children,
+}: {
+	/** The ask's key, which its place is kept by for the page. */
+	readonly askAt: string;
+	readonly turn: string;
+	readonly children: ReactNode;
+}) {
 	const boxRef = useRef<HTMLDivElement | null>(null);
 	const heldRef = useRef<Held | "elsewhere" | null>(null);
 	const placeRef = useRef<{ readonly scroller: HTMLElement; readonly place: Place } | null>(null);
 	const takenRef = useRef(false);
+	const memory = use(PageMemoryContext);
+	// The turn drawn now, for the place kept as the ask is let go.
+	const turnRef = useRef(turn);
+	useLayoutEffect(() => {
+		turnRef.current = turn;
+	}, [turn]);
+
+	// Coming back to an ask on the turn it was left at finds it scrolled where it was; leaving it keeps
+	// where it is scrolled to, for the page.
+	useLayoutEffect(() => {
+		const box = boxRef.current;
+		const scroller = box === null ? null : scrollerFor(box);
+		const kept = memory?.places.get(askAt);
+
+		const stop =
+			scroller !== null && kept !== undefined && kept.turn === turnRef.current
+				? settle(scroller, () => kept.top)
+				: undefined;
+
+		return () => {
+			stop?.();
+
+			if (scroller !== null && scroller.isConnected) {
+				memory?.places.set(askAt, { top: scroller.scrollTop, turn: turnRef.current });
+			}
+		};
+	}, [askAt, memory]);
 
 	const note = useCallback(() => {
 		const box = boxRef.current;
@@ -407,7 +493,7 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
 
 	return (
-		<KeepsFocus turn={turn}>
+		<KeepsFocus askAt={askKey(ask)} turn={turn}>
 			<Turn ask={ask} turn={turn} onReplied={onReplied} />
 		</KeepsFocus>
 	);

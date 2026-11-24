@@ -25,7 +25,7 @@ import {
 	fit,
 	useSendKey,
 } from "../dock.tsx";
-import { keptText, useDraft, useDraftKey } from "../drafts.ts";
+import { keptText, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -34,6 +34,7 @@ import { isJsonObject, isString } from "../guards.ts";
 import { useUpload } from "../review/media.tsx";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
+import { parseJson } from "../json.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { buttonTone } from "../tone.ts";
 
@@ -45,6 +46,24 @@ export interface AnswerDraft {
 
 /** Every question's draft answer, by its `questionKey`. */
 export type AnswerDrafts = Readonly<Record<string, AnswerDraft>>;
+
+/** Which of several questions are folded, and the one the person opened, as kept for the page. */
+interface Opened {
+	readonly folded: ReadonlyArray<string>;
+	readonly chosen: string | null;
+}
+
+/** What was kept of which questions were open; `null` where nothing was, or it reads as nothing. */
+const keptOpened = (kept: Json): Opened | null => {
+	if (!isJsonObject(kept) || !Array.isArray(kept.folded)) {
+		return null;
+	}
+
+	return {
+		folded: kept.folded.filter(isString),
+		chosen: isString(kept.chosen) ? kept.chosen : null,
+	};
+};
 
 const NO_ANSWERS: AnswerDrafts = {};
 const NO_ANSWER: AnswerDraft = { selected: [], text: "" };
@@ -806,12 +825,22 @@ function Answering({
 	};
 
 	// Which of several questions are folded to their answers, and the one the person opened with
-	// Change or a click; otherwise the first not folded is open.
+	// Change or a click; otherwise the first not folded is open. Kept for the page, so going to
+	// another ask and back finds the same question open.
+	const [opened, keepOpened] = usePageDraft(useDraftKey(ask, "open"), keptOpened, null);
+
 	const [folded, setFolded] = useState<ReadonlySet<string>>(
-		() => new Set(keys.filter((key) => answered.has(key))),
+		() => new Set(opened?.folded ?? keys.filter((key) => answered.has(key))),
 	);
 
-	const [chosen, setChosen] = useState<string | null>(null);
+	const [chosen, setChosen] = useState<string | null>(opened?.chosen ?? null);
+	const openedNow = JSON.stringify({ folded: [...folded], chosen });
+
+	useEffect(() => {
+		if (several && openedNow !== JSON.stringify(opened)) {
+			keepOpened(keptOpened(parseJson(openedNow)));
+		}
+	}, [several, openedNow, opened, keepOpened]);
 	const isFolded = (key: string) => folded.has(key) && answered.has(key);
 
 	const open = !several

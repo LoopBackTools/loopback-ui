@@ -8,7 +8,7 @@ import { BODY, Prose } from "../content.tsx";
 import type { Ticks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
-import { keptText, useDraft, useDraftKey } from "../drafts.ts";
+import { keptText, keptYes, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -167,7 +167,8 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	const [ticks, untick] = useTicks(ask);
 	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Whether the dock asks why the person can't: its box then takes the reason, and Send sends it.
-	const [cant, setCant] = useState(false);
+	// Kept for the page, so going to another ask and back finds the dock still asking.
+	const [cant, setCant] = usePageDraft(useDraftKey(ask, "cant"), keptYes, false);
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	// Someone it is shared with says Done or can't only where its audience lets them decide, and

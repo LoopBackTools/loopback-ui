@@ -36,6 +36,9 @@ import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
+import { useDraftKey, usePageDraft } from "../drafts.ts";
+import { isJsonObject, isNumber, isString } from "../guards.ts";
+import type { Json } from "../json.ts";
 import { useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
@@ -280,6 +283,24 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	}
 
 	return body;
+};
+
+/** The comment being written, as kept for the page: `null` where none is, or it was kept unread. */
+const keptComposing = (kept: Json): Composing | null => {
+	if (!isJsonObject(kept) || !isString(kept.key)) {
+		return null;
+	}
+
+	const composing: Types.Mutable<Composing> = {
+		key: kept.key,
+		was: isString(kept.was) ? kept.was : null,
+	};
+
+	if (isNumber(kept.file)) {
+		composing.file = kept.file;
+	}
+
+	return composing;
 };
 
 /**
@@ -647,7 +668,13 @@ export function Commented({
 	const [layout, setLayout] = useReviewLayout(layoutFallback);
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
-	const [composingAt, setComposing] = useState<Composing | null>(null);
+
+	// The comment being written, kept for the page, so going to another ask and back finds it open.
+	const [composingAt, setComposing] = usePageDraft(
+		useDraftKey(ask, "composing"),
+		keptComposing,
+		null,
+	);
 
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,

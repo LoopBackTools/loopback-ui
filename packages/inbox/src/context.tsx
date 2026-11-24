@@ -6,6 +6,7 @@ import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
+import { PageMemoryContext, useHeldMemory } from "./memory.ts";
 import { inboxAtom, updateAtom } from "./state.ts";
 import type { InboxClient } from "./state.ts";
 
@@ -15,7 +16,9 @@ const ClientContext = createContext<InboxClient | null>(null);
 
 /**
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
- * client, for another space or another person, and the inbox follows that one instead.
+ * client, for another space or another person, and the inbox follows that one instead. It holds
+ * what the person drafted and where they were in each ask for as long as it is mounted
+ * (`PageMemory`), so going to another ask and back finds them as they left it.
  */
 export function InboxProvider({
 	client,
@@ -24,7 +27,11 @@ export function InboxProvider({
 	readonly client: InboxClient;
 	readonly children: ReactNode;
 }) {
-	return <ClientContext value={client}>{children}</ClientContext>;
+	return (
+		<PageMemoryContext value={useHeldMemory()}>
+			<ClientContext value={client}>{children}</ClientContext>
+		</PageMemoryContext>
+	);
 }
 
 /** The client the nearest `InboxProvider` holds. */
