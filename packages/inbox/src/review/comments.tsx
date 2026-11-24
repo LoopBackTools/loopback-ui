@@ -463,7 +463,9 @@ export function CommentsColumn({
 	return (
 		<aside
 			aria-labelledby={heading}
-			className="surface-card flex h-full w-[360px] flex-col overflow-hidden"
+			// 360 wide, as A48-0 draws it, and narrower in a narrow window, as at 150% zoom, so the card
+			// beside it keeps room for its dock's moves on two lines.
+			className="surface-card flex h-full w-[clamp(280px,36vw,360px)] flex-col overflow-hidden"
 		>
 			<div className="flex h-16 shrink-0 items-center gap-3 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5">
 				<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">

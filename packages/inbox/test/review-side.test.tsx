@@ -248,7 +248,39 @@ function Routed({ first }: { readonly first: string }) {
 	);
 }
 
+/**
+ * What a window lends the card beside the comments, at `width` CSS pixels: the canvas's padding and
+ * the gaps between the rail, the card and the column (48), the rail (72), and the column, whose width
+ * its class gives as `w-[360px]` or `w-[clamp(<min>px,<vw>vw,<max>px)]`.
+ */
+const cardBeside = (column: HTMLElement, width: number): number => {
+	const fixed = /\bw-\[(\d+)px\]/.exec(column.className);
+	const clamped = /\bw-\[clamp\((\d+)px,(\d+)vw,(\d+)px\)\]/.exec(column.className);
+
+	const taken =
+		fixed === null
+			? clamped === null
+				? Number.NaN
+				: Math.min(
+						Number(clamped[3]),
+						Math.max(Number(clamped[1]), (Number(clamped[2]) / 100) * width),
+					)
+			: Number(fixed[1]);
+
+	return width - 48 - 72 - taken;
+};
+
 describe("a review's comments beside it", () => {
+	// A 1280 window at 150% zoom is 853 CSS pixels wide. Chrome measured a plan's moves there (the
+	// UX-7 report): its second row, Keep planning, Ask back and Dismiss with their two gaps, is 366
+	// wide, and a dock takes 26 of its width for its padding and edge. Beside a 360 column the card
+	// had 373, and the moves wrapped onto three lines.
+	it("gives the card room for a plan's moves on two lines in a 1280 window at 150% zoom", () => {
+		show(secondRound);
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		expect(cardBeside(column, 853) - 26).toBeGreaterThanOrEqual(366);
+	});
+
 	it("opens a review in Side by default", () => {
 		show(secondRound);
 		expect(localStorage.getItem("loopback.review.layout")).toBeNull();
@@ -322,7 +354,8 @@ describe("a review's comments beside it", () => {
 	it("keeps the card 960 wide beside a 360 Comments column with Open and Resolved", () => {
 		show(secondRound);
 		expect(screen.getByRole("article")).toHaveClass("max-w-[960px]");
-		expect(screen.getByRole("complementary", { name: "Comments" })).toHaveClass("w-[360px]");
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		expect(1440 - 48 - 72 - cardBeside(column, 1440)).toBe(360);
 		expect(screen.getByRole("tab", { name: /Open 2/ })).toBeVisible();
 		expect(screen.getByRole("tab", { name: /Resolved 2/ })).toBeVisible();
 	});
