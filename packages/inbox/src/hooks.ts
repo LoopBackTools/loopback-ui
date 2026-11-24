@@ -1,9 +1,9 @@
-import { isSnoozed, needsYou } from "@loopbacktools/client";
+import { isSnoozed } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
-import { askKey, refOf } from "./asks.ts";
+import { askKey, needsYou, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -43,8 +43,8 @@ export const nextAfter = (queue: ReadonlyArray<Ask>, current: AskRef): AskRef | 
 
 /**
  * The ask the inbox shows: the one the person picked, or else the top one that needs them, so
- * something that needs them is never hidden behind a "pick one" screen. Neither an update nor a
- * snoozed ask opens by itself.
+ * something that needs them is never hidden behind a "pick one" screen. A snoozed ask doesn't open
+ * by itself.
  */
 export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): AskRef | null => {
 	if (picked !== null) {

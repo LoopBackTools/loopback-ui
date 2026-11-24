@@ -1,7 +1,6 @@
-import { needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { askKey, headline, refOf } from "./asks.ts";
+import { askKey, headline, needsYou, refOf } from "./asks.ts";
 import { useNow } from "./hooks.ts";
 import { markedText } from "./unseen.tsx";
 
@@ -129,10 +128,10 @@ const raise = (ask: Ask, open: (ask: AskRef) => void): Notification | null => {
 
 /**
  * Keeps the person's attention where it is needed. The tab's title counts what needs them, as Your
- * turn lists it: no update and no snoozed ask. The page's icon is the deployment's, left alone, as a
- * count drawn on a tab's icon is too small to read. A new ask raises a notification while they're
- * looking elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no
- * longer needs them, answered here or anywhere else, its notification goes. A snoozed ask counts and
+ * turn lists it: no snoozed ask. The page's icon is the deployment's, left alone, as a count drawn on
+ * a tab's icon is too small to read. A new ask raises a notification while they're looking
+ * elsewhere, in another tab or another app, and clicking it opens the ask; once the ask no longer
+ * needs them, answered here or anywhere else, its notification goes. A snoozed ask counts and
  * notifies the moment it wakes (`useNow`).
  */
 export const useAttention = (inbox: InboxState, notify: boolean, open: (ask: AskRef) => void) => {

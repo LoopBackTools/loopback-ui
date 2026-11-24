@@ -189,10 +189,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsYou`): no update to read and no snoozed
-  ask. A new ask raises a notification while they're looking elsewhere, in another tab or another
-  app; clicking it opens the ask, and it goes once the ask no longer needs them. A snoozed ask counts
-  and notifies the moment it wakes. A browser that only notifies through a service worker, as Chrome
+  title counts what needs them, as Your turn lists it (`needsYou`): no snoozed ask. A new ask raises
+  a notification while they're looking elsewhere, in another tab or another app; clicking it opens
+  the ask, and it goes once the ask no longer needs them. A snoozed ask counts and notifies the
+  moment it wakes. A browser that only notifies through a service worker, as Chrome
   on Android does, gets the title alone. `useNotifications()` asks the browser's permission once,
   remembers the person's choice, and says when the browser has blocked notifications, which only its
   settings can undo.

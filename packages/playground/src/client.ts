@@ -4,7 +4,7 @@ import {
 	cursorOf,
 	foldNotes,
 	isNewer,
-	needsYou,
+	isSnoozed,
 	PAGE_SIZE,
 	positionOf,
 	problem,
@@ -520,7 +520,12 @@ export const playgroundClient = (
 		setAudience,
 	};
 
-	const waiting = () => inboxOf().open.filter((ask) => needsYou(ask, Date.now())).length;
+	// Your turn's rule: the person's move, and not snoozed, an update among them. The client vendored
+	// here still leaves updates out of its `needsYou`, as the inbox's own rule says.
+	const waiting = () =>
+		inboxOf().open.filter((ask) => ask.status === "awaiting_human" && !isSnoozed(ask, Date.now()))
+			.length;
+
 	const listeners = new Set<() => void>();
 
 	const onChange = (listener: () => void) => {

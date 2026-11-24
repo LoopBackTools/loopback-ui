@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
-import { make } from "@loopbacktools/client";
 import type { Ask, InboxState, Reply, UpdateAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { markAllRead } from "../src/kinds/update.tsx";
 import { AskList } from "../src/list.tsx";
 import { Host, READER, stamped } from "./host.tsx";
 
@@ -385,13 +383,6 @@ describe("a progress update", () => {
 	});
 });
 
-const unread = (id: string, version: number): UpdateAsk => ({
-	...retries,
-	id,
-	version,
-	prompt: { title: `Update ${id}` },
-});
-
 const inbox = (open: Array<Ask>): InboxState => ({
 	status: "live",
 	open,
@@ -404,68 +395,12 @@ const ReadByOwner = ({ children }: { readonly children: ReactNode }) => (
 	<Host reader={READER}>{children}</Host>
 );
 
-describe("the Updates section", () => {
-	const question: Ask = {
-		id: "q-region",
-		kind: "question",
-		version: 1,
-		status: "awaiting_human",
-		waiting: true,
-		project: "billing-api",
-		owner: "person-1",
-		...stamped("person-1"),
-		thread: [],
-		createdAt: minutesAgo(5),
-		updatedAt: minutesAgo(5),
-		prompt: { questions: [{ question: "Which region first?" }] },
-	};
-
-	it("marks every unread update read from its section", async () => {
-		const user = userEvent.setup();
-		render(
-			<AskList inbox={inbox([unread("u1", 1), question, unread("u2", 4)])} selected={null} />,
-			{
-				wrapper: ReadByOwner,
-			},
-		);
-		await user.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(sent.map((s) => [s.url.match(/asks\/([^/]+)\/reply/)?.[1], s.reply])).toEqual([
-			["u1", { outcome: "read", version: 1 }],
-			["u2", { outcome: "read", version: 4 }],
-		]);
-	});
-
+describe("an update in Your turn", () => {
 	it("lists an update the agent is editing by when it last did", () => {
 		render(<AskList inbox={inbox([retries, progress])} selected={null} />, {
 			wrapper: ReadByOwner,
 		});
 		expect(document.body).toHaveTextContent("billing-api · edited just now");
 		expect(document.body).toHaveTextContent("billing-api · 2 min");
-	});
-
-	it("says how many it couldn't mark read", async () => {
-		const user = userEvent.setup();
-		refused.add("u2");
-		render(<AskList inbox={inbox([unread("u1", 1), unread("u2", 4)])} selected={null} />, {
-			wrapper: ReadByOwner,
-		});
-		await user.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"1 update wasn't marked read. Try again.",
-		);
-		expect(sent).toHaveLength(2);
-	});
-
-	it("sends every read, and hands back the ones refused", async () => {
-		refused.add("u1");
-		const client = make({ baseUrl: "http://loopback.test", token: "token" });
-		const failures = await markAllRead(client, [unread("u1", 1), unread("u2", 4)]);
-		expect(sent.map((s) => s.reply)).toEqual([
-			{ outcome: "read", version: 1 },
-			{ outcome: "read", version: 4 },
-		]);
-		expect(failures.map((failure) => [failure.status, failure.code])).toEqual([
-			[409, "ask.changed"],
-		]);
 	});
 });

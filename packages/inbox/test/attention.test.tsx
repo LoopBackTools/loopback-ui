@@ -116,13 +116,13 @@ describe("the tab", () => {
 		expect(document.title).toBe("Loopback");
 	});
 
-	it("counts neither a snoozed ask nor an update, as Your turn lists neither", () => {
+	it("counts an update, as Your turn lists it, but not a snoozed ask", () => {
 		render(
 			<Attention
 				inbox={live(ask("q1", "First?"), snoozed("q2", "Later?"), update("u1", "Deployed"))}
 			/>,
 		);
-		expect(document.title).toBe("(1) Loopback");
+		expect(document.title).toBe("(2) Loopback");
 	});
 });
 
@@ -173,11 +173,11 @@ describe("notifications", () => {
 		expect(Shown.made).toEqual([]);
 	});
 
-	it("raises none for an ask the person snoozed, nor for an update", () => {
+	it("raises one for an update, none for a snoozed ask", () => {
 		looking(false);
 		const { rerender } = render(<Attention inbox={live()} />);
 		rerender(<Attention inbox={live(snoozed("q1", "Later?"), update("u1", "Deployed"))} />);
-		expect(Shown.made).toEqual([]);
+		expect(Shown.made.map((note) => note.options.body)).toEqual(["Deployed"]);
 	});
 
 	it("takes a notification away once its ask no longer waits on the person", () => {

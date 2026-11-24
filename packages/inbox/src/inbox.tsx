@@ -1,10 +1,9 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import { needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { askKey } from "./asks.ts";
+import { askKey, needsYou } from "./asks.ts";
 import {
 	AskRoom,
 	NavigationContext,

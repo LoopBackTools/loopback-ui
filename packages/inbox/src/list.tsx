@@ -14,7 +14,7 @@ import {
 import type { IconWeight } from "@phosphor-icons/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Exit } from "effect";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import {
 	askKey,
@@ -31,7 +31,6 @@ import { unloadedAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
-import { MarkAllRead } from "./kinds/update.tsx";
 import { untilLabel } from "./time.ts";
 
 export function KindIcon({
@@ -106,33 +105,15 @@ export function Waiting({ ask }: { readonly ask: Ask }) {
 	);
 }
 
-/** An update the person hasn't read: a dot in the text's own colour, never the waiting orange. */
-function UnreadDot() {
-	return (
-		<svg
-			role="img"
-			aria-label="Unread"
-			width="8"
-			height="8"
-			viewBox="0 0 8 8"
-			className="shrink-0 text-kumo-default"
-		>
-			<circle cx="4" cy="4" r="4" fill="currentColor" />
-		</svg>
-	);
-}
-
-/**
- * The right of a row: how a closed ask ended, an unread update's dot, or that an agent is waiting.
- */
-function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean }) {
+/** The right of a row: how a closed ask ended, or that an agent is waiting. */
+function Trailing({ ask }: { readonly ask: Ask }) {
 	const outcome = outcomeOf(ask);
 
 	if (outcome !== null) {
 		return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{outcome}</span>;
 	}
 
-	return unread ? <UnreadDot /> : <Waiting ask={ask} />;
+	return <Waiting ask={ask} />;
 }
 
 /**
@@ -176,13 +157,10 @@ function Meta({ ask, now }: { readonly ask: Ask; readonly now: number }) {
 function Row({
 	ask,
 	selected,
-	unread,
 	now,
 }: {
 	readonly ask: Ask;
 	readonly selected: boolean;
-	/** An update not yet read, marked with a dot. */
-	readonly unread: boolean;
 	readonly now: number;
 }) {
 	const closed = ask.status === "closed";
@@ -216,7 +194,7 @@ function Row({
 				</span>
 				<span className="flex items-center justify-between gap-3">
 					<Meta ask={ask} now={now} />
-					<Trailing ask={ask} unread={unread} />
+					<Trailing ask={ask} />
 				</span>
 			</span>
 		</AskLink>
@@ -251,9 +229,7 @@ function Section({
 	asks,
 	selected,
 	now,
-	unread = false,
 	collapse,
-	action,
 	footer,
 	shown,
 }: {
@@ -261,12 +237,8 @@ function Section({
 	readonly asks: ReadonlyArray<Ask>;
 	readonly selected: string | null;
 	readonly now: number;
-	/** Whether its asks are updates not yet read. */
-	readonly unread?: boolean;
 	/** Makes the section foldable: its heading opens and closes it. */
 	readonly collapse?: { readonly open: boolean; readonly toggle: () => void };
-	/** What the section's heading offers on its right: Updates' Mark all read. */
-	readonly action?: ReactNode;
 	/** The section's last line while it is open: Recent's Show all. */
 	readonly footer?: ReactNode;
 	/** How many of its asks it lists while open, where not every one: Recent's first four. */
@@ -280,15 +252,7 @@ function Section({
 
 	return (
 		<section className="flex flex-col gap-0.5">
-			{action !== undefined ? (
-				<div className="flex flex-wrap items-baseline gap-x-2 px-5 pb-1.5">
-					<h2 className="flex items-baseline gap-2 text-left">
-						<span className={TITLE}>{title}</span>
-						<span className={COUNT}>{asks.length}</span>
-					</h2>
-					{action}
-				</div>
-			) : collapse === undefined ? (
+			{collapse === undefined ? (
 				<h2 className="flex items-baseline gap-2 px-5 pb-1.5 text-left">
 					<span className={TITLE}>{title}</span>
 					<span className={COUNT}>{asks.length}</span>
@@ -313,13 +277,7 @@ function Section({
 				? asks
 						.slice(0, shown)
 						.map((ask) => (
-							<Row
-								key={askKey(ask)}
-								ask={ask}
-								selected={askKey(ask) === selected}
-								unread={unread}
-								now={now}
-							/>
+							<Row key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
 						))
 				: null}
 			{open ? footer : null}
@@ -352,8 +310,8 @@ function ShowAll({ count }: { readonly count: number }) {
 }
 
 /**
- * That a page of the inbox's lists didn't load after its tries, with Try again, as Mark all read
- * says what it couldn't mark: asks would otherwise be missing from the list with nothing to say so.
+ * That a page of the inbox's lists didn't load after its tries, with Try again: asks would otherwise
+ * be missing from the list with nothing to say so.
  */
 function Unloaded() {
 	const client = useClient();
@@ -396,9 +354,9 @@ function Unloaded() {
 }
 
 /**
- * Every ask in the inbox, by whose move it is: the person's, updates to read, the agent's (folded
- * away by default), those snoozed until later, and those closed, Recent open to its first four and Show all. A section with
- * nothing in it is left out.
+ * Every ask in the inbox, by whose move it is: the person's, the agent's (folded away by default),
+ * those snoozed until later, and those closed, Recent open to its first four and Show all. A section
+ * with nothing in it is left out.
  */
 export function AskList({
 	inbox,
@@ -412,24 +370,16 @@ export function AskList({
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
-	const { yours, updates, theirs, snoozed, recent } = sectionsOf(inbox, now);
+	const { yours, theirs, snoozed, recent } = sectionsOf(inbox, now);
 
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
-			{yours.length === 0 && updates.length === 0 ? (
+			{yours.length === 0 ? (
 				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
 				</p>
 			) : null}
 			<Section title="Your turn" asks={yours} selected={selected} now={now} />
-			<Section
-				title="Updates"
-				asks={updates}
-				selected={selected}
-				now={now}
-				unread
-				action={<MarkAllRead updates={updates} />}
-			/>
 			<Section
 				title="Waiting on the agent"
 				asks={theirs}
@@ -519,9 +469,9 @@ function RailItem({
 }
 
 /**
- * The list folded to a rail: an icon for every ask in play, the person's turn first, then updates to
- * read. A dot marks an agent blocked on the person; hovering names the ask. Asks waiting on the
- * agent, snoozed and closed asks wait for the list in full.
+ * The list folded to a rail: an icon for every ask that is the person's move. A dot marks an agent
+ * blocked on the person; hovering names the ask. Asks waiting on the agent, snoozed and closed asks
+ * wait for the list in full.
  */
 export function AskRail({
 	inbox,
@@ -532,24 +482,12 @@ export function AskRail({
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
-	const { yours, updates } = sectionsOf(inbox, now);
-
-	const groups = (
-		[
-			["yours", yours],
-			["updates", updates],
-		] as const
-	).filter(([, group]) => group.length > 0);
+	const { yours } = sectionsOf(inbox, now);
 
 	return (
 		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
-			{groups.map(([name, group], index) => (
-				<Fragment key={name}>
-					{index === 0 ? null : <RailDivider />}
-					{group.map((ask) => (
-						<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
-					))}
-				</Fragment>
+			{yours.map((ask) => (
+				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
 			))}
 		</nav>
 	);

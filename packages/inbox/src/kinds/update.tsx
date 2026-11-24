@@ -1,17 +1,14 @@
-import type { ApiError, Ask, Block, UpdateAsk } from "@loopbacktools/client";
-import { Check, WarningCircle } from "@phosphor-icons/react";
-import { Effect } from "effect";
-import { useRef, useState } from "react";
+import type { Block, UpdateAsk } from "@loopbacktools/client";
+import { Check } from "@phosphor-icons/react";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useClient } from "../context.tsx";
-import type { InboxClient } from "../context.tsx";
 import { AskBackButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMe, useMoves } from "../people.tsx";
+import { useMoves } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -19,79 +16,6 @@ import { useWaitingDock } from "../waiting-dock.tsx";
 /** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
 const WORDS =
 	"text-[16px] text-(--loopback-body,#d4d4d8) [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
-
-const isUpdate = (ask: Ask): ask is UpdateAsk => ask.kind === "update";
-
-/**
- * Marks every update read, each with a read naming the version it was read at, all sent at once:
- * what Updates' Mark all read does. It resolves once each has been answered, to the refusals, if any
- * were refused; the rest are read whatever became of those.
- */
-export const markAllRead = (
-	client: InboxClient,
-	updates: ReadonlyArray<UpdateAsk>,
-): Promise<ReadonlyArray<ApiError>> =>
-	Effect.runPromise(
-		Effect.map(
-			Effect.partition(
-				updates,
-				(update) => client.reply(update, { outcome: "read", version: update.version }),
-				{ concurrency: "unbounded" },
-			),
-			([, refused]) => refused,
-		),
-	);
-
-/**
- * The Updates section's Mark all read, on the right of its heading, as CBS-0 draws it; under the
- * heading, how many weren't marked read, if any weren't, which stay in the section to try again.
- * It marks those the person may mark read, as the server stamps each (`Ask.permissions`), and is off
- * until Loopback says who they are.
- */
-export function MarkAllRead({ updates }: { readonly updates: ReadonlyArray<Ask> }) {
-	const client = useClient();
-	const me = useMe();
-	const [sending, setSending] = useState(false);
-	const [missed, setMissed] = useState(0);
-
-	const markAll = async () => {
-		setSending(true);
-		setMissed(0);
-
-		try {
-			// Only those the person may mark read: an update someone shares without letting them decide
-			// stays for its owner to read.
-			const theirs = updates.filter(isUpdate).filter((update) => update.permissions.decide);
-
-			setMissed((await markAllRead(client, theirs)).length);
-		} finally {
-			setSending(false);
-		}
-	};
-
-	return (
-		<>
-			<button
-				type="button"
-				disabled={sending || me === undefined}
-				aria-busy={sending || undefined}
-				onClick={() => void markAll()}
-				className="ml-auto cursor-pointer text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:text-kumo-default disabled:cursor-default disabled:opacity-35"
-			>
-				Mark all read
-			</button>
-			{missed === 0 ? null : (
-				<p
-					role="alert"
-					className="order-last flex basis-full items-center gap-2 pt-1 text-[14px] leading-5 text-kumo-default"
-				>
-					<WarningCircle aria-hidden size={16} className="shrink-0" />
-					{missed === 1 ? "1 update wasn't" : `${missed} updates weren't`} marked read. Try again.
-				</p>
-			)}
-		</>
-	);
-}
 
 /** One of an update's parts. */
 const partAt = (block: Block, index: number) => (

@@ -1,11 +1,4 @@
-import {
-	allowsCall,
-	askKey,
-	hasWords,
-	isSnoozed,
-	listNotes,
-	needsYou,
-} from "@loopbacktools/client";
+import { allowsCall, askKey, hasWords, isSnoozed, listNotes } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -71,12 +64,20 @@ export const headline = (ask: Ask): string => {
 	}
 };
 
+/**
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
+ * until it wakes, an update among them. What Your turn lists, the tab counts and notifies of, and
+ * the inbox opens by itself. The client's `needsYou` says the same from the server's next build on,
+ * but the server vendored here, 8017c7e, still leaves updates out of it: the inbox holds the rule
+ * until it vendors a server that counts them, and then reads the client's again.
+ */
+export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
+	ask.status === "awaiting_human" && !isSnoozed(ask, now);
+
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
 	/** The person's to answer: Your turn. */
 	readonly yours: ReadonlyArray<Ask>;
-	/** Updates not yet read. */
-	readonly updates: ReadonlyArray<Ask>;
 	/** Those with the agent: Waiting on the agent. */
 	readonly theirs: ReadonlyArray<Ask>;
 	/** Those the person snoozed, until each wakes. */
@@ -90,7 +91,6 @@ export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 
 	return {
 		yours: awake.filter((ask) => needsYou(ask, now)),
-		updates: awake.filter((ask) => ask.kind === "update" && ask.status === "awaiting_human"),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
 		recent: inbox.recent,
@@ -300,7 +300,7 @@ export const lastChange = (ask: Ask): { readonly at: string } | undefined => {
 };
 
 /**
- * When the agent last edited an update the person hasn't read yet, which makes it live, as CH3-0's
+ * When the agent last edited an open update, which makes it live, as CH3-0's
  * "edited just now" and its Live chip say: its newest change, from the second version on.
  * `undefined` for any other ask, for an update as first sent, and for one that is closed.
  */
