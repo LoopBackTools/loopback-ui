@@ -32,24 +32,53 @@ const failure = (cause: Cause.Cause<unknown>): string => {
 };
 
 /**
- * One group: its people, searchable and a page at a time, and for owners and admins Rename, Add
- * people from the workspace, Remove for each person and Remove group. Anyone else only reads. A
- * member `/people` doesn't list shows as having left the workspace, and can still be removed. Each
- * change to who is in the group sends everyone who is to be in it, as the server sets them; one that
- * needs a fresh sign-in asks for it and shows nothing as done. A read that fails says so in a line
- * and offers no change that hangs on it: no group without `/groups`, and without `/people` no one
- * named as having left, added or removed.
+ * One group's page, as the app draws it on its own: the group (`GroupDetail`) in a page with the way
+ * back to the Groups list at `base`, the group drawing its own step back and its name.
  */
 export function GroupPage({
 	workspace,
 	base,
-	group: id,
+	group,
 }: {
 	readonly workspace: string;
 	/** The path of the Groups list, where a removed group goes back to. */
 	readonly base: string;
 	readonly group: string;
 }) {
+	return (
+		<Page back={{ to: base, label: "Back to Groups" }}>
+			<GroupDetail workspace={workspace} base={base} group={group} />
+		</Page>
+	);
+}
+
+/**
+ * One group, for a page to draw as it likes: the "Groups ›" step back to `base` above its name, a
+ * section's heading, then its people, searchable and a page at a time, and for owners and admins
+ * Rename, Add people from the workspace, Remove for each person and Remove group. Anyone else only
+ * reads. A member `/people` doesn't list shows as having left the workspace, and can still be
+ * removed. Each change to who is in the group sends everyone who is to be in it, as the server sets
+ * them; one that needs a fresh sign-in asks for it and shows nothing as done. A read that fails says
+ * so in a line and offers no change that hangs on it: no group without `/groups`, and without
+ * `/people` no one named as having left, added or removed. It draws no page around it and no h1, so
+ * it sits inside a page of the deployment's own, as hosted's workspace settings under their Groups
+ * tab; it goes nowhere but `base`.
+ */
+export function GroupDetail({
+	workspace,
+	base,
+	group,
+}: {
+	readonly workspace: string;
+	/** The path of the Groups list: the step back above the name, and where a removed group goes. */
+	readonly base: string;
+	readonly group: string;
+}) {
+	// Each group, in each workspace, starts afresh: its search, its paging, Rename and Remove.
+	return <Detail key={`${workspace} ${group}`} base={base} id={group} />;
+}
+
+function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 	const client = useClient();
 	const groups = useAtomValue(groupsAtom(client));
 	const people = useAtomValue(peopleAtom(client));
@@ -146,20 +175,42 @@ export function GroupPage({
 
 		return (
 			<div className="flex flex-col gap-6">
-				{may && naming === null ? (
-					<div className="flex justify-end md:-mt-16">
-						<Action
-							tone="secondary"
-							size="sm"
-							onClick={() => {
-								setRefused(null);
-								setNaming(here.name);
-							}}
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+					<div className="flex min-w-0 flex-1 items-center gap-4">
+						<span
+							aria-hidden
+							className="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-white/5 text-kumo-default"
 						>
-							Rename
-						</Action>
+							<Users size={24} />
+						</span>
+						<div className="flex min-w-0 flex-col gap-0.5">
+							<Link
+								to={base}
+								className="inline-flex w-fit items-center gap-2 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
+							>
+								Groups
+								<CaretRight aria-hidden size={14} />
+							</Link>
+							<h2 className="text-[26px] leading-8 font-bold tracking-[-0.02em] break-words text-kumo-strong">
+								{here.name}
+							</h2>
+						</div>
 					</div>
-				) : null}
+					{may && naming === null ? (
+						<div className="flex justify-end max-md:w-full">
+							<Action
+								tone="secondary"
+								size="sm"
+								onClick={() => {
+									setRefused(null);
+									setNaming(here.name);
+								}}
+							>
+								Rename
+							</Action>
+						</div>
+					) : null}
+				</div>
 				{may && naming !== null ? (
 					<form
 						className="flex flex-wrap items-center gap-2.5"
@@ -278,9 +329,9 @@ export function GroupPage({
 						}}
 					>
 						<div className="flex min-w-60 flex-1 flex-col gap-0.5">
-							<h2 className="text-[17px] leading-6 font-semibold text-kumo-default">
+							<h3 className="text-[17px] leading-6 font-semibold text-kumo-default">
 								Remove this group
-							</h2>
+							</h3>
 							<p className="text-[15px] leading-[22px] text-kumo-subtle">
 								{`Asks shared with ${here.name} stop reaching its people. Nobody leaves the workspace.`}
 							</p>
@@ -323,47 +374,26 @@ export function GroupPage({
 		);
 	};
 
-	return (
-		<Page
-			key={workspace}
-			back={{ to: base, label: "Back to Groups" }}
-			above={
-				group === undefined ? undefined : (
-					<Link
-						to={base}
-						className="inline-flex w-fit items-center gap-2 rounded-md text-[15px] leading-[22px] text-kumo-subtle hover:text-kumo-default"
-					>
-						Groups
-						<CaretRight aria-hidden size={14} />
-					</Link>
-				)
-			}
-			lead={
-				group === undefined ? undefined : (
-					<span
-						aria-hidden
-						className="flex size-[52px] shrink-0 items-center justify-center rounded-xl bg-white/5 text-kumo-default"
-					>
-						<Users size={24} />
-					</span>
-				)
-			}
-			title={group?.name ?? "Group"}
-		>
-			{AsyncResult.isFailure(groups) ? (
-				<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-					{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
-						onNone: () => "no reason given",
-						onSome: (error) => error.message,
-					})}`}
-				</p>
-			) : !ready ? null : group === undefined ? (
-				<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-					This group isn&apos;t here.
-				</p>
-			) : (
-				body(group)
-			)}
-		</Page>
+	if (AsyncResult.isFailure(groups)) {
+		return (
+			<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+				{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
+					onNone: () => "no reason given",
+					onSome: (error) => error.message,
+				})}`}
+			</p>
+		);
+	}
+
+	if (!ready) {
+		return null;
+	}
+
+	return group === undefined ? (
+		<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+			This group isn&apos;t here.
+		</p>
+	) : (
+		body(group)
 	);
 }

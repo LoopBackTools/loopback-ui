@@ -157,7 +157,7 @@ describe("a group's page", () => {
 
 		open(held);
 
-		expect(await screen.findByRole("heading", { level: 1, name: "Design" })).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { level: 2, name: "Design" })).toBeInTheDocument();
 		expect(screen.getByText("· 45")).toBeInTheDocument();
 		expect(rows()).toHaveLength(20);
 		expect(screen.getByText("20 of 45")).toBeInTheDocument();
@@ -230,7 +230,7 @@ describe("a group's page", () => {
 		const held = space({ role: "owner", group: DESIGN });
 		open(held);
 
-		await screen.findByRole("heading", { level: 1, name: "Design" });
+		await screen.findByRole("heading", { level: 2, name: "Design" });
 		const lena = rowOf("Lena Fischer");
 		await user.click(removeIn(lena));
 
@@ -253,7 +253,7 @@ describe("a group's page", () => {
 
 		open(held);
 
-		await screen.findByRole("heading", { level: 1, name: "Design" });
+		await screen.findByRole("heading", { level: 2, name: "Design" });
 		const left = rowOf("Left the workspace");
 		expect(left).not.toBeNull();
 
@@ -281,7 +281,7 @@ describe("a group's page", () => {
 			}),
 		);
 
-		await screen.findByRole("heading", { level: 1, name: "Design" });
+		await screen.findByRole("heading", { level: 2, name: "Design" });
 		expect(screen.queryByText("Left the workspace")).toBeNull();
 		expect(within(rowOf("p8")).getByRole("button", { name: "Remove" })).toBeInTheDocument();
 		expect(rows().map((row) => row.textContent)).toEqual(["PSPriya ShahRemove", "p8Remove"]);
@@ -334,7 +334,7 @@ describe("a group's page", () => {
 				{ method: "PUT", path: "/groups/design", body: { name: "Brand" } },
 			]),
 		);
-		expect(await screen.findByRole("heading", { level: 1, name: "Brand" })).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { level: 2, name: "Brand" })).toBeInTheDocument();
 	});
 
 	it("Escape or a blank name renames nothing", async () => {
@@ -351,7 +351,7 @@ describe("a group's page", () => {
 		await user.keyboard("   {Enter}");
 
 		expect(held.sent).toEqual([]);
-		expect(screen.getByRole("heading", { level: 1, name: "Design" })).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 2, name: "Design" })).toBeInTheDocument();
 	});
 
 	it("one press of Remove group removes nothing", async () => {
@@ -414,7 +414,7 @@ describe("a group's page", () => {
 	it("a member sees the people but can't change them", async () => {
 		open(space({ role: "member", group: DESIGN }));
 
-		expect(await screen.findByRole("heading", { level: 1, name: "Design" })).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { level: 2, name: "Design" })).toBeInTheDocument();
 		expect(rows()).toHaveLength(3);
 		expect(screen.getByRole("searchbox", { name: "Find someone in Design" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
@@ -434,7 +434,7 @@ describe("a group's page", () => {
 
 		open(held);
 
-		await screen.findByRole("heading", { level: 1, name: "Design" });
+		await screen.findByRole("heading", { level: 2, name: "Design" });
 		const lena = rowOf("Lena Fischer");
 		await user.click(removeIn(lena));
 
@@ -477,24 +477,24 @@ describe("a group's page", () => {
 			}),
 		);
 
-		expect(await screen.findByRole("heading", { level: 1, name: "Design" })).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { level: 2, name: "Design" })).toBeInTheDocument();
 		expect(screen.getByText("u-1")).toBeInTheDocument();
 		expect(screen.queryByText("Left the workspace")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
 	});
 });
 
-describe("the breadcrumb above a page's title", () => {
-	it("comes before the heading in the group's page", async () => {
+describe("the step back above a group's name", () => {
+	it("comes before the group's name", async () => {
 		open(space({ role: "owner", group: DESIGN }));
 
-		const heading = await screen.findByRole("heading", { level: 1, name: "Design" });
+		const heading = await screen.findByRole("heading", { level: 2, name: "Design" });
 		const crumb = screen.getByRole("link", { name: "Groups" });
 
 		expect(crumb.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
-	it("a Page without the slot draws its heading first, as before", () => {
+	it("leaves a Page's heading first, straight under the way back, as before", () => {
 		render(
 			<MemoryRouter>
 				<Page back={{ to: "/", label: "Back" }} title="Settings">

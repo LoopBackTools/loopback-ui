@@ -14,9 +14,9 @@ export {
 	Switch,
 } from "./controls.tsx";
 
-export { GroupPage } from "./groups/group.tsx";
+export { GroupDetail, GroupPage } from "./groups/group.tsx";
 
-export { GroupsPage } from "./groups/list.tsx";
+export { GroupsList, GroupsPage } from "./groups/list.tsx";
 
 export { matches, pageOf } from "./groups/paging.ts";
 
