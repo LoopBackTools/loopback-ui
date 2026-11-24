@@ -92,8 +92,9 @@ export const SnoozedHome = createContext<(ask: AskRef) => void>(() => {});
 
 /**
  * A workspace past its plan's limit, as its host says: Loopback refuses every agent's call there, so
- * no agent could collect a reply, and the inbox sends none. Its asks read, snooze and wake as ever,
- * and what the person writes, picks or comments on is kept for when the wall lifts.
+ * no agent could collect a reply, and the inbox sends none, nor says that an agent waits for one. Its
+ * asks otherwise read, snooze and wake as ever, and what the person writes, picks or comments on is
+ * kept for when the wall lifts.
  */
 export interface Walled {
 	/** The host's own words on the limit, its plan and when it resets, drawn as given. */
@@ -107,8 +108,8 @@ export interface Walled {
 
 /**
  * The wall over the workspace's replies, as `Inbox` is given it: every dock's box and moves give way
- * to its line, ⌘↵ presses nothing, and nothing is sent. `null` where there is none, as outside an
- * `Inbox`.
+ * to its line, ⌘↵ presses nothing, and nothing is sent; and nothing says an agent waits (`useWaiting`),
+ * on the open ask or in the list. `null` where there is none, as outside an `Inbox`.
  */
 export const WalledContext = createContext<Walled | null>(null);
 

@@ -16,20 +16,12 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Exit } from "effect";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import {
-	askKey,
-	editedAt,
-	headline,
-	isPermission,
-	outcomeOf,
-	sectionsOf,
-	waitingOf,
-} from "./asks.ts";
+import { askKey, editedAt, headline, isPermission, outcomeOf, sectionsOf } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
-import { WaitingDot } from "./waiting.tsx";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
 import { untilLabel } from "./time.ts";
 
@@ -91,7 +83,7 @@ function SnoozedIcon() {
  * waiting" when it didn't. Nothing when no agent waits: only waiting is news.
  */
 export function Waiting({ ask }: { readonly ask: Ask }) {
-	const waiting = waitingOf(ask);
+	const waiting = useWaiting(ask);
 
 	if (waiting === null) {
 		return null;
@@ -422,7 +414,7 @@ function RailItem({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const waiting = waitingOf(ask);
+	const waiting = useWaiting(ask);
 
 	return (
 		<Tooltip

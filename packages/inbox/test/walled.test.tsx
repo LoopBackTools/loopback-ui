@@ -7,7 +7,7 @@ import { Effect, Stream } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
-import { Inbox, InboxProvider } from "../src/index.ts";
+import { Inbox, InboxProvider, SearchButton } from "../src/index.ts";
 import type { InboxClient, Walled } from "../src/index.ts";
 import { noAudience, stamped } from "./host.tsx";
 
@@ -134,7 +134,7 @@ const space = (open: ReadonlyArray<Ask>) => {
 		whoami: Effect.succeed({ space: "acme", actor: ADA, credential: "person" }),
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
-		list: () => Effect.die("unused"),
+		list: () => Effect.succeed({ items: [...open] }),
 		reply: (ref, reply) =>
 			Effect.sync(() => {
 				replies.push({ ask: ref.id, reply });
@@ -174,6 +174,7 @@ function Opened({ ask, walled }: { readonly ask: AskRef; readonly walled: Walled
 			selected={selected}
 			onSelect={setSelected}
 			hrefFor={(each) => `/w/acme/asks/${each.id}`}
+			header={<SearchButton />}
 			{...(walled === undefined ? {} : { walled })}
 		/>
 	);
@@ -236,6 +237,12 @@ const replyMoves = () =>
 /** The open ask's heading, once it is drawn: a plan's own markdown may head it again. */
 const opened = async (): Promise<HTMLElement | undefined> =>
 	(await screen.findAllByRole("heading", { level: 1 }))[0];
+
+/** Everything on the page drawn in the waiting orange. */
+const orange = () => document.querySelectorAll('[class*="loopback-waiting"]');
+
+/** Every word that says an agent waits on the person. */
+const WAITS = /Agent waiting|Waiting for your answer|Blocking|keeps waiting/;
 
 /** A screen too narrow for the list and an ask side by side, as a phone's is. */
 const phone = () =>
@@ -530,5 +537,100 @@ describe("a walled workspace's ask this page can't show", () => {
 		wall(undefined);
 		expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
 		expect(screen.queryByText(LINE)).toBeNull();
+	});
+});
+
+describe("that an agent waits, while the workspace is walled", () => {
+	const blocking: Ask = {
+		...question,
+		id: "b",
+		blocking: "the migration",
+		prompt: { questions: [{ question: "Which host should the queue run on?" }] },
+	};
+
+	const wall: Walled = { line: LINE, onSubscribe: () => {} };
+
+	it("isn't said or drawn in orange, in the list or on the open ask, until the wall lifts", async () => {
+		const { wall: to } = show(question, undefined, [question, blocking]);
+		await opened();
+		expect(within(row(question)).getByText("Agent waiting")).toBeVisible();
+		expect(within(row(blocking)).getByText("Blocking")).toBeVisible();
+		expect(screen.getByText("Waiting for your answer")).toBeVisible();
+		expect(orange()).toHaveLength(3);
+
+		to(wall);
+		expect(document.body.textContent).not.toMatch(WAITS);
+		expect(orange()).toHaveLength(0);
+		expect(within(row(question)).getByText("Which region should the queue run in?")).toBeVisible();
+		expect(within(row(blocking)).getByText("Which host should the queue run on?")).toBeVisible();
+
+		to(undefined);
+		expect(within(row(question)).getByText("Agent waiting")).toBeVisible();
+		expect(within(row(blocking)).getByText("Blocking")).toBeVisible();
+		expect(screen.getByText("Waiting for your answer")).toBeVisible();
+		expect(orange()).toHaveLength(3);
+	});
+
+	it("isn't said on an open ask whose agent said what it blocks", async () => {
+		const { wall: to } = show(blocking);
+		await opened();
+		expect(document.querySelector("main")).toHaveTextContent("Blocking: the migration");
+		to(wall);
+		expect(document.body.textContent).not.toMatch(WAITS);
+		expect(orange()).toHaveLength(0);
+	});
+
+	it("isn't said where the person snoozes it, on a wide screen or a phone", async () => {
+		const user = userEvent.setup();
+		show(question, wall);
+		await opened();
+		await user.click(screen.getByRole("button", { name: "Snooze" }));
+		expect(await screen.findByRole("menuitem", { name: /^In an hour/ })).toBeVisible();
+		expect(document.body.textContent).not.toMatch(WAITS);
+		expect(orange()).toHaveLength(0);
+		cleanup();
+
+		phone();
+		show(question, wall);
+		await opened();
+		await user.click(screen.getByRole("button", { name: "Snooze" }));
+		expect(await screen.findByText(/^Tomorrow morning/)).toBeVisible();
+		expect(document.body.textContent).not.toMatch(WAITS);
+		expect(orange()).toHaveLength(0);
+	});
+
+	it("isn't drawn on the rail, nor said by its tooltip", async () => {
+		localStorage.setItem("loopback.sidebar.collapsed", "yes");
+		const user = userEvent.setup();
+		const { wall: to } = show(question, undefined, [question, blocking]);
+		await opened();
+		// One dot for each ask on the rail, and the open ask's.
+		expect(orange()).toHaveLength(3);
+		await user.hover(row(blocking));
+		expect(await screen.findByText("Blocking")).toBeVisible();
+		await user.unhover(row(blocking));
+
+		to(wall);
+		await waitFor(() => expect(orange()).toHaveLength(0));
+		await user.hover(row(blocking));
+		// The rail names an ask to no one but a screen reader, so its words are the tooltip's.
+		expect(await screen.findByText("Which host should the queue run on?")).toBeVisible();
+		expect(document.body.textContent).not.toMatch(WAITS);
+	});
+
+	it("isn't said of search's results", async () => {
+		const user = userEvent.setup();
+		const { wall: to } = show(question, wall, [question, blocking]);
+		await opened();
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.type(screen.getByRole("searchbox"), "queue");
+		const results = await screen.findByRole("list", { name: "Results" }, { timeout: 2000 });
+		expect(within(results).getAllByRole("listitem")).toHaveLength(2);
+		expect(document.body.textContent).not.toMatch(WAITS);
+		expect(orange()).toHaveLength(0);
+
+		to(undefined);
+		expect(within(results).getByText("Agent waiting")).toBeVisible();
+		expect(within(results).getByText("Blocking")).toBeVisible();
 	});
 });

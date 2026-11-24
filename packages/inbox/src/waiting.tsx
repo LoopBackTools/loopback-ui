@@ -1,3 +1,18 @@
+import { use } from "react";
+import type { Ask } from "@loopbacktools/client";
+import { waitingOf } from "./asks.ts";
+import { WalledContext } from "./context.tsx";
+
+/**
+ * That an agent is blocked on the person's answer (`waitingOf`), as everything that says so reads it:
+ * `null` while the workspace is walled (`Walled`), when no agent could collect one.
+ */
+export const useWaiting = (ask: Ask): ReturnType<typeof waitingOf> => {
+	const walled = use(WalledContext) !== null;
+
+	return walled ? null : waitingOf(ask);
+};
+
 /** The dot that means an agent is blocked on the person: the one place orange is used. */
 export function WaitingDot({ tone = "waiting" }: { readonly tone?: "waiting" | "quiet" }) {
 	return (

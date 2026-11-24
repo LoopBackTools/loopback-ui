@@ -190,7 +190,8 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   `Lane` draws anything else at that width.
 - `Inbox`'s `walled` (a `Walled`) is your wall over the workspace's replies, while it is past its
   plan's limit and Loopback refuses its agents' calls, so none could collect a reply. Every ask reads,
-  snoozes and wakes as ever, but nothing is sent: each dock's box and moves, on every kind, give way to
+  snoozes and wakes as ever, but nothing says an agent waits, in words or in orange, in the list or on
+  the open ask, and nothing is sent: each dock's box and moves, on every kind, give way to
   `line`, your own words on the plan and when it resets, and to a Subscribe button that calls
   `onSubscribe`, where you give it (an owner's, say; anyone else reads the line alone). ⌘↵ presses
   nothing, and a choice whose pick would send it is kept as a pick. What the person writes, picks,

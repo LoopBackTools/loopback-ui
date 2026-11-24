@@ -108,7 +108,8 @@ function FoldButton({
  *
  * `walled` is the host's wall over the workspace's replies while it is past its plan's limit
  * (`Walled`): every ask's dock draws its line, and Subscribe where it offers one, in place of its
- * box and moves. A new `walled`, or none, puts the dock back, with whatever the person wrote in it.
+ * box and moves, and nothing says an agent waits. A new `walled`, or none, puts each back, the dock
+ * with whatever the person wrote in it.
  */
 export function Inbox({
 	selected: picked,
@@ -379,149 +380,151 @@ export function Inbox({
 		);
 
 	return (
-		<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
-			<RailContext value={askRail}>
-				<RootContext value={root}>
-					<SidebarContext value={{ collapsed: rail, toggle }}>
-						<SearchContext value={searchState}>
-							<AskRoom
-								value={wide && room !== null ? room - CANVAS_PADDING - (rail ? RAIL : width) : null}
-							>
-								<div
-									ref={root}
-									className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+		<WalledContext value={walled ?? null}>
+			<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
+				<RailContext value={askRail}>
+					<RootContext value={root}>
+						<SidebarContext value={{ collapsed: rail, toggle }}>
+							<SearchContext value={searchState}>
+								<AskRoom
+									value={
+										wide && room !== null ? room - CANVAS_PADDING - (rail ? RAIL : width) : null
+									}
 								>
 									<div
-										className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-											listShown ? "flex" : "hidden"
-										}`}
+										ref={root}
+										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
 									>
-										<aside
-											style={sidebarStyle(width)}
-											className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
-												rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+										<div
+											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+												listShown ? "flex" : "hidden"
 											}`}
 										>
-											{/*
-											 * The host's header stays mounted while search has a phone's screen, only hidden:
-											 * what it runs, the tab's count and notifications (`useAttention`), keeps running.
-											 */}
-											{header === undefined ? null : (
-												<div className="shrink-0" hidden={fullScreen}>
-													{header}
-												</div>
-											)}
-											{banner === undefined || wide || fullScreen ? null : (
-												<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
-											)}
-											{rail ? <RailDivider /> : null}
-											{rail ? null : <UpdateBanner />}
-											{rail ? null : <WhoamiFailed />}
-											{search !== null ? (
-												<SearchPanel key={search.run} />
-											) : choosing && !rail ? (
-												<div className="shrink-0 px-5 pt-3">
-													<Tabs
-														value={filter}
-														onValueChange={(value) => {
-															// SAFETY: the tabs offer only "all" and "mine", each a filter.
-															// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
-															setFilter(value as Filter);
-														}}
-														tabs={[
-															{ value: "all", label: "Everyone's" },
-															{ value: "mine", label: "My agents'" },
-														]}
-													/>
-												</div>
+											<aside
+												style={sidebarStyle(width)}
+												className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
+													rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+												}`}
+											>
+												{/*
+												 * The host's header stays mounted while search has a phone's screen, only hidden:
+												 * what it runs, the tab's count and notifications (`useAttention`), keeps running.
+												 */}
+												{header === undefined ? null : (
+													<div className="shrink-0" hidden={fullScreen}>
+														{header}
+													</div>
+												)}
+												{banner === undefined || wide || fullScreen ? null : (
+													<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
+												)}
+												{rail ? <RailDivider /> : null}
+												{rail ? null : <UpdateBanner />}
+												{rail ? null : <WhoamiFailed />}
+												{search !== null ? (
+													<SearchPanel key={search.run} />
+												) : choosing && !rail ? (
+													<div className="shrink-0 px-5 pt-3">
+														<Tabs
+															value={filter}
+															onValueChange={(value) => {
+																// SAFETY: the tabs offer only "all" and "mine", each a filter.
+																// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
+																setFilter(value as Filter);
+															}}
+															tabs={[
+																{ value: "all", label: "Everyone's" },
+																{ value: "mine", label: "My agents'" },
+															]}
+														/>
+													</div>
+												) : null}
+												{search !== null ? null : (
+													<div
+														// In a short window the list scrolls whole, header and footer with it,
+														// rather than between them in what little room they leave.
+														className={`min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible ${
+															rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+														}`}
+													>
+														{list}
+													</div>
+												)}
+												{fullScreen ? null : rail ? (
+													<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+														<FoldButton collapsed onToggle={toggle} />
+														{footer}
+													</div>
+												) : (
+													<div className="flex shrink-0 items-center gap-2 pt-3">
+														<div className="min-w-0 flex-1">{footer}</div>
+														{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
+													</div>
+												)}
+											</aside>
+											{wide && !rail ? (
+												<ResizeHandle
+													label="Resize the inbox list"
+													edge="right"
+													width={width}
+													min={SIDEBAR.min}
+													max={roomy}
+													onResize={(next) => resize(resizedTo(chosen, next, roomy))}
+													onReset={() => resize(SIDEBAR.initial)}
+												/>
 											) : null}
-											{search !== null ? null : (
-												<div
-													// In a short window the list scrolls whole, header and footer with it,
-													// rather than between them in what little room they leave.
-													className={`min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible ${
-														rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
-													}`}
-												>
-													{list}
-												</div>
-											)}
-											{fullScreen ? null : rail ? (
-												<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-													<FoldButton collapsed onToggle={toggle} />
-													{footer}
-												</div>
-											) : (
-												<div className="flex shrink-0 items-center gap-2 pt-3">
-													<div className="min-w-0 flex-1">{footer}</div>
-													{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
-												</div>
-											)}
-										</aside>
-										{wide && !rail ? (
-											<ResizeHandle
-												label="Resize the inbox list"
-												edge="right"
-												width={width}
-												min={SIDEBAR.min}
-												max={roomy}
-												onResize={(next) => resize(resizedTo(chosen, next, roomy))}
-												onReset={() => resize(SIDEBAR.initial)}
-											/>
-										) : null}
-									</div>
-									<main
-										className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
-									>
-										{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-										{main !== undefined ? (
-											main
-										) : selected !== undefined ? (
-											<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
-												<TellAsk value={tell}>
-													<SnoozedHome value={(ask) => home(ask, choice)}>
-														<WalledContext value={walled ?? null}>
+										</div>
+										<main
+											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+										>
+											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+											{main !== undefined ? (
+												main
+											) : selected !== undefined ? (
+												<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
+													<TellAsk value={tell}>
+														<SnoozedHome value={(ask) => home(ask, choice)}>
 															<AskDetail
 																ask={selected}
 																onReplied={() => advance(selected, choice)}
 															/>
-														</WalledContext>
-													</SnoozedHome>
-												</TellAsk>
-											</HitsContext>
-										) : missing ? (
-											<InsteadOfAsk>
-												<EmptyState title="This ask is gone" />
-											</InsteadOfAsk>
-										) : failure !== undefined ? (
-											<InsteadOfAsk>
-												<EmptyState title="This ask didn't load" description={failure} />
-											</InsteadOfAsk>
-										) : loading ? (
-											<InsteadOfAsk>
-												<div className="flex flex-1 justify-center p-8">
-													<Loader />
+														</SnoozedHome>
+													</TellAsk>
+												</HitsContext>
+											) : missing ? (
+												<InsteadOfAsk>
+													<EmptyState title="This ask is gone" />
+												</InsteadOfAsk>
+											) : failure !== undefined ? (
+												<InsteadOfAsk>
+													<EmptyState title="This ask didn't load" description={failure} />
+												</InsteadOfAsk>
+											) : loading ? (
+												<InsteadOfAsk>
+													<div className="flex flex-1 justify-center p-8">
+														<Loader />
+													</div>
+												</InsteadOfAsk>
+											) : (
+												<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
+													{allDone ? (
+														<EmptyState
+															icon={<CheckCircle size={48} weight="duotone" />}
+															title="All done"
+															description="Nothing needs you right now. When an agent asks, it appears here."
+														/>
+													) : null}
 												</div>
-											</InsteadOfAsk>
-										) : (
-											<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
-												{allDone ? (
-													<EmptyState
-														icon={<CheckCircle size={48} weight="duotone" />}
-														title="All done"
-														description="Nothing needs you right now. When an agent asks, it appears here."
-													/>
-												) : null}
-											</div>
-										)}
-									</main>
-								</div>
-							</AskRoom>
-						</SearchContext>
-					</SidebarContext>
-				</RootContext>
-			</RailContext>
-		</NavigationContext>
+											)}
+										</main>
+									</div>
+								</AskRoom>
+							</SearchContext>
+						</SidebarContext>
+					</RootContext>
+				</RailContext>
+			</NavigationContext>
+		</WalledContext>
 	);
 }
 

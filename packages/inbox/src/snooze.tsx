@@ -6,14 +6,13 @@ import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useId, useRef, useState } from "react";
-import { waitingOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { SnoozedHome, useClient } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { snoozeChoices, untilLabel } from "./time.ts";
-import { WaitingDot } from "./waiting.tsx";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /** The clock the boards draw on Snooze, on its button and in the phone's bar. */
 function Clock({ size, stroke }: { readonly size: number; readonly stroke: number }) {
@@ -524,13 +523,14 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	const me = useMe();
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
+	const waiting = useWaiting(ask);
 	const said: Types.Mutable<Pick<Parts, "until" | "note">> = {};
 
 	if (isSnoozed(ask, now) && ask.snoozedUntil !== undefined) {
 		said.until = `Until ${untilLabel(ask.snoozedUntil, new Date(now))}`;
 	}
 
-	if (waitingOf(ask) !== null) {
+	if (waiting !== null) {
 		said.note = `${asker(ask, me)} keeps waiting while it's snoozed.`;
 	}
 

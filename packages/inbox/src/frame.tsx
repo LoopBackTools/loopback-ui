@@ -2,7 +2,7 @@ import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
-import { editedAt, endingOf, isPermission, isPlan, lastChange, waitingOf } from "./asks.ts";
+import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
@@ -11,7 +11,7 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
-import { WaitingDot } from "./waiting.tsx";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
@@ -337,9 +337,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
  * it when the agent said; quiet once the move is the agent's; once the ask is closed, how it ended.
  */
 function Status({ ask }: { readonly ask: KnownAsk }) {
-	if (ask.status === "awaiting_human") {
-		const waiting = waitingOf(ask);
+	const waiting = useWaiting(ask);
 
+	if (ask.status === "awaiting_human") {
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
