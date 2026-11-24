@@ -1,6 +1,6 @@
 import { initialInbox, PAGE_SIZE } from "@loopbacktools/client";
 import type { ApiError, AskRef, InboxState, LoopbackApi } from "@loopbacktools/client";
-import { Effect, Schedule, Stream } from "effect";
+import { Duration, Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
 
@@ -133,18 +133,38 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 	Atom.make(() => client.update, { initialValue: "none" as const }),
 );
 
+/** How a whoami is asked again: from half a second, doubling, give or take a little each time. */
+const AGAIN_WHOAMI = Schedule.exponential("500 millis").pipe(Schedule.jittered);
+
+/** The longest a whoami waits to be asked again while Loopback says its core is on its way. */
+const LATER_AT_MOST = Duration.seconds(10);
+
+/** Loopback is making or updating the core that answers, and asks to be asked again soon. */
+const later = (error: ApiError): boolean => error.code === "core.retry_later";
+
 /**
- * Who a client is signed in as, and with what kind of credential, once Loopback says. A whoami that
- * never reached Loopback, or met it failing, is asked again a few times, backing off; one refused for
- * any other reason, or still failing after that, stays a failure, which the page shows: it never
- * reads as no one, nor as anyone.
+ * Who a client is signed in as, and with what kind of credential, once Loopback says. While Loopback
+ * says its core is on its way (`core.retry_later`), it is asked again for as long as the page holds
+ * it, backing off as any whoami does to at most 10 seconds apart, so the inbox opens as soon as the
+ * core answers. The client's errors carry no `Retry-After`, so the page can't wait as long as one
+ * says. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
+ * times, backing off; one refused for any other reason, or still failing after that, stays a
+ * failure, which the page shows: it never reads as no one, nor as anyone.
  */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		client.whoami.pipe(
 			Effect.retry({
-				while: (error) => error.status === 0 || error.status >= 500,
-				schedule: Schedule.exponential("500 millis").pipe(Schedule.jittered),
+				while: later,
+				schedule: AGAIN_WHOAMI.pipe(
+					Schedule.modifyDelay(({ duration }) =>
+						Effect.succeed(Duration.min(duration, LATER_AT_MOST)),
+					),
+				),
+			}),
+			Effect.retry({
+				while: (error) => !later(error) && (error.status === 0 || error.status >= 500),
+				schedule: AGAIN_WHOAMI,
 				times: 5,
 			}),
 		),

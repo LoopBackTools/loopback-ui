@@ -84,6 +84,41 @@ it("retries a whoami that met the network, and knows who is signed in once it an
 	unmount();
 });
 
+it("keeps asking while Loopback says its core is on its way, past the network's retries, until it answers", async () => {
+	vi.useFakeTimers();
+	let asked = 0;
+
+	const client = make({
+		baseUrl: "http://loopback.test",
+		token: "token",
+		fetch: async () => {
+			asked += 1;
+
+			// More refusals than a whoami that met the network is asked again for: five.
+			return asked <= 8
+				? Response.json(
+						{ code: "core.retry_later", message: "Loopback is starting. Try again shortly." },
+						{ status: 503, headers: { "Retry-After": "5" } },
+					)
+				: Response.json(ADA);
+		},
+	});
+
+	const registry = AtomRegistry.make();
+	const unmount = registry.mount(whoamiAtom(client));
+
+	// Never failing meanwhile, so the page never says it couldn't say who is signed in.
+	for (let second = 0; second < 120; second += 1) {
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(AsyncResult.isFailure(registry.get(whoamiAtom(client)))).toBe(false);
+	}
+
+	expect(AsyncResult.getOrElse(registry.get(whoamiAtom(client)), () => undefined)).toEqual(ADA);
+	expect(asked).toBe(9);
+	unmount();
+	vi.useRealTimers();
+});
+
 it("keeps a whoami refused for another reason as a failure, never as no one", async () => {
 	let asked = 0;
 
