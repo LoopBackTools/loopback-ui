@@ -212,8 +212,9 @@ describe("asks named by owner and id", () => {
 		const box = await screen.findByRole("textbox", { name: "Your answer" });
 		expect(box).toHaveValue("");
 		await user.type(box, "Thirty days");
-		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].answers')).toBe(
-			JSON.stringify({ "1": { selected: [], text: "Thirty days" } }),
+		// One question's words are the dock's box's, kept as its own whatever the ask holds.
+		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).toBe(
+			JSON.stringify("Thirty days"),
 		);
 	});
 

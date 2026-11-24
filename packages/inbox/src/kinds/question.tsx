@@ -673,9 +673,11 @@ export function QuestionHead({
  * its choices, and the dock's box takes a comment on the answers, or a question back. One question
  * the person answers has no box of its own: the dock's box is where its words go, the answer in the
  * person's own words, or added to the choice they pick, and it asks a question back too; a draft kept
- * for it shows there. What the person picks and
- * writes is kept in this browser until it is sent, and a new version of the ask keeps it, less any
- * pick of a choice the agent took away.
+ * for it shows there. The questions' own boxes never stand in the dock's way: an empty one holds back
+ * neither Send nor Ask back, typing in one leaves focus there and ⌘↵ making the dock's main move, and
+ * no question's box ever takes the dock's words, written while the ask had one question included.
+ * What the person picks and writes is kept in this browser until it is sent, and a new version of the
+ * ask keeps it, less any pick of a choice the agent took away.
  */
 export function QuestionView({
 	ask,
@@ -729,29 +731,38 @@ function Answering({
 	// dismisses it: their choices are then shown, not picked.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	// One question the person answers has one box for words, the dock's: the key of the question its
-	// words are, the answer in the person's own words, or added to a choice picked. A comment kept from
-	// before is folded into them, so nothing written is lost and no second box competes for them.
+	// words are, the answer in the person's own words, or added to a choice picked. What is written in
+	// the dock's box is kept as its words whatever the ask holds, so a question added meanwhile never
+	// takes them for its own box's answer: they stay in the dock's box. Words kept under the question's
+	// own box from before, as several questions keep them, show in the dock's box ahead of its words,
+	// so nothing written is lost and no second box competes for them.
 	const boxKey = !several && decide ? keys[0] : undefined;
+	const ownBefore = boxKey === undefined ? "" : (kept[boxKey]?.text ?? "");
+	// What the dock's box holds: the one question's words, or a comment on the answers.
+	const boxText = boxKey === undefined ? comment : joined(ownBefore, comment);
 
 	const drafts =
-		boxKey === undefined || comment === ""
+		boxKey === undefined
 			? kept
-			: withAnswer(kept, boxKey, {
-					...(kept[boxKey] ?? NO_ANSWER),
-					text: joined(kept[boxKey]?.text ?? "", comment),
-				});
+			: withAnswer(kept, boxKey, { ...(kept[boxKey] ?? NO_ANSWER), text: boxText });
 
-	/** Keeps the drafts, with a comment folded into the question's words let go of as it is. */
-	const keep = (next: AnswerDrafts) => {
-		setDrafts(next);
+	/** Keeps the drafts, one question's words left where they are kept: in the dock's box. */
+	const keep = (next: AnswerDrafts) =>
+		setDrafts(
+			boxKey === undefined
+				? next
+				: withAnswer(next, boxKey, { ...(next[boxKey] ?? NO_ANSWER), text: ownBefore }),
+		);
 
-		if (boxKey !== undefined && comment !== "") {
-			setComment("");
+	/** Writes the dock's box: words kept under the question from before are in it now, so let go of. */
+	const writeBox = (text: string) => {
+		setComment(text);
+
+		if (boxKey !== undefined && ownBefore !== "") {
+			setDrafts(withAnswer(kept, boxKey, { ...(kept[boxKey] ?? NO_ANSWER), text: "" }));
 		}
 	};
 
-	// What the dock's box holds: the one question's words, or a comment on the answers.
-	const boxText = boxKey === undefined ? comment : (drafts[boxKey]?.text ?? "");
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
@@ -810,8 +821,8 @@ function Answering({
 
 		if (await send("ask", { outcome: "follow_up", question: asked })) {
 			// The box is emptied of what went; what is picked stays.
-			if (boxKey !== undefined) {
-				setDrafts(withAnswer(drafts, boxKey, { ...(drafts[boxKey] ?? NO_ANSWER), text: "" }));
+			if (boxKey !== undefined && ownBefore !== "") {
+				setDrafts(withAnswer(kept, boxKey, { ...(kept[boxKey] ?? NO_ANSWER), text: "" }));
 			}
 
 			setComment("");
@@ -1071,7 +1082,7 @@ function Answering({
 										: "Answer in your own words, or ask a question back"
 							}
 							value={boxText}
-							onChange={(text) => (boxKey === undefined ? setComment(text) : write(boxKey, text))}
+							onChange={writeBox}
 							disabled={busy}
 						/>
 					}

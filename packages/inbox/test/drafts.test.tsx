@@ -37,11 +37,14 @@ const open = (reader: Whoami) =>
 /** The dock's box, where the one question's words go. */
 const box = () => screen.findByRole("textbox", { name: "Your answer" });
 
-/** What is kept in storage of the question's words, for `reader`. */
-const kept = (reader: string) => localStorage.getItem(draftKey(reader, shared, "answers"));
+/**
+ * What is kept in storage of the question's words, for `reader`: the dock's box, which one question's
+ * words are written in, is kept as its own words whatever the ask holds.
+ */
+const kept = (reader: string) => localStorage.getItem(draftKey(reader, shared, "comment"));
 
 /** The question's words, as storage keeps them. */
-const keptAs = (text: string) => JSON.stringify({ "1": { selected: [], text } });
+const keptAs = (text: string) => JSON.stringify(text);
 
 afterEach(() => {
 	cleanup();

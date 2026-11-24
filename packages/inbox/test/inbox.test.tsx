@@ -192,9 +192,9 @@ const held = () => {
 };
 
 /** The person's comment on q1, as this browser keeps it until the reply has gone. */
-/** What is kept of q1's answer: its one question's words and pick. */
+/** What is kept of q1's answer in the dock's box: its one question's words. */
 const firstDraft = () =>
-	localStorage.getItem(draftKey(ADA.id, { id: "q1", owner: ADA.id }, "answers"));
+	localStorage.getItem(draftKey(ADA.id, { id: "q1", owner: ADA.id }, "comment"));
 
 /** The inbox in a host that keeps which ask is open, from `initial`, each move it is told to make kept. */
 function Moving({
