@@ -13,7 +13,7 @@ import {
 	useState,
 } from "react";
 import type { ReactNode } from "react";
-import { askKey, isPermission, isPlan } from "./asks.ts";
+import { askKey, isPermission, isPlan, turnOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
@@ -185,13 +185,6 @@ function KeptFailure({ children }: { readonly children: ReactNode }) {
 	return <FailureContext value={kept}>{children}</FailureContext>;
 }
 
-/**
- * The turns taken on an update: every entry of its thread but the agent's edits of what it says,
- * which a live update has many of, and which redraw it in place.
- */
-const updateTurns = (ask: Extract<KnownAsk, { readonly kind: "update" }>): number =>
-	ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined)).length;
-
 /** A box the person was writing in, as the next view can find its counterpart, and their caret. */
 interface Held {
 	readonly tag: string;
@@ -342,38 +335,68 @@ const latestTop = (box: Element, scroller: HTMLElement): number => {
 const SCROLLING = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
 
 /**
- * Holds `scroller` at where `at` says, as what it scrolls finishes laying out (a picture, a diagram
- * or a highlighted block of code that loads late moves what is under it), until the person scrolls
- * for themselves or a second and a half has passed. Returns what stops it.
+ * The boxes in `element` that what scrolls lays out: each child, and in place of one that draws no
+ * box of its own (`display: contents`, as `KeepsFocus`'s doesn't, so nothing hears it change size),
+ * the boxes in it.
  */
-const settle = (scroller: HTMLElement, at: () => number): (() => void) => {
+const boxesIn = (element: Element): ReadonlyArray<Element> =>
+	[...element.children].flatMap((child) =>
+		getComputedStyle(child).display === "contents" ? boxesIn(child) : [child],
+	);
+
+/** Where an ask is held as it lays out: the place it was left at, or its latest message. */
+type Aim = number | "latest";
+
+/** An ask held at its aim (`settle`). */
+interface Hold {
+	readonly aim: Aim;
+	/** Whether it still holds: the person hasn't scrolled for themselves, and the time isn't up. */
+	readonly holding: () => boolean;
+	/** Lets it go, as the ask is let go or held anew. */
+	readonly stop: () => void;
+}
+
+/**
+ * Holds `scroller` at `aim` in `box`'s ask as what it scrolls finishes laying out (a picture, a
+ * diagram or a highlighted block of code that loads late moves what is under it), until the person
+ * scrolls for themselves or a second and a half has passed, which `ended` hears of.
+ */
+const settle = (box: Element, scroller: HTMLElement, aim: Aim, ended: () => void): Hold => {
+	let holding = true;
+
 	const put = () => {
-		scroller.scrollTop = at();
+		scroller.scrollTop = aim === "latest" ? latestTop(box, scroller) : aim;
 	};
 
 	put();
 	const observer = new ResizeObserver(put);
 
-	for (const child of scroller.children) {
-		observer.observe(child);
+	for (const each of boxesIn(scroller)) {
+		observer.observe(each);
 	}
 
 	const stop = () => {
+		holding = false;
 		observer.disconnect();
 		clearTimeout(timer);
 
 		for (const move of SCROLLING) {
-			scroller.removeEventListener(move, stop);
+			scroller.removeEventListener(move, end);
 		}
 	};
 
-	const timer = setTimeout(stop, 1500);
+	const end = () => {
+		stop();
+		ended();
+	};
+
+	const timer = setTimeout(end, 1500);
 
 	for (const move of SCROLLING) {
-		scroller.addEventListener(move, stop, { passive: true });
+		scroller.addEventListener(move, end, { passive: true });
 	}
 
-	return stop;
+	return { aim, holding: () => holding, stop };
 };
 
 /**
@@ -415,8 +438,12 @@ function KeepsFocus({
 	const takenRef = useRef(false);
 	// The turn the view was last drawn for, to tell a new turn from a render of the same one.
 	const drawnRef = useRef(turn);
-	// What stops holding the ask at a place as it lays out (`settle`), while one is held.
-	const settlingRef = useRef<(() => void) | null>(null);
+	// The ask held at a place as it lays out (`settle`), while one is.
+	const holdRef = useRef<Hold | null>(null);
+	// Where it was last scrolled to once no longer held, as its scrolls say: by the time the ask is
+	// let go, the page may already be laid out for what comes next, as a phone's list is, which moves
+	// it.
+	const lastRef = useRef(0);
 	const memory = use(PageMemoryContext);
 	// The turn drawn now, for the place kept as the ask is let go.
 	const turnRef = useRef(turn);
@@ -424,9 +451,18 @@ function KeepsFocus({
 		turnRef.current = turn;
 	}, [turn]);
 
+	const hold = useCallback((box: Element, scroller: HTMLElement, aim: Aim) => {
+		holdRef.current?.stop();
+		holdRef.current = settle(box, scroller, aim, () => {
+			lastRef.current = scroller.scrollTop;
+		});
+	}, []);
+
 	// An ask opens at its latest message, the first time this page opens it; coming back to it on the
 	// turn it was left at finds it scrolled where it was, and after a new turn, at the latest again.
-	// Leaving it keeps where it is scrolled to, for the page.
+	// Leaving it keeps where it is scrolled to, for the page; left while still held, as it lays out,
+	// it keeps where it was being held, a place it can't yet scroll to included, and where that is its
+	// latest message, it opens there again.
 	useLayoutEffect(() => {
 		const box = boxRef.current;
 		const scroller = box === null ? null : scrollerFor(box);
@@ -436,28 +472,31 @@ function KeepsFocus({
 			return undefined;
 		}
 
-		settlingRef.current =
-			kept !== undefined && kept.turn === turnRef.current
-				? settle(scroller, () => kept.top)
-				: settle(scroller, () => latestTop(box, scroller));
-
-		// Where it was last scrolled to, as its scrolls say: by the time the ask is let go, the page
-		// may already be laid out for what comes next, as a phone's list is, which moves it.
-		let last = scroller.scrollTop;
+		lastRef.current = scroller.scrollTop;
+		hold(box, scroller, kept !== undefined && kept.turn === turnRef.current ? kept.top : "latest");
 
 		const scrolled = () => {
-			last = scroller.scrollTop;
+			if (holdRef.current?.holding() !== true) {
+				lastRef.current = scroller.scrollTop;
+			}
 		};
 
 		scroller.addEventListener("scroll", scrolled, { passive: true });
 
 		return () => {
-			settlingRef.current?.();
-			settlingRef.current = null;
+			const held = holdRef.current;
+			const aim = held?.holding() === true ? held.aim : lastRef.current;
+			held?.stop();
+			holdRef.current = null;
 			scroller.removeEventListener("scroll", scrolled);
-			memory?.places.set(askAt, { top: last, turn: turnRef.current });
+
+			if (aim === "latest") {
+				memory?.places.delete(askAt);
+			} else {
+				memory?.places.set(askAt, { top: aim, turn: turnRef.current });
+			}
 		};
-	}, [askAt, memory]);
+	}, [askAt, memory, hold]);
 
 	const note = useCallback(() => {
 		const box = boxRef.current;
@@ -480,10 +519,13 @@ function KeepsFocus({
 		const scroller = box === null ? null : scrollerFor(box);
 
 		if (turned && box !== null && scroller !== null && box.querySelector("[data-turn]") !== null) {
-			settlingRef.current?.();
-			settlingRef.current = settle(scroller, () => latestTop(box, scroller));
+			hold(box, scroller, "latest");
 		} else if (read !== null && box !== null && read.scroller.contains(box)) {
+			// The place read is kept, which a hold from before the turn would move.
+			holdRef.current?.stop();
+			holdRef.current = null;
 			keepPlace(box, read.scroller, read.place);
+			lastRef.current = read.scroller.scrollTop;
 		}
 
 		if (held === null || box === null) {
@@ -543,7 +585,7 @@ function KeepsFocus({
  * (`ClosedView`). The person's focus is kept across a turn (`KeepsFocus`).
  */
 function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied: () => void }) {
-	const turn = `${askKey(ask)}:${ask.kind === "update" ? updateTurns(ask) : ask.thread.length}`;
+	const turn = turnOf(ask);
 
 	return (
 		<KeepsFocus askAt={askKey(ask)} turn={turn}>

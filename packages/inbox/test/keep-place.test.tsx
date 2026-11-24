@@ -1,17 +1,24 @@
 import type { ActionAsk, Ask, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { forgetDrafts } from "../src/drafts.ts";
+import { forgetDrafts, sweepDrafts } from "../src/drafts.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 beforeEach(() => {
 	vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+	vi.stubGlobal("ResizeObserver", Observer);
+	const style = document.createElement("style");
+	style.textContent = CONTENTS;
+	document.head.append(style);
 });
 
 afterEach(() => {
 	cleanup();
+	document.head.replaceChildren();
+	watched.clear();
 	localStorage.clear();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
@@ -105,10 +112,118 @@ const opened = (ask: Ask) => (
 	</Host>
 );
 
-/** Scrolls `main` to `top`, as the person scrolling it does: the browser says so as it scrolls. */
+/** One ask open at a time under React's StrictMode, as the playground draws the inbox. */
+const strictly = (ask: Ask) => <StrictMode>{opened(ask)}</StrictMode>;
+
+/**
+ * Scrolls `main` to `top`, as the person scrolling it does: their wheel turns, and the browser says
+ * so as it scrolls.
+ */
 const scrollTo = (main: HTMLElement, top: number) => {
+	main.dispatchEvent(new Event("wheel"));
 	main.scrollTop = top;
 	main.dispatchEvent(new Event("scroll"));
+};
+
+/** The inbox's `main`, which scrolls an ask. */
+const mainOf = (container: HTMLElement): HTMLElement => {
+	const main = container.querySelector("main");
+
+	if (main === null) {
+		throw new Error("No main.");
+	}
+
+	return main;
+};
+
+/** What a browser draws no box for, as the page's own styles say. */
+const CONTENTS = ".contents { display: contents; }";
+
+/** Every element a `ResizeObserver` watches, with what it calls when one of them changes size. */
+const watched = new Map<Element, Set<ResizeObserverCallback>>();
+
+/**
+ * A `ResizeObserver` as a browser has one: it hears of a box that changes size, never of an element
+ * that draws no box of its own (`display: contents`).
+ */
+class Observer {
+	readonly #heard: ResizeObserverCallback;
+	readonly #watching = new Set<Element>();
+
+	constructor(heard: ResizeObserverCallback) {
+		this.#heard = heard;
+	}
+
+	observe(element: Element) {
+		this.#watching.add(element);
+		watched.set(element, (watched.get(element) ?? new Set()).add(this.#heard));
+	}
+
+	unobserve(element: Element) {
+		this.#watching.delete(element);
+		watched.get(element)?.delete(this.#heard);
+	}
+
+	disconnect() {
+		for (const element of this.#watching) {
+			watched.get(element)?.delete(this.#heard);
+		}
+
+		this.#watching.clear();
+	}
+}
+
+/**
+ * Lays `main` out as a browser would, 500 high, holding `height` of the ask, which it can't scroll
+ * past; `grow` makes the ask that high as late content arrives, and tells every box around the
+ * ask's card that it changed size, as a browser's `ResizeObserver` does.
+ */
+const laidOut = (main: HTMLElement) => {
+	const page = {
+		height: 2000,
+		grow: (height: number) => {
+			page.height = height;
+			const card = main.querySelector("article");
+
+			for (const [element, heard] of watched) {
+				const box = getComputedStyle(element).display !== "contents";
+
+				if (box && card !== null && element.contains(card)) {
+					for (const each of heard) {
+						// SAFETY: what a browser passes is not read by the inbox.
+						// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the observer is never read back
+						each([], {} as ResizeObserver);
+					}
+				}
+			}
+		},
+	};
+
+	// Never further down than what is laid out reaches: less, where the ask gets shorter.
+	const within = (to: number) => Math.max(0, Math.min(to, page.height - 500));
+	let top = 0;
+	Object.defineProperty(main, "clientHeight", { configurable: true, get: () => 500 });
+	Object.defineProperty(main, "scrollHeight", { configurable: true, get: () => page.height });
+	Object.defineProperty(main, "scrollTop", {
+		configurable: true,
+		get: () => within(top),
+		set: (to: number) => {
+			top = within(to);
+		},
+	});
+
+	return page;
+};
+
+/** The reply that closed `host`, the last of its thread. */
+const closing = {
+	author: "human" as const,
+	reply: {
+		outcome: "answered" as const,
+		version: 1,
+		answers: [{ question: "Which host?", selected: ["Neon"] }],
+	},
+	at,
 };
 
 /** Opens `ask`, then goes to another and comes back to it. */
@@ -179,6 +294,42 @@ describe("going to another ask and coming back", () => {
 		expect(screen.getByRole("heading", { name: "What runs before each deploy?" })).toBeVisible();
 		awayAndBack(rerender, several);
 		expect(screen.getByRole("heading", { name: "What runs before each deploy?" })).toBeVisible();
+	});
+
+	it("holds the place it was left at while what is in it lays out late, as a picture arrives", () => {
+		const { rerender, container } = render(opened(host));
+		const main = mainOf(container);
+		const page = laidOut(main);
+		scrollTo(main, 250);
+		rerender(opened(other));
+		// Back before its pictures are in: nothing to scroll yet.
+		page.height = 500;
+		rerender(opened(host));
+		expect(main.scrollTop).toBe(0);
+		page.grow(2000);
+		expect(main.scrollTop).toBe(250);
+	});
+
+	it("holds the place it was left at under StrictMode, which lets go of the view and draws it again", () => {
+		const { rerender, container } = render(strictly(host));
+		const main = mainOf(container);
+		const page = laidOut(main);
+		scrollTo(main, 250);
+		rerender(strictly(other));
+		page.height = 500;
+		rerender(strictly(host));
+		page.grow(2000);
+		expect(main.scrollTop).toBe(250);
+	});
+
+	it("lets go of the place an ask was left at once it closes", () => {
+		const { rerender, container } = render(opened(host));
+		const main = mainOf(container);
+		scrollTo(main, 250);
+		rerender(opened(other));
+		sweepDrafts([{ ...host, status: "closed", thread: [closing] }]);
+		rerender(opened(host));
+		expect(main.scrollTop).toBe(0);
 	});
 
 	it("is scrolled where the person left it, each ask its own place", () => {

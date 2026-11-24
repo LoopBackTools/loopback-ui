@@ -147,6 +147,16 @@ const latestFoot = (main: HTMLElement) =>
 const turns = (main: HTMLElement) =>
 	[...main.querySelectorAll("[data-turn]")].map((turn) => turn.textContent ?? "");
 
+/**
+ * Scrolls `main` to `top`, as the person scrolling it does: their wheel turns, and the browser says
+ * so as it scrolls.
+ */
+const scrollTo = (main: HTMLElement, top: number) => {
+	main.dispatchEvent(new Event("wheel"));
+	main.scrollTop = top;
+	main.dispatchEvent(new Event("scroll"));
+};
+
 describe("the thread", () => {
 	it("reads oldest first: a question asked back, then the agent's answer that came with a change", () => {
 		const { container } = render(opened(retention));
@@ -217,8 +227,7 @@ describe("where an ask opens", () => {
 	it("comes back to where the person left it, on the same turn", () => {
 		const { container, rerender } = render(opened(retention));
 		const main = mainOf(container);
-		main.scrollTop = 80;
-		main.dispatchEvent(new Event("scroll"));
+		scrollTo(main, 80);
 		rerender(opened(fresh));
 		rerender(opened(retention));
 		expect(main.scrollTop).toBe(80);
@@ -227,8 +236,7 @@ describe("where an ask opens", () => {
 	it("comes back at the latest message where a new turn arrived since", () => {
 		const { container, rerender } = render(opened(retention));
 		const main = mainOf(container);
-		main.scrollTop = 80;
-		main.dispatchEvent(new Event("scroll"));
+		scrollTo(main, 80);
 		rerender(opened(fresh));
 
 		rerender(

@@ -32,6 +32,20 @@ export { askKey };
 export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner });
 
 /**
+ * How many turns an ask has taken: every entry of its thread, each a move of the person's or the
+ * agent's, a new version included, but an update's edits of what it says, which a live update has
+ * many of, and which redraw it in place.
+ */
+export const turnsOf = (ask: KnownAsk): number =>
+	ask.kind === "update"
+		? ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined))
+				.length
+		: ask.thread.length;
+
+/** The turn an ask is at, by its key: its view is drawn afresh for each. */
+export const turnOf = (ask: KnownAsk): string => `${askKey(ask)}:${turnsOf(ask)}`;
+
+/**
  * What an ask is called in a list or a notification. A question ask with one question by that
  * question; one with several by their headers, listed, when each has one ("Database, Region and
  * Checks"), or else by its first question; every other ask by its title.

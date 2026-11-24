@@ -1,7 +1,7 @@
 import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { use, useState } from "react";
-import { askKey } from "./asks.ts";
+import { askKey, turnOf } from "./asks.ts";
 import { isJsonObject, isString } from "./guards.ts";
 import { parseJson } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -56,13 +56,22 @@ export const forgetDrafts = (): void => {
 
 /**
  * Lets go of everything kept in this browser for each of `asks` that is closed: every part of its
- * draft, a reply flagged as looking like a secret included. A closed ask takes no reply, so nothing
- * kept for one would ever be sent, however it closed: answered here, by its agent, in the terminal or
- * from another device. A draft kept in a shape `draftKey` never writes, as drafts were kept before
+ * draft, a reply flagged as looking like a secret included, and where it was scrolled to before it
+ * closed. A closed ask takes no reply, so nothing kept for one would ever be sent, however it closed:
+ * answered here, by its agent, in the terminal or from another device. A draft kept in a shape `draftKey` never writes, as drafts were kept before
  * they were kept by reader, goes too: no one reads it back.
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.flatMap((ask) => (ask.status === "closed" ? [askKey(ask)] : [])));
+
+	// The turn each closed ask closed on: a place kept from an earlier turn is never gone back to.
+	const closedOn = new Map(
+		asks.flatMap((ask) =>
+			ask.status === "closed" && ask.kind !== "unknown"
+				? [[askKey(ask), turnOf(ask)] as const]
+				: [],
+		),
+	);
 
 	// `loopback.draft.<reader>.<askKey>.<part>`: the reader has no `.` in it and the part is a word,
 	// the ask's key whatever lies between, read as the contract reads one (`refOfKey`). A key that
@@ -78,6 +87,12 @@ export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 		for (const key of memory.drafts.keys()) {
 			if (gone(key)) {
 				memory.drafts.delete(key);
+			}
+		}
+
+		for (const [key, place] of memory.places) {
+			if (closed.has(key) && place.turn !== closedOn.get(key)) {
+				memory.places.delete(key);
 			}
 		}
 	}
