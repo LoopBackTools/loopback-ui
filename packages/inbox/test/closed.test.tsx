@@ -581,7 +581,7 @@ describe("an ask the inbox doesn't hold", () => {
 		expect(chosen).toEqual([null, null, null]);
 	});
 
-	it("says an ask open when Loopback takes it out of the inbox is gone, once it can't find it", async () => {
+	it("moves on from an ask open when Loopback takes it out of the inbox, once it can't find it", async () => {
 		vi.stubGlobal("WebSocket", FeedSocket);
 
 		// Priya's, shared with the workspace.
@@ -599,12 +599,13 @@ describe("an ask the inbox doesn't hold", () => {
 					answer = resolve;
 				}),
 		);
+		const chosen: Array<AskRef | null> = [];
 		render(
 			<Host>
 				<div style={{ height: 600 }}>
 					<Inbox
 						selected={{ id: "q9", owner: "person-priya" }}
-						onSelect={() => {}}
+						onSelect={(ask) => chosen.push(ask)}
 						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 					/>
 				</div>
@@ -640,8 +641,12 @@ describe("an ask the inbox doesn't hold", () => {
 			}),
 		);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
+		expect(chosen).toEqual([]);
+		// Loopback has it no more: the person moves on, as after a reply, here to the list, as nothing
+		// else needs them, and the view never says it is gone.
 		act(() => answer(notFound()));
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		await waitFor(() => expect(chosen).toEqual([null]));
+		expect(screen.queryByText("This ask is gone")).toBeNull();
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 	});
 });

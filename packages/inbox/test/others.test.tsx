@@ -162,11 +162,22 @@ describe("a share the reader can only see", () => {
 		expect(await within(section("Waiting on others")).findByText("Which region?")).toBeVisible();
 		hears(inbox, live(kept));
 		expect(screen.queryByRole("heading", { level: 2, name: /^Waiting on others/ })).toBeNull();
-		// Open on its own page, the ask is looked up by its owner and id, and the owner's store no longer
-		// holds it for this reader: the view says so rather than still showing it.
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		// Looked up by its owner and id, the ask is no longer in the owner's store for this reader: the
+		// view moves on to the next ask that needs them, as after a reply, and says nothing is gone.
+		expect(await screen.findByRole("heading", { level: 1, name: "Which host?" })).toBeVisible();
+		expect(screen.queryByText("This ask is gone")).toBeNull();
 		expect(screen.queryByText("Which region?")).toBeNull();
 		expect(within(section("Your turn")).getByText("Which host?")).toBeVisible();
+	});
+
+	it("an ask the owner stops sharing, with nothing else to answer, goes back to the list", async () => {
+		const inbox = feed(live(beas("s1", "Which region?", SEE_ONLY)));
+		showInbox(inbox, { id: "s1", owner: "bea" });
+		expect(await screen.findByRole("heading", { level: 1, name: "Which region?" })).toBeVisible();
+		hears(inbox, live());
+		expect(await screen.findByText("All done")).toBeVisible();
+		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 	});
 
 	it("a share you can answer is your turn", async () => {
