@@ -136,24 +136,42 @@ function Trailing({ ask, unread }: { readonly ask: Ask; readonly unread: boolean
 }
 
 /**
- * Where an ask is from and how long ago: "billing-api · 14 min"; for a snoozed ask, when it wakes:
- * "billing-api · until Thu 09:00"; for an update the agent is still editing, when it last did:
- * "billing-api · edited just now".
+ * How long ago an ask last moved: "14 min"; for a snoozed ask, when it wakes: "until Thu 09:00"; for
+ * an update the agent is still editing, when it last did: "edited just now".
  */
-const metaOf = (ask: Ask, now: number): string => {
+const whenOf = (ask: Ask, now: number): string => {
 	const edited = editedAt(ask);
 
-	return [
-		ask.project,
-		isSnoozed(ask, now) && ask.snoozedUntil !== undefined
-			? `until ${untilLabel(ask.snoozedUntil, new Date(now))}`
-			: edited === undefined
-				? age(ask.closedAt ?? ask.updatedAt, now)
-				: `edited ${ago(edited, now)}`,
-	]
-		.filter((part): part is string => part !== undefined)
-		.join(" · ");
+	return isSnoozed(ask, now) && ask.snoozedUntil !== undefined
+		? `until ${untilLabel(ask.snoozedUntil, new Date(now))}`
+		: edited === undefined
+			? age(ask.closedAt ?? ask.updatedAt, now)
+			: `edited ${ago(edited, now)}`;
 };
+
+/** Where an ask is from and when, in words: "billing-api · 14 min". */
+const metaOf = (ask: Ask, now: number): string =>
+	[ask.project, whenOf(ask, now)].filter((part): part is string => part !== undefined).join(" · ");
+
+/**
+ * Where an ask is from and when, under its headline: "billing-api · 14 min", the project in the
+ * body's colour and a weight above the grey of when, so which project it is from reads at a glance.
+ */
+function Meta({ ask, now }: { readonly ask: Ask; readonly now: number }) {
+	return (
+		<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
+			{ask.project === undefined ? null : (
+				<>
+					<span className="font-medium text-(--loopback-body)">
+						<Characters words={ask.project} />
+					</span>
+					{" · "}
+				</>
+			)}
+			<Characters words={whenOf(ask, now)} />
+		</span>
+	);
+}
 
 function Row({
 	ask,
@@ -197,9 +215,7 @@ function Row({
 					<Marked text={headline(ask)} />
 				</span>
 				<span className="flex items-center justify-between gap-3">
-					<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-						<Characters words={metaOf(ask, now)} />
-					</span>
+					<Meta ask={ask} now={now} />
 					<Trailing ask={ask} unread={unread} />
 				</span>
 			</span>

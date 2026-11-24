@@ -290,7 +290,10 @@ describe("search", () => {
 		await searchFor(user, "neon");
 		expect(within(result(1)).getByText("Neon", { selector: "strong" })).toBeVisible();
 		expect(result(1)).toHaveTextContent("You chose Neon, on the Scale plan");
-		expect(within(result(1)).getByText("billing-api · 12 Nov")).toBeVisible();
+		expect(result(1)).toHaveTextContent("billing-api · 12 Nov");
+		expect(within(result(1)).getByText("billing-api")).toHaveClass(
+			"text-(--loopback-body,#d4d4d8)",
+		);
 		expect(within(result(1)).getByText("Archived")).toBeVisible();
 		// Named by its title, the rest its description.
 		expect(within(result(1)).getByRole("link")).toHaveAccessibleName(
@@ -302,7 +305,7 @@ describe("search", () => {
 		);
 		expect(within(result(2)).getByText("Answered")).toBeVisible();
 		expect(result(2)).toHaveTextContent("Database: Neon, on the Scale plan");
-		expect(within(result(2)).getByText("billing-api · today")).toBeVisible();
+		expect(result(2)).toHaveTextContent("billing-api · today");
 		// The title carries its own bold words.
 		expect(
 			within(result(3))

@@ -489,9 +489,7 @@ function Result({
 
 	const closed = ask.status === "closed";
 
-	const place = [ask.project, dayLabel(ask.closedAt ?? ask.updatedAt, new Date(now))]
-		.filter((part): part is string => part !== undefined)
-		.join(" · ");
+	const day = dayLabel(ask.closedAt ?? ask.updatedAt, new Date(now));
 
 	const text = (
 		<span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -512,8 +510,17 @@ function Result({
 				id={`${id}-meta`}
 				className={`flex items-center justify-between gap-3 ${wide ? "pt-0.5" : ""}`}
 			>
+				{/* The project in the body's colour, as the list's rows set it apart from when. */}
 				<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-					<Characters words={place} />
+					{ask.project === undefined ? null : (
+						<>
+							<span className="font-medium text-(--loopback-body,#d4d4d8)">
+								<Characters words={ask.project} />
+							</span>
+							{" · "}
+						</>
+					)}
+					{day}
 				</span>
 				<Ending ask={ask} />
 			</span>

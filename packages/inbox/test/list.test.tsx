@@ -288,7 +288,7 @@ describe("the sections", () => {
 	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
 		show([databases, postgres], []);
 		const name = "Which Postgres host should billing-api use in production?";
-		expect(within(row(name)).getByText("billing-api · until Thu 09:00")).toBeVisible();
+		expect(row(name)).toHaveTextContent("billing-api · until Thu 09:00");
 		expect(within(section("Snoozed")).getByText(name)).toBeVisible();
 		expect(within(section("Your turn")).queryByText(name)).toBeNull();
 	});
@@ -331,6 +331,16 @@ describe("the sections", () => {
 });
 
 const waiting = (id: string) => ask(id, "awaiting_agent");
+
+describe("which project an ask is from", () => {
+	it("stands apart in each row, in the body's colour and a weight above the grey of when", () => {
+		show([ask("open", "awaiting_human")], []);
+		const project = within(row("Question open?")).getByText("loopback");
+		expect(project).toHaveClass("font-medium", "text-(--loopback-body)");
+		expect(project.parentElement).toHaveClass("text-kumo-subtle");
+		expect(project.parentElement?.textContent).toMatch(/^loopback · /);
+	});
+});
 
 describe("the Waiting on the agent section", () => {
 	it("is folded by default, its count in the heading, and stays open once opened", async () => {

@@ -439,8 +439,8 @@ describe("the Updates section", () => {
 		render(<AskList inbox={inbox([retries, progress])} selected={null} />, {
 			wrapper: ReadByOwner,
 		});
-		expect(screen.getByText("billing-api · edited just now")).toBeVisible();
-		expect(screen.getByText("billing-api · 2 min")).toBeVisible();
+		expect(document.body).toHaveTextContent("billing-api · edited just now");
+		expect(document.body).toHaveTextContent("billing-api · 2 min");
 	});
 
 	it("says how many it couldn't mark read", async () => {

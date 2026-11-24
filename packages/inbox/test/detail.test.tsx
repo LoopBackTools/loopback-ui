@@ -219,6 +219,20 @@ const moves = () =>
 		(button) => button.getAttribute("aria-label") ?? button.textContent,
 	);
 
+describe("which project an ask is from", () => {
+	it("is named in the open ask's header in the default colour, set apart from the grey around it, on a wide screen and a phone", () => {
+		show(question);
+		const wide = screen.getByText("loopback");
+		expect(wide).toHaveClass("font-semibold", "text-kumo-default");
+		expect(wide.parentElement).toHaveClass("text-kumo-subtle");
+		cleanup();
+
+		onAPhone();
+		show(question);
+		expect(screen.getByText("loopback")).toHaveClass("font-semibold", "text-kumo-default");
+	});
+});
+
 describe("what is selected in an ask", () => {
 	it("is tinted, as the ask's view is marked, on a wide screen and a phone, beside a review's comments too", () => {
 		for (const ask of [question, review]) {

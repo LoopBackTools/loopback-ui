@@ -178,7 +178,9 @@ function AskedBy({
 			{ask.project === undefined ? null : (
 				<>
 					{" in "}
-					<span className="font-semibold">
+					{/* The project in the default colour, set apart from the grey around it, as the inbox
+					    first named it: which project an ask is from shows at a glance, the list folded or not. */}
+					<span className="font-semibold text-kumo-default">
 						<Characters words={ask.project} />
 					</span>
 				</>
