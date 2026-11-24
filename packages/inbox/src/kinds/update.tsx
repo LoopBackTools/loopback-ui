@@ -4,11 +4,21 @@ import { useRef } from "react";
 import type { ReactNode } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	answersThis,
+	askTheAgent,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	SeeOnlyLine,
+	useSendKey,
+} from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 
@@ -68,7 +78,10 @@ export function Said({
  * alone. On the agent's move, after a question back, it offers Got it and Dismiss. Got it won't drop
  * a question written for the agent: it says the words go with Ask back, and ⌘↵ presses Ask back
  * once there are words. Someone it is shared with presses Got it only where its audience lets them
- * decide, and never dismisses it. Once closed it is `ClosedView`'s.
+ * decide, and never dismisses it. One who can't decide it gets the dock every other ask gives them
+ * (`useSharee`): while an agent follows it, the box asks the owner's agent, the line beside it says
+ * whose answer it is, and Ask back is the main move; with none following, one line says who can
+ * answer (`SeeOnlyLine`). Once closed it is `ClosedView`'s.
  */
 export function UpdateView({
 	ask,
@@ -153,6 +166,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// Someone it is shared with presses Got it only where its audience lets them decide, and never
 	// dismisses it.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const sharee = useSharee(ask);
 	// What Got it refuses is said for as long as the words it refused are in the box.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, question);
 	const busy = sending !== null;
@@ -164,8 +178,9 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	const follows = ask.waiting && ask.permissions?.askBack !== false;
 	// A question written for an agent that follows the update makes Ask back the main move, with
 	// ⌘↵, so the keys never close it and drop the question, as A48-0 makes Request changes the main
-	// move once something is drafted. Otherwise Got it is.
-	const asking = follows && mayAskBack && words !== "";
+	// move once something is drafted. Otherwise Got it is, but for someone it is shared with who can't
+	// decide it, whose one move Ask back is, as on every ask.
+	const asking = follows && mayAskBack && (words !== "" || sharee !== null);
 
 	const clear = (went: boolean) => {
 		if (went) {
@@ -242,16 +257,19 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	return (
 		<Frame
 			dock={
-				moves.length === 0 ? undefined : (
+				sharee !== null && moves.length === 0 ? (
+					<SeeOnlyLine owner={sharee.owner} />
+				) : moves.length === 0 ? undefined : (
 					<Dock
 						phone={!wide}
 						error={error}
+						aside={sharee === null ? null : answersThis(sharee.owner)}
 						field={
 							follows ? (
 								<DockField
 									ref={box}
 									label="Ask a question back"
-									placeholder="Ask a question back"
+									placeholder={sharee === null ? "Ask a question back" : askTheAgent(sharee.owner)}
 									value={question}
 									onChange={setQuestion}
 									disabled={busy}

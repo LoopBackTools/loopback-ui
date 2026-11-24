@@ -79,8 +79,18 @@ const permission = (): Ask => ({
 	permission: { tool: "Bash", input: JSON.stringify({ command: "wrangler deploy" }), cwd: "/repo" },
 });
 
+/** An update, which an agent follows, or no longer does. */
+const update = (following: boolean): Ask => ({
+	...base,
+	id: "u1",
+	kind: "update",
+	waiting: following,
+	...sharedWith(false),
+	prompt: { title: "Deployed to staging", body: "The retry queue is live on staging." },
+});
+
 /** The asks Ada can ask back on, which she may not decide, and the hook's, which she only sees. */
-const ASKING = { question, review, action } as const;
+const ASKING = { question, review, action, "update an agent follows": () => update(true) } as const;
 const HOOKS = { plan, permission } as const;
 
 /** A phone's width, where the inbox draws the dock at a thumb's size. */
@@ -114,7 +124,7 @@ const moves = (names: ReadonlyArray<string>) =>
 			.some((button) => !button.hasAttribute("disabled")),
 	);
 
-const ALL = ["Send", "Allow", "Deny", "Approve", "Done", "Ask back", "Dismiss"];
+const ALL = ["Send", "Allow", "Deny", "Approve", "Done", "Got it", "Ask back", "Dismiss"];
 
 for (const [width, narrow] of [
 	["desktop", false],
@@ -162,8 +172,22 @@ for (const [width, narrow] of [
 			});
 		}
 
+		it("an update no agent follows shows the same one line, and no field and no move", async () => {
+			render(
+				<Host>
+					<AskDetail ask={update(false)} />
+				</Host>,
+			);
+			expect(await screen.findByText("Only Priya can answer this.")).toBeVisible();
+			expect(screen.getByText("Deployed to staging")).toBeVisible();
+			expect(screen.queryByRole("textbox")).toBeNull();
+			expect(moves(ALL)).toEqual([]);
+			expect(screen.queryByRole("button", { name: /Got it|Ask back|Dismiss|Send/ })).toBeNull();
+		});
+
 		for (const [kind, make] of Object.entries({ ...ASKING, ...HOOKS })) {
-			if (kind === "question") {
+			// A question says what blocks its agent, and no update says it waits on anyone.
+			if (kind === "question" || kind.startsWith("update")) {
 				continue;
 			}
 
