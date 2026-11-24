@@ -18,6 +18,7 @@ import type {
 } from "@loopbacktools/client";
 import { ChatText, Check, WarningCircle } from "@phosphor-icons/react";
 import {
+	use,
 	useCallback,
 	useEffect,
 	useId,
@@ -32,14 +33,14 @@ import type { Types } from "effect";
 import { BlockView, BODY, Prose } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useRailWhile } from "../context.tsx";
+import { AskRoom, useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { usePageDraft } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
-import { useWide } from "../hooks.ts";
+import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
 import {
@@ -685,13 +686,16 @@ export function Commented({
 	// A review with comments, or open to them: one closed with none has nothing to lay out.
 	const takes = live || tree.notes.length > 0;
 
-	const mode: Mode = !wide
-		? "phone"
-		: closed === undefined && layout === "side" && takes
-			? "side"
-			: "inline";
+	// Side folds the list to its rail while the review is open, and needs room beside it for the card
+	// at its narrowest and the comments at theirs. With the list opened out in a narrow window there is
+	// none: the comments are drawn Inline, the list stays as the person opened it, and folding it again
+	// gives the review its Side back. Meanwhile there is no switch to offer Side.
+	const wantsSide = wide && closed === undefined && layout === "side" && takes;
+	const room = use(AskRoom);
+	const sideFits = room === null || commentsRoomIn(room) >= COMMENTS.min;
+	const mode: Mode = !wide ? "phone" : wantsSide && sideFits ? "side" : "inline";
 
-	useRailWhile(mode === "side");
+	useRailWhile(wantsSide);
 
 	// A composer whose comment the draft no longer has, as a new version drops it, is closed.
 	const composing =
@@ -1111,7 +1115,7 @@ export function Commented({
 						ask={ask}
 						{...(closed !== undefined
 							? { actions: closed.actions }
-							: wide && takes
+							: wide && takes && sideFits
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>

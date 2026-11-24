@@ -124,6 +124,82 @@ export const useWidthOf = (ref: RefObject<HTMLElement | null>): number | null =>
 	return width;
 };
 
+/** The window's width in CSS pixels, followed as it is resized or zoomed. */
+export const useWindowWidth = (): number =>
+	useSyncExternalStore(
+		(changed) => {
+			window.addEventListener("resize", changed);
+
+			return () => window.removeEventListener("resize", changed);
+		},
+		() => window.innerWidth,
+		() => 1280,
+	);
+
+/**
+ * A review's comments column, in pixels, beside the card on a wide screen: as UX-7 set it, 36% of the
+ * window held between 280 and A48-0's 360 by default, and the person can drag it anywhere between
+ * those two.
+ */
+export const COMMENTS = { min: 280, max: 360 } as const;
+
+/** The comments column's width where the person hasn't set one, in a window `window` wide. */
+export const commentsDefault = (window: number): number =>
+	Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, 0.36 * window)));
+
+/** The gap between an ask's card and its comments column (`Frame`). */
+export const COLUMN_GAP = 12;
+
+/**
+ * The widest the comments column is drawn beside an ask's card in `room` (the width beside the list):
+ * never so wide that the card is narrower than its narrowest (`ASK_MIN`). `null` before it is laid
+ * out. Under the column's own narrowest, there is no room for the column at all.
+ */
+export const commentsRoomIn = (room: number | null): number =>
+	room === null ? COMMENTS.max : Math.min(COMMENTS.max, room - COLUMN_GAP - ASK_MIN);
+
+const COMMENTS_KEY = "loopback.comments";
+
+const keptComments = (): number | null => {
+	try {
+		const saved = Number(localStorage.getItem(COMMENTS_KEY));
+
+		return Number.isFinite(saved) && saved > 0
+			? Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, saved)))
+			: null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * The comments column's width as the person last set it in this browser, by dragging its edge or
+ * with the arrow keys: `null` until they have, or since they set it back, when it follows the window
+ * (`commentsDefault`). Kept within its limits.
+ */
+export const useCommentsWidth = () => {
+	const [width, setWidth] = useState(keptComments);
+
+	const resize = (next: number | null) => {
+		const kept =
+			next === null ? null : Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, next)));
+
+		setWidth(kept);
+
+		try {
+			if (kept === null) {
+				localStorage.removeItem(COMMENTS_KEY);
+			} else {
+				localStorage.setItem(COMMENTS_KEY, String(kept));
+			}
+		} catch {
+			// Remembered for this tab only.
+		}
+	};
+
+	return [width, resize] as const;
+};
+
 const SIDEBAR_KEY = "loopback.sidebar";
 
 /** The inbox list's width in pixels: wide enough that titles wrap to two lines, not five. */

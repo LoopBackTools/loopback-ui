@@ -8,11 +8,12 @@ import type {
 	QuestionAsk,
 	ReviewAsk,
 } from "@loopbacktools/client";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AskRoom } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
@@ -248,27 +249,28 @@ function Routed({ first }: { readonly first: string }) {
 	);
 }
 
+/** The comments column's width, as it is drawn: by its style, which jsdom keeps though it lays nothing out. */
+const columnWidth = (): number =>
+	Number.parseFloat(screen.getByRole("complementary", { name: "Comments" }).style.width);
+
 /**
- * What a window lends the card beside the comments, at `width` CSS pixels: the canvas's padding and
- * the gaps between the rail, the card and the column (48), the rail (72), and the column, whose width
- * its class gives as `w-[360px]` or `w-[clamp(<min>px,<vw>vw,<max>px)]`.
+ * What a window `width` CSS pixels wide lends the card beside the comments: less the canvas's padding
+ * and the gaps between the rail, the card and the column (48), the rail (72), and the column.
  */
-const cardBeside = (column: HTMLElement, width: number): number => {
-	const fixed = /\bw-\[(\d+)px\]/.exec(column.className);
-	const clamped = /\bw-\[clamp\((\d+)px,(\d+)vw,(\d+)px\)\]/.exec(column.className);
+const cardBeside = (width: number): number => width - 48 - 72 - columnWidth();
 
-	const taken =
-		fixed === null
-			? clamped === null
-				? Number.NaN
-				: Math.min(
-						Number(clamped[3]),
-						Math.max(Number(clamped[1]), (Number(clamped[2]) / 100) * width),
-					)
-			: Number(fixed[1]);
+/** The review open with `room` beside the list, as the inbox lays it out (`AskRoom`). */
+const showIn = (ask: ReviewAsk, room: number) =>
+	render(
+		<Host reader={READER}>
+			<AskRoom value={room}>
+				<AskDetail ask={ask} />
+			</AskRoom>
+		</Host>,
+	);
 
-	return width - 48 - 72 - taken;
-};
+/** The comments column's edge, to drag or to move with the arrow keys. */
+const commentsEdge = () => screen.getByRole("separator", { name: "Resize the comments" });
 
 describe("a review's comments beside it", () => {
 	// A 1280 window at 150% zoom is 853 CSS pixels wide. Chrome measured a plan's moves there (the
@@ -276,9 +278,10 @@ describe("a review's comments beside it", () => {
 	// wide, and a dock takes 26 of its width for its padding and edge. Beside a 360 column the card
 	// had 373, and the moves wrapped onto three lines.
 	it("gives the card room for a plan's moves on two lines in a 1280 window at 150% zoom", () => {
+		vi.stubGlobal("innerWidth", 853);
 		show(secondRound);
-		const column = screen.getByRole("complementary", { name: "Comments" });
-		expect(cardBeside(column, 853) - 26).toBeGreaterThanOrEqual(366);
+		expect(columnWidth()).toBe(307);
+		expect(cardBeside(853) - 26).toBeGreaterThanOrEqual(366);
 	});
 
 	// jsdom lays nothing out: a headless Chrome drew the tabs under "Comments" in a column 280 wide,
@@ -287,6 +290,86 @@ describe("a review's comments beside it", () => {
 		show(secondRound);
 		const header = screen.getByRole("heading", { name: "Comments" }).parentElement;
 		expect(header).toHaveClass("flex-wrap");
+	});
+
+	it("resizes the comments from their left edge with the arrow keys, within 280 and 360, and remembers the width", async () => {
+		const user = userEvent.setup();
+		show(secondRound);
+		const edge = commentsEdge();
+		expect(edge).toHaveAttribute("aria-valuenow", "360");
+		expect(edge).toHaveAttribute("aria-valuemin", "280");
+		expect(edge).toHaveAttribute("aria-valuemax", "360");
+		expect(edge).toHaveClass("cursor-col-resize");
+		act(() => edge.focus());
+		// The edge moves as the key points: right narrows the column, left widens it again.
+		await user.keyboard("{ArrowRight}{ArrowRight}");
+		expect(edge).toHaveAttribute("aria-valuenow", "328");
+		expect(columnWidth()).toBe(328);
+		expect(localStorage.getItem("loopback.comments")).toBe("328");
+		await user.keyboard("{ArrowLeft}");
+		expect(edge).toHaveAttribute("aria-valuenow", "344");
+
+		for (let step = 0; step < 10; step++) {
+			await user.keyboard("{ArrowRight}");
+		}
+
+		expect(edge).toHaveAttribute("aria-valuenow", "280");
+		cleanup();
+
+		show(secondRound);
+		expect(commentsEdge()).toHaveAttribute("aria-valuenow", "280");
+	});
+
+	it("drags the comments wider and narrower by their edge", () => {
+		localStorage.setItem("loopback.comments", "300");
+		show(secondRound);
+		const edge = commentsEdge();
+		// jsdom has no pointer capture to set.
+		edge.setPointerCapture = () => {};
+
+		edge.releasePointerCapture = () => {};
+
+		fireEvent.pointerDown(edge, { clientX: 900, pointerId: 1 });
+		fireEvent.pointerMove(edge, { clientX: 870, pointerId: 1 });
+		expect(columnWidth()).toBe(330);
+		fireEvent.pointerMove(edge, { clientX: 940, pointerId: 1 });
+		expect(columnWidth()).toBe(280);
+		fireEvent.pointerUp(edge, { clientX: 940, pointerId: 1 });
+		expect(localStorage.getItem("loopback.comments")).toBe("280");
+	});
+
+	it("sets the comments back to follow the window on a double click", async () => {
+		const user = userEvent.setup();
+		localStorage.setItem("loopback.comments", "300");
+		vi.stubGlobal("innerWidth", 853);
+		show(secondRound);
+		expect(columnWidth()).toBe(300);
+		await user.dblClick(commentsEdge());
+		expect(columnWidth()).toBe(307);
+		expect(localStorage.getItem("loopback.comments")).toBeNull();
+	});
+
+	// A 1152 window at 150% zoom, the list on its rail: 660 beside it.
+	it("never widens the comments past where the card would be narrower than its narrowest", async () => {
+		const user = userEvent.setup();
+		showIn(secondRound, 660);
+		const edge = commentsEdge();
+		expect(edge).toHaveAttribute("aria-valuenow", "288");
+		expect(edge).toHaveAttribute("aria-valuemax", "288");
+		act(() => edge.focus());
+		await user.keyboard("{ArrowLeft}");
+		expect(columnWidth()).toBe(288);
+		// 660 less the gap and the column: the card keeps 360, for its dock's moves on two rows at most.
+		expect(660 - 12 - columnWidth()).toBe(360);
+	});
+
+	// The list opened out over the review in a 1280 window at 150% zoom: 417 beside it.
+	it("draws the comments Inline, with no Side to switch to, where there is no room for the column beside the card", () => {
+		showIn(secondRound, 417);
+		expect(screen.queryByRole("complementary", { name: "Comments" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Side" })).toBeNull();
+		// Each open comment under the words it is on, as Inline draws them.
+		expect(screen.getByText("Keep them for good.")).toBeVisible();
 	});
 
 	it("opens a review in Side by default", () => {
@@ -362,8 +445,8 @@ describe("a review's comments beside it", () => {
 	it("keeps the card 960 wide beside a 360 Comments column with Open and Resolved", () => {
 		show(secondRound);
 		expect(screen.getByRole("article")).toHaveClass("max-w-[960px]");
-		const column = screen.getByRole("complementary", { name: "Comments" });
-		expect(1440 - 48 - 72 - cardBeside(column, 1440)).toBe(360);
+		vi.stubGlobal("innerWidth", 1440);
+		expect(columnWidth()).toBe(360);
 		expect(screen.getByRole("tab", { name: /Open 2/ })).toBeVisible();
 		expect(screen.getByRole("tab", { name: /Resolved 2/ })).toBeVisible();
 	});

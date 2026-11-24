@@ -2,7 +2,17 @@ import { hasWords, plainText } from "@loopbacktools/client";
 import type { Anchor, Block, NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { AskRoom } from "../context.tsx";
+import {
+	COMMENTS,
+	commentsDefault,
+	commentsRoomIn,
+	resizedTo,
+	useCommentsWidth,
+	useWindowWidth,
+} from "../hooks.ts";
 import { isMe, useMe } from "../people.tsx";
+import { ResizeHandle } from "../resize.tsx";
 import { BottomSheet } from "../sheet.tsx";
 import { Characters } from "../unseen.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
@@ -445,7 +455,11 @@ const useCommentTabs = (
 /**
  * A review's comments in a column of their own, beside the card on a wide screen, as A48-0 and B6C-0
  * draw it: "Comments" with the Open and Resolved tabs, and the comments under them, scrolling on
- * their own.
+ * their own. Its left edge resizes it as the list's right edge resizes the list: dragged, or focused
+ * and moved with the arrow keys, its width remembered in this browser, and a double click setting it
+ * back. By default it is 36% of the window between 280 and 360, as UX-7 set it, and the person can
+ * set it anywhere between those; never so wide that the card beside it is narrower than its narrowest
+ * (`ASK_MIN`), so the dock keeps its moves to one row, or two at most.
  */
 export function CommentsColumn({
 	ask,
@@ -459,24 +473,38 @@ export function CommentsColumn({
 }) {
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
+	const [chosen, resize] = useCommentsWidth();
+	const fallback = commentsDefault(useWindowWidth());
+	const widest = Math.max(COMMENTS.min, commentsRoomIn(use(AskRoom)));
+	const width = Math.min(chosen ?? fallback, widest);
 
 	return (
-		<aside
-			aria-labelledby={heading}
-			// 360 wide, as A48-0 draws it, and narrower in a narrow window, as at 150% zoom, so the card
-			// beside it keeps room for its dock's moves on two lines.
-			className="surface-card flex h-full w-[clamp(280px,36vw,360px)] flex-col overflow-hidden"
-		>
-			{/* At its narrowest the tabs go under "Comments" rather than past the column's edge. */}
-			<div className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5 py-3">
-				<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">
-					Comments
-				</h2>
-				<span className="flex-1" />
-				{tabs}
-			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto">{panel}</div>
-		</aside>
+		<div className="relative flex h-full shrink-0">
+			<ResizeHandle
+				label="Resize the comments"
+				edge="left"
+				width={width}
+				min={COMMENTS.min}
+				max={widest}
+				onResize={(next) => resize(resizedTo(chosen ?? fallback, next, widest))}
+				onReset={() => resize(null)}
+			/>
+			<aside
+				aria-labelledby={heading}
+				style={{ width }}
+				className="surface-card flex h-full flex-col overflow-hidden"
+			>
+				{/* At its narrowest the tabs go under "Comments" rather than past the column's edge. */}
+				<div className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5 py-3">
+					<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">
+						Comments
+					</h2>
+					<span className="flex-1" />
+					{tabs}
+				</div>
+				<div className="min-h-0 flex-1 overflow-y-auto">{panel}</div>
+			</aside>
+		</div>
 	);
 }
 

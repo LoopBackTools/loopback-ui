@@ -172,6 +172,12 @@ export const useRailWhile = (active: boolean): void => {
 	}, [active, fold]);
 };
 
+/**
+ * The width beside the list, where an ask is drawn on a wide screen, as it is laid out: what a review's
+ * comments column has to share with the card. `null` outside an `Inbox`, and before it is laid out.
+ */
+export const AskRoom = createContext<number | null>(null);
+
 /** Which asks a search lists: all of them, the open ones, or the closed ones. */
 export type SearchFilter = "all" | "open" | "closed";
 
