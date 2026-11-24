@@ -130,6 +130,9 @@ const opened = (ask: Ask) => (
 	</Host>
 );
 
+/** `ask` opened under React's StrictMode, as the playground draws the inbox. */
+const strictly = (ask: Ask) => <StrictMode>{opened(ask)}</StrictMode>;
+
 const mainOf = (container: HTMLElement): HTMLElement => {
 	const main = container.querySelector("main");
 
@@ -270,7 +273,6 @@ describe("where an ask opens", () => {
 			},
 		);
 
-		const strictly = (ask: Ask) => <StrictMode>{opened(ask)}</StrictMode>;
 		const { container, rerender } = render(strictly(retention));
 		const main = mainOf(container);
 
