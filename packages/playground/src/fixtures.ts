@@ -7,11 +7,14 @@ export const ME = { id: "person-1", name: "Sam Rivera" } as const;
 /** Priya, a teammate, whose agent asks in the playground's workspace too. */
 const PRIYA = { id: "person-priya", name: "Priya Shah" } as const;
 
+/** Tom, another teammate, whose agent works in a project with a long name. */
+const TOM = { id: "person-tom", name: "Tom Okafor" } as const;
+
 /** Everyone in the playground's team workspace, as its `/people` lists them: twelve, Sam among them. */
 const TEAM: ReadonlyArray<Actor> = [
 	ME,
 	PRIYA,
-	{ id: "person-tom", name: "Tom Okafor" },
+	TOM,
 	{ id: "person-lena", name: "Lena Fischer" },
 	{ id: "person-marcus", name: "Marcus Lee" },
 	{ id: "person-dara", name: "Dara O'Neill" },
@@ -672,6 +675,35 @@ export const fixtures = (): Fixtures => ({
 				tool: "Bash",
 				input: JSON.stringify({ command: "wrangler deploy --env production" }),
 				cwd: "/Users/priya/code/billing-api",
+			},
+		},
+		// Tom's, shared with the workspace as Priya's are, from a project whose long name a row's line
+		// can't hold beside the chip that says whose answer it waits for.
+		{
+			id: "q-tom-gateway",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api-gateway-service",
+			client: CLIENT,
+			owner: TOM.id,
+			raisedBy: TOM,
+			audience: PRIYAS_AUDIENCE,
+			permissions: permissionsOf(
+				{ owner: TOM.id, hook: false, audience: PRIYAS_AUDIENCE },
+				{ id: ME.id, groups: [] },
+			),
+			thread: [],
+			createdAt: ago(5),
+			updatedAt: ago(5),
+			prompt: {
+				questions: [
+					{
+						question: "Rotate the gateway's signing key tonight?",
+						options: [{ label: "Tonight" }, { label: "Next week" }],
+					},
+				],
 			},
 		},
 		{

@@ -30,7 +30,7 @@ import {
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
-import { Characters } from "./unseen.tsx";
+import { Characters, markedText } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
 import { untilLabel } from "./time.ts";
@@ -167,27 +167,43 @@ const metaOf = (ask: Ask, now: number): string =>
 		.filter((part): part is string => part !== undefined)
 		.join(" · ");
 
+/** The dot between two of a row's pieces of meta, its spaces kept where a piece ends a box. */
+function Dot() {
+	return <span className="shrink-0 whitespace-pre"> · </span>;
+}
+
 /**
  * Where an ask is from and when, under its headline: "billing-api · 14 min", the project in the
  * body's colour and a weight above the grey of when, so which project it is from reads at a glance.
  * An ask that waits on someone else names whose agent asked first: "Zane's agent · billing-api · 2
- * min".
+ * min". One line, never broken: where the row can't hold it all, the project gives way, cut short
+ * with an ellipsis and named whole in its title, so whose agent asked and when stay whole.
  */
 function Meta({ ask, now }: { readonly ask: Ask; readonly now: number }) {
 	const byline = bylineOf(ask);
 
 	return (
-		<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-			{byline === undefined ? null : `${byline} · `}
-			{ask.project === undefined ? null : (
+		<span className="flex min-w-0 text-[15px] leading-[22px] whitespace-nowrap text-kumo-subtle tabular-nums">
+			{byline === undefined ? null : (
 				<>
-					<span className="font-medium text-(--loopback-body)">
-						<Characters words={ask.project} />
-					</span>
-					{" · "}
+					<span className="max-w-full min-w-0 shrink-0 truncate">{byline}</span>
+					<Dot />
 				</>
 			)}
-			<Characters words={whenOf(ask, now)} />
+			{ask.project === undefined ? null : (
+				<>
+					<span
+						title={markedText(ask.project)}
+						className="min-w-0 truncate font-medium text-(--loopback-body)"
+					>
+						<Characters words={ask.project} />
+					</span>
+					<Dot />
+				</>
+			)}
+			<span className="shrink-0">
+				<Characters words={whenOf(ask, now)} />
+			</span>
 		</span>
 	);
 }
@@ -230,7 +246,9 @@ function Row({
 				>
 					<Marked text={headline(ask)} />
 				</span>
-				<span className="flex items-center justify-between gap-3">
+				{/* The meta and what it says of the agent share a line where they fit; where they
+				    don't, the chip takes the line under the meta: two lines at most. */}
+				<span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 					<Meta ask={ask} now={now} />
 					<Trailing ask={ask} />
 				</span>

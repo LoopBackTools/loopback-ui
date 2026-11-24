@@ -381,6 +381,31 @@ describe("which project an ask is from", () => {
 		expect(project.parentElement).toHaveClass("text-kumo-subtle");
 		expect(project.parentElement?.textContent).toMatch(/^loopback · /);
 	});
+
+	it("never breaks a long one: it keeps to one line, cut short with an ellipsis, its name whole in a title", () => {
+		show([{ ...ask("open", "awaiting_human"), project: "billing-api-gateway-service" }], []);
+		const project = within(row("Question open?")).getByText("billing-api-gateway-service");
+		expect(project).toHaveAttribute("title", "billing-api-gateway-service");
+		// One line, the end cut off with an ellipsis where the row can't hold it all.
+		expect(project).toHaveClass("min-w-0", "truncate");
+		// The meta is a line of its own pieces, none of which wraps.
+		expect(project.parentElement).toHaveClass("flex", "min-w-0", "whitespace-nowrap");
+	});
+
+	it("names an unseen character in the title as the row draws it, by its code point", () => {
+		show([{ ...ask("open", "awaiting_human"), project: "billing\u2067-api" }], []);
+		expect(within(row("Question open?")).getByTitle("billingU+2067-api")).toBeVisible();
+	});
+});
+
+describe("a row's meta and what it says of the agent", () => {
+	it("share a line where they fit, and the chip takes the line under the meta where they don't", () => {
+		show([zanes("s1")], []);
+		const meta = within(row("Question s1?")).getByText("billing-api").parentElement;
+		const line = meta?.parentElement;
+		expect(line).toHaveClass("flex", "flex-wrap", "justify-between");
+		expect(within(line ?? document.body).getByText(/^Waiting for /)).toBeVisible();
+	});
 });
 
 describe("the Waiting on the agent section", () => {
