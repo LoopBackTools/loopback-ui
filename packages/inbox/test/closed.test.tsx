@@ -435,7 +435,7 @@ describe("a closed ask", () => {
 		expect(screen.getByText("Every row copied and checked.")).toBeVisible();
 		expect(await screen.findByText(/^You read this at \d\d:\d\d$/)).toBeVisible();
 		expect(screen.queryByRole("textbox")).toBeNull();
-		expect(screen.queryByRole("button", { name: /Mark as read/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /Got it/ })).toBeNull();
 	});
 });
 

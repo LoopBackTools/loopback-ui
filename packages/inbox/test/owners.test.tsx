@@ -730,10 +730,11 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("textbox", { name: "Comment" })).toBeVisible();
 	});
 
-	it("lets a colleague mark an update read only where it lets them decide", async () => {
+	it("lets a colleague press Got it only where it lets them decide, and never Dismiss", async () => {
 		const view = show(update(BEA, "u1", { ...SHARED, canDecide: false }));
-		await waitFor(() => expect(screen.queryByRole("button", { name: /Mark as read/ })).toBeNull());
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Got it/ })).toBeNull());
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 		view.unmount();
 		show(update(BEA, "u2"));
 		await act(
@@ -742,7 +743,8 @@ describe("an ask shared with the person", () => {
 					setTimeout(done, 50);
 				}),
 		);
-		expect(screen.getByRole("button", { name: /Mark as read/ })).toBeVisible();
+		expect(screen.getByRole("button", { name: /Got it/ })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 	});
 
 	it.each([

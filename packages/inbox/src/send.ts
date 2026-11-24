@@ -65,7 +65,7 @@ export interface Sending {
  * wrong, and `send`, which resolves to whether it went. `onSent` follows a reply that went.
  *
  * Every dock says what went wrong one way, in its message slot (`error`): `refuse` says why a move
- * won't go (an Allow, an approval or a Mark as read that would drop the box's words), for as long as
+ * won't go (an Allow, an approval or a Got it that would drop the box's words), for as long as
  * `about`, what the dock holds, is as it was then; a reply that fails says why it failed. Each move
  * sent clears what was said, and a failure replaces it, so an old refusal never hides a failure.
  *
