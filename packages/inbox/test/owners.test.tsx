@@ -751,7 +751,7 @@ describe("an ask shared with the person", () => {
 		["an action", () => actionFor({ ...SHARED, canDecide: false }), "Comment"],
 		["an update", () => update(BEA, "u1", { ...SHARED, canDecide: false }), "Ask a question back"],
 	] as const)(
-		"makes Ask back a colleague's main move on %s, with ⌘↵, once they write",
+		"makes Ask back a colleague's main move on %s from the first, and ⌘↵ sends what they write",
 		async (_, ask, label) => {
 			const user = userEvent.setup();
 			answers.set(`POST /asks/${ask().id}/reply`, () =>
@@ -760,11 +760,12 @@ describe("an ask shared with the person", () => {
 			show(ask());
 			const askBack = await screen.findByRole("button", { name: /Ask back/ });
 
-			// An update's Ask back turns main once they write; a dock for someone who can ask back has
-			// it main from the first (`useSharee`).
-			if (label === "Ask a question back") {
-				await waitFor(() => expect(askBack).not.toHaveAttribute("aria-keyshortcuts"));
-			}
+			// A dock for someone who can ask back but not decide has it main from the first, an update's
+			// as every other kind's (`useSharee`).
+			await waitFor(() =>
+				expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter"),
+			);
+			expect(askBack).toHaveAttribute("data-tone", "primary");
 
 			await user.type(screen.getByRole("textbox", { name: label }), "Who decides this?");
 			expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
