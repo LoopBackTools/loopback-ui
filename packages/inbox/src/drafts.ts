@@ -32,16 +32,6 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
 };
 
 /**
- * Where the signed-in person keeps one part of what they had open in `ask` at the turn it is at
- * (`turnsOf`), as `useDraftKey` does: the ask's next turn, the agent's answer or its new version,
- * opens as though nothing was, as each turn's view, drawn afresh, did before the page kept any of
- * it. The part is written with the turn after an `@`, never a `.`, so the key reads back as a
- * draft's (`sweepDrafts`).
- */
-export const useTurnKey = (ask: KnownAsk, part: string): string | undefined =>
-	useDraftKey(ask, `${part}@${turnsOf(ask)}`);
-
-/**
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret
  * included, and every draft and place a mounted inbox holds for the page: what the app does when
  * someone signs out, so the next person to sign in finds none of it.
@@ -229,15 +219,22 @@ export const useDraft = <T>(
 ): readonly [T, (next: T) => void] => useKept(key, decode, empty, true);
 
 /**
- * What the person had open in an ask, kept for the life of the page and never in storage, under
- * `key` as a draft is: which of several questions was open, the box asking why they can't, a plan
- * shown as written, a comment being written. Going to another ask and coming back finds it so.
+ * What the person had open in `ask`, kept for the life of the page and never in storage, as `part`
+ * of what they keep for it at the turn it is at (`turnsOf`): which of several questions was open,
+ * the box asking why they can't, a plan shown as written or rendered, a comment being written.
+ * Going to another ask and coming back on the same turn finds it so; the ask's next turn, the
+ * agent's answer or its new version, opens as though nothing was, as each turn's view, drawn
+ * afresh, did before the page kept any of it, so a plan's new version opens in Raw wherever a line
+ * hides, whatever was chosen on the last. The part is kept with the turn after an `@`, never a
+ * `.`, so its key reads back as a draft's (`sweepDrafts`).
  */
 export const usePageDraft = <T>(
-	key: string | undefined,
+	ask: KnownAsk,
+	part: string,
 	decode: (kept: Json) => T,
 	empty: T,
-): readonly [T, (next: T) => void] => useKept(key, decode, empty, false);
+): readonly [T, (next: T) => void] =>
+	useKept(useDraftKey(ask, `${part}@${turnsOf(ask)}`), decode, empty, false);
 
 /** A yes or no kept as a draft: `true`, or anything else as no. */
 export const keptYes = (kept: Json): boolean => kept === true;

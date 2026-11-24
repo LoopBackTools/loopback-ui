@@ -36,7 +36,7 @@ import { useRailWhile } from "../context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
-import { usePageDraft, useTurnKey } from "../drafts.ts";
+import { usePageDraft } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { useWide } from "../hooks.ts";
@@ -671,11 +671,7 @@ export function Commented({
 
 	// The comment being written, kept for the page while the review is at this turn, so going to
 	// another ask and back finds it open; on the next, its words are a draft like any other.
-	const [composingAt, setComposing] = usePageDraft(
-		useTurnKey(ask, "composing"),
-		keptComposing,
-		null,
-	);
+	const [composingAt, setComposing] = usePageDraft(ask, "composing", keptComposing, null);
 
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,

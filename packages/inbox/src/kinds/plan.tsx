@@ -1,7 +1,7 @@
 import type { Block, PermissionMode, ReviewAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { useMemo, useRef, useState } from "react";
-import { useDraftKey, usePageDraft } from "../drafts.ts";
+import { usePageDraft } from "../drafts.ts";
 import type { Json } from "../json.ts";
 import type { ReactNode } from "react";
 import {
@@ -381,8 +381,9 @@ export function PlanView({
 
 	const asPlan = useMemo(() => ({ title }), [title]);
 
-	// The view the person chose, kept for the page; until they choose, Raw where a line hides.
-	const [chosen, setView] = usePageDraft<View | null>(useDraftKey(ask, "view"), keptView, null);
+	// The view the person chose, kept for the page on this turn alone; until they choose, and on every
+	// new version, Raw where a line hides.
+	const [chosen, setView] = usePageDraft<View | null>(ask, "view", keptView, null);
 	const view = chosen ?? (hidden.some((lines) => lines.size > 0) ? "raw" : "rendered");
 
 	const file = content.find((block) => block.type === "markdown" && block.filename !== undefined);
