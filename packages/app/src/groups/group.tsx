@@ -94,6 +94,11 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 	const busy = useRef(false);
 	/** Whether Remove group has been pressed once, and the group waits on a second press. */
 	const [removing, setRemoving] = useState(false);
+	/**
+	 * Whether the person's own remove of the group is on its way: from the second press until the
+	 * page has gone back to `base`, the group read as gone is theirs going, not one that isn't here.
+	 */
+	const [leaving, setLeaving] = useState(false);
 	const asking = useRef<HTMLDivElement>(null);
 
 	// Pressing it moves focus to Cancel, the way out.
@@ -126,11 +131,11 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 
 	/**
 	 * Runs one change, and once it goes through reads the groups again, for this page and every other
-	 * that shows them, before `done`; one refusal is told in a line.
+	 * that shows them, before `done`; one refusal is told in a line. Whether it went through.
 	 */
 	const change = async (run: Effect.Effect<unknown, unknown>, done: () => void) => {
 		if (busy.current) {
-			return;
+			return false;
 		}
 
 		busy.current = true;
@@ -141,16 +146,33 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 			busy.current = false;
 			setRefused(failure(exit.cause));
 
-			return;
+			return false;
 		}
 
 		// Some where it went through; none where the person was asked to sign in again.
-		if (Option.isSome(exit.value)) {
+		const went = Option.isSome(exit.value);
+
+		if (went) {
 			await Effect.runPromiseExit(groupsAgain);
 			done();
 		}
 
 		busy.current = false;
+
+		return went;
+	};
+
+	/**
+	 * Removes the group and goes back to `base`, the list read again without it. The group is gone
+	 * from the groups read before the page goes, and is the person's own going: nothing says it isn't
+	 * here meanwhile. One that doesn't go through leaves the group as it was.
+	 */
+	const remove = async () => {
+		setLeaving(true);
+
+		if (!(await change(client.removeGroup(id), () => void navigate(base)))) {
+			setLeaving(false);
+		}
 	};
 
 	const setMembers = (members: ReadonlyArray<string>) =>
@@ -339,15 +361,7 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 						<div ref={asking} className="flex items-center gap-2.5">
 							{removing ? (
 								<>
-									<Action
-										tone="danger"
-										size="sm"
-										onClick={() =>
-											void change(client.removeGroup(id), () => {
-												void navigate(base);
-											})
-										}
-									>
+									<Action tone="danger" size="sm" onClick={() => void remove()}>
 										{`Remove ${here.name}`}
 									</Action>
 									<Action tone="secondary" size="sm" onClick={() => setRemoving(false)}>
@@ -389,11 +403,14 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 		return null;
 	}
 
-	return group === undefined ? (
-		<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-			This group isn&apos;t here.
-		</p>
-	) : (
-		body(group)
-	);
+	if (group === undefined) {
+		// The person's own remove draws nothing on its way back to the list.
+		return leaving ? null : (
+			<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+				This group isn&apos;t here.
+			</p>
+		);
+	}
+
+	return body(group);
 }
