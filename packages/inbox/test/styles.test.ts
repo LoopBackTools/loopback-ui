@@ -154,3 +154,13 @@ it("tints what is selected in an ask, the words keeping their own colour", async
 	expect(rules[0]).toMatch(/background-color:\s*var\(--loopback-switch-on,/);
 	expect(rules[0]).not.toMatch(/(^|[;\s])color\s*:/);
 });
+
+// jsdom matches no media, so this holds the short window's variant to its rule; a headless Chrome
+// zoomed to 200% and 300% on a 1280 by 900 window drew the reply and the list against it (the UX-9
+// report). A touchscreen's keyboard shortens the window as the person types, so it is never short.
+it("calls a window short only with a mouse or trackpad, at 520px tall or less", async () => {
+	const css = withoutComments(await readFile(join(folder, "styles.css"), "utf8"));
+	expect(
+		[...css.matchAll(/@custom-variant\s+short\s+\(([^;]*)\);/g)].map((found) => found[1]),
+	).toEqual(["@media (pointer: fine) and (max-height: 520px)"]);
+});

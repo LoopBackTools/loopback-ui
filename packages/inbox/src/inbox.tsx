@@ -20,8 +20,10 @@ import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
 	focusOf,
+	listWidthIn,
 	nextAfter,
 	onlyMine,
+	resizedTo,
 	shared,
 	SIDEBAR,
 	useFilter,
@@ -29,6 +31,7 @@ import {
 	useSidebarCollapsed,
 	useSidebarWidth,
 	useWide,
+	useWidthOf,
 } from "./hooks.ts";
 import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
@@ -54,10 +57,16 @@ const sidebarStyle = (width: number): SidebarStyle => ({ "--sidebar": `${width}p
  */
 function ResizeHandle({
 	width,
+	max,
 	onResize,
+	onReset,
 }: {
 	readonly width: number;
+	/** The widest it can be drawn now, which a narrow window holds under `SIDEBAR.max`. */
+	readonly max: number;
 	readonly onResize: (width: number) => void;
+	/** Sets the width back, on a double click. */
+	readonly onReset: () => void;
 }) {
 	const drag = useRef<{ readonly x: number; readonly width: number } | null>(null);
 	const [dragging, setDragging] = useState(false);
@@ -102,7 +111,7 @@ function ResizeHandle({
 			aria-label="Resize the inbox list"
 			aria-valuenow={width}
 			aria-valuemin={SIDEBAR.min}
-			aria-valuemax={SIDEBAR.max}
+			aria-valuemax={max}
 			tabIndex={0}
 			data-dragging={dragging ? "" : undefined}
 			onPointerDown={onPointerDown}
@@ -110,7 +119,7 @@ function ResizeHandle({
 			onPointerUp={onPointerUp}
 			onPointerCancel={onPointerUp}
 			onKeyDown={onKeyDown}
-			onDoubleClick={() => onResize(SIDEBAR.initial)}
+			onDoubleClick={onReset}
 			className="group absolute inset-y-0 -right-2.5 z-20 w-3 cursor-col-resize touch-none outline-none"
 		>
 			<span
@@ -244,7 +253,11 @@ export function Inbox({
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
 	// archived, found by a search or linked to, is loaded by its owner and id.
 	const { ask: selected, missing, loading, failure, tell } = useAskFor(focused);
-	const [width, resize] = useSidebarWidth();
+	const [chosen, resize] = useSidebarWidth();
+	// The list gives way to the ask in a narrow window, down to its own narrowest.
+	const room = useWidthOf(root);
+	const roomy = listWidthIn(SIDEBAR.max, room);
+	const width = Math.min(chosen, roomy);
 	const [folded, toggleFolded] = useSidebarCollapsed();
 	// How many things open beside the list ask it to fold to its rail (`useRailWhile`): a review with
 	// its comments in a column of their own.
@@ -425,7 +438,7 @@ export function Inbox({
 								>
 									<aside
 										style={sidebarStyle(width)}
-										className={`flex min-h-0 w-full flex-col overflow-hidden py-3 md:surface-card ${
+										className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
 											rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 										}`}
 									>
@@ -464,7 +477,9 @@ export function Inbox({
 										) : null}
 										{search !== null ? null : (
 											<div
-												className={`min-h-0 flex-1 overflow-y-auto ${
+												// In a short window the list scrolls whole, header and footer with it,
+												// rather than between them in what little room they leave.
+												className={`min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible ${
 													rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
 												}`}
 											>
@@ -483,7 +498,14 @@ export function Inbox({
 											</div>
 										)}
 									</aside>
-									{wide && !rail ? <ResizeHandle width={width} onResize={resize} /> : null}
+									{wide && !rail ? (
+										<ResizeHandle
+											width={width}
+											max={roomy}
+											onResize={(next) => resize(resizedTo(chosen, next, roomy))}
+											onReset={() => resize(SIDEBAR.initial)}
+										/>
+									) : null}
 								</div>
 								<main
 									className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}

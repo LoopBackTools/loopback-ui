@@ -26,6 +26,14 @@
 	background-position: 10px 10px;
 }
 
+/*
+ * A short window with a mouse or trackpad, as a desktop browser zoomed to 200% or more makes it: too
+ * short for what stays on screen as the rest scrolls. There the reply sits at the end of the ask, and
+ * the list scrolls whole, header and footer with it, instead of covering what is read. A touchscreen
+ * is left as it is: its keyboard shortens the window as the person types in the reply.
+ */
+@custom-variant short (@media (pointer: fine) and (max-height: 520px));
+
 /* A card on the canvas: the list, or the ask open beside it. */
 @utility surface-card {
 	background-color: var(--loopback-card, var(--color-kumo-base));

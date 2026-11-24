@@ -1,8 +1,8 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
-import { createContext, use, useId, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { useInboxKeys } from "./context.tsx";
 import { isString } from "./guards.ts";
 import { BottomSheet } from "./sheet.tsx";
@@ -34,15 +34,127 @@ const apple = (): boolean =>
 /**
  * ⌘↵, or Ctrl↵ off Apple's keyboards, as keycaps on the button the shortcut presses, so the
  * shortcut is learnt where it is used. The button names the shortcut to assistive technology itself.
+ * A dock too narrow for them leaves them out (`fitMoves`), as a phone's has none.
  */
 function Keys() {
 	return (
-		<span aria-hidden className="flex items-center gap-[3px] pl-1">
+		<span aria-hidden className="flex items-center gap-[3px] pl-1 group-data-fit/dock:hidden">
 			<kbd className="keycap font-sans">{apple() ? "⌘" : "Ctrl"}</kbd>
 			<kbd className="keycap font-sans">↵</kbd>
 		</span>
 	);
 }
+
+/**
+ * How a wide dock draws its moves where its width can't take them as they are, keycaps and all:
+ * `compact` without the keycaps, at a tighter padding; `bare` without the icons beside their words
+ * too, Dismiss's × kept as part of its name. Every move keeps its words.
+ */
+type Fit = "compact" | "bare";
+
+/** How many rows a dock's moves take as they are laid out now: one for each line they sit on. */
+const rowsOf = (row: HTMLElement): number =>
+	new Set(
+		[...row.children].map((move) => {
+			const box = move.getBoundingClientRect();
+
+			return Math.round(box.top + box.height / 2);
+		}),
+	).size;
+
+/**
+ * Draws a wide dock's moves as fully as one row lets them be: as they are, then compact, then bare,
+ * the first of them that sits on one row (`dock`'s `data-fit`, which their classes read). Where none
+ * does, they wrap: compact or bare, whichever takes fewer rows, and compact where they take as many.
+ * Each is laid out and measured in turn before the screen is drawn, so the person sees only the one
+ * that fits.
+ */
+export const fitMoves = (dock: HTMLElement, row: HTMLElement): void => {
+	const draw = (fit: Fit | undefined) => {
+		if (fit === undefined) {
+			delete dock.dataset.fit;
+		} else {
+			dock.dataset.fit = fit;
+		}
+	};
+
+	for (const fit of [undefined, "compact", "bare"] as const) {
+		draw(fit);
+
+		if (rowsOf(row) <= 1) {
+			return;
+		}
+	}
+
+	const bare = rowsOf(row);
+	draw("compact");
+
+	if (rowsOf(row) > bare) {
+		draw("bare");
+	}
+};
+
+/**
+ * Keeps a wide dock's moves fitted to its width (`fitMoves`): as it is first drawn, as its width
+ * changes, and as its moves' words or number change. Typing in its box changes none of them, so it
+ * refits nothing. A phone's dock is never fitted: its moves share its rows (`DockButton`).
+ */
+const useFit = (
+	dockRef: RefObject<HTMLDivElement | null>,
+	rowRef: RefObject<HTMLDivElement | null>,
+	wide: boolean,
+) => {
+	// What the moves were last fitted to: the dock's width, and the moves' words and number.
+	const fitted = useRef<string | null>(null);
+
+	// No dependency list: it runs after every render, as a move's words can change on any of them.
+	useLayoutEffect(() => {
+		const dock = dockRef.current;
+		const row = rowRef.current;
+
+		if (dock === null || row === null) {
+			return;
+		}
+
+		if (!wide) {
+			delete dock.dataset.fit;
+			fitted.current = null;
+
+			return;
+		}
+
+		const now = `${dock.clientWidth}|${row.childElementCount}|${row.textContent}`;
+
+		if (now !== fitted.current) {
+			fitted.current = now;
+			fitMoves(dock, row);
+		}
+	});
+
+	useEffect(() => {
+		const dock = dockRef.current;
+		const row = rowRef.current;
+
+		if (!wide || dock === null || row === null) {
+			return undefined;
+		}
+
+		let width = dock.clientWidth;
+
+		// Before the screen is drawn again, so a window resized or zoomed never shows moves that don't fit.
+		const observer = new ResizeObserver(() => {
+			if (dock.clientWidth !== width) {
+				width = dock.clientWidth;
+				fitted.current = `${width}|${row.childElementCount}|${row.textContent}`;
+				fitMoves(dock, row);
+			}
+		});
+
+		observer.observe(dock);
+
+		return () => observer.disconnect();
+	}, [dockRef, rowRef, wide]);
+};
 
 /**
  * ⌘↵, or Ctrl↵ off Apple's keyboards, makes `move`, the dock's main move, wherever focus is in the
@@ -111,14 +223,23 @@ export function DockButton({
 						// where its moves' words no longer fit side by side.
 						"h-11 basis-0 grow justify-center px-3 text-[15px] leading-[22px]"
 					: // Dismiss's icon sits 12 from its edge (BUB-0); every other move's words or icon, 14,
-						// Cancel's among them (C3H-0).
-						`h-[38px] text-[15px] leading-[22px] ${tone === "ghost" && icon !== undefined ? "px-3" : "px-3.5"}`
+						// Cancel's among them (C3H-0). A dock too narrow for that draws them closer
+						// (`fitMoves`).
+						`h-[38px] text-[15px] leading-[22px] ${
+							tone === "ghost" && icon !== undefined
+								? "px-3 group-data-fit/dock:px-2.5"
+								: "px-3.5 group-data-[fit=bare]/dock:px-2.5 group-data-[fit=compact]/dock:px-3"
+						}`
 			} ${buttonTone[tone]}`}
 		>
 			{loading ? (
 				<Loader size="sm" />
 			) : icon === undefined ? null : (
-				<span aria-hidden className="flex">
+				// A bare dock's moves go without their icons, but Dismiss's ×, which is part of its name.
+				<span
+					aria-hidden
+					className={`flex ${tone === "ghost" ? "" : "group-data-[fit=bare]/dock:hidden"}`}
+				>
 					{icon}
 				</span>
 			)}
@@ -302,7 +423,11 @@ export function SplitButton({
 	) : (
 		<DropdownMenu>
 			<DropdownMenu.Trigger>
-				<button type="button" disabled={off} className={`${half} gap-1.5 px-3`}>
+				<button
+					type="button"
+					disabled={off}
+					className={`${half} gap-1.5 px-3 group-data-fit/dock:px-2.5`}
+				>
 					{choiceLabel}
 					{caret}
 				</button>
@@ -361,14 +486,16 @@ export function SplitButton({
 				aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
 				data-tone={tone}
 				onClick={onClick}
-				className={`${half} gap-2 px-3.5 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
-					phone ? "grow justify-center" : ""
+				className={`${half} gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
+					phone
+						? "grow justify-center px-3.5"
+						: "px-3.5 group-data-[fit=bare]/dock:px-2.5 group-data-[fit=compact]/dock:px-3"
 				}`}
 			>
 				{loading ? (
 					<Loader size="sm" />
 				) : icon === undefined ? null : (
-					<span aria-hidden className="flex">
+					<span aria-hidden className="flex group-data-[fit=bare]/dock:hidden">
 						{icon}
 					</span>
 				)}
@@ -531,16 +658,22 @@ export function Dock({
 	/** The moves, the main one first. */
 	readonly children: ReactNode;
 }) {
+	const dock = useRef<HTMLDivElement | null>(null);
+	const row = useRef<HTMLDivElement | null>(null);
+	useFit(dock, row, !phone);
+
 	const hint =
 		aside === undefined || aside === null ? null : (
-			<div className="min-w-0 flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+			// Beside the moves while it has room to read on a line or two; above them, on a line of its
+			// own, where they would squeeze it narrower than that.
+			<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
 				{aside}
 			</div>
 		);
 
 	return (
 		<PhoneContext value={phone}>
-			<div className="surface-dock flex flex-col gap-2.5 p-3">
+			<div ref={dock} className="surface-dock group/dock flex flex-col gap-2.5 p-3">
 				<SendError error={error} />
 				{field}
 				{phone ? (
@@ -551,7 +684,12 @@ export function Dock({
 				) : (
 					<div className="flex flex-wrap items-center gap-2">
 						{hint ?? <div className="flex-1" />}
-						<div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+						<div
+							ref={row}
+							className="flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
+						>
+							{children}
+						</div>
 					</div>
 				)}
 			</div>

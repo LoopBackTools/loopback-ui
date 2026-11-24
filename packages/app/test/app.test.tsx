@@ -992,10 +992,15 @@ describe("connecting an agent", () => {
 		open(deployment({ agents: "token" }).options, "/w/acme/connect");
 		const command = `claude mcp add --scope user --transport http loopback ${location.origin}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`;
 		const box = await toCopy(command);
-		// Each part is unbreakable and the spaces between them are not, so a long command wraps.
-		expect([...box.querySelectorAll(".whitespace-nowrap")].map((part) => part.textContent)).toEqual(
-			commandParts(command),
-		);
+		// Each part is kept whole and the spaces between them are not, so a long command wraps between
+		// its parts; a part wider than the box, as at high zoom, breaks inside itself rather than run
+		// past the box's edge.
+		const parts = [...box.querySelectorAll(":scope > span")];
+		expect(parts.map((part) => part.textContent)).toEqual(commandParts(command));
+
+		for (const part of parts) {
+			expect(part).toHaveClass("inline-block", "max-w-full", "wrap-anywhere");
+		}
 	});
 
 	it("copies a command whole, however it is wrapped on screen", async () => {

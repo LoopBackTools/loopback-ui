@@ -1,7 +1,8 @@
 import { isSnoozed, needsYou } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import type { RefObject } from "react";
 import { askKey, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
@@ -94,10 +95,61 @@ export const useFilter = () => {
 	return [filter, choose] as const;
 };
 
+/**
+ * The narrowest an ask's card is drawn on a wide screen, beside the list or a review's comments: room
+ * for a plan's dock, the widest, to keep its moves to two rows (`fitMoves`). What is beside it gives
+ * way first, down to its own narrowest.
+ */
+export const ASK_MIN = 360;
+
+/** An element's width as it is laid out, followed as it changes: `null` until it has one. */
+export const useWidthOf = (ref: RefObject<HTMLElement | null>): number | null => {
+	const [width, setWidth] = useState<number | null>(null);
+
+	useLayoutEffect(() => {
+		const element = ref.current;
+
+		if (element === null) {
+			return undefined;
+		}
+
+		const measure = () => setWidth(element.clientWidth > 0 ? element.clientWidth : null);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+
+		return () => observer.disconnect();
+	}, [ref]);
+
+	return width;
+};
+
 const SIDEBAR_KEY = "loopback.sidebar";
 
 /** The inbox list's width in pixels: wide enough that titles wrap to two lines, not five. */
 export const SIDEBAR = { min: 280, max: 560, initial: 400 } as const;
+
+/**
+ * What a wide screen's canvas takes beside the list from its width: its padding either side and the
+ * gap between the list and the ask (`Inbox`), and the card's own margins either side (`Frame`).
+ */
+const CANVAS_AROUND = 12 + 12 + 12 + 16 + 16;
+
+/**
+ * The widest the list is drawn in a canvas `room` wide: as the person set it (`width`), unless that
+ * would leave the ask beside it narrower than its narrowest (`ASK_MIN`), and never narrower than the
+ * list's own narrowest. `room` is `null` before the canvas is laid out.
+ */
+export const listWidthIn = (width: number, room: number | null): number =>
+	room === null ? width : Math.max(SIDEBAR.min, Math.min(width, room - CANVAS_AROUND - ASK_MIN));
+
+/**
+ * The width to remember as the person moves an edge to `next`, where the window lets it be drawn no
+ * wider than `widest`: past that, the width they had (`chosen`) unless they went wider still, so
+ * reaching for more room than the window has never narrows what they chose for a wider one.
+ */
+export const resizedTo = (chosen: number, next: number, widest: number): number =>
+	next > widest ? Math.max(chosen, next) : next;
 
 const clampWidth = (width: number) =>
 	Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)));

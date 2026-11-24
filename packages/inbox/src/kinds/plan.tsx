@@ -127,7 +127,8 @@ const breakable = (path: string): Array<ReactNode> => {
  * A phone names the file as DDL-0 does, without its icon, and keeps the switch at its right too, the
  * same switch: DDL-0 draws none, but a phone has the same options as a wide screen, and without it a
  * plan opened in Raw could never be read rendered there. Where the name and the switch don't fit on
- * one line, the name breaks after a slash.
+ * one line, the name breaks after a slash; on a wide screen, where the card is too narrow for them
+ * side by side, the switch goes under the name.
  */
 function PlanFile({
 	name,
@@ -160,15 +161,15 @@ function PlanFile({
 		);
 	}
 
+	// In a card narrowed beside the list or the comments, the switch goes under the name rather than
+	// past the card's edge.
 	return (
-		<div className="flex items-center gap-2.5 pt-4 text-kumo-subtle">
+		<div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 pt-4 text-kumo-subtle">
 			{name === undefined ? null : (
-				<>
+				<span className="flex min-w-0 items-center gap-2.5">
 					<FileIcon />
-					<span className="text-[15px] leading-[22px]">
-						<Characters words={name} />
-					</span>
-				</>
+					<span className="min-w-0 text-[15px] leading-[22px]">{breakable(name)}</span>
+				</span>
 			)}
 			<span className="flex-1" />
 			{views}

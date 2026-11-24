@@ -467,7 +467,8 @@ export function CommentsColumn({
 			// beside it keeps room for its dock's moves on two lines.
 			className="surface-card flex h-full w-[clamp(280px,36vw,360px)] flex-col overflow-hidden"
 		>
-			<div className="flex h-16 shrink-0 items-center gap-3 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5">
+			{/* At its narrowest the tabs go under "Comments" rather than past the column's edge. */}
+			<div className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5 py-3">
 				<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">
 					Comments
 				</h2>

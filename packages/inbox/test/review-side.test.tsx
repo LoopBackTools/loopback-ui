@@ -281,6 +281,14 @@ describe("a review's comments beside it", () => {
 		expect(cardBeside(column, 853) - 26).toBeGreaterThanOrEqual(366);
 	});
 
+	// jsdom lays nothing out: a headless Chrome drew the tabs under "Comments" in a column 280 wide,
+	// past whose edge Resolved was cut off before (the UX-9 report).
+	it("puts the Open and Resolved tabs under the column's heading where it is too narrow for both", () => {
+		show(secondRound);
+		const header = screen.getByRole("heading", { name: "Comments" }).parentElement;
+		expect(header).toHaveClass("flex-wrap");
+	});
+
 	it("opens a review in Side by default", () => {
 		show(secondRound);
 		expect(localStorage.getItem("loopback.review.layout")).toBeNull();

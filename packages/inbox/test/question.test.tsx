@@ -727,3 +727,25 @@ describe("one question", () => {
 		});
 	});
 });
+
+// jsdom matches no media: the short window's variant is held to its rule in styles.test.ts, and a
+// headless Chrome zoomed to 200% and 300% drew the reply at the end of the ask (the UX-9 report).
+describe("a short window", () => {
+	it("rests the reply at the end of the ask on a wide screen, where it would cover what is read", () => {
+		show(one);
+		const docked = document.querySelector(".surface-dock")?.parentElement;
+		expect(docked).toHaveClass("sticky", "short:static");
+	});
+
+	it("rests the reply at the end of the ask on a phone's screen too", () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		show(one);
+		const docked = document.querySelector(".surface-dock")?.parentElement;
+		expect(docked).toHaveClass("sticky", "short:static");
+	});
+});

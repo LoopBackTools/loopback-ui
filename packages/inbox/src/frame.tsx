@@ -18,7 +18,9 @@ import { WaitingDot } from "./waiting.tsx";
  * its rail alike, with the reply docked over the bottom of the screen at the card's width and aligned
  * with it: it rides 28px off the bottom while the ask scrolls under it, and rests below the card once
  * the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at
- * the bottom, over a fade.
+ * the bottom, over a fade. In a window too short for a docked reply to leave room to read, as a
+ * desktop browser zoomed to 200% or more makes it (`short`), the reply rests at the end of the ask
+ * instead, on either.
  *
  * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
  *
@@ -55,7 +57,7 @@ export function Frame({
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className={`sticky bottom-7 z-10 w-full ${width}`}>{dock}</div>
+						<div className={`sticky bottom-7 z-10 w-full short:static ${width}`}>{dock}</div>
 					</>
 				)}
 			</div>
@@ -83,7 +85,7 @@ export function Frame({
 			/>
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
-				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)]">
+				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] short:static short:pt-2">
 					{dock}
 				</div>
 			)}

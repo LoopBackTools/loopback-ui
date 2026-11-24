@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
 import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
@@ -504,6 +504,44 @@ describe("the list beside the ask", () => {
 		}
 
 		expect(edge).toHaveAttribute("aria-valuenow", "280");
+	});
+
+	it("gives way to the ask in a narrow window, keeping the width the person chose for a wider one", async () => {
+		// A window 768 wide, as a 1152 one at 150% zoom: the canvas lays its root out 768 wide.
+		const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (
+			this: Element,
+		) {
+			return this.classList.contains("bg-kumo-canvas") ? 768 : 0;
+		});
+
+		onTestFinished(() => width.mockRestore());
+		const user = userEvent.setup();
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		const edge = await screen.findByRole("separator", { name: "Resize the inbox list" });
+		// 768 less the canvas's padding, its gap and the card's margins (68), less the ask's narrowest
+		// (360): a plan's dock keeps its moves to two rows beside it.
+		await waitFor(() => expect(edge).toHaveAttribute("aria-valuenow", "340"));
+		expect(edge).toHaveAttribute("aria-valuemax", "340");
+		expect(screen.getByRole("complementary")).toHaveStyle({ "--sidebar": "340px" });
+
+		// Reaching for more room than the window has keeps the 400 chosen for a wider one.
+		act(() => edge.focus());
+		await user.keyboard("{ArrowRight}");
+		expect(edge).toHaveAttribute("aria-valuenow", "340");
+		expect(localStorage.getItem("loopback.sidebar")).toBe("400");
+		await user.keyboard("{ArrowLeft}");
+		expect(edge).toHaveAttribute("aria-valuenow", "324");
+		expect(localStorage.getItem("loopback.sidebar")).toBe("324");
+	});
+
+	it("scrolls the list whole, header and footer with it, in a short window", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		const list = await screen.findByRole("complementary");
+		expect(list).toHaveClass("short:overflow-y-auto");
+		const rows = screen.getByRole("heading", { name: /Your turn/ }).closest(".overflow-y-auto");
+		expect(rows).toHaveClass("short:flex-none", "short:overflow-visible");
 	});
 
 	it("marks no ask in the list on a phone until the person opens one", async () => {
