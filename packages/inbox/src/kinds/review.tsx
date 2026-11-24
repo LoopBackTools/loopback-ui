@@ -43,6 +43,7 @@ import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
+import { cameBack } from "../review/came-back.tsx";
 import {
 	CommentsButton,
 	CommentsColumn,
@@ -531,6 +532,10 @@ function ReviewDock(props: VerdictDockProps) {
  *
  * A comment from an earlier round sits where its words are now (`placeOf`), named by its round; one
  * whose words are gone is listed after the rest, under "On round 1".
+ *
+ * When the agent answers, the latest of its turns in the thread, where the review opens, says what
+ * came back on the comments (`cameBack`): each it replied on with the reply under it, each it
+ * resolved folded to one line, and how many are still open, under its message and its round.
  */
 export function ReviewView({
 	ask,
@@ -1171,7 +1176,15 @@ export function Commented({
 						<CommentsButton count={counts.open + counts.resolved} onClick={() => showSheet(true)} />
 					</div>
 				) : null}
-				{closed === undefined ? <Thread ask={ask} notesShown /> : closed.after}
+				{closed === undefined ? (
+					<Thread
+						ask={ask}
+						notesShown
+						cameBack={(entry) => cameBack({ ask, entry, comments, draft })}
+					/>
+				) : (
+					closed.after
+				)}
 			</Frame>
 			{mode === "phone" ? (
 				<CommentsSheet

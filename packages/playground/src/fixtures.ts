@@ -1,5 +1,5 @@
 import { permissionsOf, UNSHARED } from "@loopbacktools/client";
-import type { Ask } from "@loopbacktools/client";
+import type { Ask, Entry } from "@loopbacktools/client";
 
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
@@ -186,6 +186,156 @@ const RETENTION = [
 const RETENTION_CONTEXT =
 	"Failed webhooks land in the DEAD_LETTERS bucket after their sixth attempt. Nothing reads them yet: they are there for replaying a bad deploy's failures by hand, and for the finance team's audits, which ask for any event that never applied. R2 storage is about a cent a gigabyte a month, and a dead letter is a few kilobytes, so even keeping every one is pennies.\n\nWhat changes is how long someone can come back for one. Thirty days covers a bad deploy found late. Anything longer is for audits, which look back a quarter at a time.";
 
+/**
+ * A review's round trip as a real one went: review kholfkhq in bison-post, on 24 Nov, a review of a
+ * console's screenshots. Its comments' anchors and outcomes, the agent's message and its shape, and
+ * the versions are as they were; the words are made neutral, and every picture is the playground's
+ * pricing page. The person pinned three comments on round 1's pictures, and the agent answered with
+ * a message, resolving one and replying on the other two (`consoleAnswered`). Then the person replied
+ * on both and pinned two more, and the agent sent round 2 with all four resolved and nothing to say
+ * beside it (`consoleRoundTwo`).
+ */
+const CONSOLE_ROUND_1: Extract<Ask, { kind: "review" }>["prompt"] = {
+	title: "Console: the last square buttons are now the kit's pills",
+	summary:
+		"Every button the redesign missed now uses the kit's pill. These are screenshots of the console running on its mock data, one per place.\n\nOn your OK I'll commit and push.",
+	content: [
+		{ type: "image", uploadId: "u-pricing", caption: "Sign-in: Continue (the page you saw)" },
+		{ type: "image", uploadId: "u-pricing", caption: "Add address: no domain yet" },
+		{ type: "image", uploadId: "u-pricing", caption: "Add domain: accounts didn't load" },
+		{ type: "image", uploadId: "u-pricing", caption: "Settings: delete the workspace" },
+		{ type: "image", uploadId: "u-pricing", caption: "Billing: your data" },
+	],
+};
+
+const CONSOLE_ROUND_2: Extract<Ask, { kind: "review" }>["prompt"] = {
+	title: "Console: the old screens replaced with the redesign",
+	summary:
+		"Round 2. Each picture shows the design on the left and the build on the right.\n\n- **The old onboarding layout is deleted.** Add address and the Add domain failure now use the redesign's flow.\n- **Settings and Billing** are on the kit's rounded cards.\n\nOn your OK I'll commit, push and deploy the console.",
+	content: [
+		{
+			type: "image",
+			uploadId: "u-pricing",
+			caption: "Add address: no domain yet (design | build)",
+		},
+		{ type: "image", uploadId: "u-pricing", caption: "Add domain: accounts didn't load" },
+		{ type: "image", uploadId: "u-pricing", caption: "Settings: delete the workspace" },
+	],
+};
+
+/** The person's three comments, pinned on round 1's pictures: the sign-in, no domain, the failed load. */
+const consolePinned = (): Entry => ({
+	author: "human",
+	by: ME,
+	at: ago(20),
+	reply: {
+		outcome: "changes_requested",
+		version: 1,
+		notes: [
+			{ on: { block: 1, point: { x: 0.47, y: 0.52 } }, text: "Looks great!" },
+			{
+				on: { block: 3, point: { x: 0.44, y: 0.58 } },
+				text: "What is this? It should never be shown. Are you telling me this is live?",
+			},
+			{
+				on: { block: 2, point: { x: 0.58, y: 0.65 } },
+				text: "This should never be shown either. This isn't live, is it?",
+			},
+		],
+	},
+});
+
+/** The agent's answer on them: the first done, a reply on the other two, and its message. */
+const consoleAnsweredOn = (): Entry => ({
+	author: "agent",
+	at: ago(9),
+	message:
+		"Both screens you flagged are live today, and have been since the redesign shipped. They're the old layout, which the redesign kept for screens no design drew. This button change didn't add them; it only swapped their buttons.\n\nThe fix: I draw each of those screens on the redesigned kit, you pick, I build them, and the old layout is deleted. That covers Add address (no domain, waiting on DNS, choose a domain) and the Add domain load failure.\n\nMeanwhile the button change itself is ready. Should I ship it now and draw the screens next, or hold it and ship it all together?",
+	notes: [
+		{ id: "n1", done: true },
+		{
+			id: "n2",
+			reply:
+				"Yes, it's live, and has been since before this work. It's the old layout, kept for screens no design drew. This one is Add domain when your accounts fail to load, so it's rare, but reachable. My change only swapped its button.",
+		},
+		{
+			id: "n3",
+			reply:
+				"Yes, this one is live too, and easier to reach. It's Add address for a workspace with no domain set up yet. The same old layout also shows while its domains wait on DNS.",
+		},
+	],
+});
+
+/** The review the console's screenshots asked for, as its agent first sent it. */
+const consoleReview = (id: string, minutes: number): Extract<Ask, { kind: "review" }> => ({
+	id,
+	kind: "review",
+	plan: false,
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "console",
+	client: CLIENT,
+	owner: ME.id,
+	...OWN,
+	thread: [],
+	createdAt: ago(40),
+	updatedAt: ago(minutes),
+	blocking: "Commit, push and deploy of the button change",
+	prompt: CONSOLE_ROUND_1,
+});
+
+/** Round 1, after the agent answered: the person's to read. */
+const consoleAnswered = (): Ask => ({
+	...consoleReview("r-console", 9),
+	thread: [consolePinned(), consoleAnsweredOn()],
+});
+
+/** Round 2: the person replied on n2 and n3 and pinned n4 and n5; the agent resolved all four. */
+const consoleRoundTwo = (): Ask => ({
+	...consoleReview("r-console-2", 3),
+	version: 2,
+	prompt: CONSOLE_ROUND_2,
+	thread: [
+		consolePinned(),
+		consoleAnsweredOn(),
+		{
+			author: "human",
+			by: ME,
+			at: ago(6),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [
+					{
+						on: { block: 4, point: { x: 0.4, y: 0.65 } },
+						text: "This isn't in line with the design either: no square boxes.",
+					},
+					{
+						on: { block: 5, point: { x: 0.5, y: 0.33 } },
+						text: "Square here too. I thought the paywall was done.",
+					},
+				],
+				replies: [
+					{ note: "n2", text: "We need to fix this soon, in line with the designs we have." },
+					{ note: "n3", text: "Same here: fix it in line with the designs we have." },
+				],
+			},
+		},
+		{
+			author: "agent",
+			at: ago(3),
+			notes: [
+				{ id: "n2", done: true },
+				{ id: "n3", done: true },
+				{ id: "n4", done: true },
+				{ id: "n5", done: true },
+			],
+			replaced: { kind: "review", version: 1, prompt: CONSOLE_ROUND_1 },
+		},
+	],
+});
+
 /** The asks a playground's inbox opens with: those open, and those closed. */
 export interface Fixtures {
 	readonly open: Array<Ask>;
@@ -195,6 +345,8 @@ export interface Fixtures {
 /** What the playground's inbox opens with: the asks from the design, and a few already answered. */
 export const fixtures = (): Fixtures => ({
 	open: [
+		consoleAnswered(),
+		consoleRoundTwo(),
 		{
 			id: "q-postgres",
 			kind: "question",

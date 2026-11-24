@@ -17,6 +17,12 @@ const LAID_OUT =
 const LINE = 40;
 const DOCK_TOP = 320;
 
+/** A phone's bar at the top of what scrolls, which stays over it: 44 high, as `PhoneBar` is drawn. */
+const BAR = 44;
+
+/** How high the thread's latest turn is laid out: a line, unless a test says. */
+let latestHigh = LINE;
+
 const laidOutIn = (main: Element) =>
 	[...main.querySelectorAll(LAID_OUT)].filter(
 		(each) =>
@@ -45,9 +51,15 @@ beforeEach(() => {
 			return new DOMRect(0, DOCK_TOP, 800, 400 - DOCK_TOP);
 		}
 
-		const at = laidOutIn(main).indexOf(this);
+		if (this.matches("[data-phone-bar]")) {
+			return new DOMRect(0, 0, 800, BAR);
+		}
 
-		return at < 0 ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, at * LINE - main.scrollTop, 800, LINE);
+		const laid = laidOutIn(main);
+		const at = laid.indexOf(this);
+		const high = this.matches("[data-turn]") && at === laid.length - 1 ? latestHigh : LINE;
+
+		return at < 0 ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, at * LINE - main.scrollTop, 800, high);
 	});
 });
 
@@ -56,6 +68,7 @@ afterEach(() => {
 	localStorage.clear();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+	latestHigh = LINE;
 });
 
 /** A moment `count` minutes after the ask was sent, twenty minutes ago. */
@@ -297,6 +310,28 @@ describe("where an ask opens", () => {
 		}
 
 		expect(latestFoot(main)).toBe(DOCK_TOP - 16);
+	});
+
+	// A turn that says what came back on a review's comments is often taller than the room above the
+	// dock: its head is brought to the top, under a phone's bar, which stays over what scrolls.
+	it("opens at the head of a latest turn taller than the room, at the top", () => {
+		latestHigh = 600;
+		const { container } = render(opened(retention));
+		const latest = [...mainOf(container).querySelectorAll("[data-turn]")].at(-1);
+		expect(latest?.getBoundingClientRect().top).toBe(16);
+	});
+
+	it("opens a phone at the head of a latest turn taller than the room, under its bar", () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: false,
+			media: query,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}));
+		latestHigh = 600;
+		const { container } = render(opened(retention));
+		const latest = [...mainOf(container).querySelectorAll("[data-turn]")].at(-1);
+		expect(latest?.getBoundingClientRect().top).toBe(BAR + 16);
 	});
 
 	it("brings a new turn into view as it arrives", () => {

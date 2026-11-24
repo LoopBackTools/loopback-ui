@@ -172,6 +172,17 @@ const phone = () =>
 		removeEventListener: () => {},
 	}));
 
+/** The dock docked over the review. */
+const dockOf = (): HTMLElement => {
+	const dock = document.querySelector<HTMLElement>(".surface-dock");
+
+	if (dock === null) {
+		throw new Error("The review has no dock.");
+	}
+
+	return dock;
+};
+
 /** A comment's card, by its note's id or its draft's key. */
 const noteCard = (id: string): HTMLElement => {
 	const card = document.querySelector<HTMLElement>(`[data-note="${id}"]`);
@@ -416,7 +427,7 @@ describe("a review's comments beside it", () => {
 		expect(screen.queryByRole("complementary", { name: "Comments" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Side" })).toBeNull();
 		// Each open comment under the words it is on, as Inline draws them.
-		expect(screen.getByText("Keep them for good.")).toBeVisible();
+		expect(within(noteCard("n3")).getByText("Keep them for good.")).toBeVisible();
 	});
 
 	it("opens a review in Side by default", () => {
@@ -482,11 +493,12 @@ describe("a review's comments beside it", () => {
 	it("counts the open comments in the dock while nothing is drafted, as B6C-0 does", async () => {
 		const user = userEvent.setup();
 		show(secondRound);
-		expect(screen.getByText("2 open comments")).toBeVisible();
+		const dock = within(dockOf());
+		expect(dock.getByText("2 open comments")).toBeVisible();
 		await user.click(within(noteCard("n3")).getByRole("button", { name: "Reply" }));
 		await user.type(screen.getByRole("textbox", { name: "Reply" }), "How long, then?");
-		expect(screen.getByText("1 comment")).toBeVisible();
-		expect(screen.queryByText("2 open comments")).toBeNull();
+		expect(dock.getByText("1 comment")).toBeVisible();
+		expect(dock.queryByText("2 open comments")).toBeNull();
 	});
 
 	it("keeps the card 960 wide beside a 360 Comments column with Open and Resolved", () => {
@@ -536,7 +548,12 @@ describe("a review's comments beside it", () => {
 		);
 
 		expect(underlined).toEqual(["and keep it for 30 days"]);
-		expect(within(article).queryByText("Keep them for good.")).toBeNull();
+
+		// What the review reads, its blocks: the thread's latest turn says what came back on n3.
+		for (const block of article.querySelectorAll<HTMLElement>("[data-block]")) {
+			expect(within(block).queryByText("Keep them for good.")).toBeNull();
+		}
+
 		// Nor an empty space where a comment would be drawn under the step.
 		expect(article.querySelectorAll("li > [data-aside]")).toHaveLength(0);
 	});

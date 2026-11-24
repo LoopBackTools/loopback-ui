@@ -251,16 +251,19 @@ export function ResolvedFold({
 
 /**
  * A resolved comment folded to who resolved it and its words, as B6C-0 ends the Open tab with one,
- * opening to the comment in full.
+ * opening to the comment in full: with its moves, or without them where a turn of the thread says
+ * what came back on it (`still`).
  */
-function FoldedNote({
+export function FoldedNote({
 	ask,
 	note,
 	draft,
+	still = false,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
+	readonly still?: boolean;
 }) {
 	const me = useMe();
 	const [open, setOpen] = useState(false);
@@ -279,7 +282,7 @@ function FoldedNote({
 					</span>
 				</span>
 			</button>
-			{open ? <NoteCard ask={ask} note={note} draft={draft} column /> : null}
+			{open ? <NoteCard ask={ask} note={note} draft={draft} column still={still} /> : null}
 		</div>
 	);
 }

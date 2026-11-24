@@ -441,7 +441,8 @@ describe("the thread", () => {
 		expect(screen.queryByText(/has your question/)).toBeNull();
 	});
 
-	it("heads what the agent said as it changed the ask as a change, not an answer", () => {
+	// A review's new version is a round, as B6C-0's header counts it: "sent round 2".
+	it("heads what the agent said as it sent a review's next round as that round, not an answer", () => {
 		show({
 			...review,
 			thread: [
@@ -454,6 +455,26 @@ describe("the thread", () => {
 			],
 		});
 		expect(screen.getByText("Shortened the second paragraph.")).toBeVisible();
+		expect(screen.getByText(/^The agent sent round 2/)).toHaveTextContent(
+			"The agent sent round 2 · 3 min",
+		);
+		expect(screen.queryByText(/The agent answered/)).toBeNull();
+	});
+
+	it("heads what the agent said as it changed any other ask as a change, not an answer", () => {
+		show({
+			...question,
+			version: 2,
+			thread: [
+				{
+					author: "agent",
+					message: "Added a middle way.",
+					replaced: { kind: "question", version: 1, prompt: question.prompt },
+					at: new Date(Date.now() - 3 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getByText("Added a middle way.")).toBeVisible();
 		expect(screen.getByText("Changed 3 min ago")).toBeVisible();
 		expect(screen.queryByText(/The agent answered/)).toBeNull();
 	});
