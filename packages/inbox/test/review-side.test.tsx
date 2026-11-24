@@ -292,13 +292,14 @@ describe("a review's comments beside it", () => {
 		expect(header).toHaveClass("flex-wrap");
 	});
 
-	it("resizes the comments from their left edge with the arrow keys, within 280 and 360, and remembers the width", async () => {
+	it("resizes the comments from their left edge with the arrow keys, from 280 to half the window, and remembers the width", async () => {
 		const user = userEvent.setup();
 		show(secondRound);
 		const edge = commentsEdge();
 		expect(edge).toHaveAttribute("aria-valuenow", "360");
 		expect(edge).toHaveAttribute("aria-valuemin", "280");
-		expect(edge).toHaveAttribute("aria-valuemax", "360");
+		// jsdom's window is 1024 wide: half of it is 512.
+		expect(edge).toHaveAttribute("aria-valuemax", "512");
 		expect(edge).toHaveClass("cursor-col-resize");
 		act(() => edge.focus());
 		// The edge moves as the key points: right narrows the column, left widens it again.
@@ -342,6 +343,57 @@ describe("a review's comments beside it", () => {
 		await user.dblClick(commentsEdge());
 		expect(columnWidth()).toBe(307);
 		expect(localStorage.getItem("loopback.comments")).toBeNull();
+	});
+
+	// As the list widens, the comments widen past A48-0's 360: in a 1280 window, the list on its rail,
+	// 1172 beside it, as far as half the window, 640, which leaves the card 520.
+	it("widens the comments past 360 by their edge, as far as half the window", () => {
+		vi.stubGlobal("innerWidth", 1280);
+		showIn(secondRound, 1172);
+		const edge = commentsEdge();
+		expect(edge).toHaveAttribute("aria-valuemax", "640");
+		fireEvent.pointerDown(edge, { clientX: 900, pointerId: 1 });
+		fireEvent.pointerMove(edge, { clientX: 700, pointerId: 1 });
+		expect(columnWidth()).toBe(560);
+		fireEvent.pointerMove(edge, { clientX: 400, pointerId: 1 });
+		expect(columnWidth()).toBe(640);
+		fireEvent.pointerUp(edge, { clientX: 400, pointerId: 1 });
+		expect(localStorage.getItem("loopback.comments")).toBe("640");
+		expect(1172 - 12 - columnWidth()).toBe(520);
+	});
+
+	// A 1600 window, 1492 beside the rail: half of it is 800, which leaves the card 680.
+	it("lets the comments reach half of a wider window", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal("innerWidth", 1600);
+		showIn(secondRound, 1492);
+		const edge = commentsEdge();
+		expect(edge).toHaveAttribute("aria-valuenow", "360");
+		expect(edge).toHaveAttribute("aria-valuemax", "800");
+		act(() => edge.focus());
+
+		for (let step = 0; step < 40; step++) {
+			await user.keyboard("{ArrowLeft}");
+		}
+
+		expect(columnWidth()).toBe(800);
+		expect(localStorage.getItem("loopback.comments")).toBe("800");
+	});
+
+	// Set to 640 in a 1280 window, then zoomed to 150%: 853 wide, 745 beside the rail. The column is
+	// drawn at 373, which leaves the card its 360, and the 640 is kept for the wider window.
+	it("draws a widened column no wider than leaves the card its narrowest, and keeps its width", () => {
+		localStorage.setItem("loopback.comments", "640");
+		vi.stubGlobal("innerWidth", 853);
+		showIn(secondRound, 745);
+		expect(commentsEdge()).toHaveAttribute("aria-valuemax", "373");
+		expect(columnWidth()).toBe(373);
+		expect(745 - 12 - columnWidth()).toBe(360);
+		expect(localStorage.getItem("loopback.comments")).toBe("640");
+		cleanup();
+		vi.stubGlobal("innerWidth", 1280);
+		showIn(secondRound, 1172);
+		expect(columnWidth()).toBe(640);
 	});
 
 	// A 1152 window at 150% zoom, the list on its rail: 660 beside it.

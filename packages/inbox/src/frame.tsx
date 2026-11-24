@@ -24,10 +24,10 @@ import { WaitingDot } from "./waiting.tsx";
  *
  * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
  *
- * `aside` is a column of the ask's own on a wide screen: 360 wide on the right (narrower in a
- * narrow window, `CommentsColumn`), as tall as the screen, with the card beside it still 960 and
- * scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no room
- * for one.
+ * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
+ * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
+ * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
+ * room for one.
  */
 export function Frame({
 	dock,

@@ -7,6 +7,7 @@ import {
 	COMMENTS,
 	commentsDefault,
 	commentsRoomIn,
+	commentsWidest,
 	resizedTo,
 	useCommentsWidth,
 	useWindowWidth,
@@ -458,8 +459,9 @@ const useCommentTabs = (
  * their own. Its left edge resizes it as the list's right edge resizes the list: dragged, or focused
  * and moved with the arrow keys, its width remembered in this browser, and a double click setting it
  * back. By default it is 36% of the window between 280 and 360, as UX-7 set it, and the person can
- * set it anywhere between those; never so wide that the card beside it is narrower than its narrowest
- * (`ASK_MIN`), so the dock keeps its moves to one row, or two at most.
+ * set it from 280 to the larger of 360 and half the window (`commentsWidest`); never so wide that the
+ * card beside it is narrower than its narrowest (`ASK_MIN`), so the dock keeps its moves to one row,
+ * or two at most.
  */
 export function CommentsColumn({
 	ask,
@@ -474,8 +476,11 @@ export function CommentsColumn({
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
 	const [chosen, resize] = useCommentsWidth();
-	const fallback = commentsDefault(useWindowWidth());
-	const widest = Math.max(COMMENTS.min, commentsRoomIn(use(AskRoom)));
+	const windowWidth = useWindowWidth();
+	const fallback = commentsDefault(windowWidth);
+	const room = commentsRoomIn(use(AskRoom));
+	// As wide as the person can set it in this window, where the card beside it keeps its narrowest.
+	const widest = Math.max(COMMENTS.min, Math.min(commentsWidest(windowWidth), room));
 	const width = Math.min(chosen ?? fallback, widest);
 
 	return (
@@ -486,7 +491,9 @@ export function CommentsColumn({
 				width={width}
 				min={COMMENTS.min}
 				max={widest}
-				onResize={(next) => resize(resizedTo(chosen ?? fallback, next, widest))}
+				onResize={(next) =>
+					resize(resizedTo(chosen ?? fallback, Math.min(next, commentsWidest(windowWidth)), widest))
+				}
 				onReset={() => resize(null)}
 			/>
 			<aside

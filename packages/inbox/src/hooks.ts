@@ -138,8 +138,8 @@ export const useWindowWidth = (): number =>
 
 /**
  * A review's comments column, in pixels, beside the card on a wide screen: as UX-7 set it, 36% of the
- * window held between 280 and A48-0's 360 by default, and the person can drag it anywhere between
- * those two.
+ * window held between 280 and A48-0's 360 by default (`commentsDefault`). The person can drag it as
+ * the list is dragged, from 280 to the larger of 360 and half the window (`commentsWidest`).
  */
 export const COMMENTS = { min: 280, max: 360 } as const;
 
@@ -147,16 +147,21 @@ export const COMMENTS = { min: 280, max: 360 } as const;
 export const commentsDefault = (window: number): number =>
 	Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, 0.36 * window)));
 
+/** The widest the person can set the comments column in a window `window` wide. */
+export const commentsWidest = (window: number): number =>
+	Math.max(COMMENTS.max, Math.round(window / 2));
+
 /** The gap between an ask's card and its comments column (`Frame`). */
 export const COLUMN_GAP = 12;
 
 /**
- * The widest the comments column is drawn beside an ask's card in `room` (the width beside the list):
- * never so wide that the card is narrower than its narrowest (`ASK_MIN`). `null` before it is laid
- * out. Under the column's own narrowest, there is no room for the column at all.
+ * The widest the comments column can be drawn beside an ask's card in `room` (the width beside the
+ * list): never so wide that the card is narrower than its narrowest (`ASK_MIN`), which its dock
+ * needs for its moves on two rows. `room` is `null` before it is laid out, when nothing holds it in.
+ * Under the column's own narrowest, there is no room for the column at all.
  */
 export const commentsRoomIn = (room: number | null): number =>
-	room === null ? COMMENTS.max : Math.min(COMMENTS.max, room - COLUMN_GAP - ASK_MIN);
+	room === null ? Number.POSITIVE_INFINITY : room - COLUMN_GAP - ASK_MIN;
 
 const COMMENTS_KEY = "loopback.comments";
 
@@ -164,9 +169,7 @@ const keptComments = (): number | null => {
 	try {
 		const saved = Number(localStorage.getItem(COMMENTS_KEY));
 
-		return Number.isFinite(saved) && saved > 0
-			? Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, saved)))
-			: null;
+		return Number.isFinite(saved) && saved > 0 ? Math.round(Math.max(COMMENTS.min, saved)) : null;
 	} catch {
 		return null;
 	}
@@ -175,14 +178,14 @@ const keptComments = (): number | null => {
 /**
  * The comments column's width as the person last set it in this browser, by dragging its edge or
  * with the arrow keys: `null` until they have, or since they set it back, when it follows the window
- * (`commentsDefault`). Kept within its limits.
+ * (`commentsDefault`). Never under its narrowest; a window narrower than the one it was set in draws
+ * it narrower (`commentsRoomIn`), keeping it for a wider one.
  */
 export const useCommentsWidth = () => {
 	const [width, setWidth] = useState(keptComments);
 
 	const resize = (next: number | null) => {
-		const kept =
-			next === null ? null : Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, next)));
+		const kept = next === null ? null : Math.round(Math.max(COMMENTS.min, next));
 
 		setWidth(kept);
 
