@@ -324,11 +324,6 @@ describe("a review's comments beside it", () => {
 		localStorage.setItem("loopback.comments", "300");
 		show(secondRound);
 		const edge = commentsEdge();
-		// jsdom has no pointer capture to set.
-		edge.setPointerCapture = () => {};
-
-		edge.releasePointerCapture = () => {};
-
 		fireEvent.pointerDown(edge, { clientX: 900, pointerId: 1 });
 		fireEvent.pointerMove(edge, { clientX: 870, pointerId: 1 });
 		expect(columnWidth()).toBe(330);
