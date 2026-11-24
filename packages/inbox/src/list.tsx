@@ -22,8 +22,10 @@ import {
 	headline,
 	isPermission,
 	outcomeOf,
+	ownerOf,
 	sectionsOf,
 	waitingOf,
+	waitsOnOthers,
 } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
@@ -87,20 +89,35 @@ function SnoozedIcon() {
 }
 
 /**
- * That an agent is blocked on the ask right now: "Blocking" when it said what blocks it, "Agent
- * waiting" when it didn't. Nothing when no agent waits: only waiting is news.
+ * What a row or the rail says of an agent blocked on an ask: "Blocking" when it said what blocks it;
+ * otherwise "Agent waiting" where it waits on the person reading, or "Waiting for {owner}" where it
+ * waits on someone else (`waitsOnOthers`), as the card's header says it. `null` when no agent
+ * waits: only waiting is news.
  */
-export function Waiting({ ask }: { readonly ask: Ask }) {
+const waitingWords = (ask: Ask): string | null => {
 	const waiting = waitingOf(ask);
 
-	if (waiting === null) {
+	return waiting === null
+		? null
+		: waiting.blocking !== undefined
+			? "Blocking"
+			: waitsOnOthers(ask)
+				? `Waiting for ${ownerOf(ask)}`
+				: "Agent waiting";
+};
+
+/** That an agent is blocked on the ask right now, in the waiting orange (`waitingWords`). */
+export function Waiting({ ask }: { readonly ask: Ask }) {
+	const words = waitingWords(ask);
+
+	if (words === null) {
 		return null;
 	}
 
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
 			<WaitingDot />
-			{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
+			{words}
 		</span>
 	);
 }
@@ -130,17 +147,38 @@ const whenOf = (ask: Ask, now: number): string => {
 			: `edited ${ago(edited, now)}`;
 };
 
-/** Where an ask is from and when, in words: "billing-api · 14 min". */
+/**
+ * Whose agent asked an ask that waits on someone else, as the boards name it: "Zane's agent".
+ * `undefined` for any other ask: the person's own agents need no name.
+ */
+const bylineOf = (ask: Ask): string | undefined => {
+	if (!waitsOnOthers(ask)) {
+		return undefined;
+	}
+
+	const owner = ownerOf(ask);
+
+	return `${owner.charAt(0).toUpperCase()}${owner.slice(1)}'s agent`;
+};
+
+/** Whose agent asked, where it is someone else's, where from and when, in words: "billing-api · 14 min". */
 const metaOf = (ask: Ask, now: number): string =>
-	[ask.project, whenOf(ask, now)].filter((part): part is string => part !== undefined).join(" · ");
+	[bylineOf(ask), ask.project, whenOf(ask, now)]
+		.filter((part): part is string => part !== undefined)
+		.join(" · ");
 
 /**
  * Where an ask is from and when, under its headline: "billing-api · 14 min", the project in the
  * body's colour and a weight above the grey of when, so which project it is from reads at a glance.
+ * An ask that waits on someone else names whose agent asked first: "Zane's agent · billing-api · 2
+ * min".
  */
 function Meta({ ask, now }: { readonly ask: Ask; readonly now: number }) {
+	const byline = bylineOf(ask);
+
 	return (
 		<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
+			{byline === undefined ? null : `${byline} · `}
 			{ask.project === undefined ? null : (
 				<>
 					<span className="font-medium text-(--loopback-body)">
@@ -423,7 +461,7 @@ function RailItem({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const waiting = waitingOf(ask);
+	const words = waitingWords(ask);
 
 	return (
 		<Tooltip
@@ -436,12 +474,10 @@ function RailItem({
 					</span>
 					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
 						<Characters words={metaOf(ask, now)} />
-						{waiting === null ? null : (
+						{words === null ? null : (
 							<>
 								{" · "}
-								<span className="font-semibold text-(--loopback-waiting-inverse)">
-									{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
-								</span>
+								<span className="font-semibold text-(--loopback-waiting-inverse)">{words}</span>
 							</>
 						)}
 					</span>
@@ -459,7 +495,7 @@ function RailItem({
 			}
 		>
 			<KindIcon ask={ask} size={22} />
-			{waiting === null ? null : (
+			{words === null ? null : (
 				<span
 					aria-hidden
 					className="absolute top-[9px] right-[9px] size-2 rounded-full bg-(--loopback-waiting) shadow-[0_0_0_2px_var(--loopback-card-solid,var(--color-kumo-base))]"

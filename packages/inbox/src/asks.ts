@@ -98,14 +98,23 @@ export interface Sections {
 export const needsMe = (ask: Ask, now: number): boolean =>
 	needsYou(ask, now) && ask.permissions?.decide === true;
 
+/**
+ * Whether an ask waits on someone else: it needs a person, and this one may not answer it, as one
+ * shared with them to see and ask back. What Waiting on others lists, and what its row and the rail
+ * say the ask waits for (`ownerOf`), never that an agent waits on the person reading.
+ */
+export const waitsOnOthers = (ask: Ask): boolean =>
+	ask.status === "awaiting_human" && ask.permissions?.decide !== true;
+
+/** Whose answer an ask shared with the person waits for: its owner's, by name, or "the owner". */
+export const ownerOf = (ask: Ask): string => ask.raisedBy?.name ?? "the owner";
+
 export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 	const awake = inbox.open.filter((ask) => !isSnoozed(ask, now));
 
 	return {
 		yours: awake.filter((ask) => needsMe(ask, now)),
-		others: awake.filter(
-			(ask) => ask.status === "awaiting_human" && ask.permissions?.decide !== true,
-		),
+		others: awake.filter(waitsOnOthers),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
 		recent: inbox.recent,

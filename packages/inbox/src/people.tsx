@@ -4,6 +4,7 @@ import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/c
 import { WarningCircle } from "@phosphor-icons/react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { ownerOf } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import { whoamiAtom } from "./state.ts";
 
@@ -63,9 +64,7 @@ export interface Sharee {
 export const useSharee = (ask: Ask): Sharee | null => {
 	const { see, askBack, decide, dismiss } = useMoves(ask);
 
-	return !see || decide || dismiss
-		? null
-		: { owner: ask.raisedBy?.name ?? "the owner", canAsk: askBack };
+	return !see || decide || dismiss ? null : { owner: ownerOf(ask), canAsk: askBack };
 };
 
 /**
