@@ -1,5 +1,5 @@
 import { permissionsOf, UNSHARED } from "@loopbacktools/client";
-import type { Actor, Ask, Audience, Group } from "@loopbacktools/client";
+import type { Actor, Ask, Audience, Entry, Group } from "@loopbacktools/client";
 
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
@@ -225,6 +225,166 @@ const showcase = (
 	prompt: { title, summary, content },
 });
 
+/** How long dead letters could be kept, the middle way the agent added once asked. */
+const RETENTION = [
+	{ label: "30 days", description: "Enough to replay a bad deploy's failures, then gone." },
+	{ label: "90 days", description: "A quarter: long enough for a monthly audit to find them." },
+	{ label: "For good", description: "Every failed event, kept in R2 for audits." },
+];
+
+const RETENTION_CONTEXT =
+	"Failed webhooks land in the DEAD_LETTERS bucket after their sixth attempt. Nothing reads them yet: they are there for replaying a bad deploy's failures by hand, and for the finance team's audits, which ask for any event that never applied. R2 storage is about a cent a gigabyte a month, and a dead letter is a few kilobytes, so even keeping every one is pennies.\n\nWhat changes is how long someone can come back for one. Thirty days covers a bad deploy found late. Anything longer is for audits, which look back a quarter at a time.";
+
+/**
+ * A review's round trip as a real one went: review kholfkhq in bison-post, on 24 Nov, a review of a
+ * console's screenshots. Its comments' anchors and outcomes, the agent's message and its shape, and
+ * the versions are as they were; the words are made neutral, and every picture is the playground's
+ * pricing page. The person pinned three comments on round 1's pictures, and the agent answered with
+ * a message, resolving one and replying on the other two (`consoleAnswered`). Then the person replied
+ * on both and pinned two more, and the agent sent round 2 with all four resolved and nothing to say
+ * beside it (`consoleRoundTwo`).
+ */
+const CONSOLE_ROUND_1: Extract<Ask, { kind: "review" }>["prompt"] = {
+	title: "Console: the last square buttons are now the kit's pills",
+	summary:
+		"Every button the redesign missed now uses the kit's pill. These are screenshots of the console running on its mock data, one per place.\n\nOn your OK I'll commit and push.",
+	content: [
+		{ type: "image", uploadId: "u-pricing", caption: "Sign-in: Continue (the page you saw)" },
+		{ type: "image", uploadId: "u-pricing", caption: "Add address: no domain yet" },
+		{ type: "image", uploadId: "u-pricing", caption: "Add domain: accounts didn't load" },
+		{ type: "image", uploadId: "u-pricing", caption: "Settings: delete the workspace" },
+		{ type: "image", uploadId: "u-pricing", caption: "Billing: your data" },
+	],
+};
+
+const CONSOLE_ROUND_2: Extract<Ask, { kind: "review" }>["prompt"] = {
+	title: "Console: the old screens replaced with the redesign",
+	summary:
+		"Round 2. Each picture shows the design on the left and the build on the right.\n\n- **The old onboarding layout is deleted.** Add address and the Add domain failure now use the redesign's flow.\n- **Settings and Billing** are on the kit's rounded cards.\n\nOn your OK I'll commit, push and deploy the console.",
+	content: [
+		{
+			type: "image",
+			uploadId: "u-pricing",
+			caption: "Add address: no domain yet (design | build)",
+		},
+		{ type: "image", uploadId: "u-pricing", caption: "Add domain: accounts didn't load" },
+		{ type: "image", uploadId: "u-pricing", caption: "Settings: delete the workspace" },
+	],
+};
+
+/** The person's three comments, pinned on round 1's pictures: the sign-in, no domain, the failed load. */
+const consolePinned = (): Entry => ({
+	author: "human",
+	by: ME,
+	at: ago(20),
+	reply: {
+		outcome: "changes_requested",
+		version: 1,
+		notes: [
+			{ on: { block: 1, point: { x: 0.47, y: 0.52 } }, text: "Looks great!" },
+			{
+				on: { block: 3, point: { x: 0.44, y: 0.58 } },
+				text: "What is this? It should never be shown. Are you telling me this is live?",
+			},
+			{
+				on: { block: 2, point: { x: 0.58, y: 0.65 } },
+				text: "This should never be shown either. This isn't live, is it?",
+			},
+		],
+	},
+});
+
+/** The agent's answer on them: the first done, a reply on the other two, and its message. */
+const consoleAnsweredOn = (): Entry => ({
+	author: "agent",
+	at: ago(9),
+	message:
+		"Both screens you flagged are live today, and have been since the redesign shipped. They're the old layout, which the redesign kept for screens no design drew. This button change didn't add them; it only swapped their buttons.\n\nThe fix: I draw each of those screens on the redesigned kit, you pick, I build them, and the old layout is deleted. That covers Add address (no domain, waiting on DNS, choose a domain) and the Add domain load failure.\n\nMeanwhile the button change itself is ready. Should I ship it now and draw the screens next, or hold it and ship it all together?",
+	notes: [
+		{ id: "n1", done: true },
+		{
+			id: "n2",
+			reply:
+				"Yes, it's live, and has been since before this work. It's the old layout, kept for screens no design drew. This one is Add domain when your accounts fail to load, so it's rare, but reachable. My change only swapped its button.",
+		},
+		{
+			id: "n3",
+			reply:
+				"Yes, this one is live too, and easier to reach. It's Add address for a workspace with no domain set up yet. The same old layout also shows while its domains wait on DNS.",
+		},
+	],
+});
+
+/** The review the console's screenshots asked for, as its agent first sent it. */
+const consoleReview = (id: string, minutes: number): Extract<Ask, { kind: "review" }> => ({
+	id,
+	kind: "review",
+	plan: false,
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "console",
+	client: CLIENT,
+	owner: ME.id,
+	...OWN,
+	thread: [],
+	createdAt: ago(40),
+	updatedAt: ago(minutes),
+	blocking: "Commit, push and deploy of the button change",
+	prompt: CONSOLE_ROUND_1,
+});
+
+/** Round 1, after the agent answered: the person's to read. */
+const consoleAnswered = (): Ask => ({
+	...consoleReview("r-console", 9),
+	thread: [consolePinned(), consoleAnsweredOn()],
+});
+
+/** Round 2: the person replied on n2 and n3 and pinned n4 and n5; the agent resolved all four. */
+const consoleRoundTwo = (): Ask => ({
+	...consoleReview("r-console-2", 3),
+	version: 2,
+	prompt: CONSOLE_ROUND_2,
+	thread: [
+		consolePinned(),
+		consoleAnsweredOn(),
+		{
+			author: "human",
+			by: ME,
+			at: ago(6),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [
+					{
+						on: { block: 4, point: { x: 0.4, y: 0.65 } },
+						text: "This isn't in line with the design either: no square boxes.",
+					},
+					{
+						on: { block: 5, point: { x: 0.5, y: 0.33 } },
+						text: "Square here too. I thought the paywall was done.",
+					},
+				],
+				replies: [
+					{ note: "n2", text: "We need to fix this soon, in line with the designs we have." },
+					{ note: "n3", text: "Same here: fix it in line with the designs we have." },
+				],
+			},
+		},
+		{
+			author: "agent",
+			at: ago(3),
+			notes: [
+				{ id: "n2", done: true },
+				{ id: "n3", done: true },
+				{ id: "n4", done: true },
+				{ id: "n5", done: true },
+			],
+			replaced: { kind: "review", version: 1, prompt: CONSOLE_ROUND_1 },
+		},
+	],
+});
+
 /**
  * What a playground's workspace opens with: its asks, those open and those closed, and the people and
  * groups its Share control offers; Sam alone, and no groups, where it says none.
@@ -246,6 +406,8 @@ export const fixtures = (): Fixtures => ({
 	people: TEAM,
 	groups: GROUPS,
 	open: [
+		consoleAnswered(),
+		consoleRoundTwo(),
 		{
 			id: "q-postgres",
 			kind: "question",
@@ -367,6 +529,86 @@ export const fixtures = (): Fixtures => ({
 				tool: "Bash",
 				input: JSON.stringify({ command: "wrangler deploy --env staging" }),
 				cwd: "/Users/sam/code/billing-api",
+			},
+		},
+		// Asked back, and answered with a change: the agent's answer and the new choice it added.
+		{
+			id: "q-retention",
+			kind: "question",
+			status: "awaiting_human",
+			version: 2,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: ME.id,
+			...OWN,
+			createdAt: ago(20),
+			updatedAt: ago(8),
+			prompt: {
+				questions: [{ question: "How long should dead letters be kept?", options: RETENTION }],
+				context: RETENTION_CONTEXT,
+			},
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Does R2 charge to read them back?" },
+					at: ago(12),
+					by: ME,
+				},
+				{
+					author: "agent",
+					message:
+						"No: R2 has no egress fees, so reading a dead letter back costs nothing. I've added 90 days as a middle way.",
+					replaced: {
+						kind: "question",
+						version: 1,
+						prompt: {
+							questions: [
+								{
+									question: "How long should dead letters be kept?",
+									options: RETENTION.filter((option) => option.label !== "90 days"),
+								},
+							],
+							context: RETENTION_CONTEXT,
+						},
+					},
+					at: ago(8),
+				},
+			],
+		},
+		// Choices with pictures, any of which can be ticked.
+		{
+			id: "q-launch-shots",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: false,
+			project: "marketing-site",
+			client: CLIENT,
+			owner: ME.id,
+			...OWN,
+			thread: [],
+			createdAt: ago(30),
+			updatedAt: ago(30),
+			prompt: {
+				questions: [
+					{
+						question: "Which shots of the pricing page go in the launch post?",
+						multiSelect: true,
+						options: [
+							{
+								label: "The whole page",
+								description: "Both plans side by side, as a visitor first sees them.",
+								image: "u-pricing",
+							},
+							{
+								label: "The Pro card alone",
+								description: "Cropped to the card, for the post's header.",
+								image: "u-pricing",
+							},
+						],
+					},
+				],
 			},
 		},
 		// Priya's, shared with the workspace without letting anyone else decide: Sam may ask back, and
@@ -508,6 +750,7 @@ export const fixtures = (): Fixtures => ({
 		),
 	],
 	recent: [
+		expired("c-expired", "Pin the Stripe API version in the webhook handler?", "billing-api", 70),
 		closed("c-1", "Use Workers Cache for the marketing site?", "marketing-site", 95),
 		// Shared with Backend while it was open: its card says so, and offers no Share.
 		closed("c-2", "Name the dead-letter bucket", "billing-api", 140, {
@@ -590,6 +833,31 @@ function closed(
 				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 				at: ago(minutes),
 			},
+		],
+	};
+}
+
+/**
+ * A question the server closed itself (`expiry`): its agent went away and nothing waited on it for an
+ * hour. The close's words are the server's, which the inbox shows as they come.
+ */
+function expired(id: string, question: string, project: string, minutes: number): Ask {
+	return {
+		id,
+		kind: "question",
+		status: "closed",
+		version: 1,
+		waiting: false,
+		project,
+		client: CLIENT,
+		owner: ME.id,
+		...OWN,
+		createdAt: ago(minutes + 65),
+		updatedAt: ago(minutes),
+		closedAt: ago(minutes),
+		prompt: { questions: [{ question, options: [{ label: "Pin it" }, { label: "Leave it" }] }] },
+		thread: [
+			{ author: "agent", closed: "The agent didn't respond.", origin: "expiry", at: ago(minutes) },
 		],
 	};
 }

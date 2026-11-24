@@ -18,7 +18,7 @@ import {
 	askTheAgent,
 	useSendKey,
 } from "../dock.tsx";
-import { keptText, useDraft, useDraftKey } from "../drafts.ts";
+import { keptText, keptYes, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
@@ -135,7 +135,8 @@ const useStepCount = (steps: string | undefined) => {
  * An ask to do something outside the inbox. Its steps carry boxes the person ticks as they go, kept
  * in this browser alone; a command and a message to pass on each have Copy. While it is the person's
  * move the dock takes a note with Done, or why with Can't do this; Ask back and Dismiss as every ask
- * has. Once the agent finds another way after a "can't", the Changed line says so, quoting why.
+ * has. Once the agent finds another way after a "can't", the Changed line says when it changed; the
+ * can't and the agent's answer stay in the thread.
  */
 export function ActionView({
 	ask,
@@ -168,7 +169,7 @@ function Settled({ ask, onReplied }: { readonly ask: ActionAsk; readonly onRepli
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }
@@ -177,7 +178,9 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	const [ticks, untick] = useTicks(ask);
 	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Whether the dock asks why the person can't: its box then takes the reason, and Send sends it.
-	const [cant, setCant] = useState(false);
+	// Kept for the page while the action is at this turn, so going to another ask and back finds the
+	// dock still asking, and the agent's answer, or its next version, opens with Done.
+	const [cant, setCant] = usePageDraft(ask, "cant", keptYes, false);
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	// Someone it is shared with says Done or can't only where its audience lets them decide, and
@@ -395,7 +398,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} changeShown />
+			<Thread ask={ask} />
 		</Frame>
 	);
 }

@@ -219,10 +219,42 @@ const moves = () =>
 		(button) => button.getAttribute("aria-label") ?? button.textContent,
 	);
 
+describe("which project an ask is from", () => {
+	it("is named in the open ask's header in the default colour, set apart from the grey around it, on a wide screen and a phone", () => {
+		show(question);
+		const wide = screen.getByText("loopback");
+		expect(wide).toHaveClass("font-semibold", "text-kumo-default");
+		expect(wide.parentElement).toHaveClass("text-kumo-subtle");
+		cleanup();
+
+		onAPhone();
+		show(question);
+		expect(screen.getByText("loopback")).toHaveClass("font-semibold", "text-kumo-default");
+	});
+});
+
+describe("what is selected in an ask", () => {
+	it("is tinted, as the ask's view is marked, on a wide screen and a phone, beside a review's comments too", () => {
+		for (const ask of [question, review]) {
+			const wide = show(ask);
+			expect(wide.container.querySelector(".loopback-ask")).toContainElement(
+				screen.getByRole("heading", { level: 1 }),
+			);
+			cleanup();
+		}
+
+		onAPhone();
+		const phone = show(question);
+		expect(phone.container.querySelector(".loopback-ask")).toContainElement(
+			screen.getByRole("heading", { level: 1 }),
+		);
+	});
+});
+
 describe("answering on a phone", () => {
 	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
 		show(question);
-		const wideBox = screen.getByRole("textbox", { name: "Comment" });
+		const wideBox = screen.getByRole("textbox", { name: "Your answer" });
 		const wideDock = wideBox.closest(".surface-dock");
 		const wideButton = screen.getByRole("button", { name: "Ask back" });
 		expect(wideDock).toBeInstanceOf(HTMLElement);
@@ -230,7 +262,7 @@ describe("answering on a phone", () => {
 
 		onAPhone();
 		show(question);
-		const phoneBox = screen.getByRole("textbox", { name: "Comment" });
+		const phoneBox = screen.getByRole("textbox", { name: "Your answer" });
 		expect(phoneBox.closest(".surface-dock")).toBeInstanceOf(HTMLElement);
 		expect(corners(phoneBox)).toEqual(corners(wideBox));
 		expect(corners(screen.getByRole("button", { name: "Send" }))).toEqual(corners(wideButton));
@@ -409,7 +441,8 @@ describe("the thread", () => {
 		expect(screen.queryByText(/has your question/)).toBeNull();
 	});
 
-	it("heads what the agent said as it changed the ask as a change, not an answer", () => {
+	// A review's new version is a round, as B6C-0's header counts it: "sent round 2".
+	it("heads what the agent said as it sent a review's next round as that round, not an answer", () => {
 		show({
 			...review,
 			thread: [
@@ -422,6 +455,26 @@ describe("the thread", () => {
 			],
 		});
 		expect(screen.getByText("Shortened the second paragraph.")).toBeVisible();
+		expect(screen.getByText(/^The agent sent round 2/)).toHaveTextContent(
+			"The agent sent round 2 · 3 min",
+		);
+		expect(screen.queryByText(/The agent answered/)).toBeNull();
+	});
+
+	it("heads what the agent said as it changed any other ask as a change, not an answer", () => {
+		show({
+			...question,
+			version: 2,
+			thread: [
+				{
+					author: "agent",
+					message: "Added a middle way.",
+					replaced: { kind: "question", version: 1, prompt: question.prompt },
+					at: new Date(Date.now() - 3 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getByText("Added a middle way.")).toBeVisible();
 		expect(screen.getByText("Changed 3 min ago")).toBeVisible();
 		expect(screen.queryByText(/The agent answered/)).toBeNull();
 	});

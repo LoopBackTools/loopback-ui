@@ -253,10 +253,12 @@ export function CopyBox({
 				{command
 					? commandParts(text).map((part, index) => (
 							// The parts of a command are its own, in order, and never change. The space before
-							// each is outside it: that is where a line may break.
+							// each is outside it: that is where a line may break. A part is kept whole on a line
+							// unless it is wider than the box, as at high zoom, when it breaks inside itself
+							// rather than run past the box's edge.
 							<Fragment key={index}>
 								{index === 0 ? null : " "}
-								<span className="whitespace-nowrap">{part}</span>
+								<span className="inline-block max-w-full indent-0 wrap-anywhere">{part}</span>
 							</Fragment>
 						))
 					: text}

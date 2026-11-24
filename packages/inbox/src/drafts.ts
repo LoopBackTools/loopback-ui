@@ -1,10 +1,12 @@
 import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
-import { useState } from "react";
-import { askKey } from "./asks.ts";
+import { use, useState } from "react";
+import { askKey, turnOf, turnsOf } from "./asks.ts";
+import type { KnownAsk } from "./asks.ts";
 import { isJsonObject, isString } from "./guards.ts";
 import { parseJson } from "./json.ts";
 import type { Json } from "./json.ts";
+import { heldMemories, PageMemoryContext } from "./memory.ts";
 import { useMe } from "./people.tsx";
 import { looksLikeSecret } from "./secrets.ts";
 
@@ -31,9 +33,15 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
 
 /**
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret
- * included: what the app does when someone signs out, so the next person to sign in finds none of it.
+ * included, and every draft and place a mounted inbox holds for the page: what the app does when
+ * someone signs out, so the next person to sign in finds none of it.
  */
 export const forgetDrafts = (): void => {
+	for (const memory of heldMemories()) {
+		memory.drafts.clear();
+		memory.places.clear();
+	}
+
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
 
@@ -49,29 +57,52 @@ export const forgetDrafts = (): void => {
 
 /**
  * Lets go of everything kept in this browser for each of `asks` that is closed: every part of its
- * draft, a reply flagged as looking like a secret included. A closed ask takes no reply, so nothing
- * kept for one would ever be sent, however it closed: answered here, by its agent, in the terminal or
- * from another device. A draft kept in a shape `draftKey` never writes, as drafts were kept before
+ * draft, a reply flagged as looking like a secret included, and where it was scrolled to before it
+ * closed. A closed ask takes no reply, so nothing kept for one would ever be sent, however it closed:
+ * answered here, by its agent, in the terminal or from another device. A draft kept in a shape `draftKey` never writes, as drafts were kept before
  * they were kept by reader, goes too: no one reads it back.
  */
 export const sweepDrafts = (asks: ReadonlyArray<Ask>): void => {
 	const closed = new Set(asks.flatMap((ask) => (ask.status === "closed" ? [askKey(ask)] : [])));
 
+	// The turn each closed ask closed on: a place kept from an earlier turn is never gone back to.
+	const closedOn = new Map(
+		asks.flatMap((ask) =>
+			ask.status === "closed" && ask.kind !== "unknown"
+				? [[askKey(ask), turnOf(ask)] as const]
+				: [],
+		),
+	);
+
+	// `loopback.draft.<reader>.<askKey>.<part>`: the reader has no `.` in it and the part is a word,
+	// the ask's key whatever lies between, read as the contract reads one (`refOfKey`). A key that
+	// doesn't read so, `draftKey` never wrote.
+	const gone = (key: string): boolean => {
+		const rest = key.slice(DRAFTS.length);
+		const of = refOfKey(rest.slice(rest.indexOf(".") + 1, rest.lastIndexOf(".")));
+
+		return of === undefined || closed.has(askKey(of));
+	};
+
+	for (const memory of heldMemories()) {
+		for (const key of memory.drafts.keys()) {
+			if (gone(key)) {
+				memory.drafts.delete(key);
+			}
+		}
+
+		for (const [key, place] of memory.places) {
+			if (closed.has(key) && place.turn !== closedOn.get(key)) {
+				memory.places.delete(key);
+			}
+		}
+	}
+
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
 
 		for (const key of kept) {
-			if (key === null || !key.startsWith(DRAFTS)) {
-				continue;
-			}
-
-			// `loopback.draft.<reader>.<askKey>.<part>`: the reader has no `.` in it and the part is a word,
-			// the ask's key whatever lies between, read as the contract reads one (`refOfKey`). A key
-			// that doesn't read so, `draftKey` never wrote.
-			const rest = key.slice(DRAFTS.length);
-			const of = refOfKey(rest.slice(rest.indexOf(".") + 1, rest.lastIndexOf(".")));
-
-			if (of === undefined || closed.has(askKey(of))) {
+			if (key !== null && key.startsWith(DRAFTS) && gone(key)) {
 				localStorage.removeItem(key);
 			}
 		}
@@ -105,21 +136,31 @@ const holdsSecret = (kept: Json): boolean => {
 };
 
 /**
- * Something the person has written or picked and not yet sent, kept in this browser under `key`
- * (`draftKey`, by `useDraftKey`): a reload onto a newer Loopback, or the agent's next turn, loses
- * none of it. Setting it back to `empty` removes it; where storage is unavailable, as in a private
- * window, it lasts as long as the page. A draft with no key yet, or with words in it that read as a
- * secret, lasts as long as the page and is never written to storage.
+ * What `useDraft` and `usePageDraft` keep under `key`: for the life of the page, in the memory of the
+ * inbox around (`PageMemory`), and where `stored`, in this browser's storage as well.
  */
-export const useDraft = <T>(
+const useKept = <T>(
 	key: string | undefined,
 	decode: (kept: Json) => T,
 	empty: T,
+	stored: boolean,
 ): readonly [T, (next: T) => void] => {
-	const load = (at: string | undefined) => ({
-		at,
-		value: at === undefined ? empty : readDraft(at, decode, empty),
-	});
+	const memory = use(PageMemoryContext);
+
+	// The page's own copy first: it holds what storage won't, and is never older than storage's.
+	const load = (at: string | undefined) => {
+		const page = at === undefined ? undefined : memory?.drafts.get(at);
+
+		if (page !== undefined) {
+			try {
+				return { at, value: decode(parseJson(page)) };
+			} catch {
+				// Read from storage instead, as though the page had none.
+			}
+		}
+
+		return { at, value: at === undefined || !stored ? empty : readDraft(at, decode, empty) };
+	};
 
 	const [held, setHeld] = useState(() => load(key));
 	let current = held;
@@ -137,10 +178,21 @@ export const useDraft = <T>(
 			return;
 		}
 
-		try {
-			const kept = JSON.stringify(next);
+		const kept = JSON.stringify(next);
+		const emptied = kept === JSON.stringify(empty);
 
-			if (kept === JSON.stringify(empty) || holdsSecret(parseJson(kept))) {
+		if (emptied) {
+			memory?.drafts.delete(key);
+		} else {
+			memory?.drafts.set(key, kept);
+		}
+
+		if (!stored) {
+			return;
+		}
+
+		try {
+			if (emptied || holdsSecret(parseJson(kept))) {
 				localStorage.removeItem(key);
 			} else {
 				localStorage.setItem(key, kept);
@@ -152,6 +204,40 @@ export const useDraft = <T>(
 
 	return [current.value, keep] as const;
 };
+
+/**
+ * Something the person has written or picked and not yet sent, kept in this browser under `key`
+ * (`draftKey`, by `useDraftKey`): a reload onto a newer Loopback, or the agent's next turn, loses
+ * none of it. Setting it back to `empty` removes it; where storage is unavailable, as in a private
+ * window, it lasts as long as the page. A draft with words in it that read as a secret lasts as long
+ * as the page and is never written to storage. A draft with no key yet lasts as long as its view.
+ */
+export const useDraft = <T>(
+	key: string | undefined,
+	decode: (kept: Json) => T,
+	empty: T,
+): readonly [T, (next: T) => void] => useKept(key, decode, empty, true);
+
+/**
+ * What the person had open in `ask`, kept for the life of the page and never in storage, as `part`
+ * of what they keep for it at the turn it is at (`turnsOf`): which of several questions was open,
+ * the box asking why they can't, a plan shown as written or rendered, a comment being written.
+ * Going to another ask and coming back on the same turn finds it so; the ask's next turn, the
+ * agent's answer or its new version, opens as though nothing was, as each turn's view, drawn
+ * afresh, did before the page kept any of it, so a plan's new version opens in Raw wherever a line
+ * hides, whatever was chosen on the last. The part is kept with the turn after an `@`, never a
+ * `.`, so its key reads back as a draft's (`sweepDrafts`).
+ */
+export const usePageDraft = <T>(
+	ask: KnownAsk,
+	part: string,
+	decode: (kept: Json) => T,
+	empty: T,
+): readonly [T, (next: T) => void] =>
+	useKept(useDraftKey(ask, `${part}@${turnsOf(ask)}`), decode, empty, false);
+
+/** A yes or no kept as a draft: `true`, or anything else as no. */
+export const keptYes = (kept: Json): boolean => kept === true;
 
 /** Words kept as a draft: a string, or nothing. */
 export const keptText = (kept: Json): string => (isString(kept) ? kept : "");

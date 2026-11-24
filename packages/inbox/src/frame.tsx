@@ -2,17 +2,8 @@ import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
-import {
-	cantBefore,
-	editedAt,
-	endingOf,
-	isPermission,
-	isPlan,
-	lastChange,
-	waitingOf,
-} from "./asks.ts";
+import { editedAt, endingOf, isPermission, isPlan, lastChange, waitingOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { Prose } from "./content.tsx";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
@@ -28,11 +19,16 @@ import { WaitingDot } from "./waiting.tsx";
  * its rail alike, with the reply docked over the bottom of the screen at the card's width and aligned
  * with it: it rides 28px off the bottom while the ask scrolls under it, and rests below the card once
  * the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at
- * the bottom, over a fade.
+ * the bottom, over a fade. In a window too short for a docked reply to leave room to read, as a
+ * desktop browser zoomed to 200% or more makes it (`short`), the reply rests at the end of the ask
+ * instead, on either.
  *
- * `aside` is a column of the ask's own on a wide screen: 360 wide on the right, as tall as the
- * screen, with the card beside it still 960 and scrolling under its dock on its own, as A48-0 lays a
- * review's comments out. A phone has no room for one.
+ * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
+ *
+ * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
+ * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
+ * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
+ * room for one.
  */
 export function Frame({
 	dock,
@@ -52,7 +48,7 @@ export function Frame({
 	if (wide) {
 		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
+				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "loopback-ask px-4" : ""} ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -62,7 +58,7 @@ export function Frame({
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className={`sticky bottom-7 z-10 w-full ${width}`}>{dock}</div>
+						<div className={`sticky bottom-7 z-10 w-full short:static ${width}`}>{dock}</div>
 					</>
 				)}
 			</div>
@@ -74,7 +70,7 @@ export function Frame({
 
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
-			<div className="flex min-h-0 flex-1 gap-3">
+			<div className="loopback-ask flex min-h-0 flex-1 gap-3">
 				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
 				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
 			</div>
@@ -82,7 +78,7 @@ export function Frame({
 	}
 
 	return (
-		<article className="mx-auto flex w-full flex-1 flex-col px-5">
+		<article className="loopback-ask mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
 				{...(shown === null
 					? {}
@@ -100,7 +96,7 @@ export function Frame({
 			/>
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
-				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)]">
+				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] short:static short:pt-2">
 					{dock}
 				</div>
 			)}
@@ -196,7 +192,9 @@ function AskedBy({
 			{ask.project === undefined ? null : (
 				<>
 					{" in "}
-					<span className="font-semibold">
+					{/* The project in the default colour, set apart from the grey around it, as the inbox
+					    first named it: which project an ask is from shows at a glance, the list folded or not. */}
+					<span className="font-semibold text-kumo-default">
 						<Characters words={ask.project} />
 					</span>
 				</>
@@ -331,7 +329,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
 					)}
 				</svg>
 				{ending.by === "agent"
-					? `Closed by ${asker(ask, me)} ${when}`
+					? ending.server === true
+						? `Closed ${when}`
+						: `Closed by ${asker(ask, me)} ${when}`
 					: `${whoIs(ending.who, me)} ${endedWith(ask, ending.reply)} ${when}`}
 			</span>
 			{ask.archivedAt === undefined ? null : (
@@ -457,49 +457,27 @@ export function CardHeader({
 }
 
 /**
- * That the agent changed what the ask shows, when, and what it said as it did: "Changed 3 min ago.
- * I added Dublin." Where the change answered the person's "can't", what they said under it, as C3K-0
- * quotes it: "You said: I don't have access to production Stripe." Nothing while the ask is as the
- * agent first sent it.
+ * That the agent changed what the ask shows, and when: "Changed 3 min ago." What it said as it did,
+ * and what the person said that it answered, stay in the thread in the order they were said, the
+ * newest last (`Thread`), never pulled up here above what came before them. Nothing while the ask is
+ * as the agent first sent it.
  */
 export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	const now = useNow();
-	const me = useMe();
 	const change = lastChange(ask);
 
 	if (change === undefined) {
 		return null;
 	}
 
-	const cant = cantBefore(ask);
-
 	return (
 		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
 			<span className="mt-[3px] flex shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))">
 				<Turning size={20} weight={2} />
 			</span>
-			<div className="flex min-w-0 flex-col gap-1">
-				<div className="text-[16px] leading-[26px] text-(--loopback-body)">
-					<strong className="font-semibold text-kumo-default">
-						Changed {ago(change.at, now)}.
-					</strong>
-					{change.message === undefined ? null : (
-						<>
-							{" "}
-							{/* The agent's markdown, its first paragraph running on from "Changed". */}
-							<Prose
-								text={change.message}
-								className="inline [--prose-leading:26px] [&>p:first-child]:inline"
-							/>
-						</>
-					)}
-				</div>
-				{cant === undefined ? null : (
-					<p className="text-[15px] leading-[22px] whitespace-pre-line text-(--loopback-label,var(--text-color-kumo-subtle))">
-						{whoIs(cant.by, me)} said: <Characters words={cant.reason} />
-					</p>
-				)}
-			</div>
+			<p className="min-w-0 text-[16px] leading-[26px] font-semibold text-kumo-default">
+				Changed {ago(change.at, now)}.
+			</p>
 		</div>
 	);
 }

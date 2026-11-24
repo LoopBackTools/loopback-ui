@@ -193,10 +193,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsYou`): no update to read and no snoozed
-  ask. A new ask raises a notification while they're looking elsewhere, in another tab or another
-  app; clicking it opens the ask, and it goes once the ask no longer needs them. A snoozed ask counts
-  and notifies the moment it wakes. A browser that only notifies through a service worker, as Chrome
+  title counts what needs them, as Your turn lists it (`needsYou`): no snoozed ask. A new ask raises
+  a notification while they're looking elsewhere, in another tab or another app; clicking it opens
+  the ask, and it goes once the ask no longer needs them. A snoozed ask counts and notifies the
+  moment it wakes. A browser that only notifies through a service worker, as Chrome
   on Android does, gets the title alone. `useNotifications()` asks the browser's permission once,
   remembers the person's choice, and says when the browser has blocked notifications, which only its
   settings can undo.
@@ -204,13 +204,15 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
   inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
-  the tab's count have it: the client's `needsYou`, and the person may decide it, so an ask shared
-  with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an ask and its agent in
-  the inbox's words; `initials(name)` is an avatar's.
-- `forgetDrafts()` lets go of every unsent reply kept in this browser. The inbox keeps each draft
-  under the reader `whoami` names, so one person never opens another's; the app calls this at
-  sign-out, and a host that signs people out itself calls it too. A reply that reads as a secret is
-  never kept at all.
+  the tab's count have it: their move and not snoozed, an update among them, and theirs to decide,
+  so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
+  ask and its agent in the inbox's words; `initials(name)` is an avatar's.
+- `forgetDrafts()` lets go of every unsent reply kept in this browser, and of every draft and
+  place a mounted inbox holds for the page. The inbox keeps each draft under the reader `whoami`
+  names, so one person never opens another's; the app calls this at sign-out, and a host that signs
+  people out itself calls it too. A reply that reads as a secret is never kept in storage, only for
+  as long as the page holds the inbox (its `InboxProvider`), so going to another ask and back finds
+  it.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', once Loopback says. A whoami that never reached

@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
-import { make } from "@loopbacktools/client";
 import type { Ask, InboxState, Reply, UpdateAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { markAllRead } from "../src/kinds/update.tsx";
 import { AskList } from "../src/list.tsx";
 import { Host, READER, stamped } from "./host.tsx";
 
@@ -160,15 +158,23 @@ const item = (words: string) => {
 	return found;
 };
 
+/** The names of the dock's moves, in the order it draws them. */
+const moves = () =>
+	screen.getAllByRole("button").flatMap((button) => {
+		const name = /^(Got it|Ask back|Dismiss)/.exec(button.textContent ?? "")?.[1];
+
+		return name === undefined ? [] : [name];
+	});
+
 describe("an update", () => {
-	it("marks it read naming its version", async () => {
+	it("sends Got it as a read naming its version", async () => {
 		const user = userEvent.setup();
 		show(progress);
-		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(sent[0]?.reply).toEqual({ outcome: "read", version: 3 });
 	});
 
-	it("marks it read with ⌘↵", async () => {
+	it("presses Got it with ⌘↵", async () => {
 		const user = userEvent.setup();
 		show(retries);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
@@ -200,7 +206,7 @@ describe("an update", () => {
 		const user = userEvent.setup();
 		show(retries);
 		const askBack = screen.getByRole("button", { name: /Ask back/ });
-		const read = screen.getByRole("button", { name: /Mark as read/ });
+		const read = screen.getByRole("button", { name: /Got it/ });
 		expect(read).toHaveAttribute("aria-keyshortcuts");
 		expect(askBack).not.toHaveAttribute("aria-keyshortcuts");
 		await user.type(box(), "Any of the 3 retries from one customer?");
@@ -213,38 +219,38 @@ describe("an update", () => {
 		]);
 	});
 
-	it("won't mark it read while a question for the agent following it is written, and keeps it", async () => {
+	it("won't send Got it while a question for the agent following it is written, and keeps it", async () => {
 		const user = userEvent.setup();
 		show(retries);
 		await user.type(box(), "From one customer?");
-		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(sent).toEqual([]);
 		expect(box()).toHaveValue("From one customer?");
 		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
 	});
 
-	it("won't mark it read while the box has words and no agent follows it, saying to clear the box", async () => {
+	it("offers only Got it and Dismiss when no agent follows it, with no box to write in", async () => {
 		const user = userEvent.setup();
 		show({ ...retries, waiting: false });
-		await user.type(box(), "From one customer?");
+		expect(moves()).toEqual(["Got it", "Dismiss"]);
+		expect(screen.queryByRole("textbox")).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		expect(sent).toEqual([]);
-		expect(box()).toHaveValue("From one customer?");
-		expect(screen.getByRole("alert")).toHaveTextContent(
-			"No agent is following this update. Clear the box to mark it read.",
-		);
-		await user.clear(box());
-		expect(screen.queryByRole("alert")).toBeNull();
-		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
 		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
 	});
 
-	it("says an Ask back after a refused Mark as read didn't go, rather than the refusal", async () => {
+	it("offers only Got it and Dismiss on an update no agent hears, as an auto-mode block's, whatever call reads it", () => {
+		// A call reading it, as read_ask can, still hears no question back on it.
+		show({ ...retries, waiting: true, permissions: { ...retries.permissions, askBack: false } });
+		expect(moves()).toEqual(["Got it", "Dismiss"]);
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	it("says an Ask back after a refused Got it didn't go, rather than the refusal", async () => {
 		const user = userEvent.setup();
 		refused = new Set([retries.id]);
 		show(retries);
 		await user.type(box(), "From one customer?");
-		await user.click(screen.getByRole("button", { name: /Mark as read/ }));
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
 		await user.click(screen.getByRole("button", { name: /Ask back/ }));
 		await waitFor(() =>
@@ -287,16 +293,16 @@ describe("an update", () => {
 		expect(box()).toHaveValue("Which bucket is left?");
 	});
 
-	it("keeps Ask back off when no agent follows it, the box still there", async () => {
-		const user = userEvent.setup();
-		show({ ...retries, waiting: false });
-		await user.type(screen.getByPlaceholderText("Ask a question back"), "From one customer?");
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+	it("offers Got it, Ask back and Dismiss in that order while an agent follows it", () => {
+		show(retries);
+		expect(moves()).toEqual(["Got it", "Ask back", "Dismiss"]);
 	});
 
-	it("has no Dismiss", () => {
+	it("offers Dismiss to its owner, which sends a dismissal", async () => {
+		const user = userEvent.setup();
 		show(retries);
-		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "dismissed" }]);
 	});
 
 	it("draws a table", () => {
@@ -315,6 +321,53 @@ describe("an update", () => {
 		expect(screen.getByText("From the Workers dashboard, 15:12")).toBeVisible();
 		expect((await screen.findByTestId("video")).getAttribute("src")).toMatch(/^blob:/);
 		expect(screen.getByText("The queue draining on staging")).toBeVisible();
+	});
+});
+
+describe("an update on the agent's move", () => {
+	/** The update after the person asked back, before its agent answers. */
+	const asked: UpdateAsk = {
+		...retries,
+		status: "awaiting_agent",
+		waiting: false,
+		thread: [
+			{
+				author: "human",
+				reply: { outcome: "follow_up", question: "From one customer?" },
+				at: minutesAgo(1),
+			},
+		],
+	};
+
+	it("sends Got it as a read naming its version", async () => {
+		const user = userEvent.setup();
+		show(asked);
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
+	});
+
+	it("presses Got it with ⌘↵", async () => {
+		const user = userEvent.setup();
+		show(asked);
+		expect(screen.getByRole("button", { name: /Got it/ })).toHaveAttribute(
+			"aria-keyshortcuts",
+			"Meta+Enter Control+Enter",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
+	});
+
+	it("sends Dismiss as a dismissal", async () => {
+		const user = userEvent.setup();
+		show(asked);
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "dismissed" }]);
+	});
+
+	it("offers Got it and Dismiss alone, with no Ask back and no box", () => {
+		show(asked);
+		expect(moves()).toEqual(["Got it", "Dismiss"]);
+		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 });
 
@@ -385,13 +438,6 @@ describe("a progress update", () => {
 	});
 });
 
-const unread = (id: string, version: number): UpdateAsk => ({
-	...retries,
-	id,
-	version,
-	prompt: { title: `Update ${id}` },
-});
-
 const inbox = (open: Array<Ask>): InboxState => ({
 	status: "live",
 	open,
@@ -404,68 +450,12 @@ const ReadByOwner = ({ children }: { readonly children: ReactNode }) => (
 	<Host reader={READER}>{children}</Host>
 );
 
-describe("the Updates section", () => {
-	const question: Ask = {
-		id: "q-region",
-		kind: "question",
-		version: 1,
-		status: "awaiting_human",
-		waiting: true,
-		project: "billing-api",
-		owner: "person-1",
-		...stamped("person-1"),
-		thread: [],
-		createdAt: minutesAgo(5),
-		updatedAt: minutesAgo(5),
-		prompt: { questions: [{ question: "Which region first?" }] },
-	};
-
-	it("marks every unread update read from its section", async () => {
-		const user = userEvent.setup();
-		render(
-			<AskList inbox={inbox([unread("u1", 1), question, unread("u2", 4)])} selected={null} />,
-			{
-				wrapper: ReadByOwner,
-			},
-		);
-		await user.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(sent.map((s) => [s.url.match(/asks\/([^/]+)\/reply/)?.[1], s.reply])).toEqual([
-			["u1", { outcome: "read", version: 1 }],
-			["u2", { outcome: "read", version: 4 }],
-		]);
-	});
-
+describe("an update in Your turn", () => {
 	it("lists an update the agent is editing by when it last did", () => {
 		render(<AskList inbox={inbox([retries, progress])} selected={null} />, {
 			wrapper: ReadByOwner,
 		});
-		expect(screen.getByText("billing-api · edited just now")).toBeVisible();
-		expect(screen.getByText("billing-api · 2 min")).toBeVisible();
-	});
-
-	it("says how many it couldn't mark read", async () => {
-		const user = userEvent.setup();
-		refused.add("u2");
-		render(<AskList inbox={inbox([unread("u1", 1), unread("u2", 4)])} selected={null} />, {
-			wrapper: ReadByOwner,
-		});
-		await user.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"1 update wasn't marked read. Try again.",
-		);
-		expect(sent).toHaveLength(2);
-	});
-
-	it("sends every read, and hands back the ones refused", async () => {
-		refused.add("u1");
-		const client = make({ baseUrl: "http://loopback.test", token: "token" });
-		const failures = await markAllRead(client, [unread("u1", 1), unread("u2", 4)]);
-		expect(sent.map((s) => s.reply)).toEqual([
-			{ outcome: "read", version: 1 },
-			{ outcome: "read", version: 4 },
-		]);
-		expect(failures.map((failure) => [failure.status, failure.code])).toEqual([
-			[409, "ask.changed"],
-		]);
+		expect(document.body).toHaveTextContent("billing-api · edited just now");
+		expect(document.body).toHaveTextContent("billing-api · 2 min");
 	});
 });

@@ -664,7 +664,8 @@ function DraftCard({
  * now, with Reply and Resolve at its right, as BGS-0 draws it. In a column, as A48-0 and B6C-0 draw
  * it: Reply and Resolve under its turns, and while the person replies, its box, Resolve beside it,
  * and the card set brighter. Resolve shows once the agent has answered it; what the person writes
- * goes with their verdict.
+ * goes with their verdict. A card that only says what came back on the comment (`still`) has no
+ * moves: they are on the comment's own card.
  */
 function SentCard({
 	ask,
@@ -673,6 +674,7 @@ function SentCard({
 	number,
 	placed,
 	column,
+	still,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode;
@@ -680,6 +682,7 @@ function SentCard({
 	readonly number: number | undefined;
 	readonly placed: boolean;
 	readonly column: boolean;
+	readonly still: boolean;
 }) {
 	const me = useMe();
 	const now = useNow();
@@ -687,7 +690,7 @@ function SentCard({
 	const author = first?.author === "human" ? first.by : undefined;
 	// A reply goes only with a request for changes: someone who can't give one has nothing to write.
 	const { decide } = useMoves(ask);
-	const live = ask.status === "awaiting_human" && decide;
+	const live = !still && ask.status === "awaiting_human" && decide;
 	const reply = draft.draft.replies.find((each) => each.note === note.id);
 	const [replying, setReplying] = useState(false);
 	const writing = live && (replying || (reply !== undefined && reply.text !== ""));
@@ -728,7 +731,7 @@ function SentCard({
 
 		return (
 			<div
-				data-note={note.id}
+				{...(still ? {} : { "data-note": note.id })}
 				className={`${writing ? CARD_ON : CARD} p-3.5 ${grouped ? "gap-3" : "gap-2.5"}`}
 			>
 				{anchor}
@@ -787,7 +790,7 @@ function SentCard({
 	}
 
 	return (
-		<div data-note={note.id} className={`${CARD} gap-2 px-[18px] py-3.5`}>
+		<div {...(still ? {} : { "data-note": note.id })} className={`${CARD} gap-2 px-[18px] py-3.5`}>
 			{anchor}
 			<Byline
 				avatar={<Avatar actor={author} me={me} />}
@@ -832,6 +835,7 @@ function SentCard({
  * yet sent, in its composer while they write it. Under what it is on, as Inline draws it, or in the
  * Comments column or a phone's sheet (`column`). `number` is its pin's on an image. `placed` says its
  * quote is underlined in the passage it is drawn under, so the card needn't repeat what it is on.
+ * `still` draws a sent one without its moves, where a turn of the thread says what came back on it.
  */
 export function NoteCard({
 	ask,
@@ -840,6 +844,7 @@ export function NoteCard({
 	number,
 	placed = false,
 	column = false,
+	still = false,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode | DraftNote;
@@ -847,6 +852,7 @@ export function NoteCard({
 	readonly number?: number;
 	readonly placed?: boolean;
 	readonly column?: boolean;
+	readonly still?: boolean;
 }) {
 	return "key" in note ? (
 		<DraftCard
@@ -858,7 +864,15 @@ export function NoteCard({
 			column={column}
 		/>
 	) : (
-		<SentCard ask={ask} note={note} draft={draft} number={number} placed={placed} column={column} />
+		<SentCard
+			ask={ask}
+			note={note}
+			draft={draft}
+			number={number}
+			placed={placed}
+			column={column}
+			still={still}
+		/>
 	);
 }
 

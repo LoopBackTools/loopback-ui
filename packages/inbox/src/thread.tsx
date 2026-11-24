@@ -1,6 +1,7 @@
 import { hasWords } from "@loopbacktools/client";
 import type { Entry, QuestionAnswer, Reply } from "@loopbacktools/client";
-import { cantBefore, lastChange } from "./asks.ts";
+import type { ReactNode } from "react";
+import { isPlan } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import { Characters } from "./unseen.tsx";
@@ -11,33 +12,47 @@ import { useMe, whoIs } from "./people.tsx";
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
 /**
- * A turn the agent took in a thread: what it said, headed as an answer, or where the turn changed
- * the ask, as the change `ChangedLine` words it ("Changed 3 min ago").
+ * A turn the agent took in a thread: what it said, headed as an answer; where the turn sent a review's
+ * next round, as that round, as B6C-0's header counts it ("The agent sent round 2"); or where it
+ * changed any other ask, as the change `ChangedLine` words it ("Changed 3 min ago"). Under its words,
+ * what it brought back (`children`): on a review, the comments it moved.
  */
 function AgentSaid({
 	message,
 	at,
 	now,
 	changed,
+	round,
+	children,
 }: {
 	readonly message: string;
 	readonly at: string;
 	readonly now: number;
 	readonly changed: boolean;
+	/** The round of a review the turn sent, if it sent one. */
+	readonly round: number | undefined;
+	readonly children?: ReactNode;
 }) {
+	const when = <span className="font-normal text-kumo-subtle">· {age(at, now)}</span>;
+
 	return (
-		<div className="flex flex-col gap-2 rounded-lg border border-(--loopback-edge) bg-kumo-elevated px-[18px] py-4">
+		<div
+			data-turn=""
+			className="flex flex-col gap-2 rounded-lg border border-(--loopback-edge) bg-kumo-elevated px-[18px] py-4"
+		>
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
-				{changed ? (
+				{round !== undefined ? (
+					<>
+						The agent sent round {round} {when}
+					</>
+				) : changed ? (
 					`Changed ${ago(at, now)}`
 				) : (
-					<>
-						The agent answered{" "}
-						<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
-					</>
+					<>The agent answered {when}</>
 				)}
 			</p>
-			<Prose text={message} className={SAID} />
+			{message === "" ? null : <Prose text={message} className={SAID} />}
+			{children}
 		</div>
 	);
 }
@@ -55,7 +70,10 @@ function PersonSaid({
 	readonly now: number;
 }) {
 	return (
-		<div className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-lg bg-kumo-tint px-[18px] py-4">
+		<div
+			data-turn=""
+			className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-lg bg-kumo-tint px-[18px] py-4"
+		>
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
 				<Characters words={title} />{" "}
 				<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
@@ -118,21 +136,49 @@ const said = (reply: Reply, who: string): Said => {
 	}
 };
 
+/** A turn the agent took. */
+type AgentEntry = Extract<Entry, { readonly author: "agent" }>;
+
 /**
  * What an agent's turn says in the thread: its message. A turn that only changed the ask, or moved
- * its notes, says nothing. Why it closed an ask is `ClosedView`'s to say, first.
+ * its notes, says nothing of its own. Why it closed an ask is `ClosedView`'s to say, first.
  */
-const agentSaid = (entry: Extract<Entry, { readonly author: "agent" }>): string =>
+const agentSaid = (entry: AgentEntry): string =>
 	entry.message !== undefined && hasWords(entry.message) ? entry.message : "";
 
-function Turn({ entry, now }: { readonly entry: Entry; readonly now: number }) {
+/** The round of a review an agent's turn sent: the one after the version it replaced. */
+const roundSent = (ask: KnownAsk, entry: AgentEntry): number | undefined =>
+	ask.kind === "review" && !isPlan(ask) && entry.replaced?.kind === "review"
+		? entry.replaced.version + 1
+		: undefined;
+
+function Turn({
+	ask,
+	entry,
+	now,
+	brought,
+}: {
+	readonly ask: KnownAsk;
+	readonly entry: Entry;
+	readonly now: number;
+	/** What the agent's turn brought back, beside what it said. */
+	readonly brought: ReactNode;
+}) {
 	const me = useMe();
 
 	if (entry.author === "agent") {
 		const message = agentSaid(entry);
 
-		return message === "" ? null : (
-			<AgentSaid message={message} at={entry.at} now={now} changed={entry.replaced !== undefined} />
+		return message === "" && brought === null ? null : (
+			<AgentSaid
+				message={message}
+				at={entry.at}
+				now={now}
+				changed={entry.replaced !== undefined}
+				round={roundSent(ask, entry)}
+			>
+				{brought}
+			</AgentSaid>
 		);
 	}
 
@@ -156,34 +202,38 @@ const askedBack = (ask: KnownAsk): boolean =>
 	ask.thread.findLast((entry) => entry.author === "human")?.reply.outcome === "follow_up";
 
 /**
- * What the person and the agent have said on an ask so far, then, while the agent owes an answer to
- * a question the person asked back, that it will answer here. Where the ask's `ChangedLine` already carries what the agent said as it
- * last changed the ask, and the person's "can't" that the change answered, `changeShown` leaves those
- * turns out, so neither is said twice. Where a review's comments are drawn on it, `notesShown` leaves
- * out a request for changes made of comments alone.
+ * What the person and the agent have said on an ask so far, in the order they said it, the newest
+ * last: a question asked back, then the agent's answer under it, though the answer came with a
+ * change to the ask. Then, while the agent owes an answer to a question the person asked back, that
+ * it will answer here. Each turn is marked `data-turn`, the latest last, for the ask to open at.
+ * Where a review's comments are drawn on it, `notesShown` leaves out a request for changes made of
+ * comments alone. `cameBack` says what the agent's latest turn brought back beside its words, a
+ * review's comments it moved, in that turn: a turn that only moved them is drawn while it is the
+ * latest, and an earlier one says only what it said.
  */
 export function Thread({
 	ask,
-	changeShown = false,
 	notesShown = false,
+	cameBack,
 }: {
 	readonly ask: KnownAsk;
-	readonly changeShown?: boolean;
 	readonly notesShown?: boolean;
+	/** What an agent's turn brought back, beside what it said: `null` where nothing did. */
+	readonly cameBack?: (entry: AgentEntry) => ReactNode;
 }) {
 	const now = useNow();
-	const change = changeShown ? lastChange(ask) : undefined;
-	const cant = changeShown ? cantBefore(ask) : undefined;
+
+	const latest = ask.thread.findLast(
+		(entry): entry is AgentEntry => entry.author === "agent" && entry.closed === undefined,
+	);
+
+	const brought = latest === undefined || cameBack === undefined ? null : cameBack(latest);
+	const broughtBy = (entry: Entry): ReactNode => (entry === latest ? brought : null);
 
 	const turns = ask.thread.filter(
 		(entry) =>
-			(entry.author === "human" || agentSaid(entry) !== "") &&
-			!(notesShown && onlyComments(entry)) &&
-			!(cant !== undefined && entry.author === "human" && entry.at === cant.at) &&
-			(change === undefined ||
-				entry.author !== "agent" ||
-				entry.replaced === undefined ||
-				entry.at !== change.at),
+			(entry.author === "human" || agentSaid(entry) !== "" || broughtBy(entry) !== null) &&
+			!(notesShown && onlyComments(entry)),
 	);
 
 	return (
@@ -191,12 +241,21 @@ export function Thread({
 			{turns.length === 0 ? null : (
 				<div className="flex flex-col gap-4 pt-8">
 					{turns.map((entry) => (
-						<Turn key={`${entry.author}:${entry.at}`} entry={entry} now={now} />
+						<Turn
+							key={`${entry.author}:${entry.at}`}
+							ask={ask}
+							entry={entry}
+							now={now}
+							brought={broughtBy(entry)}
+						/>
 					))}
 				</div>
 			)}
-			{ask.status === "awaiting_agent" && ask.waiting && askedBack(ask) ? (
-				<p className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle">
+			{ask.status === "awaiting_agent" && askedBack(ask) ? (
+				<p
+					data-turn=""
+					className="flex items-start gap-2.5 pt-6 text-[17px] leading-[26px] text-kumo-subtle"
+				>
 					<span className="flex h-[26px] items-center">
 						<WaitingDot tone="quiet" />
 					</span>

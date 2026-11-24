@@ -94,12 +94,14 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const show = (ask: Ask) =>
-	render(
-		<Host reader={{ ...READER, actor: { id: "person-zane" } }}>
-			<AskDetail ask={ask} />
-		</Host>,
-	);
+/** `ask` in the inbox, as zane, its owner, reads it. */
+const shown = (ask: Ask) => (
+	<Host reader={{ ...READER, actor: { id: "person-zane" } }}>
+		<AskDetail ask={ask} />
+	</Host>
+);
+
+const show = (ask: Ask) => render(shown(ask));
 
 /** Every request the inbox made but the one asking who is signed in, which any ask makes. */
 const fetches = () => calls.filter((url) => !url.endsWith("/whoami"));
@@ -131,6 +133,99 @@ describe("the steps", () => {
 		expect(step(/Open the Loopback vault/)).toBeChecked();
 		expect(step(/Make the item from the Loopback folder/)).not.toBeChecked();
 		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("ticks a step from anywhere in its row: its words and the room around them", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(screen.getByText("Open the Loopback vault in 1Password."));
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		const row = step(/Tell Sam/).closest("li");
+		expect(row).not.toBeNull();
+		await user.click(row ?? document.body);
+		expect(step(/Tell Sam/)).toBeChecked();
+		await user.click(screen.getByText("Open the Loopback vault in 1Password."));
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+		expect(screen.getByText("1 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("ticks nothing from a step's command or message, which are there to copy", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(within(codeBlock()).getByText("op item create --vault Loopback"));
+		await user.click(within(codeBlock()).getByRole("button", { name: /Copy/ }));
+		const message = screen.getByRole("figure", { name: "Message" });
+		await user.click(within(message).getByText(/The Stripe test key is in the Loopback vault/));
+		expect(screen.getByText("0 of 3 steps ticked")).toBeVisible();
+	});
+
+	it("ticks only the step a click is in, a step's own steps apart from it", async () => {
+		const user = userEvent.setup();
+		show({
+			...action,
+			id: "a-nested",
+			prompt: {
+				...action.prompt,
+				steps: "1. Open the vault.\n   1. Find the Loopback folder.\n2. Make the item.\n",
+			},
+		});
+		await user.click(screen.getByText("Find the Loopback folder."));
+		expect(step(/Find the Loopback folder/)).toBeChecked();
+		expect(step(/^Open the vault/)).not.toBeChecked();
+	});
+
+	it("leaves a step as it is when its words are selected rather than clicked", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer([
+			{ keys: "[MouseLeft>]", target: words, offset: 0, coords: { clientX: 100, clientY: 20 } },
+			{ target: words, offset: 8, coords: { clientX: 160, clientY: 20 } },
+			{ keys: "[/MouseLeft]", target: words, offset: 8, coords: { clientX: 160, clientY: 20 } },
+		]);
+		expect(document.getSelection()?.toString()).toBe("Open the");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("selects a word of a step with a double click, leaving the step as it was", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toBe("Loopback");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("selects a step's words with a triple click, leaving the step as it was", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toContain("Open the Loopback vault in 1Password.");
+		expect(step(/Open the Loopback vault/)).not.toBeChecked();
+	});
+
+	it("leaves a ticked step ticked when its words are double-clicked", async () => {
+		const user = userEvent.setup();
+		show(action);
+		await user.click(step(/Open the Loopback vault/));
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer({ keys: "[MouseLeft][MouseLeft]", target: words, offset: 10 });
+		expect(document.getSelection()?.toString()).toBe("Loopback");
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+	});
+
+	it("ticks a step when the hand moved a little as it clicked, catching a letter on the way", async () => {
+		const user = userEvent.setup();
+		show(action);
+		const words = screen.getByText("Open the Loopback vault in 1Password.");
+		await user.pointer([
+			{ keys: "[MouseLeft>]", target: words, offset: 0, coords: { clientX: 100, clientY: 20 } },
+			{ target: words, offset: 1, coords: { clientX: 104, clientY: 21 } },
+			{ keys: "[/MouseLeft]", target: words, offset: 1, coords: { clientX: 104, clientY: 21 } },
+		]);
+		expect(step(/Open the Loopback vault/)).toBeChecked();
+		expect(document.getSelection()?.toString()).toBe("");
 	});
 
 	it("names each step's box by its own words, not by the command or message under it", () => {
@@ -408,17 +503,20 @@ describe("the dock", () => {
 });
 
 describe("another way, after can't", () => {
-	it("shows the other way with the Changed line", () => {
+	it("shows the other way with the Changed line, and the can't and the agent's answer in the thread, in order", () => {
 		show(otherWay);
-		expect(screen.getByText(/Changed .* ago/)).toBeVisible();
-		expect(
-			screen.getByText("You don't have the vault, so this now goes through Priya, who does."),
-		).toBeVisible();
-		expect(
-			screen.getByText("You said: I don't have access to that vault. Priya does."),
-		).toBeVisible();
-		// Said once, in the Changed line: not again in the thread under the steps.
-		expect(screen.queryByText(/couldn't do this/)).toBeNull();
+		expect(screen.getByText(/^Changed .* ago\.$/)).toBeVisible();
+		const turns = [...document.querySelectorAll("[data-turn]")].map((turn) => turn.textContent);
+		expect(turns).toEqual([
+			expect.stringMatching(
+				/^You couldn't do this .*I don't have access to that vault\. Priya does\.$/,
+			),
+			expect.stringMatching(
+				/You don't have the vault, so this now goes through Priya, who does\.$/,
+			),
+		]);
+		// Said once, in the thread: never quoted over the steps.
+		expect(screen.queryByText(/You said:/)).toBeNull();
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
 			"Ask Priya to add the Stripe test key",
 		);
@@ -429,6 +527,28 @@ describe("another way, after can't", () => {
 		show(otherWay);
 		await user.click(screen.getByRole("button", { name: /^Done/ }));
 		expect(sent[0]?.reply).toEqual({ outcome: "done", version: 2 });
+	});
+
+	it("opens the other way with Done once the can't is sent and the agent has answered", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		await user.type(screen.getByRole("textbox", { name: "Can't do this" }), "No access to it");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		expect(sent[0]?.reply.outcome).toBe("cant_do");
+		rerender(shown(otherWay));
+		expect(screen.getByRole("button", { name: /^Done/ })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Can't do this" })).toBeEnabled();
+		expect(screen.queryByRole("textbox", { name: "Can't do this" })).toBeNull();
+	});
+
+	it("opens a new version with Done, though the dock was asking why on the last", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(action);
+		await user.click(screen.getByRole("button", { name: "Can't do this" }));
+		rerender(shown(otherWay));
+		expect(screen.getByRole("button", { name: /^Done/ })).toBeEnabled();
+		expect(screen.queryByRole("textbox", { name: "Can't do this" })).toBeNull();
 	});
 });
 

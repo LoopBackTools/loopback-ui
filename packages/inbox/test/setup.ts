@@ -9,6 +9,12 @@ globalThis.ResizeObserver ??= class {
 	disconnect() {}
 };
 
+// Nor has it pointer capture, which an edge being dragged to resize a column takes (`ResizeHandle`).
+if (!("setPointerCapture" in Element.prototype)) {
+	Object.defineProperty(Element.prototype, "setPointerCapture", { value: () => {} });
+	Object.defineProperty(Element.prototype, "releasePointerCapture", { value: () => {} });
+}
+
 // Nor can it scroll, which Kumo's tabs do to bring the picked one into view.
 if (!("scrollIntoView" in Element.prototype)) {
 	Object.defineProperty(Element.prototype, "scrollIntoView", { value: () => {} });

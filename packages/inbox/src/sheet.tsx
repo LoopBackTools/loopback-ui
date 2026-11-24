@@ -33,7 +33,10 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
 
 	return (
-		<div className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5">
+		<div
+			data-phone-bar=""
+			className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5"
+		>
 			<Button
 				variant="ghost"
 				size="lg"

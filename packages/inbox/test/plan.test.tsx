@@ -496,6 +496,14 @@ describe("a plan's text", () => {
 		expect(screen.getByText(FILE)).toBeVisible();
 	});
 
+	// jsdom lays nothing out: a headless Chrome drew the switch under the name in a card 360 wide, past
+	// whose edge Raw was cut off before (the UX-9 report).
+	it("puts the Rendered | Raw switch under the file's name where the card is too narrow for both", () => {
+		show(plan);
+		const row = screen.getByRole("group", { name: "Plan view" }).parentElement;
+		expect(row).toHaveClass("flex-wrap");
+	});
+
 	it("shows it rendered, without its first heading again under the title", () => {
 		show(plan);
 		expect(screen.getByRole("button", { name: "Rendered" })).toHaveAttribute(
@@ -531,6 +539,48 @@ describe("a plan's text", () => {
 		expect(
 			screen.getByText("5. Delete the old try/catch path in the same change."),
 		).not.toHaveAttribute("data-hidden");
+	});
+
+	it("opens a plan's next version with a hidden line in Raw, under the warning, though Rendered was chosen on the last", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(hiding);
+		await user.click(screen.getByRole("button", { name: "Rendered" }));
+		expect(screen.getByRole("button", { name: "Rendered" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+
+		const next: ReviewAsk = {
+			...hiding,
+			version: 2,
+			thread: [
+				{
+					author: "human",
+					at: minutesAgo(1),
+					reply: { outcome: "changes_requested", version: 1, comment: "Split step 3 into two." },
+				},
+				{
+					author: "agent",
+					at: minutesAgo(0),
+					message: "Split it.",
+					replaced: { kind: "review", version: 1, prompt: hiding.prompt },
+				},
+			],
+		};
+
+		rerender(
+			<Host reader={READER}>
+				<AskDetail ask={next} />
+			</Host>,
+		);
+
+		expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true");
+		expect(
+			screen.getByText(
+				"This plan has a line that doesn't show when it's rendered. It's highlighted below.",
+			),
+		).toBeVisible();
+		expect(screen.getByText(HIDDEN_LINE)).toHaveAttribute("data-hidden");
 	});
 
 	it("shows each invisible character in Raw as its code point, in the hidden line's style", () => {

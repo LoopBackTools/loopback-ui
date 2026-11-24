@@ -452,7 +452,8 @@ export const BOARDS: ReadonlyArray<Board> = [
 			{ type: "I don't have access to production Stripe. Priya does.", into: "Can't do this" },
 		],
 	},
-	// The agent's other way, after the person couldn't: the Changed line, quoting why.
+	// The agent's other way, after the person couldn't: the Changed line says when it changed; the
+	// can't and the agent's answer stay in the thread.
 	{
 		id: "C3K-0",
 		page: REQUEST_ACTION,
@@ -469,7 +470,8 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: STEPS_READY,
 		steps: TICK_TWO,
 	},
-	// An update with a table and a chart, unread.
+	// An update with a table and a chart, in Your turn: the dock's three moves, Got it, Ask back and
+	// Dismiss.
 	{
 		id: "CBS-0",
 		page: SEND_UPDATE,
@@ -495,7 +497,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: "You can try it yourself",
 		drawn: "video[src^='blob:']",
 	},
-	// CBS-0's update on a phone: the table, and the dock's two moves sharing its row.
+	// CBS-0's update on a phone: the table, and the dock's three moves sharing its row.
 	{
 		id: "CL3-0",
 		page: SEND_UPDATE,

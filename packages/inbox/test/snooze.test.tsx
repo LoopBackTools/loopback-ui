@@ -400,7 +400,7 @@ describe("a snoozed ask", () => {
 		// Its full view and dock, and when it wakes.
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
 		expect(screen.getByRole("button", { name: "Until Thu 09:00" })).toBeVisible();
-		expect(screen.getByRole("textbox", { name: "Comment" })).toBeVisible();
+		expect(screen.getByRole("textbox", { name: "Your answer" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent.at(-1)).toMatchObject({

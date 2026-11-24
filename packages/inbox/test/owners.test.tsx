@@ -18,7 +18,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InboxNavigation } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
-import { AskList } from "../src/list.tsx";
 import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host, stamped } from "./host.tsx";
 
@@ -209,9 +208,10 @@ describe("asks named by owner and id", () => {
 				<AskDetail ask={question(BEA, "Keep dead letters for 30 days or for good?")} />
 			</Host>,
 		);
-		const box = await screen.findByRole("textbox", { name: "Comment" });
+		const box = await screen.findByRole("textbox", { name: "Your answer" });
 		expect(box).toHaveValue("");
 		await user.type(box, "Thirty days");
+		// One question's words are the dock's box's, kept as its own whatever the ask holds.
 		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).toBe(
 			JSON.stringify("Thirty days"),
 		);
@@ -724,10 +724,11 @@ describe("an ask shared with the person", () => {
 		expect(screen.getByRole("textbox", { name: "Comment" })).toBeVisible();
 	});
 
-	it("lets a colleague mark an update read only where it lets them decide", async () => {
+	it("lets a colleague press Got it only where it lets them decide, and never Dismiss", async () => {
 		const view = show(update(BEA, "u1", { ...SHARED, canDecide: false }));
-		await waitFor(() => expect(screen.queryByRole("button", { name: /Mark as read/ })).toBeNull());
+		await waitFor(() => expect(screen.queryByRole("button", { name: /Got it/ })).toBeNull());
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 		view.unmount();
 		show(update(BEA, "u2"));
 		await act(
@@ -736,7 +737,8 @@ describe("an ask shared with the person", () => {
 					setTimeout(done, 50);
 				}),
 		);
-		expect(screen.getByRole("button", { name: /Mark as read/ })).toBeVisible();
+		expect(screen.getByRole("button", { name: /Got it/ })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
 	});
 
 	it.each([
@@ -776,42 +778,6 @@ describe("an ask shared with the person", () => {
 			);
 		},
 	);
-
-	it("marks read with Mark all read only the updates the person may mark read: one POST", async () => {
-		const user = userEvent.setup();
-		answers.set("POST /asks/u-own/reply", () =>
-			Response.json({ ...update(ADA, "u-own"), status: "closed", closedAt: minutesAgo(0) }),
-		);
-		render(
-			<Host>
-				<AskList
-					inbox={live([
-						update(ADA, "u-own"),
-						update(BEA, "u-shared", { ...SHARED, canDecide: false }),
-					])}
-					selected={null}
-				/>
-			</Host>,
-		);
-		// Long enough for whoami to have answered, which says whose each update is.
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 50);
-				}),
-		);
-		await user.click(screen.getByRole("button", { name: "Mark all read" }));
-		await waitFor(() => expect(requests.filter((each) => each.method === "POST")).toHaveLength(1));
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 50);
-				}),
-		);
-		expect(requests.filter((each) => each.method === "POST")).toEqual([
-			{ method: "POST", url: "/asks/u-own/reply?owner=ada" },
-		]);
-	});
 
 	it("lets only the owner dismiss an ask this page can't show", async () => {
 		const view = show(unknown(BEA));

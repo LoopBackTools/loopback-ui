@@ -180,6 +180,21 @@ describe("a share the reader can only see", () => {
 		expect(Shown.made.map((note) => note.options.body)).toEqual(["Which host?"]);
 	});
 
+	it("a see-only update waits on others too, an update being your turn only when it is yours", async () => {
+		const update: Ask = {
+			...beas("u1", "Deployed to staging", SEE_ONLY),
+			kind: "update",
+			prompt: { title: "Deployed to staging" },
+		};
+
+		showInbox(feed(live(update)), null);
+		expect(
+			await within(section("Waiting on others")).findByText("Deployed to staging"),
+		).toBeVisible();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		expect(document.title).toBe("Loopback");
+	});
+
 	it("the reader's own ask is their turn", async () => {
 		showInbox(feed(live(mine("m1", "Ship it?"))), null);
 		expect(await within(section("Your turn")).findByText("Ship it?")).toBeVisible();

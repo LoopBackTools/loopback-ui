@@ -244,19 +244,20 @@ describe("the sections", () => {
 
 	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
 
-	it("orders the sections Your turn, Updates, Waiting on the agent, Snoozed and Recent, and hides an empty one", () => {
+	it("orders the sections Your turn, Waiting on the agent, Snoozed and Recent, an update in Your turn, and hides an empty one", () => {
 		const { unmount } = show(
 			[question("q-a", "Which region first?"), live, routes, postgres],
 			[shipped, landing],
 		);
 
 		expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-			expect.stringMatching(/^Your turn/),
-			expect.stringMatching(/^Updates/),
+			expect.stringMatching(/^Your turn\s*2$/),
 			expect.stringMatching(/^Waiting on the agent/),
 			expect.stringMatching(/^Snoozed/),
 			expect.stringMatching(/^Recent/),
 		]);
+		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Mark all read" })).toBeNull();
 		unmount();
 
 		show([question("q-a", "Which region first?"), live, routes], [shipped, landing]);
@@ -278,17 +279,24 @@ describe("the sections", () => {
 		expect(within(row("Stale")).queryByText("Agent waiting")).toBeNull();
 	});
 
-	it("marks an unread update with a dot and never as an agent waiting", () => {
+	it("lists an update under Your turn, with no dot, never as an agent waiting", () => {
 		show([{ ...live, waiting: true }], []);
-		expect(within(section("Updates")).getByText("Webhook retries are live")).toBeVisible();
-		expect(within(row("Webhook retries are live")).getByLabelText("Unread")).toBeVisible();
+		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+		expect(
+			within(row("Webhook retries are live")).queryByRole("img", { name: "Unread" }),
+		).toBeNull();
 		expect(within(row("Webhook retries are live")).queryByText("Agent waiting")).toBeNull();
+	});
+
+	it("doesn't say nothing needs the person while an update is theirs", () => {
+		show([live], []);
+		expect(screen.queryByText("Nothing needs you right now.")).toBeNull();
 	});
 
 	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
 		show([databases, postgres], []);
 		const name = "Which Postgres host should billing-api use in production?";
-		expect(within(row(name)).getByText("billing-api · until Thu 09:00")).toBeVisible();
+		expect(row(name)).toHaveTextContent("billing-api · until Thu 09:00");
 		expect(within(section("Snoozed")).getByText(name)).toBeVisible();
 		expect(within(section("Your turn")).queryByText(name)).toBeNull();
 	});
@@ -332,6 +340,16 @@ describe("the sections", () => {
 
 const waiting = (id: string) => ask(id, "awaiting_agent");
 
+describe("which project an ask is from", () => {
+	it("stands apart in each row, in the body's colour and a weight above the grey of when", () => {
+		show([ask("open", "awaiting_human")], []);
+		const project = within(row("Question open?")).getByText("loopback");
+		expect(project).toHaveClass("font-medium", "text-(--loopback-body)");
+		expect(project.parentElement).toHaveClass("text-kumo-subtle");
+		expect(project.parentElement?.textContent).toMatch(/^loopback · /);
+	});
+});
+
 describe("the Waiting on the agent section", () => {
 	it("is folded by default, its count in the heading, and stays open once opened", async () => {
 		const user = userEvent.setup();
@@ -372,5 +390,24 @@ describe("the rail", () => {
 			{ wrapper: Host },
 		);
 		expect(screen.getAllByRole("link")).toHaveLength(1);
+	});
+
+	it("draws an update in the rail's one group, with no divider", () => {
+		const update: UpdateAsk = {
+			...ask("u1", "awaiting_human"),
+			kind: "update",
+			prompt: { title: "Deployed to staging" },
+		};
+
+		const { container } = render(
+			<AskRail inbox={inbox([ask("mine", "awaiting_human"), update], [])} selected={null} />,
+			{ wrapper: Host },
+		);
+
+		expect(screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
+			"Question mine?",
+			"Deployed to staging",
+		]);
+		expect(container.querySelector("nav hr")).toBeNull();
 	});
 });

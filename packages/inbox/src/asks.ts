@@ -1,11 +1,4 @@
-import {
-	allowsCall,
-	askKey,
-	hasWords,
-	isSnoozed,
-	listNotes,
-	needsYou,
-} from "@loopbacktools/client";
+import { allowsCall, askKey, hasWords, isSnoozed, listNotes } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -30,6 +23,20 @@ export { askKey };
 
 /** An ask as the inbox names it to its host and to Loopback: its owner and id, and nothing else of it. */
 export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner });
+
+/**
+ * How many turns an ask has taken: every entry of its thread, each a move of the person's or the
+ * agent's, a new version included, but an update's edits of what it says, which a live update has
+ * many of, and which redraw it in place.
+ */
+export const turnsOf = (ask: KnownAsk): number =>
+	ask.kind === "update"
+		? ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined))
+				.length
+		: ask.thread.length;
+
+/** The turn an ask is at, by its key: its view is drawn afresh for each. */
+export const turnOf = (ask: KnownAsk): string => `${askKey(ask)}:${turnsOf(ask)}`;
 
 /**
  * What an ask is called in a list or a notification. A question ask with one question by that
@@ -57,12 +64,21 @@ export const headline = (ask: Ask): string => {
 	}
 };
 
+/**
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
+ * until it wakes, an update among them. Of the asks they may answer (`needsMe`), what Your turn
+ * lists, the tab counts and notifies of, and the inbox opens by itself. The client's `needsYou` says
+ * the same from the server's next build on, but the server vendored here, 8017c7e, still leaves
+ * updates out of it: the inbox holds the rule until it vendors a server that counts them, and then
+ * reads the client's again.
+ */
+export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
+	ask.status === "awaiting_human" && !isSnoozed(ask, now);
+
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
 	/** The person's to answer: Your turn. */
 	readonly yours: ReadonlyArray<Ask>;
-	/** Updates not yet read. */
-	readonly updates: ReadonlyArray<Ask>;
 	/** Shared with the person to see and ask back only, so it waits on someone else: Waiting on others. */
 	readonly others: ReadonlyArray<Ask>;
 	/** Those with the agent: Waiting on the agent. */
@@ -87,12 +103,8 @@ export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 
 	return {
 		yours: awake.filter((ask) => needsMe(ask, now)),
-		updates: awake.filter((ask) => ask.kind === "update" && ask.status === "awaiting_human"),
 		others: awake.filter(
-			(ask) =>
-				ask.status === "awaiting_human" &&
-				ask.kind !== "update" &&
-				ask.permissions?.decide !== true,
+			(ask) => ask.status === "awaiting_human" && ask.permissions?.decide !== true,
 		),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
@@ -163,7 +175,13 @@ export const outcomeOf = (ask: Ask): Outcome | null => {
  * reply last is the agent's close.
  */
 export type Ending =
-	| { readonly by: "agent"; readonly at: string; readonly reason?: string }
+	| {
+			readonly by: "agent";
+			readonly at: string;
+			readonly reason?: string;
+			/** Where the server closed it, not the agent: `expiry` when nothing waited on it for an hour. */
+			readonly server?: true;
+	  }
 	| { readonly by: "person"; readonly at: string; readonly reply: Reply; readonly who?: Actor };
 
 export const endingOf = (ask: Ask): Ending | null => {
@@ -189,9 +207,18 @@ export const endingOf = (ask: Ask): Ending | null => {
 
 	const at = ask.closedAt ?? last?.at ?? ask.updatedAt;
 
-	return last?.closed !== undefined && hasWords(last.closed)
-		? { by: "agent", at, reason: last.closed }
-		: { by: "agent", at };
+	const closed: Types.Mutable<Extract<Ending, { readonly by: "agent" }>> = { by: "agent", at };
+
+	if (last?.closed !== undefined && hasWords(last.closed)) {
+		closed.reason = last.closed;
+	}
+
+	// A close with origin `expiry` is the server's own, by the hooks job: no agent said it.
+	if (last?.author === "agent" && last.origin === "expiry") {
+		closed.server = true;
+	}
+
+	return closed;
 };
 
 /** The words a reply carries, if the person wrote any: a comment, a note, a reason, a question. */
@@ -271,12 +298,11 @@ export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
 };
 
 /**
- * When the agent last changed what an ask shows, and what it said as it did: its newest move that
- * replaced a version. `undefined` while the ask is as the agent first sent it.
+ * When the agent last changed what an ask shows: its newest move that replaced a version. What it
+ * said as it did is a turn of the thread, where it was said. `undefined` while the ask is as the
+ * agent first sent it.
  */
-export const lastChange = (
-	ask: Ask,
-): { readonly at: string; readonly message?: string } | undefined => {
+export const lastChange = (ask: Ask): { readonly at: string } | undefined => {
 	if (ask.kind === "unknown") {
 		return undefined;
 	}
@@ -285,17 +311,11 @@ export const lastChange = (
 		(entry) => entry.author === "agent" && entry.replaced !== undefined,
 	);
 
-	if (change?.author !== "agent") {
-		return undefined;
-	}
-
-	return change.message !== undefined && hasWords(change.message)
-		? { at: change.at, message: change.message }
-		: { at: change.at };
+	return change?.author === "agent" ? { at: change.at } : undefined;
 };
 
 /**
- * When the agent last edited an update the person hasn't read yet, which makes it live, as CH3-0's
+ * When the agent last edited an open update, which makes it live, as CH3-0's
  * "edited just now" and its Live chip say: its newest change, from the second version on.
  * `undefined` for any other ask, for an update as first sent, and for one that is closed.
  */
@@ -303,48 +323,6 @@ export const editedAt = (ask: Ask): string | undefined =>
 	ask.kind === "update" && ask.status !== "closed" && ask.version > 1
 		? (lastChange(ask)?.at ?? ask.updatedAt)
 		: undefined;
-
-/** What the person last said an agent couldn't do: when, why, and who said it. */
-export interface CantBefore {
-	readonly at: string;
-	readonly reason: string;
-	readonly by?: Actor;
-}
-
-/**
- * What the person said when they couldn't do what the agent then changed: their "can't", and why,
- * when it is the last thing they said before the agent's last change, which answers it, as C3K-0
- * quotes it. `undefined` when the change answered anything else, or the ask is as first sent.
- */
-export const cantBefore = (ask: Ask): CantBefore | undefined => {
-	if (ask.kind === "unknown") {
-		return undefined;
-	}
-
-	const change = ask.thread.findLastIndex(
-		(entry) => entry.author === "agent" && entry.replaced !== undefined,
-	);
-
-	const said = ask.thread
-		.slice(0, Math.max(change, 0))
-		.findLast((entry) => entry.author === "human");
-
-	if (said?.author !== "human" || said.reply.outcome !== "cant_do") {
-		return undefined;
-	}
-
-	if (!hasWords(said.reply.reason)) {
-		return undefined;
-	}
-
-	const cant: Types.Mutable<CantBefore> = { at: said.at, reason: said.reply.reason };
-
-	if (said.by !== undefined) {
-		cant.by = said.by;
-	}
-
-	return cant;
-};
 
 /** Whether a review is a plan the agent finished, for approval before it starts. */
 export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>

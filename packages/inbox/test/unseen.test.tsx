@@ -215,7 +215,7 @@ describe("every other string an agent or a sharee wrote", () => {
 		});
 		expect(screen.getByText(/^Blocking:/)).toHaveTextContent(`Blocking: ${COMMAND_SHOWN}`);
 		expect(document.body.textContent).toContain(` in ${PROJECT_SHOWN}`);
-		expect(screen.getByText(/ said: /)).toHaveTextContent(`I can't run ${CODE_SHOWN}.`);
+		expect(screen.getByText(/^I can't run /)).toHaveTextContent(`I can't run ${CODE_SHOWN}.`);
 		expect(document.body.textContent).not.toMatch(BIDI);
 	});
 

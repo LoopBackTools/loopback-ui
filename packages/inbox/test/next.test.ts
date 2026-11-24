@@ -75,7 +75,7 @@ describe("the inbox shows", () => {
 		);
 	});
 
-	it("never opens an update by itself", () => {
+	it("opens an update by itself, as any ask that needs the person", () => {
 		const update: UpdateAsk = {
 			kind: "update",
 			prompt: { title: "Webhook retries are live in production" },
@@ -90,7 +90,7 @@ describe("the inbox shows", () => {
 			updatedAt: "2026-11-18T14:00:00.000Z",
 		};
 
-		expect(focusOf(live([update, ask("b")]), null, now)).toEqual(ref("b"));
-		expect(focusOf(live([update]), null, now)).toBeNull();
+		expect(focusOf(live([update, ask("b")]), null, now)).toEqual(ref("u"));
+		expect(focusOf(live([update]), null, now)).toEqual(ref("u"));
 	});
 });

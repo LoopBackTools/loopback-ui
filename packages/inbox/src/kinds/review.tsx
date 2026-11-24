@@ -18,6 +18,7 @@ import type {
 } from "@loopbacktools/client";
 import { ChatText, Check, WarningCircle } from "@phosphor-icons/react";
 import {
+	use,
 	useCallback,
 	useEffect,
 	useId,
@@ -32,7 +33,7 @@ import type { Types } from "effect";
 import { BlockView, BODY, Prose } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { useRailWhile } from "../context.tsx";
+import { AskRoom, useRailWhile } from "../context.tsx";
 import {
 	AskBackButton,
 	DismissButton,
@@ -46,9 +47,13 @@ import {
 } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
-import { useWide } from "../hooks.ts";
+import { usePageDraft } from "../drafts.ts";
+import { isJsonObject, isNumber, isString } from "../guards.ts";
+import type { Json } from "../json.ts";
+import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves, useSharee } from "../people.tsx";
 import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
+import { cameBack } from "../review/came-back.tsx";
 import {
 	CommentsButton,
 	CommentsColumn,
@@ -292,6 +297,24 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 	return body;
 };
 
+/** The comment being written, as kept for the page: `null` where none is, or it was kept unread. */
+const keptComposing = (kept: Json): Composing | null => {
+	if (!isJsonObject(kept) || !isString(kept.key)) {
+		return null;
+	}
+
+	const composing: Types.Mutable<Composing> = {
+		key: kept.key,
+		was: isString(kept.was) ? kept.was : null,
+	};
+
+	if (isNumber(kept.file)) {
+		composing.file = kept.file;
+	}
+
+	return composing;
+};
+
 /**
  * Where a review's comments are drawn: under what each is on (Inline), in a column beside the review
  * (Side), or on a phone, which has room for neither, in a sheet the dock opens.
@@ -532,6 +555,10 @@ function ReviewDock(props: VerdictDockProps) {
  *
  * A comment from an earlier round sits where its words are now (`placeOf`), named by its round; one
  * whose words are gone is listed after the rest, under "On round 1".
+ *
+ * When the agent answers, the latest of its turns in the thread, where the review opens, says what
+ * came back on the comments (`cameBack`): each it replied on with the reply under it, each it
+ * resolved folded to one line, and how many are still open, under its message and its round.
  */
 export function ReviewView({
 	ask,
@@ -670,7 +697,10 @@ export function Commented({
 	const [layout, setLayout] = useReviewLayout(layoutFallback);
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
-	const [composingAt, setComposing] = useState<Composing | null>(null);
+
+	// The comment being written, kept for the page while the review is at this turn, so going to
+	// another ask and back finds it open; on the next, its words are a draft like any other.
+	const [composingAt, setComposing] = usePageDraft(ask, "composing", keptComposing, null);
 
 	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
 		null,
@@ -684,13 +714,16 @@ export function Commented({
 	// A review with comments, or open to them: one closed with none has nothing to lay out.
 	const takes = live || tree.notes.length > 0;
 
-	const mode: Mode = !wide
-		? "phone"
-		: closed === undefined && layout === "side" && takes
-			? "side"
-			: "inline";
+	// Side folds the list to its rail while the review is open, and needs room beside it for the card
+	// at its narrowest and the comments at theirs. With the list opened out in a narrow window there is
+	// none: the comments are drawn Inline, the list stays as the person opened it, and folding it again
+	// gives the review its Side back. Meanwhile there is no switch to offer Side.
+	const wantsSide = wide && closed === undefined && layout === "side" && takes;
+	const room = use(AskRoom);
+	const sideFits = room === null || commentsRoomIn(room) >= COMMENTS.min;
+	const mode: Mode = !wide ? "phone" : wantsSide && sideFits ? "side" : "inline";
 
-	useRailWhile(mode === "side");
+	useRailWhile(wantsSide);
 
 	// A composer whose comment the draft no longer has, as a new version drops it, is closed.
 	const composing =
@@ -1110,7 +1143,7 @@ export function Commented({
 						ask={ask}
 						{...(closed !== undefined
 							? { actions: closed.actions }
-							: wide && takes
+							: wide && takes && sideFits
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>
@@ -1166,7 +1199,15 @@ export function Commented({
 						<CommentsButton count={counts.open + counts.resolved} onClick={() => showSheet(true)} />
 					</div>
 				) : null}
-				{closed === undefined ? <Thread ask={ask} notesShown /> : closed.after}
+				{closed === undefined ? (
+					<Thread
+						ask={ask}
+						notesShown
+						cameBack={(entry) => cameBack({ ask, entry, comments, draft })}
+					/>
+				) : (
+					closed.after
+				)}
 			</Frame>
 			{mode === "phone" ? (
 				<CommentsSheet

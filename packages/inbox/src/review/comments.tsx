@@ -2,7 +2,18 @@ import { hasWords, plainText } from "@loopbacktools/client";
 import type { Anchor, Block, NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { AskRoom } from "../context.tsx";
+import {
+	COMMENTS,
+	commentsDefault,
+	commentsRoomIn,
+	commentsWidest,
+	resizedTo,
+	useCommentsWidth,
+	useWindowWidth,
+} from "../hooks.ts";
 import { isMe, useMe } from "../people.tsx";
+import { ResizeHandle } from "../resize.tsx";
 import { BottomSheet } from "../sheet.tsx";
 import { Characters } from "../unseen.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
@@ -240,16 +251,19 @@ export function ResolvedFold({
 
 /**
  * A resolved comment folded to who resolved it and its words, as B6C-0 ends the Open tab with one,
- * opening to the comment in full.
+ * opening to the comment in full: with its moves, or without them where a turn of the thread says
+ * what came back on it (`still`).
  */
-function FoldedNote({
+export function FoldedNote({
 	ask,
 	note,
 	draft,
+	still = false,
 }: {
 	readonly ask: ReviewAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
+	readonly still?: boolean;
 }) {
 	const me = useMe();
 	const [open, setOpen] = useState(false);
@@ -268,7 +282,7 @@ function FoldedNote({
 					</span>
 				</span>
 			</button>
-			{open ? <NoteCard ask={ask} note={note} draft={draft} column /> : null}
+			{open ? <NoteCard ask={ask} note={note} draft={draft} column still={still} /> : null}
 		</div>
 	);
 }
@@ -445,7 +459,12 @@ const useCommentTabs = (
 /**
  * A review's comments in a column of their own, beside the card on a wide screen, as A48-0 and B6C-0
  * draw it: "Comments" with the Open and Resolved tabs, and the comments under them, scrolling on
- * their own.
+ * their own. Its left edge resizes it as the list's right edge resizes the list: dragged, or focused
+ * and moved with the arrow keys, its width remembered in this browser, and a double click setting it
+ * back. By default it is 36% of the window between 280 and 360, as UX-7 set it, and the person can
+ * set it from 280 to the larger of 360 and half the window (`commentsWidest`); never so wide that the
+ * card beside it is narrower than its narrowest (`ASK_MIN`), so the dock keeps its moves to one row,
+ * or two at most.
  */
 export function CommentsColumn({
 	ask,
@@ -459,21 +478,43 @@ export function CommentsColumn({
 }) {
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
+	const [chosen, resize] = useCommentsWidth();
+	const windowWidth = useWindowWidth();
+	const fallback = commentsDefault(windowWidth);
+	const room = commentsRoomIn(use(AskRoom));
+	// As wide as the person can set it in this window, where the card beside it keeps its narrowest.
+	const widest = Math.max(COMMENTS.min, Math.min(commentsWidest(windowWidth), room));
+	const width = Math.min(chosen ?? fallback, widest);
 
 	return (
-		<aside
-			aria-labelledby={heading}
-			className="surface-card flex h-full w-[360px] flex-col overflow-hidden"
-		>
-			<div className="flex h-16 shrink-0 items-center gap-3 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5">
-				<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">
-					Comments
-				</h2>
-				<span className="flex-1" />
-				{tabs}
-			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto">{panel}</div>
-		</aside>
+		<div className="relative flex h-full shrink-0">
+			<ResizeHandle
+				label="Resize the comments"
+				edge="left"
+				width={width}
+				min={COMMENTS.min}
+				max={widest}
+				onResize={(next) =>
+					resize(resizedTo(chosen ?? fallback, Math.min(next, commentsWidest(windowWidth)), widest))
+				}
+				onReset={() => resize(null)}
+			/>
+			<aside
+				aria-labelledby={heading}
+				style={{ width }}
+				className="surface-card flex h-full flex-col overflow-hidden"
+			>
+				{/* At its narrowest the tabs go under "Comments" rather than past the column's edge. */}
+				<div className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5 py-3">
+					<h2 id={heading} className="text-[17px] leading-6 font-semibold text-kumo-strong">
+						Comments
+					</h2>
+					<span className="flex-1" />
+					{tabs}
+				</div>
+				<div className="min-h-0 flex-1 overflow-y-auto">{panel}</div>
+			</aside>
+		</div>
 	);
 }
 

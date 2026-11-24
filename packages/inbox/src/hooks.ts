@@ -1,7 +1,8 @@
 import { isSnoozed } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import type { RefObject } from "react";
 import { askKey, needsMe, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
@@ -42,8 +43,8 @@ export const nextAfter = (queue: ReadonlyArray<Ask>, current: AskRef): AskRef | 
 
 /**
  * The ask the inbox shows: the one the person picked, or else the top one that needs them, so
- * something that needs them is never hidden behind a "pick one" screen. Neither an update nor a
- * snoozed ask opens by itself.
+ * something that needs them is never hidden behind a "pick one" screen. A snoozed ask doesn't open
+ * by itself.
  */
 export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): AskRef | null => {
 	if (picked !== null) {
@@ -94,10 +95,140 @@ export const useFilter = () => {
 	return [filter, choose] as const;
 };
 
+/**
+ * The narrowest an ask's card is drawn on a wide screen, beside the list or a review's comments: room
+ * for a plan's dock, the widest, to keep its moves to two rows (`fitMoves`). What is beside it gives
+ * way first, down to its own narrowest.
+ */
+export const ASK_MIN = 360;
+
+/** An element's width as it is laid out, followed as it changes: `null` until it has one. */
+export const useWidthOf = (ref: RefObject<HTMLElement | null>): number | null => {
+	const [width, setWidth] = useState<number | null>(null);
+
+	useLayoutEffect(() => {
+		const element = ref.current;
+
+		if (element === null) {
+			return undefined;
+		}
+
+		const measure = () => setWidth(element.clientWidth > 0 ? element.clientWidth : null);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+
+		return () => observer.disconnect();
+	}, [ref]);
+
+	return width;
+};
+
+/** The window's width in CSS pixels, followed as it is resized or zoomed. */
+export const useWindowWidth = (): number =>
+	useSyncExternalStore(
+		(changed) => {
+			window.addEventListener("resize", changed);
+
+			return () => window.removeEventListener("resize", changed);
+		},
+		() => window.innerWidth,
+		() => 1280,
+	);
+
+/**
+ * A review's comments column, in pixels, beside the card on a wide screen: as UX-7 set it, 36% of the
+ * window held between 280 and A48-0's 360 by default (`commentsDefault`). The person can drag it as
+ * the list is dragged, from 280 to the larger of 360 and half the window (`commentsWidest`).
+ */
+export const COMMENTS = { min: 280, max: 360 } as const;
+
+/** The comments column's width where the person hasn't set one, in a window `window` wide. */
+export const commentsDefault = (window: number): number =>
+	Math.round(Math.min(COMMENTS.max, Math.max(COMMENTS.min, 0.36 * window)));
+
+/** The widest the person can set the comments column in a window `window` wide. */
+export const commentsWidest = (window: number): number =>
+	Math.max(COMMENTS.max, Math.round(window / 2));
+
+/** The gap between an ask's card and its comments column (`Frame`). */
+export const COLUMN_GAP = 12;
+
+/**
+ * The widest the comments column can be drawn beside an ask's card in `room` (the width beside the
+ * list): never so wide that the card is narrower than its narrowest (`ASK_MIN`), which its dock
+ * needs for its moves on two rows. `room` is `null` before it is laid out, when nothing holds it in.
+ * Under the column's own narrowest, there is no room for the column at all.
+ */
+export const commentsRoomIn = (room: number | null): number =>
+	room === null ? Number.POSITIVE_INFINITY : room - COLUMN_GAP - ASK_MIN;
+
+const COMMENTS_KEY = "loopback.comments";
+
+const keptComments = (): number | null => {
+	try {
+		const saved = Number(localStorage.getItem(COMMENTS_KEY));
+
+		return Number.isFinite(saved) && saved > 0 ? Math.round(Math.max(COMMENTS.min, saved)) : null;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * The comments column's width as the person last set it in this browser, by dragging its edge or
+ * with the arrow keys: `null` until they have, or since they set it back, when it follows the window
+ * (`commentsDefault`). Never under its narrowest; a window narrower than the one it was set in draws
+ * it narrower (`commentsRoomIn`), keeping it for a wider one.
+ */
+export const useCommentsWidth = () => {
+	const [width, setWidth] = useState(keptComments);
+
+	const resize = (next: number | null) => {
+		const kept = next === null ? null : Math.round(Math.max(COMMENTS.min, next));
+
+		setWidth(kept);
+
+		try {
+			if (kept === null) {
+				localStorage.removeItem(COMMENTS_KEY);
+			} else {
+				localStorage.setItem(COMMENTS_KEY, String(kept));
+			}
+		} catch {
+			// Remembered for this tab only.
+		}
+	};
+
+	return [width, resize] as const;
+};
+
 const SIDEBAR_KEY = "loopback.sidebar";
 
 /** The inbox list's width in pixels: wide enough that titles wrap to two lines, not five. */
 export const SIDEBAR = { min: 280, max: 560, initial: 400 } as const;
+
+/**
+ * What a wide screen's canvas takes beside the list from its width: its padding either side and the
+ * gap between the list and the ask (`Inbox`), and the card's own margins either side (`Frame`).
+ */
+const CANVAS_AROUND = 12 + 12 + 12 + 16 + 16;
+
+/**
+ * The widest the list is drawn in a canvas `room` wide: as the person set it (`width`), unless that
+ * would leave the ask beside it narrower than its narrowest (`ASK_MIN`), and never narrower than the
+ * list's own narrowest. `room` is `null` before the canvas is laid out.
+ */
+export const listWidthIn = (width: number, room: number | null): number =>
+	room === null ? width : Math.max(SIDEBAR.min, Math.min(width, room - CANVAS_AROUND - ASK_MIN));
+
+/**
+ * The width to remember as the person moves an edge to `next`, where the window lets it be drawn no
+ * wider than `widest`: past that, the width they had (`chosen`) unless they went wider still, so
+ * reaching for more room than the window has never narrows what they chose for a wider one.
+ */
+export const resizedTo = (chosen: number, next: number, widest: number): number =>
+	next > widest ? Math.max(chosen, next) : next;
 
 const clampWidth = (width: number) =>
 	Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, width)));

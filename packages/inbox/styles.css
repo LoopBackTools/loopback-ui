@@ -26,6 +26,14 @@
 	background-position: 10px 10px;
 }
 
+/*
+ * A short window with a mouse or trackpad, as a desktop browser zoomed to 200% or more makes it: too
+ * short for what stays on screen as the rest scrolls. There the reply sits at the end of the ask, and
+ * the list scrolls whole, header and footer with it, instead of covering what is read. A touchscreen
+ * is left as it is: its keyboard shortens the window as the person types in the reply.
+ */
+@custom-variant short (@media (pointer: fine) and (max-height: 520px));
+
 /* A card on the canvas: the list, or the ask open beside it. */
 @utility surface-card {
 	background-color: var(--loopback-card, var(--color-kumo-base));
@@ -50,6 +58,15 @@
 	border-top: 1px solid var(--loopback-dock-edge, var(--color-kumo-hairline));
 	border-radius: 20px 20px 0 0;
 	box-shadow: var(--loopback-sheet-shadow, 0 -12px 40px rgb(0 0 0 / 0.2));
+}
+
+/*
+ * Words selected in an ask, to comment on them or to copy them: a tint behind them, the tint a
+ * switch's choice is on, never the system's own fill, which can be as light as the words are in the
+ * dark theme. The words keep their own colour on it.
+ */
+.loopback-ask ::selection {
+	background-color: var(--loopback-switch-on, var(--color-kumo-tint));
 }
 
 /* A shortcut's keys on the button it triggers, in the button's own colour. */

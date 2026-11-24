@@ -7,6 +7,7 @@ import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
+import { PageMemoryContext, useHeldMemory } from "./memory.ts";
 import { inboxAtom, updateAtom } from "./state.ts";
 import type { InboxClient } from "./state.ts";
 
@@ -32,7 +33,9 @@ const SignInAgainContext = createContext<SignInAgain>(plainSignInAgain);
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
  * client, for another space or another person, and the inbox follows that one instead. A host that
  * asks the person to sign in again where the server wants it hands over its `signInAgain`, for the
- * changes the inbox makes that the server may refuse so.
+ * changes the inbox makes that the server may refuse so. It holds what the person drafted and where
+ * they were in each ask for as long as it is mounted (`PageMemory`), so going to another ask and back
+ * finds them as they left it.
  */
 export function InboxProvider({
 	client,
@@ -44,9 +47,11 @@ export function InboxProvider({
 	readonly children: ReactNode;
 }) {
 	return (
-		<ClientContext value={client}>
-			<SignInAgainContext value={signInAgain}>{children}</SignInAgainContext>
-		</ClientContext>
+		<PageMemoryContext value={useHeldMemory()}>
+			<ClientContext value={client}>
+				<SignInAgainContext value={signInAgain}>{children}</SignInAgainContext>
+			</ClientContext>
+		</PageMemoryContext>
 	);
 }
 
@@ -190,6 +195,12 @@ export const useRailWhile = (active: boolean): void => {
 		return fold();
 	}, [active, fold]);
 };
+
+/**
+ * The width beside the list, where an ask is drawn on a wide screen, as it is laid out: what a review's
+ * comments column has to share with the card. `null` outside an `Inbox`, and before it is laid out.
+ */
+export const AskRoom = createContext<number | null>(null);
 
 /** Which asks a search lists: all of them, the open ones, or the closed ones. */
 export type SearchFilter = "all" | "open" | "closed";

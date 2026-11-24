@@ -1,6 +1,6 @@
 import type { Block, Spot } from "@loopbacktools/client";
-import { createContext, createElement, use, useMemo } from "react";
-import type { ReactNode } from "react";
+import { createContext, createElement, use, useMemo, useRef } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import type { Components, UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -342,7 +342,64 @@ const stepComponents: Components = {
 	},
 };
 
-/** One of an action's steps: its box, then its words and whatever is under them. */
+/**
+ * What in a step's row acts on its own, or is there to copy, and so never ticks the step: its box,
+ * which ticks it itself, a link, Copy, and a command or a message.
+ */
+const OWN_MOVES = "button, a, input, textarea, select, figure";
+
+/** How far a hand may move between pressing and letting go, in pixels, and still click. */
+const SLOP = 8;
+
+/**
+ * Whether a single click in a step's row ticks it: one on its words or the room around them, in this
+ * step and not a step of its own under it, and not the end of selecting its words. A press whose
+ * hand moved less than `SLOP` is a click, whatever letter it caught on the way.
+ */
+const ticksStep = (
+	event: MouseEvent<HTMLLIElement>,
+	pressed: { readonly x: number; readonly y: number } | null,
+): boolean => {
+	const { target, currentTarget } = event;
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	if (!(target instanceof Element)) {
+		return false;
+	}
+
+	if (target.closest("li[data-step]") !== currentTarget || target.closest(OWN_MOVES) !== null) {
+		return false;
+	}
+
+	const selection = document.getSelection();
+
+	if (
+		selection === null ||
+		selection.isCollapsed ||
+		!currentTarget.contains(selection.anchorNode)
+	) {
+		return true;
+	}
+
+	const moved =
+		pressed === null
+			? Number.POSITIVE_INFINITY
+			: Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
+
+	if (moved >= SLOP) {
+		return false;
+	}
+
+	selection.removeAllRanges();
+
+	return true;
+};
+
+/**
+ * One of an action's steps: its box, then its words and whatever is under them. The whole row ticks
+ * it, its words and the room around them as well as its box, as a question's choice is picked from
+ * anywhere in its row; the box alone is what the keyboard reaches.
+ */
 function Step({
 	node,
 	children,
@@ -355,11 +412,44 @@ function Step({
 	const step = isNumber(properties[STEP]) ? properties[STEP] : -1;
 	const name = isString(properties[STEP_NAME]) ? properties[STEP_NAME] : "";
 	const on = ticks?.ticked.has(step) === true;
+	// Where the pointer was pressed in the row, to tell a click from a drag that selects its words.
+	const pressed = useRef<{ readonly x: number; readonly y: number } | null>(null);
+	// Whether the last single click ticked or unticked the step, for a second click to undo.
+	const clicked = useRef(false);
 
 	return (
+		// The box is the step's control, for the keyboard and assistive technology; the row only widens
+		// what a pointer can hit, so it takes no role or key of its own.
 		<li
 			data-step={step}
-			className={`flex items-start gap-3.5 border-t border-(--loopback-rule,var(--color-kumo-hairline)) py-3 md:gap-4 ${
+			onPointerDown={(event) => {
+				pressed.current = { x: event.clientX, y: event.clientY };
+			}}
+			onClick={(event) => {
+				if (ticks === null) {
+					return;
+				}
+
+				// A double click selects a word and a triple click the line, each of its clicks a click
+				// of its own: the second undoes what the first did to the step, and neither it nor the
+				// third touches it or what they selected.
+				if (event.detail > 1) {
+					if (event.detail === 2 && clicked.current) {
+						ticks.toggle(step);
+					}
+
+					clicked.current = false;
+
+					return;
+				}
+
+				clicked.current = ticksStep(event, pressed.current);
+
+				if (clicked.current) {
+					ticks.toggle(step);
+				}
+			}}
+			className={`flex cursor-pointer items-start gap-3.5 border-t border-(--loopback-rule,var(--color-kumo-hairline)) py-3 md:gap-4 [&_figure]:cursor-auto ${
 				on ? "text-(--loopback-label,var(--text-color-kumo-subtle))" : "text-kumo-default"
 			}`}
 		>

@@ -2,6 +2,7 @@ import {
 	ApiError,
 	askKey,
 	cursorOf,
+	foldNotes,
 	isNewer,
 	PAGE_SIZE,
 	positionOf,
@@ -65,6 +66,27 @@ const AGENT_SAYS: Readonly<Record<"follow_up" | "changes_requested" | "cant_do",
 	changes_requested: "Done. The changes you asked for are in; have another look.",
 	cant_do: "Understood. I've found another way: this one needs nothing from you but a check.",
 };
+
+/**
+ * What the agent replies on a comment it leaves as it is, when it hands a review back with the first
+ * comment it owes a move on done and a reply on each of the others.
+ */
+const AGENT_REPLIES = "I've left this one as it is for now. Say if you still want it changed.";
+
+/** A move the agent makes on one of a review's comments. */
+type NoteMove = NonNullable<Extract<Entry, { readonly author: "agent" }>["notes"]>[number];
+
+/**
+ * The agent's moves on the comments of `ask` it owes a move on, as the server has it make one on each
+ * when it hands a review back: the first done, and a reply on each of the others. None on any other
+ * ask, or where it owes none.
+ */
+const movesOn = (ask: Ask): ReadonlyArray<NoteMove> =>
+	ask.kind === "review"
+		? foldNotes(ask.thread).owed.map((id, index) =>
+				index === 0 ? { id, done: true } : { id, reply: AGENT_REPLIES },
+			)
+		: [];
 
 /** What the agent says to a question back on an update: about the boards' webhook retries. */
 const AGENT_SAYS_ON_AN_UPDATE =
@@ -171,13 +193,14 @@ const changedAt = (ask: Ask): Position => ({ at: Date.parse(ask.updatedAt), id: 
  * A Loopback client held in memory: the inbox starts with the fixtures, and replies move asks along
  * as a server would. An answer, an approval, a done, a read or a dismissal closes its ask; asking
  * back, asking for changes or saying it can't be done hands it to the agent, which takes its turn a
- * few seconds later and hands it back, with a message: on an update as on any other kind. Snoozing,
- * archiving and search work on what it holds, and so do groups and sharing, Sam being the
- * workspace's owner, its people and groups those the fixtures give. Sharing is refused as the server
- * refuses it: a group the workspace doesn't have, a hook's ask for others to answer, and a change of
- * who may answer while Sam's sign-in isn't recent (`signInAgain`). `raise` has an agent ask something
- * new, as one would while the person is elsewhere: what the tab's count and notifications are for.
- * `files` are the uploads it holds, each the path the playground serves it at, by its upload id.
+ * few seconds later and hands it back, with a message: on an update as on any other kind, and on a
+ * review with a move on each comment it owes one on. Snoozing, archiving and search work on what it
+ * holds, and so do groups and sharing, Sam being the workspace's owner, its people and groups those
+ * the fixtures give. Sharing is refused as the server refuses it: a group the workspace doesn't have,
+ * a hook's ask for others to answer, and a change of who may answer while Sam's sign-in isn't recent
+ * (`signInAgain`). `raise` has an agent ask something new, as one would while the person is
+ * elsewhere: what the tab's count and notifications are for. `files` are the uploads it holds, each
+ * the path the playground serves it at, by its upload id.
  */
 export const playgroundClient = (
 	fixtures: () => Fixtures = teamFixtures,
@@ -224,7 +247,10 @@ export const playgroundClient = (
 				: Effect.succeed(ask);
 		});
 
-	/** The agent takes its turn on an ask it holds, and hands it back with a message. */
+	/**
+	 * The agent takes its turn on an ask it holds, and hands it back with a message, and on a review
+	 * with its moves on the comments it owes one on.
+	 */
 	const agentAnswers = (ref: AskRef, message: string) =>
 		setTimeout(() => {
 			const ask = asks.get(askKey(ref));
@@ -234,7 +260,19 @@ export const playgroundClient = (
 			}
 
 			const at = new Date().toISOString();
-			const entry: Entry = { author: "agent", message, at };
+
+			const entry: Types.Mutable<Extract<Entry, { readonly author: "agent" }>> = {
+				author: "agent",
+				message,
+				at,
+			};
+
+			const notes = movesOn(ask);
+
+			if (notes.length > 0) {
+				entry.notes = [...notes];
+			}
+
 			put({
 				...ask,
 				status: "awaiting_human",
@@ -254,8 +292,12 @@ export const playgroundClient = (
 				return refuse(409, "ask.closed", "This ask has already been answered.");
 			}
 
-			// As the server has it, the owner may dismiss an ask even while the agent owes a move.
-			if (ask.status === "awaiting_agent" && body.outcome !== "dismissed") {
+			// As the server has it, the owner may dismiss an ask, and read an update, even while the agent
+			// owes a move.
+			const anyMove =
+				body.outcome === "dismissed" || (body.outcome === "read" && ask.kind === "update");
+
+			if (ask.status === "awaiting_agent" && !anyMove) {
 				return refuse(409, "ask.agent_turn", "The agent owes an answer before you can reply.");
 			}
 
@@ -538,7 +580,10 @@ export const playgroundClient = (
 		setAudience,
 	};
 
+	// Your turn's rule (the inbox's `needsMe`): the person's move, an update among them, not snoozed,
+	// and theirs to answer, so an ask shared with Sam to see only doesn't count.
 	const waiting = () => inboxOf().open.filter((ask) => needsMe(ask, Date.now())).length;
+
 	const listeners = new Set<() => void>();
 
 	const onChange = (listener: () => void) => {
