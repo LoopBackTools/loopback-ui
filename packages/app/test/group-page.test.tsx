@@ -28,12 +28,16 @@ interface Refusal {
 	readonly message: string;
 }
 
-/** A space behind Loopback's HTTP API, holding one group, and what is sent to change it. */
+/**
+ * A space behind Loopback's HTTP API, holding one group, and what is sent to change it. A read it is
+ * told to refuse (`refuseRead`) fails as a server down would.
+ */
 const space = (options: {
 	readonly role: Role;
 	readonly group: Group;
 	readonly people?: ReadonlyArray<Actor>;
 	readonly refuse?: Refusal;
+	readonly refuseRead?: "/people" | "/groups";
 }) => {
 	let held: Group = options.group;
 
@@ -51,6 +55,10 @@ const space = (options: {
 				role: options.role,
 				credential: "person",
 			});
+		}
+
+		if (path === options.refuseRead && request.method === "GET") {
+			return Response.json(problem("server.defect", "Loopback is down."), { status: 500 });
 		}
 
 		if (path === "/people") {
@@ -262,6 +270,53 @@ describe("a group's page", () => {
 				{ method: "PUT", path: "/groups/design/members", body: { members: ["p3"] } },
 			]),
 		);
+	});
+
+	it("a listed person with no name is named by their id, never as having left", async () => {
+		open(
+			space({
+				role: "owner",
+				group: { id: "design", name: "Design", members: ["p1", "p8"] },
+				people: [...PEOPLE, { id: "p8" }],
+			}),
+		);
+
+		await screen.findByRole("heading", { level: 1, name: "Design" });
+		expect(screen.queryByText("Left the workspace")).toBeNull();
+		expect(within(rowOf("p8")).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+		expect(rows().map((row) => row.textContent)).toEqual(["PSPriya ShahRemove", "p8Remove"]);
+	});
+
+	it("a /people that fails says so in one line, and offers no change to who is in it", async () => {
+		open(
+			space({
+				role: "owner",
+				group: { id: "design", name: "Design", members: ["p3", "p4"] },
+				refuseRead: "/people",
+			}),
+		);
+
+		const line = await screen.findByRole("alert");
+		expect(line).toHaveTextContent(/^Loopback is down\.$/);
+		expect(screen.getAllByRole("alert")).toHaveLength(1);
+		expect(screen.queryByText("Left the workspace")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+		expect(rows().map((row) => row.textContent)).toEqual(["p3", "p4"]);
+	});
+
+	it("a /groups that fails says so in one line, and nothing else", async () => {
+		open(space({ role: "owner", group: DESIGN, refuseRead: "/groups" }));
+
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			/^The groups didn't load: Loopback is down\.$/,
+		);
+		expect(screen.getAllByRole("alert")).toHaveLength(1);
+		expect(screen.queryByRole("list", { name: "People" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
+		expect(screen.queryByText("Remove this group")).toBeNull();
+		expect(screen.queryByText("This group isn't here.")).toBeNull();
 	});
 
 	it("Rename renames", async () => {

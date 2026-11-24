@@ -34,9 +34,11 @@ const failure = (cause: Cause.Cause<unknown>): string => {
 /**
  * One group: its people, searchable and a page at a time, and for owners and admins Rename, Add
  * people from the workspace, Remove for each person and Remove group. Anyone else only reads. A
- * member who is no longer in the workspace shows as having left, and can still be removed. Each
+ * member `/people` doesn't list shows as having left the workspace, and can still be removed. Each
  * change to who is in the group sends everyone who is to be in it, as the server sets them; one that
- * needs a fresh sign-in asks for it and shows nothing as done.
+ * needs a fresh sign-in asks for it and shows nothing as done. A read that fails says so in a line
+ * and offers no change that hangs on it: no group without `/groups`, and without `/people` no one
+ * named as having left, added or removed.
  */
 export function GroupPage({
 	workspace,
@@ -81,6 +83,8 @@ export function GroupPage({
 	// An empty list of people is the client's form of "this deployment lists no one".
 	const noPeople = listed?.length === 0;
 	const may = role !== undefined && mayManageGroups(role);
+	// Who is in the group may change only where `/people` has said who is in the workspace.
+	const mayChangePeople = may && listed !== undefined;
 
 	const ready =
 		AsyncResult.isSuccess(groups) &&
@@ -126,14 +130,16 @@ export function GroupPage({
 	const rename = (name: string) => change(client.renameGroup(id, name), () => setNaming(null));
 
 	const body = (here: Group) => {
-		const names = new Map(
-			(listed ?? []).flatMap((person) =>
-				person.name === undefined ? [] : [[person.id, person.name]],
-			),
-		);
+		const byId = new Map((listed ?? []).map((person) => [person.id, person]));
 
+		// Someone `/people` doesn't list, where it was read and lists anyone at all.
+		const left = (member: string): boolean =>
+			listed !== undefined && !noPeople && !byId.has(member);
+
+		// As the picker names someone: by name, or by id where there is none, or none to be had. Someone
+		// who left has none.
 		const nameOf = (member: string): string | undefined =>
-			noPeople ? member : (names.get(member) ?? undefined);
+			left(member) ? undefined : (byId.get(member)?.name ?? member);
 
 		const found = here.members.filter((member) => matches(query, nameOf(member)));
 		const { rows, more } = pageOf(found, shown);
@@ -213,7 +219,7 @@ export function GroupPage({
 								className="w-full pl-10"
 							/>
 						</div>
-						{may && !noPeople ? (
+						{mayChangePeople && !noPeople ? (
 							<AddPeople
 								group={here}
 								people={listed ?? []}
@@ -222,6 +228,11 @@ export function GroupPage({
 						) : null}
 					</div>
 				</div>
+				{AsyncResult.isFailure(people) ? (
+					<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+						{failure(people.cause)}
+					</p>
+				) : null}
 				{refused === null ? null : (
 					<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
 						{refused}
@@ -229,32 +240,24 @@ export function GroupPage({
 				)}
 				{rows.length === 0 ? null : (
 					<Rows label="People">
-						{rows.map((member) => {
-							const name = nameOf(member);
-							// Someone the deployment lists no longer, in a deployment that lists people.
-							const left = name === undefined;
-
-							return (
-								<Row
-									key={member}
-									lead={<Avatar name={left ? undefined : name} you={false} size="md" />}
-									title={left ? "Left the workspace" : name}
-								>
-									{may ? (
-										<Action
-											tone="ghost"
-											size="sm"
-											className="w-24"
-											onClick={() =>
-												void setMembers(here.members.filter((each) => each !== member))
-											}
-										>
-											Remove
-										</Action>
-									) : null}
-								</Row>
-							);
-						})}
+						{rows.map((member) => (
+							<Row
+								key={member}
+								lead={<Avatar name={byId.get(member)?.name} you={false} size="md" />}
+								title={nameOf(member) ?? "Left the workspace"}
+							>
+								{mayChangePeople ? (
+									<Action
+										tone="ghost"
+										size="sm"
+										className="w-24"
+										onClick={() => void setMembers(here.members.filter((each) => each !== member))}
+									>
+										Remove
+									</Action>
+								) : null}
+							</Row>
+						))}
 					</Rows>
 				)}
 				{more === 0 ? null : (
@@ -347,7 +350,14 @@ export function GroupPage({
 			}
 			title={group?.name ?? "Group"}
 		>
-			{!ready ? null : group === undefined ? (
+			{AsyncResult.isFailure(groups) ? (
+				<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
+					{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
+						onNone: () => "no reason given",
+						onSome: (error) => error.message,
+					})}`}
+				</p>
+			) : !ready ? null : group === undefined ? (
 				<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
 					This group isn&apos;t here.
 				</p>
