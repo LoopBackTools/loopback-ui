@@ -518,7 +518,13 @@ function KeepsFocus({
 		const box = boxRef.current;
 		const scroller = box === null ? null : scrollerFor(box);
 
-		if (turned && box !== null && scroller !== null && box.querySelector("[data-turn]") !== null) {
+		// What was noted is the last turn's, read as the new turn's view is drawn. A render of the same
+		// turn has none: StrictMode's second run of a new view's effects notes again with no turn.
+		if (!turned) {
+			return;
+		}
+
+		if (box !== null && scroller !== null && box.querySelector("[data-turn]") !== null) {
 			hold(box, scroller, "latest");
 		} else if (read !== null && box !== null && read.scroller.contains(box)) {
 			// The place read is kept, which a hold from before the turn would move.

@@ -1,5 +1,6 @@
 import type { ActionAsk, Ask, Entry, QuestionAsk } from "@loopbacktools/client";
 import { cleanup, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, READER, stamped } from "./host.tsx";
@@ -246,6 +247,52 @@ describe("where an ask opens", () => {
 				status: "awaiting_agent",
 			}),
 		);
+
+		expect(latestFoot(main)).toBe(DOCK_TOP - 16);
+	});
+
+	it("holds a new turn's latest message in view as late content lays out under StrictMode, drawn again on the same turn", () => {
+		const heard = new Set<ResizeObserverCallback>();
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				readonly #heard: ResizeObserverCallback;
+				constructor(callback: ResizeObserverCallback) {
+					this.#heard = callback;
+				}
+				observe() {
+					heard.add(this.#heard);
+				}
+				unobserve() {}
+				disconnect() {
+					heard.delete(this.#heard);
+				}
+			},
+		);
+
+		const strictly = (ask: Ask) => <StrictMode>{opened(ask)}</StrictMode>;
+		const { container, rerender } = render(strictly(retention));
+		const main = mainOf(container);
+
+		const next: QuestionAsk = {
+			...retention,
+			version: 3,
+			thread: [
+				...retention.thread,
+				{ author: "agent", message: "One more thing: 90 days is the default.", at: minutes(11) },
+			],
+		};
+
+		rerender(strictly(next));
+		rerender(strictly({ ...next, updatedAt: minutes(12) }));
+		// Something above it laid out late and moved it; the hold puts it back.
+		main.scrollTop = 0;
+
+		for (const each of heard) {
+			// SAFETY: what a browser passes is not read by the inbox.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the observer is never read back
+			each([], {} as ResizeObserver);
+		}
 
 		expect(latestFoot(main)).toBe(DOCK_TOP - 16);
 	});
