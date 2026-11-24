@@ -462,7 +462,8 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: STEPS_READY,
 		steps: TICK_TWO,
 	},
-	// An update with a table and a chart, unread.
+	// An update with a table and a chart, in Your turn: the dock's three moves, Got it, Ask back and
+	// Dismiss.
 	{
 		id: "CBS-0",
 		page: SEND_UPDATE,
@@ -488,7 +489,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: "You can try it yourself",
 		drawn: "video[src^='blob:']",
 	},
-	// CBS-0's update on a phone: the table, and the dock's two moves sharing its row.
+	// CBS-0's update on a phone: the table, and the dock's three moves sharing its row.
 	{
 		id: "CL3-0",
 		page: SEND_UPDATE,

@@ -888,7 +888,7 @@ export const boardFixtures = (): Fixtures => ({
 		webhookSecret("b-byp"),
 		anotherWay("b-c3k"),
 		webhookSecret("b-c8s"),
-		// send_update, CBS-0: a table and a chart, unread. CL3-0: the same update on a phone, its table
+		// send_update, CBS-0: a table and a chart, in Your turn. CL3-0: the same update on a phone, its table
 		// the two columns the board has room for, and no chart.
 		firstHour("b-cbs"),
 		{
@@ -1013,6 +1013,39 @@ export const boardFixtures = (): Fixtures => ({
 				},
 			],
 		},
+		// An update the person asked back on, its agent yet to answer: Got it and Dismiss, no box.
+		{
+			...common,
+			id: "s-update-asked",
+			kind: "update",
+			status: "awaiting_agent",
+			createdAt: ago(8),
+			updatedAt: ago(3),
+			prompt: {
+				title: "Dead letters go to R2 now",
+				body: "Each failed webhook lands in the billing-dead-letters bucket after its sixth try.",
+			},
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "How long are they kept?" },
+					at: ago(3),
+				},
+			],
+		},
+		// An update no agent follows, as a client without Tasks sends one: Got it and Dismiss, no box.
+		{
+			...common,
+			id: "s-update-sent",
+			kind: "update",
+			status: "awaiting_human",
+			createdAt: ago(4),
+			updatedAt: ago(4),
+			prompt: {
+				title: "Staging runs on Node 24",
+				body: "Every check passed on the new runtime.",
+			},
+		},
 	],
 	// Twelve, as the boards' Recent counts.
 	recent: recentFixtures(),
@@ -1131,7 +1164,7 @@ export const SIDEBARS = {
 	// Your turn 2, Recent 12 open to its first four, with Show all 12.
 	"DXI-0": [...BELOW, ...RECENT],
 	"E40-0": [...BELOW, ...RECENT],
-	// Your turn 3, Updates 2 (this one and the migration), Waiting on the agent 1, Recent 12 folded.
+	// Your turn 5 (this one and the migration among them), Waiting on the agent 1, Recent 12 folded.
 	"CBS-0": ["b-8kz", ...BELOW, "b-cbs", "b-ch3", "s-v1-routes", ...RECENT],
 	// Your turn 4 (this ask first, the Space rename last), Waiting on the agent 1, Recent 12 folded.
 	"8FL-0": ["b-8fl", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
