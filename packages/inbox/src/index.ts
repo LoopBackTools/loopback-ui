@@ -5,6 +5,7 @@ export {
 	type Sidebar,
 	type SignInAgain,
 	useClient,
+	useGroupsAgain,
 	useInbox,
 	useSidebar,
 	useSignInAgainPort,
@@ -33,5 +34,7 @@ export {
 	useWhoamiResult,
 	whoIs,
 } from "./people.tsx";
+
+export { groupsAtom, peopleAtom } from "./state.ts";
 
 export { type ButtonTone, buttonTone } from "./tone.ts";

@@ -152,15 +152,17 @@ export const whoamiAtom = Atom.family((client: InboxClient) =>
 );
 
 /**
- * A client's workspace's groups, by name, with the people in each: what the Share control offers,
- * and what names the groups an ask is shared with. Read only while the control needs them, and
- * asked for afresh as its menu opens.
+ * A client's workspace's groups, by name, with the people in each: what the Share control offers and
+ * names an ask's groups by, and what the app's Groups pages list. One read for all of them, held
+ * while anything shows it, and read again as the Share menu opens and after every change to the
+ * groups (`useGroupsAgain`), so nothing shows the list from before a change.
  */
 export const groupsAtom = Atom.family((client: InboxClient) => Atom.make(client.groups));
 
 /**
  * Everyone a client's workspace lists, once: none on a deployment whose gate names no one up front,
- * which therefore has no one to put in a group.
+ * which therefore has no one to put in a group. One read for the Share control and the app's Groups
+ * pages alike.
  */
 export const peopleAtom = Atom.family((client: InboxClient) => Atom.make(client.people));
 

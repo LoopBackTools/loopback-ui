@@ -1,7 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mayManageGroups } from "@loopbacktools/client";
 import type { Actor, Group } from "@loopbacktools/client";
-import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
+import {
+	groupsAtom,
+	peopleAtom,
+	useClient,
+	useGroupsAgain,
+	useWhoami,
+	useWhoamiResult,
+} from "@loopbacktools/inbox";
 import { CaretRight, MagnifyingGlass, Users } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -12,7 +19,6 @@ import { Page } from "../page.tsx";
 import { Row, Rows } from "../rows.tsx";
 import { useSignInAgain } from "../sign-in-again.tsx";
 import { Avatar } from "../tiles.tsx";
-import { groupsAtom, peopleAtom } from "./atoms.ts";
 import { matches, PAGE, pageOf } from "./paging.ts";
 import { AddPeople } from "./picker.tsx";
 
@@ -45,14 +51,13 @@ export function GroupPage({
 	const client = useClient();
 	const groups = useAtomValue(groupsAtom(client));
 	const people = useAtomValue(peopleAtom(client));
+	const groupsAgain = useGroupsAgain();
 	const whoami = useWhoamiResult();
 	const role = useWhoami()?.role;
 	const signInAgain = useSignInAgain();
 	const navigate = useNavigate();
 	const [query, setQuery] = useState("");
 	const [shown, setShown] = useState(PAGE);
-	/** The group as the server last returned it, once a change has gone through. */
-	const [changed, setChanged] = useState<Group | null>(null);
 	const [naming, setNaming] = useState<string | null>(null);
 	const [refused, setRefused] = useState<string | null>(null);
 	const busy = useRef(false);
@@ -82,14 +87,15 @@ export function GroupPage({
 		!AsyncResult.isInitial(people) &&
 		!AsyncResult.isInitial(whoami);
 
-	const loaded = AsyncResult.isSuccess(groups)
+	const group = AsyncResult.isSuccess(groups)
 		? groups.value.groups.find((each) => each.id === id)
 		: undefined;
 
-	const group = changed?.id === id ? changed : loaded;
-
-	/** Runs one change; what it returns is kept, and one refusal is told in a line. */
-	const change = async <T,>(run: Effect.Effect<T, unknown>, done: (value: T) => void) => {
+	/**
+	 * Runs one change, and once it goes through reads the groups again, for this page and every other
+	 * that shows them, before `done`; one refusal is told in a line.
+	 */
+	const change = async (run: Effect.Effect<unknown, unknown>, done: () => void) => {
 		if (busy.current) {
 			return;
 		}
@@ -97,9 +103,9 @@ export function GroupPage({
 		busy.current = true;
 		setRefused(null);
 		const exit = await Effect.runPromiseExit(signInAgain(run));
-		busy.current = false;
 
 		if (Exit.isFailure(exit)) {
+			busy.current = false;
 			setRefused(failure(exit.cause));
 
 			return;
@@ -107,18 +113,17 @@ export function GroupPage({
 
 		// Some where it went through; none where the person was asked to sign in again.
 		if (Option.isSome(exit.value)) {
-			done(exit.value.value);
+			await Effect.runPromiseExit(groupsAgain);
+			done();
 		}
+
+		busy.current = false;
 	};
 
 	const setMembers = (members: ReadonlyArray<string>) =>
-		change(client.setMembers(id, [...new Set(members)]), setChanged);
+		change(client.setMembers(id, [...new Set(members)]), () => {});
 
-	const rename = (name: string) =>
-		change(client.renameGroup(id, name), (renamed) => {
-			setChanged(renamed);
-			setNaming(null);
-		});
+	const rename = (name: string) => change(client.renameGroup(id, name), () => setNaming(null));
 
 	const body = (here: Group) => {
 		const names = new Map(

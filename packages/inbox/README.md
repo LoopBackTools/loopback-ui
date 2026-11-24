@@ -170,6 +170,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   asked to sign in again. Without one a change gives back what it gave. `useSignInAgainPort()` is the
   one in hand, for the changes the inbox makes.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
+- `groupsAtom(client)` and `peopleAtom(client)` are the workspace's groups and the people it lists,
+  read once for the Share control and the app's Groups pages alike. `useGroupsAgain()` reads the
+  groups again into `groupsAtom` and gives back the list it read: run it after any change to the
+  groups, so nothing shows the list from before it.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
   a header or footer that draws itself compact there.
 - `SearchButton` is the magnifier that opens search, for your `header`: put it before your

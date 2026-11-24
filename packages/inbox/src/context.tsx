@@ -1,14 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { initialInbox } from "@loopbacktools/client";
-import type { Ask, AskRef, InboxState, Update } from "@loopbacktools/client";
+import type { ApiError, Ask, AskRef, GroupList, InboxState, Update } from "@loopbacktools/client";
 import { Effect, Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { PageMemoryContext, useHeldMemory } from "./memory.ts";
-import { inboxAtom, updateAtom } from "./state.ts";
+import { groupsAtom, inboxAtom, updateAtom } from "./state.ts";
 import type { InboxClient } from "./state.ts";
 
 export type { InboxClient };
@@ -67,6 +67,23 @@ export const useClient = (): InboxClient => {
 	}
 
 	return client;
+};
+
+/**
+ * Reads the workspace's groups again, into `groupsAtom` for everything that shows them, and gives
+ * back the list it read: what follows every change to the groups, so no page shows the list from
+ * before it, and what a change that names groups sends from, so a group removed since the last read
+ * is known to be gone.
+ */
+export const useGroupsAgain = (): Effect.Effect<GroupList, ApiError> => {
+	const registry = use(RegistryContext);
+	const groups = groupsAtom(useClient());
+
+	return Effect.suspend(() => {
+		registry.refresh(groups);
+
+		return AtomRegistry.getResult(registry, groups, { suspendOnWaiting: true });
+	});
 };
 
 /** The inbox as it stands, kept live while anything renders it. */

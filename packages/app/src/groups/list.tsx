@@ -1,7 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mayManageGroups, inboxPath } from "@loopbacktools/client";
 import type { Actor, ApiError, Group } from "@loopbacktools/client";
-import { useClient, useWhoami, useWhoamiResult } from "@loopbacktools/inbox";
+import {
+	groupsAtom,
+	peopleAtom,
+	useClient,
+	useGroupsAgain,
+	useWhoami,
+	useWhoamiResult,
+} from "@loopbacktools/inbox";
 import { CaretRight, MagnifyingGlass, Plus, Users } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -11,7 +18,6 @@ import { Action, Field } from "../controls.tsx";
 import { Page } from "../page.tsx";
 import { Row, Rows } from "../rows.tsx";
 import { useSignInAgain } from "../sign-in-again.tsx";
-import { groupsAtom, peopleAtom } from "./atoms.ts";
 import { matches, PAGE, pageOf } from "./paging.ts";
 
 /** The most characters a group's name may run to, as the server holds it. */
@@ -67,6 +73,7 @@ export function GroupsPage({
 	const client = useClient();
 	const groups = useAtomValue(groupsAtom(client));
 	const people = useAtomValue(peopleAtom(client));
+	const groupsAgain = useGroupsAgain();
 	const whoami = useWhoamiResult();
 	const role = useWhoami()?.role;
 	const signInAgain = useSignInAgain();
@@ -96,18 +103,26 @@ export function GroupsPage({
 		setMaking(true);
 		setRefused(null);
 		const exit = await Effect.runPromiseExit(signInAgain(client.createGroup(name)));
-		setMaking(false);
 
 		if (Exit.isFailure(exit)) {
+			setMaking(false);
 			setRefused(failure(exit.cause));
 
 			return;
 		}
 
-		// Some where it went through; none where the person was asked to sign in again.
+		// Some where it went through; none where the person was asked to sign in again. The groups
+		// are read again before the new one opens, so its page finds it; a read that fails says so
+		// there.
 		if (Option.isSome(exit.value)) {
+			await Effect.runPromiseExit(groupsAgain);
+			setMaking(false);
 			await navigate(`${base}/${encodeURIComponent(exit.value.value.id)}`);
+
+			return;
 		}
+
+		setMaking(false);
 	};
 
 	const body = () => {
