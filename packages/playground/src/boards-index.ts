@@ -444,7 +444,8 @@ export const BOARDS: ReadonlyArray<Board> = [
 			{ type: "I don't have access to production Stripe. Priya does.", into: "Can't do this" },
 		],
 	},
-	// The agent's other way, after the person couldn't: the Changed line, quoting why.
+	// The agent's other way, after the person couldn't: the Changed line says when it changed; the
+	// can't and the agent's answer stay in the thread.
 	{
 		id: "C3K-0",
 		page: REQUEST_ACTION,

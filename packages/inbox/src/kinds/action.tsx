@@ -125,7 +125,8 @@ const useStepCount = (steps: string | undefined) => {
  * An ask to do something outside the inbox. Its steps carry boxes the person ticks as they go, kept
  * in this browser alone; a command and a message to pass on each have Copy. While it is the person's
  * move the dock takes a note with Done, or why with Can't do this; Ask back and Dismiss as every ask
- * has. Once the agent finds another way after a "can't", the Changed line says so, quoting why.
+ * has. Once the agent finds another way after a "can't", the Changed line says when it changed; the
+ * can't and the agent's answer stay in the thread.
  */
 export function ActionView({
 	ask,
