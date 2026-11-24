@@ -219,6 +219,24 @@ const moves = () =>
 		(button) => button.getAttribute("aria-label") ?? button.textContent,
 	);
 
+describe("what is selected in an ask", () => {
+	it("is tinted, as the ask's view is marked, on a wide screen and a phone, beside a review's comments too", () => {
+		for (const ask of [question, review]) {
+			const wide = show(ask);
+			expect(wide.container.querySelector(".loopback-ask")).toContainElement(
+				screen.getByRole("heading", { level: 1 }),
+			);
+			cleanup();
+		}
+
+		onAPhone();
+		const phone = show(question);
+		expect(phone.container.querySelector(".loopback-ask")).toContainElement(
+			screen.getByRole("heading", { level: 1 }),
+		);
+	});
+});
+
 describe("answering on a phone", () => {
 	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
 		show(question);

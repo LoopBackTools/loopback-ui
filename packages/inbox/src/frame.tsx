@@ -29,6 +29,8 @@ import { WaitingDot } from "./waiting.tsx";
  * the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at
  * the bottom, over a fade.
  *
+ * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
+ *
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right, as tall as the
  * screen, with the card beside it still 960 and scrolling under its dock on its own, as A48-0 lays a
  * review's comments out. A phone has no room for one.
@@ -51,7 +53,7 @@ export function Frame({
 	if (wide) {
 		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
+				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "loopback-ask px-4" : ""} ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -73,7 +75,7 @@ export function Frame({
 
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
-			<div className="flex min-h-0 flex-1 gap-3">
+			<div className="loopback-ask flex min-h-0 flex-1 gap-3">
 				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
 				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
 			</div>
@@ -81,7 +83,7 @@ export function Frame({
 	}
 
 	return (
-		<article className="mx-auto flex w-full flex-1 flex-col px-5">
+		<article className="loopback-ask mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
 				{...(shown === null || shown.status === "closed"
 					? {}

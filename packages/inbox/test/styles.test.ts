@@ -144,3 +144,13 @@ it("sets a plan's list number off its item's words however wide it is, growing l
 		"calc(100% + 16px)",
 	]);
 });
+
+// jsdom paints no selection, so this holds what an ask's selection is painted with to its rule; a
+// headless Chrome measured the words on it (the UX-3 report): a tint behind them, never the system's
+// fill, which in the dark theme can be as light as the words, and no colour of its own over theirs.
+it("tints what is selected in an ask, the words keeping their own colour", async () => {
+	const rules = await rulesFor(".loopback-ask ::selection");
+	expect(rules).toHaveLength(1);
+	expect(rules[0]).toMatch(/background-color:\s*var\(--loopback-switch-on,/);
+	expect(rules[0]).not.toMatch(/(^|[;\s])color\s*:/);
+});
