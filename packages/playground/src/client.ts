@@ -524,8 +524,7 @@ export const playgroundClient = (
 		setAudience,
 	};
 
-	// Your turn's rule: the person's move, and not snoozed, an update among them. The client vendored
-	// here still leaves updates out of its `needsYou`, as the inbox's own rule says.
+	// Your turn's rule: the person's move, and not snoozed, an update among them.
 	const waiting = () =>
 		inboxOf().open.filter((ask) => ask.status === "awaiting_human" && !isSnoozed(ask, Date.now()))
 			.length;

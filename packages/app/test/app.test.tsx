@@ -1017,15 +1017,33 @@ describe("the kind of credential someone signs in with", () => {
 });
 
 describe("connecting an agent", () => {
-	it("says to sign in with OAuth where the server says agents do", async () => {
+	it("says to install the plugin and sign in to its server where the server says agents use OAuth", async () => {
 		open(deployment({ agents: "oauth" }).options, "/w/acme/connect");
 		expect(
-			await toCopy(`claude mcp add --scope user --transport http loopback ${location.origin}/mcp`),
+			await toCopy(
+				`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
+			),
 		).toBeInTheDocument();
-		expect(screen.queryByText(/LOOPBACK_TOKEN/)).toBeNull();
+		expect(
+			screen.getByText(
+				"Then run /mcp in Claude Code, choose plugin:loopback:loopback and sign in.",
+			),
+		).toBeInTheDocument();
+		// The plugin holds the MCP server: one added by hand at its address would take its place.
+		expect(document.body.textContent).not.toContain("claude mcp add");
+		expect(document.body.textContent).not.toContain("LOOPBACK_TOKEN");
 	});
 
-	it("says to send the token where the server says agents do", async () => {
+	it("installs the plugin with no address of its own for Loopback's hosted one", async () => {
+		const edge = "https://app.loopback.tools";
+		open(deployment({ agents: "oauth", edge }).options, "/w/acme/connect");
+		expect(
+			await toCopy("claude plugin install loopback --marketplace LoopBackTools/loopback"),
+		).toBeInTheDocument();
+		expect(document.body.textContent).not.toContain("mcp_url");
+	});
+
+	it("says to send the token, and not to install the plugin, where the server says agents do", async () => {
 		open(deployment({ agents: "token" }).options, "/w/acme/connect");
 		const command = `claude mcp add --scope user --transport http loopback ${location.origin}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`;
 		const box = await toCopy(command);
@@ -1038,6 +1056,10 @@ describe("connecting an agent", () => {
 		for (const part of parts) {
 			expect(part).toHaveClass("inline-block", "max-w-full", "wrap-anywhere");
 		}
+
+		// The plugin's server signs in with OAuth only, so it can't connect here.
+		expect(document.body.textContent).not.toContain("claude plugin install");
+		expect(document.body.textContent).not.toContain("/mcp in Claude Code");
 	});
 
 	it("copies a command whole, however it is wrapped on screen", async () => {
@@ -1046,7 +1068,7 @@ describe("connecting an agent", () => {
 		const [first] = await screen.findAllByRole("button", { name: "Copy" });
 		await user.click(first!);
 		expect(await navigator.clipboard.readText()).toBe(
-			`claude mcp add --scope user --transport http loopback ${location.origin}/mcp`,
+			`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
 		);
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 	});
@@ -1074,10 +1096,11 @@ describe("connecting an agent", () => {
 		async (agents) => {
 			const edge = "https://loopback.example.workers.dev";
 			open(deployment({ agents, edge }).options, "/w/acme/connect");
-			const add = `claude mcp add --scope user --transport http loopback ${edge}/mcp`;
 			expect(
 				await toCopy(
-					agents === "oauth" ? add : `${add} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
+					agents === "oauth"
+						? `claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${edge}/mcp`
+						: `claude mcp add --scope user --transport http loopback ${edge}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
 				),
 			).toBeInTheDocument();
 			expect(await toCopy(`${edge}/mcp`)).toBeInTheDocument();
@@ -1089,14 +1112,13 @@ describe("connecting an agent", () => {
 	);
 
 	it.each(["oauth", "token"] as const)(
-		"says to install the plugin, or to hand the agent llms.txt, where agents sign in with %s",
+		"says to hand the agent llms.txt, where agents sign in with %s",
 		async (agents) => {
 			open(deployment({ agents }).options, "/w/acme/connect");
 			expect(
-				await toCopy("claude plugin install loopback --marketplace LoopBackTools/loopback"),
-			).toBeInTheDocument();
-			expect(
-				screen.getByText(`Connect yourself to Loopback as ${location.origin}/llms.txt says.`),
+				await screen.findByText(
+					`Connect yourself to Loopback as ${location.origin}/llms.txt says.`,
+				),
 			).toBeInTheDocument();
 		},
 	);

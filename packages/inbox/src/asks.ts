@@ -67,9 +67,7 @@ export const headline = (ask: Ask): string => {
 /**
  * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
  * until it wakes, an update among them. What Your turn lists, the tab counts and notifies of, and
- * the inbox opens by itself. The client's `needsYou` says the same from the server's next build on,
- * but the server vendored here, 8017c7e, still leaves updates out of it: the inbox holds the rule
- * until it vendors a server that counts them, and then reads the client's again.
+ * the inbox opens by itself, as the client's `needsYou` says too.
  */
 export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
 	ask.status === "awaiting_human" && !isSnoozed(ask, now);

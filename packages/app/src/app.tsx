@@ -173,9 +173,10 @@ function Hint({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * How to connect an agent to a workspace, as the server says its agents sign in: the commands that
- * connect one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
- * is not always where this page is.
+ * How to connect an agent to a workspace, as the server says its agents sign in: the command that
+ * connects one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
+ * is not always where this page is. It is the plugin's where they sign in with OAuth, as the plugin
+ * holds the MCP server, and the server's own where they send a token, which the plugin can't.
  */
 function Connect({
 	workspace,
@@ -190,12 +191,13 @@ function Connect({
 		return <Waiting />;
 	}
 
-	const oauth = AsyncResult.isSuccess(signIn) && signIn.value === "oauth";
-
-	const { mcp, addServer, installPlugin, llmsTxt } = connectCommands(
+	const commands = connectCommands(
 		client.baseUrl,
-		oauth ? "oauth" : "token",
+		AsyncResult.isSuccess(signIn) && signIn.value === "oauth" ? "oauth" : "token",
 	);
+
+	const { mcp, llmsTxt } = commands;
+	const oauth = commands.signIn === "oauth";
 
 	return (
 		<Page
@@ -208,17 +210,17 @@ function Connect({
 			}
 		>
 			<Section title="Claude Code">
-				<CopyBox command text={addServer} />
-				<Hint>
-					{oauth
-						? "Then run /mcp in Claude Code and sign in when it asks."
-						: "With the token in LOOPBACK_TOKEN, in the shell you run it from."}
-				</Hint>
-				<CopyBox command text={installPlugin} />
-				<Hint>
-					Then install the plugin, so every question comes here without your having to ask for it.
-					It needs nothing else.
-				</Hint>
+				{commands.signIn === "oauth" ? (
+					<>
+						<CopyBox command text={commands.installPlugin} />
+						<Hint>Then run /mcp in Claude Code, choose {commands.server} and sign in.</Hint>
+					</>
+				) : (
+					<>
+						<CopyBox command text={commands.addServer} />
+						<Hint>With the token in LOOPBACK_TOKEN, in the shell you run it from.</Hint>
+					</>
+				)}
 			</Section>
 			<Section title="Or have your agent do it">
 				<CopyBox text={`Connect yourself to Loopback as ${llmsTxt} says.`} />

@@ -96,7 +96,7 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - `/w/:space/connect` (`connectPath(space)`): how to connect an agent, beside the list. Its commands
   name where the workspace's Loopback is served, as its client does (`baseUrl`), which need not be
   where the app is (`connectCommands`). Whether agents sign in with OAuth or send a token comes from
-  the server itself.
+  the server itself: with OAuth it is the plugin to install, with a token the MCP server to add.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
   authorization an agent started, say.
