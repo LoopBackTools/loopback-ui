@@ -121,10 +121,7 @@ afterEach(() => {
 });
 
 /** What the person typed into the first ask's reply, as this browser keeps it until it is sent. */
-const kept = () => [
-	localStorage.getItem(draftKey(READER.actor.id, first, "answers")),
-	localStorage.getItem(draftKey(READER.actor.id, first, "comment")),
-];
+const kept = () => localStorage.getItem(draftKey(READER.actor.id, first, "answers"));
 
 /** Which asks the inbox was told were answered, each by the view of its own ask (`onReplied`). */
 let advanced: Array<string> = [];
@@ -147,13 +144,9 @@ function OneAtATime({ asks }: { readonly asks: ReadonlyArray<Ask> }) {
 	);
 }
 
-/** Answers the first ask from its dock, in the person's own words, a comment beside them. */
+/** Answers the first ask from its dock, its words added to the choice picked. */
 const answerFirst = async (user: ReturnType<typeof userEvent.setup>) => {
-	await user.type(
-		screen.getByPlaceholderText("Answer in your own words, or add a comment"),
-		"Scale is fine for now",
-	);
-	await user.type(screen.getByRole("textbox", { name: "Comment" }), "Look again at 10 GB.");
+	await user.type(screen.getByRole("textbox", { name: "Your answer" }), "Scale is fine for now");
 	await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
 	await waitFor(() => expect(posts.map((post) => post.ask)).toEqual([first.id]));
 };
@@ -179,7 +172,7 @@ describe("replies on two asks at once", () => {
 			);
 			await answerFirst(user);
 			const typed = kept();
-			expect(typed).not.toContain(null);
+			expect(typed).toContain("Scale is fine for now");
 
 			await user.click(
 				within(screen.getByRole("navigation", { name: "Asks" })).getByText(other.id),
@@ -197,7 +190,7 @@ describe("replies on two asks at once", () => {
 
 			land(closed(first));
 			await waitFor(() => expect(advanced).toEqual([other.id, first.id]));
-			expect(kept()).toEqual([null, null]);
+			expect(kept()).toBeNull();
 			expect(posts[0]?.aborted).toBe(false);
 		},
 	);

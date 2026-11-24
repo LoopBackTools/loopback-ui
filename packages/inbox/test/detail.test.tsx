@@ -222,7 +222,7 @@ const moves = () =>
 describe("answering on a phone", () => {
 	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
 		show(question);
-		const wideBox = screen.getByRole("textbox", { name: "Comment" });
+		const wideBox = screen.getByRole("textbox", { name: "Your answer" });
 		const wideDock = wideBox.closest(".surface-dock");
 		const wideButton = screen.getByRole("button", { name: "Ask back" });
 		expect(wideDock).toBeInstanceOf(HTMLElement);
@@ -230,7 +230,7 @@ describe("answering on a phone", () => {
 
 		onAPhone();
 		show(question);
-		const phoneBox = screen.getByRole("textbox", { name: "Comment" });
+		const phoneBox = screen.getByRole("textbox", { name: "Your answer" });
 		expect(phoneBox.closest(".surface-dock")).toBeInstanceOf(HTMLElement);
 		expect(corners(phoneBox)).toEqual(corners(wideBox));
 		expect(corners(screen.getByRole("button", { name: "Send" }))).toEqual(corners(wideButton));

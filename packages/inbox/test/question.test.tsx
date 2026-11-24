@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Types } from "effect";
 import { AskDetail } from "../src/detail.tsx";
+import { draftKey } from "../src/drafts.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -139,6 +140,9 @@ const ownWords = (scope: HTMLElement = document.body) =>
 
 /** The dock's box: a comment on the answers, or a question back. */
 const comment = () => screen.getByRole("textbox", { name: "Comment" });
+
+/** The dock's box on one question the person answers: its words, or a question back. */
+const answerBox = () => screen.getByRole("textbox", { name: "Your answer" });
 
 describe("several questions", () => {
 	it("numbers several questions as one card and folds each to its answer, with a Change link", async () => {
@@ -458,17 +462,17 @@ describe("an agent's change while the person types", () => {
 	it("keeps the person in the box they were writing in, so a digit they type is a word, not an answer", async () => {
 		const user = userEvent.setup();
 		const { rerender } = show(keep(1, "For good"));
-		await user.click(comment());
+		await user.click(answerBox());
 		await user.keyboard("Keep them for ");
 		rerender(
 			<Host reader={READER}>
 				<AskDetail ask={keep(2, "30 days")} />
 			</Host>,
 		);
-		expect(comment()).toHaveFocus();
+		expect(answerBox()).toHaveFocus();
 		await user.keyboard("2 weeks");
-		expect(comment()).toHaveValue("Keep them for 2 weeks");
-		expect(comment()).toHaveFocus();
+		expect(answerBox()).toHaveValue("Keep them for 2 weeks");
+		expect(answerBox()).toHaveFocus();
 		expect(sent).toEqual([]);
 	});
 
@@ -540,21 +544,102 @@ describe("a choice's row", () => {
 });
 
 describe("one question", () => {
-	it("sends a one-question ask the moment a choice is picked, with its own words and the comment", async () => {
+	it("has one box for words, the dock's, and none under the choices", () => {
+		show(one);
+		expect(screen.getAllByRole("textbox")).toEqual([answerBox()]);
+		expect(screen.queryByRole("textbox", { name: "Your own words" })).toBeNull();
+		expect(answerBox()).toHaveAttribute(
+			"placeholder",
+			"Answer in your own words, or ask a question back",
+		);
+	});
+
+	it("sends a one-question ask the moment a choice is picked, with the dock's words added to it", async () => {
 		const user = userEvent.setup();
 		show(one);
-		await user.type(ownWords(), "Scale is fine for now");
-		await user.type(comment(), "Look again at 10 GB.");
+		await user.type(answerBox(), "Scale is fine for now");
 		await user.click(choice("Neon, on the Scale plan"));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "answered",
 			version: 1,
-			comment: "Look again at 10 GB.",
 			answers: [
 				{ question: "Host", selected: ["Neon, on the Scale plan"], text: "Scale is fine for now" },
 			],
 		});
+	});
+
+	it("sends the dock's words as the answer in the person's own words, with nothing picked", async () => {
+		const user = userEvent.setup();
+		show(one);
+		await user.type(answerBox(), "Neon, but on Launch");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Host", selected: [], text: "Neon, but on Launch" }],
+		});
+	});
+
+	it("adds the dock's words to the choices ticked on a question that takes several", async () => {
+		const user = userEvent.setup();
+		show({ ...one, prompt: { questions: [checks] } });
+		expect(answerBox()).toHaveAttribute(
+			"placeholder",
+			"Add your own answer, or ask a question back",
+		);
+		expect(screen.getAllByRole("textbox")).toHaveLength(1);
+		await user.click(screen.getByRole("checkbox", { name: /Seed check/ }));
+		await user.type(answerBox(), "And a smoke test");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Checks", selected: ["Seed check"], text: "And a smoke test" }],
+		});
+	});
+
+	it("answers a question with no choices from the dock's box", async () => {
+		const user = userEvent.setup();
+		show({ ...one, prompt: { questions: [{ question: "What should the bucket be called?" }] } });
+		expect(screen.getAllByRole("textbox")).toEqual([answerBox()]);
+		expect(answerBox()).toHaveAttribute(
+			"placeholder",
+			"Answer in your own words, or ask a question back",
+		);
+		await user.type(answerBox(), "billing-dead-letters");
+		await user.click(screen.getByRole("button", { name: /^Send/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "billing-dead-letters" }],
+		});
+	});
+
+	it("shows an own-words draft kept from before in the dock's box, and a comment kept beside it", () => {
+		localStorage.setItem(
+			draftKey(READER.actor.id, one, "answers"),
+			JSON.stringify({ Host: { selected: [], text: "Neon, but on Launch" } }),
+		);
+		localStorage.setItem(
+			draftKey(READER.actor.id, one, "comment"),
+			JSON.stringify("Look at 10 GB."),
+		);
+		show(one);
+		expect(answerBox()).toHaveValue("Neon, but on Launch\n\nLook at 10 GB.");
+	});
+
+	it("shows the person who can't answer it what they saw before: the box under the choices, and the dock's for a question back", () => {
+		show({
+			...one,
+			...stamped("person-2", { workspace: true, groups: [], canDecide: false }, "person-1"),
+		});
+		expect(ownWords()).toBeDisabled();
+		expect(comment()).toHaveAttribute("placeholder", "Add a comment, or ask a question back");
+		expect(screen.queryByRole("textbox", { name: "Your answer" })).toBeNull();
 	});
 
 	it("names a question without a header by its number", async () => {
@@ -584,10 +669,10 @@ describe("one question", () => {
 	it("picks a choice by its number, but not while a box for words has focus", async () => {
 		const user = userEvent.setup();
 		show(one);
-		await user.type(ownWords(), "2");
+		await user.type(answerBox(), "2");
 		expect(sent).toHaveLength(0);
-		expect(ownWords()).toHaveValue("2");
-		ownWords().blur();
+		expect(answerBox()).toHaveValue("2");
+		answerBox().blur();
 		await user.keyboard("2");
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
@@ -604,19 +689,23 @@ describe("one question", () => {
 		).toBeVisible();
 	});
 
-	it("asks back with the comment's words, and without any, goes to the box to write them", async () => {
+	it("asks back with the dock's words, and without any, goes to the box to write them", async () => {
 		const user = userEvent.setup();
-		show(one);
+		answer = () => Response.json({ ...one, status: "awaiting_agent" });
+		show({ ...one, prompt: { questions: [checks] } });
 		await user.click(screen.getByRole("button", { name: "Ask back" }));
 		expect(sent).toHaveLength(0);
-		expect(comment()).toHaveFocus();
-		await user.type(comment(), "What about latency?");
+		expect(answerBox()).toHaveFocus();
+		await user.click(screen.getByRole("checkbox", { name: /Seed check/ }));
+		await user.type(answerBox(), "What about latency?");
 		await user.click(screen.getByRole("button", { name: "Ask back" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "What about latency?" });
+		await waitFor(() => expect(answerBox()).toHaveValue(""));
+		expect(screen.getByRole("checkbox", { name: /Seed check/ })).toBeChecked();
 	});
 
-	it("answers in the person's own words on a phone, from the box under the choices", async () => {
+	it("answers in the person's own words on a phone, from the dock's box", async () => {
 		vi.stubGlobal("matchMedia", (query: string) => ({
 			matches: false,
 			media: query,
@@ -625,7 +714,8 @@ describe("one question", () => {
 		}));
 		const user = userEvent.setup();
 		show(one);
-		await user.type(ownWords(), "Neon, but on Launch");
+		expect(screen.getAllByRole("textbox")).toEqual([answerBox()]);
+		await user.type(answerBox(), "Neon, but on Launch");
 		await user.click(screen.getByRole("button", { name: "Send" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({

@@ -75,6 +75,10 @@ const keptAnswers = (kept: Json) => {
 	);
 };
 
+/** Two drafts of words as one, the first first, a blank line between where both have any. */
+const joined = (first: string, second: string): string =>
+	first === "" ? second : second === "" ? first : `${first}\n\n${second}`;
+
 /** The drafts with one question's answer set, leaving out an answer with neither a pick nor words. */
 const withAnswer = (drafts: AnswerDrafts, key: string, answer: AnswerDraft): AnswerDrafts => {
 	const { [key]: _was, ...rest } = drafts;
@@ -357,7 +361,10 @@ function OwnWords({
 	);
 }
 
-/** A question's choices, then its own box for words. */
+/**
+ * A question's choices, then its own box for words, where it has one: one question the person
+ * answers has none, as the dock's box is where its words go.
+ */
 function Answers({
 	question,
 	questionKey: key,
@@ -376,9 +383,14 @@ function Answers({
 	readonly busy: boolean;
 	readonly sending: string | null;
 	readonly onPick: (label: string) => void;
-	readonly onWords: (text: string) => void;
+	/** Its own box's words, as they change: `undefined` where its words are written in the dock's box. */
+	readonly onWords: ((text: string) => void) | undefined;
 	readonly className: string;
 }) {
+	if ((question.options ?? []).length === 0 && onWords === undefined) {
+		return null;
+	}
+
 	return (
 		<div className={`flex flex-col gap-2 ${className}`}>
 			{(question.options ?? []).map((option, index) => (
@@ -395,12 +407,14 @@ function Answers({
 					onPick={() => onPick(option.label)}
 				/>
 			))}
-			<OwnWords
-				value={draft.text}
-				onChange={onWords}
-				disabled={busy}
-				multi={question.multiSelect === true}
-			/>
+			{onWords === undefined ? null : (
+				<OwnWords
+					value={draft.text}
+					onChange={onWords}
+					disabled={busy}
+					multi={question.multiSelect === true}
+				/>
+			)}
 		</div>
 	);
 }
@@ -636,8 +650,11 @@ export function QuestionHead({
  * A question ask, answered in one card. One question is the card's headline, its choices under it,
  * and picking a single choice sends it. Several are numbered, one open at a time: each folds to its
  * answer once answered, on a pick where it takes one choice and otherwise on leaving it with a pick
- * or words, and Change opens it again. Every question has its own box for words under its choices,
- * and the dock's box takes a comment on the answers, or a question back. What the person picks and
+ * or words, and Change opens it again. Each of several questions has its own box for words under
+ * its choices, and the dock's box takes a comment on the answers, or a question back. One question
+ * the person answers has no box of its own: the dock's box is where its words go, the answer in the
+ * person's own words, or added to the choice they pick, and it asks a question back too; a draft kept
+ * for it shows there. What the person picks and
  * writes is kept in this browser until it is sent, and a new version of the ask keeps it, less any
  * pick of a choice the agent took away.
  */
@@ -685,19 +702,46 @@ function Answering({
 	const { questions } = ask.prompt;
 	const several = questions.length > 1;
 	const keys = questions.map((question, index) => questionKey(question, index));
-	const [drafts, setDrafts] = useDraft(useDraftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
+	const [kept, setDrafts] = useDraft(useDraftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
 	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	const { sending, error, send, refuse } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	// Someone it is shared with answers only where its audience lets them decide, and never
 	// dismisses it: their choices are then shown, not picked.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	// One question the person answers has one box for words, the dock's: the key of the question its
+	// words are, the answer in the person's own words, or added to a choice picked. A comment kept from
+	// before is folded into them, so nothing written is lost and no second box competes for them.
+	const boxKey = !several && decide ? keys[0] : undefined;
+
+	const drafts =
+		boxKey === undefined || comment === ""
+			? kept
+			: withAnswer(kept, boxKey, {
+					...(kept[boxKey] ?? NO_ANSWER),
+					text: joined(kept[boxKey]?.text ?? "", comment),
+				});
+
+	/** Keeps the drafts, with a comment folded into the question's words let go of as it is. */
+	const keep = (next: AnswerDrafts) => {
+		setDrafts(next);
+
+		if (boxKey !== undefined && comment !== "") {
+			setComment("");
+		}
+	};
+
+	// What the dock's box holds: the one question's words, or a comment on the answers.
+	const boxText = boxKey === undefined ? comment : (drafts[boxKey]?.text ?? "");
 	const fresh = newChoices(ask);
 	const answers = answersOf(questions, drafts);
 	const answered = new Set(answers.map((answer) => answer.question));
 	// Whether the answers fit the questions, as Loopback holds a reply to them (`answersProblem`).
 	const ready = answersProblem(questions, answers) === null;
-	const words = comment.trim();
+	// The comment that goes with the answers: none where the dock's box is the question's own words.
+	const words = boxKey === undefined ? comment.trim() : "";
+	// What Ask back sends: the dock's box, whatever it holds.
+	const asked = boxText.trim();
 	const commentBox = useRef<HTMLTextAreaElement | null>(null);
 	const wide = useWide();
 	const id = useId();
@@ -739,13 +783,18 @@ function Answering({
 	const sendAll = () => sendAnswers("send", answers);
 
 	const askBack = async () => {
-		if (words === "") {
+		if (asked === "") {
 			commentBox.current?.focus();
 
 			return;
 		}
 
-		if (await send("ask", { outcome: "follow_up", question: words })) {
+		if (await send("ask", { outcome: "follow_up", question: asked })) {
+			// The box is emptied of what went; what is picked stays.
+			if (boxKey !== undefined) {
+				setDrafts(withAnswer(drafts, boxKey, { ...(drafts[boxKey] ?? NO_ANSWER), text: "" }));
+			}
+
 			setComment("");
 		}
 	};
@@ -847,13 +896,13 @@ function Answering({
 				? draft.selected.filter((each) => each !== label)
 				: [...draft.selected, label];
 
-			setDrafts(withAnswer(drafts, key, { ...draft, selected }));
+			keep(withAnswer(drafts, key, { ...draft, selected }));
 
 			return;
 		}
 
 		const next = withAnswer(drafts, key, { ...draft, selected: [label] });
-		setDrafts(next);
+		keep(next);
 
 		if (several) {
 			fold(key);
@@ -863,7 +912,7 @@ function Answering({
 	};
 
 	const write = (key: string, text: string) =>
-		setDrafts(withAnswer(drafts, key, { ...(drafts[key] ?? NO_ANSWER), text }));
+		keep(withAnswer(drafts, key, { ...(drafts[key] ?? NO_ANSWER), text }));
 
 	// Leaving the open question: a click anywhere outside it, or focus moving outside it. A click on
 	// something this card has just replaced, as a Change link or a picked choice is, was inside it.
@@ -939,7 +988,7 @@ function Answering({
 		pick(index, option.label);
 	});
 	// Someone who can't answer it asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && words !== "";
+	const asking = mayAskBack && !decide && asked !== "";
 	useSendKey(
 		decide ? (ready ? () => void sendAll() : null) : asking ? () => void askBack() : null,
 		busy,
@@ -968,7 +1017,7 @@ function Answering({
 				busy={busy || !decide}
 				sending={sending}
 				onPick={(label) => pick(index, label)}
-				onWords={(text) => write(key, text)}
+				onWords={boxKey === undefined ? (text) => write(key, text) : undefined}
 				className={className}
 			/>
 		);
@@ -984,10 +1033,16 @@ function Answering({
 					field={
 						<DockField
 							ref={commentBox}
-							label="Comment"
-							placeholder="Add a comment, or ask a question back"
-							value={comment}
-							onChange={setComment}
+							label={boxKey === undefined ? "Comment" : "Your answer"}
+							placeholder={
+								boxKey === undefined
+									? "Add a comment, or ask a question back"
+									: only?.multiSelect === true
+										? "Add your own answer, or ask a question back"
+										: "Answer in your own words, or ask a question back"
+							}
+							value={boxText}
+							onChange={(text) => (boxKey === undefined ? setComment(text) : write(boxKey, text))}
 							disabled={busy}
 						/>
 					}

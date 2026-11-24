@@ -209,11 +209,11 @@ describe("asks named by owner and id", () => {
 				<AskDetail ask={question(BEA, "Keep dead letters for 30 days or for good?")} />
 			</Host>,
 		);
-		const box = await screen.findByRole("textbox", { name: "Comment" });
+		const box = await screen.findByRole("textbox", { name: "Your answer" });
 		expect(box).toHaveValue("");
 		await user.type(box, "Thirty days");
-		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].comment')).toBe(
-			JSON.stringify("Thirty days"),
+		expect(localStorage.getItem('loopback.draft.ada.["bea","q1"].answers')).toBe(
+			JSON.stringify({ "1": { selected: [], text: "Thirty days" } }),
 		);
 	});
 

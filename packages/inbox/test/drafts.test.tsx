@@ -34,7 +34,14 @@ const open = (reader: Whoami) =>
 		</Host>,
 	);
 
-const box = () => screen.findByRole("textbox", { name: "Comment" });
+/** The dock's box, where the one question's words go. */
+const box = () => screen.findByRole("textbox", { name: "Your answer" });
+
+/** What is kept in storage of the question's words, for `reader`. */
+const kept = (reader: string) => localStorage.getItem(draftKey(reader, shared, "answers"));
+
+/** The question's words, as storage keeps them. */
+const keptAs = (text: string) => JSON.stringify({ "1": { selected: [], text } });
 
 afterEach(() => {
 	cleanup();
@@ -97,7 +104,7 @@ describe("drafts", () => {
 		);
 
 		expect(everything.join("\n")).not.toContain("sk_live");
-		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+		expect(kept("ada")).toBeNull();
 	});
 
 	it("never put a pasted key of a shape hosted's list brought in storage", async () => {
@@ -109,7 +116,7 @@ describe("drafts", () => {
 		expect(await box()).toHaveValue(
 			"Post to https://discord.com/api/v10/webhooks/123456/abc-DEF_ghi",
 		);
-		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+		expect(kept("ada")).toBeNull();
 	});
 
 	it.each([
@@ -122,15 +129,15 @@ describe("drafts", () => {
 		open(ADA);
 		await user.type(await box(), words);
 
-		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBe(JSON.stringify(words));
+		expect(kept("ada")).toBe(keptAs(words));
 	});
 
 	it("drop what was kept once the words typed on top of it read as a secret", async () => {
 		const user = userEvent.setup();
 		open(ADA);
 		await user.type(await box(), "Key: ");
-		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).not.toBeNull();
+		expect(kept("ada")).toBe(keptAs("Key: "));
 		await user.type(await box(), "sk_live_51Hx9fKz8abcdefgh");
-		expect(localStorage.getItem(draftKey("ada", shared, "comment"))).toBeNull();
+		expect(kept("ada")).toBeNull();
 	});
 });

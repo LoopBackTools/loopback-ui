@@ -192,8 +192,9 @@ const held = () => {
 };
 
 /** The person's comment on q1, as this browser keeps it until the reply has gone. */
-const firstComment = () =>
-	localStorage.getItem(draftKey(ADA.id, { id: "q1", owner: ADA.id }, "comment"));
+/** What is kept of q1's answer: its one question's words and pick. */
+const firstDraft = () =>
+	localStorage.getItem(draftKey(ADA.id, { id: "q1", owner: ADA.id }, "answers"));
 
 /** The inbox in a host that keeps which ask is open, from `initial`, each move it is told to make kept. */
 function Moving({
@@ -221,12 +222,12 @@ function Moving({
 	);
 }
 
-/** Answers q1 with a comment, its reply held. */
+/** Answers q1 in the dock's box and a pick, its reply held. */
 const answerFirst = async (user: ReturnType<typeof userEvent.setup>, sent: Array<string>) => {
-	await user.type(await screen.findByRole("textbox", { name: "Comment" }), "Ship it.");
+	await user.type(await screen.findByRole("textbox", { name: "Your answer" }), "Ship it.");
 	await user.click(screen.getByRole("button", { name: /Yes/ }));
 	await waitFor(() => expect(sent).toEqual(["q1"]));
-	expect(firstComment()).toBe('"Ship it."');
+	expect(firstDraft()).toContain("Ship it.");
 };
 
 describe("a reply that lands once the person has moved on", () => {
@@ -249,7 +250,7 @@ describe("a reply that lands once the person has moved on", () => {
 
 		land();
 		// The reply has landed, and everything that follows it has run: its draft is let go.
-		await waitFor(() => expect(firstComment()).toBeNull());
+		await waitFor(() => expect(firstDraft()).toBeNull());
 		expect(replies.map(({ ask }) => ask.id)).toEqual(["q1"]);
 		expect(moves).toEqual(["q3"]);
 		expect(within(screen.getByRole("main")).getByText("Third?")).toBeVisible();
@@ -319,7 +320,7 @@ describe("a reply that lands once the person has moved on", () => {
 		expect(moves).toEqual([]);
 
 		land();
-		await waitFor(() => expect(firstComment()).toBeNull());
+		await waitFor(() => expect(firstDraft()).toBeNull());
 		expect(moves).toEqual(["q2"]);
 	});
 });
@@ -678,12 +679,12 @@ describe("an inbox Loopback was updated under", () => {
 		const { client, replies } = space(ADA, [ask], "required");
 		const first = show(client, navigation("q1"));
 		await user.click(await screen.findByRole("checkbox", { name: /Yes/ }));
-		await user.type(screen.getByRole("textbox", { name: "Your own words" }), "Both, really");
+		await user.type(screen.getByRole("textbox", { name: "Your answer" }), "Both, really");
 		first.unmount();
 
 		show(client, navigation("q1"));
 		expect(await screen.findByRole("checkbox", { name: /Yes/ })).toBeChecked();
-		expect(screen.getByRole("textbox", { name: "Your own words" })).toHaveValue("Both, really");
+		expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Both, really");
 		await user.click(screen.getByRole("button", { name: /^Send/ }));
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]?.reply).toEqual({
