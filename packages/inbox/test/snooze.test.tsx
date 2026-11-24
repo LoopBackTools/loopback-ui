@@ -61,6 +61,30 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 	};
 };
 
+const DEAD_LETTERS = "Keep dead letters for 30 days, or for good?";
+
+/** Another ask that needs the person, asked a minute after `postgres`'s: under it in Your turn. */
+const deadLetters = (now: Date): QuestionAsk => {
+	const asked = new Date(now.getTime() - 60_000).toISOString();
+	const { blocking: _, ...first } = postgres(now);
+
+	return {
+		...first,
+		id: "q2",
+		project: "queue",
+		createdAt: asked,
+		updatedAt: asked,
+		prompt: {
+			questions: [
+				{
+					question: DEAD_LETTERS,
+					options: [{ label: "30 days" }, { label: "For good" }],
+				},
+			],
+		},
+	};
+};
+
 /** What the person sent that changes something, with its body: every request but a read. */
 let sent: Array<{ url: string; method: string; body: unknown }> = [];
 
@@ -123,6 +147,7 @@ const phone = () =>
 
 beforeEach(() => {
 	sent = [];
+	moved = [];
 	answers = new Map();
 	Shown.made = [];
 	stubFetch();
@@ -157,14 +182,24 @@ function Attention() {
 	return null;
 }
 
-/** The inbox, with the ask the person opens kept as a host keeps it. */
+/** Where the inbox moved the host to, in order: an ask, or `null` for the inbox's home. */
+let moved: Array<AskRef | null> = [];
+
+/** The inbox, with the ask the person opens kept as a host keeps it, each move kept in `moved`. */
 function Navigated({ initial }: { readonly initial: string | null }) {
 	const [selected, setSelected] = useState<AskRef | null>(
 		initial === null ? null : { id: initial, owner: ME.id },
 	);
 
 	return (
-		<Inbox selected={selected} onSelect={setSelected} hrefFor={(ask) => `/w/acme/asks/${ask.id}`} />
+		<Inbox
+			selected={selected}
+			onSelect={(ask) => {
+				moved.push(ask);
+				setSelected(ask);
+			}}
+			hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+		/>
 	);
 }
 
@@ -240,7 +275,7 @@ describe("the snooze menu", () => {
 		); // a Monday
 	});
 
-	it("snoozes until tomorrow morning, and the button says until when", async () => {
+	it("snoozes until tomorrow morning, and the ask then says until when", async () => {
 		vi.setSystemTime(WEDNESDAY);
 		const user = userEvent.setup();
 		const ask = postgres(WEDNESDAY);
@@ -262,8 +297,10 @@ describe("the snooze menu", () => {
 			method: "POST",
 			body: { until: THURSDAY_MORNING.toISOString() },
 		});
-		// The card says so as the feed hears of it.
+		// Back at the inbox's home; opened again from Snoozed, the ask says until when.
+		await waitFor(() => expect(moved).toEqual([null]));
 		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() });
+		await user.click(within(section("Snoozed")).getByText(HOST_QUESTION));
 		expect(await screen.findByRole("button", { name: "Until Thu 09:00" })).toBeVisible();
 	});
 
@@ -303,6 +340,9 @@ describe("the snooze menu", () => {
 		});
 		hears(inbox, ask);
 		expect(await screen.findByRole("button", { name: "Snooze" })).toBeVisible();
+		// Woken, it stays on screen: only a snooze goes back to the inbox's home.
+		expect(moved).toEqual([]);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
 	});
 
 	it("snoozes until a date and time picked, and refuses one already past", async () => {
@@ -330,9 +370,13 @@ describe("the snooze menu", () => {
 		await user.click(snooze);
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ until: new Date(2026, 10, 18, 16, 30).toISOString() });
-		hears(inbox, { ...ask, snoozedUntil: new Date(2026, 10, 18, 16, 30).toISOString() });
-		expect(await screen.findByRole("button", { name: "Until 16:30" })).toBeVisible();
+		// Back at the inbox's home, the picker gone with the ask.
+		await waitFor(() => expect(moved).toEqual([null]));
 		expect(screen.queryByRole("dialog", { name: "Pick a date and time" })).toBeNull();
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		hears(inbox, { ...ask, snoozedUntil: new Date(2026, 10, 18, 16, 30).toISOString() });
+		await user.click(within(section("Snoozed")).getByText(HOST_QUESTION));
+		expect(await screen.findByRole("button", { name: "Until 16:30" })).toBeVisible();
 	});
 
 	it("opens as a bottom sheet on a phone", async () => {
@@ -362,9 +406,148 @@ describe("the snooze menu", () => {
 		await user.click(within(sheet).getByRole("button", { name: /^Tomorrow morning/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ until: THURSDAY_MORNING.toISOString() });
-		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		// Back at the list, the phone's home: the sheet, the ask and its bar are gone.
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(screen.getByRole("main")).toHaveClass("hidden");
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Inbox" })).toBeNull();
 		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() });
-		expect(screen.getByRole("button", { name: /Until Thu 09:00/ })).toBeVisible();
+		await user.click(within(section("Snoozed")).getByText(HOST_QUESTION));
+		expect(await screen.findByRole("button", { name: /Until Thu 09:00/ })).toBeVisible();
+	});
+});
+
+/** Loopback's refusal of a snooze, as it refuses one of an ask already closed. */
+const refused = () =>
+	Response.json(
+		{ code: "ask.closed", message: "Only an open ask can be snoozed." },
+		{ status: 409 },
+	);
+
+describe("after a snooze", () => {
+	it("goes back to the inbox's home on a wide screen, which opens what needs the person by itself", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		const other = deadLetters(WEDNESDAY);
+		answers.set("POST /asks/q1/snooze", snoozing(ask));
+		const inbox = feed(live(ask, other));
+		showInbox(inbox, "q1");
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+		await user.click(screen.getByRole("button", { name: "Snooze" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Tomorrow morning/ }));
+		// Home, through the host, as Back to the inbox goes: never on to the next ask by name.
+		await waitFor(() => expect(moved).toEqual([null]));
+		// Before the feed hears of the snooze, the home already leaves the ask out of what it opens.
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS);
+		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() }, other);
+		expect(within(section("Snoozed")).getByText(HOST_QUESTION)).toBeVisible();
+		expect(within(section("Your turn")).queryByText(HOST_QUESTION)).toBeNull();
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS);
+		expect(moved).toEqual([null]);
+	});
+
+	it("lets go of the ask that opened by itself, and says All done with nothing left", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		answers.set("POST /asks/q1/snooze", snoozing(ask));
+		const inbox = feed(live(ask));
+		// The home itself: nothing picked, and the ask opened by itself.
+		showInbox(inbox, null);
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+		await user.click(screen.getByRole("button", { name: "Snooze" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Next week/ }));
+		await waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull());
+		expect(screen.getByText("All done")).toBeVisible();
+		expect(moved).toEqual([null]);
+		hears(inbox, { ...ask, snoozedUntil: new Date(2026, 10, 23, 9, 0).toISOString() });
+		expect(within(section("Snoozed")).getByText(HOST_QUESTION)).toBeVisible();
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+
+	it("goes back to the list on a phone from the sheet's date and time", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		phone();
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		answers.set("POST /asks/q1/snooze", snoozing(ask));
+		const inbox = feed(live(ask, deadLetters(WEDNESDAY)));
+		showInbox(inbox, "q1");
+		await user.click(await screen.findByRole("button", { name: "Snooze" }));
+		await user.click(
+			within(screen.getByRole("dialog", { name: "Snooze until" })).getByRole("button", {
+				name: "Pick a date and time",
+			}),
+		);
+		const picker = screen.getByRole("dialog", { name: "Pick a date and time" });
+		fireEvent.change(within(picker).getByLabelText("Time"), { target: { value: "16:30" } });
+		await user.click(within(picker).getByRole("button", { name: "Snooze" }));
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(sent[0]?.body).toEqual({ until: new Date(2026, 10, 19, 16, 30).toISOString() });
+		// The list takes the screen: what is beside it on a wide screen is hidden on a phone.
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("main")).toHaveClass("hidden");
+		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+	});
+
+	it("stays on the ask, saying why, where the snooze didn't go", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		answers.set("POST /asks/q1/snooze", refused);
+		showInbox(feed(live(postgres(WEDNESDAY), deadLetters(WEDNESDAY))), "q1");
+		await user.click(await screen.findByRole("button", { name: "Snooze" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Tomorrow morning/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"It was not snoozed: Only an open ask can be snoozed.",
+		);
+		expect(moved).toEqual([]);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+	});
+
+	it("stays on the ask on a phone, the sheet saying why, where the snooze didn't go", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		phone();
+		const user = userEvent.setup();
+		answers.set("POST /asks/q1/snooze", refused);
+		showInbox(feed(live(postgres(WEDNESDAY))), "q1");
+		await user.click(await screen.findByRole("button", { name: "Snooze" }));
+		const sheet = screen.getByRole("dialog", { name: "Snooze until" });
+		await user.click(within(sheet).getByRole("button", { name: /^Tomorrow morning/ }));
+		expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+			"It was not snoozed: Only an open ask can be snoozed.",
+		);
+		expect(sheet).toBeVisible();
+		expect(moved).toEqual([]);
+		// Closed, the sheet leaves the person on the ask.
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(screen.getByRole("main")).not.toHaveClass("hidden");
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+	});
+
+	it("stays on the ask on a phone once it is unsnoozed", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		phone();
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		answers.set("DELETE /asks/q1/snooze", () => Response.json(ask));
+		const inbox = feed(live({ ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() }));
+		showInbox(inbox, "q1");
+		await user.click(await screen.findByRole("button", { name: /Until Thu 09:00/ }));
+		await user.click(
+			within(screen.getByRole("dialog", { name: "Until Thu 09:00" })).getByRole("button", {
+				name: "Unsnooze",
+			}),
+		);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		hears(inbox, ask);
+		expect(moved).toEqual([]);
+		expect(screen.getByRole("main")).not.toHaveClass("hidden");
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
 	});
 });
 

@@ -11,6 +11,7 @@ import {
 	RootContext,
 	SearchContext,
 	SidebarContext,
+	SnoozedHome,
 	TellAsk,
 	useClient,
 	useInbox,
@@ -144,8 +145,8 @@ export function Inbox({
 	// Once on screen, the ask that opened by itself is the one the person is on, as one they picked
 	// is, until they move: a newer ask, another handed back to them, its own agent closing it or a
 	// reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
-	// as they move: picking an ask, a reply that moves them on (`advance`), a page of the host's, a
-	// phone's list, another workspace.
+	// as they move: picking an ask, a reply that moves them on (`advance`), a snooze that takes them
+	// home (`home`), a page of the host's, a phone's list, another workspace.
 	const client = useClient();
 
 	const [shownByItself, setShownByItself] = useState<{
@@ -153,9 +154,26 @@ export function Inbox({
 		readonly ask: AskRef;
 	} | null>(null);
 
+	// The ask the person snoozed from its card, by its key, until the feeds hear of the snooze: the
+	// home it took them to (`home`) neither opens it by itself nor counts it among those that need
+	// them meanwhile, as Loopback has answered that it is snoozed. Let go once the feeds no longer
+	// say it needs them.
+	const [snoozed, setSnoozed] = useState<string | null>(null);
+
+	const unheard =
+		snoozed !== null && inbox.open.some((ask) => askKey(ask) === snoozed && needsYou(ask, now));
+
+	if (snoozed !== null && !unheard) {
+		setSnoozed(null);
+	}
+
+	const awake = unheard
+		? { ...inbox, open: inbox.open.filter((ask) => askKey(ask) !== snoozed) }
+		: inbox;
+
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
-	const focused = main === undefined ? focusOf(inbox, picked ?? held, now) : null;
+	const focused = main === undefined ? focusOf(awake, picked ?? held, now) : null;
 
 	if (!holding && shownByItself !== null) {
 		setShownByItself(null);
@@ -298,12 +316,25 @@ export function Inbox({
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
 	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
-	const yours = inbox.open.filter((ask) => needsYou(ask, now));
+	const yours = awake.open.filter((ask) => needsYou(ask, now));
 
 	const advance = (answered: Ask, sentFrom: string | null) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
 			onSelect(nextAfter(yours, answered));
+		}
+	};
+
+	// Once the person snoozed the ask on screen, back to the inbox's home through the host, as the
+	// phone's way back goes: on a phone the list; on a wide screen the list, with whatever else needs
+	// them opened by itself, or All done. The ask that opened by itself is let go, so the home opens
+	// afresh. Only while the host's selection is still the one the snooze was sent from, as a reply
+	// moves on: a snooze that lands after the person moved on never moves them.
+	const home = (ask: AskRef, sentFrom: string | null) => {
+		if (selection.current === sentFrom) {
+			setShownByItself(null);
+			setSnoozed(askKey(ask));
+			onSelect(null);
 		}
 	};
 
@@ -440,7 +471,9 @@ export function Inbox({
 										) : selected !== undefined ? (
 											<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
 												<TellAsk value={tell}>
-													<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
+													<SnoozedHome value={(ask) => home(ask, choice)}>
+														<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
+													</SnoozedHome>
 												</TellAsk>
 											</HitsContext>
 										) : missing ? (

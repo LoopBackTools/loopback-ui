@@ -84,6 +84,13 @@ export const ShownAsk = createContext<KnownAsk | null>(null);
 export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 
 /**
+ * Takes the person back to the inbox's home once Loopback has snoozed the ask on screen, as `Inbox`
+ * keeps it: through the host's navigation, as the phone's way back goes, the ask just snoozed kept
+ * from opening there by itself. Outside an `Inbox`, nothing takes it.
+ */
+export const SnoozedHome = createContext<(ask: AskRef) => void>(() => {});
+
+/**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it
  * nowhere they chose, as `AskDetail` keeps it: until they click or focus something, a key typed then
  * is no answer of theirs (a digit picks no choice). `current` is read as a key comes.
