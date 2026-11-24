@@ -106,3 +106,38 @@
 - A review's comments column resizes by its left edge, as the list does by its right: drag it, or focus it and move it with the arrow keys, with the width shown while dragging; it is remembered in this browser (`loopback.comments` in local storage), and a double click sets it back. By default it is still 36% of the window between 280 and 360, and the person can set it from 280 to the larger of 360 and half the window, so it widens as the list does (to 640 in a 1280 window). It never widens past where the card beside it would be narrower than 360, so the dock keeps its moves to one row, or two at most. Where the list is opened out over a review in a window with no room for the column beside a card that wide, the comments are drawn Inline, with no Side to switch to, and the list stays open; folding it gives the review its column back.
 - With several questions, their own boxes never stand in the dock's way: an empty one holds back neither Send nor Ask back, typing in one keeps focus there with ⌘↵ still making the dock's main move, and the dock's words always go as the dock's, a comment or a question back. Words written in the dock's box while an ask had one question stay there when the agent adds questions, rather than becoming the first question's own answer: one question's words are kept as the dock's box's draft (`loopback.draft.<ask>.comment`), and words kept under a question's own box from before still show in the dock's box ahead of them.
 - When the agent answers a review, its turn in the thread, where the review opens, says plainly what came back: its message, then each comment it replied on as a short thread, the comment and the reply under it, each it resolved folded to one line ("Resolved by Claude Code: …", opening to the comment), and how many comments are still open ("2 open comments"). A turn that sent a new version is headed by its round ("The agent sent round 2"), as the card's header counts it. It is said in the agent's latest turn, each comment as it stood then, the same in Side, Inline and on a phone; an earlier turn keeps only its message, and a turn that only moved comments, which drew nothing before, is drawn while it is the latest. Reply and Resolve stay on each comment's own card. A latest turn taller than the room above the dock opens at its head, which on a phone now sits under the bar at the top rather than behind it.
+- An open ask's owner shares it from Share, beside Snooze: with everyone in the workspace or with
+  groups, and whether they can answer it or only see it and ask back. A hook's ask, a permission
+  prompt or a plan, is shared to be seen only. Each change is sent as it is made, through the host's
+  sign-in-again where it needs a recent sign-in, and reads `/groups` as it goes, so a group removed
+  meanwhile is dropped rather than refused. A closed shared ask names whom it was shared with.
+- An ask shared with the person to see and ask back lists under Waiting on others, after Your turn
+  and in the rail, with whose agent asked and whose answer it waits for ("{owner}'s agent", "Waiting
+  for {owner}", or "Blocking"). It never counts in the tab's title, notifies or opens by itself.
+  When its owner stops sharing an ask that is open, the view moves on as after a reply, to the next
+  ask or the list; "This ask is gone" is kept for a link to an ask the inbox never held.
+- Someone an ask is shared with gets a dock of their own: where they can ask back, "Ask {owner}'s
+  agent a question" with Ask back as the main move; on a hook's ask, one line, "Only {owner} can
+  answer this." Its header says "Waiting for {owner}" where the owner reads "Waiting for your
+  answer", and keeps "Blocking: …".
+- `needsMe(ask, now)` is what Your turn, the title's count, notifications and the ask that opens by
+  itself go by: the person's move, and theirs to decide by the `permissions` the server stamps on
+  the ask, so an ask shared with them to see only never counts.
+- `InboxProvider` takes a host's `signInAgain` (a `SignInAgain`), which the inbox runs its changes
+  through where the server may want a recent sign-in; `useSignInAgainPort()` is the one in hand. The
+  app hands over its own.
+- The app's Groups pages: `groupsPages(base)` mounts a workspace's groups and each group's page, and
+  `groupsMenuItem` leads there. Owners and admins make, rename and remove groups and choose who is
+  in them; anyone else only reads. `GroupsPage` and `GroupPage` are the framed pages, and
+  `GroupsList` and `GroupDetail` the same with no page or h1 of their own, for a deployment's page
+  to hold. `AddPeople`, `pageOf` and `matches` are exported too. They read the inbox's groups and
+  people (`groupsAtom`, `peopleAtom`), and every change reads the groups again (`useGroupsAgain`),
+  so New group opens the group it made and the list never shows one from before a change. A member
+  `/people` doesn't list shows as having left; a failed read says so in one line and offers no
+  change that hangs on it.
+- `Page`'s `title` is optional, for a page whose content heads itself, and `Page` draws whatever
+  children are passed, `null` too, ending at its description only where none are. `Row` takes
+  `roomy`, for taller rows.
+- While Loopback says its core is on its way (`core.retry_later`), whoami is asked again for as long
+  as the page holds it, backing off to at most 10 seconds apart, and the inbox opens as soon as it
+  answers, where it gave up after about fifteen seconds and said it couldn't say who you are.

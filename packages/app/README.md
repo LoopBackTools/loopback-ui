@@ -120,7 +120,11 @@ The parts the app's own pages are drawn with, for a deployment's pages to look a
 - `Section`'s `action`: a control beside its heading and line, as an Add button is, or at the end of
   the heading, as a switch is (`actionAt: "heading"`).
 - `Rows` and `Row`: things of one kind, one to a row, each with what leads it (an `Avatar`, an
-  `IconTile`), its name, a line about it, and what can be done to it.
+  `IconTile`), its name, a line about it, and what can be done to it. A `roomy` row stands taller,
+  as the Groups list's do.
+- `Page` and `Section`: a page off the inbox, its title, what it's for and its parts. A page whose
+  content heads itself, as a group's does, gives no `title`. Whatever children are passed are drawn,
+  `null` too; a page given none ends at its description.
 - `Notice`: something the deployment asks of the person while they work, as a slim card: what its
   `Banner` draws.
 
@@ -131,6 +135,35 @@ says (`people`, `waiting`), then the deployment's items and making a new one. Th
 whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
+
+## A workspace's groups
+
+People are put in groups so an ask can be shared with a few of them rather than everyone. The pages
+for them read the workspace's groups and people as the inbox's Share control does, one read for both
+(`groupsAtom`, `peopleAtom`), and read the groups again after every change (`useGroupsAgain`), so
+none shows a list from before it.
+
+- `groupsPages(base)`: the pages of a workspace's groups, for `extensions.pages`. `base` is their
+  route pattern holding `:space`, as `/w/:space/groups`: the list there, a group at
+  `${base}/:group`, each drawn inside the app beside the list. `groupsMenuItem(workspace)` is a
+  `MenuItem` leading to the list.
+- `GroupsPage({ workspace, base })` and `GroupPage({ workspace, base, group })`: those pages as the
+  app frames them, a page titled Groups with the way back to the inbox, and a group's own with the
+  way back to the list. Where the deployment lists no people, the Groups page says it has no one to
+  put in a group, and nothing else.
+- `GroupsList({ workspace, base })` and `GroupDetail({ workspace, base, group })`: what those pages
+  hold, with no page, card or h1 of their own, for a page of the deployment's to hold, as hosted's
+  workspace settings do under their Groups tab. `GroupDetail` draws its own "Groups ›" step back to
+  `base` above the group's name, a section's heading. Neither goes anywhere but under `base`: a row
+  opens `${base}/{id}`, New group opens the group it made, and Remove group goes back to `base`.
+  Owners and admins make, rename and remove groups and choose who is in them; anyone else only
+  reads. Each change that needs a recent sign-in goes through `useSignInAgain`.
+- `AddPeople({ group, people, onAdd })`: the picker a group's page adds people with, a search over
+  everyone the workspace lists, with Add, or the group's name for someone in it already.
+- `pageOf(items, shown)` and `matches(text, ...fields)`: how those lists show twenty at a time and
+  search what was loaded, for a deployment's own lists to do the same. `pageOf` gives the first
+  `shown` and how many are left; `matches` says whether what someone typed is in any of the fields,
+  whatever its case.
 
 ## Signing in again
 

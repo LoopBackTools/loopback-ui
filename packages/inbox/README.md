@@ -197,13 +197,13 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsYou`): no snoozed ask. A new ask raises
-  a notification while they're looking elsewhere, in another tab or another app; clicking it opens
-  the ask, and it goes once the ask no longer needs them. A snoozed ask counts and notifies the
-  moment it wakes. A browser that only notifies through a service worker, as Chrome
-  on Android does, gets the title alone. `useNotifications()` asks the browser's permission once,
-  remembers the person's choice, and says when the browser has blocked notifications, which only its
-  settings can undo.
+  title counts what needs them, as Your turn lists it (`needsMe`): no snoozed ask, and none shared
+  with them to see only. A new ask raises a notification while they're looking elsewhere, in another
+  tab or another app; clicking it opens the ask, and it goes once the ask no longer needs them. A
+  snoozed ask counts and notifies the moment it wakes. A browser that only notifies through a
+  service worker, as Chrome on Android does, gets the title alone. `useNotifications()` asks the
+  browser's permission once, remembers the person's choice, and says when the browser has blocked
+  notifications, which only its settings can undo.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
@@ -228,9 +228,10 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   ask by. Each ask offers its reader the moves the server stamps on it for them (`Ask.permissions`),
   which is Loopback's one rule: the ask's owner may do anything; someone it is shared with may see
   it and ask back, give a final answer only where its audience lets them decide, and never dismiss
-  or share it. An ask a hook opened, a permission prompt or a plan, is theirs only to see: no move
-  on it is theirs, and its dock's Ask back is greyed out. An ask offers no move until Loopback says
-  who is reading.
+  or share it. Someone who can only ask back gets a dock of their own, "Ask {owner}'s agent a
+  question" with Ask back. An ask a hook opened, a permission prompt or a plan, is theirs only to
+  see: no move on it is theirs, and its dock is one line, "Only {owner} can answer this." An ask
+  offers no move until Loopback says who is reading.
 
 ## Stability
 
