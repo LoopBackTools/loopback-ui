@@ -73,7 +73,14 @@ describe("what an agent wrote, holding characters that draw nothing, read anywhe
 
 		const prompt = { ...question("q-row", [{ label: "Allow" }, { label: "Deny" }]), permission };
 
-		const inbox: InboxState = { status: "live", open: [prompt], recent: [], heard: new Map() };
+		const inbox: InboxState = {
+			status: "live",
+			open: [prompt],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
 		const row = screen.getByRole("link");
 		expect(row).toHaveTextContent(`Run "${COMMAND_SHOWN}"?`);
@@ -225,6 +232,7 @@ describe("every other string an agent or a sharee wrote", () => {
 			open: [{ ...question("q-project", [{ label: "Yes" }]), project: PROJECT }],
 			recent: [],
 			heard: new Map(),
+			paused: new Map(),
 		};
 
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });

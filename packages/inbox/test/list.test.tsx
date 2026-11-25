@@ -33,6 +33,7 @@ const inbox = (open: Array<Ask>, recent: Array<Ask>): InboxState => ({
 	open,
 	recent,
 	heard: new Map(),
+	paused: new Map(),
 });
 
 afterEach(() => {

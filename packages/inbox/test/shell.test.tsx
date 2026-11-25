@@ -81,6 +81,7 @@ const inboxOf = (open: ReadonlyArray<Ask>) =>
 			open: [...open],
 			recent: [],
 			heard: new Map(),
+			paused: new Map(),
 		}),
 	);
 
@@ -137,7 +138,13 @@ describe("search's results", () => {
 		);
 		const results = await searchFor(user, "neon");
 		expect(within(results).getByText("Agent waiting")).toBeVisible();
-		moved(ref, { status: "live", open: [], recent: [answeredOf(neon)], heard: new Map() });
+		moved(ref, {
+			status: "live",
+			open: [],
+			recent: [answeredOf(neon)],
+			heard: new Map(),
+			paused: new Map(),
+		});
 		await waitFor(() => expect(within(results).getByText("Answered")).toBeVisible());
 		expect(within(results).queryByText("Agent waiting")).toBeNull();
 	});
@@ -165,7 +172,13 @@ describe("search's results", () => {
 		const results = await searchFor(user, "neon");
 		await user.click(screen.getByRole("button", { name: /^1 ?Yes/ }));
 		expect(within(results).getByText("Agent waiting")).toBeVisible();
-		moved(ref, { status: "live", open: [], recent: [answeredOf(neon)], heard: new Map() });
+		moved(ref, {
+			status: "live",
+			open: [],
+			recent: [answeredOf(neon)],
+			heard: new Map(),
+			paused: new Map(),
+		});
 		await waitFor(() => expect(within(results).getByText("Answered")).toBeVisible());
 	});
 
@@ -233,6 +246,7 @@ describe("attention while search has a narrow screen to itself", () => {
 			open: [question("q-b", 0), question("q-a", 5)],
 			recent: [],
 			heard: new Map(),
+			paused: new Map(),
 		});
 		await waitFor(() => expect(document.title).toBe("(2) Loopback"));
 		expect(raised).toEqual(["Question q-b?"]);

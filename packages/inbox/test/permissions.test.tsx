@@ -89,7 +89,15 @@ describe("the moves an ask offers its reader", () => {
 		whoami = async () =>
 			Response.json({ code: "auth.unauthorized", message: "Sign in again." }, { status: 403 });
 		const ask = beas({ see: true, askBack: true, decide: true, dismiss: true, share: true });
-		const live: InboxState = { status: "live", open: [ask], recent: [], heard: new Map() };
+
+		const live: InboxState = {
+			status: "live",
+			open: [ask],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
 		render(
 			<Host inbox={Stream.make(live).pipe(Stream.concat(Stream.never))}>
 				<div style={{ height: 600 }}>

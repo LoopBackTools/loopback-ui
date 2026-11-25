@@ -92,15 +92,14 @@ export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 export const PutAway = createContext<() => void>(() => {});
 
 /**
- * Asks paused at a plan's limit, as the host says: Loopback takes no move on one, the person's or an
- * agent's, so the inbox offers none, a snooze or an archive among them, nor says that an agent waits.
- * They otherwise read and are searched as ever, and what the person writes, picks or comments on is
- * kept for when the wall lifts.
+ * What an ask says in place of its moves while it is paused (`InboxState.paused`), as at a plan's limit:
+ * Loopback takes no move on one, the person's or an agent's, so the inbox offers none, a snooze or an
+ * archive among them, nor says that an agent waits. It otherwise reads and is searched as ever, and what
+ * the person writes, picks or comments on is kept for when it carries on. Which asks are paused is the
+ * feeds' to say; a host gives its own words for the person's.
  */
 export interface Walled {
-	/** Whose asks are paused, by their owner's id, as a person past their own limit: everyone's, when absent. */
-	readonly owner?: string;
-	/** The host's own words on the limit, its plan and when it resets, drawn as given. */
+	/** The words, such as a host's on the limit, its plan and when it resets, drawn as given. */
 	readonly line: string;
 	/**
 	 * The host's way to subscribe, behind a Subscribe button: the host opens its own dialog from it.
@@ -110,16 +109,19 @@ export interface Walled {
 }
 
 /**
- * The wall over the workspace's asks, as `Inbox` is given it, and, within an open ask, over that ask
- * (`wallOver`): its dock's box and moves give way to its line, it offers no snooze or archive, ⌘↵
- * presses nothing, and nothing is sent; and nothing says an agent waits (`useWaiting`), on the open ask
- * or in the list. `null` where there is none, as outside an `Inbox`.
+ * The wall over the open ask, while it is paused (`useWallOver`): its dock's box and moves give way to
+ * its line, ⌘↵ presses nothing, and nothing is sent. `null` where there is none, as outside an ask.
  */
 export const WalledContext = createContext<Walled | null>(null);
 
-/** The wall, as it stands over one ask: none over an ask of someone's it doesn't hold. */
-export const wallOver = (walled: Walled | null, ask: Pick<Ask, "owner">): Walled | null =>
-	walled === null || (walled.owner !== undefined && walled.owner !== ask.owner) ? null : walled;
+/** The wall over an ask, as `Inbox` draws one over each that is paused: none outside an `Inbox`. */
+export const WallsContext = createContext<(ask: Pick<Ask, "owner">) => Walled | null>(() => null);
+
+/**
+ * The wall over an ask while it is paused: it offers no snooze or archive, and nothing says an agent
+ * waits on it (`useWaiting`), where it is open or in the list. `null` while it carries on.
+ */
+export const useWallOver = (ask: Pick<Ask, "owner">): Walled | null => use(WallsContext)(ask);
 
 /**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it

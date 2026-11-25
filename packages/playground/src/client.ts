@@ -134,6 +134,8 @@ export interface Playground {
 	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
 	readonly waiting: () => number;
 	readonly onChange: (listener: () => void) => () => void;
+	/** Pauses the person's asks until a time, as Loopback does past a plan's limit, or has them carry on. */
+	readonly pause: (until: string | null) => void;
 }
 
 /**
@@ -186,6 +188,9 @@ export const playgroundClient = (
 	/** Every ask, archived ones too, by its owner and id: what `ask` and search read. */
 	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [askKey(ask), ask]));
 
+	/** Whose asks are paused, and until when, as `pause` last said. */
+	let paused: InboxState["paused"] = new Map();
+
 	/** The inbox as the person sees it: open asks, and closed ones they haven't archived. */
 	const inboxOf = (): InboxState => {
 		const all = [...asks.values()];
@@ -202,6 +207,7 @@ export const playgroundClient = (
 				"recent",
 			),
 			heard: new Map(),
+			paused,
 		};
 	};
 
@@ -547,5 +553,11 @@ export const playgroundClient = (
 		),
 	);
 
-	return { client, raise, waiting, onChange };
+	/** Pauses the person's asks until a time, as Loopback does past a plan's limit, or has them carry on. */
+	const pause = (until: string | null) => {
+		paused = new Map(until === null ? [] : [[ME.id, until]]);
+		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
+	};
+
+	return { client, raise, waiting, onChange, pause };
 };

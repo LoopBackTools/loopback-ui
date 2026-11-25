@@ -173,6 +173,7 @@ const live = (...open: Array<QuestionAsk>): InboxState => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** The tab's title and notifications, as the app's header keeps them with `useAttention`. */
@@ -582,6 +583,7 @@ describe("after a move that closes an ask", () => {
 					open: [],
 					recent: [closed],
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);

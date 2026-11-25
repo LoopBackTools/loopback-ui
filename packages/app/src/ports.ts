@@ -158,10 +158,10 @@ export interface Extensions {
 	 */
 	readonly useCover?: (workspace: string) => ReactNode | undefined;
 	/**
-	 * The deployment's wall over a workspace's replies, while it is past its plan's limit: the
-	 * inbox's `walled`, its line, and its Subscribe for someone who may (`Walled`). Every open ask's
-	 * moves give way to it, and come back with what the person wrote once it is `undefined` again. A
-	 * hook, called on every render of the workspace's inbox; `undefined` walls nothing.
+	 * The deployment's words on the person's asks while they are paused, as at a plan's limit: the
+	 * inbox's `walled`, its line, and its Subscribe for someone who may (`Walled`). Loopback says which
+	 * are, and the line gives way to their moves once they carry on. A hook, called on every render of
+	 * the workspace's inbox; with `undefined` a paused ask says until when.
 	 */
 	readonly useWalled?: (workspace: string) => Walled | undefined;
 }

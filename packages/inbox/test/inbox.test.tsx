@@ -48,7 +48,14 @@ const question = (
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
 const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
-	const state: InboxState = { status: "live", open, recent: [], heard: new Map() };
+
+	const state: InboxState = {
+		status: "live",
+		open,
+		recent: [],
+		heard: new Map(),
+		paused: new Map(),
+	};
 
 	const client: InboxClient = {
 		...noAudience,
@@ -267,6 +274,7 @@ describe("a reply that lands once the person has moved on", () => {
 				open: threeAsks(),
 				recent: [],
 				heard: new Map(),
+				paused: new Map(),
 			}),
 		);
 
@@ -290,6 +298,7 @@ describe("a reply that lands once the person has moved on", () => {
 					open: rest,
 					recent: first === undefined ? [] : [{ ...first, status: "closed" }],
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);
@@ -334,7 +343,13 @@ const fed = (open: Array<Ask>) => {
 	const { client } = space(ADA, open);
 
 	const feed = Effect.runSync(
-		SubscriptionRef.make<InboxState>({ status: "live", open, recent: [], heard: new Map() }),
+		SubscriptionRef.make<InboxState>({
+			status: "live",
+			open,
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		}),
 	);
 
 	const moves: Array<string | null> = [];
@@ -358,6 +373,7 @@ const fed = (open: Array<Ask>) => {
 					open: state.open,
 					recent: state.recent,
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);

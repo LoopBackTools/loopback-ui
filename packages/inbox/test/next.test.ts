@@ -47,6 +47,7 @@ const live = (open: Array<Ask>) => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 describe("the inbox shows", () => {

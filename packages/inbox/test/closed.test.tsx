@@ -309,6 +309,7 @@ const feed = (recent: ReadonlyArray<Ask>) =>
 			open: [],
 			recent: [...recent],
 			heard: new Map(),
+			paused: new Map(),
 		}),
 	);
 
@@ -511,7 +512,13 @@ describe("archiving", () => {
 		// all the same, as the archive answered, with nothing fetched.
 		act(() =>
 			Effect.runSync(
-				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [],
+					heard: new Map(),
+					paused: new Map(),
+				}),
 			),
 		);
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
@@ -530,7 +537,13 @@ describe("archiving", () => {
 		await waitFor(() => expect(sent).toHaveLength(1));
 		act(() =>
 			Effect.runSync(
-				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [],
+					heard: new Map(),
+					paused: new Map(),
+				}),
 			),
 		);
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
@@ -542,6 +555,7 @@ describe("archiving", () => {
 					open: [],
 					recent: [{ ...answered }],
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);

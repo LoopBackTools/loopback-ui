@@ -223,7 +223,13 @@ const selectText = (words: string) => {
 
 /** A space as a client sees it: its asks, held live, with nothing sent anywhere. */
 const space = (open: Array<Ask>): InboxClient => {
-	const state: InboxState = { status: "live", open, recent: [], heard: new Map() };
+	const state: InboxState = {
+		status: "live",
+		open,
+		recent: [],
+		heard: new Map(),
+		paused: new Map(),
+	};
 
 	return {
 		...noAudience,

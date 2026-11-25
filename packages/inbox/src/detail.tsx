@@ -20,8 +20,8 @@ import {
 	ShownAsk,
 	useClient,
 	useNavigation,
+	useWallOver,
 	WalledContext,
-	wallOver,
 } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
@@ -177,7 +177,7 @@ export function AskDetail({
 	/** Called once a reply is sent: the inbox moves on to whatever is next. */
 	readonly onReplied?: () => void;
 }) {
-	const walled = wallOver(use(WalledContext), ask);
+	const walled = useWallOver(ask);
 
 	return (
 		<WalledContext value={walled}>

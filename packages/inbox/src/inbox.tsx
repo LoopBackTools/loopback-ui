@@ -1,7 +1,8 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import type { Ask, AskRef } from "@loopbacktools/client";
+import { pausedUntil } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { askKey, needsYou } from "./asks.ts";
 import {
@@ -15,7 +16,7 @@ import {
 	TellAsk,
 	useClient,
 	useInbox,
-	WalledContext,
+	WallsContext,
 } from "./context.tsx";
 import type { InboxClient, InboxNavigation, SearchFrom, SearchState, Walled } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
@@ -43,6 +44,7 @@ import { useMe, WhoamiFailed } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
+import { untilLabel } from "./time.ts";
 import { UpdateBanner } from "./update.tsx";
 import { queryStems } from "./words.ts";
 
@@ -52,6 +54,34 @@ interface SidebarStyle extends CSSProperties {
 }
 
 const sidebarStyle = (width: number): SidebarStyle => ({ "--sidebar": `${width}px` });
+
+/**
+ * The wall over each ask while its owner's asks are paused (`WallsContext`): the host's words, `walled`,
+ * over the person's own, where it has any, and otherwise when they carry on.
+ */
+const useWalls = (
+	inbox: Pick<InboxState, "paused">,
+	me: string | undefined,
+	now: number,
+	walled: Walled | undefined,
+): ((ask: Pick<Ask, "owner">) => Walled | null) => {
+	const { paused } = inbox;
+
+	return useMemo(() => {
+		const walls = new Map<string, Walled>();
+
+		for (const owner of paused.keys()) {
+			const until = pausedUntil({ paused }, owner, now);
+
+			if (until !== undefined) {
+				const line = `Paused until ${untilLabel(until, new Date(now))}.`;
+				walls.set(owner, owner === me && walled !== undefined ? walled : { line });
+			}
+		}
+
+		return (ask) => walls.get(ask.owner) ?? null;
+	}, [paused, me, now, walled]);
+};
 
 /** The list folded to its rail, in pixels. */
 const RAIL = 72;
@@ -106,10 +136,11 @@ function FoldButton({
  * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
  * on the rail. On a phone the list and the ask take the screen in turn.
  *
- * `walled` is the host's wall over the workspace's asks, or one person's, while they are paused at a
- * plan's limit (`Walled`): each such ask's dock draws its line, and Subscribe where it offers one, in
- * place of its box and moves, it offers no snooze or archive, and nothing says an agent waits. A new `walled`, or none, puts each back, the dock
- * with whatever the person wrote in it.
+ * While someone's asks are paused, as the feeds say (`InboxState.paused`), each such ask's dock draws a
+ * wall's line in place of its box and moves, it offers no snooze or archive, and nothing says an agent
+ * waits. Once they carry on, each comes back, the dock with whatever the person wrote in it. `walled` is
+ * the host's own words for the person's, and its Subscribe, where it offers one (`Walled`); without it,
+ * and for anyone else's, the line says until when.
  */
 export function Inbox({
 	selected: picked,
@@ -130,7 +161,7 @@ export function Inbox({
 	readonly banner?: ReactNode;
 	/** A page of the host's own, open beside the list in place of an ask: drawn in a `Sheet`. */
 	readonly main?: ReactNode;
-	/** The host's wall over every reply, while the workspace is past its plan's limit. */
+	/** The host's words on the person's own asks while they are paused, and its way to subscribe. */
 	readonly walled?: Walled;
 }) {
 	const root = useRef<HTMLDivElement>(null);
@@ -146,7 +177,8 @@ export function Inbox({
 
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
 	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
-	const now = useNow(inbox.open);
+	const now = useNow(inbox.open, [...everything.paused.values()]);
+	const walls = useWalls(everything, me, now, walled);
 	// What was kept for an ask that has closed, however it closed, is let go.
 	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
@@ -398,7 +430,7 @@ export function Inbox({
 		);
 
 	return (
-		<WalledContext value={walled ?? null}>
+		<WallsContext value={walls}>
 			<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
 				<RailContext value={askRail}>
 					<RootContext value={root}>
@@ -542,7 +574,7 @@ export function Inbox({
 					</RootContext>
 				</RailContext>
 			</NavigationContext>
-		</WalledContext>
+		</WallsContext>
 	);
 }
 

@@ -176,6 +176,7 @@ const holding = (open: Array<Ask>): InboxState => ({
 	open,
 	recent: [...RECENT],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 const showInbox = async (state: InboxState = holding([]), selected: string | null = null) => {

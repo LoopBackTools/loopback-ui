@@ -770,6 +770,7 @@ describe("a closed permission prompt", () => {
 			open: [deploy],
 			recent: [allowed, { ...denied, id: "p-denied" }],
 			heard: new Map(),
+			paused: new Map(),
 		};
 
 		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });

@@ -1,9 +1,9 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { UNSHARED } from "@loopbacktools/client";
 import type { Actor, Ask, AskRef, InboxState, ReplyBody } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
@@ -121,11 +121,30 @@ const KINDS: ReadonlyArray<
 const REPLY =
 	/^(Send|Approve|Request changes|Keep planning|Allow|Deny|Done|Can't do this|Got it|Ask back|Dismiss|Discard your note)\b/;
 
+/** A wall as a test draws it: the host's words, over the person's asks unless it names another owner's. */
+type Wall = Walled & { readonly owner?: string; readonly until?: string };
+
+/** When a paused person's asks carry on by themselves, unless a test says. */
+const UNTIL = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+
+/** Whose asks the feeds say are paused under a wall. */
+const pausedBy = (wall: Wall | undefined): InboxState["paused"] =>
+	new Map(wall === undefined ? [] : [[wall.owner ?? ADA.id, wall.until ?? UNTIL]]);
+
 /** A space as its client sees it: the asks it holds, and every reply and snooze sent to it. */
-const space = (open: ReadonlyArray<Ask>) => {
+const space = (open: ReadonlyArray<Ask>, wall: Wall | undefined) => {
 	const replies: Array<{ readonly ask: string; readonly reply: ReplyBody }> = [];
 	const snoozes: Array<{ readonly ask: string; readonly until: string | null }> = [];
-	const state: InboxState = { status: "live", open: [...open], recent: [], heard: new Map() };
+
+	const state: InboxState = {
+		status: "live",
+		open: [...open],
+		recent: [],
+		heard: new Map(),
+		paused: pausedBy(wall),
+	};
+
+	const inbox = Effect.runSync(SubscriptionRef.make(state));
 	const find = (ref: AskRef): Ask => open.find((ask) => ask.id === ref.id) ?? question;
 
 	const client: InboxClient = {
@@ -158,11 +177,15 @@ const space = (open: ReadonlyArray<Ask>) => {
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
 		events: Stream.empty,
-		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
+		inbox: SubscriptionRef.changes(inbox),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
 
-	return { client, replies, snoozes };
+	/** The feeds' next word on whose asks are paused. */
+	const pause = (next: Wall | undefined) =>
+		Effect.runSync(SubscriptionRef.set(inbox, { ...state, paused: pausedBy(next) }));
+
+	return { client, replies, snoozes, pause };
 };
 
 /** The inbox with `ask` open, as a host keeps it, walled while `walled` says. */
@@ -181,17 +204,28 @@ function Opened({ ask, walled }: { readonly ask: AskRef; readonly walled: Walled
 }
 
 /**
- * Opens `ask` in a host's inbox, walled as `walled` says. `wall` hands the inbox another `walled`,
- * as hosted does when the person subscribes or the week resets: `undefined` lifts the wall.
+ * Opens `ask` in a host's inbox, paused and worded as `walled` says. `wall` has the feeds and the host
+ * say the next: `undefined`, that the asks carry on, as once the person subscribes.
  */
-const show = (ask: Ask, walled?: Walled, open: ReadonlyArray<Ask> = [ask]) => {
-	const { client, replies, snoozes } = space(open);
+const show = (ask: Ask, walled?: Wall, open: ReadonlyArray<Ask> = [ask]) => {
+	const { client, replies, snoozes, pause } = space(open, walled);
 
-	const tree = (now: Walled | undefined) => (
+	/** The host's own words, given for no one else's asks, nor where a wall has none. */
+	const words = (wall: Wall | undefined): Walled | undefined => {
+		if (wall === undefined || wall.line === "") {
+			return undefined;
+		}
+
+		const { owner: _owner, until: _until, ...said } = wall;
+
+		return said;
+	};
+
+	const tree = (now: Wall | undefined) => (
 		<RegistryProvider>
 			<InboxProvider client={client}>
 				<div style={{ height: 800 }}>
-					<Opened ask={{ id: ask.id, owner: ask.owner }} walled={now} />
+					<Opened ask={{ id: ask.id, owner: ask.owner }} walled={words(now)} />
 				</div>
 			</InboxProvider>
 		</RegistryProvider>
@@ -199,7 +233,14 @@ const show = (ask: Ask, walled?: Walled, open: ReadonlyArray<Ask> = [ask]) => {
 
 	const view = render(tree(walled));
 
-	return { replies, snoozes, wall: (now: Walled | undefined) => view.rerender(tree(now)) };
+	const wall = (now: Wall | undefined) =>
+		act(async () => {
+			pause(now);
+			view.rerender(tree(now));
+			await Promise.resolve();
+		});
+
+	return { replies, snoozes, wall };
 };
 
 /** The reply dock, docked over the open ask. */
@@ -292,7 +333,7 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		const { replies, wall } = show(ask);
 		await opened();
 		await user.type(within(dock()).getByRole("textbox"), "Hold on");
-		wall({ line: LINE, onSubscribe: () => {} });
+		await wall({ line: LINE, onSubscribe: () => {} });
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		await user.keyboard("{Control>}{Enter}{/Control}");
 		expect(replies).toEqual([]);
@@ -304,7 +345,7 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		await opened();
 		expect(within(dock()).getByText(LINE)).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Snooze" })).toBeNull();
-		to(undefined);
+		await to(undefined);
 		expect(await screen.findByRole("button", { name: "Snooze" })).toBeVisible();
 		cleanup();
 
@@ -312,23 +353,41 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		const again = show(snoozed, { line: LINE, onSubscribe: () => {} });
 		await opened();
 		expect(screen.queryByRole("button", { name: /^Until / })).toBeNull();
-		again.wall(undefined);
+		await again.wall(undefined);
 		expect(await screen.findByRole("button", { name: /^Until / })).toBeVisible();
 		expect([...snoozes, ...again.snoozes]).toEqual([]);
 	});
 
-	it("keeps its moves where the wall is over another person's asks alone", async () => {
+	it("keeps its moves where only another person's asks are paused", async () => {
 		show(ask, { line: LINE, owner: "person-2" });
 		await opened();
 		expect(screen.queryByText(LINE)).toBeNull();
 		expect(screen.getByRole("button", { name: "Snooze" })).toBeVisible();
 		expect(replyMoves()).not.toHaveLength(0);
+	});
+
+	it("says until when where the host has no words, as for a colleague's ask, and offers no move", async () => {
+		const colleagues = { ...ask, owner: "person-2" };
+		show(colleagues, { line: LINE, onSubscribe: () => {}, owner: "person-2" });
+		await opened();
+		expect(dock().textContent).toMatch(/^Paused until .+\.$/);
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(replyMoves()).toEqual([]);
+		expect(screen.queryByRole("button", { name: "Snooze" })).toBeNull();
 		cleanup();
 
-		show(ask, { line: LINE, owner: ADA.id });
+		show(ask, { line: "" });
+		await opened();
+		expect(dock().textContent).toMatch(/^Paused until .+\.$/);
+	});
+
+	it("gives its moves back as its pause ends by itself, no one saying so", async () => {
+		show(ask, { line: LINE, until: new Date(Date.now() + 1500).toISOString() });
 		await opened();
 		expect(within(dock()).getByText(LINE)).toBeVisible();
-		expect(replyMoves()).toHaveLength(0);
+		expect(await screen.findByRole("button", { name: "Snooze" }, { timeout: 4000 })).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(replyMoves()).not.toHaveLength(0);
 	});
 
 	it("keeps what the person wrote while walled, and gives the moves back with it once the wall lifts", async () => {
@@ -336,11 +395,11 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		const { replies, wall } = show(ask);
 		await opened();
 		await user.type(within(dock()).getByRole("textbox"), "Use eu-west, please");
-		wall({ line: LINE, onSubscribe: () => {} });
+		await wall({ line: LINE, onSubscribe: () => {} });
 		expect(within(dock()).queryByRole("textbox")).toBeNull();
 		expect(replyMoves()).toEqual([]);
 		// The week resets, or the person subscribes: the dock comes back, nothing reloaded.
-		wall(undefined);
+		await wall(undefined);
 		expect(within(dock()).getByRole("textbox")).toHaveValue("Use eu-west, please");
 		expect(within(dock()).queryByText(LINE)).toBeNull();
 		await user.click(within(dock()).getByRole("button", { name: move }));
@@ -354,13 +413,13 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		const { replies, wall } = show(ask, undefined, [ask, choosing]);
 		await opened();
 		await user.type(within(dock()).getByRole("textbox"), "Use eu-west, please");
-		wall({ line: LINE, onSubscribe: () => {} });
+		await wall({ line: LINE, onSubscribe: () => {} });
 		await user.click(row(choosing));
 		expect(await screen.findByRole("button", { name: /Neon/ })).toBeVisible();
 		await user.click(row(ask));
 		await waitFor(() => expect(screen.queryByRole("button", { name: /Neon/ })).toBeNull());
 		expect(dock().textContent).toBe(`${LINE}Subscribe`);
-		wall(undefined);
+		await wall(undefined);
 		expect(within(dock()).getByRole("textbox")).toHaveValue("Use eu-west, please");
 		expect(replies).toEqual([]);
 	});
@@ -395,7 +454,7 @@ describe("a walled workspace's question with choices", () => {
 			"true",
 		);
 		expect(replies).toEqual([]);
-		wall(undefined);
+		await wall(undefined);
 		await user.click(within(dock()).getByRole("button", { name: "Send" }));
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]?.reply).toMatchObject({
@@ -416,7 +475,7 @@ describe("a walled workspace's review", () => {
 		expect(screen.getByText("A week is too short.")).toBeVisible();
 		expect(dockButtons()).toEqual(["Subscribe"]);
 		expect(replies).toEqual([]);
-		wall(undefined);
+		await wall(undefined);
 		expect(within(dock()).getByText("1 comment")).toBeVisible();
 		await user.click(within(dock()).getByRole("button", { name: "Request changes" }));
 		await waitFor(() => expect(replies).toHaveLength(1));
@@ -458,7 +517,7 @@ describe("a walled workspace's closed ask", () => {
 		const { wall } = show(ask, { line: LINE });
 		await opened();
 		expect(screen.queryByRole("button", { name: move })).toBeNull();
-		wall(undefined);
+		await wall(undefined);
 		expect(await screen.findByRole("button", { name: move })).toBeVisible();
 	});
 });
@@ -472,12 +531,12 @@ describe("a walled workspace's update", () => {
 		const { replies, wall } = show(unfollowed);
 		await user.click(await screen.findByRole("button", { name: "Got it" }));
 		expect(screen.getByRole("button", { name: "Discard your note" })).toBeVisible();
-		wall({ line: LINE, onSubscribe: () => {} });
+		await wall({ line: LINE, onSubscribe: () => {} });
 		expect(dockButtons()).toEqual(["Subscribe"]);
 		expect(screen.queryByRole("button", { name: "Discard your note" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		wall(undefined);
+		await wall(undefined);
 		expect(within(dock()).getByRole("textbox")).toHaveValue("Which bucket?");
 		expect(replies).toEqual([]);
 	});
@@ -492,7 +551,7 @@ describe("⌘↵ behind the wall", () => {
 		await opened();
 		expect(dockButtons()).toEqual(["Subscribe"]);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		wall(undefined);
+		await wall(undefined);
 		expect(await screen.findByRole("button", { name: "Got it" })).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Discard your note" })).toBeNull();
 		expect(within(dock()).getByRole("textbox")).toHaveValue("Which bucket?");
@@ -516,12 +575,12 @@ describe("a walled workspace's action", () => {
 		await opened();
 		const [first, second] = screen.getAllByRole("checkbox");
 		await user.click(first!);
-		wall({ line: LINE, onSubscribe: () => {} });
+		await wall({ line: LINE, onSubscribe: () => {} });
 		expect(dockButtons()).toEqual(["Subscribe"]);
 		expect(first).toBeChecked();
 		await user.click(second!);
 		expect(second).toBeChecked();
-		wall(undefined);
+		await wall(undefined);
 		expect(within(dock()).getByText("2 of 2 steps ticked")).toBeVisible();
 		expect(replies).toEqual([]);
 	});
@@ -567,7 +626,7 @@ describe("a walled workspace's ask this page can't show", () => {
 		expect(await screen.findByText(LINE)).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
 		expect(replyMoves()).toEqual([]);
-		wall(undefined);
+		await wall(undefined);
 		expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
 		expect(screen.queryByText(LINE)).toBeNull();
 	});
@@ -581,7 +640,7 @@ describe("that an agent waits, while the workspace is walled", () => {
 		prompt: { questions: [{ question: "Which host should the queue run on?" }] },
 	};
 
-	const wall: Walled = { line: LINE, onSubscribe: () => {} };
+	const wall: Wall = { line: LINE, onSubscribe: () => {} };
 
 	it("isn't said or drawn in orange, in the list or on the open ask, until the wall lifts", async () => {
 		const { wall: to } = show(question, undefined, [question, blocking]);
@@ -591,13 +650,13 @@ describe("that an agent waits, while the workspace is walled", () => {
 		expect(screen.getByText("Waiting for your answer")).toBeVisible();
 		expect(orange()).toHaveLength(3);
 
-		to(wall);
+		await to(wall);
 		expect(document.body.textContent).not.toMatch(WAITS);
 		expect(orange()).toHaveLength(0);
 		expect(within(row(question)).getByText("Which region should the queue run in?")).toBeVisible();
 		expect(within(row(blocking)).getByText("Which host should the queue run on?")).toBeVisible();
 
-		to(undefined);
+		await to(undefined);
 		expect(within(row(question)).getByText("Agent waiting")).toBeVisible();
 		expect(within(row(blocking)).getByText("Blocking")).toBeVisible();
 		expect(screen.getByText("Waiting for your answer")).toBeVisible();
@@ -608,12 +667,12 @@ describe("that an agent waits, while the workspace is walled", () => {
 		const { wall: to } = show(blocking);
 		await opened();
 		expect(document.querySelector("main")).toHaveTextContent("Blocking: the migration");
-		to(wall);
+		await to(wall);
 		expect(document.body.textContent).not.toMatch(WAITS);
 		expect(orange()).toHaveLength(0);
 	});
 
-	it("is said of an ask the wall isn't over, in the list and on the ask", async () => {
+	it("is said of an ask that isn't paused, in the list and on the ask", async () => {
 		show(question, { ...wall, owner: "person-2" });
 		await opened();
 		expect(document.body.textContent).toMatch(WAITS);
@@ -631,7 +690,7 @@ describe("that an agent waits, while the workspace is walled", () => {
 		expect(await screen.findByText("Blocking")).toBeVisible();
 		await user.unhover(row(blocking));
 
-		to(wall);
+		await to(wall);
 		await waitFor(() => expect(orange()).toHaveLength(0));
 		await user.hover(row(blocking));
 		// The rail names an ask to no one but a screen reader, so its words are the tooltip's.
@@ -650,7 +709,7 @@ describe("that an agent waits, while the workspace is walled", () => {
 		expect(document.body.textContent).not.toMatch(WAITS);
 		expect(orange()).toHaveLength(0);
 
-		to(undefined);
+		await to(undefined);
 		expect(within(results).getByText("Agent waiting")).toBeVisible();
 		expect(within(results).getByText("Blocking")).toBeVisible();
 	});

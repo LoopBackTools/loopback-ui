@@ -598,6 +598,7 @@ const inbox = (open: Array<Ask>): InboxState => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** A host whose reader is person-1, whose updates these are. */

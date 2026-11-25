@@ -4,7 +4,7 @@ import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,8 +57,10 @@ const clientWith = (
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
 	// Served where the page is, as the app's own Loopback is, unless a test says.
 	baseUrl: string = window.location.origin,
+	// Whose asks its feeds say are paused: nobody's, unless a test says.
+	paused: Stream.Stream<InboxState["paused"]> = Stream.make(new Map<string, string>()),
 ): LoopbackApi => {
-	const state: InboxState = { status, open, recent: [], heard: new Map() };
+	const state: InboxState = { status, open, recent: [], heard: new Map(), paused: new Map() };
 
 	return {
 		baseUrl,
@@ -82,7 +84,10 @@ const clientWith = (
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.succeed(agentSignIn),
 		events: Stream.empty,
-		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
+		inbox: paused.pipe(
+			Stream.map((now) => ({ ...state, paused: now })),
+			Stream.concat(Stream.never),
+		),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
 };
@@ -151,7 +156,10 @@ const deployment = ({
 	asks,
 	whoami,
 	edge,
+	paused,
 }: {
+	/** Whose asks each workspace's feeds say are paused. */
+	paused?: Stream.Stream<InboxState["paused"]>;
 	continueAt?: (search: URLSearchParams) => string | undefined;
 	/** Where each workspace's Loopback is served, as its client names it: where the page is, unless a test says. */
 	edge?: string;
@@ -178,6 +186,7 @@ const deployment = ({
 				connection,
 				whoami,
 				edge,
+				paused,
 			);
 
 		clients.set(workspace, client);
@@ -919,15 +928,29 @@ describe("a deployment's wall over a workspace's replies", () => {
 			},
 		};
 
-		open(deployment({ extensions }).options, "/w/acme/asks/acme-1?owner=ada");
+		const until = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+
+		const paused = Effect.runSync(
+			SubscriptionRef.make<InboxState["paused"]>(new Map([["ada", until]])),
+		);
+
+		open(
+			deployment({ extensions, paused: SubscriptionRef.changes(paused) }).options,
+			"/w/acme/asks/acme-1?owner=ada",
+		);
 		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
-		expect(screen.getByText(LINE)).toBeVisible();
+		expect(await screen.findByText(LINE)).toBeVisible();
 		expect(screen.queryByRole("button", { name: /^(Send|Ask back|Dismiss)/ })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Subscribe" }));
 		expect(onSubscribe).toHaveBeenCalledOnce();
 		expect(new Set(asked)).toEqual(new Set(["acme"]));
-		// Subscribed: the moves come back, nothing reloaded.
+		// The deployment's word alone lifts nothing: the store's does, and the line says until when.
 		act(() => wall.set(undefined));
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.getByText(/^Paused until .+\.$/)).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+		// Subscribed: the moves come back, nothing reloaded.
+		act(() => Effect.runSync(SubscriptionRef.set(paused, new Map())));
 		expect(await screen.findByRole("button", { name: /^Send/ })).toBeVisible();
 		expect(screen.queryByText(LINE)).toBeNull();
 		expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();

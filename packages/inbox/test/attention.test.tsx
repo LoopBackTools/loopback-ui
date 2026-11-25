@@ -24,6 +24,7 @@ const live = (...open: Array<Ask>): InboxState => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** An ask the person snoozed for an hour. */

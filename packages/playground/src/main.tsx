@@ -129,8 +129,21 @@ const askedWall = new URLSearchParams(location.search).get("walled");
 let wall = askedWall === null ? null : wallFrom(askedWall);
 const wallListeners = new Set<() => void>();
 
+/** When a walled workspace's asks carry on by themselves: five days from now. */
+const RESETS_IN = 5 * 24 * 60 * 60_000;
+
+/** Has every workspace's feeds say the person's asks are paused, or carry on, as Loopback does. */
+const pauseAll = (next: Wall | null) => {
+	for (const { playground } of spaces) {
+		playground.pause(next === null ? null : new Date(Date.now() + RESETS_IN).toISOString());
+	}
+};
+
+pauseAll(wall);
+
 const setWall = (next: Wall | null) => {
 	wall = next;
+	pauseAll(next);
 
 	for (const listener of wallListeners) {
 		listener();
@@ -151,7 +164,7 @@ const WALLS: Record<Wall, Walled> = {
 	},
 };
 
-/** Every workspace's replies walled, once asked for, as hosted walls one past its plan's limit. */
+/** A deployment's words on the person's paused asks, once a wall is asked for. */
 const useWalled = (): Walled | undefined => {
 	const now = useSyncExternalStore(
 		(listener) => {

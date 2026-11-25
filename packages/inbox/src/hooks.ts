@@ -366,19 +366,23 @@ export const ago = (iso: string, now: number): string => {
 /** The longest a browser's timer waits: past it, the timer fires at once. */
 const LONGEST_WAIT = 2_147_483_647;
 
-/** When the first of `asks` the person snoozed wakes, after `now`; `undefined` while none is. */
-const nextWake = (asks: ReadonlyArray<Ask>, now: number): number | undefined => {
+/** When the first of `asks` the person snoozed wakes, or of `times` comes, after `now`, if any does. */
+const nextWake = (
+	asks: ReadonlyArray<Ask>,
+	times: ReadonlyArray<string>,
+	now: number,
+): number | undefined => {
 	let soonest: number | undefined;
 
-	for (const ask of asks) {
-		if (ask.snoozedUntil === undefined || !isSnoozed(ask, now)) {
-			continue;
-		}
+	const wakes = asks.flatMap(({ status, snoozedUntil }) =>
+		snoozedUntil !== undefined && isSnoozed({ status, snoozedUntil }, now) ? [snoozedUntil] : [],
+	);
 
-		const wakes = Date.parse(ask.snoozedUntil);
+	for (const time of [...wakes, ...times]) {
+		const at = Date.parse(time);
 
-		if (soonest === undefined || wakes < soonest) {
-			soonest = wakes;
+		if (at > now && (soonest === undefined || at < soonest)) {
+			soonest = at;
 		}
 	}
 
@@ -477,18 +481,21 @@ const scheduleWake = () => {
 
 /**
  * The current time, from the page's one clock: it ticks every half minute so ages stay true, and
- * again the moment the first of `asks` the person snoozed wakes, so it is back where it belongs then,
- * not up to half a minute late. Every caller reads the same time, so one caller's `asks` move every
+ * again the moment the first of `asks` the person snoozed wakes, or of `times` comes, as a pause's end
+ * does, so an ask is back where it belongs then, not up to half a minute late. Every caller reads the same time, so one caller's `asks` move every
  * other's: the inbox passes its open asks, and whatever is drawn in it follows.
  */
-export const useNow = (asks: ReadonlyArray<Ask> = []): number => {
+export const useNow = (
+	asks: ReadonlyArray<Ask> = [],
+	times: ReadonlyArray<string> = [],
+): number => {
 	const now = useSyncExternalStore(
 		subscribe,
 		() => clock.now,
 		() => clock.now,
 	);
 
-	const wakes = nextWake(asks, now);
+	const wakes = nextWake(asks, times, now);
 	useEffect(() => {
 		if (wakes === undefined) {
 			return undefined;

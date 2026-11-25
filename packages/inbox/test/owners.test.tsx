@@ -139,6 +139,7 @@ const live = (open: ReadonlyArray<Ask>): InboxState => ({
 	open: [...open],
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** An inbox holding `open`, in a host that opens `selected`. */
@@ -271,6 +272,7 @@ const states = (...open: Array<ReadonlyArray<Ask>>) =>
 			open: asks.filter((ask) => ask.status !== "closed"),
 			recent: asks.filter((ask) => ask.status === "closed"),
 			heard: new Map(),
+			paused: new Map(),
 		})),
 	).pipe(Stream.concat(Stream.never));
 
