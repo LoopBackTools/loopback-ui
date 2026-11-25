@@ -234,12 +234,14 @@ export function Inbox({
 	// held for when it goes.
 	const covered = cover !== undefined;
 	const drawn = main === undefined && !covered;
-	// It opens at its top, however far the ask under it was scrolled, which is kept as that goes.
+	// It opens at its top, however far the ask under it was scrolled, which is kept as that goes. A page of
+	// the host's own is drawn over it, and stays where the person is reading it.
+	const covering = covered && main === undefined;
 	useLayoutEffect(() => {
-		if (covered && besideRef.current !== null) {
+		if (covering && besideRef.current !== null) {
 			besideRef.current.scrollTop = 0;
 		}
-	}, [covered]);
+	}, [covering]);
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
 	const focused = drawn ? focusOf(awake, picked ?? held, now) : null;

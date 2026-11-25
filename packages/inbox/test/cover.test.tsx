@@ -78,10 +78,21 @@ const space = (open: ReadonlyArray<Ask>, paused: InboxState["paused"] = new Map(
 	};
 };
 
-/** The inbox as a host keeps it, covered or not as a test says (`cover`), and each ask it was sent on to. */
+/**
+ * The inbox as a host keeps it, covered or not as a test says (`cover`), with a page of the host's own
+ * open in it where one is (`page`), and each ask it was sent on to.
+ */
 const show = (
 	client: InboxClient,
-	{ selected, cover }: { readonly selected: AskRef | null; readonly cover?: ReactNode },
+	{
+		selected,
+		cover,
+		page,
+	}: {
+		readonly selected: AskRef | null;
+		readonly cover?: ReactNode;
+		readonly page?: ReactNode;
+	},
 ) => {
 	const moves: Array<AskRef | null> = [];
 
@@ -97,6 +108,7 @@ const show = (
 				}}
 				hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
 				{...(over === undefined ? {} : { cover: over })}
+				{...(page === undefined ? {} : { main: page })}
 			/>
 		);
 	}
@@ -180,6 +192,17 @@ describe("a host's cover", () => {
 		main.scrollTop = 400;
 		host.cover(COVER);
 		expect(main.scrollTop).toBe(0);
+	});
+
+	it("leaves a page of the host's own where the person is reading it, as it isn't covered", async () => {
+		const { client } = space([FIRST]);
+		const host = show(client, { selected: null, page: <p>Settings</p> });
+		expect(await screen.findByText("Settings")).toBeVisible();
+		const main = screen.getByRole("main");
+		main.scrollTop = 400;
+		host.cover(COVER);
+		expect(screen.getByText("Settings")).toBeVisible();
+		expect(main.scrollTop).toBe(400);
 	});
 
 	it("brings back the ask that had opened by itself, though a newer one came meanwhile", async () => {
