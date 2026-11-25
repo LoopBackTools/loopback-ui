@@ -172,6 +172,7 @@ export function Inbox({
 	readonly walled?: Walled;
 }) {
 	const root = useRef<HTMLDivElement>(null);
+	const besideRef = useRef<HTMLElement>(null);
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();
@@ -233,6 +234,12 @@ export function Inbox({
 	// held for when it goes.
 	const covered = cover !== undefined;
 	const drawn = main === undefined && !covered;
+	// It opens at its top, however far the ask under it was scrolled, which is kept as that goes.
+	useLayoutEffect(() => {
+		if (covered && besideRef.current !== null) {
+			besideRef.current.scrollTop = 0;
+		}
+	}, [covered]);
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
 	const focused = drawn ? focusOf(awake, picked ?? held, now) : null;
@@ -537,6 +544,7 @@ export function Inbox({
 											) : null}
 										</div>
 										<main
+											ref={besideRef}
 											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
 										>
 											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}

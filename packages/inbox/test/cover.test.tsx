@@ -172,6 +172,16 @@ describe("a host's cover", () => {
 		expect(replies).toEqual([]);
 	});
 
+	it("opens at its top, however far the ask under it was scrolled", async () => {
+		const { client } = space([FIRST]);
+		const host = show(client, { selected: { id: "first", owner: ADA.id } });
+		expect(await screen.findByRole("heading", { name: "Question first?" })).toBeVisible();
+		const main = screen.getByRole("main");
+		main.scrollTop = 400;
+		host.cover(COVER);
+		expect(main.scrollTop).toBe(0);
+	});
+
 	it("brings back the ask that had opened by itself, though a newer one came meanwhile", async () => {
 		const user = userEvent.setup();
 		const { client, hear } = space([FIRST]);
@@ -215,7 +225,8 @@ describe("a host's cover", () => {
 		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeVisible();
 		host.cover(COVER);
 		expect(screen.getByText("You have 2 questions waiting for you")).toBeVisible();
-		expect(list()?.closest(".hidden")).not.toBeNull();
+		expect(list()).not.toBeNull();
+		expect(list()?.closest(".hidden")).toBeInstanceOf(HTMLElement);
 		expect(screen.getByRole("main")).not.toHaveClass("hidden");
 		cleanup();
 		const asked = show(client, { selected: { id: "first", owner: ADA.id } });
