@@ -326,6 +326,43 @@ describe("commenting on a review", () => {
 		},
 	);
 
+	it.each([
+		["starting past its first letter", "till returns 200", "still returns 200"],
+		["ending short of its last", "still returns 20", "still returns 200"],
+		["inside one word", "ppl", "applying"],
+		["by an apostrophe", "an't dra", "can't drain"],
+	])("quotes whole words of a selection %s", async (_, selected, quote) => {
+		const user = userEvent.setup();
+
+		const text =
+			"When applying an event fails, it can't drain and still returns 200, so Stripe stops.";
+
+		show({ ...review, prompt: { ...review.prompt, content: [{ type: "markdown", text }] } });
+		selectText(selected);
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		expect(screen.queryByRole("alert")).toBeNull();
+		await comment(user, "Why?");
+		await requestChanges(user);
+		expect(lastNote().on.quote).toBe(quote);
+	});
+
+	it.each(["200, so", "fails, it", "returns 200,"])(
+		"quotes a selection at the edges of words as it is: %s",
+		async (selected) => {
+			const user = userEvent.setup();
+
+			const text =
+				"When applying an event fails, it can't drain and still returns 200, so Stripe stops.";
+
+			show({ ...review, prompt: { ...review.prompt, content: [{ type: "markdown", text }] } });
+			selectText(selected);
+			await user.click(screen.getByRole("button", { name: "Comment" }));
+			await comment(user, "Why?");
+			await requestChanges(user);
+			expect(lastNote().on.quote).toBe(selected);
+		},
+	);
+
 	it("keeps a quote to the most words Loopback takes, ending where a word does", async () => {
 		const user = userEvent.setup();
 		const words = Array.from({ length: 240 }, (_, at) => `word${at}`).join(" ");

@@ -102,10 +102,49 @@ const wordsIn = (node: Node): string => {
 	return [...node.childNodes].map(wordsIn).join("");
 };
 
+/** Where a text's words are, in the reader's language. */
+const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+
 /**
- * The words selected in `block`, whitespace as a reader sees it (each run one space, none at the
- * ends), when the selection lies inside the block and nothing the inbox drew beside its words is in
- * it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
+ * The word of `node`'s text that the character at `offset` is in, by where it starts and ends there;
+ * `undefined` where the character is in none, or the node isn't text.
+ */
+const wordAround = (node: Node, offset: number) => {
+	if (node.nodeType !== node.TEXT_NODE) {
+		return undefined;
+	}
+
+	const at = WORDS.segment(node.textContent ?? "").containing(offset);
+
+	return at?.isWordLike === true
+		? { start: at.index, end: at.index + at.segment.length }
+		: undefined;
+};
+
+/**
+ * `range` with the words it starts and ends inside taken in whole: a drag that starts past the middle
+ * of a word's first letter leaves the letter out, as one that stops short of its last does.
+ */
+const wholeWords = (range: Range): Range => {
+	const whole = range.cloneRange();
+	const first = wordAround(range.startContainer, range.startOffset);
+	const last = wordAround(range.endContainer, range.endOffset - 1);
+
+	if (first !== undefined) {
+		whole.setStart(range.startContainer, first.start);
+	}
+
+	if (last !== undefined) {
+		whole.setEnd(range.endContainer, last.end);
+	}
+
+	return whole;
+};
+
+/**
+ * The words selected in `block`, each whole (`wholeWords`), whitespace as a reader sees it (each run one
+ * space, none at the ends), when the selection lies inside the block and nothing the inbox drew beside
+ * its words is in it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
  * nothing, which the block draws as a mark of its code point, is quoted as the character it is, so
  * the quote is the block's own words.
  */
@@ -126,7 +165,7 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 		}
 	}
 
-	const words = wordsIn(range.cloneContents()).replaceAll(/\s+/g, " ").trim();
+	const words = wordsIn(wholeWords(range).cloneContents()).replaceAll(/\s+/g, " ").trim();
 
 	return words === "" ? undefined : capped(words);
 };
