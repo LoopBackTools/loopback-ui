@@ -278,8 +278,9 @@ function Section({
 }
 
 /**
- * How many rows Recent lists while open, as DXI-0 and E40-0 draw it: its first four, the rest a
- * search away through Show all.
+ * How many closed asks Recent lists while open, as DXI-0 and E40-0 draw it: its first four, the rest a
+ * search away through Show all. What only tells the person something is above them, all of it, as no
+ * search of closed asks has it.
  */
 const RECENT_ROWS = 4;
 
@@ -363,6 +364,7 @@ export function AskList({
 	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, theirs, snoozed, recent } = sectionsOf(inbox, now);
+	const unread = recent.length - inbox.recent.length;
 
 	return (
 		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
@@ -392,8 +394,8 @@ export function AskList({
 				selected={selected}
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
-				shown={RECENT_ROWS}
-				footer={<ShowAll count={recent.length} />}
+				shown={unread + RECENT_ROWS}
+				footer={inbox.recent.length === 0 ? null : <ShowAll count={inbox.recent.length} />}
 			/>
 			<Unloaded />
 		</nav>

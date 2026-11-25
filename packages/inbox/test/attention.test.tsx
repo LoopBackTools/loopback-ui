@@ -181,6 +181,24 @@ describe("notifications", () => {
 		expect(Shown.made.map((note) => note.options.body)).toEqual(["Deployed"]);
 	});
 
+	it("counts and raises none for an update no one hears them on, as an auto-mode block's", () => {
+		looking(false);
+		const { rerender } = render(<Attention inbox={live()} />);
+		const { permissions } = update("u1", "Deployed");
+
+		rerender(
+			<Attention
+				inbox={live({
+					...update("u1", "Auto mode blocked: Bash"),
+					permissions: { ...permissions, askBack: false },
+				})}
+			/>,
+		);
+
+		expect(Shown.made).toEqual([]);
+		expect(document.title).toBe("Loopback");
+	});
+
 	it("takes a notification away once its ask no longer waits on the person", () => {
 		looking(false);
 		const { rerender } = render(<Attention inbox={live()} />);

@@ -294,6 +294,42 @@ describe("the sections", () => {
 		expect(screen.queryByText("Nothing needs you right now.")).toBeNull();
 	});
 
+	it("lists an update no one hears the person on, as an auto-mode block's, in Recent before what closed, every one of them", async () => {
+		const user = userEvent.setup();
+
+		const blocked = Array.from({ length: 6 }, (_, at) => ({
+			...update(`u-${at}`, `Auto mode blocked: ${at}`),
+			permissions: { ...update("u", "Blocked").permissions, askBack: false },
+		}));
+
+		show([...blocked], [shipped, landing]);
+		expect(screen.getByText("Nothing needs you right now.")).toBeVisible();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		await user.click(screen.getByRole("button", { name: /^Recent\s*8/ }));
+
+		for (const at of blocked.keys()) {
+			expect(row(`Auto mode blocked: ${at}`)).toBeVisible();
+		}
+
+		// What closed is after them, and Show all counts it alone, as that is what it shows.
+		expect(within(section("Recent")).getByRole("button", { name: "Show all 2" })).toBeVisible();
+	});
+
+	it("offers no Show all with nothing closed, only an update that tells the person something", async () => {
+		const user = userEvent.setup();
+		const { permissions } = live;
+		show([{ ...live, permissions: { ...permissions, askBack: false } }], []);
+		await user.click(screen.getByRole("button", { name: /^Recent\s*1/ }));
+		expect(row("Webhook retries are live")).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	it("lists an update shared with the person, who may only see it, where any update is", () => {
+		const { permissions } = live;
+		show([{ ...live, permissions: { ...permissions, askBack: false, dismiss: false } }], []);
+		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+	});
+
 	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
 		show([databases, postgres], []);
 		const name = "Which Postgres host should billing-api use in production?";

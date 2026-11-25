@@ -65,12 +65,22 @@ export const headline = (ask: Ask): string => {
 };
 
 /**
- * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
- * until it wakes, an update among them. What Your turn lists, the tab counts and notifies of, and
- * the inbox opens by itself, as the client's `needsYou` says too.
+ * Whether an ask only tells its owner of something no one hears them on: an update they can't ask back
+ * on, as an auto-mode block's, where someone an update is shared with may not for other reasons.
  */
-export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
-	ask.status === "awaiting_human" && !isSnoozed(ask, now);
+const isNotice = (ask: Ask): boolean =>
+	ask.kind === "update" &&
+	ask.status !== "closed" &&
+	!ask.permissions.askBack &&
+	ask.permissions.dismiss;
+
+/**
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
+ * until it wakes, an update among them, but not one that only tells them something (`isNotice`). What
+ * Your turn lists, the tab counts and notifies of, and the inbox opens by itself.
+ */
+export const needsYou = (ask: Ask, now: number): boolean =>
+	ask.status === "awaiting_human" && !isSnoozed(ask, now) && !isNotice(ask);
 
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
@@ -80,7 +90,7 @@ export interface Sections {
 	readonly theirs: ReadonlyArray<Ask>;
 	/** Those the person snoozed, until each wakes. */
 	readonly snoozed: ReadonlyArray<Ask>;
-	/** Closed asks. */
+	/** Closed asks, after those that only tell the person something, which wait in the open list unread. */
 	readonly recent: ReadonlyArray<Ask>;
 }
 
@@ -91,7 +101,7 @@ export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 		yours: awake.filter((ask) => needsYou(ask, now)),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
-		recent: inbox.recent,
+		recent: [...awake.filter(isNotice), ...inbox.recent],
 	};
 };
 
