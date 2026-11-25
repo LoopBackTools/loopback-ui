@@ -7,12 +7,12 @@ import type {
 	FollowUp,
 	ReviewAsk,
 } from "@loopbacktools/client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Types } from "effect";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
-import { isSaid, onProblem } from "./place.ts";
+import { blockNumber, isSaid, onProblem } from "./place.ts";
 import type { On } from "./place.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
@@ -353,9 +353,23 @@ const keptReview =
 		};
 	};
 
-/** A key for a new draft note, after those the draft has: `d1`, `d2`. */
-const nextKey = (notes: ReadonlyArray<DraftNote>): string =>
-	`d${notes.reduce((most, note) => Math.max(most, Number(/^d(\d+)$/.exec(note.key)?.[1] ?? 0)), 0) + 1}`;
+/** Whether a draft note is on a block, rather than the title, the summary or an answer. */
+const onBlock = (note: Pick<DraftNote, "on">): boolean => blockNumber(note.on) !== undefined;
+
+/**
+ * A key for a new draft note, after those the draft has: `d1`, `d2`; or, on anything but a block, `p1`,
+ * `p2`, as those are kept apart (`useReviewDraft`), where a page that doesn't know them numbers without
+ * them.
+ */
+const nextKey = (notes: ReadonlyArray<DraftNote>, on: On): string => {
+	const prefix = onBlock({ on }) ? "d" : "p";
+
+	const numbers = notes.map(({ key }) =>
+		key.startsWith(prefix) ? Number(/^\d+$/.exec(key.slice(1))?.[0] ?? 0) : 0,
+	);
+
+	return `${prefix}${Math.max(0, ...numbers) + 1}`;
+};
 
 /** The draft with `note`'s reply set to `reply`, or left out once it says nothing and resolves nothing. */
 const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
@@ -388,6 +402,10 @@ export interface ReviewDrafting {
  * it is sent: a reload, or the agent's next turn, loses none of it. When the agent sends a new
  * version, the draft moves to it, less the comments the new version can't hold (`keptOnVersion`).
  *
+ * Its comments on anything but a block are kept as a part of their own (`reviewParts`): a page from
+ * before they could be made reads the draft without them, and saves it whole, so kept within it they
+ * would be lost at its next key.
+ *
  * `add` starts a comment on a part of the review and gives its key; `write` and `drop` change and
  * remove it, and `place` moves it, as a pick of lines runs on. `reply` writes on a comment already
  * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
@@ -396,15 +414,40 @@ export interface ReviewDrafting {
  */
 export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	const { version } = ask;
-	const [kept, keep] = useDraft(useDraftKey(ask, "review"), keptReview(version), emptyAt(version));
 
-	const draft =
-		kept.version === version ? kept : keptOnVersion(kept, ask, contentAt(ask, kept.version));
+	const [kept, keepBlocks] = useDraft(
+		useDraftKey(ask, "review"),
+		keptReview(version),
+		emptyAt(version),
+	);
+
+	const [parts, keepParts] = useDraft(
+		useDraftKey(ask, "reviewParts"),
+		keptReview(version),
+		emptyAt(version),
+	);
+
+	// The same draft while nothing it is made of changes: what is drawn from it is placed once for it.
+	const draft = useMemo((): ReviewDraft => {
+		const here = (part: ReviewDraft) =>
+			part.version === ask.version ? part : keptOnVersion(part, ask, contentAt(ask, part.version));
+
+		const blocks = here(kept);
+
+		return { ...blocks, notes: [...blocks.notes, ...here(parts).notes] };
+	}, [ask, kept, parts]);
+
+	const keep = (next: ReviewDraft) => {
+		keepBlocks({ ...next, notes: next.notes.filter(onBlock) });
+		keepParts({ ...emptyAt(next.version), notes: next.notes.filter((note) => !onBlock(note)) });
+	};
 
 	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
 	// each version, and the move is kept in the browser at once.
 	const [dropped] = useState(() =>
-		kept.notes.filter((note) => !draft.notes.some((each) => each.key === note.key)),
+		[...kept.notes, ...parts.notes].filter(
+			(note) => !draft.notes.some((each) => each.key === note.key),
+		),
 	);
 
 	// The draft as the latest change left it, so several changes in one event build on each other.
@@ -415,7 +458,7 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	// No dependency list: it runs after every render, for one that brings a new version.
 	useEffect(() => {
 		// A draft kept on an earlier version is kept as the new version holds it.
-		if (kept.version !== version) {
+		if (kept.version !== version || parts.version !== version) {
 			keep(draft);
 		}
 	}, undefined);
@@ -428,7 +471,7 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	return {
 		draft,
 		add: (on) => {
-			const key = nextKey(latest.current.notes);
+			const key = nextKey(latest.current.notes, on);
 			change((was) => ({ ...was, notes: [...was.notes, { key, on, text: "" }] }));
 
 			return key;

@@ -419,6 +419,53 @@ describe("commenting on what isn't a block of a review", () => {
 		expect(lastNote()).toEqual({ on: { turn: 2, quote: "four minutes" }, text: "Is it?" });
 	});
 
+	it("keeps a comment drafted on the title, the summary and an answer when an older page saves over the draft", async () => {
+		const user = userEvent.setup();
+		const { unmount } = show(explained);
+
+		for (const [words, text] of [
+			["webhook retries", "On the title"],
+			["off the request", "On the summary"],
+			["four minutes", "On the answer"],
+		] as const) {
+			selectText(words);
+			await user.click(screen.getByRole("button", { name: "Comment" }));
+			await comment(user, text);
+		}
+
+		unmount();
+
+		// A page from before these could be made knows the draft as its blocks' comments alone, numbers
+		// them from d1, and saves it whole.
+		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at) ?? "");
+		const draft = kept.find((key) => key.endsWith(".reviewParts"))?.replace(/Parts$/, "");
+
+		localStorage.setItem(
+			draft ?? "",
+			JSON.stringify({
+				version: 1,
+				comment: "hello",
+				notes: [{ key: "d1", on: { block: 1 }, text: "On the block" }],
+				replies: [],
+			}),
+		);
+
+		show(explained);
+		await requestChanges(user);
+
+		expect(sent[0]?.reply).toEqual({
+			outcome: "changes_requested",
+			version: 1,
+			comment: "hello",
+			notes: [
+				{ on: { block: 1 }, text: "On the block" },
+				{ on: { block: "title", quote: "webhook retries" }, text: "On the title" },
+				{ on: { block: "summary", quote: "off the request" }, text: "On the summary" },
+				{ on: { turn: 2, quote: "four minutes" }, text: "On the answer" },
+			],
+		});
+	});
+
 	it("draws an earlier round's comment on an answer it can't find the words of under that round, Inline", () => {
 		localStorage.setItem("loopback.review.layout", "inline");
 
