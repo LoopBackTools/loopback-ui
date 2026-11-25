@@ -138,7 +138,7 @@ export function verdictOf(
 }
 
 /**
- * Why approving would lose something: a reply with words, which only a request for changes carries,
+ * Why approving would lose something: a reply with words, which an approval doesn't carry,
  * named as the dock names that move (`changes`: "Request changes" on a review, "Keep planning" on a
  * plan). Resolving goes without saying on an approval, which settles every comment.
  */

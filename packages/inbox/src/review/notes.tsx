@@ -664,7 +664,7 @@ function DraftCard({
  * now, with Reply and Resolve at its right, as BGS-0 draws it. In a column, as A48-0 and B6C-0 draw
  * it: Reply and Resolve under its turns, and while the person replies, its box, Resolve beside it,
  * and the card set brighter. Resolve shows once the agent has answered it; what the person writes
- * goes with their verdict. A card that only says what came back on the comment (`still`) has no
+ * goes with their verdict or Ask back. A card that only says what came back on the comment (`still`) has no
  * moves: they are on the comment's own card.
  */
 function SentCard({

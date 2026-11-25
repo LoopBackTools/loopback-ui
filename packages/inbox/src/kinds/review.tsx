@@ -362,7 +362,7 @@ export const useVerdicts = (
 		box,
 		changes,
 	}: {
-		/** The dock's box, which Ask back takes the person to while it is empty. */
+		/** The dock's box, which Ask back takes the person to while nothing is drafted. */
 		readonly box: RefObject<HTMLTextAreaElement | null>;
 		/** What the dock's request for changes is called: "Request changes", "Keep planning". */
 		readonly changes: string;
@@ -537,11 +537,11 @@ function ReviewDock(props: VerdictDockProps) {
  * A review: what the agent wants looked at, its comments, the thread so far, and the moves left.
  *
  * While it is the person's to answer, they comment on any part of it: words they select in markdown
- * (Comment, beside the selection), a line of code or of a diff by its number (Shift for a run of
+ * (Comment, beside the selection), lines of code or of a diff so too, or by a number (Shift for a run of
  * them), a spot on an image (in the smallest region holding it), a moment of a video ("Comment at
  * 0:42"), a node of a diagram, or a whole part from the keyboard. Each anchor is checked against its
  * block before its composer opens, and what stops it shows there. What they write is a draft, kept
- * in this browser until it goes with their verdict, and carried to a new version as far as it fits.
+ * in this browser until it goes with their verdict or Ask back, and carried to a new version as far as it fits.
  *
  * The comments are laid out as the person last chose, with the switch in the card's header:
  *
