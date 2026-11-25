@@ -128,7 +128,9 @@ const said = (reply: Reply, who: string): Said => {
 		case "read":
 			return { title: `${who} read this` };
 		case "follow_up":
-			return withBody(`${who} asked`, reply.question);
+			return hasWords(reply.question)
+				? withBody(`${who} asked`, reply.question)
+				: { title: `${who} asked back` };
 		case "dismissed":
 			return { title: `${who} dismissed this` };
 		case "unknown":
@@ -187,11 +189,11 @@ function Turn({
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
 }
 
-/** Whether a turn is a request for changes that said nothing beyond its comments. */
+/** Whether a turn is a request for changes, or a question back, that said nothing beyond its comments. */
 const onlyComments = (entry: Entry): boolean =>
 	entry.author === "human" &&
-	entry.reply.outcome === "changes_requested" &&
-	!hasWords(entry.reply.comment);
+	((entry.reply.outcome === "changes_requested" && !hasWords(entry.reply.comment)) ||
+		(entry.reply.outcome === "follow_up" && !hasWords(entry.reply.question)));
 
 /**
  * Whether the person's last turn asked the agent a question back: the one turn after which a board
@@ -206,8 +208,8 @@ const askedBack = (ask: KnownAsk): boolean =>
  * last: a question asked back, then the agent's answer under it, though the answer came with a
  * change to the ask. Then, while the agent owes an answer to a question the person asked back, that
  * it will answer here. Each turn is marked `data-turn`, the latest last, for the ask to open at.
- * Where a review's comments are drawn on it, `notesShown` leaves out a request for changes made of
- * comments alone. `cameBack` says what the agent's latest turn brought back beside its words, a
+ * Where a review's comments are drawn on it, `notesShown` leaves out a request for changes, or a
+ * question back, made of comments alone. `cameBack` says what the agent's latest turn brought back beside its words, a
  * review's comments it moved, in that turn: a turn that only moved them is drawn while it is the
  * latest, and an earlier one says only what it said.
  */

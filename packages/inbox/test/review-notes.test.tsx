@@ -249,6 +249,12 @@ const requestChanges = async (user: ReturnType<typeof userEvent.setup>) => {
 	await waitFor(() => expect(sent).toHaveLength(1));
 };
 
+/** Sends what is drafted with Ask back, and waits for it to go. */
+const askBack = async (user: ReturnType<typeof userEvent.setup>) => {
+	await user.click(screen.getByRole("button", { name: /Ask back/ }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+};
+
 /** The last note the person sent. */
 const lastNote = (): { readonly on: Anchor; readonly text: string } => {
 	const reply = sent.at(-1)?.reply;
@@ -632,6 +638,117 @@ describe("the review's dock", () => {
 			"Say what to change: a comment, a note, or a reply on a note.",
 		);
 		expect(sent).toHaveLength(0);
+	});
+});
+
+describe("asking back with comments", () => {
+	it("sends a comment on an image alone, with the box empty", async () => {
+		const user = userEvent.setup();
+		show();
+		const image = await screen.findByRole("img", { name: "The pricing page" });
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(100, 50, 400, 200),
+		);
+		await user.pointer({
+			keys: "[MouseLeft]",
+			target: image,
+			coords: { clientX: 228, clientY: 170 },
+		});
+		await comment(user, "Is this the new orange?");
+		await askBack(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			version: 1,
+			notes: [
+				{
+					on: { block: 4, point: { x: 0.32, y: 0.6 }, region: "3F:12" },
+					text: "Is this the new orange?",
+				},
+			],
+		});
+	});
+
+	it("sends comments on words and on a diff with the box's question", async () => {
+		const user = userEvent.setup();
+		show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Even if the queue is full?");
+		await user.click(screen.getByRole("button", { name: "Removed line 40" }));
+		await comment(user, "Why did this go?");
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "See these");
+		await askBack(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			question: "See these",
+			version: 1,
+			notes: [
+				{ on: { block: 1, quote: "and still returns 200" }, text: "Even if the queue is full?" },
+				{
+					on: { block: 3, lines: { start: 40, end: 40, side: "old" } },
+					text: "Why did this go?",
+				},
+			],
+		});
+		// What went is no draft any more, words and comments.
+		expect(screen.getByRole("textbox", { name: "Comment on the review" })).toHaveValue("");
+		expect(document.querySelector('[data-note="d1"]')).toBeNull();
+		expect(document.querySelector('[data-note="d2"]')).toBeNull();
+	});
+
+	it("sends a reply on a note and a note resolved", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Every time?");
+		await user.click(within(noteCard("n2")).getByRole("button", { name: "Resolve" }));
+		await askBack(user);
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			version: 2,
+			replies: [
+				{ note: "n1", text: "Every time?" },
+				{ note: "n2", resolved: true },
+			],
+		});
+	});
+
+	it("sends words alone with no version, as before", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Why a queue?");
+		await askBack(user);
+		expect(sent[0]?.reply).toEqual({ outcome: "follow_up", question: "Why a queue?" });
+	});
+
+	it("goes to the box with nothing written, sending nothing", async () => {
+		const user = userEvent.setup();
+		show();
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		expect(screen.getByRole("textbox", { name: "Comment on the review" })).toHaveFocus();
+		expect(sent).toHaveLength(0);
+	});
+
+	it("draws comments asked back with alone where they are, and not again in the thread", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+		show({
+			...withTheAgent,
+			thread: [
+				{
+					author: "human",
+					by: SAM,
+					at: minutesAgo(30),
+					reply: {
+						outcome: "follow_up",
+						version: 1,
+						notes: [{ on: { block: 1, quote: "and still returns 200" }, text: "Always?" }],
+					},
+				},
+			],
+		});
+		expect(within(noteCard("n1")).getByText("Always?")).toBeVisible();
+		expect(within(noteCard("n1")).getByText("With Claude Code")).toBeVisible();
+		expect(screen.queryByText(/asked/, { selector: "[data-turn] p" })).toBeNull();
 	});
 });
 

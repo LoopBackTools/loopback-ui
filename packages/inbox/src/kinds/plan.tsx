@@ -280,7 +280,7 @@ function PlanDock(props: VerdictDockProps) {
 	// theirs only to see, with no move: Ask back is greyed out, and nothing in the box is sent.
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && verdicts.worded;
+	const asking = mayAskBack && !decide && changing;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,

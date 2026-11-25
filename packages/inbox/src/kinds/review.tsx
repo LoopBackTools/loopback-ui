@@ -11,6 +11,7 @@ import type {
 	Approved,
 	Block,
 	ChangesRequested,
+	FollowUp,
 	NoteTree,
 	PermissionMode,
 	ReplyBody,
@@ -258,8 +259,8 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 	return files.length > 1 ? files.map((file) => file.path) : [];
 };
 
-/** A verdict as a reply's body is written: its notes and replies in lists of their own. */
-const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
+/** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
+const bodyOf = (verdict: Approved | ChangesRequested | FollowUp): ReplyBody => {
 	if (verdict.outcome === "approved") {
 		const { notes, ...rest } = verdict;
 		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
@@ -273,9 +274,9 @@ const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
 
 	const { notes, replies, ...rest } = verdict;
 
-	const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = {
-		...rest,
-	};
+	const body: Types.Mutable<
+		Extract<ReplyBody, { readonly outcome: "changes_requested" | "follow_up" }>
+	> = { ...rest };
 
 	if (notes !== undefined) {
 		body.notes = [...notes];
@@ -329,8 +330,8 @@ export interface VerdictDockProps {
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
  * was. `changing` says whether anything is drafted to go with a request for changes (a comment, a
  * reply, words in the box), which makes that request the main move, as A48-0 draws it; `count` is how
- * many comments and replies go with it. Ask back sends the box as a question, or with the box empty,
- * goes to it. After a verdict or a dismissal that went, the draft is let go.
+ * many comments and replies go with it. Ask back sends the same, with the box's words as a question,
+ * or with nothing drafted goes to the box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
 	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
@@ -349,7 +350,10 @@ export const useVerdicts = (
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
 
-	const decide = (verdict: Approved | ChangesRequested) => {
+	const decide = (
+		verdict: Approved | ChangesRequested | FollowUp,
+		as: string = verdict.outcome,
+	) => {
 		const stopped =
 			(verdict.outcome === "approved" ? approvalProblem(draft.draft, changes) : null) ??
 			verdictProblem(ask.prompt.content, tree, verdict);
@@ -360,7 +364,7 @@ export const useVerdicts = (
 			return;
 		}
 
-		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
+		void send(as, bodyOf(verdict)).then((went) => {
 			if (went) {
 				draft.clear();
 			}
@@ -371,8 +375,6 @@ export const useVerdicts = (
 		sending,
 		busy: sending !== null,
 		error,
-		/** Whether the box has words to ask back with. */
-		worded: drafted.comment !== undefined,
 		changing: count > 0 || drafted.comment !== undefined,
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
@@ -380,19 +382,13 @@ export const useVerdicts = (
 			decide({ ...verdictOf(draft.draft, "approved"), ...extra }),
 		requestChanges: () => decide(verdictOf(draft.draft, "changes_requested")),
 		askBack: () => {
-			const words = draft.draft.comment.trim();
-
-			if (words === "") {
+			if (count === 0 && drafted.comment === undefined) {
 				box.current?.focus();
 
 				return;
 			}
 
-			void send("ask", { outcome: "follow_up", question: words }).then((went) => {
-				if (went) {
-					draft.comment("");
-				}
-			});
+			decide(verdictOf(draft.draft, "follow_up"), "ask");
 		},
 		dismiss: () =>
 			void send("dismiss", { outcome: "dismissed" }).then((went) => {
@@ -451,7 +447,7 @@ function ReviewDock(props: VerdictDockProps) {
 	const { sending, busy, changing, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && verdicts.worded;
+	const asking = mayAskBack && !decide && changing;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
@@ -665,9 +661,9 @@ export function Commented({
 	const live = ask.status === "awaiting_human";
 	// While it is the agent's move: Dismiss, for a review whose agent has gone.
 	const waitingDock = useWaitingDock(ask, onReplied);
-	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
-	// has nothing to comment on, only the dock's box to ask back with, and on a plan, which a hook
-	// opened, not even that: it is theirs only to see, its Ask back greyed out.
+	// Someone the review is shared with who can't give a verdict (`useMoves`) has nothing to comment on,
+	// only the dock's box to ask back with, and on a plan, which a hook opened, not even that: it is
+	// theirs only to see, its Ask back greyed out.
 	const { decide } = useMoves(ask);
 	const commenting = live && decide;
 	const snapshotId = useId();

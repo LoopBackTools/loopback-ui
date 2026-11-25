@@ -688,7 +688,7 @@ function SentCard({
 	const now = useNow();
 	const [first, ...turns] = note.turns;
 	const author = first?.author === "human" ? first.by : undefined;
-	// A reply goes only with a request for changes: someone who can't give one has nothing to write.
+	// Someone who can't give a verdict has the dock's box to ask back with, and nothing to write here.
 	const { decide } = useMoves(ask);
 	const live = !still && ask.status === "awaiting_human" && decide;
 	const reply = draft.draft.replies.find((each) => each.note === note.id);

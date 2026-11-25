@@ -1,5 +1,12 @@
 import { anchorProblem, contentAt, hasWords, listNotes } from "@loopbacktools/client";
-import type { Anchor, Approved, Block, ChangesRequested, ReviewAsk } from "@loopbacktools/client";
+import type {
+	Anchor,
+	Approved,
+	Block,
+	ChangesRequested,
+	FollowUp,
+	ReviewAsk,
+} from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Types } from "effect";
 import { useDraft, useDraftKey } from "../drafts.ts";
@@ -41,21 +48,20 @@ const emptyAt = (version: number): ReviewDraft => ({
 });
 
 /**
- * The verdict the draft makes with `outcome`: its comment, its notes and, asking for changes, its
+ * The verdict the draft makes with `outcome`, or the question back: the box's words (a verdict's
+ * comment, a question back's question), its notes and, asking for changes or asking back, its
  * replies, each with its words trimmed, and every part with nothing in it left out (a reply goes
  * with words or resolved, or not at all). An approval carries no replies: it closes the review, and
- * every comment with it.
+ * every comment with it. A question back names the version only with notes or replies, which are on
+ * it, as the contract has it.
  */
 export function verdictOf(draft: ReviewDraft, outcome: "approved"): Approved;
 export function verdictOf(draft: ReviewDraft, outcome: "changes_requested"): ChangesRequested;
+export function verdictOf(draft: ReviewDraft, outcome: "follow_up"): FollowUp;
 export function verdictOf(
 	draft: ReviewDraft,
-	outcome: "approved" | "changes_requested",
-): Approved | ChangesRequested;
-export function verdictOf(
-	draft: ReviewDraft,
-	outcome: "approved" | "changes_requested",
-): Approved | ChangesRequested {
+	outcome: "approved" | "changes_requested" | "follow_up",
+): Approved | ChangesRequested | FollowUp {
 	const comment = draft.comment.trim();
 
 	const notes = draft.notes
@@ -99,6 +105,28 @@ export function verdictOf(
 
 		return [kept];
 	});
+
+	if (outcome === "follow_up") {
+		const asked: Types.Mutable<FollowUp> = { outcome };
+
+		if (comment !== "") {
+			asked.question = comment;
+		}
+
+		if (notes.length !== 0 || replies.length !== 0) {
+			asked.version = draft.version;
+		}
+
+		if (notes.length !== 0) {
+			asked.notes = notes;
+		}
+
+		if (replies.length !== 0) {
+			asked.replies = replies;
+		}
+
+		return asked;
+	}
 
 	const verdict: Types.Mutable<ChangesRequested> = { outcome, ...said };
 

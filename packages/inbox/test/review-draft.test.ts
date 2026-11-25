@@ -48,6 +48,39 @@ describe("a review's verdict, from the draft", () => {
 			notes: [{ on: n1.on, text: n1.text }],
 		}));
 
+	it("asks back with the box's words, the notes and the replies, naming their version", () =>
+		expect(
+			verdictOf(
+				draft({
+					comment: " Why a queue? ",
+					notes: [n1],
+					replies: [{ note: "n2", text: "", resolved: true }],
+				}),
+				"follow_up",
+			),
+		).toEqual({
+			outcome: "follow_up",
+			question: "Why a queue?",
+			version: 1,
+			notes: [{ on: n1.on, text: n1.text }],
+			replies: [{ note: "n2", resolved: true }],
+		}));
+
+	it("asks back with words alone, or comments alone", () => {
+		expect(verdictOf(draft({ comment: "Why a queue?" }), "follow_up")).toEqual({
+			outcome: "follow_up",
+			question: "Why a queue?",
+		});
+		expect(verdictOf(draft({ notes: [n1] }), "follow_up")).toEqual({
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: n1.on, text: n1.text }],
+		});
+		expect(
+			verdictOf(draft({ replies: [{ note: "n2", text: "Why?", resolved: false }] }), "follow_up"),
+		).toEqual({ outcome: "follow_up", version: 1, replies: [{ note: "n2", text: "Why?" }] });
+	});
+
 	it("leaves out a note, a reply and a comment with nothing in them", () =>
 		expect(
 			verdictOf(

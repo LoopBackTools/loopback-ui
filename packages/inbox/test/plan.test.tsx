@@ -424,6 +424,21 @@ describe("a plan's approval", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("asks back with a comment alone", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		selectText("keep it for 30 days");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Why 30?");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "keep it for 30 days" }, text: "Why 30?" }],
+		});
+	});
+
 	it("asks back with what is written", async () => {
 		const user = userEvent.setup();
 		show(plan);
