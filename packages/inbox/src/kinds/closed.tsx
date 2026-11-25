@@ -9,7 +9,7 @@ import { endingOf, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts
 import type { KnownAsk } from "../asks.ts";
 import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
-import { PutAway, TellAsk, useClient } from "../context.tsx";
+import { PutAway, TellAsk, useClient, WalledContext, wallOver } from "../context.tsx";
 import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
@@ -66,6 +66,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	const home = use(PutAway);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
+	const walled = wallOver(use(WalledContext), ask) !== null;
 	const archived = ask.archivedAt !== undefined;
 	const move = archived ? "Unarchive" : "Archive";
 
@@ -92,6 +93,11 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 		const failure = Cause.squash(exit.cause);
 		setFailed(failure instanceof Error ? failure.message : "no reason given");
 	};
+
+	// Nothing moves on a walled ask.
+	if (walled) {
+		return null;
+	}
 
 	return (
 		<>

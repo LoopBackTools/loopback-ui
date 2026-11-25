@@ -106,9 +106,9 @@ function FoldButton({
  * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
  * on the rail. On a phone the list and the ask take the screen in turn.
  *
- * `walled` is the host's wall over the workspace's replies while it is past its plan's limit
- * (`Walled`): every ask's dock draws its line, and Subscribe where it offers one, in place of its
- * box and moves, and nothing says an agent waits. A new `walled`, or none, puts each back, the dock
+ * `walled` is the host's wall over the workspace's asks, or one person's, while they are paused at a
+ * plan's limit (`Walled`): each such ask's dock draws its line, and Subscribe where it offers one, in
+ * place of its box and moves, it offers no snooze or archive, and nothing says an agent waits. A new `walled`, or none, puts each back, the dock
  * with whatever the person wrote in it.
  */
 export function Inbox({

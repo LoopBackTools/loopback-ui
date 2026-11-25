@@ -7,7 +7,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useId, useRef, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
-import { PutAway, useClient } from "./context.tsx";
+import { PutAway, useClient, WalledContext, wallOver } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
@@ -519,6 +519,7 @@ function SnoozeSheet({ until, note, moves }: Parts) {
  * home: on a phone the list, on a wide screen the list beside whatever the home opens by itself.
  */
 export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
+	const walled = wallOver(use(WalledContext), ask) !== null;
 	const wide = useWide();
 	const me = useMe();
 	const now = useNow([ask]);
@@ -535,6 +536,11 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	}
 
 	const parts: Parts = { ...said, moves };
+
+	// Nothing moves on a walled ask.
+	if (walled) {
+		return null;
+	}
 
 	return wide ? <SnoozeMenu {...parts} /> : <SnoozeSheet {...parts} />;
 }

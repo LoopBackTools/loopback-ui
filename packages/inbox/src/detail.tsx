@@ -15,7 +15,14 @@ import {
 import type { ReactNode } from "react";
 import { askKey, isPermission, isPlan, turnOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { FocusTaken, ShownAsk, useClient, useNavigation, WalledContext } from "./context.tsx";
+import {
+	FocusTaken,
+	ShownAsk,
+	useClient,
+	useNavigation,
+	WalledContext,
+	wallOver,
+} from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
@@ -170,18 +177,22 @@ export function AskDetail({
 	/** Called once a reply is sent: the inbox moves on to whatever is next. */
 	readonly onReplied?: () => void;
 }) {
-	if (ask.kind === "unknown") {
-		return <CannotShow ask={ask} onReplied={onReplied} newer />;
-	}
+	const walled = wallOver(use(WalledContext), ask);
 
 	return (
-		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
-			<KeptFailure>
-				<ShownAsk value={ask}>
-					<ByKind ask={ask} onReplied={onReplied} />
-				</ShownAsk>
-			</KeptFailure>
-		</Drawable>
+		<WalledContext value={walled}>
+			{ask.kind === "unknown" ? (
+				<CannotShow ask={ask} onReplied={onReplied} newer />
+			) : (
+				<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
+					<KeptFailure>
+						<ShownAsk value={ask}>
+							<ByKind ask={ask} onReplied={onReplied} />
+						</ShownAsk>
+					</KeptFailure>
+				</Drawable>
+			)}
+		</WalledContext>
 	);
 }
 

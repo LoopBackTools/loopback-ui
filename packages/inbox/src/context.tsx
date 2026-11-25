@@ -92,12 +92,14 @@ export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 export const PutAway = createContext<() => void>(() => {});
 
 /**
- * A workspace past its plan's limit, as its host says: Loopback refuses every agent's call there, so
- * no agent could collect a reply, and the inbox sends none, nor says that an agent waits for one. Its
- * asks otherwise read, snooze and wake as ever, and what the person writes, picks or comments on is
+ * Asks paused at a plan's limit, as the host says: Loopback takes no move on one, the person's or an
+ * agent's, so the inbox offers none, a snooze or an archive among them, nor says that an agent waits.
+ * They otherwise read and are searched as ever, and what the person writes, picks or comments on is
  * kept for when the wall lifts.
  */
 export interface Walled {
+	/** Whose asks are paused, by their owner's id, as a person past their own limit: everyone's, when absent. */
+	readonly owner?: string;
 	/** The host's own words on the limit, its plan and when it resets, drawn as given. */
 	readonly line: string;
 	/**
@@ -108,11 +110,16 @@ export interface Walled {
 }
 
 /**
- * The wall over the workspace's replies, as `Inbox` is given it: every dock's box and moves give way
- * to its line, ⌘↵ presses nothing, and nothing is sent; and nothing says an agent waits (`useWaiting`),
- * on the open ask or in the list. `null` where there is none, as outside an `Inbox`.
+ * The wall over the workspace's asks, as `Inbox` is given it, and, within an open ask, over that ask
+ * (`wallOver`): its dock's box and moves give way to its line, it offers no snooze or archive, ⌘↵
+ * presses nothing, and nothing is sent; and nothing says an agent waits (`useWaiting`), on the open ask
+ * or in the list. `null` where there is none, as outside an `Inbox`.
  */
 export const WalledContext = createContext<Walled | null>(null);
+
+/** The wall, as it stands over one ask: none over an ask of someone's it doesn't hold. */
+export const wallOver = (walled: Walled | null, ask: Pick<Ask, "owner">): Walled | null =>
+	walled === null || (walled.owner !== undefined && walled.owner !== ask.owner) ? null : walled;
 
 /**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it

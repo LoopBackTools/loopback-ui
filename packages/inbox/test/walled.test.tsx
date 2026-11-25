@@ -299,24 +299,36 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		expect(within(dock()).getByText(LINE)).toBeVisible();
 	});
 
-	it("snoozes, and wakes, while walled", async () => {
-		const user = userEvent.setup();
-		const { snoozes, replies } = show(ask, { line: LINE, onSubscribe: () => {} });
+	it("offers no snooze, nor waking a snoozed one, until the wall lifts", async () => {
+		const { snoozes, wall: to } = show(ask, { line: LINE, onSubscribe: () => {} });
 		await opened();
 		expect(within(dock()).getByText(LINE)).toBeVisible();
-		await user.click(screen.getByRole("button", { name: "Snooze" }));
-		await user.click(await screen.findByRole("menuitem", { name: /^In an hour/ }));
-		await waitFor(() => expect(snoozes).toEqual([{ ask: ask.id, until: expect.any(String) }]));
+		expect(screen.queryByRole("button", { name: "Snooze" })).toBeNull();
+		to(undefined);
+		expect(await screen.findByRole("button", { name: "Snooze" })).toBeVisible();
 		cleanup();
 
 		const snoozed = { ...ask, snoozedUntil: new Date(Date.now() + 3_600_000).toISOString() };
 		const again = show(snoozed, { line: LINE, onSubscribe: () => {} });
 		await opened();
+		expect(screen.queryByRole("button", { name: /^Until / })).toBeNull();
+		again.wall(undefined);
+		expect(await screen.findByRole("button", { name: /^Until / })).toBeVisible();
+		expect([...snoozes, ...again.snoozes]).toEqual([]);
+	});
+
+	it("keeps its moves where the wall is over another person's asks alone", async () => {
+		show(ask, { line: LINE, owner: "person-2" });
+		await opened();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.getByRole("button", { name: "Snooze" })).toBeVisible();
+		expect(replyMoves()).not.toHaveLength(0);
+		cleanup();
+
+		show(ask, { line: LINE, owner: ADA.id });
+		await opened();
 		expect(within(dock()).getByText(LINE)).toBeVisible();
-		await user.click(screen.getByRole("button", { name: /^Until / }));
-		await user.click((await screen.findAllByRole("menuitem"))[0]!);
-		await waitFor(() => expect(again.snoozes).toEqual([{ ask: ask.id, until: null }]));
-		expect([...replies, ...again.replies]).toEqual([]);
+		expect(replyMoves()).toHaveLength(0);
 	});
 
 	it("keeps what the person wrote while walled, and gives the moves back with it once the wall lifts", async () => {
@@ -427,6 +439,27 @@ describe("a walled workspace's review", () => {
 		expect(
 			within(screen.getByRole("dialog", { name: "Comments" })).getByText("A week is too short."),
 		).toBeVisible();
+	});
+});
+
+describe("a walled workspace's closed ask", () => {
+	const closed: Ask = {
+		...question,
+		id: "done",
+		status: "closed",
+		closedAt: at,
+		thread: [{ author: "human", reply: { outcome: "dismissed" }, by: ADA, at }],
+	};
+
+	it.each([
+		["Archive", closed],
+		["Unarchive", { ...closed, archivedAt: at }],
+	] as const)("offers no %s until the wall lifts", async (move, ask) => {
+		const { wall } = show(ask, { line: LINE });
+		await opened();
+		expect(screen.queryByRole("button", { name: move })).toBeNull();
+		wall(undefined);
+		expect(await screen.findByRole("button", { name: move })).toBeVisible();
 	});
 });
 
@@ -580,23 +613,11 @@ describe("that an agent waits, while the workspace is walled", () => {
 		expect(orange()).toHaveLength(0);
 	});
 
-	it("isn't said where the person snoozes it, on a wide screen or a phone", async () => {
-		const user = userEvent.setup();
-		show(question, wall);
+	it("is said of an ask the wall isn't over, in the list and on the ask", async () => {
+		show(question, { ...wall, owner: "person-2" });
 		await opened();
-		await user.click(screen.getByRole("button", { name: "Snooze" }));
-		expect(await screen.findByRole("menuitem", { name: /^In an hour/ })).toBeVisible();
-		expect(document.body.textContent).not.toMatch(WAITS);
-		expect(orange()).toHaveLength(0);
-		cleanup();
-
-		phone();
-		show(question, wall);
-		await opened();
-		await user.click(screen.getByRole("button", { name: "Snooze" }));
-		expect(await screen.findByText(/^Tomorrow morning/)).toBeVisible();
-		expect(document.body.textContent).not.toMatch(WAITS);
-		expect(orange()).toHaveLength(0);
+		expect(document.body.textContent).toMatch(WAITS);
+		expect(row(question).querySelectorAll('[class*="loopback-waiting"]')).not.toHaveLength(0);
 	});
 
 	it("isn't drawn on the rail, nor said by its tooltip", async () => {
