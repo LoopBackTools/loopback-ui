@@ -1151,14 +1151,14 @@ export function Commented({
 	};
 
 	// A closed review draws no thread, so its comments on the agent's answers are drawn after the rest.
-	const onAnswers = drawnClosed ? comments.filter((each) => isSaid(each.on)) : [];
+	const onAnswers = drawnClosed ? comments.filter((each) => each.sits && isSaid(each.on)) : [];
 
 	// Inline, an earlier round's comments whose words the version shown no longer has, by round.
 	const gone = new Map<number, Array<Placed>>();
 
 	if (mode === "inline") {
 		for (const each of comments) {
-			if (!each.sits && !isSaid(each.on)) {
+			if (!each.sits) {
 				gone.set(each.round, [...(gone.get(each.round) ?? []), each]);
 			}
 		}

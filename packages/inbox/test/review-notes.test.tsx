@@ -419,6 +419,37 @@ describe("commenting on what isn't a block of a review", () => {
 		expect(lastNote()).toEqual({ on: { turn: 2, quote: "four minutes" }, text: "Is it?" });
 	});
 
+	it("draws an earlier round's comment on an answer it can't find the words of under that round, Inline", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show({
+			...explained,
+			version: 2,
+			thread: [
+				...explained.thread,
+				{
+					author: "human",
+					by: SAM,
+					at: minutesAgo(9),
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on: { turn: 2, quote: "ten minutes" }, text: "Is it ten?" }],
+					},
+				},
+				{
+					author: "agent",
+					at: minutesAgo(8),
+					notes: [{ id: "n1", reply: "Four." }],
+					replaced: { kind: "review", version: 1, prompt: explained.prompt },
+				},
+			],
+		});
+
+		expect(screen.getByRole("heading", { name: "On round 1" })).toBeVisible();
+		expect(drawnAt("n1")).toBeUndefined();
+	});
+
 	it("lists comments sent on each beside the review, in the order it reads", () => {
 		show(commentedThrough);
 
