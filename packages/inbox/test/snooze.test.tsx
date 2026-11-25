@@ -551,6 +551,78 @@ describe("after a snooze", () => {
 	});
 });
 
+describe("after a move that closes an ask", () => {
+	it("says All done once the last ask is answered, before the feed hears of it", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		const at = new Date(WEDNESDAY.getTime() + 1000).toISOString();
+
+		const closed: QuestionAsk = {
+			...ask,
+			status: "closed",
+			waiting: false,
+			updatedAt: at,
+			closedAt: at,
+			thread: [{ author: "human", by: ME, at, reply: { outcome: "dismissed" } }],
+		};
+
+		answers.set("POST /asks/q1/reply", () => Response.json(closed));
+		const inbox = feed(live(ask));
+		showInbox(inbox, null);
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.getByText("All done")).toBeVisible();
+		act(() =>
+			Effect.runSync(
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [closed],
+					heard: new Map(),
+				}),
+			),
+		);
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+
+	it("opens an ask asked back on again once the agent answers it", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		const ask = postgres(WEDNESDAY);
+		const at = new Date(WEDNESDAY.getTime() + 1000).toISOString();
+
+		const asked: QuestionAsk = {
+			...ask,
+			status: "awaiting_agent",
+			waiting: false,
+			updatedAt: at,
+			thread: [
+				{ author: "human", by: ME, at, reply: { outcome: "follow_up", question: "Why Neon?" } },
+			],
+		};
+
+		answers.set("POST /asks/q1/reply", () => Response.json(asked));
+		const inbox = feed(live(ask));
+		showInbox(inbox, null);
+		await screen.findByRole("heading", { level: 1 });
+		await user.type(screen.getByRole("textbox", { name: "Your answer" }), "Why Neon?");
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(screen.getByText("All done")).toBeVisible();
+		// The agent's answer is the first the feed hears of it: the turn between came and went unheard.
+		hears(inbox, {
+			...ask,
+			updatedAt: new Date(WEDNESDAY.getTime() + 2000).toISOString(),
+			thread: [...asked.thread, { author: "agent", at, message: "It branches." }],
+		});
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+	});
+});
+
 describe("a snoozed ask", () => {
 	it("never opens, counts or notifies a snoozed ask", async () => {
 		vi.setSystemTime(WEDNESDAY);

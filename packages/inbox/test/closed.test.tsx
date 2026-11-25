@@ -11,6 +11,7 @@ import type {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
@@ -440,7 +441,63 @@ describe("a closed ask", () => {
 });
 
 describe("archiving", () => {
-	it("archives a closed ask, keeps it open, and offers Unarchive", async () => {
+	it("goes back to the inbox's home, All done with nothing else open, and to what needs them otherwise", async () => {
+		const user = userEvent.setup();
+		const archivedAt = new Date().toISOString();
+		answers.set("POST /asks/q9/archive", () => Response.json({ ...answered, archivedAt }));
+		const moved: Array<AskRef | null> = [];
+
+		function Navigated() {
+			const [selected, setSelected] = useState<AskRef | null>({ id: "q9", owner: ME.id });
+
+			return (
+				<Inbox
+					selected={selected}
+					onSelect={(ask) => {
+						moved.push(ask);
+						setSelected(ask);
+					}}
+					hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+				/>
+			);
+		}
+
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([answered]))}>
+				<div style={{ height: 600 }}>
+					<Navigated />
+				</div>
+			</Host>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+
+	it("stays on the ask, saying why, where the archive didn't go", async () => {
+		const user = userEvent.setup();
+		answers.set("POST /asks/q9/archive", () =>
+			Response.json({ code: "server.error", message: "Try again." }, { status: 500 }),
+		);
+		const moved = vi.fn();
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([answered]))}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selected={{ id: "q9", owner: ME.id }}
+						onSelect={moved}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+					/>
+				</div>
+			</Host>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("It was not archived");
+		expect(moved).not.toHaveBeenCalled();
+	});
+
+	it("shows an archived ask as archived wherever it is still open, and offers Unarchive", async () => {
 		const user = userEvent.setup();
 		const archivedAt = new Date().toISOString();
 		answers.set("POST /asks/q9/archive", () => Response.json({ ...answered, archivedAt }));

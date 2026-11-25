@@ -84,11 +84,12 @@ export const ShownAsk = createContext<KnownAsk | null>(null);
 export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 
 /**
- * Takes the person back to the inbox's home once Loopback has snoozed the ask on screen, as `Inbox`
- * keeps it: through the host's navigation, as the phone's way back goes, the ask just snoozed kept
- * from opening there by itself. Outside an `Inbox`, nothing takes it.
+ * Takes the person back to the inbox's home once they have put the ask on screen away, snoozed or
+ * archived, and Loopback has it, as `Inbox` keeps it: through the host's navigation, as the phone's
+ * way back goes, the ask put away kept from opening there by itself. Outside an `Inbox`, nothing takes
+ * it.
  */
-export const SnoozedHome = createContext<(ask: AskRef) => void>(() => {});
+export const PutAway = createContext<() => void>(() => {});
 
 /**
  * A workspace past its plan's limit, as its host says: Loopback refuses every agent's call there, so

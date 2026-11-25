@@ -7,7 +7,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useId, useRef, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
-import { SnoozedHome, useClient } from "./context.tsx";
+import { PutAway, useClient } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
@@ -117,12 +117,12 @@ interface Moves {
 
 /**
  * Snoozes and wakes `ask`. A snooze that went takes the person back to the inbox's home
- * (`SnoozedHome`), however they snoozed it; one that failed leaves them on the ask, saying why. A
+ * (`PutAway`), however they snoozed it; one that failed leaves them on the ask, saying why. A
  * wake leaves them where they are, the card showing the ask awake as the inbox's feeds hear of it.
  */
 const useMoves = (ask: KnownAsk): Moves => {
 	const client = useClient();
-	const home = use(SnoozedHome);
+	const home = use(PutAway);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 
@@ -151,7 +151,7 @@ const useMoves = (ask: KnownAsk): Moves => {
 			const went = await run(client.snooze(ask, until.toISOString()), "snoozed");
 
 			if (went) {
-				home(ask);
+				home();
 			}
 
 			return went;

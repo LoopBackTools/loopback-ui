@@ -9,7 +9,7 @@ import { endingOf, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts
 import type { KnownAsk } from "../asks.ts";
 import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
-import { TellAsk, useClient } from "../context.tsx";
+import { PutAway, TellAsk, useClient } from "../context.tsx";
 import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
@@ -54,14 +54,16 @@ function ArchiveIcon() {
 
 /**
  * Archive, or Unarchive once the person has archived the ask, at the far right of a closed ask's
- * header, as DXI-0, E40-0 and EJ6-0 draw it; on a phone, its box alone. The ask the call answers
- * with is told to the card (`TellAsk`), so the ask stays open as it now is, though archiving takes
- * it out of Recent and out of everything the inbox's feeds hold. Where the call fails, it says so
- * beside the button.
+ * header, as DXI-0, E40-0 and EJ6-0 draw it; on a phone, its box alone. Once archived, the person is
+ * back at the inbox's home (`PutAway`), as after a snooze; an unarchive leaves them on the ask. The
+ * ask the call answers with is told to the card (`TellAsk`), so where it is still open it is drawn as
+ * it now is, though archiving takes it out of Recent and out of everything the inbox's feeds hold.
+ * Where the call fails, it says so beside the button.
  */
 export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	const client = useClient();
 	const tell = use(TellAsk);
+	const home = use(PutAway);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 	const archived = ask.archivedAt !== undefined;
@@ -79,6 +81,10 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 
 		if (Exit.isSuccess(exit)) {
 			tell(exit.value);
+
+			if (!archived) {
+				home();
+			}
 
 			return;
 		}
