@@ -326,6 +326,10 @@ const selectText = (words: string) => {
 const moves = () =>
 	screen.getAllByRole("button").map((button) => button.textContent.replaceAll(/Ctrl|[⌘↵]/g, ""));
 
+/** The dock's moves, in the order they are drawn. */
+const dock = () =>
+	moves().filter((words) => /^(?:Approve|Keep planning|Ask back|Dismiss)$/.test(words));
+
 describe("a plan's approval", () => {
 	it("approves with the mode chosen beside Approve", async () => {
 		const user = userEvent.setup();
@@ -421,6 +425,29 @@ describe("a plan's approval", () => {
 		expect(sent.map((each) => each.reply)).toEqual([
 			{ outcome: "approved", version: 1, mode: "acceptEdits" },
 		]);
+	});
+
+	it("keeps planning with ⌘↵ with a comment drafted and no words in the box, its moves where they were", async () => {
+		const user = userEvent.setup();
+		show(plan);
+
+		const order = ["Approve", "Keep planning", "Ask back", "Dismiss"];
+		expect(dock()).toEqual(order);
+		selectText("keep it for 30 days");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Keep them for good.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		expect(dock()).toEqual(order);
+		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
+			"aria-keyshortcuts",
+			"Meta+Enter Control+Enter",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "changes_requested",
+			notes: [{ text: "Keep them for good." }],
+		});
 	});
 
 	it("comments on the plan's words, as on a review's, and keeps planning with the comment", async () => {

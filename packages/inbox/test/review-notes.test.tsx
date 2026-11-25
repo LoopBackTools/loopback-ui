@@ -653,6 +653,34 @@ describe("the review's dock", () => {
 		});
 	});
 
+	it("asks for changes with ⌘↵ with a comment drafted and no words in the box", async () => {
+		const user = userEvent.setup();
+		show();
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ text: "Does Stripe still get its 200?" }],
+		});
+	});
+
+	it("draws its moves Approve, Request changes, Ask back, Dismiss, whatever is drafted", async () => {
+		const user = userEvent.setup();
+		show();
+		const order = ["Approve", "Request changes", "Ask back", "Dismiss"];
+		expect(moves()).toEqual(order);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "And");
+		expect(moves()).toEqual(order);
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		expect(moves()).toEqual(order);
+	});
+
 	it("replies on one note and resolves another in one request", async () => {
 		const user = userEvent.setup();
 		show(answered);

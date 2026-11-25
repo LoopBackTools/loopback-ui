@@ -328,8 +328,9 @@ export const useRecentOpen = () => useFold("loopback.recent", false);
 
 /**
  * Whether the Waiting on the agent section is open. Closed on every visit, however it was left on the
- * last: those asks are the agent's move, not the person's, so they stay a click away and the list holds
- * only what needs them.
+ * last, and through one as the person leaves it, whatever takes the list's place meanwhile, so the inbox
+ * holds it: those asks are the agent's move, not the person's, so they stay a click away and the list
+ * holds only what needs them.
  */
 export const useTheirsOpen = () => {
 	const [open, setOpen] = useState(false);

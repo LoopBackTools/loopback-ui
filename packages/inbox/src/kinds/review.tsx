@@ -302,6 +302,9 @@ const keyedOf = (count: number, comment: string | undefined): "approve" | "chang
 	return count > 0 ? "changes" : "approve";
 };
 
+/** What ⌘↵ does with words in the box: nothing, and nothing of the browser's on a button in focus. */
+export const takeKeys = (): void => {};
+
 /** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
 const bodyOf = (verdict: Approved | ChangesRequested | FollowUp): ReplyBody => {
 	if (verdict.outcome === "approved") {
@@ -496,7 +499,7 @@ function ReviewDock(props: VerdictDockProps) {
 	const asking = mayAskBack && !decide && drafted;
 	const keys = { approve: () => approve(), changes: requestChanges };
 	useSendKey(
-		decide ? (keyed === null ? null : keys[keyed]) : asking ? verdicts.askBack : null,
+		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
@@ -540,7 +543,7 @@ function ReviewDock(props: VerdictDockProps) {
 						onChange={draft.comment}
 						disabled={busy}
 					/>
-					<Keyless said={decide && keyed === null} />
+					<Keyless said={decide && keyed === null && mode !== "phone"} />
 				</>
 			}
 		>

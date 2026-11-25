@@ -22,17 +22,18 @@ import type { InboxClient, InboxNavigation, SearchFrom, SearchState, Walled } fr
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
+	SIDEBAR,
 	focusOf,
 	listWidthIn,
 	nextAfter,
 	onlyMine,
 	resizedTo,
 	shared,
-	SIDEBAR,
 	useFilter,
 	useNow,
 	useSidebarCollapsed,
 	useSidebarWidth,
+	useTheirsOpen,
 	useWide,
 	useWidthOf,
 } from "./hooks.ts";
@@ -418,6 +419,7 @@ export function Inbox({
 		}
 	};
 
+	const theirsFold = useTheirsOpen();
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
@@ -447,7 +449,7 @@ export function Inbox({
 				}
 			/>
 		) : (
-			<AskList inbox={inbox} selected={marked} />
+			<AskList inbox={inbox} selected={marked} theirs={theirsFold} />
 		);
 
 	return (

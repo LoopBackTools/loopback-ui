@@ -102,8 +102,9 @@ const wordsIn = (node: Node): string => {
 	return [...node.childNodes].map(wordsIn).join("");
 };
 
-/** Where a text's words are, in the reader's language. */
-const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+/** Where a text's words are, in the reader's language, where the browser can say. */
+const WORDS =
+	"Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined;
 
 /**
  * The word of `node`'s text that the character at `offset` is in, by where it starts and ends there;
@@ -114,7 +115,7 @@ const wordAround = (node: Node, offset: number) => {
 		return undefined;
 	}
 
-	const at = WORDS.segment(node.textContent ?? "").containing(offset);
+	const at = WORDS?.segment(node.textContent ?? "").containing(offset);
 
 	return at?.isWordLike === true
 		? { start: at.index, end: at.index + at.segment.length }

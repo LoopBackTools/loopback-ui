@@ -1,3 +1,5 @@
+import { AskList } from "../src/list.tsx";
+import { useTheirsOpen } from "../src/hooks.ts";
 import { RegistryProvider } from "@effect/atom-react";
 import { make, permissionsOf, UNSHARED } from "@loopbacktools/client";
 import type { Audience, InboxState, LoopbackApi, Whoami } from "@loopbacktools/client";
@@ -100,4 +102,9 @@ export function Host({
 			</InboxProvider>
 		</RegistryProvider>
 	);
+}
+
+/** The list as the inbox draws it, which holds whether Waiting on the agent is open. */
+export function List(props: Omit<Parameters<typeof AskList>[0], "theirs">) {
+	return <AskList {...props} theirs={useTheirsOpen()} />;
 }

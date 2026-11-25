@@ -12,8 +12,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Prose } from "../src/content.tsx";
 import { AskDetail } from "../src/detail.tsx";
-import { AskList } from "../src/list.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, List, stamped } from "./host.tsx";
 import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -81,7 +80,7 @@ describe("what an agent wrote, holding characters that draw nothing, read anywhe
 			paused: new Map(),
 		};
 
-		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
 		const row = screen.getByRole("link");
 		expect(row).toHaveTextContent(`Run "${COMMAND_SHOWN}"?`);
 		expect(within(row).getAllByText("U+2069")).toHaveLength(3);
@@ -235,7 +234,7 @@ describe("every other string an agent or a sharee wrote", () => {
 			paused: new Map(),
 		};
 
-		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
 		expect(screen.getByRole("link")).toHaveTextContent(`${PROJECT_SHOWN} · `);
 		expect(document.body.textContent).not.toMatch(BIDI);
 	});

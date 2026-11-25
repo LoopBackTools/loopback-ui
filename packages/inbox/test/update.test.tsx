@@ -5,8 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
-import { AskList } from "../src/list.tsx";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, List, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -608,7 +607,7 @@ const ReadByOwner = ({ children }: { readonly children: ReactNode }) => (
 
 describe("an update in Your turn", () => {
 	it("lists an update the agent is editing by when it last did", () => {
-		render(<AskList inbox={inbox([retries, progress])} selected={null} />, {
+		render(<List inbox={inbox([retries, progress])} selected={null} />, {
 			wrapper: ReadByOwner,
 		});
 		expect(document.body).toHaveTextContent("billing-api · edited just now");

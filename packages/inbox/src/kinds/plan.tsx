@@ -19,7 +19,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
-import { Commented, dockAside, useVerdicts } from "./review.tsx";
+import { Commented, dockAside, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
 /**
@@ -284,7 +284,7 @@ function PlanDock(props: VerdictDockProps) {
 	const asking = mayAskBack && !decide && drafted;
 	const keys = { approve, changes: requestChanges };
 	useSendKey(
-		decide ? (keyed === null ? null : keys[keyed]) : asking ? verdicts.askBack : null,
+		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
@@ -335,7 +335,7 @@ function PlanDock(props: VerdictDockProps) {
 						onChange={draft.comment}
 						disabled={busy}
 					/>
-					<Keyless said={decide && keyed === null} />
+					<Keyless said={decide && keyed === null && mode !== "phone"} />
 				</>
 			}
 		>

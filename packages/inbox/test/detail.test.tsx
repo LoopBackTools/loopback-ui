@@ -1,5 +1,5 @@
 import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -175,6 +175,25 @@ describe("the dock on a wide screen", () => {
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
 		expect(screen.getByText(KEYLESS)).toHaveAttribute("aria-live", "polite");
 		expect(within(approve()).queryByText("↵")).toBeNull();
+	});
+
+	it("takes the keys while there are words in the box, so they press no button the person is on", async () => {
+		const user = userEvent.setup();
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		const dismiss = screen.getByRole("button", { name: "Dismiss" });
+		dismiss.focus();
+		// A handler that takes the key prevents what the browser does with it.
+		expect(fireEvent.keyDown(dismiss, { key: "Enter", ctrlKey: true })).toBe(false);
+		expect(sent).toEqual([]);
+	});
+
+	it("says nothing of the keys on a phone, which draws none", async () => {
+		const user = userEvent.setup();
+		onAPhone();
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(screen.queryByText(KEYLESS)).toBeNull();
 	});
 
 	it("approves with ⌘↵ again once the words in the box are cleared", async () => {

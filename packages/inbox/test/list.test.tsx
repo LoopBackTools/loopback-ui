@@ -10,8 +10,8 @@ import { ChatCircle, ChatCircleDots } from "@phosphor-icons/react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AskList, AskRail } from "../src/list.tsx";
-import { Host, stamped } from "./host.tsx";
+import { AskRail } from "../src/list.tsx";
+import { Host, List, stamped } from "./host.tsx";
 
 const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	kind: "question",
@@ -50,7 +50,7 @@ describe("the ask list", () => {
 	it("draws a closed question's kind as Paper's ChatCircle, an open one's as ChatCircleDots", async () => {
 		const user = userEvent.setup();
 		render(
-			<AskList
+			<List
 				inbox={inbox([ask("open", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -68,7 +68,7 @@ describe("the ask list", () => {
 		const user = userEvent.setup();
 
 		const { rerender } = render(
-			<AskList
+			<List
 				inbox={inbox([ask("mine", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -84,7 +84,7 @@ describe("the ask list", () => {
 		expect(screen.getByText("Question done?")).toBeInTheDocument();
 
 		rerender(
-			<AskList
+			<List
 				inbox={inbox([ask("mine", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -93,7 +93,7 @@ describe("the ask list", () => {
 	});
 
 	it("says so when nothing needs the person", () => {
-		render(<AskList inbox={inbox([], [ask("done", "closed")])} selected={null} />, {
+		render(<List inbox={inbox([], [ask("done", "closed")])} selected={null} />, {
 			wrapper: Host,
 		});
 		expect(screen.getByText("Nothing needs you right now.")).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("the ask list", () => {
 			updatedAt: "2026-10-28T11:00:00.000Z",
 		};
 
-		render(<AskList inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
+		render(<List inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
 			wrapper: Host,
 		});
 		expect(screen.getByText("A thread this page can't show")).toBeInTheDocument();
@@ -121,7 +121,7 @@ describe("the ask list", () => {
 });
 
 const show = (open: Array<Ask>, recent: Array<Ask>) =>
-	render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
+	render(<List inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
 
 /** The row an ask is listed in, found by its headline. */
 const row = (name: string): HTMLElement => {
@@ -398,7 +398,7 @@ describe("the Waiting on the agent section", () => {
 		await user.click(heading);
 		expect(screen.getByText("Question w1?")).toBeInTheDocument();
 
-		rerender(<AskList inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
+		rerender(<List inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
 		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",

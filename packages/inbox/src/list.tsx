@@ -22,7 +22,8 @@ import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
-import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
+import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import type { useTheirsOpen } from "./hooks.ts";
 import { untilLabel } from "./time.ts";
 
 export function KindIcon({
@@ -354,14 +355,16 @@ function Unloaded() {
 export function AskList({
 	inbox,
 	selected,
+	theirs: [theirsOpen, toggleTheirs],
 }: {
 	readonly inbox: InboxState;
 	readonly selected: string | null;
+	/** Whether Waiting on the agent is open, and what opens and closes it (`useTheirsOpen`). */
+	readonly theirs: ReturnType<typeof useTheirsOpen>;
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
-	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, theirs, snoozed, recent } = sectionsOf(inbox, now);
 	const unread = recent.length - inbox.recent.length;
