@@ -147,10 +147,28 @@ export const lineOf = (node: Node): HTMLElement | null => {
 	return element?.closest<HTMLElement>("[data-line]") ?? null;
 };
 
+/** The part of `node`'s contents that `range` takes in: empty where it takes in none of them. */
+const partOf = (range: Range, node: Node): Range => {
+	const part = document.createRange();
+	part.selectNodeContents(node);
+
+	if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+		part.setStart(range.startContainer, range.startOffset);
+	}
+
+	if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+		part.setEnd(range.endContainer, range.endOffset);
+	}
+
+	return part;
+};
+
 /**
- * The lines of code in `block` the selection takes in, where it starts and ends on lines of one file
- * there. A comment is on lines of one side, so one that runs over both a diff's old lines and its new
- * ones is on the new. `undefined` for a selection of anything else.
+ * The lines of code in `block` the selection takes in, where it starts on one and takes in nothing but
+ * lines of one file there. A line it only touches the edge of isn't one of them, as a triple click's
+ * selection touches what follows the line clicked. A comment is on lines of one side, so one that runs
+ * over both a diff's old lines and its new ones is on the new. `undefined` for a selection of anything
+ * else.
  */
 export const linesIn = (block: HTMLElement, selection: Selection): PickedLines | undefined => {
 	if (selection.rangeCount === 0 || selection.isCollapsed) {
@@ -158,22 +176,36 @@ export const linesIn = (block: HTMLElement, selection: Selection): PickedLines |
 	}
 
 	const range = selection.getRangeAt(0);
-	const first = lineOf(range.startContainer);
-	const last = lineOf(range.endContainer);
 
-	if (
-		first === null ||
-		last === null ||
-		!block.contains(first) ||
-		!block.contains(last) ||
-		first.dataset.file !== last.dataset.file
-	) {
+	const rows = [...block.querySelectorAll<HTMLElement>("[data-line]")].filter(
+		(row) => partOf(range, row.querySelector("code") ?? row).toString() !== "",
+	);
+
+	const [first] = rows;
+	const last = rows.at(-1);
+
+	if (first === undefined || last === undefined) {
 		return undefined;
 	}
 
-	const rows = [...block.querySelectorAll<HTMLElement>("[data-line]")].filter(
-		(row) => row.dataset.file === first.dataset.file && range.intersectsNode(row),
-	);
+	// What follows the last line, up to where the selection ends, less what the inbox drew there, the
+	// offer to comment itself among it: words there are no line's.
+	const after = range.cloneRange();
+	after.setStartAfter(last);
+	const following = after.cloneContents();
+
+	for (const aside of following.querySelectorAll(`[${ASIDE}]`)) {
+		aside.remove();
+	}
+
+	if (
+		lineOf(range.startContainer) === null ||
+		(lineOf(range.endContainer) === null && following.textContent.trim() !== "") ||
+		(lineOf(range.endContainer) !== null && !block.contains(range.endContainer)) ||
+		rows.some((row) => row.dataset.file !== first.dataset.file)
+	) {
+		return undefined;
+	}
 
 	const side = rows.some((row) => row.dataset.side !== "old") ? "new" : "old";
 

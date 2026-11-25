@@ -671,6 +671,24 @@ const drag = (from: string, to: string) => {
 	});
 };
 
+/** Selects a line as a triple click does: all its words, up to the very start of what follows it. */
+const tripleClick = (words: string, next: Node) => {
+	const [start] = findWords(words);
+	const range = document.createRange();
+	range.setStart(start, 0);
+	range.setEnd(next, 0);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
+/** One file's part of a diff of several. */
+const diffOf = (path: string, hunk: string) =>
+	`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${hunk}`;
+
 describe("selecting lines of code", () => {
 	it("offers a comment on the one line of a code block its words are selected in", async () => {
 		const user = userEvent.setup();
@@ -726,9 +744,62 @@ describe("selecting lines of code", () => {
 		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
 	});
 
-	it("offers nothing over words and code together", () => {
+	it("offers nothing over code and the words after it together", () => {
+		show({
+			...review,
+			prompt: {
+				...review.prompt,
+				content: [
+					{ type: "code", code: "const first = 1;" },
+					{ type: "markdown", text: "It starts at one." },
+				],
+			},
+		});
+		drag("first = 1", "It starts");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+	});
+
+	it("takes the line triple-clicked alone, never the next its selection only touches", async () => {
+		const user = userEvent.setup();
 		show();
-		drag("and still returns 200", "2 ** attempt");
+		const next = screen.getByRole("button", { name: "Added line 40" }).closest("[data-line]");
+		tripleClick("try { await", next ?? document.body);
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Why did this go?");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 3, lines: { start: 40, end: 40, side: "old" } });
+	});
+
+	it("takes a block's last line triple-clicked, its selection ending past the block", async () => {
+		const user = userEvent.setup();
+		show();
+		tripleClick("return new Response", document.querySelector('[data-block="4"]') ?? document.body);
+		// Every step of a selection is heard, with the offer of the last step drawn by then.
+		act(() => {
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Always 200?");
+		await requestChanges(user);
+		expect(lastNote().on).toEqual({ block: 3, lines: { start: 41, end: 41, side: "new" } });
+	});
+
+	it("offers nothing over lines of two files of a diff", () => {
+		show({
+			...review,
+			prompt: {
+				...review.prompt,
+				content: [
+					{
+						type: "diff",
+						diff:
+							diffOf("a.ts", "@@ -10,2 +10,2 @@\n const a = 1;\n+const b = 2;\n") +
+							diffOf("b.ts", "@@ -10,2 +10,2 @@\n const x = 1;\n+const y = 2;\n"),
+					},
+				],
+			},
+		});
+		drag("const b = 2", "const y = 2");
 		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
 	});
 });
