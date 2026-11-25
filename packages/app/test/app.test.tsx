@@ -970,6 +970,39 @@ describe("a deployment's cover", () => {
 		expect(askOpen()).toBeNull();
 	});
 
+	it("is at the inbox's home, gone to from an ask it gave way to", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(row(SECOND_ASK));
+		expect(await screen.findByRole("heading", { name: "A second question?" })).toBeVisible();
+		await user.click(screen.getByRole("link", { name: "Loopback" }));
+		expect(here()).toBe("/w/acme");
+		expect(cover()).toBeVisible();
+	});
+
+	it("comes up over an ask of another workspace the person goes to", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+
+		const extensions: Extensions = {
+			...whilePaused,
+			Banner: () => <Link to="/w/beta/asks/acme-1?owner=ada">The same in Beta</Link>,
+		};
+
+		const { options } = deployment({ extensions, asks: TWO, paused, workspaces: [ACME, BETA] });
+		open(options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(row(FIRST_ASK));
+		await waitFor(() => expect(cover()).toBeNull());
+		await user.click(screen.getByRole("link", { name: "The same in Beta" }));
+		expect(await screen.findByText("Your agents are waiting")).toBeVisible();
+		expect(askOpen()).toBeNull();
+	});
+
 	it("leaves the ask to open by itself when it draws nothing", async () => {
 		const extensions: Extensions = { useCover: () => undefined };
 		open(deployment({ extensions }).options, "/w/acme");
