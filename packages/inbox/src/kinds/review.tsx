@@ -351,10 +351,10 @@ export interface VerdictDockProps {
 /**
  * The moves of a dock that sends a verdict on what is drafted: a review's, and a plan's. Each verdict
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
- * was. `changing` says whether anything is drafted to go with a request for changes (a comment, a
- * reply, words in the box), which makes that request the main move, as A48-0 draws it; `count` is how
- * many comments and replies go with it. Ask back sends the same, with the box's words as a question,
- * or with nothing drafted goes to the box. After a move that went, the draft is let go.
+ * was. `changing` says whether a comment or a reply is drafted, which makes asking for changes the main
+ * move, as A48-0 draws it, and `count` how many. Words in the box alone don't, as they go with an approval
+ * as well; `drafted` says whether there is any of these. Ask back sends the same, with the box's words as a
+ * question, or with nothing drafted goes to the box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
 	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
@@ -398,7 +398,8 @@ export const useVerdicts = (
 		sending,
 		busy: sending !== null,
 		error,
-		changing: count > 0 || drafted.comment !== undefined,
+		changing: count > 0,
+		drafted: count > 0 || drafted.comment !== undefined,
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
@@ -458,19 +459,19 @@ export const dockAside = ({
 
 /**
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
- * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
- * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
- * it. Someone the review is shared with gives a verdict only where its audience lets them decide,
- * and never dismisses it (`useMoves`).
+ * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
+ * the person. Approve is the main move, with ⌘↵, until they draft a comment or a reply, when Request
+ * changes is, where it stands. Someone the review is shared with gives a verdict only where its audience
+ * lets them decide, and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
-	const { sending, busy, changing, approve, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && changing;
+	const asking = mayAskBack && !decide && drafted;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
@@ -478,7 +479,6 @@ function ReviewDock(props: VerdictDockProps) {
 
 	const approveButton = (
 		<DockButton
-			key="approve"
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
 			keys={!changing}
@@ -492,7 +492,6 @@ function ReviewDock(props: VerdictDockProps) {
 
 	const changesButton = (
 		<DockButton
-			key="changes"
 			tone={changing ? "primary" : "secondary"}
 			keys={changing}
 			loading={sending === "changes_requested"}
@@ -519,7 +518,12 @@ function ReviewDock(props: VerdictDockProps) {
 				/>
 			}
 		>
-			{!decide ? null : changing ? [changesButton, approveButton] : [approveButton, changesButton]}
+			{decide ? (
+				<>
+					{approveButton}
+					{changesButton}
+				</>
+			) : null}
 			<AskBackButton
 				main={asking}
 				loading={sending === "ask"}

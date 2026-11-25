@@ -265,22 +265,22 @@ function Written({
 
 /**
  * The reply docked over a plan, as D7B-0 draws it: the box, then Approve with the mode Claude Code
- * works in after it beside it, Keep planning, Ask back and Dismiss. Approve is the main move, with
- * ⌘↵, until a comment, a reply or words in the box are drafted, when Keep planning is, as A48-0 does
- * for Request changes. Keep planning asks for changes: the plan's next round.
+ * works in after it beside it, Keep planning, Ask back and Dismiss, always in that order. Approve is the
+ * main move, with ⌘↵, until a comment or a reply is drafted, when Keep planning is, as Request changes is
+ * on a review. Keep planning asks for changes: the plan's next round.
  */
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Keep planning" });
-	const { sending, busy, changing, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
 	// theirs only to see, with no move: Ask back is greyed out, and nothing in the box is sent.
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && changing;
+	const asking = mayAskBack && !decide && drafted;
 	useSendKey(
 		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
 		busy,
@@ -288,7 +288,6 @@ function PlanDock(props: VerdictDockProps) {
 
 	const approveButton = (
 		<SplitButton
-			key="approve"
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
@@ -309,7 +308,6 @@ function PlanDock(props: VerdictDockProps) {
 
 	const keepButton = (
 		<DockButton
-			key="keep"
 			tone={changing ? "primary" : "secondary"}
 			keys={changing}
 			loading={sending === "changes_requested"}
@@ -336,7 +334,12 @@ function PlanDock(props: VerdictDockProps) {
 				/>
 			}
 		>
-			{!decide ? null : changing ? [keepButton, approveButton] : [approveButton, keepButton]}
+			{decide ? (
+				<>
+					{approveButton}
+					{keepButton}
+				</>
+			) : null}
 			<AskBackButton
 				main={asking}
 				loading={sending === "ask"}

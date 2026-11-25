@@ -352,21 +352,36 @@ describe("which project an ask is from", () => {
 });
 
 describe("the Waiting on the agent section", () => {
-	it("is folded by default, its count in the heading, and stays open once opened", async () => {
+	it("is folded on every visit, its count in the heading, and stays open once opened until the next", async () => {
 		const user = userEvent.setup();
-		const { rerender } = show([waiting("w1"), waiting("w2")], []);
+		const { rerender, unmount } = show([waiting("w1"), waiting("w2")], []);
 		const heading = screen.getByRole("button", { name: /^Waiting on the agent\s*2/ });
 		expect(heading).toHaveAttribute("aria-expanded", "false");
 		expect(screen.queryByText("Question w1?")).toBeNull();
 
 		await user.click(heading);
 		expect(screen.getByText("Question w1?")).toBeInTheDocument();
-		expect(localStorage.getItem("loopback.theirs")).toBe("open");
 
 		rerender(<AskList inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
 		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",
+		);
+
+		unmount();
+		show([waiting("w1"), waiting("w2")], []);
+		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
+		);
+	});
+
+	it("is folded for someone whose browser kept it open from before", () => {
+		localStorage.setItem("loopback.theirs", "open");
+		show([waiting("w1")], []);
+		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
 		);
 	});
 

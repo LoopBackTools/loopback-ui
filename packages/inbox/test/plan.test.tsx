@@ -382,20 +382,23 @@ describe("a plan's approval", () => {
 		});
 	});
 
-	it("makes Keep planning the main move, with ⌘↵, once something is written for it", async () => {
+	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
 		const user = userEvent.setup();
 		show(plan);
-		const keep = screen.getByRole("button", { name: /Keep planning/ });
+		const moves = () => screen.getAllByRole("button").map((button) => button.textContent);
+		const before = moves();
+		await user.type(box(), "Go ahead.");
+		expect(moves()).toEqual(before);
 		const approve = screen.getByRole("button", { name: /^Approve/ });
-		expect(keep).toHaveAttribute("data-tone", "secondary");
-		expect(keep).not.toHaveAttribute("aria-keyshortcuts");
-		await user.type(box(), "Keep dead letters for good.");
-		expect(keep).toHaveAttribute("data-tone", "primary");
-		expect(keep).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
-		expect(approve).not.toHaveAttribute("aria-keyshortcuts");
+		expect(approve).toHaveAttribute("data-tone", "primary");
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
+			"data-tone",
+			"secondary",
+		);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent.map((each) => each.reply)).toEqual([
-			{ outcome: "changes_requested", version: 1, comment: "Keep dead letters for good." },
+			{ outcome: "approved", version: 1, mode: "acceptEdits", comment: "Go ahead." },
 		]);
 	});
 

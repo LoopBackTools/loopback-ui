@@ -575,6 +575,12 @@ describe("the review's dock", () => {
 	it("makes Request changes the primary once there is a comment, and approving sends the notes", async () => {
 		const user = userEvent.setup();
 		show();
+		const moves = () =>
+			screen
+				.getAllByRole("button")
+				.map((button) => button.textContent)
+				.filter((words) => /Approve|Request changes|Ask back|Dismiss/.test(words));
+		const before = moves().map((words) => words.replace(/Ctrl|[⌘↵]/g, ""));
 		expect(screen.getByRole("button", { name: /Approve/ })).toHaveAttribute("data-tone", "primary");
 		selectText("and still returns 200");
 		await user.click(screen.getByRole("button", { name: "Comment" }));
@@ -587,6 +593,8 @@ describe("the review's dock", () => {
 			"aria-keyshortcuts",
 			"Meta+Enter Control+Enter",
 		);
+		// The main move has changed; where each is hasn't.
+		expect(moves().map((words) => words.replace(/Ctrl|[⌘↵]/g, ""))).toEqual(before);
 		expect(screen.getByText("1 comment")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: /Approve/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
