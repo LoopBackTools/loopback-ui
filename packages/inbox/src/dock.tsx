@@ -263,7 +263,7 @@ export function DockButton({
 
 /**
  * Ask back, on every ask's dock: a question to the agent from the dock's box, with a review's or a
- * plan's comments where any are drafted, or with nothing written, the way to the box. It is the main move, with ⌘↵, where it is the only move that can carry the box's
+ * plan's comments where any are drafted, or with nothing drafted, the way to the box. It is the main move, with ⌘↵, where it is the only move that can carry the box's
  * words and there are words: for someone an agent's ask is shared with who can't answer it, and on
  * an update an agent follows. It is greyed out for someone a hook's ask is shared with, a permission
  * prompt or a plan, which is theirs only to see: the box stays, and nothing in it is sent.

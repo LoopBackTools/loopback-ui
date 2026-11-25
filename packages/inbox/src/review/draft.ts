@@ -138,9 +138,9 @@ export function verdictOf(
 }
 
 /**
- * Why approving would lose something: a reply with words, which an approval doesn't carry,
- * named as the dock names that move (`changes`: "Request changes" on a review, "Keep planning" on a
- * plan). Resolving goes without saying on an approval, which settles every comment.
+ * Why approving would lose something: a reply with words, which an approval doesn't carry and a
+ * request for changes does, named as the dock names it (`changes`: "Request changes" on a review, "Keep
+ * planning" on a plan). Resolving goes without saying on an approval, which settles every comment.
  */
 export const approvalProblem = (draft: ReviewDraft, changes: string): string | null => {
 	const worded = draft.replies.filter((reply) => hasWords(reply.text)).map((reply) => reply.note);
