@@ -384,7 +384,7 @@ export function CardHeader({
 
 	const end =
 		snooze === null && actions === undefined ? null : (
-			<div className="ml-auto flex shrink-0 items-center gap-2">
+			<div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
 				{snooze}
 				{actions}
 			</div>
@@ -411,9 +411,10 @@ export function CardHeader({
 	}
 
 	return (
-		// What it says wraps in the room the actions leave, so they stay at the right of its first line.
-		<div className="flex items-start gap-x-3 pb-[18px]">
-			<div className="flex min-h-9 min-w-0 flex-1 flex-wrap content-center items-center gap-x-3 gap-y-1">
+		// What it says wraps in the room the actions leave, so they stay at the right of its first line,
+		// while that room is enough to read in: in a narrower card the actions go under it.
+		<div className="flex flex-wrap items-start gap-x-3 gap-y-1 pb-[18px]">
+			<div className="flex min-h-9 min-w-[min(100%,320px)] flex-1 flex-wrap content-center items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
 				<AskedBy ask={ask} now={now} phone={false} />
 				<Status ask={ask} />
 				{live}
