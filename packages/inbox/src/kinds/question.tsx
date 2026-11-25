@@ -1119,51 +1119,53 @@ function Answering({
 			}
 		>
 			<QuestionHead ask={ask} />
-			{several ? (
-				<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
-					{questions.map((question, index) => {
-						const key = keys[index] ?? String(index + 1);
+			<Thread ask={ask} />
+			<div data-answer="">
+				{several ? (
+					<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+						{questions.map((question, index) => {
+							const key = keys[index] ?? String(index + 1);
 
-						if (isFolded(key)) {
-							return (
-								<Folded
-									key={key}
-									label={labelOf(question, index)}
-									answer={answerLine(answerOf(question, key, drafts[key]))}
-									changeId={`${id}-change-${index}`}
-									onChange={() => reopen(key)}
-								/>
-							);
-						}
+							if (isFolded(key)) {
+								return (
+									<Folded
+										key={key}
+										label={labelOf(question, index)}
+										answer={answerLine(answerOf(question, key, drafts[key]))}
+										changeId={`${id}-change-${index}`}
+										onChange={() => reopen(key)}
+									/>
+								);
+							}
 
-						if (key !== open) {
+							if (key !== open) {
+								return (
+									<Waiting
+										key={key}
+										number={index + 1}
+										question={question}
+										onOpen={() => goTo(key)}
+									/>
+								);
+							}
+
 							return (
-								<Waiting
+								<Open
 									key={key}
 									number={index + 1}
 									question={question}
-									onOpen={() => goTo(key)}
-								/>
+									headingId={`${id}-heading-${index}`}
+									itemRef={openItem}
+								>
+									{answersFor(index, "pt-4 md:pt-5")}
+								</Open>
 							);
-						}
-
-						return (
-							<Open
-								key={key}
-								number={index + 1}
-								question={question}
-								headingId={`${id}-heading-${index}`}
-								itemRef={openItem}
-							>
-								{answersFor(index, "pt-4 md:pt-5")}
-							</Open>
-						);
-					})}
-				</ol>
-			) : (
-				answersFor(0, "pt-6 md:pt-8")
-			)}
-			<Thread ask={ask} />
+						})}
+					</ol>
+				) : (
+					answersFor(0, "pt-6 md:pt-8")
+				)}
+			</div>
 		</Frame>
 	);
 }

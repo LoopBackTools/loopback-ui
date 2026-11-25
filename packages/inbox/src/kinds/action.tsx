@@ -154,12 +154,12 @@ function Settled({ ask, onReplied }: { readonly ask: ActionAsk; readonly onRepli
 	return (
 		<Frame dock={dock}>
 			<ActionHead ask={ask} />
+			<Thread ask={ask} />
 			{steps === undefined ? null : (
-				<div className="pt-5 md:pt-7">
+				<div data-answer="" className="pt-5 md:pt-7">
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} />
 		</Frame>
 	);
 }
@@ -360,12 +360,12 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 			}
 		>
 			<ActionHead ask={ask} />
+			<Thread ask={ask} />
 			{steps === undefined ? null : (
-				<div ref={drawn} className="pt-5 md:pt-7">
+				<div ref={drawn} data-answer="" className="pt-5 md:pt-7">
 					<Prose text={steps} className={STEPS} ticks={ticks} />
 				</div>
 			)}
-			<Thread ask={ask} />
 		</Frame>
 	);
 }

@@ -333,9 +333,10 @@ const GAP = 16;
 
 /**
  * Where `scroller` puts the latest message `box` draws in view: the last turn of its thread (marked
- * `data-turn` by `Thread`), its foot just above the dock, or its head at the top where it is taller
- * than the room above the dock, under a phone's bar, which stays over what scrolls. With no thread,
- * the ask itself is the latest: its top.
+ * `data-turn` by `Thread`), with what the person answers it with under it, a question's choices or an
+ * action's steps (`data-answer`). Its foot is just above the dock, or its head at the top where it is
+ * taller than the room above the dock, under a phone's bar, which stays over what scrolls. With no
+ * thread, the ask itself is the latest: its top.
  */
 const latestTop = (box: Element, scroller: HTMLElement): number => {
 	const latest = [...box.querySelectorAll("[data-turn]")].at(-1);
@@ -349,8 +350,9 @@ const latestTop = (box: Element, scroller: HTMLElement): number => {
 	const bar = box.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
 	const top = view.top + bar + GAP;
 	const bottom = Math.min(view.bottom, dock?.top ?? view.bottom) - GAP;
-	const at = latest.getBoundingClientRect();
-	const by = at.height > bottom - top ? at.top - top : at.bottom - bottom;
+	const head = latest.getBoundingClientRect().top;
+	const foot = (box.querySelector("[data-answer]") ?? latest).getBoundingClientRect().bottom;
+	const by = foot - head > bottom - top ? head - top : foot - bottom;
 
 	return Math.max(0, scroller.scrollTop + by);
 };

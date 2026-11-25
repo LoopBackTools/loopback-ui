@@ -493,6 +493,17 @@ describe("a change the agent made while the person answers", () => {
 		expect(within(choice("Supabase, on Pro")).queryByText("New")).toBeNull();
 	});
 
+	it.each([
+		["one question", (ask: QuestionAsk) => ({ ...ask.prompt, questions: [database] })],
+		["several", (ask: QuestionAsk) => ask.prompt],
+	])("draws the choices of %s after the latest reply, to answer under it", (_, promptOf) => {
+		const ask = at(2, [NEON, SUPABASE], "Crunchy Bridge is out: no branching.");
+		show({ ...ask, prompt: promptOf(ask) });
+		const turn = screen.getByText("Crunchy Bridge is out: no branching.");
+		const first = choice("Neon, on the Scale plan");
+		expect(turn.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	it("drops a picked choice the agent took away", async () => {
 		const user = userEvent.setup();
 		const { rerender } = show(at(1, [SUPABASE, CRUNCHY]));

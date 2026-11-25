@@ -8,8 +8,8 @@ import { Host, READER, stamped } from "./host.tsx";
 /**
  * jsdom lays nothing out, so this is a browser's layout as far as the latest message goes: every
  * innermost block of words and every turn of the thread 40 high, one under another in the order they
- * are read, from the top of the `main` that scrolls them, 400 high, with the dock over its foot from
- * 320 down.
+ * are read, then what the ask is answered with (`data-answer`) as one block, from the top of the `main`
+ * that scrolls them, 400 high, with the dock over its foot from 320 down.
  */
 const LAID_OUT =
 	"p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, dt, dd, figcaption, [data-turn]";
@@ -23,11 +23,14 @@ const BAR = 44;
 /** How high the thread's latest turn is laid out: a line, unless a test says. */
 let latestHigh = LINE;
 
+/** How high what the ask is answered with is laid out: two lines, unless a test says. */
+let answerHigh = 2 * LINE;
+
 const laidOutIn = (main: Element) =>
 	[...main.querySelectorAll(LAID_OUT)].filter(
 		(each) =>
 			each.matches("[data-turn]") ||
-			(each.closest("[data-turn]") === null &&
+			(each.closest("[data-turn], [data-answer]") === null &&
 				each.querySelector(LAID_OUT) === null &&
 				(each.textContent ?? "").trim() !== ""),
 	);
@@ -56,6 +59,14 @@ beforeEach(() => {
 		}
 
 		const laid = laidOutIn(main);
+
+		if (this.matches("[data-answer]")) {
+			const above =
+				(laid.length - 1) * LINE + (laid.at(-1)?.matches("[data-turn]") ? latestHigh : LINE);
+
+			return new DOMRect(0, above - main.scrollTop, 800, answerHigh);
+		}
+
 		const at = laid.indexOf(this);
 		const high = this.matches("[data-turn]") && at === laid.length - 1 ? latestHigh : LINE;
 
@@ -69,6 +80,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	latestHigh = LINE;
+	answerHigh = 2 * LINE;
 });
 
 /** A moment `count` minutes after the ask was sent, twenty minutes ago. */
@@ -156,9 +168,11 @@ const mainOf = (container: HTMLElement): HTMLElement => {
 	return main;
 };
 
-/** The thread's latest turn, and where its foot sits in `main`. */
+/** Where the foot of the thread's latest turn sits in `main`, or of what it is answered with. */
 const latestFoot = (main: HTMLElement) =>
-	[...main.querySelectorAll("[data-turn]")].at(-1)?.getBoundingClientRect().bottom;
+	(
+		main.querySelector("[data-answer]") ?? [...main.querySelectorAll("[data-turn]")].at(-1)
+	)?.getBoundingClientRect().bottom;
 
 /** The words of each turn of the thread, in the order they are drawn. */
 const turns = (main: HTMLElement) =>
@@ -228,9 +242,20 @@ describe("the thread", () => {
 });
 
 describe("where an ask opens", () => {
-	it("opens at the latest message, its foot just above the dock", () => {
+	it("opens at the latest message, the foot of what it is answered with just above the dock", () => {
 		const { container } = render(opened(retention));
-		expect(latestFoot(mainOf(container))).toBe(DOCK_TOP - 16);
+		const main = mainOf(container);
+		expect(latestFoot(main)).toBe(DOCK_TOP - 16);
+		// The message itself is in view above it.
+		const latest = [...main.querySelectorAll("[data-turn]")].at(-1);
+		expect(latest?.getBoundingClientRect().top).toBe(DOCK_TOP - 16 - answerHigh - LINE);
+	});
+
+	it("opens at the head of the latest message where what it is answered with doesn't fit under it", () => {
+		answerHigh = 600;
+		const { container } = render(opened(retention));
+		const latest = [...mainOf(container).querySelectorAll("[data-turn]")].at(-1);
+		expect(latest?.getBoundingClientRect().top).toBe(16);
 	});
 
 	it("opens an ask nothing has been said on at its top", () => {

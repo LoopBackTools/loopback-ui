@@ -522,6 +522,21 @@ describe("another way, after can't", () => {
 		);
 	});
 
+	it.each(["awaiting_human", "awaiting_agent"] as const)(
+		"draws the steps after the latest reply while it is %s",
+		(status) => {
+			show({ ...otherWay, status });
+			const turn = [...document.querySelectorAll("[data-turn]")].at(-1);
+			const step = screen.getAllByRole("listitem").at(-1);
+
+			expect(
+				turn === undefined || step === undefined
+					? 0
+					: turn.compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		},
+	);
+
 	it("answers the new version", async () => {
 		const user = userEvent.setup();
 		show(otherWay);
