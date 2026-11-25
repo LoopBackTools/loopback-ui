@@ -150,6 +150,7 @@ export function Inbox({
 	footer,
 	banner,
 	main,
+	cover,
 	walled,
 }: InboxNavigation & {
 	readonly header?: ReactNode;
@@ -161,6 +162,12 @@ export function Inbox({
 	readonly banner?: ReactNode;
 	/** A page of the host's own, open beside the list in place of an ask: drawn in a `Sheet`. */
 	readonly main?: ReactNode;
+	/**
+	 * Something of the host's in place of whatever ask is open, the person's pick or one that opened by
+	 * itself, as a wall at a plan's limit: on a phone it takes the screen, over the list too. The ask under
+	 * it is kept as the person left it, what they wrote in it included, and is open again once it goes.
+	 */
+	readonly cover?: ReactNode;
 	/** The host's words on the person's own asks while they are paused, and its way to subscribe. */
 	readonly walled?: Walled;
 }) {
@@ -184,8 +191,8 @@ export function Inbox({
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
 	// Once on screen, the ask that opened by itself is the one the person is on, as one they picked
-	// is, until they move: a newer ask, another handed back to them, its own agent closing it or a
-	// reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
+	// is, until they move: a newer ask, another handed back to them, its own agent closing it, the host's
+	// cover or a reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
 	// as they move: picking an ask, a reply that moves them on (`advance`), a snooze or an archive that
 	// takes them home (`home`), a page of the host's, a phone's list, another workspace.
 	const client = useClient();
@@ -222,9 +229,13 @@ export function Inbox({
 					open: inbox.open.filter((ask) => !unheard.some((move) => move.key === askKey(ask))),
 				};
 
+	// No ask is drawn under the host's cover, so none opens by itself there, but the one that had is still
+	// held for when it goes.
+	const covered = cover !== undefined;
+	const drawn = main === undefined && !covered;
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
-	const focused = main === undefined ? focusOf(awake, picked ?? held, now) : null;
+	const focused = drawn ? focusOf(awake, picked ?? held, now) : null;
 
 	if (!holding && shownByItself !== null) {
 		setShownByItself(null);
@@ -233,10 +244,10 @@ export function Inbox({
 	}
 
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
-	const markedAsk = wide ? focused : main === undefined ? picked : null;
+	const markedAsk = wide ? focused : drawn ? picked : null;
 	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
-	const listShown = picked === null && main === undefined;
+	const listShown = picked === null && drawn;
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
 	// archived, found by a search or linked to, is loaded by its owner and id.
 	const { ask: selected, missing, loading, failure, tell } = useAskFor(focused);
@@ -355,8 +366,9 @@ export function Inbox({
 	};
 
 	// The host's selection, as of the last view the person saw, by its key: `null` with nothing
-	// picked. A reply reads it as it lands, which can be well after the view that sent it.
-	const choice = picked === null ? null : askKey(picked);
+	// picked, and `undefined` under the host's cover, which no reply moves on. A reply reads it as it
+	// lands, which can be well after the view that sent it.
+	const choice = covered ? undefined : picked === null ? null : askKey(picked);
 	const selection = useRef(choice);
 	useLayoutEffect(() => {
 		selection.current = choice;
@@ -376,7 +388,7 @@ export function Inbox({
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
 	const yours = awake.open.filter((ask) => needsYou(ask, now));
 
-	const advance = (answered: Ask, sentFrom: string | null) => {
+	const advance = (answered: Ask, sentFrom: string | null | undefined) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
 			leave(answered);
@@ -389,7 +401,7 @@ export function Inbox({
 	// else needs them opened by itself, or All done. The ask that opened by itself is let go, so the home
 	// opens afresh. Only while the host's selection is still the one the move was sent from, as a reply
 	// moves on: one that lands after the person moved on never moves them.
-	const home = (ask: Ask, sentFrom: string | null) => {
+	const home = (ask: Ask, sentFrom: string | null | undefined) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
 			leave(ask);
@@ -530,6 +542,8 @@ export function Inbox({
 											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
 											{main !== undefined ? (
 												main
+											) : covered ? (
+												cover
 											) : selected !== undefined ? (
 												<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
 													<TellAsk value={tell}>

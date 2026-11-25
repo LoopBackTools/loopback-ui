@@ -66,9 +66,9 @@ const App = createLoopbackApp({
 		accountMenu: [{ label: "Your account", to: "/account" }],
 		workspaceMenu: (workspace) => [{ label: "Members", to: `${inboxPath(workspace)}/members` }],
 		Banner: ({ workspace }) => <YourBanner workspace={workspace} />,
-		// Optional: what to draw in place of the ask that would open by itself, if anything.
+		// Optional: what to draw in place of the ask open beside the list, if anything.
 		useCover: (workspace) => useYourCover(workspace),
-		// Optional: a wall over the workspace's replies, past its plan's limit: { line, onSubscribe? }.
+		// Optional: your words on the person's asks while they are paused: { line, onSubscribe? }.
 		useWalled: (workspace) => useYourWall(workspace),
 	},
 });
@@ -134,9 +134,13 @@ whatever is open beside the list, as wide as it; on a phone, at the top of the l
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
 
-`useWalled`, where the deployment walls a workspace's replies past its plan's limit, gives the inbox
-its `walled` (the inbox's `Walled`): every open ask's moves give way to its line, and Subscribe where
-it offers one, until it is `undefined` again.
+At a plan's limit Loopback pauses a person's asks, and its feeds say so: `usePaused`, from the inbox,
+is until when. `useCover` and `useWalled` are called inside the workspace's inbox, so both read it.
+`useCover` draws something of the deployment's, its wall, in place of the ask open beside the list: it
+comes up over the view the person is on, gives way to an ask they open from then on, and shows again in
+the inbox with no ask open, until it is `undefined`. A page comes before it. The ask under it is kept as
+the person left it. `useWalled` gives the inbox its `walled` (the inbox's `Walled`): a paused ask's moves
+give way to its line, and Subscribe where it offers one.
 
 ## Signing in again
 

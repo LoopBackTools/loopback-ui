@@ -441,26 +441,79 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 	});
 });
 
-describe("a walled workspace's question with choices", () => {
-	it("keeps a pick as a pick, sending nothing, and sends it with Send once the wall lifts", async () => {
+/** A choice of the open question, by the label it is named by after its number. */
+const choice = (label: string) => screen.findByRole("button", { name: new RegExp(label) });
+
+/** The open question's own box for words. */
+const words = () => screen.getByRole("textbox", { name: "Your own words" });
+
+describe("a paused question's choices", () => {
+	/** Two questions at once, each with a box of its own for words. */
+	const several: Ask = {
+		...common,
+		id: "two",
+		kind: "question",
+		prompt: {
+			questions: [
+				{ question: "Which Postgres host?", options: [{ label: "Neon" }, { label: "Supabase" }] },
+				{ question: "Which region?", options: [{ label: "Frankfurt" }, { label: "Dublin" }] },
+			],
+		},
+	};
+
+	it("can't be picked, by a click or by its digit, and a pick once the wall lifts is sent", async () => {
 		const user = userEvent.setup();
 		const { replies, wall } = show(choosing, { line: LINE, onSubscribe: () => {} });
-		await user.click(await screen.findByRole("button", { name: /Neon/ }));
-		expect(screen.getByRole("button", { name: /Neon/ })).toHaveAttribute("aria-pressed", "true");
-		// A digit picks as a click does: a pick, kept.
+		expect(await choice("Neon")).toBeDisabled();
+		expect(await choice("Supabase")).toBeDisabled();
+		await user.click(await choice("Neon"));
 		await user.keyboard("2");
-		expect(screen.getByRole("button", { name: /Supabase/ })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
+		expect(await choice("Neon")).toHaveAttribute("aria-pressed", "false");
+		expect(await choice("Supabase")).toHaveAttribute("aria-pressed", "false");
+		await wall(undefined);
 		expect(replies).toEqual([]);
+		await user.click(await choice("Neon"));
+		await waitFor(() => expect(replies).toHaveLength(1));
+		expect(replies[0]?.reply).toMatchObject({
+			outcome: "answered",
+			answers: [{ question: "1", selected: ["Neon"] }],
+		});
+	});
+
+	it("keep what was picked and written before the pause, shown as it was, until the wall lifts", async () => {
+		const user = userEvent.setup();
+		const { replies, wall } = show(several);
+		await user.type(await screen.findByRole("textbox", { name: "Your own words" }), "Or ours");
+		await wall({ line: LINE, onSubscribe: () => {} });
+		expect(words()).toBeDisabled();
+		expect(words()).toHaveValue("Or ours");
+		expect(await choice("Neon")).toBeDisabled();
+		await wall(undefined);
+		expect(words()).toBeEnabled();
+		await user.click(await choice("Neon"));
+		await user.click(await choice("Dublin"));
+		await wall({ line: LINE, onSubscribe: () => {} });
+		// Both folded to their answers; opened again, to read, the pick is there and stays.
+		await user.click(screen.getAllByRole("button", { name: /Change/ })[0]!);
+		expect(await choice("Neon")).toHaveAttribute("aria-pressed", "true");
+		await user.click(await choice("Supabase"));
+		expect(await choice("Supabase")).toHaveAttribute("aria-pressed", "false");
 		await wall(undefined);
 		await user.click(within(dock()).getByRole("button", { name: "Send" }));
 		await waitFor(() => expect(replies).toHaveLength(1));
 		expect(replies[0]?.reply).toMatchObject({
-			outcome: "answered",
-			answers: [{ question: "1", selected: ["Supabase"] }],
+			answers: [
+				{ question: "1", selected: ["Neon"], text: "Or ours" },
+				{ question: "2", selected: ["Dublin"] },
+			],
 		});
+	});
+
+	it("can be picked where only another person's asks are paused", async () => {
+		const user = userEvent.setup();
+		const { replies } = show(choosing, { line: LINE, owner: "person-2" });
+		await user.click(await choice("Neon"));
+		await waitFor(() => expect(replies).toHaveLength(1));
 	});
 });
 

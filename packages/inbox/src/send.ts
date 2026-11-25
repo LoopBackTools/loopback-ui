@@ -74,8 +74,7 @@ export interface Sending {
  * is cleared only once its own reply has gone.
  *
  * While the workspace is walled (`Walled`) nothing is sent, and `send` resolves to `false` at once:
- * no agent could collect the reply. What the person drafted stays as it is, so a choice whose pick
- * would send it is a pick, kept, until the wall lifts.
+ * no agent could collect the reply. What the person drafted stays as it is.
  */
 export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
 	const client = useClient();

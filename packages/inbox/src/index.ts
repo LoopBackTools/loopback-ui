@@ -23,6 +23,8 @@ export { useAttention, useNotifications } from "./attention.ts";
 
 export { useNow } from "./hooks.ts";
 
+export { usePaused } from "./paused.ts";
+
 export {
 	asker,
 	initials,

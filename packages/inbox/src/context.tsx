@@ -94,9 +94,10 @@ export const PutAway = createContext<() => void>(() => {});
 /**
  * What an ask says in place of its moves while it is paused (`InboxState.paused`), as at a plan's limit:
  * Loopback takes no move on one, the person's or an agent's, so the inbox offers none, a snooze or an
- * archive among them, nor says that an agent waits. It otherwise reads and is searched as ever, and what
- * the person writes, picks or comments on is kept for when it carries on. Which asks are paused is the
- * feeds' to say; a host gives its own words for the person's.
+ * archive among them, nor says that an agent waits. It otherwise reads and is searched as ever. What the
+ * person wrote, picked or commented is kept for when it carries on, and a question's choices can't be
+ * picked meanwhile. Which asks are paused is the feeds' to say; a host gives its own words for the
+ * person's.
  */
 export interface Walled {
 	/** The words, such as a host's on the limit, its plan and when it resets, drawn as given. */

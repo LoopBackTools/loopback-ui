@@ -151,17 +151,20 @@ export interface Extensions {
 	/** Shown above whatever is open beside a workspace's list: a card as wide as what is under it. */
 	readonly Banner?: ComponentType<{ readonly workspace: string }>;
 	/**
-	 * Something of the deployment's drawn beside a workspace's list in place of the ask that would
-	 * open by itself, while the person has no ask or page open: hosted's wall, say. On a phone it
-	 * takes the screen, as an open ask does. A hook, called on every render of the workspace's inbox;
-	 * `undefined` draws nothing, and the inbox is as it would be without it.
+	 * Something of the deployment's drawn beside a workspace's list in place of the ask open there,
+	 * the person's pick or one that opened by itself: hosted's wall, say. It comes up over the view the
+	 * person is on and gives way to an ask they open from then on; the inbox with no ask open shows it. A
+	 * page comes before it. The ask under it is kept as the person left it, for when it goes. On a phone
+	 * it takes the screen, as an open ask does. A hook, called inside the workspace's inbox on every
+	 * render of it, so it may read whether the person's asks are paused (`usePaused`); `undefined` draws
+	 * nothing, and the inbox is as it would be without it.
 	 */
 	readonly useCover?: (workspace: string) => ReactNode | undefined;
 	/**
 	 * The deployment's words on the person's asks while they are paused, as at a plan's limit: the
 	 * inbox's `walled`, its line, and its Subscribe for someone who may (`Walled`). Loopback says which
-	 * are, and the line gives way to their moves once they carry on. A hook, called on every render of
-	 * the workspace's inbox; with `undefined` a paused ask says until when.
+	 * are, and the line gives way to their moves once they carry on. A hook, called as `useCover` is;
+	 * with `undefined` a paused ask says until when.
 	 */
 	readonly useWalled?: (workspace: string) => Walled | undefined;
 }

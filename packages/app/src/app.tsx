@@ -242,6 +242,17 @@ function Connect({
 	);
 }
 
+/** A workspace on screen: its list, and what is open beside it. */
+interface Opened {
+	readonly workspace: string;
+	/** The person's workspaces, for the header's menu. */
+	readonly list: ReadonlyArray<WorkspaceSummary>;
+	/** The ask the address names, open beside the list. */
+	readonly selected: AskRef | null;
+	/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
+	readonly page?: ReactNode;
+}
+
 const noPreference = (): string | undefined => undefined;
 
 /** A deployment that covers nothing: the ask opens by itself. */
@@ -389,26 +400,41 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	 * page open beside its list. Another workspace is another client, so switching reconnects to that
 	 * one.
 	 */
-	function Shell({
-		workspace,
-		list,
-		selected,
-		page,
-	}: {
-		readonly workspace: string;
-		readonly list: ReadonlyArray<WorkspaceSummary>;
-		/** The ask the address names, open beside the list. */
-		readonly selected: AskRef | null;
-		/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
-		readonly page?: ReactNode;
-	}) {
+	function Shell(opened: Opened) {
 		const signedIn = useSignedInHere();
-		const client = useClient(workspace);
+		const client = useClient(opened.workspace);
+
+		return (
+			<InboxProvider client={client}>
+				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
+					<Beside {...opened} />
+				</PersonOnly>
+			</InboxProvider>
+		);
+	}
+
+	/**
+	 * The list and what is open beside it. The deployment's cover draws over the view it comes up over, an
+	 * ask open there among them, and gives way to whatever the person opens from then on: going back to
+	 * that view, or to the inbox with no ask open, goes back to the cover. A page comes before it, and the
+	 * cover then comes up over the first view of the inbox after the page.
+	 */
+	function Beside({ workspace, list, selected, page }: Opened) {
+		const signedIn = useSignedInHere();
 		const cover = useCover(workspace);
 		const walled = useWalled(workspace);
-		// A page, or an ask the person opened, comes before the deployment's cover.
-		const main = page ?? (selected === null ? cover : undefined);
 		const navigate = useNavigate();
+		// The view is the history entry, so opening an ask, the same one too, is another.
+		const { key: view } = useLocation();
+		const [cameUp, setCameUp] = useState<{ workspace: string; view: string } | null>(null);
+		const up = cover === undefined || cameUp?.workspace !== workspace ? null : cameUp;
+		const over = up ?? (cover === undefined || page !== undefined ? null : { workspace, view });
+
+		if (over !== cameUp) {
+			setCameUp(over);
+		}
+
+		const covering = selected === null || over?.view === view ? cover : undefined;
 
 		const onSelect = useCallback(
 			(ask: AskRef | null) => void navigate(inboxPath(workspace, ask ?? undefined)),
@@ -418,29 +444,24 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const hrefFor = useCallback((ask: AskRef) => inboxPath(workspace, ask), [workspace]);
 
 		return (
-			<InboxProvider client={client}>
-				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
-					<Inbox
-						selected={selected}
-						onSelect={onSelect}
-						hrefFor={hrefFor}
-						{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
-						{...(walled === undefined ? {} : { walled })}
-						{...(main === undefined
-							? {}
-							: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}
-						header={
-							<Header
-								workspace={workspace}
-								workspaces={list}
-								workspaceItems={workspaceMenu?.(workspace) ?? []}
-								create={create}
-							/>
-						}
-						footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+			<Inbox
+				selected={selected}
+				onSelect={onSelect}
+				hrefFor={hrefFor}
+				{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
+				{...(walled === undefined ? {} : { walled })}
+				{...(covering === undefined ? {} : { cover: covering })}
+				{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
+				header={
+					<Header
+						workspace={workspace}
+						workspaces={list}
+						workspaceItems={workspaceMenu?.(workspace) ?? []}
+						create={create}
 					/>
-				</PersonOnly>
-			</InboxProvider>
+				}
+				footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+			/>
 		);
 	}
 
