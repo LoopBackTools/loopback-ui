@@ -322,6 +322,9 @@ const selectText = (words: string) => {
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
+/** Every button's words, in the order they are drawn. */
+const moves = () => screen.getAllByRole("button").map((button) => button.textContent);
+
 describe("a plan's approval", () => {
 	it("approves with the mode chosen beside Approve", async () => {
 		const user = userEvent.setup();
@@ -385,7 +388,6 @@ describe("a plan's approval", () => {
 	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
 		const user = userEvent.setup();
 		show(plan);
-		const moves = () => screen.getAllByRole("button").map((button) => button.textContent);
 		const before = moves();
 		await user.type(box(), "Go ahead.");
 		expect(moves()).toEqual(before);

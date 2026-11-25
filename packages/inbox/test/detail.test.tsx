@@ -131,6 +131,9 @@ const approve = () => screen.getByRole("button", { name: /Approve/ });
 
 const changes = () => screen.getByRole("button", { name: /Request changes/ });
 
+/** Every button's words, in the order they are drawn. */
+const drawn = () => screen.getAllByRole("button").map((button) => button.textContent);
+
 describe("the dock on a wide screen", () => {
 	it("marks the move ⌘↵ makes with its keys, on that button alone", () => {
 		show(review);
@@ -146,10 +149,9 @@ describe("the dock on a wide screen", () => {
 	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
 		const user = userEvent.setup();
 		show(review);
-		const moves = () => screen.getAllByRole("button").map((button) => button.textContent);
-		const before = moves();
+		const before = drawn();
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
-		expect(moves()).toEqual(before);
+		expect(drawn()).toEqual(before);
 		expect(approve()).toHaveAttribute("data-tone", "primary");
 		expect(approve()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 		expect(changes()).toHaveAttribute("data-tone", "secondary");
