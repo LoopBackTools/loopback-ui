@@ -441,7 +441,7 @@ describe("a closed ask", () => {
 });
 
 describe("archiving", () => {
-	it("goes back to the inbox's home, All done with nothing else open, and to what needs them otherwise", async () => {
+	it("goes back to the inbox's home, All done with nothing else open", async () => {
 		const user = userEvent.setup();
 		const archivedAt = new Date().toISOString();
 		answers.set("POST /asks/q9/archive", () => Response.json({ ...answered, archivedAt }));

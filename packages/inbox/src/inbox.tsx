@@ -163,26 +163,32 @@ export function Inbox({
 		readonly ask: AskRef;
 	} | null>(null);
 
-	// The ask the person's own move took off the screen (a reply, a snooze or an archive), as it was when
-	// they made it, until the feeds hear of the move: what opens by itself meanwhile is never that ask
-	// again, nor is it counted among those that need them, as Loopback has already answered that the move
-	// went. Let go once the feeds say it no longer needs them, or say anything newer of it, as the agent's
-	// answer to a question back is.
-	const [moved, setMoved] = useState<{ readonly key: string; readonly at: string } | null>(null);
+	// The asks the person's own moves took off the screen (a reply, a snooze or an archive), each as it
+	// was when they made its move, until the feeds hear of it: what opens by itself meanwhile is never one
+	// of them again, nor are they counted among those that need them, as Loopback has already answered
+	// that the move went. Each is let go once the feeds say it no longer needs them, or say anything newer
+	// of it, as the agent's answer to a question back is.
+	const [moved, setMoved] = useState<ReadonlyArray<{ readonly key: string; readonly at: string }>>(
+		[],
+	);
 
-	const unheard =
-		moved !== null &&
+	const unheard = moved.filter((move) =>
 		inbox.open.some(
-			(ask) => askKey(ask) === moved.key && ask.updatedAt === moved.at && needsYou(ask, now),
-		);
+			(ask) => askKey(ask) === move.key && ask.updatedAt === move.at && needsYou(ask, now),
+		),
+	);
 
-	if (moved !== null && !unheard) {
-		setMoved(null);
+	if (unheard.length !== moved.length) {
+		setMoved(unheard);
 	}
 
-	const awake = unheard
-		? { ...inbox, open: inbox.open.filter((ask) => askKey(ask) !== moved.key) }
-		: inbox;
+	const awake =
+		unheard.length === 0
+			? inbox
+			: {
+					...inbox,
+					open: inbox.open.filter((ask) => !unheard.some((move) => move.key === askKey(ask))),
+				};
 
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
@@ -324,6 +330,13 @@ export function Inbox({
 		selection.current = choice;
 	}, [choice]);
 
+	/** Keeps an ask the person's move took off the screen from opening by itself before the feeds hear. */
+	const leave = (ask: Ask) =>
+		setMoved((was) => [
+			...was.filter((move) => move.key !== askKey(ask)),
+			{ key: askKey(ask), at: ask.updatedAt },
+		]);
+
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered. Only while the
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
@@ -334,7 +347,7 @@ export function Inbox({
 	const advance = (answered: Ask, sentFrom: string | null) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
-			setMoved({ key: askKey(answered), at: answered.updatedAt });
+			leave(answered);
 			onSelect(nextAfter(yours, answered));
 		}
 	};
@@ -347,7 +360,7 @@ export function Inbox({
 	const home = (ask: Ask, sentFrom: string | null) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
-			setMoved({ key: askKey(ask), at: ask.updatedAt });
+			leave(ask);
 			onSelect(null);
 		}
 	};

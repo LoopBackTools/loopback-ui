@@ -589,6 +589,36 @@ describe("after a move that closes an ask", () => {
 		expect(screen.getByText("All done")).toBeVisible();
 	});
 
+	it("keeps every ask just replied to from opening again, while the feed hears of none of them", async () => {
+		vi.setSystemTime(WEDNESDAY);
+		const user = userEvent.setup();
+		const first = postgres(WEDNESDAY);
+		const second = deadLetters(WEDNESDAY);
+		const at = new Date(WEDNESDAY.getTime() + 1000).toISOString();
+
+		const dismissed = (ask: QuestionAsk): QuestionAsk => ({
+			...ask,
+			status: "closed",
+			waiting: false,
+			updatedAt: at,
+			closedAt: at,
+			thread: [{ author: "human", by: ME, at, reply: { outcome: "dismissed" } }],
+		});
+
+		answers.set("POST /asks/q1/reply", () => Response.json(dismissed(first)));
+		answers.set("POST /asks/q2/reply", () => Response.json(dismissed(second)));
+		showInbox(feed(live(first, second)), null);
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS),
+		);
+		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
+		await waitFor(() => expect(sent).toHaveLength(2));
+		await waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull());
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+
 	it("opens an ask asked back on again once the agent answers it", async () => {
 		vi.setSystemTime(WEDNESDAY);
 		const user = userEvent.setup();
