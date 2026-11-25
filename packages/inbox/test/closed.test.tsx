@@ -374,6 +374,40 @@ describe("a closed ask", () => {
 		).toHaveTextContent("Round 2 · 2 comments, both resolved");
 	});
 
+	it("draws a closed review's comment on the agent's answer once its comments are opened", async () => {
+		const user = userEvent.setup();
+
+		show({
+			...approvedReview,
+			thread: [
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(30),
+					reply: { outcome: "follow_up", question: "Why six?" },
+				},
+				{ author: "agent", at: minutesAgo(29), message: "Six cover **four minutes**." },
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(28),
+					reply: {
+						outcome: "approved",
+						version: 1,
+						notes: [{ on: { turn: 2, quote: "four minutes" }, text: "Say so in the docs." }],
+					},
+				},
+			],
+		});
+
+		expect(screen.queryByText("Say so in the docs.")).toBeNull();
+		await user.click(screen.getByRole("button", { name: "1 comment, resolved" }));
+
+		const answers = screen.getByRole("region", { name: "Comments on the agent's answers" });
+		expect(within(answers).getByText("four minutes")).toBeVisible();
+		expect(within(answers).getByText("Say so in the docs.")).toBeVisible();
+	});
+
 	it("folds a closed review's comments into the line that counts them, and opens them from it", async () => {
 		const user = userEvent.setup();
 		show(sweep);
@@ -438,6 +472,21 @@ describe("a closed ask", () => {
 		expect(await screen.findByText(/^You read this at \d\d:\d\d$/)).toBeVisible();
 		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: /Got it/ })).toBeNull();
+	});
+
+	it("shows what they said as they read an update", async () => {
+		show({
+			...read,
+			thread: [
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(10),
+					reply: { outcome: "read", version: 1, comment: "Good. Keep the old one a week." },
+				},
+			],
+		});
+		expect(await screen.findByText("Good. Keep the old one a week.")).toBeVisible();
 	});
 });
 

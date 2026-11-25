@@ -63,15 +63,14 @@ export function Said({
 
 /**
  * Something an agent wants the person to know, needing only their reading it. On their move the dock
- * offers Got it, the main move with ⌘↵, which sends a read naming the version and closes it; Ask
- * back, with the box to write the question in, only while an agent follows the update, as no one
- * else would hear it; and Dismiss. With no agent following, there is no box: Got it and Dismiss
+ * offers Got it, the main move with ⌘↵, which sends a read naming the version, with the box's words if
+ * there are any, and closes it; Ask back, which sends those words as a question, only while an agent
+ * follows the update, as no one else would hear it; and Dismiss. With no agent following, there is no box: Got it and Dismiss
  * alone, unless the person has a note in the box from when one did, which is never dropped unasked:
  * the box stays, holding it, Ask back greyed out beside why, and Got it asks first, Discard your note
- * or Cancel. On the agent's move, after a question back, it offers Got it and Dismiss. Got it won't
- * drop a question written for the agent: it says the words go with Ask back, and ⌘↵ presses Ask back
- * once there are words. Someone it is shared with presses Got it only where its audience lets them
- * decide, and never dismisses it. Once closed it is `ClosedView`'s.
+ * or Cancel. On the agent's move, after a question back, it offers Got it and Dismiss. Someone it is
+ * shared with presses Got it only where its audience lets them decide, and never dismisses it: where
+ * they may only ask back, that is the main move. Once closed it is `ClosedView`'s.
  */
 export function UpdateView({
 	ask,
@@ -166,9 +165,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// Only an agent that follows the update hears a question back, and none hears one on an update
 	// its permissions say no one may ask back on, as an auto-mode block's: with none, there is no box.
 	const follows = ask.waiting && ask.permissions?.askBack !== false;
-	// What Got it refuses is said for as long as the words it refused are in the box, and an agent
-	// follows to hear them with Ask back: once none does, Ask back can't take them either.
-	const { sending, error, send, refuse } = useSend(ask, onReplied, follows ? question : undefined);
+	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	const wide = useWide();
 	const box = useRef<HTMLTextAreaElement | null>(null);
@@ -194,10 +191,8 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		setDiscarding(false);
 	}
 
-	// A question written for an agent that follows the update makes Ask back the main move, with
-	// ⌘↵, so the keys never close it and drop the question, as A48-0 makes Request changes the main
-	// move once something is drafted. Otherwise Got it is.
-	const asking = follows && mayAskBack && words !== "";
+	// Got it is the main move, with ⌘↵, words or none. Where the person may only ask back, Ask back is.
+	const asking = follows && mayAskBack && !decide && words !== "";
 
 	// The button that takes focus as the row turns to asking and back: Cancel, the way out, as the
 	// step opens, and Got it again as it is cancelled.
@@ -225,17 +220,16 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		}
 	};
 
-	const read = () => void send("got-it", { outcome: "read", version: ask.version }).then(clear);
+	const read = () =>
+		void send("got-it", {
+			outcome: "read",
+			version: ask.version,
+			...(follows && words !== "" ? { comment: words } : undefined),
+		}).then(clear);
 
-	// Got it closes the update, and would drop a question written for the agent: it goes with Ask
-	// back. A note no agent follows to hear goes only once the person says to discard it.
+	// Got it closes the update, the box's words going with it to the agent that follows. A note no agent
+	// follows to hear goes only once the person says to discard it.
 	const gotIt = () => {
-		if (follows && words !== "") {
-			refuse("Your words go with Ask back.");
-
-			return;
-		}
-
 		if (noted) {
 			step(true);
 
@@ -276,7 +270,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		<GotItButton
 			key="got-it"
 			ref={gotItRef}
-			main={!asking}
+			main
 			loading={sending === "got-it"}
 			disabled={busy}
 			onClick={gotIt}
@@ -325,9 +319,8 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 				</DockButton>,
 			]
 		: [
-				...(decide && !asking ? [gotItButton] : []),
+				...(decide ? [gotItButton] : []),
 				...(boxed ? [askButton] : []),
-				...(decide && asking ? [gotItButton] : []),
 				...(dismissable ? [dismissButton] : []),
 			];
 
@@ -343,8 +336,10 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 							boxed ? (
 								<DockField
 									ref={box}
-									label="Ask a question back"
-									placeholder="Ask a question back"
+									label={decide ? "Comment on the update" : "Ask a question back"}
+									placeholder={
+										decide ? "Add a comment, or ask a question back" : "Ask a question back"
+									}
 									value={question}
 									onChange={setQuestion}
 									disabled={busy}

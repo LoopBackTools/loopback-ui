@@ -220,6 +220,7 @@ const wordsOf = (reply: Reply): string | undefined => {
 		case "answered":
 		case "approved":
 		case "changes_requested":
+		case "read":
 			return reply.comment;
 		case "done":
 			return reply.note;

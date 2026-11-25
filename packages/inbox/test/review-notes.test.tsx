@@ -1,4 +1,4 @@
-import type { Anchor, Entry, Reply, ReviewAsk } from "@loopbacktools/client";
+import type { Entry, NewNote, Reply, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Match } from "effect";
@@ -256,7 +256,7 @@ const askBack = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 /** The last note the person sent. */
-const lastNote = (): { readonly on: Anchor; readonly text: string } => {
+const lastNote = (): NewNote => {
 	const reply = sent.at(-1)?.reply;
 
 	const note =
@@ -288,6 +288,164 @@ const blockOf = (element: Element): number =>
 
 const file = (path: string, lines: string) =>
 	`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${lines}`;
+
+/** Where on the review a comment's card is drawn, as its part is marked. */
+const drawnAt = (id: string): string | undefined =>
+	noteCard(id).closest<HTMLElement>("[data-block]")?.dataset.block;
+
+/** Round 1 with a summary, the person's question on it answered: the agent's answer is turn 2. */
+const explained: ReviewAsk = {
+	...review,
+	prompt: { ...review.prompt, summary: "Moves retries **off the request**, onto a queue." },
+	thread: [
+		{
+			author: "human",
+			by: SAM,
+			at: minutesAgo(12),
+			reply: { outcome: "follow_up", question: "Why six attempts?" },
+		},
+		{
+			author: "agent",
+			at: minutesAgo(11),
+			message: "Six attempts cover **four minutes**, which is as long as Stripe waits.",
+		},
+	],
+};
+
+/** The same, with a comment on each kind of part, sent in an order the review doesn't read in. */
+const commentedThrough: ReviewAsk = {
+	...explained,
+	status: "awaiting_agent",
+	thread: [
+		...explained.thread,
+		{
+			author: "human",
+			by: SAM,
+			at: minutesAgo(1),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [
+					{ on: { turn: 2, quote: "four minutes" }, text: "On the answer" },
+					{ on: { block: 1, quote: "and still returns 200" }, text: "On the plan" },
+					{ on: { block: "summary", quote: "onto a queue" }, text: "On the summary" },
+					{ on: { block: "title" }, text: "On the title" },
+				],
+			},
+		},
+	],
+};
+
+describe("commenting on what isn't a block of a review", () => {
+	it("comments on words of the title", async () => {
+		const user = userEvent.setup();
+		show(explained);
+		selectText("webhook retries");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Only webhooks?");
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+			"Plan: move webhook retries onto a queue",
+		);
+		await requestChanges(user);
+		expect(lastNote()).toEqual({
+			on: { block: "title", quote: "webhook retries" },
+			text: "Only webhooks?",
+		});
+	});
+
+	it("comments on words of the summary, and underlines them", async () => {
+		const user = userEvent.setup();
+		show(explained);
+		selectText("off the request");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Which request?");
+		const marked = document.querySelector('[data-block="summary"] [data-quote]');
+		expect(marked).toHaveTextContent("off the request");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({
+			on: { block: "summary", quote: "off the request" },
+			text: "Which request?",
+		});
+	});
+
+	it("comments on words of the agent's answer, and underlines them", async () => {
+		const user = userEvent.setup();
+		show(explained);
+		selectText("four minutes");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Is it?");
+		expect(document.querySelector('[data-block="turn-2"] [data-quote]')).toHaveTextContent(
+			"four minutes",
+		);
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on: { turn: 2, quote: "four minutes" }, text: "Is it?" });
+	});
+
+	it.each([
+		["the title", { block: "title" }],
+		["the summary", { block: "summary" }],
+		["the agent's answer", { turn: 2 }],
+	] as const)("comments on the whole of %s from the keyboard", async (name, on) => {
+		const user = userEvent.setup();
+		show(explained);
+		await user.click(screen.getByRole("button", { name: `Comment on ${name}` }));
+		await comment(user, "Say more.");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on, text: "Say more." });
+	});
+
+	it("offers no comment on what the person said", () => {
+		show(explained);
+		selectText("Why six attempts?");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+	});
+
+	it("offers no comment on any of it once the review is the agent's to answer", () => {
+		show({ ...explained, status: "awaiting_agent" });
+		selectText("four minutes");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Comment on the title" })).toBeNull();
+	});
+
+	it("keeps a comment drafted on an answer through a reload", async () => {
+		const user = userEvent.setup();
+		const { unmount } = show(explained);
+		selectText("four minutes");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Is it?");
+		unmount();
+		show(explained);
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on: { turn: 2, quote: "four minutes" }, text: "Is it?" });
+	});
+
+	it("lists comments sent on each beside the review, in the order it reads", () => {
+		show(commentedThrough);
+
+		const column = screen.getByRole("complementary", { name: "Comments" });
+
+		const listed = [...column.querySelectorAll<HTMLElement>("[data-note]")].map(
+			(each) => each.dataset.note,
+		);
+
+		expect(listed).toEqual(["n4", "n3", "n2", "n1"]);
+	});
+
+	it("draws comments sent on each, in the order the review reads, each where it is", () => {
+		// The person chose Inline in this browser: a review opens in Side until they do.
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show(commentedThrough);
+
+		const cards = [...document.querySelectorAll<HTMLElement>("[data-note]")].map(
+			(each) => each.dataset.note,
+		);
+
+		expect(cards).toEqual(["n4", "n3", "n2", "n1"]);
+
+		expect(["n4", "n3", "n2", "n1"].map(drawnAt)).toEqual(["title", "summary", "1", "turn-2"]);
+	});
+});
 
 describe("commenting on a review", () => {
 	it("comments on selected words and sends them with Request changes", async () => {
@@ -702,16 +860,23 @@ describe("the review's dock", () => {
 		});
 	});
 
-	it("keeps an approval from losing a reply's words", async () => {
+	it("sends an approval with the replies drafted, each on its comment", async () => {
 		const user = userEvent.setup();
 		show(answered);
 		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
 		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(within(noteCard("n2")).getByRole("button", { name: "Resolve" }));
 		await user.click(screen.getByRole("button", { name: /Approve/ }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"Your reply on n1 goes with Request changes.",
-		);
-		expect(sent).toHaveLength(0);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "approved",
+			version: 2,
+			replies: [
+				{ note: "n1", text: "Keep them" },
+				{ note: "n2", resolved: true },
+			],
+		});
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	it("says what a request for changes needs when nothing is written", async () => {

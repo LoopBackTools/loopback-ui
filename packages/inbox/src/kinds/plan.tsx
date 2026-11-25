@@ -273,7 +273,7 @@ function Written({
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
-	const verdicts = useVerdicts(props, { box, changes: "Keep planning" });
+	const verdicts = useVerdicts(props, { box });
 	const { sending, busy, changing, drafted, keyed, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });

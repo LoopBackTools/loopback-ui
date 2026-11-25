@@ -508,7 +508,7 @@ describe("a plan's approval", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("names Keep planning as what a worded reply goes with, when approving would drop it", async () => {
+	it("approves with a reply drafted, beside the mode", async () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
@@ -520,25 +520,18 @@ describe("a plan's approval", () => {
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"Your reply on n1 goes with Keep planning.",
-		);
-		expect(sent).toEqual([]);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "approved",
+			replies: [{ note: "n1", text: "Keep them" }],
+		});
 	});
 
-	it("shows why a move after a refused approval failed, never the refusal", async () => {
+	it("shows why a move after a refused one failed, never the refusal", async () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
-		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
-
-		if (card === null) {
-			throw new Error("No comment n1 is shown.");
-		}
-
-		await user.click(within(card).getByRole("button", { name: "Reply" }));
-		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
-		await user.click(screen.getByRole("button", { name: /^Approve/ }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("goes with Keep planning");
+		await user.click(screen.getByRole("button", { name: /Keep planning/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("Say what to change");
 		vi.stubGlobal("fetch", async () =>
 			Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 }),
 		);
@@ -546,7 +539,7 @@ describe("a plan's approval", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
 		);
-		expect(screen.getByRole("alert")).not.toHaveTextContent("goes with Keep planning");
+		expect(screen.getByRole("alert")).not.toHaveTextContent("Say what to change");
 	});
 
 	it("opens Inline, as the plan boards do, with no Side column", () => {

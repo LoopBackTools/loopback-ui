@@ -144,8 +144,8 @@ const show = (ask: Ask) =>
 		</Host>,
 	);
 
-/** The dock's box, which takes a question back. */
-const box = () => screen.getByPlaceholderText("Ask a question back");
+/** The dock's box, which takes a comment for Got it, or a question back. */
+const box = () => screen.getByPlaceholderText("Add a comment, or ask a question back");
 
 /** The row of a checklist an item is on, by its words. */
 const item = (words: string) => {
@@ -204,31 +204,57 @@ describe("an update", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("makes Ask back the main move, with ⌘↵, once a question is written for the agent following it", async () => {
+	it("keeps Got it the main move once words are written, and sends them with the read", async () => {
 		const user = userEvent.setup();
 		show(retries);
-		const askBack = screen.getByRole("button", { name: /Ask back/ });
+		await user.type(box(), "  Good. Keep the old queue a week.  ");
+		expect(moves()).toEqual(["Got it", "Ask back", "Dismiss"]);
 		const read = screen.getByRole("button", { name: /Got it/ });
-		expect(read).toHaveAttribute("aria-keyshortcuts");
-		expect(askBack).not.toHaveAttribute("aria-keyshortcuts");
-		await user.type(box(), "Any of the 3 retries from one customer?");
-		expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
-		expect(within(askBack).getByText("↵")).toBeInTheDocument();
-		expect(read).not.toHaveAttribute("aria-keyshortcuts");
+		expect(read).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(within(read).getByText("↵")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /Ask back/ })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+		await user.click(read);
+		expect(sent.map((each) => each.reply)).toEqual([
+			{ outcome: "read", version: 1, comment: "Good. Keep the old queue a week." },
+		]);
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("sends the words with the read on ⌘↵ in the box", async () => {
+		const user = userEvent.setup();
+		show(retries);
+		await user.type(box(), "Good.");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent.map((each) => each.reply)).toEqual([
-			{ outcome: "follow_up", question: "Any of the 3 retries from one customer?" },
+			{ outcome: "read", version: 1, comment: "Good." },
 		]);
 	});
 
-	it("won't send Got it while a question for the agent following it is written, and keeps it", async () => {
+	it("keeps the words when the read doesn't go, and lets them go once it has", async () => {
 		const user = userEvent.setup();
+		refused = new Set([retries.id]);
 		show(retries);
-		await user.type(box(), "From one customer?");
+		await user.type(box(), "Good.");
 		await user.click(screen.getByRole("button", { name: /Got it/ }));
-		expect(sent).toEqual([]);
-		expect(box()).toHaveValue("From one customer?");
-		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed"),
+		);
+		expect(box()).toHaveValue("Good.");
+		refused = new Set();
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		await waitFor(() => expect(box()).toHaveValue(""));
+	});
+
+	it("has Ask back alone, the main move, for someone it's shared with who may not decide", async () => {
+		const user = userEvent.setup();
+		show({ ...retries, permissions: { ...retries.permissions, decide: false, dismiss: false } });
+		const asking = screen.getByPlaceholderText("Ask a question back");
+		expect(moves()).toEqual(["Ask back"]);
+		await user.type(asking, "Whose?");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "follow_up", question: "Whose?" }]);
 	});
 
 	it("offers only Got it and Dismiss when no agent follows it, with no box to write in", async () => {
@@ -245,19 +271,6 @@ describe("an update", () => {
 		show({ ...retries, waiting: true, permissions: { ...retries.permissions, askBack: false } });
 		expect(moves()).toEqual(["Got it", "Dismiss"]);
 		expect(screen.queryByRole("textbox")).toBeNull();
-	});
-
-	it("says an Ask back after a refused Got it didn't go, rather than the refusal", async () => {
-		const user = userEvent.setup();
-		refused = new Set([retries.id]);
-		show(retries);
-		await user.type(box(), "From one customer?");
-		await user.click(screen.getByRole("button", { name: /Got it/ }));
-		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
-		await user.click(screen.getByRole("button", { name: /Ask back/ }));
-		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed"),
-		);
 	});
 
 	it("keeps the person in the box while the agent edits the update", async () => {
@@ -429,12 +442,10 @@ describe("an update with a note kept for an agent that no longer follows it", ()
 		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "dismissed" }]);
 	});
 
-	it("keeps the box and its words when the agent stops following as they are written, without the refusal Ask back no longer answers", async () => {
+	it("keeps the box and its words when the agent stops following as they are written", async () => {
 		const user = userEvent.setup();
 		const { rerender } = show(retries);
 		await user.type(box(), "From one customer?");
-		await user.click(screen.getByRole("button", { name: /Got it/ }));
-		expect(screen.getByRole("alert")).toHaveTextContent("Your words go with Ask back.");
 		rerender(
 			<Host reader={READER}>
 				<AskDetail ask={alone} />
@@ -443,7 +454,6 @@ describe("an update with a note kept for an agent that no longer follows it", ()
 		expect(box()).toHaveValue("From one customer?");
 		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
 		expect(screen.getByText(NO_AGENT)).toBeVisible();
-		expect(screen.queryByText("Your words go with Ask back.")).toBeNull();
 	});
 
 	it("lets the box go when the agent stops following before anything is written", () => {

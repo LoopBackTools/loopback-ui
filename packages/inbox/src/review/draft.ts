@@ -1,4 +1,4 @@
-import { anchorProblem, contentAt, hasWords, listNotes } from "@loopbacktools/client";
+import { anchorProblem, contentAt, hasWords } from "@loopbacktools/client";
 import type {
 	Anchor,
 	Approved,
@@ -12,11 +12,13 @@ import type { Types } from "effect";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
+import { isSaid, onProblem } from "./place.ts";
+import type { On } from "./place.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
 	readonly key: string;
-	readonly on: Anchor;
+	readonly on: On;
 	readonly text: string;
 }
 
@@ -49,10 +51,9 @@ const emptyAt = (version: number): ReviewDraft => ({
 
 /**
  * The verdict the draft makes with `outcome`, or the question back: the box's words (a verdict's
- * comment, a question back's question), its notes and, asking for changes or asking back, its
- * replies, each with its words trimmed, and every part with nothing in it left out (a reply goes
- * with words or resolved, or not at all). An approval carries no replies: it closes the review, and
- * every comment with it. A question back names the version only with notes or replies, which are on
+ * comment, a question back's question), its notes and its replies, each with its words trimmed, and
+ * every part with nothing in it left out (a reply goes with words or resolved, or not at all). An
+ * approval closes the review, every comment done with it. A question back names the version only with notes or replies, which are on
  * it, as the contract has it.
  */
 export function verdictOf(draft: ReviewDraft, outcome: "approved"): Approved;
@@ -68,7 +69,7 @@ export function verdictOf(
 		.filter((note) => hasWords(note.text))
 		.map((note) => ({ on: note.on, text: note.text.trim() }));
 
-	const said: Types.Mutable<Pick<Approved, "version" | "comment" | "notes">> = {
+	const said: Types.Mutable<Pick<Approved, "version" | "comment" | "notes" | "replies">> = {
 		version: draft.version,
 	};
 
@@ -78,10 +79,6 @@ export function verdictOf(
 
 	if (notes.length !== 0) {
 		said.notes = notes;
-	}
-
-	if (outcome === "approved") {
-		return { outcome, ...said };
 	}
 
 	const replies = draft.replies.flatMap((reply) => {
@@ -128,31 +125,12 @@ export function verdictOf(
 		return asked;
 	}
 
-	const verdict: Types.Mutable<ChangesRequested> = { outcome, ...said };
-
 	if (replies.length !== 0) {
-		verdict.replies = replies;
+		said.replies = replies;
 	}
 
-	return verdict;
+	return outcome === "approved" ? { outcome, ...said } : { outcome, ...said };
 }
-
-/**
- * Why approving would lose something: a reply with words, which an approval doesn't carry and a
- * request for changes does, named as the dock names it (`changes`: "Request changes" on a review, "Keep
- * planning" on a plan). Resolving goes without saying on an approval, which settles every comment.
- */
-export const approvalProblem = (draft: ReviewDraft, changes: string): string | null => {
-	const worded = draft.replies.filter((reply) => hasWords(reply.text)).map((reply) => reply.note);
-
-	if (worded.length === 0) {
-		return null;
-	}
-
-	return worded.length === 1
-		? `Your reply on ${listNotes(worded)} goes with ${changes}.`
-		: `Your replies on ${listNotes(worded)} go with ${changes}.`;
-};
 
 /** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */
 const unchanged = (before: Block | undefined, now: Block): boolean =>
@@ -173,24 +151,25 @@ const unchanged = (before: Block | undefined, now: Block): boolean =>
  *   part in its place is still the same kind of part.
  */
 const heldAt = (
-	note: DraftNote,
+	on: Anchor,
+	block: number,
 	content: ReadonlyArray<Block>,
 	before?: ReadonlyArray<Block>,
 ): Anchor | undefined => {
-	const fits = (block: number): boolean => {
-		const now = content[block - 1];
+	const fits = (number: number): boolean => {
+		const now = content[number - 1];
 
-		return now !== undefined && anchorProblem(now, { ...note.on, block }) === null;
+		return now !== undefined && anchorProblem(now, { ...on, block: number }) === null;
 	};
 
-	const at = (block: number): Anchor | undefined =>
-		fits(block) ? (block === note.on.block ? note.on : { ...note.on, block }) : undefined;
+	const at = (number: number): Anchor | undefined =>
+		fits(number) ? (number === block ? on : { ...on, block: number }) : undefined;
 
-	const { quote, lines, point, time, region } = note.on;
+	const { quote, lines, point, time, region } = on;
 
 	if (quote !== undefined) {
-		if (fits(note.on.block)) {
-			return note.on;
+		if (fits(block)) {
+			return on;
 		}
 
 		const found = content.findIndex((_, index) => fits(index + 1));
@@ -198,29 +177,48 @@ const heldAt = (
 		return found === -1 ? undefined : at(found + 1);
 	}
 
-	const was = before?.[note.on.block - 1];
-	const here = content[note.on.block - 1];
+	const was = before?.[block - 1];
+	const here = content[block - 1];
 
 	// The part as it was, wherever it is now: in its place first.
 	if (here !== undefined && unchanged(was, here)) {
-		return at(note.on.block);
+		return at(block);
 	}
 
-	const moved = content.findIndex((block) => unchanged(was, block));
+	const moved = content.findIndex((each) => unchanged(was, each));
 
 	if (moved !== -1) {
 		return at(moved + 1);
 	}
 
 	if (region !== undefined && here?.type === "diagram") {
-		return at(note.on.block);
+		return at(block);
 	}
 
 	if (lines === undefined && point === undefined && time === undefined && region === undefined) {
-		return before === undefined || was?.type === here?.type ? at(note.on.block) : undefined;
+		return before === undefined || was?.type === here?.type ? at(block) : undefined;
 	}
 
 	return undefined;
+};
+
+/**
+ * Where a draft comment sits on a review's new version, or `undefined` where the new version can't hold
+ * it. One on the agent's message always does, as a thread only grows; one on the title or the summary
+ * does while what it is on is there.
+ */
+const heldOn = (
+	note: DraftNote,
+	review: Pick<ReviewAsk, "prompt" | "thread">,
+	before?: ReadonlyArray<Block>,
+): On | undefined => {
+	const { on } = note;
+
+	if (isSaid(on) || on.block === "title" || on.block === "summary") {
+		return onProblem(review, on) === null ? on : undefined;
+	}
+
+	return heldAt(on, on.block, review.prompt.content, before);
 };
 
 /**
@@ -232,14 +230,13 @@ const heldAt = (
  */
 export const keptOnVersion = (
 	draft: ReviewDraft,
-	version: number,
-	content: ReadonlyArray<Block>,
+	review: Pick<ReviewAsk, "version" | "prompt" | "thread">,
 	before?: ReadonlyArray<Block>,
 ): ReviewDraft => ({
 	...draft,
-	version,
+	version: review.version,
 	notes: draft.notes.flatMap((note) => {
-		const on = heldAt(note, content, before);
+		const on = heldOn(note, review, before);
 
 		return on === undefined ? [] : [on === note.on ? note : { ...note, on }];
 	}),
@@ -248,13 +245,29 @@ export const keptOnVersion = (
 /** Whether a JSON value is an array, of JSON as all of it is. */
 const isList = (value: Json | undefined): value is ReadonlyArray<Json> => Array.isArray(value);
 
+/** An anchor on a message of the agent's as a draft kept it, or `undefined` for one this page can't read. */
+const keptTurn = (turn: Json, quote: Json | undefined): On | undefined => {
+	if (!isNumber(turn) || !Number.isInteger(turn) || turn < 1) {
+		return undefined;
+	}
+
+	return quote === undefined ? { turn } : isString(quote) ? { turn, quote } : undefined;
+};
+
 /** An anchor as a draft kept it, or `undefined` for one this page can't read. */
-const keptAnchor = (kept: Json | undefined): Anchor | undefined => {
+const keptAnchor = (kept: Json | undefined): On | undefined => {
+	if (!isJsonObject(kept)) {
+		return undefined;
+	}
+
+	if (kept.turn !== undefined) {
+		return keptTurn(kept.turn, kept.quote);
+	}
+
 	if (
-		!isJsonObject(kept) ||
-		!isNumber(kept.block) ||
-		!Number.isInteger(kept.block) ||
-		kept.block < 1
+		kept.block !== "title" &&
+		kept.block !== "summary" &&
+		(!isNumber(kept.block) || !Number.isInteger(kept.block) || kept.block < 1)
 	) {
 		return undefined;
 	}
@@ -359,10 +372,10 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 /** A review's draft, and the moves that change it (`useReviewDraft`). */
 export interface ReviewDrafting {
 	readonly draft: ReviewDraft;
-	readonly add: (on: Anchor) => string;
+	readonly add: (on: On) => string;
 	readonly write: (key: string, text: string) => void;
 	readonly drop: (key: string) => void;
-	readonly place: (key: string, on: Anchor) => void;
+	readonly place: (key: string, on: On) => void;
 	readonly reply: (note: string, text: string) => void;
 	readonly resolve: (note: string) => void;
 	readonly comment: (text: string) => void;
@@ -386,9 +399,7 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	const [kept, keep] = useDraft(useDraftKey(ask, "review"), keptReview(version), emptyAt(version));
 
 	const draft =
-		kept.version === version
-			? kept
-			: keptOnVersion(kept, version, ask.prompt.content, contentAt(ask, kept.version));
+		kept.version === version ? kept : keptOnVersion(kept, ask, contentAt(ask, kept.version));
 
 	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
 	// each version, and the move is kept in the browser at once.
