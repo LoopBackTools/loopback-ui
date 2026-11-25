@@ -22,8 +22,6 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
  * desktop browser zoomed to 200% or more makes it (`short`), the reply rests at the end of the ask
  * instead, on either.
  *
- * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
- *
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
  * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
@@ -47,7 +45,7 @@ export function Frame({
 	if (wide) {
 		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "loopback-ask px-4" : ""} ${
+				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -69,7 +67,7 @@ export function Frame({
 
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
-			<div className="loopback-ask flex min-h-0 flex-1 gap-3">
+			<div className="flex min-h-0 flex-1 gap-3">
 				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
 				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
 			</div>
@@ -77,7 +75,7 @@ export function Frame({
 	}
 
 	return (
-		<article className="loopback-ask mx-auto flex w-full flex-1 flex-col px-5">
+		<article className="mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
 				{...(shown === null || shown.status === "closed"
 					? {}
