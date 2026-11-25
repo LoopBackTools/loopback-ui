@@ -158,6 +158,20 @@ const useFit = (
 };
 
 /**
+ * Says to assistive technology, where `said`, that ⌘↵ makes no move while there are words in the dock's
+ * box, as the keys drawn on no button say to everyone else.
+ */
+export function Keyless({ said }: { readonly said: boolean }) {
+	return (
+		<span aria-live="polite" className="sr-only">
+			{said
+				? `${apple() ? "Command" : "Control"} Enter sends nothing while there are words in the box. Press a button.`
+				: ""}
+		</span>
+	);
+}
+
+/**
  * ⌘↵, or Ctrl↵ off Apple's keyboards, makes `move`, the dock's main move, wherever focus is in the
  * inbox: an ask that opens by itself has nothing focused. Nothing while `move` is `null`, as when the
  * main move has nothing to send yet, or while a reply is on its way, and nothing while the workspace

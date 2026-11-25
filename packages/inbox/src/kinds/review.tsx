@@ -35,7 +35,15 @@ import { BlockView, BODY, Prose } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
-import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	Keyless,
+	useSendKey,
+} from "../dock.tsx";
 import type { DockAside } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -282,6 +290,18 @@ const sidedIn = (block: Block, side: "old" | "new", file: number) => {
 	return sided;
 };
 
+/**
+ * The verdict ⌘↵ makes: asking for changes with a comment or a reply drafted, or else approving. With
+ * words in the box, none: they go with either, so which is for a button to say.
+ */
+const keyedOf = (count: number, comment: string | undefined): "approve" | "changes" | null => {
+	if (comment !== undefined) {
+		return null;
+	}
+
+	return count > 0 ? "changes" : "approve";
+};
+
 /** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
 const bodyOf = (verdict: Approved | ChangesRequested | FollowUp): ReplyBody => {
 	if (verdict.outcome === "approved") {
@@ -353,8 +373,9 @@ export interface VerdictDockProps {
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
  * was. `changing` says whether a comment or a reply is drafted, which makes asking for changes the main
  * move, as A48-0 draws it, and `count` how many. Words in the box alone don't, as they go with an approval
- * as well; `drafted` says whether there is any of these. Ask back sends the same, with the box's words as a
- * question, or with nothing drafted goes to the box. After a move that went, the draft is let go.
+ * as well; `drafted` says whether there is any of these. `keyed` is the verdict ⌘↵ makes, none with words in
+ * the box. Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
+ * box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
 	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
@@ -400,6 +421,7 @@ export const useVerdicts = (
 		error,
 		changing: count > 0,
 		drafted: count > 0 || drafted.comment !== undefined,
+		keyed: keyedOf(count, drafted.comment),
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
@@ -461,19 +483,20 @@ export const dockAside = ({
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
  * the person. Approve is the main move, with ⌘↵, until they draft a comment or a reply, when Request
- * changes is, where it stands. Someone the review is shared with gives a verdict only where its audience
+ * changes is, where it stands; words in the box leave the keys pressing neither, which is said. Someone the review is shared with gives a verdict only where its audience
  * lets them decide, and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
-	const { sending, busy, changing, drafted, approve, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, keyed, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
 	const asking = mayAskBack && !decide && drafted;
+	const keys = { approve: () => approve(), changes: requestChanges };
 	useSendKey(
-		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		decide ? (keyed === null ? null : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
@@ -481,7 +504,7 @@ function ReviewDock(props: VerdictDockProps) {
 		<DockButton
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
-			keys={!changing}
+			keys={keyed === "approve"}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={() => approve()}
@@ -493,7 +516,7 @@ function ReviewDock(props: VerdictDockProps) {
 	const changesButton = (
 		<DockButton
 			tone={changing ? "primary" : "secondary"}
-			keys={changing}
+			keys={keyed === "changes"}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}
@@ -508,14 +531,17 @@ function ReviewDock(props: VerdictDockProps) {
 			error={verdicts.error}
 			{...dockAside({ ...props, count: verdicts.count })}
 			field={
-				<DockField
-					ref={box}
-					label="Comment on the review"
-					placeholder="Add a comment, or ask a question back"
-					value={draft.draft.comment}
-					onChange={draft.comment}
-					disabled={busy}
-				/>
+				<>
+					<DockField
+						ref={box}
+						label="Comment on the review"
+						placeholder="Add a comment, or ask a question back"
+						value={draft.draft.comment}
+						onChange={draft.comment}
+						disabled={busy}
+					/>
+					<Keyless said={decide && keyed === null} />
+				</>
 			}
 		>
 			{decide ? (

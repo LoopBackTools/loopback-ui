@@ -633,6 +633,14 @@ describe("the review's dock", () => {
 			"aria-keyshortcuts",
 			"Meta+Enter Control+Enter",
 		);
+		// Words in the box leave the keys pressing neither, a comment drafted or not.
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "And");
+		expect(screen.getByRole("button", { name: /Request changes/ })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		await user.clear(screen.getByRole("textbox", { name: "Comment on the review" }));
 		// The main move has changed; where each is hasn't.
 		expect(moves()).toEqual(before);
 		expect(screen.getByText("1 comment")).toBeVisible();

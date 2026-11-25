@@ -10,6 +10,7 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	Keyless,
 	SplitButton,
 	useSendKey,
 } from "../dock.tsx";
@@ -267,13 +268,13 @@ function Written({
  * The reply docked over a plan, as D7B-0 draws it: the box, then Approve with the mode Claude Code
  * works in after it beside it, Keep planning, Ask back and Dismiss, always in that order. Approve is the
  * main move, with ⌘↵, until a comment or a reply is drafted, when Keep planning is, as Request changes is
- * on a review. Keep planning asks for changes: the plan's next round.
+ * on a review; words in the box leave the keys pressing neither, which is said. Keep planning asks for changes: the plan's next round.
  */
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box, changes: "Keep planning" });
-	const { sending, busy, changing, drafted, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, keyed, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
@@ -281,8 +282,9 @@ function PlanDock(props: VerdictDockProps) {
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
 	const asking = mayAskBack && !decide && drafted;
+	const keys = { approve, changes: requestChanges };
 	useSendKey(
-		decide ? (changing ? requestChanges : approve) : asking ? verdicts.askBack : null,
+		decide ? (keyed === null ? null : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
@@ -291,7 +293,7 @@ function PlanDock(props: VerdictDockProps) {
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
-			keys={!changing}
+			keys={keyed === "approve"}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={approve}
@@ -309,7 +311,7 @@ function PlanDock(props: VerdictDockProps) {
 	const keepButton = (
 		<DockButton
 			tone={changing ? "primary" : "secondary"}
-			keys={changing}
+			keys={keyed === "changes"}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}
@@ -324,14 +326,17 @@ function PlanDock(props: VerdictDockProps) {
 			error={verdicts.error}
 			{...dockAside({ ...props, count: verdicts.count })}
 			field={
-				<DockField
-					ref={box}
-					label="Comment on the plan"
-					placeholder="Add a comment, or ask a question back"
-					value={draft.draft.comment}
-					onChange={draft.comment}
-					disabled={busy}
-				/>
+				<>
+					<DockField
+						ref={box}
+						label="Comment on the plan"
+						placeholder="Add a comment, or ask a question back"
+						value={draft.draft.comment}
+						onChange={draft.comment}
+						disabled={busy}
+					/>
+					<Keyless said={decide && keyed === null} />
+				</>
 			}
 		>
 			{decide ? (

@@ -322,8 +322,9 @@ const selectText = (words: string) => {
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
-/** Every button's words, in the order they are drawn. */
-const moves = () => screen.getAllByRole("button").map((button) => button.textContent);
+/** Every button's words, without the keys drawn on the main one, in the order they are drawn. */
+const moves = () =>
+	screen.getAllByRole("button").map((button) => button.textContent.replaceAll(/Ctrl|[⌘↵]/g, ""));
 
 describe("a plan's approval", () => {
 	it("approves with the mode chosen beside Approve", async () => {
@@ -385,7 +386,7 @@ describe("a plan's approval", () => {
 		});
 	});
 
-	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
+	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
 		const user = userEvent.setup();
 		show(plan);
 		const before = moves();
@@ -393,14 +394,32 @@ describe("a plan's approval", () => {
 		expect(moves()).toEqual(before);
 		const approve = screen.getByRole("button", { name: /^Approve/ });
 		expect(approve).toHaveAttribute("data-tone", "primary");
-		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(approve).not.toHaveAttribute("aria-keyshortcuts");
 		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
 			"data-tone",
 			"secondary",
 		);
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		await user.click(approve);
 		expect(sent.map((each) => each.reply)).toEqual([
 			{ outcome: "approved", version: 1, mode: "acceptEdits", comment: "Go ahead." },
+		]);
+	});
+
+	it("approves with ⌘↵ again once the words in the box are cleared, having said they pressed nothing", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		await user.type(box(), "Go ahead.");
+
+		expect(
+			screen.getByText(/Enter sends nothing while there are words in the box/),
+		).toHaveAttribute("aria-live", "polite");
+
+		await user.clear(box());
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent.map((each) => each.reply)).toEqual([
+			{ outcome: "approved", version: 1, mode: "acceptEdits" },
 		]);
 	});
 

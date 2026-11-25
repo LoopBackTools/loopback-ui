@@ -131,8 +131,12 @@ const approve = () => screen.getByRole("button", { name: /Approve/ });
 
 const changes = () => screen.getByRole("button", { name: /Request changes/ });
 
-/** Every button's words, in the order they are drawn. */
-const drawn = () => screen.getAllByRole("button").map((button) => button.textContent);
+/** What assistive technology hears while the keys make no move. */
+const KEYLESS = /Enter sends nothing while there are words in the box/;
+
+/** Every button's words, without the keys drawn on the main one, in the order they are drawn. */
+const drawn = () =>
+	screen.getAllByRole("button").map((button) => button.textContent.replaceAll(/Ctrl|[⌘↵]/g, ""));
 
 describe("the dock on a wide screen", () => {
 	it("marks the move ⌘↵ makes with its keys, on that button alone", () => {
@@ -146,19 +150,43 @@ describe("the dock on a wide screen", () => {
 		}
 	});
 
-	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
+	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
 		const user = userEvent.setup();
 		show(review);
 		const before = drawn();
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
 		expect(drawn()).toEqual(before);
 		expect(approve()).toHaveAttribute("data-tone", "primary");
-		expect(approve()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 		expect(changes()).toHaveAttribute("data-tone", "secondary");
+		// Neither says it has the keys, as they press neither.
+		expect(approve()).not.toHaveAttribute("aria-keyshortcuts");
 		expect(changes()).not.toHaveAttribute("aria-keyshortcuts");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		await user.click(approve());
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Warmer" });
+	});
+
+	it("says the keys press nothing while there are words in the box", async () => {
+		const user = userEvent.setup();
+		show(review);
+		expect(screen.queryByText(KEYLESS)).toBeNull();
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(screen.getByText(KEYLESS)).toHaveAttribute("aria-live", "polite");
+		expect(within(approve()).queryByText("↵")).toBeNull();
+	});
+
+	it("approves with ⌘↵ again once the words in the box are cleared", async () => {
+		const user = userEvent.setup();
+		show(review);
+		const box = screen.getByRole("textbox", { name: "Comment on the review" });
+		await user.type(box, "Warmer");
+		await user.clear(box);
+		expect(approve()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2 });
 	});
 
 	it("labels dismissing in words", () => {
