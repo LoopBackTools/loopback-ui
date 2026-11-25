@@ -641,6 +641,98 @@ describe("the review's dock", () => {
 	});
 });
 
+/** Where `words` start on the page: the text they are in, and how far into it. */
+const findWords = (words: string): readonly [Node, number] => {
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		const at = node.textContent?.indexOf(words) ?? -1;
+
+		if (at !== -1) {
+			return [node, at];
+		}
+	}
+
+	throw new Error(`"${words}" isn't on the page.`);
+};
+
+/** Selects from where `from` starts to where `to` ends, as a drag over the review does. */
+const drag = (from: string, to: string) => {
+	const [start, startAt] = findWords(from);
+	const [end, endAt] = findWords(to);
+	const range = document.createRange();
+	range.setStart(start, startAt);
+	range.setEnd(end, endAt + to.length);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
+describe("selecting lines of code", () => {
+	it("offers a comment on the one line of a code block its words are selected in", async () => {
+		const user = userEvent.setup();
+		show();
+		selectText("2 ** attempt");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Why two?");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({
+			on: { block: 2, lines: { start: 43, end: 43 } },
+			text: "Why two?",
+		});
+	});
+
+	it("takes a diff's new lines where the selection runs over both sides", async () => {
+		const user = userEvent.setup();
+		show();
+		drag("try { await", "return new Response");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Log it too.");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({
+			on: { block: 3, lines: { start: 40, end: 41, side: "new" } },
+			text: "Log it too.",
+		});
+	});
+
+	it("takes a diff's old lines where only they are selected", async () => {
+		const user = userEvent.setup();
+		show();
+		drag("try { await", "catch {}");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Why did this go?");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({
+			on: { block: 3, lines: { start: 40, end: 40, side: "old" } },
+			text: "Why did this go?",
+		});
+	});
+
+	it("offers nothing over two blocks of code together", () => {
+		show({
+			...review,
+			prompt: {
+				...review.prompt,
+				content: [
+					{ type: "code", code: "const first = 1;" },
+					{ type: "code", code: "const second = 2;" },
+				],
+			},
+		});
+		drag("first = 1", "second = 2");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+	});
+
+	it("offers nothing over words and code together", () => {
+		show();
+		drag("and still returns 200", "2 ** attempt");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+	});
+});
+
 describe("asking back with comments", () => {
 	it("sends a comment on an image alone, with the box empty", async () => {
 		const user = userEvent.setup();

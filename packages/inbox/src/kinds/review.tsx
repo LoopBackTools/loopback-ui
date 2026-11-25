@@ -44,7 +44,8 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
-import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
+import { ASIDE, blockName, lineOf, linesIn, quoteIn, timeLabel } from "../review/anchor.ts";
+import type { PickedLines } from "../review/anchor.ts";
 import { cameBack } from "../review/came-back.tsx";
 import {
 	CommentsButton,
@@ -126,10 +127,13 @@ function MomentButton({
 	);
 }
 
-/** Words the person selected in a markdown block, and where beside them to offer a comment. */
+/**
+ * What the person selected in a block, the words of a markdown block or the lines of code or a diff,
+ * and where beside it to offer a comment.
+ */
 interface Offer {
 	readonly block: number;
-	readonly quote: string;
+	readonly on: { readonly quote: string } | { readonly lines: PickedLines };
 	readonly left: number;
 	readonly top: number;
 }
@@ -147,8 +151,8 @@ const lastLineOf = (range: Range): DOMRect | undefined => {
 };
 
 /**
- * The words the person selects in a markdown block of a review, with where beside them to offer a
- * comment on them; `null` while nothing is selected there. Only while `live`.
+ * What the person selects in a block of a review, words in markdown or lines of code or a diff, with
+ * where beside it to offer a comment on it; `null` while nothing is selected there. Only while `live`.
  */
 const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] => {
 	const [offer, setOffer] = useState<Offer | null>(null);
@@ -164,7 +168,7 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			(was !== null &&
 				next !== null &&
 				was.block === next.block &&
-				was.quote === next.quote &&
+				JSON.stringify(was.on) === JSON.stringify(next.on) &&
 				was.left === next.left &&
 				was.top === next.top);
 
@@ -194,13 +198,16 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			const start = range.startContainer;
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-			const host = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
-				"[data-quotable]",
-			);
+			const at = start instanceof Element ? start : start.parentElement;
+			const inCode = lineOf(start) !== null;
 
-			const quote = host === null || host === undefined ? undefined : quoteIn(host, selection);
+			const host = at?.closest<HTMLElement>(inCode ? "[data-block]" : "[data-quotable]") ?? null;
 
-			if (host === null || host === undefined || quote === undefined) {
+			const lines = host === null || !inCode ? undefined : linesIn(host, selection);
+			const quote = host === null || inCode ? undefined : quoteIn(host, selection);
+			const on = lines !== undefined ? { lines } : quote !== undefined ? { quote } : undefined;
+
+			if (host === null || on === undefined) {
 				offerOf(null);
 
 				return;
@@ -209,8 +216,8 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			const box = host.getBoundingClientRect();
 			const line = lastLineOf(range);
 			offerOf({
-				block: Number(host.dataset.quotable),
-				quote,
+				block: Number(host.dataset.block),
+				on,
 				left:
 					line === undefined ? 0 : Math.max(0, Math.min(line.right - box.left, box.width - 120)),
 				top: line === undefined ? 0 : line.bottom - box.top + 8,
@@ -257,6 +264,22 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 	const files = diffFiles(block.diff, block.filename);
 
 	return files.length > 1 ? files.map((file) => file.path) : [];
+};
+
+/** Which side and file of block `block` lines are on, as a comment on them names it. */
+const sidedIn = (block: Block, side: "old" | "new", file: number) => {
+	const path = filesOf(block)[file];
+	const sided: Types.Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
+
+	if (block.type === "diff") {
+		sided.side = side;
+
+		if (path !== undefined) {
+			sided.file = path;
+		}
+	}
+
+	return sided;
 };
 
 /** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
@@ -782,6 +805,25 @@ export function Commented({
 		setComposing(composing);
 	};
 
+	/** A new comment on what the person selected in a block: its words, or its lines of code. */
+	const onSelected = (number: number, block: Block, on: Offer["on"]) => {
+		if ("quote" in on) {
+			begin({ block: number, quote: on.quote });
+
+			return;
+		}
+
+		const { start, end, side, file } = on.lines;
+		const at: Anchor = { block: number, lines: { start, end, ...sidedIn(block, side, file) } };
+		const stopped = anchorProblem(block, at);
+
+		if (stopped === null) {
+			begin(at, file);
+		} else {
+			setProblem({ block: number, text: stopped });
+		}
+	};
+
 	/**
 	 * A pick of a line: a new comment on it, or with Shift, the open one's lines run on to it, within
 	 * its file. A diff of several files numbers each from its own start, so a run across two would
@@ -790,16 +832,7 @@ export function Commented({
 	const onLine =
 		(number: number, block: Block) =>
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
-			const path = filesOf(block)[file];
-			const sided: Types.Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
-
-			if (block.type === "diff") {
-				sided.side = side;
-
-				if (path !== undefined) {
-					sided.file = path;
-				}
-			}
+			const sided = sidedIn(block, side, file);
 
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
@@ -1002,7 +1035,7 @@ export function Commented({
 						// Keeps the selection: it is what the comment is on.
 						onMouseDown={(event: MouseEvent) => event.preventDefault()}
 						onClick={() => {
-							begin({ block: number, quote: offer.quote });
+							onSelected(number, block, offer.on);
 							dropOffer();
 							document.getSelection()?.removeAllRanges();
 						}}

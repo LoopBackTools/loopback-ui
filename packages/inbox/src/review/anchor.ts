@@ -131,6 +131,64 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 	return words === "" ? undefined : capped(words);
 };
 
+/** Lines of a code block or a diff, picked: from which to which, on a diff's side, in its nth file. */
+export interface PickedLines {
+	readonly start: number;
+	readonly end: number;
+	readonly side: "old" | "new";
+	readonly file: number;
+}
+
+/** The line of code `node` is in, as its row says it (`data-line`). */
+export const lineOf = (node: Node): HTMLElement | null => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	const element = node instanceof Element ? node : node.parentElement;
+
+	return element?.closest<HTMLElement>("[data-line]") ?? null;
+};
+
+/**
+ * The lines of code in `block` the selection takes in, where it starts and ends on lines of one file
+ * there. A comment is on lines of one side, so one that runs over both a diff's old lines and its new
+ * ones is on the new. `undefined` for a selection of anything else.
+ */
+export const linesIn = (block: HTMLElement, selection: Selection): PickedLines | undefined => {
+	if (selection.rangeCount === 0 || selection.isCollapsed) {
+		return undefined;
+	}
+
+	const range = selection.getRangeAt(0);
+	const first = lineOf(range.startContainer);
+	const last = lineOf(range.endContainer);
+
+	if (
+		first === null ||
+		last === null ||
+		!block.contains(first) ||
+		!block.contains(last) ||
+		first.dataset.file !== last.dataset.file
+	) {
+		return undefined;
+	}
+
+	const rows = [...block.querySelectorAll<HTMLElement>("[data-line]")].filter(
+		(row) => row.dataset.file === first.dataset.file && range.intersectsNode(row),
+	);
+
+	const side = rows.some((row) => row.dataset.side !== "old") ? "new" : "old";
+
+	const numbers = rows.flatMap((row) =>
+		(row.dataset.side ?? "new") === side ? [Number(row.dataset.line)] : [],
+	);
+
+	return {
+		start: Math.min(...numbers),
+		end: Math.max(...numbers),
+		side,
+		file: Number(first.dataset.file ?? 0),
+	};
+};
+
 /** A number at two digits at least, as a clock writes its minutes and seconds. */
 const two = (value: number) => String(value).padStart(2, "0");
 

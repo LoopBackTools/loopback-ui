@@ -22,7 +22,8 @@ const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-def
 /**
  * Lines of code, numbered from where they start in their file, plain in AYI-0's greys: code has no
  * syntax colours, as the boards draw it. A line's number takes the person's pick when `onLine` is
- * given: a click picks the line, and with Shift held runs on from the last one picked. `marked` says
+ * given: a click picks the line, and with Shift held runs on from the last one picked; each line then
+ * says which it is (`data-line`), so words selected on it can be commented on. `marked` says
  * which lines a comment is on. Lines too long for the box scroll it sideways, or with `wrap` wrap
  * inside it, as a permission prompt's Write shows its file: whole, and never wider than the card.
  * Each character that draws nothing shows as its code point (`Characters`). Drawn again only when
@@ -64,6 +65,7 @@ export const CodeLines = memo(function CodeLines({
 						<div
 							// A block's lines never move: their place is their identity.
 							key={at}
+							{...(onLine === undefined ? {} : { "data-line": line })}
 							className={`${wrap ? WRAPPED_ROW : ROW} ${
 								on
 									? "border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))"
