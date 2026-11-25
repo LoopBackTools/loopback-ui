@@ -90,7 +90,7 @@ function CannotShow({
 			<Banner
 				variant="error"
 				icon={<WarningCircle />}
-				title="This ask can't be shown"
+				title="This thread can't be shown"
 				description={
 					newer
 						? "It came from a newer version of Loopback than this page. Reload the page to see it."

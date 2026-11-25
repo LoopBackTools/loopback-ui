@@ -132,7 +132,7 @@ function OneAtATime({ asks }: { readonly asks: ReadonlyArray<Ask> }) {
 
 	return (
 		<>
-			<nav aria-label="Asks">
+			<nav aria-label="Threads">
 				{asks.map((ask) => (
 					<button key={ask.id} type="button" onClick={() => setOpen(ask)}>
 						{ask.id}
@@ -175,7 +175,7 @@ describe("replies on two asks at once", () => {
 			expect(typed).toContain("Scale is fine for now");
 
 			await user.click(
-				within(screen.getByRole("navigation", { name: "Asks" })).getByText(other.id),
+				within(screen.getByRole("navigation", { name: "Threads" })).getByText(other.id),
 			);
 			await user.click(screen.getByRole("button", { name: "Dismiss" }));
 			await waitFor(() => expect(advanced).toEqual([other.id]));

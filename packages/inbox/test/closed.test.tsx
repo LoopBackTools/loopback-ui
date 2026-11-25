@@ -589,7 +589,7 @@ describe("an ask the inbox doesn't hold", () => {
 
 	it("says an ask is gone when it can't be found", async () => {
 		showInbox(feed([]), "q-gone");
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		expect(await screen.findByText("This thread is gone")).toBeVisible();
 		expect(screen.queryByText("Not in the inbox")).toBeNull();
 	});
 
@@ -598,9 +598,9 @@ describe("an ask the inbox doesn't hold", () => {
 			Response.json({ code: "internal", message: "The store didn't answer." }, { status: 500 }),
 		);
 		showInbox(feed([]), "q9");
-		expect(await screen.findByText("This ask didn't load")).toBeVisible();
+		expect(await screen.findByText("This thread didn't load")).toBeVisible();
 		expect(screen.getByText("The store didn't answer.")).toBeVisible();
-		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
 	});
 
 	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
@@ -629,7 +629,7 @@ describe("an ask the inbox doesn't hold", () => {
 		await user.click(await screen.findByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null]);
 		act(() => answer(notFound()));
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		expect(await screen.findByText("This thread is gone")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null, null]);
 		cleanup();
@@ -647,7 +647,7 @@ describe("an ask the inbox doesn't hold", () => {
 				</div>
 			</Host>,
 		);
-		expect(await screen.findByText("This ask didn't load")).toBeVisible();
+		expect(await screen.findByText("This thread didn't load")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null, null, null]);
 	});
@@ -712,7 +712,7 @@ describe("an ask the inbox doesn't hold", () => {
 		);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
 		act(() => answer(notFound()));
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		expect(await screen.findByText("This thread is gone")).toBeVisible();
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 	});
 });

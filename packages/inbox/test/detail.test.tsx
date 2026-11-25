@@ -345,7 +345,7 @@ describe("an ask the inbox cannot draw", () => {
 		const broken = { ...review, id: "r9", prompt: { title: "Saved half-way" } } as Ask;
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		show(broken);
-		expect(screen.getByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(screen.getByText(/This thread can't be shown/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /Inbox/ })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
@@ -368,7 +368,7 @@ describe("a message from a newer version of Loopback", () => {
 			createdAt: "2026-10-27T10:00:00.000Z",
 			updatedAt: "2026-10-27T10:00:00.000Z",
 		});
-		expect(screen.getByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(screen.getByText(/This thread can't be shown/)).toBeInTheDocument();
 		expect(screen.getByText(/newer version of Loopback than this page/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));

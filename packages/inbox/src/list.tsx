@@ -333,7 +333,7 @@ function Unloaded() {
 			className="flex items-center gap-2 px-5 text-[14px] leading-5 text-kumo-default"
 		>
 			<WarningCircle aria-hidden size={16} className="shrink-0" />
-			Some asks didn&apos;t load.
+			Some threads didn&apos;t load.
 			<button
 				type="button"
 				disabled={trying}
@@ -367,7 +367,7 @@ export function AskList({
 	const unread = recent.length - inbox.recent.length;
 
 	return (
-		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
+		<nav aria-label="Threads" className="flex flex-col gap-6 pb-6">
 			{yours.length === 0 ? (
 				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
@@ -479,7 +479,7 @@ export function AskRail({
 	const { yours } = sectionsOf(inbox, now);
 
 	return (
-		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
+		<nav aria-label="Threads" className="flex flex-col items-center gap-1 pt-2">
 			{yours.map((ask) => (
 				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
 			))}

@@ -58,7 +58,7 @@ export const headline = (ask: Ask): string => {
 		}
 
 		case "unknown":
-			return "An ask this page can't show";
+			return "A thread this page can't show";
 		default:
 			return ask.prompt.title;
 	}

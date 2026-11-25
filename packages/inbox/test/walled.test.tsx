@@ -307,7 +307,7 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		const { replies } = show(ask, { line: LINE, onSubscribe });
 		expect(await opened()).toBeVisible();
 		expect(
-			within(screen.getByRole("navigation", { name: "Asks" })).getAllByRole("link"),
+			within(screen.getByRole("navigation", { name: "Threads" })).getAllByRole("link"),
 		).toHaveLength(1);
 		// Said as it appears, and nothing else of the dock's: no hint, no box, no failure.
 		expect(within(dock()).getByRole("status")).toHaveTextContent(LINE);
@@ -667,7 +667,7 @@ describe("a walled workspace's ask this page can't show", () => {
 		const user = userEvent.setup();
 		const onSubscribe = vi.fn<() => void>();
 		show(unknown, { line: LINE, onSubscribe });
-		expect(await screen.findByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(await screen.findByText(/This thread can't be shown/)).toBeInTheDocument();
 		expect(screen.getByRole("status")).toHaveTextContent(LINE);
 		expect(replyMoves()).toEqual([]);
 		await user.click(screen.getByRole("button", { name: "Subscribe" }));

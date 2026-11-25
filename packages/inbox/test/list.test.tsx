@@ -115,7 +115,7 @@ describe("the ask list", () => {
 		render(<AskList inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
 			wrapper: Host,
 		});
-		expect(screen.getByText("An ask this page can't show")).toBeInTheDocument();
+		expect(screen.getByText("A thread this page can't show")).toBeInTheDocument();
 		expect(screen.getByText("Question a?")).toBeInTheDocument();
 	});
 });

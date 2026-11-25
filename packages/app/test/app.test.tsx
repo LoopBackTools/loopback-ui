@@ -479,7 +479,7 @@ describe("the header", () => {
 
 	it("says nothing about the connection while it's live", async () => {
 		open(deployment().options, "/w/acme");
-		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(screen.queryByText("Live")).toBeNull();
 		expect(screen.queryByText("Reconnecting")).toBeNull();
 	});
@@ -651,7 +651,7 @@ describe("the header", () => {
 			requestPermission: vi.fn<() => Promise<NotificationPermission>>(),
 		});
 		open(deployment().options, "/w/acme");
-		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
 		// On the rail too, above the bell.
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
@@ -679,7 +679,7 @@ describe("the list's foot and the rail", () => {
 		expect(account).toHaveTextContent("Ada");
 		const list = account.closest("aside");
 		expect(list).toBeInstanceOf(HTMLElement);
-		expect(within(list!).getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(within(list!).getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		await user.click(account);
 		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
 	});
@@ -761,7 +761,7 @@ describe("pages beside the list", () => {
 
 		open(options, "/w/acme/settings");
 		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(clientFor).toHaveBeenLastCalledWith("acme");
 		expect(screen.getByText("Add a passkey")).toBeInTheDocument();
 		// Drawn in the app, the list is the way back.
@@ -815,7 +815,7 @@ describe("pages beside the list", () => {
 	it("shows how to connect an agent beside the list", async () => {
 		open(deployment().options, "/w/acme/connect");
 		expect(await screen.findByRole("heading", { name: "Connect an agent" })).toBeInTheDocument();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 	});
 });
 

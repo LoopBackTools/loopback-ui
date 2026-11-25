@@ -448,10 +448,10 @@ describe("search", () => {
 		const user = await showInbox();
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("aria-pressed", "true");
-		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		expect(screen.queryByRole("navigation", { name: "Threads" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.queryByRole("searchbox")).toBeNull();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeVisible();
 	});
 
 	it("opens full screen with Cancel on a phone", async () => {
@@ -462,9 +462,9 @@ describe("search", () => {
 		expect(screen.getByRole("searchbox")).toBeVisible();
 		// Full screen: neither the header nor the list beside it.
 		expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
-		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		expect(screen.queryByRole("navigation", { name: "Threads" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeVisible();
 	});
 
 	it("keeps ⌘↵ in the search field from answering the ask open beside it", async () => {

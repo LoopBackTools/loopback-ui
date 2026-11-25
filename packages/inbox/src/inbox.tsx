@@ -567,11 +567,11 @@ export function Inbox({
 												</HitsContext>
 											) : missing ? (
 												<InsteadOfAsk>
-													<EmptyState title="This ask is gone" />
+													<EmptyState title="This thread is gone" />
 												</InsteadOfAsk>
 											) : failure !== undefined ? (
 												<InsteadOfAsk>
-													<EmptyState title="This ask didn't load" description={failure} />
+													<EmptyState title="This thread didn't load" description={failure} />
 												</InsteadOfAsk>
 											) : loading ? (
 												<InsteadOfAsk>

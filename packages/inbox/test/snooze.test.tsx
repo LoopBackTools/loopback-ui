@@ -228,7 +228,7 @@ const section = (title: string): HTMLElement => {
 
 /** The row an ask is listed in, found by its headline. */
 const row = (name: string): HTMLElement => {
-	const link = within(screen.getByRole("navigation", { name: "Asks" }))
+	const link = within(screen.getByRole("navigation", { name: "Threads" }))
 		.getByText(name)
 		.closest("a");
 
@@ -491,7 +491,7 @@ describe("after a snooze", () => {
 		// The list takes the screen: what is beside it on a wide screen is hidden on a phone.
 		expect(screen.queryByRole("dialog")).toBeNull();
 		expect(screen.getByRole("main")).toHaveClass("hidden");
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeVisible();
 	});
 
 	it("stays on the ask, saying why, where the snooze didn't go", async () => {

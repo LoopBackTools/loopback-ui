@@ -143,7 +143,7 @@ const dock = (): HTMLElement => {
 const opened = (id: string) => screen.queryByRole("heading", { name: `Question ${id}?` });
 
 /** The list, where the screen shows it. */
-const list = () => screen.queryByRole("navigation", { name: "Asks" });
+const list = () => screen.queryByRole("navigation", { name: "Threads" });
 
 /** A screen too narrow for the list and an ask side by side, as a phone's is. */
 const phone = () =>
@@ -173,7 +173,7 @@ describe("a host's cover", () => {
 		expect(screen.queryByRole("textbox")).toBeNull();
 		// The list is there still, with no ask in it marked as the one on screen.
 		expect(
-			within(screen.getByRole("navigation", { name: "Asks" })).getAllByRole("link"),
+			within(screen.getByRole("navigation", { name: "Threads" })).getAllByRole("link"),
 		).toHaveLength(2);
 		expect(document.querySelector("nav [aria-current]")).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
@@ -245,7 +245,7 @@ describe("a host's cover", () => {
 		phone();
 		const { client } = space([FIRST]);
 		const host = show(client, { selected: null });
-		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeVisible();
 		host.cover(COVER);
 		expect(screen.getByText("You have 2 questions waiting for you")).toBeVisible();
 		expect(list()).not.toBeNull();
