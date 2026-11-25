@@ -413,10 +413,13 @@ export function CardHeader({
 	}
 
 	return (
-		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-[18px]">
-			<AskedBy ask={ask} now={now} phone={false} />
-			<Status ask={ask} />
-			{live}
+		// What it says wraps in the room the actions leave, so they stay at the right of its first line.
+		<div className="flex items-start gap-x-3 pb-[18px]">
+			<div className="flex min-h-9 min-w-0 flex-1 flex-wrap content-center items-center gap-x-3 gap-y-1">
+				<AskedBy ask={ask} now={now} phone={false} />
+				<Status ask={ask} />
+				{live}
+			</div>
 			{end}
 		</div>
 	);
