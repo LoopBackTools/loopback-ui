@@ -499,7 +499,6 @@ describe("a call holding characters that draw nothing", () => {
 	});
 });
 
-/** The dock's moves in order, each by its words, less its keycaps, and its tone. */
 /** A Bash call's prompt, as the server words it, saying what the call is for in `description`. */
 const described = (id: string, command: string, description?: string) =>
 	prompt(id, `Run "${command}"?`, {
@@ -604,6 +603,7 @@ describe("the agent's words for a call", () => {
 	});
 });
 
+/** The dock's moves in order, each by its words, less its keycaps, and its tone. */
 const moves = () =>
 	screen.getAllByRole("button").flatMap((button) => {
 		const name = (button.textContent ?? "").replace(/(⌘|Ctrl)↵$/, "");
