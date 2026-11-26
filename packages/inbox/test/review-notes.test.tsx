@@ -957,6 +957,23 @@ describe("the review's dock", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
+	it("draws two turns on a comment from the same moment each once, under keys of their own", () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const at = "2026-10-27T10:02:00.000Z";
+		show({
+			...review,
+			thread: [
+				samAsked,
+				{ author: "agent", at, notes: [{ id: "n1", reply: "First of two." }] },
+				{ author: "agent", at, notes: [{ id: "n1", reply: "Second of two." }] },
+			],
+		});
+		expect(within(noteCard("n1")).getByText("First of two.")).toBeVisible();
+		expect(within(noteCard("n1")).getByText("Second of two.")).toBeVisible();
+		expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+		error.mockRestore();
+	});
+
 	it("keeps Approve the main move, with ⌘↵, with only a reply and a resolve drafted, until a new comment", async () => {
 		const user = userEvent.setup();
 		show(answered);

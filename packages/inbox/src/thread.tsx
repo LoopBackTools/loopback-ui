@@ -261,16 +261,22 @@ export function Thread({
 		<>
 			{turns.length === 0 ? null : (
 				<div className="flex flex-col gap-4 pt-8">
-					{turns.map((entry) => (
-						<Turn
-							key={`${entry.author}:${entry.at}`}
-							ask={ask}
-							entry={entry}
-							now={now}
-							brought={broughtBy(entry)}
-							draw={around?.(ask.thread.indexOf(entry) + 1)}
-						/>
-					))}
+					{turns.map((entry) => {
+						// Its turn in the thread, counting from 1: the thread only grows, so this is the
+						// entry's own, where two from the same moment would share an author and a time.
+						const turn = ask.thread.indexOf(entry) + 1;
+
+						return (
+							<Turn
+								key={turn}
+								ask={ask}
+								entry={entry}
+								now={now}
+								brought={broughtBy(entry)}
+								draw={around?.(turn)}
+							/>
+						);
+					})}
 				</div>
 			)}
 			{ask.status === "awaiting_agent" && askedBack(ask) ? (
