@@ -271,7 +271,10 @@ function Written({
  * The reply docked over a plan, as D7B-0 draws it: the box, then Approve with the mode Claude Code
  * works in after it beside it, Keep planning, Ask back and Dismiss, always in that order. Approve is the
  * main move, with ⌘↵, until a new comment is drafted, when Keep planning is, as Request changes is
- * on a review; replies and resolves go with either, so they leave Approve the main move; words in the box leave the keys pressing neither, which is said. Keep planning asks for changes: the plan's next round.
+ * on a review; replies and resolves go with either, so they leave Approve the main move. Words in the
+ * box go with the approval ⌘↵ makes, as its comment, as they go with a click on Approve; with a new
+ * comment drafted they leave the keys pressing neither, which is said. Keep planning asks for changes:
+ * the plan's next round.
  */
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;

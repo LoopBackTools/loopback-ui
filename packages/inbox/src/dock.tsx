@@ -34,9 +34,9 @@ const apple = (): boolean =>
 
 /**
  * Whether a move carries ⌘↵: `true`, the keys press it, which shows its keycaps; `"held"`, they press
- * nothing now, as while there are words in a verdict's box, and the move they pressed keeps its
- * keycaps' room, hidden, so it stays as wide as it was and no move shifts as the person types; and
- * `false`, none.
+ * nothing now, as while there are words in a verdict's box with a new comment drafted, and the move
+ * they pressed keeps its keycaps' room, hidden, so it stays as wide as it was and no move shifts as the
+ * person types; and `false`, none.
  */
 export type Keycaps = boolean | "held";
 
@@ -171,7 +171,7 @@ const useFit = (
 
 /**
  * Says to assistive technology, where `said`, that ⌘↵ makes no move while there are words in the dock's
- * box, as the keys drawn on no button say to everyone else.
+ * box, as on a verdict with a new comment drafted, as the keys drawn on no button say to everyone else.
  */
 export function Keyless({ said }: { readonly said: boolean }) {
 	return (

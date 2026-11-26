@@ -1,5 +1,5 @@
 import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
-import { fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -131,10 +131,10 @@ const approve = () => screen.getByRole("button", { name: /Approve/ });
 
 const changes = () => screen.getByRole("button", { name: /Request changes/ });
 
-/** Approve's keycaps, shown or held in their room. */
+/** Approve's keycaps. */
 const caps = () => within(approve()).getByText("↵").parentElement;
 
-/** What assistive technology hears while the keys make no move. */
+/** What assistive technology hears while the keys make no move, as with a new comment drafted. */
 const KEYLESS = /Enter sends nothing while there are words in the box/;
 
 /** Every button's words, without the keys drawn on the main one, in the order they are drawn. */
@@ -153,7 +153,7 @@ describe("the dock on a wide screen", () => {
 		}
 	});
 
-	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
+	it("leaves every move where it was, Approve the main one with ⌘↵, as words are typed in the box", async () => {
 		const user = userEvent.setup();
 		show(review);
 		const before = drawn();
@@ -161,38 +161,55 @@ describe("the dock on a wide screen", () => {
 		expect(drawn()).toEqual(before);
 		expect(approve()).toHaveAttribute("data-tone", "primary");
 		expect(changes()).toHaveAttribute("data-tone", "secondary");
-		// Neither says it has the keys, as they press neither.
-		expect(approve()).not.toHaveAttribute("aria-keyshortcuts");
+		// The keys still press Approve, and only Approve.
+		expect(approve()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 		expect(changes()).not.toHaveAttribute("aria-keyshortcuts");
+		expect(screen.getByRole("button", { name: "Ask back" })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+	});
+
+	it("approves with ⌘↵ with words in the box, sending them as the approval's comment, as clicking Approve does", async () => {
+		const user = userEvent.setup();
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		expect(sent).toEqual([]);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		const keyed = sent[0];
+		expect(keyed?.reply).toEqual({ outcome: "approved", version: 2, comment: "Warmer" });
+		cleanup();
+		localStorage.clear();
+		sent = [];
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
 		await user.click(approve());
 		await waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Warmer" });
+		expect(sent[0]).toEqual(keyed);
 	});
 
-	it("says the keys press nothing while there are words in the box", async () => {
+	it("says nothing of the keys pressing nothing while there are words in the box, as they approve", async () => {
 		const user = userEvent.setup();
 		show(review);
-		expect(screen.queryByText(KEYLESS)).toBeNull();
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
-		expect(screen.getByText(KEYLESS)).toHaveAttribute("aria-live", "polite");
+		expect(screen.queryByText(KEYLESS)).toBeNull();
 	});
 
-	it("keeps Approve as wide as it was while there are words in the box, its keycaps hidden in their room, and shows them again once the box is cleared", async () => {
+	it("keeps Approve as it was while there are words in the box, its keycaps shown, so it is as wide", async () => {
 		const user = userEvent.setup();
 		show(review);
-		expect(caps()).not.toHaveClass("invisible");
+		const was = approve().outerHTML;
 		const box = screen.getByRole("textbox", { name: "Comment on the review" });
 		await user.type(box, "Warmer");
-		expect(caps()).toHaveClass("invisible");
-		expect(caps()).toHaveAttribute("aria-hidden", "true");
+		expect(caps()).not.toHaveClass("invisible");
+		// Drawn as it was to the letter, keycaps and all, so it is as wide as it was: jsdom lays
+		// nothing out to measure.
+		expect(approve().outerHTML).toBe(was);
 		expect(within(changes()).queryByText("↵")).toBeNull();
 		await user.clear(box);
-		expect(caps()).not.toHaveClass("invisible");
+		expect(approve().outerHTML).toBe(was);
 	});
 
-	it("takes the keys while there are words in the box, so they press no button the person is on", async () => {
+	it("approves with Ctrl↵ with words in the box from a button in focus, never pressing that button", async () => {
 		const user = userEvent.setup();
 		show(review);
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
@@ -200,8 +217,33 @@ describe("the dock on a wide screen", () => {
 		dismiss.focus();
 		// A handler that takes the key prevents what the browser does with it.
 		expect(fireEvent.keyDown(dismiss, { key: "Enter", ctrlKey: true })).toBe(false);
-		expect(sent).toEqual([]);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent.map((each) => each.reply)).toEqual([
+			{ outcome: "approved", version: 2, comment: "Warmer" },
+		]);
 	});
+
+	it.each(["Request changes", "Ask back"])(
+		"never presses %s with ⌘↵ with words in the box, even in focus: the keys approve",
+		async (name) => {
+			const user = userEvent.setup();
+			show(review);
+			await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+			screen.getByRole("button", { name }).focus();
+			// The keys press the focused button too unless what they make takes them.
+			await user.keyboard("{Meta>}{Enter}{/Meta}");
+			await waitFor(() => expect(sent).toHaveLength(1));
+			await act(
+				async () =>
+					new Promise((done) => {
+						setTimeout(done, 50);
+					}),
+			);
+			expect(sent.map((each) => each.reply)).toEqual([
+				{ outcome: "approved", version: 2, comment: "Warmer" },
+			]);
+		},
+	);
 
 	it("says nothing of the keys on a phone, which draws none", async () => {
 		const user = userEvent.setup();
@@ -211,7 +253,7 @@ describe("the dock on a wide screen", () => {
 		expect(screen.queryByText(KEYLESS)).toBeNull();
 	});
 
-	it("approves with ⌘↵ again once the words in the box are cleared", async () => {
+	it("approves with ⌘↵ with no comment once the words in the box are cleared", async () => {
 		const user = userEvent.setup();
 		show(review);
 		const box = screen.getByRole("textbox", { name: "Comment on the review" });

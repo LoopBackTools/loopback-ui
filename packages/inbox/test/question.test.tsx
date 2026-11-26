@@ -144,6 +144,9 @@ const comment = () => screen.getByRole("textbox", { name: "Comment" });
 /** The dock's box on one question the person answers: its words, or a question back. */
 const answerBox = () => screen.getByRole("textbox", { name: "Your answer" });
 
+/** The dock's main move on a question the person answers. */
+const sendButton = () => screen.getByRole("button", { name: /^Send/ });
+
 describe("several questions", () => {
 	it("numbers several questions as one card and folds each to its answer, with a Change link", async () => {
 		const user = userEvent.setup();
@@ -707,6 +710,27 @@ describe("one question", () => {
 			version: 1,
 			answers: [{ question: "Host", selected: [], text: "Neon, but on Launch" }],
 		});
+	});
+
+	it("keeps its dock as it was while there are words in the box: Send keeps its keycaps, and ⌘↵ sends the words", async () => {
+		const user = userEvent.setup();
+		show(one);
+		await user.type(answerBox(), "Neon, but on Launch");
+		expect(sendButton()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(within(sendButton()).getByText("↵").parentElement).not.toHaveClass("invisible");
+		expect(screen.getByRole("button", { name: /Ask back/ })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+		expect(screen.queryByText(/Enter sends nothing/)).toBeNull();
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent.map((each) => each.reply)).toEqual([
+			{
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "Host", selected: [], text: "Neon, but on Launch" }],
+			},
+		]);
 	});
 
 	it("adds the dock's words to the choices ticked on a question that takes several", async () => {
