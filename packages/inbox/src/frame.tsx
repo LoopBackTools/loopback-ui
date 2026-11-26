@@ -4,7 +4,7 @@ import { use } from "react";
 import type { ReactNode } from "react";
 import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { ShownAsk } from "./context.tsx";
+import { ShownAsk, useUpdateTaken } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { ShareButton, SharedWith } from "./share.tsx";
@@ -12,6 +12,7 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
+import { UpdateBanner } from "./update.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /**
@@ -26,7 +27,8 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
  * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
- * room for one.
+ * room for one. With a column beside it, the update banner, where the list can't show it, is drawn
+ * over the card, as wide as it, in the card's column (`useUpdateTaken`).
  */
 export function Frame({
 	dock,
@@ -42,6 +44,7 @@ export function Frame({
 	const wide = useWide();
 	const width = useSheetWidth();
 	const shown = use(ShownAsk);
+	const updateHere = useUpdateTaken(wide && aside !== undefined);
 
 	if (wide) {
 		const card = (
@@ -50,6 +53,11 @@ export function Frame({
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
+				{updateHere ? (
+					<div className={`w-full ${width} pb-3 empty:hidden`}>
+						<UpdateBanner />
+					</div>
+				) : null}
 				<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
 					{children}
 				</article>

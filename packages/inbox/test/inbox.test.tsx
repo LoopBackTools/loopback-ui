@@ -1,5 +1,13 @@
 import { RegistryProvider } from "@effect/atom-react";
-import type { Actor, Ask, AskRef, InboxState, Reply, Update } from "@loopbacktools/client";
+import type {
+	Actor,
+	Ask,
+	AskRef,
+	InboxState,
+	Reply,
+	ReviewAsk,
+	Update,
+} from "@loopbacktools/client";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream, SubscriptionRef } from "effect";
@@ -692,10 +700,144 @@ const viewed = (state: DocumentVisibilityState) => {
 	document.dispatchEvent(new Event("visibilitychange"));
 };
 
+/** A review on the person's move: open on a wide screen, its comments fold the list to its rail. */
+const review = (id: string, title: string): ReviewAsk => ({
+	kind: "review",
+	plan: false,
+	prompt: { title, content: [{ type: "markdown", text: "Failed webhooks go to a queue." }] },
+	id,
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "loopback",
+	owner: ADA.id,
+	...stamped(ADA.id),
+	thread: [],
+	createdAt: "2026-10-31T10:00:00.000Z",
+	updatedAt: "2026-10-31T10:00:00.000Z",
+});
+
+/** The update's title, wherever the inbox draws it. */
+const UPDATED = "Loopback has been updated";
+
+/** The rail's mark of the update, which reloads. */
+const MARK = "Reload: Loopback has been updated";
+
+/** A screen too narrow for the list and an ask side by side, as a phone's is. */
+const phone = () =>
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: false,
+		media: query,
+		addEventListener: () => {},
+		removeEventListener: () => {},
+	}));
+
 describe("an inbox Loopback was updated under", () => {
 	afterEach(() => {
 		viewed("visible");
 		vi.mocked(reloadPage).mockClear();
+		vi.unstubAllGlobals();
+	});
+
+	it("offers the reload in the list, as before, with no mark of it elsewhere", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "available");
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(UPDATED);
+		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
+		expect(notice.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(notice.closest("main")).toBeNull();
+		expect(screen.queryByRole("button", { name: MARK })).toBeNull();
+		cleanup();
+
+		phone();
+		show(client, navigation());
+		const onPhone = await screen.findByText(UPDATED);
+		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
+		expect(onPhone.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(screen.getByRole("main")).toHaveClass("hidden");
+		expect(screen.queryByRole("button", { name: MARK })).toBeNull();
+	});
+
+	it("offers the reload with a review open, from a mark on the rail and above the review beside its comments", async () => {
+		const user = userEvent.setup();
+
+		const { client } = space(
+			ADA,
+			[review("r1", "Retry failed webhooks"), question("q1", "First?", ADA)],
+			"available",
+		);
+
+		show(client, navigation("r1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		const comments = await screen.findByRole("complementary", { name: "Comments" });
+		const notice = await screen.findByText(UPDATED);
+		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
+		expect(notice.closest("main")).toBeInstanceOf(HTMLElement);
+		expect(comments.contains(notice)).toBe(false);
+		const title = screen.getByText("Retry failed webhooks");
+		expect(notice.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Over the card alone, in its column: what holds both the banner and the card holds no comments.
+		let shared: HTMLElement | null = notice.parentElement;
+
+		while (shared !== null && !shared.contains(title)) {
+			shared = shared.parentElement;
+		}
+
+		expect(shared?.contains(comments)).toBe(false);
+
+		const mark = screen.getByRole("button", { name: MARK });
+		expect(mark.closest("main")).toBeNull();
+		expect(mark.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(within(mark.closest("aside")!).getByRole("navigation", { name: "Threads" })).toBe(
+			screen.getByRole("navigation", { name: "Threads" }),
+		);
+		await user.click(mark);
+		expect(reloadPage).toHaveBeenCalledOnce();
+		await user.click(screen.getByRole("button", { name: "Reload" }));
+		expect(reloadPage).toHaveBeenCalledTimes(2);
+	});
+
+	it("offers the reload from the rail and above the ask with the list folded by the person", async () => {
+		localStorage.setItem("loopback.sidebar.collapsed", "yes");
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "available");
+		show(client, navigation("q1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		const notice = await screen.findByText(UPDATED);
+		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
+		expect(notice.closest("main")).toBeInstanceOf(HTMLElement);
+		expect(
+			notice.compareDocumentPosition(screen.getByText("First?")) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(screen.getByRole("button", { name: MARK }).closest("aside")).toBeInstanceOf(HTMLElement);
+	});
+
+	it("offers the reload above the open ask on a phone, with the same action", async () => {
+		const user = userEvent.setup();
+		phone();
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "available");
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(UPDATED);
+		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
+		const main = screen.getByRole("main");
+		expect(main).not.toHaveClass("hidden");
+		expect(main.contains(notice)).toBe(true);
+		// Above the ask, its way back to the list included.
+		expect(
+			notice.compareDocumentPosition(screen.getByRole("button", { name: "Inbox" })) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		await user.click(screen.getByRole("button", { name: "Reload" }));
+		expect(reloadPage).toHaveBeenCalledOnce();
+	});
+
+	it("reloads once the page is out of view when a later revision answers with a review open, the list on its rail", async () => {
+		const { client } = space(ADA, [review("r1", "Retry failed webhooks")], "required");
+		show(client, navigation("r1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		await screen.findByText("Retry failed webhooks");
+		expect(reloadPage).not.toHaveBeenCalled();
+		await act(async () => viewed("hidden"));
+		expect(reloadPage).toHaveBeenCalledOnce();
 	});
 
 	it("offers a reload once a later deploy answers, and leaves it to the person", async () => {

@@ -14,6 +14,7 @@ import {
 	SearchContext,
 	SidebarContext,
 	TellAsk,
+	UpdateBesideContext,
 	useClient,
 	useInbox,
 	WallsContext,
@@ -46,7 +47,7 @@ import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { untilLabel } from "./time.ts";
-import { UpdateBanner } from "./update.tsx";
+import { UpdateBanner, UpdateMark, useReloadWhenRequired } from "./update.tsx";
 import { queryStems } from "./words.ts";
 
 /** The list card's style: its width, as `--sidebar`, which its classes read. */
@@ -142,6 +143,10 @@ function FoldButton({
  * waits. Once they carry on, each comes back, the dock with whatever the person wrote in it. `walled` is
  * the host's own words for the person's, and its Subscribe, where it offers one (`Walled`); without it,
  * and for anyone else's, the line says until when.
+ *
+ * Once Loopback has been updated under the page, the list says so at its top, with a reload. Where the
+ * list can't show it, folded to its rail or out of sight on a phone, the rail marks it, and it is drawn
+ * above whatever is open.
  */
 export function Inbox({
 	selected: picked,
@@ -353,6 +358,29 @@ export function Inbox({
 	// Search takes the list's place, so it opens the list out from its rail while it is open, the
 	// person's own fold and a review's ask for the rail kept for when it closes.
 	const rail = folds && !searching;
+	// The update banner is the list's while the list is drawn in full; otherwise it is drawn above what
+	// is open, by the inbox unless what is open takes it (`useUpdateTaken`). It reloads by itself
+	// wherever it is (`useReloadWhenRequired`).
+	useReloadWhenRequired();
+	const updateInList = !rail && (wide || listShown);
+	const [updateTaken, setUpdateTaken] = useState(0);
+
+	const takeUpdate = useCallback(() => {
+		setUpdateTaken((count) => count + 1);
+
+		return () => setUpdateTaken((count) => count - 1);
+	}, []);
+
+	const updateAbove =
+		updateInList || updateTaken > 0 ? null : wide ? (
+			<Lane>
+				<UpdateBanner />
+			</Lane>
+		) : (
+			<div className="shrink-0 px-5 pt-3 pb-2 empty:hidden">
+				<UpdateBanner />
+			</div>
+		);
 
 	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
 	// because it was asked to be, which they open out for as long as it is asked. Folding while search
@@ -506,7 +534,11 @@ export function Inbox({
 													<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
 												)}
 												{rail ? <RailDivider /> : null}
-												{rail ? null : <UpdateBanner />}
+												{rail ? (
+													<UpdateMark />
+												) : updateInList ? (
+													<UpdateBanner className="m-2" />
+												) : null}
 												{rail ? null : <WhoamiFailed />}
 												{search !== null ? (
 													<SearchPanel key={search.run} />
@@ -566,6 +598,7 @@ export function Inbox({
 											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
 										>
 											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+											{updateAbove}
 											{main !== undefined ? (
 												main
 											) : covered ? (
@@ -574,10 +607,12 @@ export function Inbox({
 												<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
 													<TellAsk value={tell}>
 														<PutAway value={() => home(selected, choice)}>
-															<AskDetail
-																ask={selected}
-																onReplied={() => advance(selected, choice)}
-															/>
+															<UpdateBesideContext value={updateInList ? null : takeUpdate}>
+																<AskDetail
+																	ask={selected}
+																	onReplied={() => advance(selected, choice)}
+																/>
+															</UpdateBesideContext>
 														</PutAway>
 													</TellAsk>
 												</HitsContext>

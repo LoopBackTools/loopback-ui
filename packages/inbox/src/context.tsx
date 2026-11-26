@@ -255,6 +255,32 @@ export const useRailWhile = (active: boolean): void => {
 };
 
 /**
+ * How what is open beside the list takes the update banner from the inbox while the list can't show
+ * it: the call takes it, and what it gives back hands it back. The inbox draws it above whatever is
+ * open unless that is taken. `null` while the list shows it, and outside an `Inbox`.
+ */
+export const UpdateBesideContext = createContext<(() => () => void) | null>(null);
+
+/**
+ * Whether the caller draws the update banner, which it takes from the inbox while it asks to
+ * (`active`) and the list can't show it: an ask with a column of its own beside its card, which draws
+ * it over the card alone, where the inbox's would span both.
+ */
+export const useUpdateTaken = (active: boolean): boolean => {
+	const take = use(UpdateBesideContext);
+	// Before the screen is drawn, so the banner is never shown in both places.
+	useLayoutEffect(() => {
+		if (!active || take === null) {
+			return undefined;
+		}
+
+		return take();
+	}, [active, take]);
+
+	return active && take !== null;
+};
+
+/**
  * The width beside the list, where an ask is drawn on a wide screen, as it is laid out: what a review's
  * comments column has to share with the card. `null` outside an `Inbox`, and before it is laid out.
  */
