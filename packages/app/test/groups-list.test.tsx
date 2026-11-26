@@ -293,7 +293,7 @@ describe("the Groups list", () => {
 
 		expect(
 			await screen.findByText(
-				"This Loopback signs people in through your own identity provider, so it doesn't have a list of people to put in a group. Share asks with everyone instead.",
+				"This Loopback signs people in through your own identity provider, so it doesn't have a list of people to put in a group. Share threads with everyone instead.",
 			),
 		).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "New group" })).toBeNull();

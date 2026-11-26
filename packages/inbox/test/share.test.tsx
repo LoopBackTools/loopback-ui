@@ -440,7 +440,7 @@ describe("the Share control", () => {
 			Response.json(
 				{
 					code: "auth.reauthenticate",
-					message: "Sign in again to change who may decide this ask: it needs a recent sign-in.",
+					message: "Sign in again to change who may decide this thread: it needs a recent sign-in.",
 				},
 				{ status: 403 },
 			),

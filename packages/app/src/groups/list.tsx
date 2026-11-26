@@ -25,7 +25,7 @@ const NAME_LENGTH = 80;
 
 /** What a deployment that lists no people says in place of its groups. */
 const NO_PEOPLE =
-	"This Loopback signs people in through your own identity provider, so it doesn't have a list of people to put in a group. Share asks with everyone instead.";
+	"This Loopback signs people in through your own identity provider, so it doesn't have a list of people to put in a group. Share threads with everyone instead.";
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 

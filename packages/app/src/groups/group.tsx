@@ -355,7 +355,7 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 								Remove this group
 							</h3>
 							<p className="text-[15px] leading-[22px] text-kumo-subtle">
-								{`Asks shared with ${here.name} stop reaching its people. Nobody leaves the workspace.`}
+								{`Threads shared with ${here.name} stop reaching its people. Nobody leaves the workspace.`}
 							</p>
 						</div>
 						<div ref={asking} className="flex items-center gap-2.5">

@@ -510,7 +510,7 @@ export const playgroundClient = (
 				return refuse(
 					403,
 					"auth.reauthenticate",
-					"Sign in again to change who may decide this ask: it needs a recent sign-in.",
+					"Sign in again to change who may decide this thread: it needs a recent sign-in.",
 				);
 			}
 

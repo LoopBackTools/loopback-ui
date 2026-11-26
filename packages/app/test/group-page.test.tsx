@@ -378,7 +378,7 @@ describe("a group's page", () => {
 		expect(await screen.findByText("Remove this group")).toBeInTheDocument();
 		expect(
 			screen.getByText(
-				"Asks shared with Design stop reaching its people. Nobody leaves the workspace.",
+				"Threads shared with Design stop reaching its people. Nobody leaves the workspace.",
 			),
 		).toBeInTheDocument();
 
