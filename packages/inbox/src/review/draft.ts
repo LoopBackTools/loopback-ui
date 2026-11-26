@@ -1,4 +1,4 @@
-import { anchorProblem, contentAt, hasWords } from "@loopbacktools/client";
+import { anchorProblem, hasWords, promptAt } from "@loopbacktools/client";
 import type {
 	Anchor,
 	Approved,
@@ -6,13 +6,14 @@ import type {
 	ChangesRequested,
 	FollowUp,
 	ReviewAsk,
+	ReviewPrompt,
 } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Types } from "effect";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
-import { blockNumber, isSaid, onProblem } from "./place.ts";
+import { blockNumber, headHolds, isSaid, onProblem } from "./place.ts";
 import type { On } from "./place.ts";
 
 /** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
@@ -205,33 +206,34 @@ const heldAt = (
 /**
  * Where a draft comment sits on a review's new version, or `undefined` where the new version can't hold
  * it. One on the agent's message always does, as a thread only grows; one on the title or the summary
- * does while what it is on is there.
+ * does while what it is on is there, one on the whole of either while it reads as it did in `before`
+ * (`headHolds`).
  */
 const heldOn = (
 	note: DraftNote,
 	review: Pick<ReviewAsk, "prompt" | "thread">,
-	before?: ReadonlyArray<Block>,
+	before?: ReviewPrompt,
 ): On | undefined => {
 	const { on } = note;
 
 	if (isSaid(on) || on.block === "title" || on.block === "summary") {
-		return onProblem(review, on) === null ? on : undefined;
+		return onProblem(review, on) === null && headHolds(on, before, review.prompt) ? on : undefined;
 	}
 
-	return heldAt(on, on.block, review.prompt.content, before);
+	return heldAt(on, on.block, review.prompt.content, before?.content);
 };
 
 /**
  * The draft as a new version can hold it: its version moved on, each note moved to where it sits on
- * the new content, and each the new content can't hold as the person meant it dropped (`heldAt`).
- * `before` is what the version the draft was written on showed, which the agent's turn that replaced
- * it keeps. The comment and the replies are kept: they are on the review and its comments, which
+ * the new content, and each the new content can't hold as the person meant it dropped (`heldOn`).
+ * `before` is what the version the draft was written on showed, all of it, which the agent's turn that
+ * replaced it keeps. The comment and the replies are kept: they are on the review and its comments, which
  * every version has.
  */
 export const keptOnVersion = (
 	draft: ReviewDraft,
 	review: Pick<ReviewAsk, "version" | "prompt" | "thread">,
-	before?: ReadonlyArray<Block>,
+	before?: ReviewPrompt,
 ): ReviewDraft => ({
 	...draft,
 	version: review.version,
@@ -430,7 +432,7 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	// The same draft while nothing it is made of changes: what is drawn from it is placed once for it.
 	const draft = useMemo((): ReviewDraft => {
 		const here = (part: ReviewDraft) =>
-			part.version === ask.version ? part : keptOnVersion(part, ask, contentAt(ask, part.version));
+			part.version === ask.version ? part : keptOnVersion(part, ask, promptAt(ask, part.version));
 
 		const blocks = here(kept);
 

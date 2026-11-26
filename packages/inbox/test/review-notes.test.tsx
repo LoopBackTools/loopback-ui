@@ -551,6 +551,43 @@ describe("commenting on what isn't a block of a review", () => {
 		expect(drawnAt("n1")).toBeUndefined();
 	});
 
+	it.each([
+		["sits on it while it reads as it did", "Plan: move webhook retries onto a queue", "title"],
+		["sits nowhere in it once the agent rewrote it", "Plan: queue the webhook retries", undefined],
+	])("an earlier round's comment on the whole title %s, Inline", (_name, title, place) => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show({
+			...review,
+			version: 2,
+			prompt: { ...review.prompt, title },
+			thread: [
+				{
+					author: "human",
+					by: SAM,
+					at: minutesAgo(9),
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on: { block: "title" }, text: "Too long." }],
+					},
+				},
+				{
+					author: "agent",
+					at: minutesAgo(8),
+					notes: [{ id: "n1", reply: "Shorter now." }],
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+				},
+			],
+		});
+
+		expect(drawnAt("n1")).toBe(place);
+
+		if (place === undefined) {
+			expect(screen.getByRole("heading", { name: "On round 1" })).toBeVisible();
+		}
+	});
+
 	it("lists comments sent on each beside the review, in the order it reads", () => {
 		show(commentedThrough);
 
