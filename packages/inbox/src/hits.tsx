@@ -5,13 +5,13 @@ import { marked } from "./words.ts";
 import type { Matched } from "./words.ts";
 
 /**
- * The words a search looked for, as their stems, while the ask on screen was opened from its
+ * The words a search looked for, folded (`queryWords`), while the ask on screen was opened from its
  * results: what that ask's view marks, as EJ6-0 bolds "Neon" in the ask it opened. `null` otherwise:
  * nothing is marked once search closes, nor in an ask opened any other way.
  */
 export const HitsContext = createContext<ReadonlySet<string> | null>(null);
 
-/** The stems the ask on screen marks, or `null` while it marks none. */
+/** The words the ask on screen marks, or `null` while it marks none. */
 export const useHits = (): ReadonlySet<string> | null => use(HitsContext);
 
 /** A word a search found, as EJ6-0 bolds one: in white where `lit`, by its weight alone where not. */
@@ -60,14 +60,14 @@ export const placed = (
 const CODE = new Set(["pre", "code"]);
 
 /**
- * A rehype plugin for markdown an ask opened from search draws: each word that stems as one a search
+ * A rehype plugin for markdown an ask opened from search draws: each word that folds to one a search
  * looked for is wrapped in a `strong` marked `data-hit`, as EJ6-0 bolds it, outside code. It splits
  * text nodes and adds nothing else, so every word stays where it was, and it runs on the open view's
  * markdown alone, never in `planMarkdown`, which `hiddenLines` measures.
  */
-export const markingWords = (stems: ReadonlySet<string>) => {
+export const markingWords = (words: ReadonlySet<string>) => {
 	const split = (text: string): Array<HastNode> =>
-		marked(text, stems).parts.map((part) =>
+		marked(text, words).parts.map((part) =>
 			part.hit
 				? {
 						type: "element",

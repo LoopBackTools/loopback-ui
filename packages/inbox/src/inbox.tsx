@@ -47,7 +47,7 @@ import { ResizeHandle } from "./resize.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { untilLabel } from "./time.ts";
 import { UpdateBanner } from "./update.tsx";
-import { queryStems } from "./words.ts";
+import { queryWords } from "./words.ts";
 
 /** The list card's style: its width, as `--sidebar`, which its classes read. */
 interface SidebarStyle extends CSSProperties {
@@ -443,7 +443,7 @@ export function Inbox({
 	const hits =
 		search === null || selected === undefined || search.opened !== askKey(selected)
 			? null
-			: queryStems(search.query);
+			: queryWords(search.query);
 
 	const list =
 		inbox.status === "connecting" ? (
