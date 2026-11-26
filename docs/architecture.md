@@ -86,9 +86,9 @@ wants our inbox's state without our markup uses `InboxProvider` and the hooks, a
 
 The inbox and the app restate none of the rules the contract and the client own: they read them, so
 a front end of your own reads the same. The words search finds an ask by and the inbox bolds
-(`searchWords`), a permission prompt's parts and its choices (`toolCallParts`, `ALLOW`, `DENY`,
-`allowsCall`), whether answers fit a question ask (`answersProblem`), what a review showed at a
-version (`contentAt`), an ask's key and its inverse (`askKey`, `refOfKey`), the limits a front end
+(`searchWords`), a permission prompt's parts, the agent's words for its call and its choices
+(`toolCallParts`, `agentWords`, `ALLOW`, `DENY`, `allowsCall`), whether answers fit a question ask (`answersProblem`), what a review showed at a
+version, its blocks and the whole of it (`contentAt`, `promptAt`), an ask's key and its inverse (`askKey`, `refOfKey`), the limits a front end
 checks before it sends (`LIMITS`), the refusal codes (`CODES`), the inbox's paths (`INBOX_ROUTES`,
 `inboxPath`), the commands that connect an agent (`connectCommands`, from the client's `baseUrl`,
 wherever the page is served), and when an ask is snoozed (`isSnoozed`) are all the contract's or

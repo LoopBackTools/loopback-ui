@@ -1,4 +1,12 @@
-import { allowsCall, askKey, hasWords, isSnoozed, listNotes } from "@loopbacktools/client";
+import {
+	agentWords,
+	allowsCall,
+	askKey,
+	hasWords,
+	isSnoozed,
+	listNotes,
+	toolCallParts,
+} from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -138,6 +146,14 @@ export const isPermission = (
 	ask: Ask,
 ): ask is QuestionAsk & { readonly permission: PermissionRequest } =>
 	ask.kind === "question" && ask.permission !== undefined;
+
+/**
+ * What the agent says a permission prompt's call is for, as the inbox draws it beside the question
+ * (`agentWords`): a Bash call's description, on one line, with nothing in it that draws nothing.
+ * `undefined` for any other ask, and for a call that says nothing: the question is the call's own.
+ */
+export const agentSaid = (ask: Ask): string | undefined =>
+	isPermission(ask) ? agentWords(toolCallParts(ask.permission).description) : undefined;
 
 /** How an ask closed, in a word. */
 export type Outcome =

@@ -737,8 +737,10 @@ function SentCard({
 					/>
 					{words}
 				</div>
-				{turns.map((turn) => (
-					<Turn key={`${turn.author}:${turn.at}`} ask={ask} turn={turn} now={now} column />
+				{turns.map((turn, place) => (
+					// A note's turns only grow, so a turn's place is its own; two from the same moment
+					// would share an author and a time.
+					<Turn key={place} ask={ask} turn={turn} now={now} column />
 				))}
 				{replyBox}
 				{live ? (
@@ -816,8 +818,9 @@ function SentCard({
 				) : null}
 			</Byline>
 			{words}
-			{turns.map((turn) => (
-				<Turn key={`${turn.author}:${turn.at}`} ask={ask} turn={turn} now={now} column={false} />
+			{turns.map((turn, place) => (
+				// Its place, as in the column above.
+				<Turn key={place} ask={ask} turn={turn} now={now} column={false} />
 			))}
 			{replyBox === null ? null : <div className="pt-1">{replyBox}</div>}
 		</div>

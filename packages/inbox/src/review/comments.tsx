@@ -1,4 +1,4 @@
-import { hasWords, plainText, saidAt } from "@loopbacktools/client";
+import { hasWords, plainText, promptAt, saidAt } from "@loopbacktools/client";
 import type { NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -18,7 +18,15 @@ import { BottomSheet } from "../sheet.tsx";
 import { Characters } from "../unseen.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 import { ComposingContext, NoteCard, resolverOf } from "./notes.tsx";
-import { blockAt, blockNumber, isSaid, onProblem, placeOrder, shownOn } from "./place.ts";
+import {
+	blockAt,
+	blockNumber,
+	headHolds,
+	isSaid,
+	onProblem,
+	placeOrder,
+	shownOn,
+} from "./place.ts";
 import type { On } from "./place.ts";
 import { placeOf } from "./rounds.ts";
 
@@ -86,7 +94,8 @@ const wordsAt = (ask: ReviewAsk, on: On): string | undefined => {
 /**
  * Where a sent comment sits in the version shown, as its anchor: as it was made, on this version; on an
  * earlier one, on the block its words are in now, or on the title, the summary or a message while what
- * it is on is there. `undefined` where its words are gone.
+ * it is on is there, one on the whole title or summary while it reads as it did (`headHolds`).
+ * `undefined` where its words are gone.
  */
 const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
 	const on = shownOn(note.on);
@@ -96,7 +105,10 @@ const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
 	}
 
 	if (on === undefined || blockNumber(on) === undefined) {
-		return onProblem(ask, note.on) === null ? note.on : undefined;
+		return onProblem(ask, note.on) === null &&
+			headHolds(note.on, promptAt(ask, note.version), ask.prompt)
+			? note.on
+			: undefined;
 	}
 
 	const block = placeOf(on, ask.prompt.content);

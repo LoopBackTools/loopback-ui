@@ -1,5 +1,5 @@
 import type { Block, Spot } from "@loopbacktools/client";
-import { createContext, createElement, use, useMemo, useRef } from "react";
+import { createContext, createElement, Fragment, use, useMemo, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import type { Components, UrlTransform } from "react-markdown";
@@ -12,7 +12,7 @@ import { isNumber, isString } from "./guards.ts";
 import { elementOf, wordsOf } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
-import { markingWords, useHits } from "./hits.tsx";
+import { Marked, markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
 import type { Mark } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
@@ -610,6 +610,84 @@ export function Prose({
 				<TicksContext value={ticks ?? null}>{drawn}</TicksContext>
 			</UnderContext>
 		</div>
+	);
+}
+
+/** A part of a line of plain text as `QuotedLine` draws it: words, or words a comment is on. */
+const quotedPart = (node: HastNode, at: number): ReactNode => {
+	switch (node.type) {
+		case "text":
+			return (
+				<Fragment key={at}>
+					<Marked text={node.value} />
+				</Fragment>
+			);
+		case "element":
+			return (
+				<span key={at} className={QUOTED} data-quote={String(node.properties["dataQuote"] ?? "")}>
+					{node.children.map(quotedPart)}
+				</span>
+			);
+		default:
+			return null;
+	}
+};
+
+/**
+ * A line of plain text a review's comments quote, such as its title, never read as markdown: each
+ * quote's first place underlined as a passage's is in markdown (`marking`, the one rule for both),
+ * each part drawn as `Marked` draws text, inside the element `line` makes; then the comments on it,
+ * drawn as `under` draws them, under the line, and after them those whose words it doesn't hold.
+ */
+export function QuotedLine({
+	text,
+	marks = NO_MARKS,
+	under,
+	line,
+}: {
+	readonly text: string;
+	readonly marks?: ReadonlyArray<Mark> | undefined;
+	readonly under?: Under | undefined;
+	readonly line: (words: ReactNode) => ReactNode;
+}) {
+	const quoted = JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+
+	const { words, placed, elsewhere } = useMemo(() => {
+		// SAFETY: `quoted` is this component's own JSON of each mark's key and quote, both strings.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- decoding it would add a refusal of what `quoted` holds, which this reads as written
+		const keyed = JSON.parse(quoted) as Array<[string, string]>;
+
+		const passage: HastElement = {
+			type: "element",
+			tagName: "p",
+			properties: {},
+			children: [{ type: "text", value: text }],
+		};
+
+		const root: HastRoot = { children: [passage] };
+
+		if (keyed.length > 0) {
+			marking(
+				keyed.map(([key, quote]): Mark => ({ key, quote })),
+				QUOTED,
+			)()(root);
+		}
+
+		return {
+			words: passage.children.map(quotedPart),
+			placed: notesOf(passage),
+			elsewhere: root.children.flatMap((node) =>
+				node !== passage && node.type === "element" ? notesOf(node) : [],
+			),
+		};
+	}, [text, quoted]);
+
+	return (
+		<UnderContext value={under ?? null}>
+			{line(words)}
+			{placed.length === 0 ? null : <NotesUnder keys={placed} placed />}
+			{elsewhere.length === 0 ? null : <NotesUnder keys={elsewhere} placed={false} />}
+		</UnderContext>
 	);
 }
 

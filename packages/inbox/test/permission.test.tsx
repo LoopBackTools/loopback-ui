@@ -499,6 +499,110 @@ describe("a call holding characters that draw nothing", () => {
 	});
 });
 
+/** A Bash call's prompt, as the server words it, saying what the call is for in `description`. */
+const described = (id: string, command: string, description?: string) =>
+	prompt(id, `Run "${command}"?`, {
+		tool: "Bash",
+		input: JSON.stringify(description === undefined ? { command } : { command, description }),
+		cwd: CWD,
+	});
+
+/** The line under a prompt's question that says what the agent says its call is for. */
+const agentLine = (scope: HTMLElement = document.body) =>
+	scope.querySelector<HTMLElement>("[data-agent-words]");
+
+const DEPLOY_WORDS =
+	"Claude Code: \u201cDeploy billing-api to production with the webhook retries.\u201d";
+
+describe("the agent's words for a call", () => {
+	it("are under the question on the card, marked as the agent's, the command still the title", () => {
+		show(deploy);
+
+		const heading = screen.getByRole("heading", {
+			name: 'Run "wrangler deploy --env production"?',
+		});
+
+		const line = agentLine();
+		expect(line).toHaveTextContent(DEPLOY_WORDS, { normalizeWhitespace: false });
+		expect(line?.closest("header")).toBe(heading.closest("header"));
+		expect(before(heading, line!)).toBe(true);
+		// The call's context keeps them whole, in their own part, as before.
+		expect(screen.getByText("Why, in Claude Code's words")).toBeVisible();
+	});
+
+	it("are under the command in the list, marked as the agent's", () => {
+		const inbox: InboxState = {
+			status: "live",
+			open: [deploy],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
+		const row = rowAt(0);
+		expect(within(row).getByText('Run "wrangler deploy --env production"?')).toBeVisible();
+		expect(agentLine(row)).toHaveTextContent(DEPLOY_WORDS, { normalizeWhitespace: false });
+	});
+
+	it("draw on one line, with every character that draws nothing taken out", () => {
+		show(described("p-hidden", "ls", "List\nthe \u202Eselif\u202C\u200B files"));
+		expect(agentLine()).toHaveTextContent("Claude Code: \u201cList the selif files\u201d", {
+			normalizeWhitespace: false,
+		});
+		expect(agentLine()?.textContent).not.toMatch(/U\+/);
+	});
+
+	it("are cut at 120 characters, keeping their start", () => {
+		const words = `Deploy ${"x".repeat(200)}`;
+		show(described("p-long", "ls", words));
+		expect(agentLine()).toHaveTextContent(`Claude Code: \u201c${words.slice(0, 119)}\u2026\u201d`, {
+			normalizeWhitespace: false,
+		});
+	});
+
+	it.each([
+		["no description", undefined],
+		["a blank one", " \n "],
+		["one of characters that draw nothing alone", "\u200B\u202E\uFEFF"],
+	])("are not drawn for a call with %s, on the card or in the list", (_name, description) => {
+		const ask = described("p-none", "ls", description);
+		show(ask);
+		expect(agentLine()).toBeNull();
+		cleanup();
+
+		const inbox: InboxState = {
+			status: "live",
+			open: [ask],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
+		expect(within(rowAt(0)).getByText('Run "ls"?')).toBeVisible();
+		expect(agentLine()).toBeNull();
+	});
+
+	it("name the agent as the ask does: someone else's by whose it is", () => {
+		reader = BEA;
+		show({
+			...deploy,
+			...stamped("person-zane", HOOK_AUDIENCE, "person-bea", true),
+			raisedBy: ME,
+		});
+		expect(agentLine()).toHaveTextContent(
+			"Zane Brooks's agent: \u201cDeploy billing-api to production with the webhook retries.\u201d",
+			{ normalizeWhitespace: false },
+		);
+	});
+
+	it("are drawn for a closed prompt too", () => {
+		show(allowed);
+		expect(agentLine()).toHaveTextContent(DEPLOY_WORDS, { normalizeWhitespace: false });
+	});
+});
+
 /** The dock's moves in order, each by its words, less its keycaps, and its tone. */
 const moves = () =>
 	screen.getAllByRole("button").flatMap((button) => {

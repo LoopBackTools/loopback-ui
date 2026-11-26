@@ -4,9 +4,12 @@ import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/c
 import { WarningCircle } from "@phosphor-icons/react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { ownerOf } from "./asks.ts";
+import { useMemo } from "react";
+import { agentSaid, ownerOf } from "./asks.ts";
 import { useClient } from "./context.tsx";
+import { Marked } from "./hits.tsx";
 import { whoamiAtom } from "./state.ts";
+import { Characters } from "./unseen.tsx";
 
 /**
  * Whether Loopback has said who the inbox is signed in as: being found out, said, or a failure, which
@@ -122,6 +125,30 @@ export const asker = (ask: Ask, me: string | undefined): string =>
 		: ask.client === undefined
 			? "Your agent"
 			: clientName(ask.client);
+
+/**
+ * What the agent says a permission prompt's call is for, under its question, marked as the agent's
+ * (`agentSaid`): `Claude Code: “Deploy billing-api to production”`, the agent named as the ask names
+ * it (`asker`). The question above it is the server's, worded from the call, so what the agent says
+ * never stands in for what runs. Nothing for a call that says nothing.
+ */
+export function AgentWords({ ask, className }: { readonly ask: Ask; readonly className: string }) {
+	const me = useMe();
+	const words = useMemo(() => agentSaid(ask), [ask]);
+
+	if (words === undefined) {
+		return null;
+	}
+
+	return (
+		<span data-agent-words="" className={className}>
+			<Characters words={asker(ask, me)} />
+			{": \u201c"}
+			<Marked text={words} />
+			{"\u201d"}
+		</span>
+	);
+}
 
 /** Initials for an avatar: "Zane Brooks" is ZB, "Sam" is S. */
 export const initials = (name: string): string =>

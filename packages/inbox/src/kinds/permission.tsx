@@ -27,7 +27,7 @@ import { isString } from "../guards.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { Marked } from "../hits.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves, useSharee } from "../people.tsx";
+import { AgentWords, useMoves, useSharee } from "../people.tsx";
 import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useSend } from "../send.ts";
@@ -332,7 +332,8 @@ export function ToolCall({
 /**
  * The top of a permission prompt's card: who asked, "asked for permission", and whose move it is,
  * then the question as the server worded it, plain, never read as markdown, as a command's stars
- * and backticks are its own, each character that draws nothing as its code point. A closed prompt's
+ * and backticks are its own, each character that draws nothing as its code point, and under it what
+ * the agent says the call is for, marked as theirs (`AgentWords`). A closed prompt's
  * has Archive at the right of who asked, and its reason, where it closed without the person's reply,
  * under the title (`under`).
  */
@@ -355,6 +356,10 @@ export function PermissionHead({
 			>
 				<Marked text={question} />
 			</h1>
+			<AgentWords
+				ask={ask}
+				className="mt-2 text-[16px] leading-[25px] text-kumo-subtle [overflow-wrap:anywhere] md:text-[17px] md:leading-7"
+			/>
 			{under}
 		</header>
 	);

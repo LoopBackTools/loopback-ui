@@ -31,9 +31,8 @@ import {
 } from "react";
 import type { ComponentType, MouseEvent, ReactNode, RefObject } from "react";
 import type { Types } from "effect";
-import { BlockView, BODY, Prose } from "../content.tsx";
+import { BlockView, BODY, Prose, QuotedLine } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
-import { Marked } from "../hits.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
 import {
 	AskBackButton,
@@ -55,7 +54,15 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves, useSharee } from "../people.tsx";
-import { ASIDE, blockName, lineOf, linesIn, quoteIn, timeLabel } from "../review/anchor.ts";
+import {
+	ASIDE,
+	blockName,
+	lineOf,
+	linesIn,
+	passageOf,
+	quoteIn,
+	timeLabel,
+} from "../review/anchor.ts";
 import type { PickedLines } from "../review/anchor.ts";
 import { cameBack } from "../review/came-back.tsx";
 import {
@@ -208,7 +215,9 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 				return;
 			}
 
-			const range = selection.getRangeAt(0);
+			// A triple-clicked passage's selection, as it ends where the passage does: the Comment button
+			// goes under its last line, not the next one's.
+			const range = passageOf(selection.getRangeAt(0));
 			const start = range.startContainer;
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
@@ -297,15 +306,16 @@ const sidedIn = (block: Block, side: "old" | "new", file: number) => {
 };
 
 /**
- * The verdict ⌘↵ makes: asking for changes with a comment or a reply drafted, or else approving. With
- * words in the box, none: they go with either, so which is for a button to say.
+ * The verdict ⌘↵ makes: asking for changes with a new comment drafted, or else approving, replies and
+ * resolves going with it. With words in the box, none: they go with either, so which is for a button
+ * to say.
  */
-const keyedOf = (count: number, comment: string | undefined): "approve" | "changes" | null => {
+const keyedOf = (notes: number, comment: string | undefined): "approve" | "changes" | null => {
 	if (comment !== undefined) {
 		return null;
 	}
 
-	return count > 0 ? "changes" : "approve";
+	return notes > 0 ? "changes" : "approve";
 };
 
 /** What ⌘↵ does with words in the box: nothing, and nothing of the browser's on a button in focus. */
@@ -369,9 +379,10 @@ export interface VerdictDockProps {
 /**
  * The moves of a dock that sends a verdict on what is drafted: a review's, and a plan's. Each verdict
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
- * was. `changing` says whether a comment or a reply is drafted, which makes asking for changes the main
- * move, as A48-0 draws it, and `count` how many. Words in the box alone don't, as they go with an approval
- * as well; `drafted` says whether there is any of these. `keyed` is the verdict ⌘↵ makes, none with words in
+ * was. `changing` says whether a new comment is drafted, which makes asking for changes the main move,
+ * as A48-0 draws it; replies and resolves alone don't, as an approval carries them,
+ * and nor do words in the box, which go with an approval as well. `count` is how many comments and
+ * replies are drafted, and `drafted` says whether there is any of these or words in the box. `keyed` is the verdict ⌘↵ makes, none with words in
  * the box. Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
  * box. After a move that went, the draft is let go.
  */
@@ -387,7 +398,8 @@ export const useVerdicts = (
 	// Why the last verdict the person tried can't go is said for as long as the draft is as it was then.
 	const { sending, error, send, refuse } = useSend(ask, onReplied, JSON.stringify(draft.draft));
 	const drafted = verdictOf(draft.draft, "changes_requested");
-	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
+	const notes = drafted.notes?.length ?? 0;
+	const count = notes + (drafted.replies?.length ?? 0);
 
 	const decide = (
 		verdict: Approved | ChangesRequested | FollowUp,
@@ -412,9 +424,9 @@ export const useVerdicts = (
 		sending,
 		busy: sending !== null,
 		error,
-		changing: count > 0,
+		changing: notes > 0,
 		drafted: count > 0 || drafted.comment !== undefined,
-		keyed: keyedOf(count, drafted.comment),
+		keyed: keyedOf(notes, drafted.comment),
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
@@ -475,8 +487,8 @@ export const dockAside = ({
 /**
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
- * the person. Approve is the main move, with ⌘↵, until they draft a comment or a reply, when Request
- * changes is, where it stands; words in the box leave the keys pressing neither, which is said. Someone the review is shared with gives a verdict only where its audience
+ * the person. Approve is the main move, with ⌘↵, until they draft a new comment, when Request changes
+ * is, where it stands; replies and resolves go with either, so they leave Approve the main move; words in the box leave the keys pressing neither, which is said. Someone the review is shared with gives a verdict only where its audience
  * lets them decide, and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
@@ -1271,10 +1283,14 @@ export function Commented({
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>
-					{partAt({ block: "title" }, "the title", false, () => (
-						<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>
-							<Marked text={ask.prompt.title} />
-						</h1>
+					{partAt({ block: "title" }, "the title", true, (hooks) => (
+						<QuotedLine
+							text={ask.prompt.title}
+							{...hooks}
+							line={(words) => (
+								<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>{words}</h1>
+							)}
+						/>
 					))}
 					{closed?.reason}
 					{head}

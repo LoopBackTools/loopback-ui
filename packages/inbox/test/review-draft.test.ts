@@ -25,6 +25,9 @@ const at = (
 	thread,
 });
 
+/** What a version the draft was written on showed, all of it: `content`, under the same title. */
+const was = (content: ReadonlyArray<Block>) => at(1, content).prompt;
+
 /** A draft note on words of the review's first block. */
 const onQuote = (quote: string): DraftNote => ({
 	key: `d-${quote}`,
@@ -157,7 +160,7 @@ describe("a draft on a new version", () => {
 			...before,
 		];
 
-		expect(keptOnVersion(draft({ notes: [n1] }), at(2, after), before).notes).toEqual([
+		expect(keptOnVersion(draft({ notes: [n1] }), at(2, after), was(before)).notes).toEqual([
 			{ ...n1, on: { block: 2, quote: "and still returns 200" } },
 		]);
 	});
@@ -173,7 +176,7 @@ describe("a draft on a new version", () => {
 			on: { block: 2, quote: "still returns 200" },
 		};
 
-		expect(keptOnVersion(draft({ notes: [onSecond] }), at(2, twice), twice).notes).toEqual([
+		expect(keptOnVersion(draft({ notes: [onSecond] }), at(2, twice), was(twice)).notes).toEqual([
 			onSecond,
 		]);
 	});
@@ -228,17 +231,17 @@ describe("a draft's place in a part, on a new version", () => {
 			code(40, ["// Retries", "", "const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"]),
 		];
 
-		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), v1).notes).toEqual([]);
+		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), was(v1)).notes).toEqual([]);
 	});
 
 	it("keeps a comment on lines of a part the new version left as it was", () => {
 		const v2 = [...v1, { type: "markdown", text: "A note added after it." } as const];
-		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), v1).notes).toEqual([onLines]);
+		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), was(v1)).notes).toEqual([onLines]);
 	});
 
 	it("follows a comment on lines of a part that only moved", () => {
 		const v2 = [{ type: "markdown", text: "A note added before it." } as const, ...v1];
-		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), v1).notes).toEqual([
+		expect(keptOnVersion(draft({ notes: [onLines] }), at(2, v2), was(v1)).notes).toEqual([
 			{ ...onLines, on: { ...onLines.on, block: 2 } },
 		]);
 	});
@@ -246,7 +249,7 @@ describe("a draft's place in a part, on a new version", () => {
 	it("follows a comment on a whole part that only moved", () => {
 		const onPart: DraftNote = { key: "d1", on: { block: 1 }, text: "Split this file." };
 		const v2 = [{ type: "markdown", text: "A note added before it." } as const, ...v1];
-		expect(keptOnVersion(draft({ notes: [onPart] }), at(2, v2), v1).notes).toEqual([
+		expect(keptOnVersion(draft({ notes: [onPart] }), at(2, v2), was(v1)).notes).toEqual([
 			{ ...onPart, on: { block: 2 } },
 		]);
 	});
@@ -262,7 +265,7 @@ describe("a draft's place in a part, on a new version", () => {
 		};
 
 		expect(
-			keptOnVersion(draft({ notes: [onSpot] }), at(2, [image("u-2")]), [image("u-1")]).notes,
+			keptOnVersion(draft({ notes: [onSpot] }), at(2, [image("u-2")]), was([image("u-1")])).notes,
 		).toEqual([]);
 	});
 
@@ -274,9 +277,11 @@ describe("a draft's place in a part, on a new version", () => {
 		};
 
 		expect(
-			keptOnVersion(draft({ notes: [onNode] }), at(2, [diagram("digraph { Stripe -> Queue }")]), [
-				diagram("digraph { Stripe -> Worker }"),
-			]).notes,
+			keptOnVersion(
+				draft({ notes: [onNode] }),
+				at(2, [diagram("digraph { Stripe -> Queue }")]),
+				was([diagram("digraph { Stripe -> Worker }")]),
+			).notes,
 		).toEqual([onNode]);
 	});
 });
@@ -301,10 +306,10 @@ describe("a draft on the title, the summary or an answer, on a new version", () 
 			said,
 		]));
 
-	it("keeps one on the title or the summary while its words are there, and drops it once they aren't", () => {
+	it("keeps one on words of the title or the summary while they are there, and drops it once they aren't", () => {
 		const notes: ReadonlyArray<DraftNote> = [
 			{ key: "d1", on: { block: "title", quote: "Retries" }, text: "Whose?" },
-			{ key: "d2", on: { block: "summary" }, text: "Shorter." },
+			{ key: "d2", on: { block: "summary", quote: "Queued" }, text: "Shorter." },
 		];
 
 		expect(
@@ -312,6 +317,26 @@ describe("a draft on the title, the summary or an answer, on a new version", () 
 				.notes,
 		).toEqual(notes);
 		expect(keptOnVersion(draft({ notes }), at(2, [], { title: "The queue" })).notes).toEqual([]);
+	});
+
+	it("keeps one on the whole title or summary while it reads as it did, as lines are kept", () => {
+		const notes: ReadonlyArray<DraftNote> = [
+			{ key: "d1", on: { block: "title" }, text: "Too long." },
+			{ key: "d2", on: { block: "summary" }, text: "Shorter." },
+		];
+
+		const before = at(1, [], { title: "Retries", summary: "Queued." }).prompt;
+		const same = at(2, [], { title: "Retries", summary: "Queued." });
+
+		const rewritten = at(2, [], {
+			title: "Retries, queued",
+			summary: "Queued, with a dead letter.",
+		});
+
+		expect(keptOnVersion(draft({ notes }), same, before).notes).toEqual(notes);
+		expect(keptOnVersion(draft({ notes }), rewritten, before).notes).toEqual([]);
+		// Where what it read then isn't known, it can't be checked.
+		expect(keptOnVersion(draft({ notes }), same).notes).toEqual([]);
 	});
 });
 

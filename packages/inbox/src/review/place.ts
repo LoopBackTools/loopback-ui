@@ -1,5 +1,5 @@
 import { anchorProblem, headProblem, turnProblem } from "@loopbacktools/client";
-import type { Anchor, Block, ReviewAsk, TurnAnchor } from "@loopbacktools/client";
+import type { Anchor, Block, ReviewAsk, ReviewPrompt, TurnAnchor } from "@loopbacktools/client";
 import { isNumber } from "../guards.ts";
 
 /** What a comment is on: a part of what the review shows, or one of the agent's messages in its thread. */
@@ -54,4 +54,23 @@ export const onProblem = (
 	const block = prompt.content[on.block - 1];
 
 	return block === undefined ? `This review has no block ${on.block}.` : anchorProblem(block, on);
+};
+
+/**
+ * Whether a comment made on an earlier version still holds on the title or the summary as it reads now:
+ * one on the whole of either while it reads as it did then (`was`), as a comment on a part's lines holds
+ * only while the part is as it was. Where what it read then isn't known, it can't be checked, and
+ * doesn't hold. One on words of either moves with them, and one on a block or a message is another's
+ * to place, so either holds here.
+ */
+export const headHolds = (
+	on: On,
+	was: Pick<ReviewPrompt, "title" | "summary"> | undefined,
+	now: Pick<ReviewPrompt, "title" | "summary">,
+): boolean => {
+	if (isSaid(on) || on.quote !== undefined || (on.block !== "title" && on.block !== "summary")) {
+		return true;
+	}
+
+	return was !== undefined && was[on.block] === now[on.block];
 };

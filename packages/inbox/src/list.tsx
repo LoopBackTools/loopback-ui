@@ -28,6 +28,7 @@ import {
 } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
+import { AgentWords } from "./people.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters, markedText } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
@@ -246,6 +247,10 @@ function Row({
 				>
 					<Marked text={headline(ask)} />
 				</span>
+				<AgentWords
+					ask={ask}
+					className="text-[15px] leading-[22px] text-kumo-subtle [overflow-wrap:anywhere]"
+				/>
 				{/* The meta and what it says of the agent share a line where they fit; where they
 				    don't, the chip takes the line under the meta: two lines at most. */}
 				<span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

@@ -237,6 +237,93 @@ const selectAcross = (from: string, to: string) => {
 	});
 };
 
+/**
+ * Selects the passage `words` are in as Chrome's triple click does: from its first character to the
+ * very start of the element the next words on the page are in, past the passage itself, taking none
+ * of them.
+ */
+const tripleClickPassage = (words: string) => {
+	const texts: Array<Node> = [];
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		texts.push(node);
+	}
+
+	const first = texts.find((node) => node.textContent?.includes(words));
+	const passage = first?.parentElement?.closest("p, li, h1, h2, h3, h4, h5, h6");
+
+	if (first === undefined || passage === null || passage === undefined) {
+		throw new Error(`"${words}" isn't on the page.`);
+	}
+
+	const after = texts.find(
+		(node) =>
+			!passage.contains(node) &&
+			(passage.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+			(node.textContent ?? "").trim() !== "",
+	);
+
+	const start = texts.find((node) => passage.contains(node));
+
+	if (start === undefined || after?.parentElement === null || after === undefined) {
+		throw new Error(`Nothing follows "${words}".`);
+	}
+
+	const range = document.createRange();
+	range.setStart(start, 0);
+	range.setEnd(after.parentElement, 0);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+	// Chrome says the selection changed again as the mouse comes up, with Comment drawn by then.
+	act(() => {
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
+/**
+ * Selects a list item that holds a comment, as Chrome's triple click does: from its first character to
+ * the very start of the comment drawn under its words, inside it.
+ */
+const tripleClickHolding = (words: string) => {
+	const [first] = findWords(words);
+	const item = first.parentElement?.closest("li");
+
+	if (item === null || item === undefined) {
+		throw new Error(`"${words}" isn't in a list item.`);
+	}
+
+	const card = item.querySelector(":scope > [data-aside]");
+
+	const inCard =
+		card === null ? undefined : document.createTreeWalker(card, NodeFilter.SHOW_TEXT).nextNode();
+
+	const start = document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode();
+
+	const under = inCard?.parentElement;
+
+	if (start === null || under === null || under === undefined) {
+		throw new Error(`No comment under "${words}".`);
+	}
+
+	const range = document.createRange();
+	range.setStart(start, 0);
+	range.setEnd(under, 0);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+	act(() => {
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
 /** Writes a comment in the composer that is open, and saves it to the draft. */
 const comment = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
 	await user.type(screen.getByRole("textbox", { name: "Comment" }), words);
@@ -293,6 +380,24 @@ const file = (path: string, lines: string) =>
 const drawnAt = (id: string): string | undefined =>
 	noteCard(id).closest<HTMLElement>("[data-block]")?.dataset.block;
 
+/** Round 1 with the person's comment n1 sent on `quote`, words of its title, still open. */
+const titleQuoted = (quote: string): ReviewAsk => ({
+	...review,
+	status: "awaiting_agent",
+	thread: [
+		{
+			author: "human",
+			by: SAM,
+			at: minutesAgo(9),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: "title", quote }, text: "Only webhooks?" }],
+			},
+		},
+	],
+});
+
 /** Round 1 with a summary, the person's question on it answered: the agent's answer is turn 2. */
 const explained: ReviewAsk = {
 	...review,
@@ -337,20 +442,81 @@ const commentedThrough: ReviewAsk = {
 };
 
 describe("commenting on what isn't a block of a review", () => {
-	it("comments on words of the title", async () => {
+	it("comments on words of the title, and underlines them", async () => {
 		const user = userEvent.setup();
 		show(explained);
 		selectText("webhook retries");
 		await user.click(screen.getByRole("button", { name: "Comment" }));
 		await comment(user, "Only webhooks?");
-		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-			"Plan: move webhook retries onto a queue",
-		);
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title).toHaveTextContent("Plan: move webhook retries onto a queue", {
+			normalizeWhitespace: false,
+		});
+		expect(title.querySelector("[data-quote]")).toHaveTextContent("webhook retries");
+		// The comment is drawn under the title, never inside its heading.
+		expect(title.querySelector("[data-note], textarea")).toBeNull();
 		await requestChanges(user);
 		expect(lastNote()).toEqual({
 			on: { block: "title", quote: "webhook retries" },
 			text: "Only webhooks?",
 		});
+	});
+
+	it.each([
+		[
+			"the title",
+			"Plan: move webhook retries onto a queue",
+			{ block: "title", quote: "Plan: move webhook retries onto a queue" },
+		],
+		[
+			"the summary",
+			"off the request",
+			{ block: "summary", quote: "Moves retries off the request, onto a queue." },
+		],
+		[
+			"a block's last step",
+			"Retry with exponential backoff",
+			{
+				block: 1,
+				quote: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+			},
+		],
+	])("comments on %s, triple-clicked, its whole passage", async (_name, words, on) => {
+		const user = userEvent.setup();
+		show(explained);
+		tripleClickPassage(words);
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "This?");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on, text: "This?" });
+	});
+
+	it("comments on a list item triple-clicked where a comment is drawn under its words, Inline", async () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+		const user = userEvent.setup();
+		show(explained);
+		selectText("exponential backoff");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Why?");
+		tripleClickHolding("Retry with ");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "All of it?");
+		await requestChanges(user);
+		const reply = sent[0]?.reply;
+
+		expect(reply?.outcome === "changes_requested" ? reply.notes : []).toContainEqual({
+			on: {
+				block: 1,
+				quote: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+			},
+			text: "All of it?",
+		});
+	});
+
+	it("offers no comment on a selection that runs on from the title into the summary's words", () => {
+		show(explained);
+		drag("webhook retries", "Moves retries");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
 	});
 
 	it("comments on words of the summary, and underlines them", async () => {
@@ -495,6 +661,75 @@ describe("commenting on what isn't a block of a review", () => {
 
 		expect(screen.getByRole("heading", { name: "On round 1" })).toBeVisible();
 		expect(drawnAt("n1")).toBeUndefined();
+	});
+
+	it("underlines the words of a comment sent on the title, and draws it under the title, Inline", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show(titleQuoted("webhook retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector('[data-quote="n1"]')).toHaveTextContent("webhook retries");
+		expect(title.querySelector("[data-note]")).toBeNull();
+		expect(drawnAt("n1")).toBe("title");
+	});
+
+	it("draws a comment sent on title words the title doesn't hold under it, underlining nothing, Inline", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show(titleQuoted("cron retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector("[data-quote]")).toBeNull();
+		expect(title).toHaveTextContent("Plan: move webhook retries onto a queue");
+		expect(drawnAt("n1")).toBe("title");
+	});
+
+	it("underlines the words of a comment sent on the title beside the review, and draws no comment under them", () => {
+		show(titleQuoted("webhook retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector('[data-quote="n1"]')).toHaveTextContent("webhook retries");
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		expect(within(column).getByText("Only webhooks?")).toBeVisible();
+		expect(drawnAt("n1")).toBeUndefined();
+	});
+
+	it.each([
+		["sits on it while it reads as it did", "Plan: move webhook retries onto a queue", "title"],
+		["sits nowhere in it once the agent rewrote it", "Plan: queue the webhook retries", undefined],
+	])("an earlier round's comment on the whole title %s, Inline", (_name, title, place) => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show({
+			...review,
+			version: 2,
+			prompt: { ...review.prompt, title },
+			thread: [
+				{
+					author: "human",
+					by: SAM,
+					at: minutesAgo(9),
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on: { block: "title" }, text: "Too long." }],
+					},
+				},
+				{
+					author: "agent",
+					at: minutesAgo(8),
+					notes: [{ id: "n1", reply: "Shorter now." }],
+					replaced: { kind: "review", version: 1, prompt: review.prompt },
+				},
+			],
+		});
+
+		expect(drawnAt("n1")).toBe(place);
+
+		if (place === undefined) {
+			expect(screen.getByRole("heading", { name: "On round 1" })).toBeVisible();
+		}
 	});
 
 	it("lists comments sent on each beside the review, in the order it reads", () => {
@@ -955,6 +1190,64 @@ describe("the review's dock", () => {
 			],
 		});
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("draws two turns on a comment from the same moment each once, under keys of their own", () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const at = "2026-10-27T10:02:00.000Z";
+		show({
+			...review,
+			thread: [
+				samAsked,
+				{ author: "agent", at, notes: [{ id: "n1", reply: "First of two." }] },
+				{ author: "agent", at, notes: [{ id: "n1", reply: "Second of two." }] },
+			],
+		});
+		expect(within(noteCard("n1")).getByText("First of two.")).toBeVisible();
+		expect(within(noteCard("n1")).getByText("Second of two.")).toBeVisible();
+		expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+		error.mockRestore();
+	});
+
+	it("keeps Approve the main move, with ⌘↵, with only a reply and a resolve drafted, until a new comment", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(within(noteCard("n2")).getByRole("button", { name: "Resolve" }));
+		const approve = screen.getByRole("button", { name: /Approve/ });
+		expect(approve).toHaveAttribute("data-tone", "primary");
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"data-tone",
+			"secondary",
+		);
+		// A new comment still makes Request changes the main move.
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"data-tone",
+			"primary",
+		);
+		expect(screen.getByRole("button", { name: /Approve/ })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+	});
+
+	it("approves with ⌘↵ with only a reply drafted", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(document.body);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "approved",
+			version: 2,
+			replies: [{ note: "n1", text: "Keep them" }],
+		});
 	});
 
 	it("says what a request for changes needs when nothing is written", async () => {

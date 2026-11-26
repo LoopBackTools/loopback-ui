@@ -426,6 +426,22 @@ describe("a message from a newer version of Loopback", () => {
 });
 
 describe("the thread", () => {
+	it("draws two messages from the same moment each once, under keys of their own", () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const at = "2026-10-27T10:02:00.000Z";
+		show({
+			...review,
+			thread: [
+				{ author: "agent", message: "First of two.", at },
+				{ author: "agent", message: "Second of two.", at },
+			],
+		});
+		expect(screen.getByText("First of two.")).toBeVisible();
+		expect(screen.getByText("Second of two.")).toBeVisible();
+		expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+		error.mockRestore();
+	});
+
 	it("draws the agent's message in the thread", () => {
 		show({
 			...review,
