@@ -306,22 +306,24 @@ const sidedIn = (block: Block, side: "old" | "new", file: number) => {
 };
 
 /**
- * The verdict ⌘↵ makes: asking for changes with a new comment drafted, or else approving, replies and
- * resolves going with it. With words in the box, none: they go with either, so which is for a button
- * to say.
+ * The verdict ⌘↵ makes: approving, the box's words going with it as its comment, and replies and
+ * resolves too; or with a new comment drafted, asking for changes. With a new comment drafted and words
+ * in the box, none: the keys never ask for changes with words in the box, which only Request changes'
+ * own button sends that way, and Approve isn't the main move then.
  */
 const keyedOf = (notes: number, comment: string | undefined): "approve" | "changes" | null => {
-	if (comment !== undefined) {
-		return null;
+	if (notes === 0) {
+		return "approve";
 	}
 
-	return notes > 0 ? "changes" : "approve";
+	return comment === undefined ? "changes" : null;
 };
 
 /**
- * How a verdict's button carries ⌘↵ (`Keycaps`): its keycaps on the verdict the keys make; with words
- * in the box, which leave them pressing neither, kept hidden in their room on the verdict they made
- * before the words, so no move changes width as the person types.
+ * How a verdict's button carries ⌘↵ (`Keycaps`): its keycaps on the verdict the keys make, Approve's
+ * staying as words are typed; with a new comment drafted and words in the box, which leave them
+ * pressing neither, kept hidden in their room on asking for changes, which they made before the
+ * words, so no move changes width as the person types.
  */
 const keycapsOf = (
 	verdict: "approve" | "changes",
@@ -335,7 +337,10 @@ const keycapsOf = (
 	return keyedOf(notes, undefined) === verdict ? "held" : false;
 };
 
-/** What ⌘↵ does with words in the box: nothing, and nothing of the browser's on a button in focus. */
+/**
+ * What ⌘↵ does with a new comment drafted and words in the box: nothing, and nothing of the browser's
+ * on a button in focus.
+ */
 export const takeKeys = (): void => {};
 
 /** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
@@ -399,8 +404,10 @@ export interface VerdictDockProps {
  * was. `changing` says whether a new comment is drafted, which makes asking for changes the main move,
  * as A48-0 draws it; replies and resolves alone don't, as an approval carries them,
  * and nor do words in the box, which go with an approval as well. `count` is how many comments and
- * replies are drafted, and `drafted` says whether there is any of these or words in the box. `keyed` is the verdict ⌘↵ makes, none with words in
- * the box, and `keycaps` how each verdict's button carries them (`keycapsOf`). Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
+ * replies are drafted, and `drafted` says whether there is any of these or words in the box. `keyed` is
+ * the verdict ⌘↵ makes, approving with the box's words as its comment, none with a new comment drafted
+ * and words in the box (`keyedOf`), and `keycaps` how each verdict's button carries them (`keycapsOf`).
+ * Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
  * box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
@@ -506,8 +513,11 @@ export const dockAside = ({
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
  * the person. Approve is the main move, with ⌘↵, until they draft a new comment, when Request changes
- * is, where it stands; replies and resolves go with either, so they leave Approve the main move; words in the box leave the keys pressing neither, which is said. Someone the review is shared with gives a verdict only where its audience
- * lets them decide, and never dismisses it (`useMoves`).
+ * is, where it stands; replies and resolves go with either, so they leave Approve the main move. Words
+ * in the box go with the approval ⌘↵ makes, as its comment, as they go with a click on Approve; with a
+ * new comment drafted they leave the keys pressing neither, which is said, as the keys never ask for
+ * changes with words in the box. Someone the review is shared with gives a verdict only where its
+ * audience lets them decide, and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;

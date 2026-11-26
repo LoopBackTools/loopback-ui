@@ -1104,7 +1104,8 @@ describe("the review's dock", () => {
 			"aria-keyshortcuts",
 			"Meta+Enter Control+Enter",
 		);
-		// Words in the box leave the keys pressing neither, a comment drafted or not.
+		// With a new comment drafted, words in the box leave the keys pressing neither: Request changes,
+		// the main move, takes them only from its button, and Approve isn't the main move.
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "And");
 		expect(screen.getByRole("button", { name: /Request changes/ })).not.toHaveAttribute(
 			"aria-keyshortcuts",
@@ -1114,6 +1115,9 @@ describe("the review's dock", () => {
 			within(screen.getByRole("button", { name: /Request changes/ })).getByText("↵").parentElement,
 		).toHaveClass("invisible");
 		expect(within(screen.getByRole("button", { name: /Approve/ })).queryByText("↵")).toBeNull();
+		expect(
+			screen.getByText(/Enter sends nothing while there are words in the box/),
+		).toHaveAttribute("aria-live", "polite");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent).toEqual([]);
 		await user.clear(screen.getByRole("textbox", { name: "Comment on the review" }));
@@ -1251,6 +1255,22 @@ describe("the review's dock", () => {
 		expect(sent[0]?.reply).toEqual({
 			outcome: "approved",
 			version: 2,
+			replies: [{ note: "n1", text: "Keep them" }],
+		});
+	});
+
+	it("approves with ⌘↵ with a reply drafted and words in the box, both going with the approval", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Ship it");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "approved",
+			version: 2,
+			comment: "Ship it",
 			replies: [{ note: "n1", text: "Keep them" }],
 		});
 	});

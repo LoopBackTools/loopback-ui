@@ -283,6 +283,9 @@ const phone = () =>
 /** The dock's box. */
 const box = () => screen.getByRole("textbox", { name: "Comment on the plan" });
 
+/** Approve, the move on the left of its split button. */
+const approveButton = () => screen.getByRole("button", { name: /^Approve/ });
+
 /**
  * The modes the menu beside Approve offers, by the names they are read by (what labels each), once
  * it is open.
@@ -390,17 +393,19 @@ describe("a plan's approval", () => {
 		});
 	});
 
-	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
+	it("leaves every move where it was as words are typed in the box, Approve the main one with its keycaps shown, so it is as wide", async () => {
 		const user = userEvent.setup();
 		show(plan);
 		const before = moves();
+		// The whole split button, its mode beside Approve included.
+		const was = approveButton().parentElement?.outerHTML;
 		await user.type(box(), "Go ahead.");
 		expect(moves()).toEqual(before);
-		const approve = screen.getByRole("button", { name: /^Approve/ });
-		expect(approve).toHaveAttribute("data-tone", "primary");
-		expect(approve).not.toHaveAttribute("aria-keyshortcuts");
-		// Its keycaps keep their room, hidden, so Approve stays as wide as it was.
-		expect(within(approve).getByText("↵").parentElement).toHaveClass("invisible");
+		expect(approveButton()).toHaveAttribute("data-tone", "primary");
+		expect(approveButton()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(within(approveButton()).getByText("↵").parentElement).not.toHaveClass("invisible");
+		// Drawn as it was to the letter, so it is as wide as it was: jsdom lays nothing out to measure.
+		expect(approveButton().parentElement?.outerHTML).toBe(was);
 		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
 			"data-tone",
 			"secondary",
@@ -408,28 +413,84 @@ describe("a plan's approval", () => {
 		expect(
 			within(screen.getByRole("button", { name: /Keep planning/ })).queryByText("↵"),
 		).toBeNull();
-		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		expect(sent).toEqual([]);
-		await user.click(approve);
-		expect(sent.map((each) => each.reply)).toEqual([
-			{ outcome: "approved", version: 1, mode: "acceptEdits", comment: "Go ahead." },
-		]);
 	});
 
-	it("approves with ⌘↵ again once the words in the box are cleared, having said they pressed nothing", async () => {
+	it("approves with ⌘↵ with words in the box, in the mode chosen, sending them as the approval's comment, as clicking Approve does", async () => {
 		const user = userEvent.setup();
 		show(plan);
 		await user.type(box(), "Go ahead.");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		const keyed = sent[0];
+		expect(keyed?.reply).toEqual({
+			outcome: "approved",
+			version: 1,
+			mode: "acceptEdits",
+			comment: "Go ahead.",
+		});
+		cleanup();
+		localStorage.clear();
+		sent = [];
+		show(plan);
+		await user.type(box(), "Go ahead.");
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]).toEqual(keyed);
+	});
 
-		expect(
-			screen.getByText(/Enter sends nothing while there are words in the box/),
-		).toHaveAttribute("aria-live", "polite");
+	it.each(["Keep planning", "Ask back"])(
+		"never presses %s with ⌘↵ with words in the box, even in focus: the keys approve",
+		async (name) => {
+			const user = userEvent.setup();
+			show(plan);
+			await user.type(box(), "Go ahead.");
+			screen.getByRole("button", { name: new RegExp(name) }).focus();
+			// The keys press the focused button too unless what they make takes them.
+			await user.keyboard("{Meta>}{Enter}{/Meta}");
+			await waitFor(() => expect(sent).toHaveLength(1));
+			await act(
+				async () =>
+					new Promise((done) => {
+						setTimeout(done, 50);
+					}),
+			);
+			expect(sent.map((each) => each.reply)).toEqual([
+				{ outcome: "approved", version: 1, mode: "acceptEdits", comment: "Go ahead." },
+			]);
+		},
+	);
 
+	it("approves with ⌘↵ with no comment once the words in the box are cleared, never saying the keys press nothing", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		await user.type(box(), "Go ahead.");
+		expect(screen.queryByText(/Enter sends nothing while there are words in the box/)).toBeNull();
 		await user.clear(box());
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent.map((each) => each.reply)).toEqual([
 			{ outcome: "approved", version: 1, mode: "acceptEdits" },
 		]);
+	});
+
+	it("presses nothing with ⌘↵ with a comment drafted and words in the box, saying so, as only Keep planning's button keeps planning with them", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		selectText("keep it for 30 days");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Keep them for good.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(box(), "And say why.");
+		const keep = screen.getByRole("button", { name: /Keep planning/ });
+		expect(keep).toHaveAttribute("data-tone", "primary");
+		expect(keep).not.toHaveAttribute("aria-keyshortcuts");
+		// Keep planning keeps its keycaps' room, hidden, so nothing moves; Approve has none.
+		expect(within(keep).getByText("↵").parentElement).toHaveClass("invisible");
+		expect(within(screen.getByRole("button", { name: /^Approve/ })).queryByText("↵")).toBeNull();
+		expect(
+			screen.getByText(/Enter sends nothing while there are words in the box/),
+		).toHaveAttribute("aria-live", "polite");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
 	});
 
 	it("keeps planning with ⌘↵ with a comment drafted and no words in the box, its moves where they were", async () => {
