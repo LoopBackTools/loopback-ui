@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { Ask, InboxState, Reply, UpdateAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
 import { Host, List, READER, stamped } from "./host.tsx";
@@ -265,6 +265,21 @@ describe("an update", () => {
 		expect(screen.queryByRole("textbox")).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent.map((each) => each.reply)).toEqual([{ outcome: "read", version: 1 }]);
+	});
+
+	it("lets the box go at the moment the update says its agent stops following, as the page's clock reaches it", () => {
+		vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+
+		show({ ...retries, waitingUntil: new Date(Date.now() + 60_000).toISOString() });
+		expect(moves()).toEqual(["Got it", "Ask back", "Dismiss"]);
+		act(() => {
+			vi.advanceTimersByTime(61_000);
+		});
+		expect(moves()).toEqual(["Got it", "Dismiss"]);
+		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 
 	it("offers only Got it and Dismiss on an update no agent hears, as an auto-mode block's, whatever call reads it", () => {

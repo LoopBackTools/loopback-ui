@@ -22,6 +22,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
+import { useAgentWaits } from "../waiting.tsx";
 
 /** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
 const WORDS =
@@ -179,7 +180,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	const words = question.trim();
 	// Only an agent that follows the update hears a question back, and none hears one on an update
 	// its permissions say no one may ask back on, as an auto-mode block's: with none, there is no box.
-	const follows = ask.waiting && ask.permissions?.askBack !== false;
+	const follows = useAgentWaits(ask) && ask.permissions?.askBack !== false;
 	const { sending, error, send } = useSend(ask, onReplied);
 	const busy = sending !== null;
 	const wide = useWide();
