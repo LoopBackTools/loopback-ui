@@ -144,9 +144,48 @@ const wholeWords = (range: Range): Range => {
 	return whole;
 };
 
+/** What a triple click selects one of: a paragraph, a list item, a heading, a quote, a cell. */
+const PASSAGE = "p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd";
+
+/**
+ * `range`, ending where the passage it starts in ends, where it runs past that passage only to the very
+ * start of what follows, taking none of its words, as a triple click selects a passage: Chrome ends it
+ * at the start of the next element, which may be in another part, or in none. Words the inbox drew
+ * beside the passage (`ASIDE`) are none of its own. Otherwise `range` as it is.
+ */
+export const passageOf = (range: Range): Range => {
+	const start = range.startContainer;
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	const element = start instanceof Element ? start : start.parentElement;
+	const passage = element?.closest(PASSAGE);
+
+	if (passage === null || passage === undefined || passage.contains(range.endContainer)) {
+		return range;
+	}
+
+	const past = document.createRange();
+	past.setStartAfter(passage);
+	past.setEnd(range.endContainer, range.endOffset);
+	const taken = past.cloneContents();
+
+	for (const aside of taken.querySelectorAll(`[${ASIDE}]`)) {
+		aside.remove();
+	}
+
+	if ((taken.textContent ?? "").trim() !== "") {
+		return range;
+	}
+
+	const kept = range.cloneRange();
+	kept.setEnd(passage, passage.childNodes.length);
+
+	return kept;
+};
+
 /**
  * The words selected in `block`, each whole (`wholeWords`), whitespace as a reader sees it (each run one
- * space, none at the ends), when the selection lies inside the block and nothing the inbox drew beside
+ * space, none at the ends), when the selection lies inside the block, a triple-clicked passage's
+ * ending where the passage does (`passageOf`), and nothing the inbox drew beside
  * its words is in it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
  * nothing, which the block draws as a mark of its code point, is quoted as the character it is, so
  * the quote is the block's own words.
@@ -156,7 +195,7 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 		return undefined;
 	}
 
-	const range = selection.getRangeAt(0);
+	const range = passageOf(selection.getRangeAt(0));
 
 	if (!block.contains(range.startContainer) || !block.contains(range.endContainer)) {
 		return undefined;

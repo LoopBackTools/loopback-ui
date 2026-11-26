@@ -237,6 +237,54 @@ const selectAcross = (from: string, to: string) => {
 	});
 };
 
+/**
+ * Selects the passage `words` are in as Chrome's triple click does: from its first character to the
+ * very start of the element the next words on the page are in, past the passage itself, taking none
+ * of them.
+ */
+const tripleClickPassage = (words: string) => {
+	const texts: Array<Node> = [];
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		texts.push(node);
+	}
+
+	const first = texts.find((node) => node.textContent?.includes(words));
+	const passage = first?.parentElement?.closest("p, li, h1, h2, h3, h4, h5, h6");
+
+	if (first === undefined || passage === null || passage === undefined) {
+		throw new Error(`"${words}" isn't on the page.`);
+	}
+
+	const after = texts.find(
+		(node) =>
+			!passage.contains(node) &&
+			(passage.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+			(node.textContent ?? "").trim() !== "",
+	);
+
+	const start = texts.find((node) => passage.contains(node));
+
+	if (start === undefined || after?.parentElement === null || after === undefined) {
+		throw new Error(`Nothing follows "${words}".`);
+	}
+
+	const range = document.createRange();
+	range.setStart(start, 0);
+	range.setEnd(after.parentElement, 0);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+	// Chrome says the selection changed again as the mouse comes up, with Comment drawn by then.
+	act(() => {
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
 /** Writes a comment in the composer that is open, and saves it to the draft. */
 const comment = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
 	await user.type(screen.getByRole("textbox", { name: "Comment" }), words);
@@ -373,6 +421,41 @@ describe("commenting on what isn't a block of a review", () => {
 			on: { block: "title", quote: "webhook retries" },
 			text: "Only webhooks?",
 		});
+	});
+
+	it.each([
+		[
+			"the title",
+			"Plan: move webhook retries onto a queue",
+			{ block: "title", quote: "Plan: move webhook retries onto a queue" },
+		],
+		[
+			"the summary",
+			"off the request",
+			{ block: "summary", quote: "Moves retries off the request, onto a queue." },
+		],
+		[
+			"a block's last step",
+			"Retry with exponential backoff",
+			{
+				block: 1,
+				quote: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+			},
+		],
+	])("comments on %s, triple-clicked, its whole passage", async (_name, words, on) => {
+		const user = userEvent.setup();
+		show(explained);
+		tripleClickPassage(words);
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "This?");
+		await requestChanges(user);
+		expect(lastNote()).toEqual({ on, text: "This?" });
+	});
+
+	it("offers no comment on a selection that runs on from the title into the summary's words", () => {
+		show(explained);
+		drag("webhook retries", "Moves retries");
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
 	});
 
 	it("comments on words of the summary, and underlines them", async () => {

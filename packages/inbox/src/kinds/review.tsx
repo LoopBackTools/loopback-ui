@@ -51,7 +51,15 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves } from "../people.tsx";
-import { ASIDE, blockName, lineOf, linesIn, quoteIn, timeLabel } from "../review/anchor.ts";
+import {
+	ASIDE,
+	blockName,
+	lineOf,
+	linesIn,
+	passageOf,
+	quoteIn,
+	timeLabel,
+} from "../review/anchor.ts";
 import type { PickedLines } from "../review/anchor.ts";
 import { cameBack } from "../review/came-back.tsx";
 import {
@@ -204,7 +212,9 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 				return;
 			}
 
-			const range = selection.getRangeAt(0);
+			// A triple-clicked passage's selection, as it ends where the passage does: the Comment button
+			// goes under its last line, not the next one's.
+			const range = passageOf(selection.getRangeAt(0));
 			const start = range.startContainer;
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
