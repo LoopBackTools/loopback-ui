@@ -561,6 +561,32 @@ describe("a live checklist", () => {
 		expect(within(item("Retries with backoff")).getByText("6 attempts")).toBeVisible();
 	});
 
+	// jsdom lays nothing out, so this holds the row to the rules that lay it out. In Chrome at a zoomed
+	// width, a detail kept whole on one line (`shrink-0`) ran off the card and squeezed the item's
+	// words to a letter a line.
+	it("lets a long detail wrap, under the item's words where they need the room, never squeezing them or running off the card", () => {
+		const words = '"Thread" on the site';
+
+		const detail =
+			'by your rule the heading becomes "Every thread comes with the right way to answer it", in Paper first';
+
+		show({
+			...progress,
+			prompt: {
+				title: "Batch 5",
+				body: progressOf(`- [ ] ${words} · ${detail}\n- [ ] Then the rest\n`),
+			},
+		});
+
+		const said = within(item(words)).getByText(detail);
+		expect(said).not.toHaveClass("shrink-0");
+		expect(said).toHaveClass("min-w-0");
+		expect(said.parentElement).toHaveClass("flex-wrap", "min-w-0", "flex-1");
+		const own = screen.getByText(words);
+		expect(own).toHaveClass("min-w-0", "flex-[1_1_12rem]");
+		expect(own.parentElement).toBe(said.parentElement);
+	});
+
 	it("marks nothing in progress once the update is read", () => {
 		show({ ...progress, status: "closed", closedAt: minutesAgo(0) });
 		expect(document.querySelector("[data-progress]")).toBeNull();

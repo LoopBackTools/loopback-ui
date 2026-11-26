@@ -229,7 +229,8 @@ const isProgress = (value: unknown): value is Progress =>
 
 /**
  * An item of a live checklist, as CH3-0 draws it: a row under a hairline, its mark, its words, and
- * its detail on the right; the item in progress brighter, on a faint tint. Any other list item is as
+ * its detail on the right, or under the words where it doesn't fit beside them; the item in progress
+ * brighter, on a faint tint. Any other list item is as
  * markdown draws it.
  */
 function Item({
@@ -257,22 +258,27 @@ function Item({
 			}`}
 		>
 			<Mark progress={progress} />
-			<div
-				className={`min-w-0 flex-1 text-[15px] leading-[22px] md:text-[16px] md:leading-6 ${
-					current ? "text-kumo-strong" : "text-kumo-subtle"
-				}`}
-			>
-				{children}
-			</div>
-			{isString(detail) ? (
-				<span
-					className={`shrink-0 pt-px text-[14px] leading-5 md:pt-0.5 ${
-						current ? "text-(--loopback-body,#d4d4d8)" : "text-(--loopback-label,#8b8b93)"
+			{/* The words keep 12rem at least, and the detail sits on their right where it fits beside
+			    them, and wraps under them where it doesn't: neither squeezes the other to nothing, nor
+			    runs off the card. */}
+			<div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3.5 gap-y-1">
+				<div
+					className={`min-w-0 flex-[1_1_12rem] text-[15px] leading-[22px] md:text-[16px] md:leading-6 ${
+						current ? "text-kumo-strong" : "text-kumo-subtle"
 					}`}
 				>
-					{detail}
-				</span>
-			) : null}
+					{children}
+				</div>
+				{isString(detail) ? (
+					<span
+						className={`min-w-0 pt-px text-[14px] leading-5 md:pt-0.5 ${
+							current ? "text-(--loopback-body,#d4d4d8)" : "text-(--loopback-label,#8b8b93)"
+						}`}
+					>
+						{detail}
+					</span>
+				) : null}
+			</div>
 		</li>
 	);
 }
