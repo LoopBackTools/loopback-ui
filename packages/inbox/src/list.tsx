@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import { askKey, editedAt, headline, isPermission, outcomeOf, sectionsOf } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
+import { AgentWords } from "./people.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
@@ -185,6 +186,10 @@ function Row({
 				>
 					<Marked text={headline(ask)} />
 				</span>
+				<AgentWords
+					ask={ask}
+					className="text-[15px] leading-[22px] text-kumo-subtle [overflow-wrap:anywhere]"
+				/>
 				<span className="flex items-center justify-between gap-3">
 					<Meta ask={ask} now={now} />
 					<Trailing ask={ask} />
