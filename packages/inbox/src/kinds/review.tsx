@@ -31,9 +31,8 @@ import {
 } from "react";
 import type { ComponentType, MouseEvent, ReactNode, RefObject } from "react";
 import type { Types } from "effect";
-import { BlockView, BODY, Prose } from "../content.tsx";
+import { BlockView, BODY, Prose, QuotedLine } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
-import { Marked } from "../hits.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
 import {
 	AskBackButton,
@@ -1262,10 +1261,14 @@ export function Commented({
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>
-					{partAt({ block: "title" }, "the title", false, () => (
-						<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>
-							<Marked text={ask.prompt.title} />
-						</h1>
+					{partAt({ block: "title" }, "the title", true, (hooks) => (
+						<QuotedLine
+							text={ask.prompt.title}
+							{...hooks}
+							line={(words) => (
+								<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>{words}</h1>
+							)}
+						/>
 					))}
 					{closed?.reason}
 					{head}

@@ -293,6 +293,24 @@ const file = (path: string, lines: string) =>
 const drawnAt = (id: string): string | undefined =>
 	noteCard(id).closest<HTMLElement>("[data-block]")?.dataset.block;
 
+/** Round 1 with the person's comment n1 sent on `quote`, words of its title, still open. */
+const titleQuoted = (quote: string): ReviewAsk => ({
+	...review,
+	status: "awaiting_agent",
+	thread: [
+		{
+			author: "human",
+			by: SAM,
+			at: minutesAgo(9),
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: "title", quote }, text: "Only webhooks?" }],
+			},
+		},
+	],
+});
+
 /** Round 1 with a summary, the person's question on it answered: the agent's answer is turn 2. */
 const explained: ReviewAsk = {
 	...review,
@@ -337,15 +355,19 @@ const commentedThrough: ReviewAsk = {
 };
 
 describe("commenting on what isn't a block of a review", () => {
-	it("comments on words of the title", async () => {
+	it("comments on words of the title, and underlines them", async () => {
 		const user = userEvent.setup();
 		show(explained);
 		selectText("webhook retries");
 		await user.click(screen.getByRole("button", { name: "Comment" }));
 		await comment(user, "Only webhooks?");
-		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-			"Plan: move webhook retries onto a queue",
-		);
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title).toHaveTextContent("Plan: move webhook retries onto a queue", {
+			normalizeWhitespace: false,
+		});
+		expect(title.querySelector("[data-quote]")).toHaveTextContent("webhook retries");
+		// The comment is drawn under the title, never inside its heading.
+		expect(title.querySelector("[data-note], textarea")).toBeNull();
 		await requestChanges(user);
 		expect(lastNote()).toEqual({
 			on: { block: "title", quote: "webhook retries" },
@@ -494,6 +516,38 @@ describe("commenting on what isn't a block of a review", () => {
 		});
 
 		expect(screen.getByRole("heading", { name: "On round 1" })).toBeVisible();
+		expect(drawnAt("n1")).toBeUndefined();
+	});
+
+	it("underlines the words of a comment sent on the title, and draws it under the title, Inline", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show(titleQuoted("webhook retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector('[data-quote="n1"]')).toHaveTextContent("webhook retries");
+		expect(title.querySelector("[data-note]")).toBeNull();
+		expect(drawnAt("n1")).toBe("title");
+	});
+
+	it("draws a comment sent on title words the title doesn't hold under it, underlining nothing, Inline", () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+
+		show(titleQuoted("cron retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector("[data-quote]")).toBeNull();
+		expect(title).toHaveTextContent("Plan: move webhook retries onto a queue");
+		expect(drawnAt("n1")).toBe("title");
+	});
+
+	it("underlines the words of a comment sent on the title beside the review, and draws no comment under them", () => {
+		show(titleQuoted("webhook retries"));
+
+		const title = screen.getByRole("heading", { level: 1 });
+		expect(title.querySelector('[data-quote="n1"]')).toHaveTextContent("webhook retries");
+		const column = screen.getByRole("complementary", { name: "Comments" });
+		expect(within(column).getByText("Only webhooks?")).toBeVisible();
 		expect(drawnAt("n1")).toBeUndefined();
 	});
 
