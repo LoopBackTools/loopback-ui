@@ -254,30 +254,44 @@ export const useRailWhile = (active: boolean): void => {
 	}, [active, fold]);
 };
 
-/**
- * How what is open beside the list takes the update banner from the inbox while the list can't show
- * it: the call takes it, and what it gives back hands it back. The inbox draws it above whatever is
- * open unless that is taken. `null` while the list shows it, and outside an `Inbox`.
- */
-export const UpdateBesideContext = createContext<(() => () => void) | null>(null);
+/** Something the inbox draws above what is open beside the list, under a key of its own. */
+export interface Notice {
+	readonly key: string;
+	readonly node: ReactNode;
+}
 
 /**
- * Whether the caller draws the update banner, which it takes from the inbox while it asks to
- * (`active`) and the list can't show it: an ask with a column of its own beside its card, which draws
- * it over the card alone, where the inbox's would span both.
+ * What the inbox draws above what is open beside the list on a wide screen, each as wide as the card:
+ * the host's notice, and the update and a failed whoami where the list can't show them. What is open
+ * can take them (`useNoticesTaken`).
  */
-export const useUpdateTaken = (active: boolean): boolean => {
-	const take = use(UpdateBesideContext);
-	// Before the screen is drawn, so the banner is never shown in both places.
+export interface Above {
+	readonly notices: ReadonlyArray<Notice>;
+	/** Takes them from the inbox; what it gives back hands them back. */
+	readonly take: () => () => void;
+	/** Whether something has taken them, which then draws them in the inbox's place. */
+	readonly taken: boolean;
+}
+
+export const AboveContext = createContext<Above | null>(null);
+
+/**
+ * The notices the caller draws, which it takes from the inbox while it asks to (`active`): an ask with
+ * a column of its own beside its card, which draws them over the card alone, where the inbox's would
+ * span both. None until the inbox has handed them over, so they are never drawn in both places.
+ */
+export const useNoticesTaken = (active: boolean): ReadonlyArray<Notice> => {
+	const above = use(AboveContext);
+	const take = above?.take;
 	useLayoutEffect(() => {
-		if (!active || take === null) {
+		if (!active || take === undefined) {
 			return undefined;
 		}
 
 		return take();
 	}, [active, take]);
 
-	return active && take !== null;
+	return active && above?.taken === true ? above.notices : [];
 };
 
 /**

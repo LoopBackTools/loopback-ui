@@ -209,10 +209,11 @@ const SIDEBAR_KEY = "loopback.sidebar";
 export const SIDEBAR = { min: 280, max: 560, initial: 400 } as const;
 
 /**
- * What a wide screen's canvas takes beside the list from its width: its padding either side and the
- * gap between the list and the ask (`Inbox`), and the card's own margins either side (`Frame`).
+ * What a wide screen's canvas takes from its width besides the list (`Inbox`): 12 at its left, as
+ * above and below the list, 16 from the list to what is open, and 16 from that to the right edge. The
+ * card open beside the list has no margins of its own to add (`Frame`).
  */
-const CANVAS_AROUND = 12 + 12 + 12 + 16 + 16;
+export const CANVAS_AROUND = 12 + 16 + 16;
 
 /**
  * The widest the list is drawn in a canvas `room` wide: as the person set it (`width`), unless that

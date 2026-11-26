@@ -4,6 +4,8 @@ import { ArrowLeft } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useNavigation } from "./context.tsx";
 import { useWide } from "./hooks.ts";
+import { WhoamiMark } from "./people.tsx";
+import { UpdateMark } from "./update.tsx";
 
 /**
  * How wide what is open beside the list is drawn: the card's 960, beside the full list and beside its
@@ -19,7 +21,7 @@ export function Lane({ children }: { readonly children: ReactNode }) {
 	const width = useSheetWidth();
 
 	return (
-		<div className="flex shrink-0 justify-center px-3 pt-3 has-[>div:empty]:hidden md:px-4">
+		<div className="flex shrink-0 justify-center px-3 pt-3 has-[>div:empty]:hidden md:px-0">
 			<div className={`w-full ${width}`}>{children}</div>
 		</div>
 	);
@@ -27,7 +29,9 @@ export function Lane({ children }: { readonly children: ReactNode }) {
 
 /**
  * The top of something open on a phone: the way back to the list, and at the right what the ask
- * offers there (`end`), as EPD-0 puts its snooze and FDW-0 its Share beside it, 4 apart.
+ * offers there (`end`), as EPD-0 puts its snooze and FDW-0 its Share beside it, 4 apart. Ahead of
+ * those, what the list would say and can't while it is out of sight, each as a tile: that Loopback has
+ * been updated, and that it couldn't say who the person is.
  */
 export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
@@ -46,7 +50,11 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 			>
 				Inbox
 			</Button>
-			{end === undefined ? null : <div className="ml-auto flex shrink-0 gap-1 pr-0.5">{end}</div>}
+			<div className="ml-auto flex shrink-0 gap-1 pr-0.5">
+				<UpdateMark place="bar" />
+				<WhoamiMark place="bar" />
+				{end}
+			</div>
 		</div>
 	);
 }
@@ -149,7 +157,7 @@ export function Sheet({ children }: { readonly children: ReactNode }) {
 	}
 
 	return (
-		<div className="flex flex-1 flex-col items-center px-4 pt-3 pb-3">
+		<div className="flex flex-1 flex-col items-center pt-3 pb-3">
 			<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
 				{children}
 			</article>

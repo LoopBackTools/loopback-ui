@@ -271,10 +271,11 @@ const columnWidth = (): number =>
 	Number.parseFloat(screen.getByRole("complementary", { name: "Comments" }).style.width);
 
 /**
- * What a window `width` CSS pixels wide lends the card beside the comments: less the canvas's padding
- * and the gaps between the rail, the card and the column (48), the rail (72), and the column.
+ * What a window `width` CSS pixels wide lends the card beside the comments: less the canvas's 12 at the
+ * left and 16 at the right, the 16 from the rail to the card and the 12 from the card to the column
+ * (56), the rail (72), and the column.
  */
-const cardBeside = (width: number): number => width - 48 - 72 - columnWidth();
+const cardBeside = (width: number): number => width - 56 - 72 - columnWidth();
 
 /** The review open with `room` beside the list, as the inbox lays it out (`AskRoom`). */
 const showIn = (ask: ReviewAsk, room: number) =>

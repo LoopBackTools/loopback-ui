@@ -1,9 +1,9 @@
-import { Banner, Tooltip } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import type { Update } from "@loopbacktools/client";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import { useUpdate } from "./context.tsx";
-import { RailDivider } from "./list.tsx";
+import { NoticeMark } from "./mark.tsx";
 import { reloadPage } from "./page.ts";
 
 const TITLE = "Loopback has been updated";
@@ -45,7 +45,7 @@ export const useReloadWhenRequired = (): void => {
  * contract is offered as a reload. A later revision is offered too, and reloads by itself once the
  * page is hidden (`useReloadWhenRequired`).
  */
-export function UpdateBanner({ className }: { readonly className?: string }) {
+export function UpdateBanner() {
 	const update = useUpdate();
 
 	if (update === "none") {
@@ -55,7 +55,6 @@ export function UpdateBanner({ className }: { readonly className?: string }) {
 	return (
 		<Banner
 			size="sm"
-			{...(className === undefined ? {} : { className })}
 			icon={<ArrowClockwise />}
 			title={TITLE}
 			description={descriptionOf(update)}
@@ -65,10 +64,10 @@ export function UpdateBanner({ className }: { readonly className?: string }) {
 }
 
 /**
- * The update on the list's rail, as the rail draws an ask: a tile in the banner's colours, its words
- * on hover, which reloads, set apart from the asks under it.
+ * The update where the list can't show it, as a tile (`NoticeMark`): on the list's rail, or in a
+ * phone's bar over what is open. Pressing it reloads.
  */
-export function UpdateMark() {
+export function UpdateMark({ place }: { readonly place: "rail" | "bar" }) {
 	const update = useUpdate();
 
 	if (update === "none") {
@@ -76,30 +75,14 @@ export function UpdateMark() {
 	}
 
 	return (
-		<>
-			<Tooltip
-				side="right"
-				delay={150}
-				content={
-					<span className="flex max-w-72 flex-col gap-0.5 py-0.5">
-						<span className="text-[14px] leading-5 font-semibold">{TITLE}</span>
-						<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
-							{descriptionOf(update)}
-						</span>
-					</span>
-				}
-				render={
-					<button
-						type="button"
-						aria-label={`Reload: ${TITLE}`}
-						onClick={reloadPage}
-						className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-kumo-info-tint text-kumo-info transition-colors hover:bg-kumo-info/20"
-					/>
-				}
-			>
-				<ArrowClockwise size={22} />
-			</Tooltip>
-			<RailDivider />
-		</>
+		<NoticeMark
+			place={place}
+			tone="info"
+			icon={<ArrowClockwise size={22} />}
+			title={TITLE}
+			description={descriptionOf(update)}
+			action="Reload"
+			onPress={reloadPage}
+		/>
 	);
 }

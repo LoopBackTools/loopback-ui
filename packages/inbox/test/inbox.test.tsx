@@ -1,4 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
+import { ApiError } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
@@ -53,8 +54,20 @@ const question = (
 	return ask;
 };
 
-/** A space as a client sees it: its asks, held live, and the replies sent to it. */
-const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
+/**
+ * A space as a client sees it: its asks, held live, and the replies sent to it. `whoami` is how
+ * Loopback says who is reading, `me` at once unless a test says.
+ */
+const space = (
+	me: Actor,
+	open: Array<Ask>,
+	update: Update = "none",
+	whoami: InboxClient["whoami"] = Effect.succeed({
+		space: "acme",
+		actor: me,
+		credential: "person",
+	}),
+) => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
 
 	const state: InboxState = {
@@ -68,7 +81,7 @@ const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 	const client: InboxClient = {
 		...noAudience,
 		baseUrl: "http://loopback.test",
-		whoami: Effect.succeed({ space: "acme", actor: me, credential: "person" }),
+		whoami,
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),
 		list: () => Effect.die("unused"),
@@ -477,6 +490,27 @@ describe("the ask the inbox shows by itself, with nothing picked", () => {
 	});
 });
 
+/**
+ * Holds the canvas around the list and the card to their gaps on a wide screen: 12 at the left and 16
+ * at the right, 16 between the list and what is open, 12 above and below the list, and the card's
+ * column with no padding beside it of its own to add to them.
+ */
+const expectCanvasGaps = (card: Element | null) => {
+	const canvas = document.querySelector(".bg-kumo-canvas");
+	expect(canvas).toHaveClass("md:pl-3", "md:pr-4", "md:gap-4");
+	expect(canvas?.className).not.toMatch(/(^|\s)md:(px|gap)-3(\s|$)/);
+	expect(screen.getAllByRole("complementary")[0]?.parentElement).toHaveClass("md:py-3");
+	expect(card).toBeInstanceOf(HTMLElement);
+	expect(card?.parentElement?.className).not.toMatch(/(^|\s)(md:)?p[xlr]?-/);
+	expect(card?.parentElement).toHaveClass("pt-3");
+};
+
+/** The card open beside the list that shows `words`. */
+const cardOf = async (words: string): Promise<Element | null> =>
+	(await screen.findAllByText(words))
+		.find((each) => each.closest("main") !== null)
+		?.closest("article") ?? null;
+
 describe("the list beside the ask", () => {
 	it("folds to a rail of the open asks, each named, keeping the one open marked, and remembers it", async () => {
 		const user = userEvent.setup();
@@ -543,20 +577,81 @@ describe("the list beside the ask", () => {
 		const { client } = space(ADA, [question("q1", "First?", ADA)]);
 		show(client, navigation("q1"));
 		const edge = await screen.findByRole("separator", { name: "Resize the inbox list" });
-		// 768 less the canvas's padding, its gap and the card's margins (68), less the ask's narrowest
-		// (360): a plan's dock keeps its moves to two rows beside it.
-		await waitFor(() => expect(edge).toHaveAttribute("aria-valuenow", "340"));
-		expect(edge).toHaveAttribute("aria-valuemax", "340");
-		expect(screen.getByRole("complementary")).toHaveStyle({ "--sidebar": "340px" });
+		// 768 less the canvas's 12 at the left, its 16 from the list to the card and its 16 from the card to
+		// the right edge (44), less the ask's narrowest (360): a plan's dock keeps its moves to two rows
+		// beside it.
+		await waitFor(() => expect(edge).toHaveAttribute("aria-valuenow", "364"));
+		expect(edge).toHaveAttribute("aria-valuemax", "364");
+		expect(screen.getByRole("complementary")).toHaveStyle({ "--sidebar": "364px" });
 
 		// Reaching for more room than the window has keeps the 400 chosen for a wider one.
 		act(() => edge.focus());
 		await user.keyboard("{ArrowRight}");
-		expect(edge).toHaveAttribute("aria-valuenow", "340");
+		expect(edge).toHaveAttribute("aria-valuenow", "364");
 		expect(localStorage.getItem("loopback.sidebar")).toBe("400");
 		await user.keyboard("{ArrowLeft}");
-		expect(edge).toHaveAttribute("aria-valuenow", "324");
-		expect(localStorage.getItem("loopback.sidebar")).toBe("324");
+		expect(edge).toHaveAttribute("aria-valuenow", "348");
+		expect(localStorage.getItem("loopback.sidebar")).toBe("348");
+	});
+
+	// jsdom lays nothing out, so these hold the canvas to the rules that lay it out. There were 28
+	// from the list to the card and 28 from the card to the window's right edge at 1410: the
+	// canvas's 12 and the card's own 16. Each is now 16, the canvas's 12 at the left, top and bottom.
+	it("sets the list 16 from the card and the card 16 from the window's right edge, the canvas 12 around them", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		expectCanvasGaps(await cardOf("First?"));
+	});
+
+	it("keeps those gaps 16 beside the rail, the person's fold and a review's alike", async () => {
+		localStorage.setItem("loopback.sidebar.collapsed", "yes");
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		expectCanvasGaps(await cardOf("First?"));
+		cleanup();
+		localStorage.clear();
+
+		const reviewing = space(ADA, [review("r1", "Retry failed webhooks")]);
+		show(reviewing.client, navigation("r1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		await screen.findByRole("complementary", { name: "Comments" });
+		expectCanvasGaps(await cardOf("Retry failed webhooks"));
+	});
+
+	it("lines a notice above the card up with it, with no padding beside it of its own", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		render(
+			<RegistryProvider>
+				<InboxProvider client={client}>
+					<div style={{ height: 600 }}>
+						<Inbox {...navigation("q1")} banner={<p>Add a passkey</p>} />
+					</div>
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		const lane = (await screen.findByText("Add a passkey")).parentElement?.parentElement;
+		expect(lane).toHaveClass("md:px-0");
+		expect(lane?.className).not.toMatch(/(^|\s)md:px-[1-9]/);
+		expectCanvasGaps(await cardOf("First?"));
+	});
+
+	it("leaves a review beside the rail no room for its comments where the card would be under its narrowest, the gaps 16", async () => {
+		// 764 less the canvas's 44 and the rail's 72 is 648 beside the rail: less the card's 360 and the gap
+		// of 12 to the comments, 276, under the column's narrowest, 280.
+		const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (
+			this: Element,
+		) {
+			return this.classList.contains("bg-kumo-canvas") ? 764 : 0;
+		});
+
+		onTestFinished(() => width.mockRestore());
+		const { client } = space(ADA, [review("r1", "Retry failed webhooks")]);
+		show(client, navigation("r1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		await screen.findByText("Retry failed webhooks");
+		expect(screen.queryByRole("complementary", { name: "Comments" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Side" })).toBeNull();
 	});
 
 	it("scrolls the list whole, header and footer with it, in a short window", async () => {
@@ -636,6 +731,39 @@ describe("a host's own page and notice", () => {
 		expect(phoneNotice.closest("main")).toBeNull();
 		expect(phoneNotice.closest("aside")).toBeInstanceOf(HTMLElement);
 		vi.unstubAllGlobals();
+	});
+});
+
+/** The nearest element that holds both `one` and `other`. */
+const holdingBoth = (one: Element, other: Element): Element | null => {
+	let shared = one.parentElement;
+
+	while (shared !== null && !shared.contains(other)) {
+		shared = shared.parentElement;
+	}
+
+	return shared;
+};
+
+describe("a host's notice over a review", () => {
+	it("puts the host's notice over the review's card alone, beside its comments, as an update's is", async () => {
+		const { client } = space(ADA, [review("r1", "Retry failed webhooks")]);
+		render(
+			<RegistryProvider>
+				<InboxProvider client={client}>
+					<div style={{ height: 600 }}>
+						<Inbox {...navigation("r1")} banner={<p>Add a passkey</p>} />
+					</div>
+				</InboxProvider>
+			</RegistryProvider>,
+		);
+		const comments = await screen.findByRole("complementary", { name: "Comments" });
+		const notice = await screen.findByText("Add a passkey");
+		expect(screen.getAllByText("Add a passkey")).toHaveLength(1);
+		const title = screen.getByText("Retry failed webhooks");
+		expect(notice.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Over the card alone, in its column: what holds both the notice and the card holds no comments.
+		expect(holdingBoth(notice, title)?.contains(comments)).toBe(false);
 	});
 });
 
@@ -723,6 +851,36 @@ const UPDATED = "Loopback has been updated";
 /** The rail's mark of the update, which reloads. */
 const MARK = "Reload: Loopback has been updated";
 
+/** The phone's bar over what is open: its way back to the list, and its moves. */
+const barOf = async (): Promise<HTMLElement> => {
+	const back = await screen.findByRole("button", { name: "Inbox" });
+	const bar = back.closest<HTMLElement>("[data-phone-bar]");
+
+	if (bar === null) {
+		throw new Error("The way back to the list is in no phone's bar.");
+	}
+
+	return bar;
+};
+
+/** The names of the buttons in `within`, in the order they are drawn. */
+const namesIn = (within: HTMLElement): ReadonlyArray<string> =>
+	[...within.querySelectorAll("button")].map(
+		(button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+	);
+
+/**
+ * Holds a notice in the list to the rules that keep it inside the list's padding: as wide as what
+ * holds it, with no margin of its own beside that, so the padding around it is what insets it.
+ */
+const insideItsPadding = (title: HTMLElement, card: string) => {
+	const drawn = title.closest(card);
+	expect(drawn).toBeInstanceOf(HTMLElement);
+	expect(drawn).toHaveClass("w-full");
+	expect(drawn?.className).not.toMatch(/(^|\s)-?(m|mx|ml|mr|ms|me)-/);
+	expect(drawn?.parentElement?.className).toMatch(/(^|\s)px?-/);
+};
+
 /** A screen too narrow for the list and an ask side by side, as a phone's is. */
 const phone = () =>
 	vi.stubGlobal("matchMedia", (query: string) => ({
@@ -754,8 +912,13 @@ describe("an inbox Loopback was updated under", () => {
 		const onPhone = await screen.findByText(UPDATED);
 		expect(screen.getAllByText(UPDATED)).toHaveLength(1);
 		expect(onPhone.closest("aside")).toBeInstanceOf(HTMLElement);
-		expect(screen.getByRole("main")).toHaveClass("hidden");
-		expect(screen.queryByRole("button", { name: MARK })).toBeNull();
+		// The top ask that needs the person is drawn behind the phone's list, out of sight, its bar too.
+		const main = screen.getByRole("main");
+		expect(main).toHaveClass("hidden");
+
+		for (const mark of screen.queryAllByRole("button", { name: MARK })) {
+			expect(main.contains(mark)).toBe(true);
+		}
 	});
 
 	it("offers the reload with a review open, from a mark on the rail and above the review beside its comments", async () => {
@@ -809,6 +972,37 @@ describe("an inbox Loopback was updated under", () => {
 			notice.compareDocumentPosition(screen.getByText("First?")) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 		expect(screen.getByRole("button", { name: MARK }).closest("aside")).toBeInstanceOf(HTMLElement);
+	});
+
+	it("marks the update in a phone's bar with an ask open, ahead of its moves, and reloads from it", async () => {
+		const user = userEvent.setup();
+		phone();
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "available");
+		show(client, navigation("q1"));
+		const bar = await barOf();
+		const names = namesIn(bar);
+		expect(names).toContain(MARK);
+		expect(names.indexOf(MARK)).toBeLessThan(names.indexOf("Snooze"));
+		await user.click(within(bar).getByRole("button", { name: MARK }));
+		expect(reloadPage).toHaveBeenCalledOnce();
+	});
+
+	it("leaves a phone's bar as it was while there is no update", async () => {
+		phone();
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		const bar = await barOf();
+		expect(within(bar).queryByRole("button", { name: MARK })).toBeNull();
+		expect(namesIn(bar)).toContain("Snooze");
+	});
+
+	// jsdom lays nothing out, so this holds the banner to the rules that lay it out. Full width with a
+	// margin beside it, it ran 7px past the list's padding on a wide screen and to a phone's edge (P57).
+	it("draws the update inside the list's padding, never past its edge", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "available");
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(UPDATED);
+		insideItsPadding(notice, ".bg-kumo-info-tint");
 	});
 
 	it("offers the reload above the open ask on a phone, with the same action", async () => {
@@ -889,5 +1083,105 @@ describe("an inbox Loopback was updated under", () => {
 			answers: [{ question: "1", selected: ["Yes"], text: "Both, really" }],
 		});
 		expect(localStorage.length).toBe(0);
+	});
+});
+
+/** What the inbox says when Loopback couldn't say who is reading. */
+const FAILED = "Loopback couldn't say who you are";
+
+/** The mark of it where the list can't show it, which asks again. */
+const ASK_AGAIN = "Try again: Loopback couldn't say who you are";
+
+/** A whoami Loopback refuses, as it does a stale sign-in, counting how often it is asked. */
+const refusing = () => {
+	let asked = 0;
+
+	const whoami = Effect.suspend(() => {
+		asked += 1;
+
+		return Effect.fail(
+			new ApiError({ status: 403, code: "auth.unauthorized", message: "Sign in again." }),
+		);
+	});
+
+	return { whoami, asked: () => asked };
+};
+
+describe("an inbox Loopback couldn't say who is reading", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("says so in the list, as before, with no mark of it elsewhere", async () => {
+		const { whoami } = refusing();
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "none", whoami);
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(FAILED);
+		expect(screen.getAllByText(FAILED)).toHaveLength(1);
+		expect(notice.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(notice.closest("main")).toBeNull();
+		expect(screen.queryByRole("button", { name: ASK_AGAIN })).toBeNull();
+		cleanup();
+
+		phone();
+		show(client, navigation());
+		const onPhone = await screen.findByText(FAILED);
+		expect(screen.getAllByText(FAILED)).toHaveLength(1);
+		expect(onPhone.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(screen.getByRole("main")).toHaveClass("hidden");
+	});
+
+	it("says so inside the list's padding, never past its edge", async () => {
+		const { whoami } = refusing();
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "none", whoami);
+		show(client, navigation("q1"));
+		insideItsPadding(await screen.findByText(FAILED), ".bg-kumo-danger-tint");
+	});
+
+	it("says so with a review open, from a mark on the rail and above the review beside its comments, asking again from either", async () => {
+		const user = userEvent.setup();
+		const { whoami, asked } = refusing();
+
+		const { client } = space(
+			ADA,
+			[review("r1", "Retry failed webhooks"), question("q1", "First?", ADA)],
+			"none",
+			whoami,
+		);
+
+		show(client, navigation("r1"));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		const comments = await screen.findByRole("complementary", { name: "Comments" });
+		const notice = await screen.findByText(FAILED);
+		expect(screen.getAllByText(FAILED)).toHaveLength(1);
+		expect(notice.closest("main")).toBeInstanceOf(HTMLElement);
+		const title = screen.getByText("Retry failed webhooks");
+		expect(notice.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(holdingBoth(notice, title)?.contains(comments)).toBe(false);
+
+		const mark = screen.getByRole("button", { name: ASK_AGAIN });
+		expect(mark.closest("main")).toBeNull();
+		expect(mark.closest("aside")).toBeInstanceOf(HTMLElement);
+		const first = asked();
+		await user.click(mark);
+		await waitFor(() => expect(asked()).toBe(first + 1));
+		await user.click(await screen.findByRole("button", { name: "Try again" }));
+		await waitFor(() => expect(asked()).toBe(first + 2));
+	});
+
+	it("says so above the open ask on a phone, and marks it in the bar, asking again from it", async () => {
+		const user = userEvent.setup();
+		phone();
+		const { whoami, asked } = refusing();
+		const { client } = space(ADA, [question("q1", "First?", ADA)], "none", whoami);
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(FAILED);
+		expect(screen.getAllByText(FAILED)).toHaveLength(1);
+		const main = screen.getByRole("main");
+		expect(main).not.toHaveClass("hidden");
+		expect(main.contains(notice)).toBe(true);
+		const bar = await barOf();
+		expect(notice.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const first = asked();
+		await user.click(within(bar).getByRole("button", { name: ASK_AGAIN }));
+		await waitFor(() => expect(asked()).toBe(first + 1));
 	});
 });

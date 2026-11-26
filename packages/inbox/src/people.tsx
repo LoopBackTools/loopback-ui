@@ -8,6 +8,7 @@ import { useMemo } from "react";
 import { agentSaid, ownerOf } from "./asks.ts";
 import { useClient } from "./context.tsx";
 import { Marked } from "./hits.tsx";
+import { NoticeMark } from "./mark.tsx";
 import { whoamiAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 
@@ -70,16 +71,39 @@ export const useSharee = (ask: Ask): Sharee | null => {
 	return !see || decide || dismiss ? null : { owner: ownerOf(ask), canAsk: askBack };
 };
 
+const WHOAMI_FAILED = "Loopback couldn't say who you are";
+
 /**
- * Says so when Loopback couldn't say who the inbox is signed in as, which no move can be made without,
- * with why and a way to ask again.
+ * What the inbox says when Loopback couldn't say who it is signed in as, which no move can be made
+ * without: why, under its title, and a way to ask again. `null` while it hasn't failed, or is asking
+ * again.
  */
-export function WhoamiFailed() {
+const useWhoamiFailure = (): {
+	readonly description: string;
+	readonly askAgain: () => void;
+} | null => {
 	const result = useWhoamiResult();
 	const askAgain = useAskWhoamiAgain();
-	const failure = AsyncResult.error(result);
 
 	if (!AsyncResult.isFailure(result) || result.waiting) {
+		return null;
+	}
+
+	const why = Option.match(AsyncResult.error(result), {
+		onNone: () => "It gave no reason.",
+		onSome: (error) => error.message,
+	});
+
+	return { description: `Nothing can be answered until it does. ${why}`, askAgain };
+};
+
+/**
+ * Says so when Loopback couldn't say who the inbox is signed in as, with why and a way to ask again.
+ */
+export function WhoamiFailed() {
+	const failure = useWhoamiFailure();
+
+	if (failure === null) {
 		return null;
 	}
 
@@ -87,14 +111,34 @@ export function WhoamiFailed() {
 		<Banner
 			size="sm"
 			variant="error"
-			className="m-2"
 			icon={<WarningCircle />}
-			title="Loopback couldn't say who you are"
-			description={`Nothing can be answered until it does. ${Option.match(failure, {
-				onNone: () => "It gave no reason.",
-				onSome: (error) => error.message,
-			})}`}
-			action={<Banner.Action onClick={askAgain}>Try again</Banner.Action>}
+			title={WHOAMI_FAILED}
+			description={failure.description}
+			action={<Banner.Action onClick={failure.askAgain}>Try again</Banner.Action>}
+		/>
+	);
+}
+
+/**
+ * That Loopback couldn't say who the inbox is signed in as, where the list can't show it, as a tile
+ * (`NoticeMark`): on the list's rail, or in a phone's bar over what is open. Pressing it asks again.
+ */
+export function WhoamiMark({ place }: { readonly place: "rail" | "bar" }) {
+	const failure = useWhoamiFailure();
+
+	if (failure === null) {
+		return null;
+	}
+
+	return (
+		<NoticeMark
+			place={place}
+			tone="danger"
+			icon={<WarningCircle size={22} />}
+			title={WHOAMI_FAILED}
+			description={failure.description}
+			action="Try again"
+			onPress={failure.askAgain}
 		/>
 	);
 }

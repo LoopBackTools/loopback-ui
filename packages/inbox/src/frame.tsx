@@ -4,7 +4,7 @@ import { use } from "react";
 import type { ReactNode } from "react";
 import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { ShownAsk, useUpdateTaken } from "./context.tsx";
+import { ShownAsk, useNoticesTaken } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { ShareButton, SharedWith } from "./share.tsx";
@@ -12,7 +12,6 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
-import { UpdateBanner } from "./update.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /**
@@ -27,8 +26,9 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
  * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
- * room for one. With a column beside it, the update banner, where the list can't show it, is drawn
- * over the card, as wide as it, in the card's column (`useUpdateTaken`).
+ * room for one. With a column beside it, what the inbox draws above what is open (the host's notice,
+ * the update, a failed whoami) is drawn over the card, as wide as it, in the card's column
+ * (`useNoticesTaken`).
  */
 export function Frame({
 	dock,
@@ -44,20 +44,18 @@ export function Frame({
 	const wide = useWide();
 	const width = useSheetWidth();
 	const shown = use(ShownAsk);
-	const updateHere = useUpdateTaken(wide && aside !== undefined);
+	const notices = useNoticesTaken(wide && aside !== undefined);
 
 	if (wide) {
 		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
-					dock === undefined ? "pb-3" : "pb-7"
-				}`}
+				className={`flex flex-1 flex-col items-center pt-3 ${dock === undefined ? "pb-3" : "pb-7"}`}
 			>
-				{updateHere ? (
-					<div className={`w-full ${width} pb-3 empty:hidden`}>
-						<UpdateBanner />
+				{notices.map(({ key, node }) => (
+					<div key={key} className={`w-full ${width} pb-3 empty:hidden`}>
+						{node}
 					</div>
-				) : null}
+				))}
 				<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
 					{children}
 				</article>

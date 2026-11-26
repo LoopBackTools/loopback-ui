@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, ReactNode } from "react";
 import { askKey, needsMe } from "./asks.ts";
 import {
+	AboveContext,
 	AskRoom,
 	NavigationContext,
 	PutAway,
@@ -14,15 +15,22 @@ import {
 	SearchContext,
 	SidebarContext,
 	TellAsk,
-	UpdateBesideContext,
 	useClient,
 	useInbox,
 	WallsContext,
 } from "./context.tsx";
-import type { InboxClient, InboxNavigation, SearchFrom, SearchState, Walled } from "./context.tsx";
+import type {
+	InboxClient,
+	InboxNavigation,
+	Notice,
+	SearchFrom,
+	SearchState,
+	Walled,
+} from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
+	CANVAS_AROUND,
 	SIDEBAR,
 	focusOf,
 	listWidthIn,
@@ -42,7 +50,7 @@ import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
-import { useMe, WhoamiFailed } from "./people.tsx";
+import { useMe, WhoamiFailed, WhoamiMark } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
@@ -87,9 +95,6 @@ const useWalls = (
 
 /** The list folded to its rail, in pixels. */
 const RAIL = 72;
-
-/** What a wide screen's canvas takes from its width besides the list: its padding, and the gap. */
-const CANVAS_PADDING = 12 + 12 + 12;
 
 /** The sidebar drawn in the design's own line: a panel, its divider, and the way it points. */
 function SidebarIcon({ open }: { readonly open: boolean }) {
@@ -144,9 +149,10 @@ function FoldButton({
  * the host's own words for the person's, and its Subscribe, where it offers one (`Walled`); without it,
  * and for anyone else's, the line says until when.
  *
- * Once Loopback has been updated under the page, the list says so at its top, with a reload. Where the
- * list can't show it, folded to its rail or out of sight on a phone, the rail marks it, and it is drawn
- * above whatever is open.
+ * Once Loopback has been updated under the page, the list says so at its top, with a reload, as it
+ * says when Loopback couldn't say who the person is, with a way to ask again. Where the list can't show
+ * them, folded to its rail or out of sight on a phone, the rail or the phone's bar marks each, and each
+ * is drawn above whatever is open, the host's notice first.
  */
 export function Inbox({
 	selected: picked,
@@ -358,29 +364,34 @@ export function Inbox({
 	// Search takes the list's place, so it opens the list out from its rail while it is open, the
 	// person's own fold and a review's ask for the rail kept for when it closes.
 	const rail = folds && !searching;
-	// The update banner is the list's while the list is drawn in full; otherwise it is drawn above what
-	// is open, by the inbox unless what is open takes it (`useUpdateTaken`). It reloads by itself
+	// The update and a failed whoami are the list's while the list is drawn in full; otherwise each is
+	// marked on the rail or in a phone's bar, and drawn above what is open. The update reloads by itself
 	// wherever it is (`useReloadWhenRequired`).
 	useReloadWhenRequired();
-	const updateInList = !rail && (wide || listShown);
-	const [updateTaken, setUpdateTaken] = useState(0);
+	const inList = !rail && (wide || listShown);
 
-	const takeUpdate = useCallback(() => {
-		setUpdateTaken((count) => count + 1);
+	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, each in
+	// its lane as wide as the card, unless what is open takes them (`useNoticesTaken`).
+	const notices: ReadonlyArray<Notice> = [
+		...(banner === undefined || !wide ? [] : [{ key: "host", node: banner }]),
+		...(inList || !wide
+			? []
+			: [
+					{ key: "update", node: <UpdateBanner /> },
+					{ key: "whoami", node: <WhoamiFailed /> },
+				]),
+	];
 
-		return () => setUpdateTaken((count) => count - 1);
+	const [noticesTaken, setNoticesTaken] = useState(0);
+
+	const takeNotices = useCallback(() => {
+		setNoticesTaken((count) => count + 1);
+
+		return () => setNoticesTaken((count) => count - 1);
 	}, []);
 
-	const updateAbove =
-		updateInList || updateTaken > 0 ? null : wide ? (
-			<Lane>
-				<UpdateBanner />
-			</Lane>
-		) : (
-			<div className="shrink-0 px-5 pt-3 pb-2 empty:hidden">
-				<UpdateBanner />
-			</div>
-		);
+	const above =
+		noticesTaken > 0 ? null : notices.map(({ key, node }) => <Lane key={key}>{node}</Lane>);
 
 	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
 	// because it was asked to be, which they open out for as long as it is asked. Folding while search
@@ -503,12 +514,12 @@ export function Inbox({
 							<SearchContext value={searchState}>
 								<AskRoom
 									value={
-										wide && room !== null ? room - CANVAS_PADDING - (rail ? RAIL : width) : null
+										wide && room !== null ? room - CANVAS_AROUND - (rail ? RAIL : width) : null
 									}
 								>
 									<div
 										ref={root}
-										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-4 md:pr-4 md:pl-3"
 									>
 										<div
 											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
@@ -535,11 +546,21 @@ export function Inbox({
 												)}
 												{rail ? <RailDivider /> : null}
 												{rail ? (
-													<UpdateMark />
-												) : updateInList ? (
-													<UpdateBanner className="m-2" />
+													// What the list can't show, marked, set apart from the asks under it.
+													<div className="flex shrink-0 flex-col items-center has-[>div:empty]:hidden">
+														<div className="flex flex-col items-center gap-1">
+															<UpdateMark place="rail" />
+															<WhoamiMark place="rail" />
+														</div>
+														<RailDivider />
+													</div>
+												) : inList ? (
+													// Inside the list's padding, as wide as what it leaves.
+													<div className="flex shrink-0 flex-col gap-2 p-2 empty:hidden">
+														<UpdateBanner />
+														<WhoamiFailed />
+													</div>
 												) : null}
-												{rail ? null : <WhoamiFailed />}
 												{search !== null ? (
 													<SearchPanel key={search.run} />
 												) : choosing && !rail ? (
@@ -597,8 +618,13 @@ export function Inbox({
 											ref={besideRef}
 											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
 										>
-											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-											{updateAbove}
+											{above}
+											{wide || inList ? null : (
+												<div className="flex shrink-0 flex-col gap-2 px-5 pt-3 pb-2 empty:hidden">
+													<UpdateBanner />
+													<WhoamiFailed />
+												</div>
+											)}
 											{main !== undefined ? (
 												main
 											) : covered ? (
@@ -607,12 +633,14 @@ export function Inbox({
 												<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
 													<TellAsk value={tell}>
 														<PutAway value={() => home(selected, choice)}>
-															<UpdateBesideContext value={updateInList ? null : takeUpdate}>
+															<AboveContext
+																value={{ notices, take: takeNotices, taken: noticesTaken > 0 }}
+															>
 																<AskDetail
 																	ask={selected}
 																	onReplied={() => advance(selected, choice)}
 																/>
-															</UpdateBesideContext>
+															</AboveContext>
 														</PutAway>
 													</TellAsk>
 												</HitsContext>
