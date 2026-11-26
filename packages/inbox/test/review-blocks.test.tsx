@@ -176,14 +176,20 @@ describe("a review's blocks", () => {
 		expect(await navigator.clipboard.readText()).toBe("wrangler deploy");
 	});
 
-	// jsdom lays nothing out, so this holds the image to the rules that size it; a headless Chrome at
-	// 390 wide drew a 1170 by 2532 screenshot 390 by 591, 30% squashed, under the old ones.
-	it("draws an image at its own shape on a phone, as tall as it is, capping its height only on a wide screen", async () => {
+	// jsdom lays nothing out, so this holds the image to the rules that size it. A headless Chrome at
+	// 390 wide drew a 1170 by 2532 screenshot 390 by 591, 30% squashed, under the first ones; at 1440 by
+	// 900, a card 878 wide drew that screenshot 291 wide and a 600 by 400 image 600 wide, under a
+	// desktop cap of 70% of the window's height on an image drawn at its own size.
+	it("draws an image as wide as the card on any screen, at its own shape, as tall as that makes it", async () => {
 		show();
 		const picture = await screen.findByRole("img", { name: "The pricing page" });
 		expect(picture.tagName).toBe("IMG");
-		expect(picture).toHaveClass("max-md:w-full", "md:max-h-[70vh]");
-		expect(picture).not.toHaveClass("max-h-[70vh]");
+		expect(picture).toHaveClass("block", "w-full");
+		expect(picture.className).not.toMatch(/max-h-|w-fit|h-full|object-/);
+		expect(picture.parentElement).toHaveClass("w-full");
+		expect(picture.parentElement?.className).not.toMatch(/w-fit/);
+		expect(picture.closest("a")).toHaveClass("w-full");
+		expect(picture.closest("a")?.className).not.toMatch(/w-fit/);
 	});
 
 	it("outlines an image's regions by their labels", async () => {

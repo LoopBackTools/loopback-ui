@@ -107,9 +107,7 @@ export function Picture({
 	} else {
 		const drawn = (
 			<div
-				className={`relative w-fit max-w-full max-md:w-full ${
-					onSpot === undefined ? "" : "cursor-crosshair"
-				}`}
+				className={`relative w-full ${onSpot === undefined ? "" : "cursor-crosshair"}`}
 				{...(onSpot === undefined
 					? {}
 					: { onClick: (event: MouseEvent<HTMLDivElement>) => onSpot(spotOf(event)) })}
@@ -117,7 +115,7 @@ export function Picture({
 				<img
 					src={result.value}
 					alt={block.caption ?? "An image the agent uploaded"}
-					className="block max-w-full rounded-xl max-md:w-full max-md:max-w-none max-md:rounded-none md:max-h-[70vh]"
+					className="block w-full rounded-xl max-md:max-w-none max-md:rounded-none"
 				/>
 				{sized === undefined
 					? null
@@ -130,14 +128,16 @@ export function Picture({
 			</div>
 		);
 
-		// On a phone the image runs to the screen's edges: a screenshot needs every pixel it can get.
+		// As wide as the card, at its own shape, however tall that makes it: drawn at its own
+		// size, or held to part of the window's height, a tall screenshot or a small image filled a
+		// sliver of the card. On a phone it runs to the screen's edges: a screenshot needs every pixel.
 		shown =
 			onSpot === undefined ? (
 				<a
 					href={result.value}
 					target="_blank"
 					rel="noreferrer noopener"
-					className="block w-fit max-w-full max-md:-mx-5 max-md:w-auto max-md:max-w-none"
+					className="block w-full max-md:-mx-5 max-md:w-auto max-md:max-w-none"
 				>
 					{drawn}
 				</a>
