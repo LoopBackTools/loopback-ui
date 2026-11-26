@@ -3,13 +3,16 @@ export {
 	type InboxClient,
 	type InboxNavigation,
 	type Sidebar,
+	type SignInAgain,
 	useClient,
+	useGroupsAgain,
 	useInbox,
 	useSidebar,
+	useSignInAgainPort,
 	type Walled,
 } from "./context.tsx";
 
-export { askKey, headline, type KnownAsk } from "./asks.ts";
+export { askKey, headline, needsMe, type KnownAsk } from "./asks.ts";
 
 export { forgetDrafts } from "./drafts.ts";
 
@@ -34,5 +37,7 @@ export {
 	useWhoamiResult,
 	whoIs,
 } from "./people.tsx";
+
+export { groupsAtom, peopleAtom } from "./state.ts";
 
 export { type ButtonTone, buttonTone } from "./tone.ts";

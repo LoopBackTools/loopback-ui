@@ -14,6 +14,16 @@ export {
 	Switch,
 } from "./controls.tsx";
 
+export { GroupDetail, GroupPage } from "./groups/group.tsx";
+
+export { GroupsList, GroupsPage } from "./groups/list.tsx";
+
+export { matches, pageOf } from "./groups/paging.ts";
+
+export { AddPeople } from "./groups/picker.tsx";
+
+export { groupsMenuItem, groupsPages } from "./groups/routes.ts";
+
 export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";
@@ -36,7 +46,9 @@ export type {
 
 export { Row, Rows } from "./rows.tsx";
 
-export { type SignInAgain, useSignInAgain } from "./sign-in-again.tsx";
+export { useSignInAgain } from "./sign-in-again.tsx";
+
+export type { SignInAgain } from "@loopbacktools/inbox";
 
 export { Avatar, IconTile, WorkspaceTile } from "./tiles.tsx";
 

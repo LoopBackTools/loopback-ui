@@ -11,12 +11,15 @@ import {
 	DockButton,
 	DockField,
 	Keyless,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
 	SplitButton,
 	useSendKey,
 } from "../dock.tsx";
 import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
 import { Commented, dockAside, takeKeys, useVerdicts } from "./review.tsx";
@@ -278,10 +281,12 @@ function PlanDock(props: VerdictDockProps) {
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
-	// theirs only to see, with no move: Ask back is greyed out, and nothing in the box is sent.
+	// theirs only to see, and their dock is one line saying who can answer (`SeeOnlyLine`).
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
-	// Someone who can't decide asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && drafted;
+	const sharee = useSharee(props.ask);
+	// Someone who can't decide asks back with ⌘↵ once they've drafted something to ask, and someone it
+	// is shared with who can ask back does from the first, as on every ask.
+	const asking = mayAskBack && !decide && (drafted || sharee !== null);
 	const keys = { approve, changes: requestChanges };
 	useSendKey(
 		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
@@ -320,17 +325,24 @@ function PlanDock(props: VerdictDockProps) {
 		</DockButton>
 	);
 
+	if (sharee !== null && !sharee.canAsk) {
+		return <SeeOnlyLine owner={sharee.owner} />;
+	}
+
 	return (
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
 			{...dockAside({ ...props, count: verdicts.count })}
+			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
 				<>
 					<DockField
 						ref={box}
 						label="Comment on the plan"
-						placeholder="Add a comment, or ask a question back"
+						placeholder={
+							sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+						}
 						value={draft.draft.comment}
 						onChange={draft.comment}
 						disabled={busy}

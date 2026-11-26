@@ -6,7 +6,8 @@ import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts"
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
-import { asker, useMe, whoIs } from "./people.tsx";
+import { asker, useMe, useSharee, whoIs } from "./people.tsx";
+import { ShareButton, SharedWith } from "./share.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
@@ -77,9 +78,19 @@ export function Frame({
 	return (
 		<article className="mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
-				{...(shown === null || shown.status === "closed"
+				{...(shown === null
 					? {}
-					: { end: <SnoozeButton ask={shown} /> })}
+					: {
+							end:
+								shown.status === "closed" ? (
+									<SharedWith ask={shown} />
+								) : (
+									<>
+										<SnoozeButton ask={shown} />
+										<ShareButton ask={shown} />
+									</>
+								),
+						})}
 			/>
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
@@ -335,6 +346,9 @@ function Ended({ ask }: { readonly ask: KnownAsk }) {
  * it when the agent said; quiet once the move is the agent's; once the ask is closed, how it ended.
  */
 function Status({ ask }: { readonly ask: KnownAsk }) {
+	// Someone who can't decide it is told whose move it is, named, where the owner is told it is theirs;
+	// what blocks the agent is said to both.
+	const sharee = useSharee(ask);
 	const waiting = useWaiting(ask);
 
 	if (ask.status === "awaiting_human") {
@@ -342,7 +356,11 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
 				{waiting.blocking === undefined ? (
-					"Waiting for your answer"
+					sharee === null ? (
+						"Waiting for your answer"
+					) : (
+						`Waiting for ${sharee.owner}`
+					)
 				) : (
 					<>
 						Blocking: <Characters words={waiting.blocking} />
@@ -366,8 +384,9 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 
 /**
  * The top of an ask's card: who asked, where and when, then whose move it is, with the card's own
- * actions at the far right: on a wide screen an open ask's Snooze first, as E8Q-0 draws it (a phone
- * has it in the bar above, `Frame`), then `actions`.
+ * actions at the far right: on a wide screen an open ask's Snooze first, as E8Q-0 draws it, and its
+ * owner's Share after it, as EXI-0 does, or on a closed ask whom it was shared with (a phone has
+ * these in the bar above, `Frame`), then `actions`.
  */
 export function CardHeader({
 	ask,
@@ -380,12 +399,26 @@ export function CardHeader({
 	const now = useNow();
 	const wide = useWide();
 	const live = editedAt(ask) === undefined ? null : <LiveChip />;
-	const snooze = wide && ask.status !== "closed" ? <SnoozeButton ask={ask} /> : null;
+	const open = ask.status !== "closed";
+
+	// Snooze and Share 12 apart, as EXI-0 sets them.
+	const moves = wide ? (
+		<div className="flex shrink-0 items-center gap-3">
+			{open ? (
+				<>
+					<SnoozeButton ask={ask} />
+					<ShareButton ask={ask} />
+				</>
+			) : (
+				<SharedWith ask={ask} />
+			)}
+		</div>
+	) : null;
 
 	const end =
-		snooze === null && actions === undefined ? null : (
+		moves === null && actions === undefined ? null : (
 			<div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
-				{snooze}
+				{moves}
 				{actions}
 			</div>
 		);

@@ -93,8 +93,8 @@ function NoteDot() {
 	);
 }
 
-/** Why a snooze or a wake didn't go, where the person asked for it. */
-function Failed({ failed }: { readonly failed: string | null }) {
+/** Why a snooze or a wake didn't go, where the person asked for it; why sharing didn't, too. */
+export function Failed({ failed }: { readonly failed: string | null }) {
 	return failed === null ? null : (
 		<span
 			role="alert"
@@ -252,29 +252,30 @@ function Picker({
 	);
 }
 
-/** The card header's buttons, as Archive is drawn and E8Q-0 and EDG-0 draw Snooze. */
-const BUTTON =
+/** The card header's buttons, as Archive is drawn and E8Q-0 and EDG-0 draw Snooze and Share. */
+export const BUTTON =
 	"flex shrink-0 items-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) px-3 text-[15px] leading-[22px] font-medium whitespace-nowrap text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) disabled:opacity-60";
 
 /**
  * Snooze while its menu is open, or the picker it opens, as E8Q-0 draws it: on a stronger fill with a
  * clearer edge. Each is a variant, so it outranks the button's own fill and edge.
  */
-const OPENED =
+export const OPENED =
 	"data-popup-open:border-(--loopback-header-open-edge,#ffffff4d) data-popup-open:bg-(--loopback-header-open,#ffffff1f) data-picking:border-(--loopback-header-open-edge,#ffffff4d) data-picking:bg-(--loopback-header-open,#ffffff1f)";
 
-/** The menu's surface, and the picker's, as E8Q-0 draws it. */
-const MENU =
+/** The menu's surface, and the picker's, as E8Q-0 draws it; the Share menu's, as EXI-0 does. */
+export const MENU =
 	"flex w-[340px] flex-col rounded-[14px] border border-(--loopback-snooze-edge,#ffffff1f) bg-(--loopback-snooze,#25262c) p-2 text-kumo-default shadow-[0_16px_48px_#00000099] ring-0 outline-none";
 
-/** What the menu's times are for, at its top. */
-const MENU_TITLE = "px-3 pt-2 pb-1.5 text-[15px] leading-[22px] font-semibold text-kumo-subtle";
+/** What the menu's times are for, at its top, as "Share with" heads the Share menu. */
+export const MENU_TITLE =
+	"px-3 pt-2 pb-1.5 text-[15px] leading-[22px] font-semibold text-kumo-subtle";
 
 /** A row of the menu, Kumo's item set as E8Q-0 sets it; a choice's has its time on the right. */
 const ITEM =
 	"flex h-11 cursor-pointer items-center rounded-lg px-3 py-0 text-[16px] leading-6 text-kumo-default data-highlighted:bg-(--loopback-snooze-on,#ffffff14)";
 
-const RULE = "mx-1 my-1.5 h-px bg-(--loopback-rule,#ffffff14)";
+export const RULE = "mx-1 my-1.5 h-px bg-(--loopback-rule,#ffffff14)";
 
 /** When a choice wakes the ask, beside it. */
 const WHEN = "shrink-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums";
@@ -396,7 +397,7 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 const SHEET_ITEM =
 	"flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:opacity-60";
 
-const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffffff14)";
+export const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffffff14)";
 
 /**
  * Snooze on a phone: the clock in the bar at the top, and the menu as a sheet from the foot of the

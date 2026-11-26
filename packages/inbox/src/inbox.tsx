@@ -4,7 +4,7 @@ import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { askKey, needsYou } from "./asks.ts";
+import { askKey, needsMe } from "./asks.ts";
 import {
 	AskRoom,
 	NavigationContext,
@@ -215,7 +215,7 @@ export function Inbox({
 
 	const unheard = moved.filter((move) =>
 		inbox.open.some(
-			(ask) => askKey(ask) === move.key && ask.updatedAt === move.at && needsYou(ask, now),
+			(ask) => askKey(ask) === move.key && ask.updatedAt === move.at && needsMe(ask, now),
 		),
 	);
 
@@ -258,9 +258,25 @@ export function Inbox({
 	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
 	const listShown = picked === null && drawn;
+	// What needs the person: Your turn, which a reply, or an ask leaving the feeds, moves them on to.
+	const yours = awake.open.filter((ask) => needsMe(ask, now));
+
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
-	// archived, found by a search or linked to, is loaded by its owner and id.
-	const { ask: selected, missing, loading, failure, tell } = useAskFor(focused);
+	// archived, found by a search or linked to, is loaded by its owner and id. One that left the feeds
+	// while open, and that Loopback then has none of for them, as when its owner stops sharing it,
+	// moves them on as a reply does: to the next ask that needs them, or the list. Only a link to an
+	// ask the inbox never held says it is gone.
+	const {
+		ask: selected,
+		missing,
+		loading,
+		failure,
+		tell,
+	} = useAskFor(focused, (left) => {
+		setShownByItself(null);
+		onSelect(nextAfter(yours, left));
+	});
+
 	const [chosen, resize] = useSidebarWidth();
 	// The list gives way to the ask in a narrow window, down to its own narrowest.
 	const room = useWidthOf(root);
@@ -396,8 +412,6 @@ export function Inbox({
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
 	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
-	const yours = awake.open.filter((ask) => needsYou(ask, now));
-
 	const advance = (answered: Ask, sentFrom: string | null | undefined) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);

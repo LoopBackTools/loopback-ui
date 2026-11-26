@@ -5,11 +5,21 @@ import type { ReactNode, RefObject } from "react";
 import { BlockView, Prose } from "../content.tsx";
 import { useInboxKeys } from "../context.tsx";
 import { Marked } from "../hits.tsx";
-import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	answersThis,
+	askTheAgent,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	SeeOnlyLine,
+	useSendKey,
+} from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 
@@ -70,7 +80,11 @@ export function Said({
  * the box stays, holding it, Ask back greyed out beside why, and Got it asks first, Discard your note
  * or Cancel. On the agent's move, after a question back, it offers Got it and Dismiss. Someone it is
  * shared with presses Got it only where its audience lets them decide, and never dismisses it: where
- * they may only ask back, that is the main move. Once closed it is `ClosedView`'s.
+ * they may only ask back, that is the main move. One who can't decide it gets the dock every other
+ * ask gives them (`useSharee`): while an agent follows it, the box asks the owner's agent, the line
+ * beside it says whose answer it is, and Ask back is the main move from the first; with none
+ * following and no note kept, one line says who can answer (`SeeOnlyLine`). Once closed it is
+ * `ClosedView`'s.
  */
 export function UpdateView({
 	ask,
@@ -161,6 +175,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// Someone it is shared with presses Got it only where its audience lets them decide, and never
 	// dismisses it.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const sharee = useSharee(ask);
 	const words = question.trim();
 	// Only an agent that follows the update hears a question back, and none hears one on an update
 	// its permissions say no one may ask back on, as an auto-mode block's: with none, there is no box.
@@ -191,8 +206,10 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		setDiscarding(false);
 	}
 
-	// Got it is the main move, with ⌘↵, words or none. Where the person may only ask back, Ask back is.
-	const asking = follows && mayAskBack && !decide && words !== "";
+	// Got it is the main move, with ⌘↵, words or none. Where the person may only ask back, Ask back is,
+	// once there are words, and for someone it is shared with who can't decide it from the first, as
+	// on every ask.
+	const asking = follows && mayAskBack && !decide && (words !== "" || sharee !== null);
 
 	// The button that takes focus as the row turns to asking and back: Cancel, the way out, as the
 	// step opens, and Got it again as it is cancelled.
@@ -327,18 +344,30 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	return (
 		<Frame
 			dock={
-				moves.length === 0 ? undefined : (
+				sharee !== null && moves.length === 0 ? (
+					<SeeOnlyLine owner={sharee.owner} />
+				) : moves.length === 0 ? undefined : (
 					<Dock
 						phone={!wide}
 						error={error}
-						aside={boxed && !follows ? <span id={reason}>{NO_AGENT}</span> : null}
+						aside={
+							boxed && !follows ? (
+								<span id={reason}>{NO_AGENT}</span>
+							) : sharee === null ? null : (
+								answersThis(sharee.owner)
+							)
+						}
 						field={
 							boxed ? (
 								<DockField
 									ref={box}
 									label={decide ? "Comment on the update" : "Ask a question back"}
 									placeholder={
-										decide ? "Add a comment, or ask a question back" : "Ask a question back"
+										decide
+											? "Add a comment, or ask a question back"
+											: sharee === null
+												? "Ask a question back"
+												: askTheAgent(sharee.owner)
 									}
 									value={question}
 									onChange={setQuestion}

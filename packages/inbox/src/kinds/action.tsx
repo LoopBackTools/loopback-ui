@@ -7,11 +7,21 @@ import { lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import type { Ticks } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { AskBackButton, DismissButton, Dock, DockButton, DockField, useSendKey } from "../dock.tsx";
+import {
+	AskBackButton,
+	DismissButton,
+	Dock,
+	DockButton,
+	DockField,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
+	useSendKey,
+} from "../dock.tsx";
 import { keptText, keptYes, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { useMoves, useSharee } from "../people.tsx";
 import { looksLikeSecret, withoutSecrets } from "../secrets.ts";
 import { useSend } from "../send.ts";
 import { isJsonObject } from "../guards.ts";
@@ -176,6 +186,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	// Someone it is shared with says Done or can't only where its audience lets them decide, and
 	// never dismisses it.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+	const sharee = useSharee(ask);
 	const words = comment.trim();
 	const wide = useWide();
 	const { steps } = ask.prompt;
@@ -244,10 +255,16 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	};
 
 	const dismiss = () => void reply("dismiss", { outcome: "dismissed" }, clear);
-	// Someone who can't say Done asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && words !== "";
 	useSendKey(
-		!decide ? (asking ? askBack : null) : cant ? (words === "" ? null : cantDo) : done,
+		!decide
+			? sharee?.canAsk === true
+				? askBack
+				: null
+			: cant
+				? words === ""
+					? null
+					: cantDo
+				: done,
 		busy,
 	);
 
@@ -279,84 +296,100 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	return (
 		<Frame
 			dock={
-				<Dock
-					phone={!wide}
-					error={error}
-					aside={
-						cant ? (
-							<span className="text-[15px] leading-5 font-semibold text-kumo-default">
-								Can&apos;t do this
-							</span>
-						) : count > 0 ? (
-							`${ticked} of ${count} ${count === 1 ? "step" : "steps"} ticked`
-						) : null
-					}
-					field={
-						<>
-							<DockField
-								ref={box}
-								label={cant ? "Can't do this" : "Comment"}
-								placeholder={cant ? "Why can't you?" : "Add a comment, or ask a question back"}
-								value={comment}
-								onChange={setComment}
-								disabled={busy}
-								tall={cant}
-							/>
-							{warning}
-						</>
-					}
-				>
-					{cant ? (
-						<>
-							<DockButton
-								tone="primary"
-								keys
-								loading={sending === "cant"}
-								disabled={busy || words === ""}
-								onClick={cantDo}
-							>
-								Send
-							</DockButton>
-							<DockButton tone="ghost" disabled={busy} onClick={() => turn(false)}>
-								Cancel
-							</DockButton>
-						</>
-					) : (
-						<>
-							{decide ? (
-								<>
-									<DockButton
-										tone="primary"
-										icon={<Check size={16} weight="bold" />}
-										keys
-										loading={sending === "done"}
+				sharee !== null && !sharee.canAsk ? (
+					<SeeOnlyLine owner={sharee.owner} />
+				) : (
+					<Dock
+						phone={!wide}
+						error={error}
+						aside={
+							sharee !== null ? (
+								answersThis(sharee.owner)
+							) : cant ? (
+								<span className="text-[15px] leading-5 font-semibold text-kumo-default">
+									Can&apos;t do this
+								</span>
+							) : count > 0 ? (
+								`${ticked} of ${count} ${count === 1 ? "step" : "steps"} ticked`
+							) : null
+						}
+						field={
+							<>
+								<DockField
+									ref={box}
+									label={cant ? "Can't do this" : "Comment"}
+									placeholder={
+										sharee !== null
+											? askTheAgent(sharee.owner)
+											: cant
+												? "Why can't you?"
+												: "Add a comment, or ask a question back"
+									}
+									value={comment}
+									onChange={setComment}
+									disabled={busy}
+									tall={cant}
+								/>
+								{warning}
+							</>
+						}
+					>
+						{cant ? (
+							<>
+								<DockButton
+									tone="primary"
+									keys
+									loading={sending === "cant"}
+									disabled={busy || words === ""}
+									onClick={cantDo}
+								>
+									Send
+								</DockButton>
+								<DockButton tone="ghost" disabled={busy} onClick={() => turn(false)}>
+									Cancel
+								</DockButton>
+							</>
+						) : (
+							<>
+								{decide ? (
+									<>
+										<DockButton
+											tone="primary"
+											icon={<Check size={16} weight="bold" />}
+											keys
+											loading={sending === "done"}
+											disabled={busy}
+											onClick={done}
+										>
+											Done
+										</DockButton>
+										<DockButton
+											tone="secondary"
+											icon={<Prohibit size={16} />}
+											disabled={busy}
+											onClick={() => turn(true)}
+										>
+											Can&apos;t do this
+										</DockButton>
+									</>
+								) : null}
+								<AskBackButton
+									main={sharee?.canAsk === true}
+									loading={sending === "ask"}
+									disabled={busy || !mayAskBack}
+									onClick={askBack}
+								/>
+								{dismissable ? (
+									<DismissButton
+										loading={sending === "dismiss"}
 										disabled={busy}
-										onClick={done}
-									>
-										Done
-									</DockButton>
-									<DockButton
-										tone="secondary"
-										icon={<Prohibit size={16} />}
-										disabled={busy}
-										onClick={() => turn(true)}
-									>
-										Can&apos;t do this
-									</DockButton>
-								</>
-							) : null}
-							<AskBackButton
-								main={asking}
-								loading={sending === "ask"}
-								disabled={busy || !mayAskBack}
-								onClick={askBack}
-							/>
-							{dismissable ? (
-								<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={dismiss} />
-							) : null}
-						</>
-					)}
-				</Dock>
+										onClick={dismiss}
+									/>
+								) : null}
+							</>
+						)}
+					</Dock>
+				)
 			}
 		>
 			<ActionHead ask={ask} />

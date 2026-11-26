@@ -3,7 +3,7 @@ import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
-import { askKey, needsYou, refOf } from "./asks.ts";
+import { askKey, needsMe, refOf } from "./asks.ts";
 
 const WIDE = "(min-width: 768px)";
 
@@ -51,7 +51,7 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 		return picked;
 	}
 
-	const top = inbox.open.find((ask) => needsYou(ask, now));
+	const top = inbox.open.find((ask) => needsMe(ask, now));
 
 	return top === undefined ? null : refOf(top);
 };

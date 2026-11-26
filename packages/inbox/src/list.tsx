@@ -14,14 +14,23 @@ import {
 import type { IconWeight } from "@phosphor-icons/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Exit } from "effect";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
-import { askKey, editedAt, headline, isPermission, outcomeOf, sectionsOf } from "./asks.ts";
+import {
+	askKey,
+	editedAt,
+	headline,
+	isPermission,
+	outcomeOf,
+	ownerOf,
+	sectionsOf,
+	waitsOnOthers,
+} from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { AgentWords } from "./people.tsx";
 import { unloadedAtom } from "./state.ts";
-import { Characters } from "./unseen.tsx";
+import { Characters, markedText } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import type { useTheirsOpen } from "./hooks.ts";
@@ -81,20 +90,35 @@ function SnoozedIcon() {
 }
 
 /**
- * That an agent is blocked on the ask right now: "Blocking" when it said what blocks it, "Agent
- * waiting" when it didn't. Nothing when no agent waits: only waiting is news.
+ * What a row or the rail says of an agent blocked on an ask: "Blocking" when it said what blocks it;
+ * otherwise "Agent waiting" where it waits on the person reading, or "Waiting for {owner}" where it
+ * waits on someone else (`waitsOnOthers`), as the card's header says it. `null` when no agent
+ * waits, a paused ask's among them (`useWaiting`): only waiting is news.
  */
-export function Waiting({ ask }: { readonly ask: Ask }) {
+const useWaitingWords = (ask: Ask): string | null => {
 	const waiting = useWaiting(ask);
 
-	if (waiting === null) {
+	return waiting === null
+		? null
+		: waiting.blocking !== undefined
+			? "Blocking"
+			: waitsOnOthers(ask)
+				? `Waiting for ${ownerOf(ask)}`
+				: "Agent waiting";
+};
+
+/** That an agent is blocked on the ask right now, in the waiting orange (`useWaitingWords`). */
+export function Waiting({ ask }: { readonly ask: Ask }) {
+	const words = useWaitingWords(ask);
+
+	if (words === null) {
 		return null;
 	}
 
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
 			<WaitingDot />
-			{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
+			{words}
 		</span>
 	);
 }
@@ -124,26 +148,63 @@ const whenOf = (ask: Ask, now: number): string => {
 			: `edited ${ago(edited, now)}`;
 };
 
-/** Where an ask is from and when, in words: "billing-api · 14 min". */
+/**
+ * Whose agent asked an ask that waits on someone else, as the boards name it: "Zane's agent".
+ * `undefined` for any other ask: the person's own agents need no name.
+ */
+const bylineOf = (ask: Ask): string | undefined => {
+	if (!waitsOnOthers(ask)) {
+		return undefined;
+	}
+
+	const owner = ownerOf(ask);
+
+	return `${owner.charAt(0).toUpperCase()}${owner.slice(1)}'s agent`;
+};
+
+/** Whose agent asked, where it is someone else's, where from and when, in words: "billing-api · 14 min". */
 const metaOf = (ask: Ask, now: number): string =>
-	[ask.project, whenOf(ask, now)].filter((part): part is string => part !== undefined).join(" · ");
+	[bylineOf(ask), ask.project, whenOf(ask, now)]
+		.filter((part): part is string => part !== undefined)
+		.join(" · ");
+
+/** The dot between two of a row's pieces of meta, its spaces kept where a piece ends a box. */
+function Dot() {
+	return <span className="shrink-0 whitespace-pre"> · </span>;
+}
 
 /**
  * Where an ask is from and when, under its headline: "billing-api · 14 min", the project in the
  * body's colour and a weight above the grey of when, so which project it is from reads at a glance.
+ * An ask that waits on someone else names whose agent asked first: "Zane's agent · billing-api · 2
+ * min". One line, never broken: where the row can't hold it all, the project gives way, cut short
+ * with an ellipsis and named whole in its title, so whose agent asked and when stay whole.
  */
 function Meta({ ask, now }: { readonly ask: Ask; readonly now: number }) {
+	const byline = bylineOf(ask);
+
 	return (
-		<span className="min-w-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums">
-			{ask.project === undefined ? null : (
+		<span className="flex min-w-0 text-[15px] leading-[22px] whitespace-nowrap text-kumo-subtle tabular-nums">
+			{byline === undefined ? null : (
 				<>
-					<span className="font-medium text-(--loopback-body)">
-						<Characters words={ask.project} />
-					</span>
-					{" · "}
+					<span className="max-w-full min-w-0 shrink-0 truncate">{byline}</span>
+					<Dot />
 				</>
 			)}
-			<Characters words={whenOf(ask, now)} />
+			{ask.project === undefined ? null : (
+				<>
+					<span
+						title={markedText(ask.project)}
+						className="min-w-0 truncate font-medium text-(--loopback-body)"
+					>
+						<Characters words={ask.project} />
+					</span>
+					<Dot />
+				</>
+			)}
+			<span className="shrink-0">
+				<Characters words={whenOf(ask, now)} />
+			</span>
 		</span>
 	);
 }
@@ -190,7 +251,9 @@ function Row({
 					ask={ask}
 					className="text-[15px] leading-[22px] text-kumo-subtle [overflow-wrap:anywhere]"
 				/>
-				<span className="flex items-center justify-between gap-3">
+				{/* The meta and what it says of the agent share a line where they fit; where they
+				    don't, the chip takes the line under the meta: two lines at most. */}
+				<span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 					<Meta ask={ask} now={now} />
 					<Trailing ask={ask} />
 				</span>
@@ -371,7 +434,7 @@ export function AskList({
 	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
-	const { yours, theirs, snoozed, recent } = sectionsOf(inbox, now);
+	const { yours, others, theirs, snoozed, recent } = sectionsOf(inbox, now);
 	const unread = recent.length - inbox.recent.length;
 
 	return (
@@ -382,6 +445,7 @@ export function AskList({
 				</p>
 			) : null}
 			<Section title="Your turn" asks={yours} selected={selected} now={now} />
+			<Section title="Waiting on others" asks={others} selected={selected} now={now} />
 			<Section
 				title="Waiting on the agent"
 				asks={theirs}
@@ -424,7 +488,7 @@ function RailItem({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const waiting = useWaiting(ask);
+	const words = useWaitingWords(ask);
 
 	return (
 		<Tooltip
@@ -437,12 +501,10 @@ function RailItem({
 					</span>
 					<span className="text-[14px] leading-5 [color:color-mix(in_srgb,currentColor_75%,transparent)]">
 						<Characters words={metaOf(ask, now)} />
-						{waiting === null ? null : (
+						{words === null ? null : (
 							<>
 								{" · "}
-								<span className="font-semibold text-(--loopback-waiting-inverse)">
-									{waiting.blocking === undefined ? "Agent waiting" : "Blocking"}
-								</span>
+								<span className="font-semibold text-(--loopback-waiting-inverse)">{words}</span>
 							</>
 						)}
 					</span>
@@ -460,7 +522,7 @@ function RailItem({
 			}
 		>
 			<KindIcon ask={ask} size={22} />
-			{waiting === null ? null : (
+			{words === null ? null : (
 				<span
 					aria-hidden
 					className="absolute top-[9px] right-[9px] size-2 rounded-full bg-(--loopback-waiting) shadow-[0_0_0_2px_var(--loopback-card-solid,var(--color-kumo-base))]"
@@ -471,9 +533,9 @@ function RailItem({
 }
 
 /**
- * The list folded to a rail: an icon for every ask that is the person's move. A dot marks an agent
- * blocked on the person; hovering names the ask. Asks waiting on the agent, snoozed and closed asks
- * wait for the list in full.
+ * The list folded to a rail: an icon for every ask that is the person's move, then for what waits on
+ * others. A dot marks an agent blocked on the person; hovering names the ask. Asks waiting on the
+ * agent, snoozed and closed asks wait for the list in full.
  */
 export function AskRail({
 	inbox,
@@ -484,12 +546,24 @@ export function AskRail({
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
-	const { yours } = sectionsOf(inbox, now);
+	const { yours, others } = sectionsOf(inbox, now);
+
+	const groups = (
+		[
+			["yours", yours],
+			["others", others],
+		] as const
+	).filter(([, group]) => group.length > 0);
 
 	return (
 		<nav aria-label="Threads" className="flex flex-col items-center gap-1 pt-2">
-			{yours.map((ask) => (
-				<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+			{groups.map(([name, group], index) => (
+				<Fragment key={name}>
+					{index === 0 ? null : <RailDivider />}
+					{group.map((ask) => (
+						<RailItem key={askKey(ask)} ask={ask} selected={askKey(ask) === selected} now={now} />
+					))}
+				</Fragment>
 			))}
 		</nav>
 	);

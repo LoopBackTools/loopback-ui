@@ -1,5 +1,5 @@
 import type { Audience, InboxState, QuestionAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -108,5 +108,52 @@ describe("the moves an ask offers its reader", () => {
 		expect(await screen.findByText("Loopback couldn't say who you are")).toBeVisible();
 		expect(screen.getByText(/Sign in again\./)).toBeVisible();
 		expect(offered()).toEqual([]);
+	});
+
+	it("opens the inbox once a core that was on its way answers, after the network's retries", async () => {
+		vi.useFakeTimers();
+		let asked = 0;
+
+		whoami = async () => {
+			asked += 1;
+
+			return asked <= 8
+				? Response.json(
+						{ code: "core.retry_later", message: "Loopback is starting. Try again shortly." },
+						{ status: 503, headers: { "Retry-After": "5" } },
+					)
+				: Response.json({ space: "acme", actor: ADA, credential: "person" });
+		};
+
+		const ask = beas({ see: true, askBack: true, decide: true, dismiss: false, share: false });
+
+		const live: InboxState = {
+			status: "live",
+			open: [ask],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
+		render(
+			<Host inbox={Stream.make(live).pipe(Stream.concat(Stream.never))}>
+				<div style={{ height: 600 }}>
+					<Inbox selected={{ id: "q1", owner: "bea" }} onSelect={() => {}} hrefFor={() => "/"} />
+				</div>
+			</Host>,
+		);
+
+		for (let second = 0; second < 120; second += 1) {
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+			});
+			expect(screen.queryByText("Loopback couldn't say who you are")).toBeNull();
+		}
+
+		expect(asked).toBe(9);
+		// Its moves are offered now: a choice to pick, and Ask back.
+		expect(screen.getByRole("button", { name: /Yes/ })).toBeEnabled();
+		expect(offered()).toContain("Ask back");
+		vi.useRealTimers();
 	});
 });

@@ -250,7 +250,8 @@ describe("an update", () => {
 	it("has Ask back alone, the main move, for someone it's shared with who may not decide", async () => {
 		const user = userEvent.setup();
 		show({ ...retries, permissions: { ...retries.permissions, decide: false, dismiss: false } });
-		const asking = screen.getByPlaceholderText("Ask a question back");
+		// Their box asks the owner's agent, as every shared ask's does (`useSharee`).
+		const asking = screen.getByPlaceholderText("Ask the owner's agent a question");
 		expect(moves()).toEqual(["Ask back"]);
 		await user.type(asking, "Whose?");
 		await user.keyboard("{Meta>}{Enter}{/Meta}");

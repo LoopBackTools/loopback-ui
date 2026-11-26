@@ -1,5 +1,5 @@
 import { permissionsOf, UNSHARED } from "@loopbacktools/client";
-import type { Ask, Entry } from "@loopbacktools/client";
+import type { Actor, Ask, Audience, Entry, Group } from "@loopbacktools/client";
 
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
@@ -7,21 +7,73 @@ export const ME = { id: "person-1", name: "Sam Rivera" } as const;
 /** Priya, a teammate, whose agent asks in the playground's workspace too. */
 const PRIYA = { id: "person-priya", name: "Priya Shah" } as const;
 
+/** Tom, another teammate, whose agent works in a project with a long name. */
+const TOM = { id: "person-tom", name: "Tom Okafor" } as const;
+
+/** Everyone in the playground's team workspace, as its `/people` lists them: twelve, Sam among them. */
+const TEAM: ReadonlyArray<Actor> = [
+	ME,
+	PRIYA,
+	TOM,
+	{ id: "person-lena", name: "Lena Fischer" },
+	{ id: "person-marcus", name: "Marcus Lee" },
+	{ id: "person-dara", name: "Dara O'Neill" },
+	{ id: "person-mei", name: "Mei Chen" },
+	{ id: "person-arjun", name: "Arjun Nair" },
+	{ id: "person-sofia", name: "Sofia Rossi" },
+	{ id: "person-kwame", name: "Kwame Mensah" },
+	{ id: "person-hana", name: "Hana Sato" },
+	{ id: "person-leo", name: "Leo Martin" },
+];
+
+/** The people at `places` in `TEAM`, by id, as a group holds them. */
+const members = (...places: ReadonlyArray<number>): Array<string> =>
+	places.flatMap((place) => {
+		const person = TEAM[place];
+
+		return person === undefined ? [] : [person.id];
+	});
+
+/**
+ * The team workspace's twelve groups, as EXI-0 counts the first three: two of them are called
+ * Design, the brand team's and the product team's, which Share offers as two choices.
+ */
+const GROUPS: ReadonlyArray<Group> = [
+	{ id: "g-design", name: "Design", members: members(0, 1, 3, 6) },
+	{ id: "g-backend", name: "Backend", members: members(0, 1, 2, 4, 7, 9) },
+	{ id: "g-release", name: "Release", members: members(0, 2, 5) },
+	{ id: "g-design-brand", name: "Design", members: members(3, 8) },
+	{ id: "g-frontend", name: "Frontend", members: members(1, 3, 6, 10) },
+	{ id: "g-infra", name: "Infra", members: members(2, 4, 9) },
+	{ id: "g-mobile", name: "Mobile", members: members(6, 10, 11) },
+	{ id: "g-data", name: "Data", members: members(5, 7) },
+	{ id: "g-security", name: "Security", members: members(2, 9) },
+	{ id: "g-support", name: "Support", members: members(5, 8, 11) },
+	{ id: "g-growth", name: "Growth", members: members(1, 8, 11) },
+	{ id: "g-platform", name: "Platform", members: members(0, 2, 4, 7, 9) },
+];
+
 /** What Priya shares with the workspace: everyone sees it, and only she decides. */
 const PRIYAS_AUDIENCE = { workspace: true, groups: [], canDecide: false };
 
 /**
- * What the server stamps on each of Sam's own asks as Sam reads it: raised by Sam's agent, shared
- * with no one, and every move Sam's, by the contract's rule for an ask's owner (`permissionsOf`).
+ * What the server stamps on one of Sam's own asks as Sam reads it: raised by Sam's agent, shared as
+ * `audience` says, and every move Sam's, by the contract's rule for an ask's owner (`permissionsOf`).
  */
-export const OWN = {
+const own = (audience: Audience = UNSHARED, hook = false) => ({
 	raisedBy: ME,
-	audience: UNSHARED,
+	audience,
 	permissions: permissionsOf(
-		{ owner: ME.id, hook: false, audience: UNSHARED },
+		{ owner: ME.id, hook, audience: { ...audience, groups: [...audience.groups] } },
 		{ id: ME.id, groups: [] },
 	),
-};
+});
+
+/** Sam's own ask, shared with no one, as every ask is when it opens. */
+export const OWN = own();
+
+/** Shared with the Design group, its people able to answer it. */
+const DESIGN_ANSWERS: Audience = { workspace: false, groups: ["g-design"], canDecide: true };
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -336,14 +388,26 @@ const consoleRoundTwo = (): Ask => ({
 	],
 });
 
-/** The asks a playground's inbox opens with: those open, and those closed. */
+/**
+ * What a playground's workspace opens with: its asks, those open and those closed, and the people and
+ * groups its Share control offers; Sam alone, and no groups, where it says none.
+ */
 export interface Fixtures {
 	readonly open: Array<Ask>;
 	readonly recent: Array<Ask>;
+	readonly people?: ReadonlyArray<Actor>;
+	readonly groups?: ReadonlyArray<Group>;
 }
 
-/** What the playground's inbox opens with: the asks from the design, and a few already answered. */
+/**
+ * What the playground's team workspace opens with: the asks from the design, and a few already
+ * answered; its twelve people and twelve groups. Sam's question on the Postgres host is shared with
+ * no one, the webhook retries review with Design, and the staging deploy is his Claude Code's own
+ * permission prompt, which Share offers only for others to see.
+ */
 export const fixtures = (): Fixtures => ({
+	people: TEAM,
+	groups: GROUPS,
 	open: [
 		consoleAnswered(),
 		consoleRoundTwo(),
@@ -353,6 +417,7 @@ export const fixtures = (): Fixtures => ({
 			status: "awaiting_human",
 			version: 1,
 			waiting: true,
+			blocking: "creating the production database",
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
@@ -396,7 +461,7 @@ export const fixtures = (): Fixtures => ({
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
-			...OWN,
+			...own(DESIGN_ANSWERS),
 			thread: [],
 			createdAt: ago(14),
 			updatedAt: ago(14),
@@ -438,6 +503,35 @@ export const fixtures = (): Fixtures => ({
 						text: "## Start free\n\nEvery workspace gets a generous allowance of asks each month. Bring your own agents: Claude Code, Codex, Cursor, or anything that speaks MCP.\n\n## Team\n\nShared inboxes, members and roles, and a history you can search. Billed per seat, monthly or yearly.\n\n- Unlimited workspaces\n- Sign in with your company's identity provider\n- Priority support",
 					},
 				],
+			},
+		},
+		// Sam's Claude Code asking permission: a hook's ask, which only Sam may answer, and shares only
+		// for others to see.
+		{
+			id: "q-deploy-staging",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: ME.id,
+			...own(UNSHARED, true),
+			thread: [],
+			createdAt: ago(5),
+			updatedAt: ago(5),
+			prompt: {
+				questions: [
+					{
+						question: 'Run "wrangler deploy --env staging"?',
+						options: [{ label: "Allow" }, { label: "Deny" }],
+					},
+				],
+			},
+			permission: {
+				tool: "Bash",
+				input: JSON.stringify({ command: "wrangler deploy --env staging" }),
+				cwd: "/Users/sam/code/billing-api",
 			},
 		},
 		// Asked back, and answered with a change: the agent's answer and the new choice it added.
@@ -549,6 +643,69 @@ export const fixtures = (): Fixtures => ({
 				],
 			},
 		},
+		// Priya's Claude Code asking permission, shared with the workspace: a hook's ask, which Sam only
+		// sees.
+		{
+			id: "q-priya-deploy",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api",
+			client: CLIENT,
+			owner: PRIYA.id,
+			raisedBy: PRIYA,
+			audience: PRIYAS_AUDIENCE,
+			permissions: permissionsOf(
+				{ owner: PRIYA.id, hook: true, audience: PRIYAS_AUDIENCE },
+				{ id: ME.id, groups: [] },
+			),
+			thread: [],
+			createdAt: ago(2),
+			updatedAt: ago(2),
+			prompt: {
+				questions: [
+					{
+						question: 'Run "wrangler deploy --env production"?',
+						options: [{ label: "Allow" }, { label: "Deny" }],
+					},
+				],
+			},
+			permission: {
+				tool: "Bash",
+				input: JSON.stringify({ command: "wrangler deploy --env production" }),
+				cwd: "/Users/priya/code/billing-api",
+			},
+		},
+		// Tom's, shared with the workspace as Priya's are, from a project whose long name a row's line
+		// can't hold beside the chip that says whose answer it waits for.
+		{
+			id: "q-tom-gateway",
+			kind: "question",
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "billing-api-gateway-service",
+			client: CLIENT,
+			owner: TOM.id,
+			raisedBy: TOM,
+			audience: PRIYAS_AUDIENCE,
+			permissions: permissionsOf(
+				{ owner: TOM.id, hook: false, audience: PRIYAS_AUDIENCE },
+				{ id: ME.id, groups: [] },
+			),
+			thread: [],
+			createdAt: ago(5),
+			updatedAt: ago(5),
+			prompt: {
+				questions: [
+					{
+						question: "Rotate the gateway's signing key tonight?",
+						options: [{ label: "Tonight" }, { label: "Next week" }],
+					},
+				],
+			},
+		},
 		{
 			id: "q-v1-routes",
 			kind: "question",
@@ -627,13 +784,24 @@ export const fixtures = (): Fixtures => ({
 	recent: [
 		expired("c-expired", "Pin the Stripe API version in the webhook handler?", "billing-api", 70),
 		closed("c-1", "Use Workers Cache for the marketing site?", "marketing-site", 95),
-		closed("c-2", "Name the dead-letter bucket", "billing-api", 140),
+		// Shared with Backend while it was open: its card says so, and offers no Share.
+		closed("c-2", "Name the dead-letter bucket", "billing-api", 140, {
+			workspace: false,
+			groups: ["g-backend"],
+			canDecide: true,
+		}),
 		closed("c-3", "Ship the OG card as D?", "marketing-site", 210),
 		closed("c-4", "Split the edge from the core now or after 0.8?", "loopback", 320),
 		closed("c-5", "Drop Node 20 from CI?", "loopback", 600),
 		closed("c-6", "Which region first?", "billing-api", 1500),
 	],
 });
+
+/**
+ * The team workspace as a deployment that lists no people holds it: the same asks, and no one to put
+ * in a group, as the client reads an empty `/people`.
+ */
+export const noPeopleFixtures = (): Fixtures => ({ ...fixtures(), people: [], groups: [] });
 
 /** What a workspace of the person's own opens with: one question waiting on them. */
 export const soloFixtures = (): Fixtures => ({
@@ -670,7 +838,13 @@ export const emptyFixtures = (): Fixtures => ({
 	recent: [],
 });
 
-function closed(id: string, question: string, project: string, minutes: number): Ask {
+function closed(
+	id: string,
+	question: string,
+	project: string,
+	minutes: number,
+	audience: Audience = UNSHARED,
+): Ask {
 	return {
 		id,
 		kind: "question",
@@ -680,7 +854,7 @@ function closed(id: string, question: string, project: string, minutes: number):
 		project,
 		client: CLIENT,
 		owner: ME.id,
-		...OWN,
+		...own(audience),
 		createdAt: ago(minutes + 5),
 		updatedAt: ago(minutes),
 		closedAt: ago(minutes),

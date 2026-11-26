@@ -165,7 +165,15 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   `Inbox`'s `selected`, `onSelect` and `hrefFor` make. `KnownAsk` is an ask of a kind this inbox
   knows how to draw. `buttonTone` and its `ButtonTone` are the inbox's button colours, for a host's
   own buttons beside them.
+- `InboxProvider` also takes an optional `signInAgain` (a `SignInAgain`): how a host runs a change the
+  server may refuse for a stale sign-in, giving back some of its result, or none once the person is
+  asked to sign in again. Without one a change gives back what it gave. `useSignInAgainPort()` is the
+  one in hand, for the changes the inbox makes.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
+- `groupsAtom(client)` and `peopleAtom(client)` are the workspace's groups and the people it lists,
+  read once for the Share control and the app's Groups pages alike. `useGroupsAgain()` reads the
+  groups again into `groupsAtom` and gives back the list it read: run it after any change to the
+  groups, so nothing shows the list from before it.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
   a header or footer that draws itself compact there.
 - `SearchButton` is the magnifier that opens search, for your `header`: put it before your
@@ -200,24 +208,26 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   or on the open ask, and nothing is sent: each dock's box and moves, on every kind, give way to `line`,
   your own words on the plan and when it resets, and to a Subscribe button that calls `onSubscribe`,
   where you give it (an owner's, say; anyone else reads the line alone). Without `walled`, and on anyone
-  else's paused ask, the line says until when. ⌘↵ presses nothing, and a question's choices and the boxes
+  else's paused ask, the line says until when; someone a hook's ask is shared with reads it in place of
+  who can answer. ⌘↵ presses nothing, and a question's choices and the boxes
   under them are shown but take nothing. What the person wrote, picked and ticked is kept, as are comments
   on a review, which can still be written, and a phone's way to them stays. Once the feeds say the asks
   carry on, each dock is back as it was, with their drafts in it and nothing to reload.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsYou`): no snoozed ask. A new ask raises
-  a notification while they're looking elsewhere, in another tab or another app; clicking it opens
-  the ask, and it goes once the ask no longer needs them. A snoozed ask counts and notifies the
-  moment it wakes. A browser that only notifies through a service worker, as Chrome
-  on Android does, gets the title alone. `useNotifications()` asks the browser's permission once,
-  remembers the person's choice, and says when the browser has blocked notifications, which only its
-  settings can undo.
+  title counts what needs them, as Your turn lists it (`needsMe`): no snoozed ask, and none shared
+  with them to see only. A new ask raises a notification while they're looking elsewhere, in another
+  tab or another app; clicking it opens the ask, and it goes once the ask no longer needs them. A
+  snoozed ask counts and notifies the moment it wakes. A browser that only notifies through a
+  service worker, as Chrome on Android does, gets the title alone. `useNotifications()` asks the
+  browser's permission once, remembers the person's choice, and says when the browser has blocked
+  notifications, which only its settings can undo.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
-  client's `needsYou(ask, now)` says whether an ask is the person's to answer now, as Your turn and
-  the tab's count have it, and `headline(ask)` and `asker(ask, me)` name an ask and its agent in the
-  inbox's words; `initials(name)` is an avatar's.
+  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
+  the tab's count have it: their move and not snoozed, an update among them but not one that only
+  tells them something, and theirs to decide, so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
+  ask and its agent in the inbox's words; `initials(name)` is an avatar's.
 - `forgetDrafts()` lets go of every unsent reply kept in this browser, and of every draft and
   place a mounted inbox holds for the page. The inbox keeps each draft under the reader `whoami`
   names, so one person never opens another's; the app calls this at sign-out, and a host that signs
@@ -226,18 +236,23 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   it.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
-  the person's own or one of their agents', once Loopback says. A whoami that never reached
-  Loopback, or met it failing, is asked again a few times, backing off; one refused for any other
-  reason stays a failure. `useWhoamiResult()` says which, being found out, said or failed, and
-  `useAskWhoamiAgain()` asks again, as the inbox's own Try again does above the list.
+  the person's own or one of their agents', once Loopback says. While Loopback says its core is on
+  its way (`core.retry_later`), whoami is asked again for as long as the page holds it: as long after
+  each refusal as its `Retry-After` asks (the client's `retryAfter`, at most a minute), never sooner
+  than half a second, and where it sends none, backing off from half a second to at most 10 seconds
+  apart. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
+  times, backing off; one refused for any other reason stays a failure. `useWhoamiResult()` says
+  which, being found out, said or failed, and `useAskWhoamiAgain()` asks again, as the inbox's own
+  Try again does above the list.
 - Asks are named by their owner and id (`AskRef`), as two people's asks can share an id: `selected`,
   `onSelect` and `hrefFor` take one, and `askKey(ask)`, the contract's, is the one string to key an
   ask by. Each ask offers its reader the moves the server stamps on it for them (`Ask.permissions`),
   which is Loopback's one rule: the ask's owner may do anything; someone it is shared with may see
   it and ask back, give a final answer only where its audience lets them decide, and never dismiss
-  or share it. An ask a hook opened, a permission prompt or a plan, is theirs only to see: no move
-  on it is theirs, and its dock's Ask back is greyed out. An ask offers no move until Loopback says
-  who is reading.
+  or share it. Someone who can only ask back gets a dock of their own, "Ask {owner}'s agent a
+  question" with Ask back. An ask a hook opened, a permission prompt or a plan, is theirs only to
+  see: no move on it is theirs, and its dock is one line, "Only {owner} can answer this." An ask
+  offers no move until Loopback says who is reading.
 
 ## Stability
 

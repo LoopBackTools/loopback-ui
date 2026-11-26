@@ -684,19 +684,13 @@ describe("an ask shared with the person", () => {
 		};
 
 		show(plan);
-		// The dock keeps its box, as every ask's does, with Ask back greyed out.
-		expect(await screen.findByRole("textbox", { name: "Comment on the plan" })).toBeVisible();
-		// Long enough for whoami to have answered, which says what Ada may do with it.
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 50);
-				}),
-		);
+		// The whole dock is one line saying who can: no box, no Ask back, as BEA's board draws it.
+		expect(await screen.findByText(`Only ${BEA.name} can answer this.`)).toBeVisible();
+		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Keep planning/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		expect(screen.queryByRole("button", { name: /Ask back/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Comment on/ })).toBeNull();
 		expect(document.querySelector("[data-quotable]")).toBeNull();
 	});
@@ -759,7 +753,7 @@ describe("an ask shared with the person", () => {
 		["an action", () => actionFor({ ...SHARED, canDecide: false }), "Comment"],
 		["an update", () => update(BEA, "u1", { ...SHARED, canDecide: false }), "Ask a question back"],
 	] as const)(
-		"makes Ask back a colleague's main move on %s, with ⌘↵, once they write",
+		"makes Ask back a colleague's main move on %s from the first, and ⌘↵ sends what they write",
 		async (_, ask, label) => {
 			const user = userEvent.setup();
 			answers.set(`POST /asks/${ask().id}/reply`, () =>
@@ -767,7 +761,14 @@ describe("an ask shared with the person", () => {
 			);
 			show(ask());
 			const askBack = await screen.findByRole("button", { name: /Ask back/ });
-			await waitFor(() => expect(askBack).not.toHaveAttribute("aria-keyshortcuts"));
+
+			// A dock for someone who can ask back but not decide has it main from the first, an update's
+			// as every other kind's (`useSharee`).
+			await waitFor(() =>
+				expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter"),
+			);
+			expect(askBack).toHaveAttribute("data-tone", "primary");
+
 			await user.type(screen.getByRole("textbox", { name: label }), "Who decides this?");
 			expect(askBack).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
 			expect(askBack).toHaveAttribute("data-tone", "primary");

@@ -1,6 +1,7 @@
 import { Dialog, DialogRoot, DialogTitle } from "@cloudflare/kumo";
 import { ApiError } from "@loopbacktools/client";
 import type { CODES } from "@loopbacktools/client";
+import type { SignInAgain } from "@loopbacktools/inbox";
 import { Effect, Option } from "effect";
 import { createContext, use, useCallback, useState } from "react";
 import type { ReactNode } from "react";
@@ -19,15 +20,6 @@ const REAUTHENTICATE = "auth.reauthenticate" satisfies (typeof CODES)[number];
 /** Whether a change failed because the server wants a fresh sign-in before it makes it. */
 const wantsSignIn = (cause: unknown): boolean =>
 	cause instanceof ApiError && cause.status === 403 && cause.code === REAUTHENTICATE;
-
-/**
- * A change run so that the server wanting a fresh sign-in asks the person to sign in again: some of
- * what the change gave back, or none where the server refused it so, and nothing changed. Any other
- * failure fails as the change did.
- */
-export type SignInAgain = <A, E, R>(
-	change: Effect.Effect<A, E, R>,
-) => Effect.Effect<Option.Option<A>, E, R>;
 
 /** Opens the prompt to sign in again, as the app draws it: `null` outside the app. */
 const PromptContext = createContext<(() => void) | null>(null);

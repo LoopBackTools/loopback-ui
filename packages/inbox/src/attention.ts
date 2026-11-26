@@ -1,6 +1,6 @@
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { useEffect, useRef, useState } from "react";
-import { askKey, headline, needsYou, refOf } from "./asks.ts";
+import { askKey, headline, needsMe, refOf } from "./asks.ts";
 import { useNow } from "./hooks.ts";
 import { markedText } from "./unseen.tsx";
 
@@ -140,7 +140,7 @@ export const useAttention = (inbox: InboxState, notify: boolean, open: (ask: Ask
 	// Ticking the moment a snoozed ask wakes, so the title counts it and its notification is raised
 	// then, whatever the inbox drawn beside it watches: with its Mine filter, only the person's own.
 	const now = useNow(inbox.open);
-	const waiting = inbox.open.filter((ask) => needsYou(ask, now));
+	const waiting = inbox.open.filter((ask) => needsMe(ask, now));
 	useEffect(() => {
 		document.title = waiting.length === 0 ? "Loopback" : `(${waiting.length}) Loopback`;
 	}, [waiting.length]);

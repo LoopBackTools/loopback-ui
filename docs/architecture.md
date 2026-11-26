@@ -91,11 +91,13 @@ a front end of your own reads the same. The words search finds an ask by and the
 version, its blocks and the whole of it (`contentAt`, `promptAt`), an ask's key and its inverse (`askKey`, `refOfKey`), the limits a front end
 checks before it sends (`LIMITS`), the refusal codes (`CODES`), the inbox's paths (`INBOX_ROUTES`,
 `inboxPath`), the commands that connect an agent (`connectCommands`, from the client's `baseUrl`,
-wherever the page is served), and which asks are the person's (`needsYou`, `isSnoozed`) are all the
-contract's or the client's. So is what the inbox holds of an ask: the client's inbox, its lists and
-what its feeds heard past where they stop (`heard`). Only an ask open beside the list that the inbox
-holds none of, archived or older than its lists, is fetched by its owner and id, and only until the
-feeds hear it change.
+wherever the page is served), and when an ask is snoozed (`isSnoozed`) are all the contract's or
+the client's. So is what the inbox holds of an ask: the client's inbox, its lists and what its feeds
+heard past where they stop (`heard`). Only an ask open beside the list that the inbox holds none of,
+archived or older than its lists, is fetched by its owner and id, and only until the feeds hear it
+change. Which asks are the person's to answer, as Your turn lists them, is the inbox's `needsMe`:
+their move and not snoozed, and theirs to decide by the `permissions` the server stamps on each ask
+for its reader, so an ask shared with them to see only never is.
 
 ## The release line
 

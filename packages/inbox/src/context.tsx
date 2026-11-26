@@ -1,13 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { initialInbox } from "@loopbacktools/client";
-import type { Ask, AskRef, InboxState, Update } from "@loopbacktools/client";
-import { AsyncResult } from "effect/reactivity";
+import type { ApiError, Ask, AskRef, GroupList, InboxState, Update } from "@loopbacktools/client";
+import { Effect, Option } from "effect";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { createContext, use, useEffect, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { PageMemoryContext, useHeldMemory } from "./memory.ts";
-import { inboxAtom, updateAtom } from "./state.ts";
+import { groupsAtom, inboxAtom, updateAtom } from "./state.ts";
 import type { InboxClient } from "./state.ts";
 
 export type { InboxClient };
@@ -15,24 +16,47 @@ export type { InboxClient };
 const ClientContext = createContext<InboxClient | null>(null);
 
 /**
+ * A change run so that the server wanting a fresh sign-in asks the person to sign in again: some of
+ * what the change gave back, or none where the server refused it so, and nothing changed. Any other
+ * failure fails as the change did.
+ */
+export type SignInAgain = <A, E, R>(
+	change: Effect.Effect<A, E, R>,
+) => Effect.Effect<Option.Option<A>, E, R>;
+
+/** Without a host's own, a change gives back what it gave, and fails as it failed. */
+const plainSignInAgain: SignInAgain = (change) => Effect.map(change, Option.some);
+
+const SignInAgainContext = createContext<SignInAgain>(plainSignInAgain);
+
+/**
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
- * client, for another space or another person, and the inbox follows that one instead. It holds
- * what the person drafted and where they were in each ask for as long as it is mounted
- * (`PageMemory`), so going to another ask and back finds them as they left it.
+ * client, for another space or another person, and the inbox follows that one instead. A host that
+ * asks the person to sign in again where the server wants it hands over its `signInAgain`, for the
+ * changes the inbox makes that the server may refuse so. It holds what the person drafted and where
+ * they were in each ask for as long as it is mounted (`PageMemory`), so going to another ask and back
+ * finds them as they left it.
  */
 export function InboxProvider({
 	client,
+	signInAgain = plainSignInAgain,
 	children,
 }: {
 	readonly client: InboxClient;
+	readonly signInAgain?: SignInAgain;
 	readonly children: ReactNode;
 }) {
 	return (
 		<PageMemoryContext value={useHeldMemory()}>
-			<ClientContext value={client}>{children}</ClientContext>
+			<ClientContext value={client}>
+				<SignInAgainContext value={signInAgain}>{children}</SignInAgainContext>
+			</ClientContext>
 		</PageMemoryContext>
 	);
 }
+
+/** How the inbox runs a change the server may refuse for a stale sign-in: the host's, or a plain run. */
+export const useSignInAgainPort = (): SignInAgain => use(SignInAgainContext);
 
 /** The client the nearest `InboxProvider` holds. */
 export const useClient = (): InboxClient => {
@@ -43,6 +67,23 @@ export const useClient = (): InboxClient => {
 	}
 
 	return client;
+};
+
+/**
+ * Reads the workspace's groups again, into `groupsAtom` for everything that shows them, and gives
+ * back the list it read: what follows every change to the groups, so no page shows the list from
+ * before it, and what a change that names groups sends from, so a group removed since the last read
+ * is known to be gone.
+ */
+export const useGroupsAgain = (): Effect.Effect<GroupList, ApiError> => {
+	const registry = use(RegistryContext);
+	const groups = groupsAtom(useClient());
+
+	return Effect.suspend(() => {
+		registry.refresh(groups);
+
+		return AtomRegistry.getResult(registry, groups, { suspendOnWaiting: true });
+	});
 };
 
 /** The inbox as it stands, kept live while anything renders it. */

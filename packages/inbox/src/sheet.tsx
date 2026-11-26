@@ -27,7 +27,7 @@ export function Lane({ children }: { readonly children: ReactNode }) {
 
 /**
  * The top of something open on a phone: the way back to the list, and at the right what the ask
- * offers there (`end`), as EPD-0 puts its snooze.
+ * offers there (`end`), as EPD-0 puts its snooze and FDW-0 its Share beside it, 4 apart.
  */
 export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
@@ -46,7 +46,7 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 			>
 				Inbox
 			</Button>
-			{end === undefined ? null : <div className="ml-auto flex shrink-0 pr-0.5">{end}</div>}
+			{end === undefined ? null : <div className="ml-auto flex shrink-0 gap-1 pr-0.5">{end}</div>}
 		</div>
 	);
 }

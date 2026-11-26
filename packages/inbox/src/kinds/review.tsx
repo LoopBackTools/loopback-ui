@@ -41,6 +41,9 @@ import {
 	DockButton,
 	DockField,
 	Keyless,
+	SeeOnlyLine,
+	answersThis,
+	askTheAgent,
 	useSendKey,
 } from "../dock.tsx";
 import type { DockAside, Keycaps } from "../dock.tsx";
@@ -50,7 +53,7 @@ import { usePageDraft } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
-import { useMe, useMoves } from "../people.tsx";
+import { useMe, useMoves, useSharee } from "../people.tsx";
 import {
 	ASIDE,
 	blockName,
@@ -512,8 +515,10 @@ function ReviewDock(props: VerdictDockProps) {
 	const verdicts = useVerdicts(props, { box });
 	const { sending, busy, changing, drafted, keyed, keycaps, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
-	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
-	const asking = mayAskBack && !decide && drafted;
+	const sharee = useSharee(props.ask);
+	// Someone who can't give a verdict asks back with ⌘↵ once they've drafted something to ask, and
+	// someone it is shared with who can ask back does from the first, as on every ask.
+	const asking = mayAskBack && !decide && (drafted || sharee !== null);
 	const keys = { approve: () => approve(), changes: requestChanges };
 	useSendKey(
 		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
@@ -545,17 +550,24 @@ function ReviewDock(props: VerdictDockProps) {
 		</DockButton>
 	);
 
+	if (sharee !== null && !sharee.canAsk) {
+		return <SeeOnlyLine owner={sharee.owner} />;
+	}
+
 	return (
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
 			{...dockAside({ ...props, count: verdicts.count })}
+			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
 				<>
 					<DockField
 						ref={box}
 						label="Comment on the review"
-						placeholder="Add a comment, or ask a question back"
+						placeholder={
+							sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+						}
 						value={draft.draft.comment}
 						onChange={draft.comment}
 						disabled={busy}
@@ -736,7 +748,7 @@ export function Commented({
 	const waitingDock = useWaitingDock(ask, onReplied);
 	// Someone the review is shared with who can't give a verdict (`useMoves`) has nothing to comment on,
 	// only the dock's box to ask back with, and on a plan, which a hook opened, not even that: it is
-	// theirs only to see, its Ask back greyed out.
+	// theirs only to see, with one line for a dock (`SeeOnlyLine`).
 	const { decide } = useMoves(ask);
 	const commenting = live && decide;
 	const snapshotId = useId();

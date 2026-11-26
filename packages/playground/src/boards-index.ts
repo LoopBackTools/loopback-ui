@@ -134,6 +134,14 @@ const PLAN_READY = "Delete the old try/catch path in the same change.";
 /** On screen once CBS-0's and CL3-0's update has drawn. */
 const FIRST_HOUR_READY = "capped at 30 seconds";
 
+const SHARING = "Sharing · share, groups";
+
+/** On screen once a Postgres question's context has drawn: Sam's own ask, for Share. */
+const POSTGRES_READY = "narrowed it to three";
+
+/** The owner opening Share and choosing the first Design group, as EXI-0 draws the menu. */
+const CHOOSE_DESIGN = [{ click: "Share" }, { click: "Design", nth: 1 }] as const;
+
 // Each review board names its layout as its first step: the harness's browser keeps the person's
 // choice from one board to the next, as a person's would.
 export const BOARDS: ReadonlyArray<Board> = [
@@ -569,5 +577,93 @@ export const BOARDS: ReadonlyArray<Board> = [
 		path: "/w/boards/asks/b-dv1",
 		viewport: "phone",
 		ready: DEPLOY_READY,
+	},
+	// Share, open: the heading, the workspace, a group search and the groups, and who may answer.
+	{
+		id: "EXI-0",
+		page: SHARING,
+		path: "/w/sharing/asks/q-postgres?owner=person-1",
+		viewport: "desktop",
+		ready: POSTGRES_READY,
+		steps: [...CHOOSE_DESIGN],
+	},
+	// The owner's view once the ask is shared with Design: the group names the button.
+	{
+		id: "F3Q-0",
+		page: SHARING,
+		path: "/w/sharing/asks/q-postgres?owner=person-1",
+		viewport: "desktop",
+		ready: POSTGRES_READY,
+		steps: [
+			...CHOOSE_DESIGN,
+			{ click: "Which Postgres host should billing-api use in production?" },
+		],
+	},
+	// A sharee who may only ask back: the owner's agent answers, and the dock says so.
+	{
+		id: "F93-0",
+		page: SHARING,
+		path: "/w/sharing/asks/q-priya-flags?owner=person-priya",
+		viewport: "desktop",
+		ready: "Ship the retry queue behind a flag first?",
+	},
+	// The owner's Share on a phone: a sheet from the bottom, the same choices as on desktop.
+	{
+		id: "FDW-0",
+		page: SHARING,
+		path: "/w/sharing/asks/q-postgres?owner=person-1",
+		viewport: "phone",
+		ready: POSTGRES_READY,
+		steps: [{ click: "Share" }, { click: "Design", nth: 1 }],
+	},
+	// A hook's ask shared for others to see: a reader may not answer, and the dock says whose it is.
+	{
+		id: "G1A-0",
+		page: SHARING,
+		path: "/w/sharing/asks/q-priya-deploy?owner=person-priya",
+		viewport: "desktop",
+		ready: "wrangler deploy --env production",
+	},
+	// Groups, as the UI draws the list: how many, a search, New group, a page of rows.
+	{
+		id: "GPQ-0",
+		page: SHARING,
+		path: "/w/sharing/groups",
+		viewport: "desktop",
+		ready: "12 groups",
+	},
+	// A group's page: its people, Rename, Add people, and Remove group.
+	{
+		id: "GY7-0",
+		page: SHARING,
+		path: "/w/sharing/groups/g-design",
+		viewport: "desktop",
+		ready: "Remove this group",
+	},
+	// The same page with Add people open and "ar" typed: who to add, and who is in the group already.
+	{
+		id: "GY7-0-picker",
+		page: SHARING,
+		path: "/w/sharing/groups/g-design",
+		viewport: "desktop",
+		ready: "Remove this group",
+		steps: [{ click: "Add people" }, { type: "ar", into: "Find someone to add" }],
+	},
+	// Self-host: Groups in the account menu, open on the list.
+	{
+		id: "FOK-0",
+		page: SHARING,
+		path: "/w/sharing/groups",
+		viewport: "desktop",
+		ready: "12 groups",
+		steps: [{ click: "Sam Rivera" }],
+	},
+	// Self-host with no list of people: nothing to put in a group, and what to do instead.
+	{
+		id: "FWH-0",
+		page: SHARING,
+		path: "/w/no-people/groups",
+		viewport: "desktop",
+		ready: "so it doesn't have a list of people to put in a group.",
 	},
 ];

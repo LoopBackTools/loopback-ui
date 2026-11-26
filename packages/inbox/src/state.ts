@@ -1,6 +1,6 @@
 import { initialInbox, PAGE_SIZE } from "@loopbacktools/client";
 import type { ApiError, AskRef, InboxState, LoopbackApi } from "@loopbacktools/client";
-import { Effect, Schedule, Stream } from "effect";
+import { Duration, Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
 
@@ -133,23 +133,76 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 	Atom.make(() => client.update, { initialValue: "none" as const }),
 );
 
+/** How a whoami is asked again: from half a second, doubling, give or take a little each time. */
+const AGAIN_WHOAMI = Schedule.exponential("500 millis").pipe(Schedule.jittered);
+
 /**
- * Who a client is signed in as, and with what kind of credential, once Loopback says. A whoami that
- * never reached Loopback, or met it failing, is asked again a few times, backing off; one refused for
- * any other reason, or still failing after that, stays a failure, which the page shows: it never
- * reads as no one, nor as anyone.
+ * The longest a whoami backs off to while Loopback says its core is on its way and sends no
+ * `Retry-After`.
+ */
+const LATER_AT_MOST = Duration.seconds(10);
+
+/**
+ * The soonest a whoami is asked again as a `Retry-After` says: half a second, the backoff's first
+ * step, so one asking for no wait at all, as a date already past does, never has it asked at once,
+ * over and over. The client takes a `Retry-After` to ask for a minute at most.
+ */
+const RETRY_AFTER_AT_LEAST = Duration.millis(500);
+
+/** Loopback is making or updating the core that answers, and asks to be asked again soon. */
+const later = (error: ApiError): boolean => error.code === "core.retry_later";
+
+/**
+ * How a whoami is asked again while Loopback says its core is on its way: after as long as the
+ * refusal's `Retry-After` asks (`retryAfter`), at least half a second, and where it sends none, as
+ * any whoami backs off, to at most 10 seconds apart.
+ */
+const AGAIN_LATER = AGAIN_WHOAMI.pipe(
+	Schedule.modifyDelay(({ input, duration }: Schedule.Metadata<Duration.Duration, ApiError>) =>
+		Effect.succeed(
+			input.retryAfter === undefined
+				? Duration.min(duration, LATER_AT_MOST)
+				: Duration.max(Duration.millis(input.retryAfter), RETRY_AFTER_AT_LEAST),
+		),
+	),
+);
+
+/**
+ * Who a client is signed in as, and with what kind of credential, once Loopback says. While Loopback
+ * says its core is on its way (`core.retry_later`), it is asked again for as long as the page holds
+ * it, as long after each refusal as its `Retry-After` asks, and where it sends none, backing off as
+ * any whoami does to at most 10 seconds apart (`AGAIN_LATER`), so the inbox opens as soon as the core
+ * answers. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
+ * times, backing off; one refused for any other reason, or still failing after that, stays a
+ * failure, which the page shows: it never reads as no one, nor as anyone.
  */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		client.whoami.pipe(
+			Effect.retry({ while: later, schedule: AGAIN_LATER }),
 			Effect.retry({
-				while: (error) => error.status === 0 || error.status >= 500,
-				schedule: Schedule.exponential("500 millis").pipe(Schedule.jittered),
+				while: (error) => !later(error) && (error.status === 0 || error.status >= 500),
+				schedule: AGAIN_WHOAMI,
 				times: 5,
 			}),
 		),
 	),
 );
+
+/**
+ * A client's workspace's groups, by name, with the people in each: what the Share control offers and
+ * names an ask's groups by, and what the app's Groups pages list. One read for all of them, held
+ * while anything shows it, and read again as the Share menu opens and after every change to the
+ * groups (`useGroupsAgain`), so nothing shows the list from before a change.
+ */
+export const groupsAtom = Atom.family((client: InboxClient) => Atom.make(client.groups));
+
+/**
+ * Everyone a client's workspace lists, once: none on a deployment whose gate names no one up front,
+ * which therefore has no one to put in a group. One read for the Share control and the app's Groups
+ * pages alike.
+ */
+export const peopleAtom = Atom.family((client: InboxClient) => Atom.make(client.people));
 
 /** An upload, by its id, and the ask that shows it, whose owner's store holds it. */
 type Shown = (

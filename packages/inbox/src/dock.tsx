@@ -1,5 +1,5 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
-import { ChatTeardropText, WarningCircle, X } from "@phosphor-icons/react";
+import { ChatTeardropText, Eye, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
@@ -289,10 +289,10 @@ export function DockButton({
 
 /**
  * Ask back, on every ask's dock: a question to the agent from the dock's box, with a review's or a
- * plan's comments where any are drafted, or with nothing drafted, the way to the box. It is the main move, with ⌘↵, where it is the only move that can carry the box's
- * words and there are words: for someone an agent's ask is shared with who can't answer it, and on
- * an update an agent follows. It is greyed out for someone a hook's ask is shared with, a permission
- * prompt or a plan, which is theirs only to see: the box stays, and nothing in it is sent.
+ * plan's comments where any are drafted, or with nothing drafted, the way to the box. It is the main
+ * move, with ⌘↵, for someone an agent's ask is shared with who can't answer it (`useSharee`), and on
+ * an update an agent follows. A hook's ask shared see-only has no Ask back at all: its dock is
+ * `SeeOnlyLine`.
  */
 export function AskBackButton({
 	main = false,
@@ -616,6 +616,41 @@ export function DismissButton({
 		>
 			Dismiss
 		</DockButton>
+	);
+}
+
+/** The box's words for someone who can ask the owner's agent back but not answer. */
+export const askTheAgent = (owner: string): string => `Ask ${owner}'s agent a question`;
+
+/** The line beside Ask back for the same reader. */
+export const answersThis = (owner: string): string =>
+	`${owner.charAt(0).toUpperCase()}${owner.slice(1)} answers this one. You can ask back.`;
+
+/**
+ * The whole dock for someone who can only see an ask, a hook's: a permission prompt or a plan is the
+ * owner's alone to answer, so there is no box and no move, only who can. While the ask is paused it
+ * is the wall's line, as every dock is (`Dock`).
+ */
+export function SeeOnlyLine({ owner }: { readonly owner: string }) {
+	const walled = use(WalledContext);
+
+	if (walled !== null) {
+		return <WallDock walled={walled} phone={false} comments={undefined} />;
+	}
+
+	return (
+		<div className="surface-dock flex flex-col gap-2.5 p-3">
+			<div className="flex min-h-[38px] items-center gap-2.5 px-1">
+				<Eye
+					aria-hidden
+					size={18}
+					className="shrink-0 text-(--loopback-label,var(--text-color-kumo-subtle))"
+				/>
+				<span className="min-w-0 text-[15px] leading-[22px] text-(--loopback-body)">
+					Only {owner} can answer this.
+				</span>
+			</div>
+		</div>
 	);
 }
 

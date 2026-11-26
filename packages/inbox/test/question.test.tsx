@@ -759,13 +759,13 @@ describe("one question", () => {
 		expect(answerBox()).toHaveValue("Neon, but on Launch\n\nLook at 10 GB.");
 	});
 
-	it("shows the person who can't answer it what they saw before: the box under the choices, and the dock's for a question back", () => {
+	it("gives the person who can't answer it the dock's box for a question back, and no box to answer in", () => {
 		show({
 			...one,
 			...stamped("person-2", { workspace: true, groups: [], canDecide: false }, "person-1"),
 		});
-		expect(ownWords()).toBeDisabled();
-		expect(comment()).toHaveAttribute("placeholder", "Add a comment, or ask a question back");
+		expect(screen.queryByPlaceholderText("Answer in your own words, or add a comment")).toBeNull();
+		expect(comment()).toHaveAttribute("placeholder", "Ask the owner's agent a question");
 		expect(screen.queryByRole("textbox", { name: "Your answer" })).toBeNull();
 	});
 

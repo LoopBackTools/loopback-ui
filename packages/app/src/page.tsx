@@ -14,7 +14,8 @@ export const InAppContext = createContext(false);
 
 /**
  * A page off the inbox: a heading, what it's for, and its sections. Inside the app it is a card on
- * the canvas beside the list, as an ask is; alone, it has the wordmark above it and a way back.
+ * the canvas beside the list, as an ask is; alone, it has the wordmark above it and a way back. A
+ * page whose content heads itself, as a group's does with its step back and its name, has no title.
  */
 export function Page({
 	back,
@@ -24,21 +25,34 @@ export function Page({
 }: {
 	/** The way back, for a page drawn alone: inside the app, the list beside it is the way back. */
 	readonly back: { readonly to: string; readonly label: string };
-	readonly title: string;
+	/** The page's heading; none where what goes under it heads itself. */
+	readonly title?: string;
 	readonly description?: string;
-	readonly children: ReactNode;
+	/**
+	 * What goes under the heading. Whatever is passed is drawn, `null` too; a page given none at all,
+	 * as one whose description says everything, ends at its description.
+	 */
+	readonly children?: ReactNode;
 }) {
 	const body = (
 		<>
-			<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
-				{title}
-			</h1>
+			{title === undefined ? null : (
+				<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
+					{title}
+				</h1>
+			)}
 			{description === undefined ? null : (
 				<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3 md:text-[17px] md:leading-7">
 					{description}
 				</p>
 			)}
-			<div className="flex flex-col pt-6">{children}</div>
+			{children === undefined ? null : (
+				<div
+					className={`flex flex-col ${title === undefined && description === undefined ? "" : "pt-6"}`}
+				>
+					{children}
+				</div>
+			)}
 		</>
 	);
 

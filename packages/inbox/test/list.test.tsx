@@ -377,6 +377,39 @@ describe("the sections", () => {
 
 const waiting = (id: string) => ask(id, "awaiting_agent");
 
+/** Zane's ask, shared with the workspace for the reader to see and ask back: it waits on Zane. */
+const zanes = (id: string, more: Partial<QuestionAsk> = {}): QuestionAsk => ({
+	...ask(id, "awaiting_human"),
+	owner: "zane",
+	...stamped("zane", { workspace: true, groups: [], canDecide: false }, "person-1"),
+	raisedBy: { id: "zane", name: "Zane" },
+	project: "billing-api",
+	waiting: true,
+	...more,
+});
+
+describe("an ask that waits on someone else", () => {
+	it("names whose agent asked, and whose answer it waits for, never that an agent waits on you", () => {
+		show([zanes("s1")], []);
+		const listed = row("Question s1?");
+		expect(listed).toHaveTextContent(/^Question s1\?Zane's agent · billing-api · /);
+		expect(within(listed).getByText("Waiting for Zane")).toBeVisible();
+		expect(within(listed).queryByText("Agent waiting")).toBeNull();
+	});
+
+	it("says Blocking where the agent said what blocks it, as the owner sees it", () => {
+		show([zanes("s1", { blocking: "creating the production database" })], []);
+		expect(within(row("Question s1?")).getByText("Blocking")).toBeVisible();
+		expect(within(row("Question s1?")).queryByText(/Waiting for|Agent waiting/)).toBeNull();
+	});
+
+	it("keeps the person's own asks as they were: no byline, and Agent waiting", () => {
+		show([{ ...ask("mine", "awaiting_human"), waiting: true }], []);
+		expect(row("Question mine?")).toHaveTextContent(/^Question mine\?loopback · /);
+		expect(within(row("Question mine?")).getByText("Agent waiting")).toBeVisible();
+	});
+});
+
 describe("which project an ask is from", () => {
 	it("stands apart in each row, in the body's colour and a weight above the grey of when", () => {
 		show([ask("open", "awaiting_human")], []);
@@ -384,6 +417,31 @@ describe("which project an ask is from", () => {
 		expect(project).toHaveClass("font-medium", "text-(--loopback-body)");
 		expect(project.parentElement).toHaveClass("text-kumo-subtle");
 		expect(project.parentElement?.textContent).toMatch(/^loopback · /);
+	});
+
+	it("never breaks a long one: it keeps to one line, cut short with an ellipsis, its name whole in a title", () => {
+		show([{ ...ask("open", "awaiting_human"), project: "billing-api-gateway-service" }], []);
+		const project = within(row("Question open?")).getByText("billing-api-gateway-service");
+		expect(project).toHaveAttribute("title", "billing-api-gateway-service");
+		// One line, the end cut off with an ellipsis where the row can't hold it all.
+		expect(project).toHaveClass("min-w-0", "truncate");
+		// The meta is a line of its own pieces, none of which wraps.
+		expect(project.parentElement).toHaveClass("flex", "min-w-0", "whitespace-nowrap");
+	});
+
+	it("names an unseen character in the title as the row draws it, by its code point", () => {
+		show([{ ...ask("open", "awaiting_human"), project: "billing\u2067-api" }], []);
+		expect(within(row("Question open?")).getByTitle("billingU+2067-api")).toBeVisible();
+	});
+});
+
+describe("a row's meta and what it says of the agent", () => {
+	it("share a line where they fit, and the chip takes the line under the meta where they don't", () => {
+		show([zanes("s1")], []);
+		const meta = within(row("Question s1?")).getByText("billing-api").parentElement;
+		const line = meta?.parentElement;
+		expect(line).toHaveClass("flex", "flex-wrap", "justify-between");
+		expect(within(line ?? document.body).getByText(/^Waiting for /)).toBeVisible();
 	});
 });
 
@@ -442,6 +500,28 @@ describe("the rail", () => {
 			{ wrapper: Host },
 		);
 		expect(screen.getAllByRole("link")).toHaveLength(1);
+	});
+
+	it("draws what waits on others after the person's turn, apart, and says whose answer it waits for", async () => {
+		const user = userEvent.setup();
+
+		const { container } = render(
+			<AskRail
+				inbox={inbox([zanes("s1"), { ...ask("mine", "awaiting_human"), waiting: true }], [])}
+				selected={null}
+			/>,
+			{ wrapper: Host },
+		);
+
+		expect(screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
+			"Question mine?",
+			"Question s1?",
+		]);
+		expect(container.querySelectorAll("nav hr")).toHaveLength(1);
+		await user.hover(screen.getByRole("link", { name: "Question s1?" }));
+		expect(await screen.findByText(/Zane's agent · billing-api · /)).toBeVisible();
+		expect(screen.getByText("Waiting for Zane")).toBeVisible();
+		expect(screen.queryByText("Agent waiting")).toBeNull();
 	});
 
 	it("draws an update in the rail's one group, with no divider", () => {

@@ -34,7 +34,7 @@ import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { safeNext } from "./paths.ts";
 import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
-import { SignInAgainPrompt } from "./sign-in-again.tsx";
+import { SignInAgainPrompt, useSignInAgain } from "./sign-in-again.tsx";
 import { signedOut } from "./sign-out.ts";
 
 function Waiting() {
@@ -403,9 +403,10 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	function Shell(opened: Opened) {
 		const signedIn = useSignedInHere();
 		const client = useClient(opened.workspace);
+		const signInAgain = useSignInAgain();
 
 		return (
-			<InboxProvider client={client}>
+			<InboxProvider client={client} signInAgain={signInAgain}>
 				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
 					<Beside {...opened} />
 				</PersonOnly>

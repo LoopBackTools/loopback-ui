@@ -741,8 +741,7 @@ describe("its dock", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("offers a colleague no move: a permission prompt is shared with them to see, and Ask back is refused", async () => {
-		const user = userEvent.setup();
+	it("offers a colleague no move: a permission prompt is shared with them to see", async () => {
 		reader = ME;
 		show({
 			...deploy,
@@ -751,14 +750,13 @@ describe("its dock", () => {
 			raisedBy: BEA,
 		});
 		expect(await screen.findByText("wrangler deploy --env production")).toBeVisible();
-		await waitFor(() => expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull());
+		// The dock is one line saying who can answer: no box and no move, so no ask back to refuse.
+		expect(await screen.findByText(`Only ${BEA.name} can answer this.`)).toBeVisible();
+		expect(screen.queryByRole("button", { name: /Allow/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Deny/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
-		// Words and ⌘↵ send nothing: the server would refuse an ask back with ask.denied.
-		await user.type(screen.getByRole("textbox"), "Not on a Friday");
-		await user.keyboard("{Meta>}{Enter}{/Meta}");
-		expect(screen.getByRole("button", { name: /Ask back/ })).toBeDisabled();
+		expect(screen.queryByRole("button", { name: /Ask back/ })).toBeNull();
+		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(sent).toHaveLength(0);
 	});
 
