@@ -280,6 +280,7 @@ function List({ base }: { readonly base: string }) {
 						<Row
 							key={group.id}
 							roomy
+							oneLine
 							lead={
 								<span
 									aria-hidden
@@ -291,6 +292,7 @@ function List({ base }: { readonly base: string }) {
 							title={
 								<Link
 									to={`${base}/${encodeURIComponent(group.id)}`}
+									title={group.name}
 									className="rounded-md after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-kumo-line"
 								>
 									{group.name}

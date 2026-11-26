@@ -258,6 +258,39 @@ describe("rows and a notice", () => {
 		expect(within(rows[1]!).getByRole("button", { name: "Remove" })).toBeVisible();
 	});
 
+	it("lets what can be done go under a row's name where the row is too narrow, by default", () => {
+		render(
+			<Rows>
+				<Row title="Priya Shah">
+					<Action tone="ghost" size="sm">
+						Remove
+					</Action>
+				</Row>
+			</Rows>,
+		);
+		expect(screen.getByRole("listitem")).toHaveClass("flex-wrap");
+		expect(screen.getByText("Priya Shah")).not.toHaveClass("truncate");
+	});
+
+	it("keeps what can be done on a one-line row's line, its name cut short and named whole", () => {
+		const name = "Maximilian Alexander Featherstonehaugh-Worthington";
+
+		render(
+			<Rows>
+				<Row oneLine title={name}>
+					<Action tone="ghost" size="sm">
+						Remove
+					</Action>
+				</Row>
+			</Rows>,
+		);
+		const row = screen.getByRole("listitem");
+		expect(row).toHaveClass("flex-nowrap");
+		expect(row).not.toHaveClass("flex-wrap");
+		expect(screen.getByText(name)).toHaveClass("truncate");
+		expect(screen.getByText(name)).toHaveAttribute("title", name);
+	});
+
 	it("asks something of the person in a card named for what it asks", () => {
 		render(
 			<Notice

@@ -132,6 +132,18 @@ describe("the Groups list", () => {
 		);
 	});
 
+	it("keeps each group's way in on its row's line, however narrow, cutting a long name short", async () => {
+		open(space({ role: "owner", groups: [BACKEND, DESIGN] }));
+
+		const backend = await screen.findByRole("link", { name: /Backend/ });
+		const row = backend.closest("li");
+		expect(row).toHaveClass("flex-nowrap");
+		expect(row).not.toHaveClass("flex-wrap");
+		expect(backend).toHaveAttribute("title", "Backend");
+		expect(backend.parentElement).toHaveClass("truncate");
+		expect(rows()).toHaveLength(2);
+	});
+
 	it("Find a group filters", async () => {
 		const user = userEvent.setup();
 		open(space({ role: "owner", groups: [BACKEND, DESIGN] }));

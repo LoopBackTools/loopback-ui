@@ -84,6 +84,7 @@ export function AddPeople({
 								<li key={person.id} className="flex h-[52px] items-center gap-3 rounded-lg px-3">
 									<Avatar name={person.name} you={false} />
 									<span
+										title={person.name ?? person.id}
 										className={`min-w-0 flex-1 truncate text-[16px] leading-[22px] ${
 											added ? "text-kumo-subtle" : "text-kumo-default"
 										}`}

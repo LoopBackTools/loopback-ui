@@ -137,7 +137,9 @@
   change that hangs on it.
 - `Page`'s `title` is optional, for a page whose content heads itself, and `Page` draws whatever
   children are passed, `null` too, ending at its description only where none are. `Row` takes
-  `roomy`, for taller rows.
+  `roomy`, for taller rows, and `oneLine`, which keeps what can be done on the row's line however
+  narrow, cutting a long name short: a group's people and the Groups list keep Remove and the way in
+  beside each name on a phone.
 - While Loopback says its core is on its way (`core.retry_later`), whoami is asked again for as long
   as the page holds it, as long after each refusal as its `Retry-After` asks (the client's
   `retryAfter`), never sooner than half a second, and with none, backing off to at most 10 seconds

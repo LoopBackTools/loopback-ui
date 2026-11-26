@@ -225,6 +225,30 @@ describe("a group's page", () => {
 		);
 	});
 
+	it("keeps each person's Remove on their row's line, however narrow, cutting a long name short", async () => {
+		open(space({ role: "owner", group: DESIGN }));
+
+		await screen.findByRole("heading", { level: 2, name: "Design" });
+		const lena = rowOf("Lena Fischer");
+		// jsdom lays nothing out: the row is one line that never wraps, and its name is cut short.
+		expect(lena).toHaveClass("flex-nowrap");
+		expect(lena).not.toHaveClass("flex-wrap");
+		expect(within(lena).getByText("Lena Fischer")).toHaveClass("truncate");
+		expect(within(lena).getByText("Lena Fischer")).toHaveAttribute("title", "Lena Fischer");
+		expect(removeIn(lena)).toBeVisible();
+	});
+
+	it("names each person whole in the Add people picker, where a long name is cut short", async () => {
+		const user = userEvent.setup();
+		open(space({ role: "owner", group: DESIGN }));
+
+		await user.click(await screen.findByRole("button", { name: "Add people" }));
+		const picker = screen.getByRole("group", { name: "Add people" });
+		const tom = within(picker).getByText("Tom Okafor");
+		expect(tom).toHaveClass("truncate");
+		expect(tom).toHaveAttribute("title", "Tom Okafor");
+	});
+
 	it("Remove takes someone out", async () => {
 		const user = userEvent.setup();
 		const held = space({ role: "owner", group: DESIGN });

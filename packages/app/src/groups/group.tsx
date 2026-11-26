@@ -316,6 +316,7 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 						{rows.map((member) => (
 							<Row
 								key={member}
+								oneLine
 								lead={<Avatar name={byId.get(member)?.name} you={false} size="md" />}
 								title={nameOf(member) ?? "Left the workspace"}
 							>

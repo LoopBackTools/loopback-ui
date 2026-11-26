@@ -123,7 +123,9 @@ The parts the app's own pages are drawn with, for a deployment's pages to look a
   the heading, as a switch is (`actionAt: "heading"`).
 - `Rows` and `Row`: things of one kind, one to a row, each with what leads it (an `Avatar`, an
   `IconTile`), its name, a line about it, and what can be done to it. A `roomy` row stands taller,
-  as the Groups list's do.
+  as the Groups list's do. What can be done goes under the name where a row is too narrow for both,
+  unless it is `oneLine`, as a group's people and the Groups list are: it then stays on the row's
+  line, and a name too long for what is left is cut short with an ellipsis, named whole in its title.
 - `Page` and `Section`: a page off the inbox, its title, what it's for and its parts. A page whose
   content heads itself, as a group's does, gives no `title`. Whatever children are passed are drawn,
   `null` too; a page given none ends at its description.
