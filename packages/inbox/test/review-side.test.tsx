@@ -252,6 +252,7 @@ const space = (open: Array<Ask>): InboxClient => {
 		events: Stream.empty,
 		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		recheck: Effect.void,
 	};
 };
 

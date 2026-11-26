@@ -55,8 +55,9 @@ const question = (
 };
 
 /**
- * A space as a client sees it: its asks, held live, and the replies sent to it. `whoami` is how
- * Loopback says who is reading, `me` at once unless a test says.
+ * A space as a client sees it: its asks, held live, the replies sent to it, and how often it asked
+ * Loopback again which code serves it (`recheck`). `whoami` is how Loopback says who is reading, `me`
+ * at once unless a test says. Once a test has `deployed` an update, a recheck hears it.
  */
 const space = (
 	me: Actor,
@@ -69,6 +70,9 @@ const space = (
 	}),
 ) => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
+	const updates = Effect.runSync(SubscriptionRef.make<Update>(update));
+	let rechecked = 0;
+	let deployed: Update | undefined;
 
 	const state: InboxState = {
 		status: "live",
@@ -99,10 +103,22 @@ const space = (
 		agentSignIn: Effect.die("unused"),
 		events: Stream.empty,
 		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
-		update: Stream.make(update).pipe(Stream.concat(Stream.never)),
+		update: SubscriptionRef.changes(updates),
+		recheck: Effect.suspend(() => {
+			rechecked += 1;
+
+			return deployed === undefined ? Effect.void : SubscriptionRef.set(updates, deployed);
+		}),
 	};
 
-	return { client, replies };
+	return {
+		client,
+		replies,
+		rechecks: () => rechecked,
+		deploy: (to: Update) => {
+			deployed = to;
+		},
+	};
 };
 
 const navigation = (selected: string | null = null) => ({
@@ -1183,5 +1199,107 @@ describe("an inbox Loopback couldn't say who is reading", () => {
 		const first = asked();
 		await user.click(within(bar).getByRole("button", { name: ASK_AGAIN }));
 		await waitFor(() => expect(asked()).toBe(first + 1));
+	});
+});
+
+/** Says the page went online again, as a browser does once its network is back. */
+const online = () => window.dispatchEvent(new Event("online"));
+
+/** Says the window has focus again, as a browser does once the person comes back to it. */
+const focused = () => window.dispatchEvent(new Event("focus"));
+
+/**
+ * The inbox on a client that counts how often it asks Loopback again which code serves it, once
+ * drawn, on a page in view, the page's clock then held.
+ */
+const counting = async () => {
+	const made = space(ADA, [question("q1", "First?", ADA)]);
+	show(made.client, navigation("q1"));
+	await screen.findAllByText("First?");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	return made;
+};
+
+/** Lets a second go by on the page's held clock. */
+const aSecond = () => act(() => vi.advanceTimersByTime(1000));
+
+describe("an inbox coming back into view", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		viewed("visible");
+	});
+
+	it("asks Loopback again, once, as the page comes back into view", async () => {
+		const { rechecks } = await counting();
+		await act(async () => viewed("hidden"));
+		await aSecond();
+		expect(rechecks()).toBe(0);
+		await act(async () => viewed("visible"));
+		await aSecond();
+		expect(rechecks()).toBe(1);
+		await aSecond();
+		expect(rechecks()).toBe(1);
+	});
+
+	it("asks Loopback again, once, as the window has focus again", async () => {
+		const { rechecks } = await counting();
+		await act(async () => focused());
+		await aSecond();
+		expect(rechecks()).toBe(1);
+		await aSecond();
+		expect(rechecks()).toBe(1);
+	});
+
+	it("asks Loopback again, once, as the page is online again", async () => {
+		const { rechecks } = await counting();
+		await act(async () => online());
+		await aSecond();
+		expect(rechecks()).toBe(1);
+		await aSecond();
+		expect(rechecks()).toBe(1);
+	});
+
+	it("asks once for a burst of them, as coming back into view and focus come together, and again for the next", async () => {
+		const { rechecks } = await counting();
+		await act(async () => {
+			viewed("visible");
+			focused();
+			online();
+			focused();
+		});
+		await aSecond();
+		expect(rechecks()).toBe(1);
+		await act(async () => focused());
+		await aSecond();
+		expect(rechecks()).toBe(2);
+	});
+
+	it("asks nothing while the page is out of view, nor for a return it left again before asking", async () => {
+		const { rechecks } = await counting();
+		await act(async () => {
+			viewed("hidden");
+			focused();
+			online();
+		});
+		await aSecond();
+		expect(rechecks()).toBe(0);
+		await act(async () => {
+			viewed("visible");
+			viewed("hidden");
+		});
+		await aSecond();
+		expect(rechecks()).toBe(0);
+	});
+
+	it("offers the reload once a recheck hears a later build, with nothing else asked", async () => {
+		const { rechecks, deploy } = await counting();
+		deploy("available");
+		expect(screen.queryByText(UPDATED)).toBeNull();
+		await act(async () => focused());
+		await aSecond();
+		expect(rechecks()).toBe(1);
+		vi.useRealTimers();
+		expect(await screen.findByText(UPDATED)).toBeInTheDocument();
 	});
 });

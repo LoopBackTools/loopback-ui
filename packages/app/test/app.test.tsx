@@ -91,6 +91,7 @@ const clientWith = (
 			Stream.concat(Stream.never),
 		),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		recheck: Effect.void,
 	};
 };
 

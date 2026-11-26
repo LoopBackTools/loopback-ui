@@ -179,6 +179,7 @@ const space = (open: ReadonlyArray<Ask>, wall: Wall | undefined) => {
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(inbox),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		recheck: Effect.void,
 	};
 
 	/** The feeds' next word on whose asks are paused. */

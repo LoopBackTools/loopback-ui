@@ -563,6 +563,8 @@ export const playgroundClient = (
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		// The page is its own Loopback, never deployed under itself: asking again hears nothing new.
+		recheck: Effect.void,
 		// Every list is held whole: there is never a page more to load.
 		more: () => Effect.void,
 		// By name, as the server lists them.

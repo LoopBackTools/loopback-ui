@@ -1,8 +1,9 @@
 import { Banner } from "@cloudflare/kumo";
 import type { Update } from "@loopbacktools/client";
 import { ArrowClockwise } from "@phosphor-icons/react";
+import { Effect } from "effect";
 import { useEffect } from "react";
-import { useUpdate } from "./context.tsx";
+import { useClient, useUpdate } from "./context.tsx";
 import { NoticeMark } from "./mark.tsx";
 import { reloadPage } from "./page.ts";
 
@@ -38,6 +39,45 @@ export const useReloadWhenRequired = (): void => {
 
 		return () => document.removeEventListener("visibilitychange", whenHidden);
 	}, [update]);
+};
+
+/**
+ * How long the page waits once it is back before it asks, in milliseconds: the signs of its coming back
+ * come together (in view, focused, online), and each one starts the wait afresh, so a burst asks once.
+ */
+const RECHECK_AFTER = 300;
+
+/**
+ * Asks Loopback again which code serves it (`recheck`) as the page comes back: into view, its window
+ * focused again, or online again. A page out of view or offline may have missed the server's word of a
+ * deploy, and may ask the server nothing else for a while. It asks once for each burst of those, a
+ * moment after the last, and never while the page is out of view. The inbox runs it once.
+ */
+export const useRecheckOnReturn = (): void => {
+	const client = useClient();
+	useEffect(() => {
+		let waiting: ReturnType<typeof setTimeout> | undefined;
+
+		const recheck = () => void Effect.runPromiseExit(client.recheck);
+
+		// Going out of view lets go of the wait too: the page asks once it is back.
+		const back = () => {
+			clearTimeout(waiting);
+			waiting =
+				document.visibilityState === "hidden" ? undefined : setTimeout(recheck, RECHECK_AFTER);
+		};
+
+		document.addEventListener("visibilitychange", back);
+		window.addEventListener("focus", back);
+		window.addEventListener("online", back);
+
+		return () => {
+			clearTimeout(waiting);
+			document.removeEventListener("visibilitychange", back);
+			window.removeEventListener("focus", back);
+			window.removeEventListener("online", back);
+		};
+	}, [client]);
 };
 
 /**

@@ -67,6 +67,7 @@ const space = (open: ReadonlyArray<Ask>, paused: InboxState["paused"] = new Map(
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(inbox),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
+		recheck: Effect.void,
 	};
 
 	return {
