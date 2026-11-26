@@ -584,7 +584,7 @@ describe("a live checklist", () => {
 		expect(said).toHaveClass("min-w-0");
 		expect(said.parentElement).toHaveClass("flex-wrap", "min-w-0", "flex-1");
 		const own = screen.getByText(words);
-		expect(own).toHaveClass("min-w-0", "flex-[1_1_12rem]");
+		expect(own).toHaveClass("min-w-0", "flex-[1_1_10rem]");
 		expect(own.parentElement).toBe(said.parentElement);
 	});
 

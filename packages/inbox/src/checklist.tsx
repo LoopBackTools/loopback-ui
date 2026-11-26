@@ -258,12 +258,13 @@ function Item({
 			}`}
 		>
 			<Mark progress={progress} />
-			{/* The words keep 12rem at least, and the detail sits on their right where it fits beside
+			{/* The words keep 10rem at least, and the detail sits on their right where it fits beside
 			    them, and wraps under them where it doesn't: neither squeezes the other to nothing, nor
-			    runs off the card. */}
+			    runs off the card. 10rem leaves a nested item on a phone room for a short
+			    detail ("12 min") beside its words. */}
 			<div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3.5 gap-y-1">
 				<div
-					className={`min-w-0 flex-[1_1_12rem] text-[15px] leading-[22px] md:text-[16px] md:leading-6 ${
+					className={`min-w-0 flex-[1_1_10rem] text-[15px] leading-[22px] md:text-[16px] md:leading-6 ${
 						current ? "text-kumo-strong" : "text-kumo-subtle"
 					}`}
 				>
