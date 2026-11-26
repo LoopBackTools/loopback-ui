@@ -285,6 +285,45 @@ const tripleClickPassage = (words: string) => {
 	});
 };
 
+/**
+ * Selects a list item that holds a comment, as Chrome's triple click does: from its first character to
+ * the very start of the comment drawn under its words, inside it.
+ */
+const tripleClickHolding = (words: string) => {
+	const [first] = findWords(words);
+	const item = first.parentElement?.closest("li");
+
+	if (item === null || item === undefined) {
+		throw new Error(`"${words}" isn't in a list item.`);
+	}
+
+	const card = item.querySelector(":scope > [data-aside]");
+
+	const inCard =
+		card === null ? undefined : document.createTreeWalker(card, NodeFilter.SHOW_TEXT).nextNode();
+
+	const start = document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode();
+
+	const under = inCard?.parentElement;
+
+	if (start === null || under === null || under === undefined) {
+		throw new Error(`No comment under "${words}".`);
+	}
+
+	const range = document.createRange();
+	range.setStart(start, 0);
+	range.setEnd(under, 0);
+	act(() => {
+		const selection = document.getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+	act(() => {
+		document.dispatchEvent(new Event("selectionchange"));
+	});
+};
+
 /** Writes a comment in the composer that is open, and saves it to the draft. */
 const comment = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
 	await user.type(screen.getByRole("textbox", { name: "Comment" }), words);
@@ -450,6 +489,28 @@ describe("commenting on what isn't a block of a review", () => {
 		await comment(user, "This?");
 		await requestChanges(user);
 		expect(lastNote()).toEqual({ on, text: "This?" });
+	});
+
+	it("comments on a list item triple-clicked where a comment is drawn under its words, Inline", async () => {
+		localStorage.setItem("loopback.review.layout", "inline");
+		const user = userEvent.setup();
+		show(explained);
+		selectText("exponential backoff");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Why?");
+		tripleClickHolding("Retry with ");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "All of it?");
+		await requestChanges(user);
+		const reply = sent[0]?.reply;
+
+		expect(reply?.outcome === "changes_requested" ? reply.notes : []).toContainEqual({
+			on: {
+				block: 1,
+				quote: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
+			},
+			text: "All of it?",
+		});
 	});
 
 	it("offers no comment on a selection that runs on from the title into the summary's words", () => {

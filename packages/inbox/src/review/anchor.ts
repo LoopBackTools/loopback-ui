@@ -148,10 +148,11 @@ const wholeWords = (range: Range): Range => {
 const PASSAGE = "p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, dt, dd";
 
 /**
- * `range`, ending where the passage it starts in ends, where it runs past that passage only to the very
- * start of what follows, taking none of its words, as a triple click selects a passage: Chrome ends it
- * at the start of the next element, which may be in another part, or in none. Words the inbox drew
- * beside the passage (`ASIDE`) are none of its own. Otherwise `range` as it is.
+ * `range`, ending where the words of the passage it starts in end, where it runs on past them only to
+ * the very start of what follows, taking nothing of it but what the inbox drew beside them (`ASIDE`), as
+ * a triple click selects a passage: Chrome ends it at the start of the next element, which may be in
+ * another part, in none, or in the comment drawn under a list item's or a cell's words, inside it. A
+ * passage's words end before that comment, or else at its end. Otherwise `range` as it is.
  */
 export const passageOf = (range: Range): Range => {
 	const start = range.startContainer;
@@ -159,12 +160,25 @@ export const passageOf = (range: Range): Range => {
 	const element = start instanceof Element ? start : start.parentElement;
 	const passage = element?.closest(PASSAGE);
 
-	if (passage === null || passage === undefined || passage.contains(range.endContainer)) {
+	if (passage === null || passage === undefined) {
 		return range;
 	}
 
-	const past = document.createRange();
-	past.setStartAfter(passage);
+	// Where the passage's own words end: before a comment drawn inside it, or at its end.
+	const ownEnd = document.createRange();
+	const drawn = passage.querySelector(`:scope > [${ASIDE}]`);
+
+	if (drawn === null) {
+		ownEnd.setStart(passage, passage.childNodes.length);
+	} else {
+		ownEnd.setStartBefore(drawn);
+	}
+
+	if (ownEnd.comparePoint(range.endContainer, range.endOffset) <= 0) {
+		return range;
+	}
+
+	const past = ownEnd.cloneRange();
 	past.setEnd(range.endContainer, range.endOffset);
 	const taken = past.cloneContents();
 
@@ -177,7 +191,7 @@ export const passageOf = (range: Range): Range => {
 	}
 
 	const kept = range.cloneRange();
-	kept.setEnd(passage, passage.childNodes.length);
+	kept.setEnd(ownEnd.startContainer, ownEnd.startOffset);
 
 	return kept;
 };
