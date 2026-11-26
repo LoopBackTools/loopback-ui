@@ -48,7 +48,14 @@ const question = (
 /** A space as a client sees it: its asks, held live, and the replies sent to it. */
 const space = (me: Actor, open: Array<Ask>, update: Update = "none") => {
 	const replies: Array<{ ask: AskRef; reply: Reply }> = [];
-	const state: InboxState = { status: "live", open, recent: [], heard: new Map() };
+
+	const state: InboxState = {
+		status: "live",
+		open,
+		recent: [],
+		heard: new Map(),
+		paused: new Map(),
+	};
 
 	const client: InboxClient = {
 		...noAudience,
@@ -267,6 +274,7 @@ describe("a reply that lands once the person has moved on", () => {
 				open: threeAsks(),
 				recent: [],
 				heard: new Map(),
+				paused: new Map(),
 			}),
 		);
 
@@ -290,6 +298,7 @@ describe("a reply that lands once the person has moved on", () => {
 					open: rest,
 					recent: first === undefined ? [] : [{ ...first, status: "closed" }],
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);
@@ -334,7 +343,13 @@ const fed = (open: Array<Ask>) => {
 	const { client } = space(ADA, open);
 
 	const feed = Effect.runSync(
-		SubscriptionRef.make<InboxState>({ status: "live", open, recent: [], heard: new Map() }),
+		SubscriptionRef.make<InboxState>({
+			status: "live",
+			open,
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		}),
 	);
 
 	const moves: Array<string | null> = [];
@@ -358,6 +373,7 @@ const fed = (open: Array<Ask>) => {
 					open: state.open,
 					recent: state.recent,
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);
@@ -391,7 +407,7 @@ describe("the ask the inbox shows by itself, with nothing picked", () => {
 
 		await hear({ open: [question("q0", "Newest?", ADA), first, second], recent: [] });
 		expect(
-			within(screen.getByRole("navigation", { name: "Asks" })).getByText("Newest?"),
+			within(screen.getByRole("navigation", { name: "Threads" })).getByText("Newest?"),
 		).toBeVisible();
 		expect(onScreen()).toHaveTextContent("First?");
 		expect(moves).toEqual([]);
@@ -462,7 +478,7 @@ describe("the list beside the ask", () => {
 
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
 		expect(screen.queryByRole("heading", { name: /Your turn/ })).toBeNull();
-		const asks = screen.getByRole("navigation", { name: "Asks" });
+		const asks = screen.getByRole("navigation", { name: "Threads" });
 		expect(within(asks).getByRole("link", { name: "First?" })).toHaveAttribute(
 			"href",
 			"/w/acme/asks/q1",
@@ -625,7 +641,7 @@ describe("a space several people's agents ask in", () => {
 		]);
 
 		show(client, navigation());
-		const asks = await screen.findByRole("navigation", { name: "Asks" });
+		const asks = await screen.findByRole("navigation", { name: "Threads" });
 		await within(asks).findByText("Bea's agent asks?");
 
 		await user.click(screen.getByRole("tab", { name: "My agents'" }));
@@ -659,11 +675,11 @@ describe("switching spaces", () => {
 		);
 
 		const { rerender } = render(view(acme.client));
-		const asks = await screen.findByRole("navigation", { name: "Asks" });
+		const asks = await screen.findByRole("navigation", { name: "Threads" });
 		await within(asks).findByText("Acme's ask?");
 
 		rerender(view(globex.client));
-		await within(await screen.findByRole("navigation", { name: "Asks" })).findByText(
+		await within(await screen.findByRole("navigation", { name: "Threads" })).findByText(
 			"Globex's ask?",
 		);
 		expect(screen.queryByText("Acme's ask?")).toBeNull();

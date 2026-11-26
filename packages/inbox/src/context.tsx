@@ -125,6 +125,47 @@ export const ShownAsk = createContext<KnownAsk | null>(null);
 export const TellAsk = createContext<(ask: Ask) => void>(() => {});
 
 /**
+ * Takes the person back to the inbox's home once they have put the ask on screen away, snoozed or
+ * archived, and Loopback has it, as `Inbox` keeps it: through the host's navigation, as the phone's
+ * way back goes, the ask put away kept from opening there by itself. Outside an `Inbox`, nothing takes
+ * it.
+ */
+export const PutAway = createContext<() => void>(() => {});
+
+/**
+ * What an ask says in place of its moves while it is paused (`InboxState.paused`), as at a plan's limit:
+ * Loopback takes no move on one, the person's or an agent's, so the inbox offers none, a snooze or an
+ * archive among them, nor says that an agent waits. It otherwise reads and is searched as ever. What the
+ * person wrote, picked or commented is kept for when it carries on, and a question's choices can't be
+ * picked meanwhile. Which asks are paused is the feeds' to say; a host gives its own words for the
+ * person's.
+ */
+export interface Walled {
+	/** The words, such as a host's on the limit, its plan and when it resets, drawn as given. */
+	readonly line: string;
+	/**
+	 * The host's way to subscribe, behind a Subscribe button: the host opens its own dialog from it.
+	 * Without it, as for someone who isn't an owner, the line stands alone.
+	 */
+	readonly onSubscribe?: () => void;
+}
+
+/**
+ * The wall over the open ask, while it is paused (`useWallOver`): its dock's box and moves give way to
+ * its line, ⌘↵ presses nothing, and nothing is sent. `null` where there is none, as outside an ask.
+ */
+export const WalledContext = createContext<Walled | null>(null);
+
+/** The wall over an ask, as `Inbox` draws one over each that is paused: none outside an `Inbox`. */
+export const WallsContext = createContext<(ask: Pick<Ask, "owner">) => Walled | null>(() => null);
+
+/**
+ * The wall over an ask while it is paused: it offers no snooze or archive, and nothing says an agent
+ * waits on it (`useWaiting`), where it is open or in the list. `null` while it carries on.
+ */
+export const useWallOver = (ask: Pick<Ask, "owner">): Walled | null => use(WallsContext)(ask);
+
+/**
  * Whether the agent's last turn took the person's focus with the view it drew afresh, and put it
  * nowhere they chose, as `AskDetail` keeps it: until they click or focus something, a key typed then
  * is no answer of theirs (a digit picks no choice). `current` is read as a key comes.

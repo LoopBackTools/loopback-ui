@@ -1,6 +1,7 @@
 import type { Actor, Ask, Audience } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WallsContext } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, stamped } from "./host.tsx";
 
@@ -169,6 +170,32 @@ for (const [width, narrow] of [
 				expect(screen.queryByPlaceholderText(/ask a question back/)).toBeNull();
 				expect(moves(ALL)).toEqual([]);
 				expect(screen.queryByRole("button", { name: /Ask back|Dismiss|Send/ })).toBeNull();
+			});
+		}
+
+		for (const [kind, make] of Object.entries({
+			...HOOKS,
+			"update no agent follows": () => update(false),
+		})) {
+			it(`while Priya's asks are paused, the wall's line stands in for who can answer (${kind})`, async () => {
+				const ask = make();
+
+				const tree = (line: string | null) => (
+					<Host>
+						<WallsContext value={() => (line === null ? null : { line })}>
+							<AskDetail ask={ask} />
+						</WallsContext>
+					</Host>
+				);
+
+				// Once Loopback says who is reading, the one line; then the pause comes.
+				const view = render(tree(null));
+				expect(await screen.findByText("Only Priya can answer this.")).toBeVisible();
+				view.rerender(tree("Paused until 15:00."));
+				expect(screen.getByText("Paused until 15:00.")).toBeVisible();
+				expect(screen.queryByText("Only Priya can answer this.")).toBeNull();
+				expect(screen.queryByRole("textbox")).toBeNull();
+				expect(moves(ALL)).toEqual([]);
 			});
 		}
 

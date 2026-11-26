@@ -10,6 +10,7 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	Keyless,
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
@@ -21,7 +22,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
-import { Commented, dockAside, useVerdicts } from "./review.tsx";
+import { Commented, dockAside, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
 /**
@@ -268,39 +269,36 @@ function Written({
 
 /**
  * The reply docked over a plan, as D7B-0 draws it: the box, then Approve with the mode Claude Code
- * works in after it beside it, Keep planning, Ask back and Dismiss. Approve is the main move, with
- * ⌘↵, until a comment, a reply or words in the box are drafted, when Keep planning is, as A48-0 does
- * for Request changes. Keep planning asks for changes: the plan's next round.
+ * works in after it beside it, Keep planning, Ask back and Dismiss, always in that order. Approve is the
+ * main move, with ⌘↵, until a comment or a reply is drafted, when Keep planning is, as Request changes is
+ * on a review; words in the box leave the keys pressing neither, which is said. Keep planning asks for changes: the plan's next round.
  */
 function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
-	const verdicts = useVerdicts(props, { box, changes: "Keep planning" });
-	const { sending, busy, changing, requestChanges } = verdicts;
+	const verdicts = useVerdicts(props, { box });
+	const { sending, busy, changing, drafted, keyed, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
 	// theirs only to see, and their dock is one line saying who can answer (`SeeOnlyLine`).
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	const sharee = useSharee(props.ask);
+	// Someone who can't decide asks back with ⌘↵ once they've drafted something to ask, and someone it
+	// is shared with who can ask back does from the first, as on every ask.
+	const asking = mayAskBack && !decide && (drafted || sharee !== null);
+	const keys = { approve, changes: requestChanges };
 	useSendKey(
-		decide
-			? changing
-				? requestChanges
-				: approve
-			: sharee?.canAsk === true
-				? verdicts.askBack
-				: null,
+		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
 	const approveButton = (
 		<SplitButton
-			key="approve"
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
-			keys={!changing}
+			keys={keyed === "approve"}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={approve}
@@ -317,9 +315,8 @@ function PlanDock(props: VerdictDockProps) {
 
 	const keepButton = (
 		<DockButton
-			key="keep"
 			tone={changing ? "primary" : "secondary"}
-			keys={changing}
+			keys={keyed === "changes"}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}
@@ -336,25 +333,32 @@ function PlanDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={
-				sharee === null ? dockAside({ ...props, count: verdicts.count }) : answersThis(sharee.owner)
-			}
+			{...dockAside({ ...props, count: verdicts.count })}
+			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
-				<DockField
-					ref={box}
-					label="Comment on the plan"
-					placeholder={
-						sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
-					}
-					value={draft.draft.comment}
-					onChange={draft.comment}
-					disabled={busy}
-				/>
+				<>
+					<DockField
+						ref={box}
+						label="Comment on the plan"
+						placeholder={
+							sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+						}
+						value={draft.draft.comment}
+						onChange={draft.comment}
+						disabled={busy}
+					/>
+					<Keyless said={decide && keyed === null && mode !== "phone"} />
+				</>
 			}
 		>
-			{!decide ? null : changing ? [keepButton, approveButton] : [approveButton, keepButton]}
+			{decide ? (
+				<>
+					{approveButton}
+					{keepButton}
+				</>
+			) : null}
 			<AskBackButton
-				main={sharee?.canAsk === true}
+				main={asking}
 				loading={sending === "ask"}
 				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}

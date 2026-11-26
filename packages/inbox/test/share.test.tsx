@@ -190,6 +190,7 @@ const live = (open: Array<QuestionAsk>, recent: Array<QuestionAsk> = []): InboxS
 	open,
 	recent,
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** The inbox, with the ask the person opens kept as a host keeps it. */

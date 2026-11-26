@@ -11,6 +11,7 @@ import type {
 	Approved,
 	Block,
 	ChangesRequested,
+	FollowUp,
 	NoteTree,
 	PermissionMode,
 	ReplyBody,
@@ -40,11 +41,13 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	Keyless,
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
 	useSendKey,
 } from "../dock.tsx";
+import type { DockAside } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { usePageDraft } from "../drafts.ts";
@@ -52,7 +55,8 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import { useMe, useMoves, useSharee } from "../people.tsx";
-import { ASIDE, blockName, quoteIn, timeLabel } from "../review/anchor.ts";
+import { ASIDE, blockName, lineOf, linesIn, quoteIn, timeLabel } from "../review/anchor.ts";
+import type { PickedLines } from "../review/anchor.ts";
 import { cameBack } from "../review/came-back.tsx";
 import {
 	CommentsButton,
@@ -66,7 +70,9 @@ import {
 	RoundHeading,
 } from "../review/comments.tsx";
 import type { Placed } from "../review/comments.tsx";
-import { approvalProblem, useReviewDraft, verdictOf } from "../review/draft.ts";
+import { useReviewDraft, verdictOf } from "../review/draft.ts";
+import { isSaid, onProblem, placeKey, shownOn } from "../review/place.ts";
+import type { On } from "../review/place.ts";
 import {
 	ComposingContext,
 	DroppedNotice,
@@ -134,10 +140,14 @@ function MomentButton({
 	);
 }
 
-/** Words the person selected in a markdown block, and where beside them to offer a comment. */
+/**
+ * What the person selected in a part of the review, the words of one or the lines of code or a diff,
+ * and where beside it to offer a comment.
+ */
 interface Offer {
-	readonly block: number;
-	readonly quote: string;
+	/** The part it is in, as `placeKey` marks it. */
+	readonly place: string;
+	readonly on: { readonly quote: string } | { readonly lines: PickedLines };
 	readonly left: number;
 	readonly top: number;
 }
@@ -155,8 +165,8 @@ const lastLineOf = (range: Range): DOMRect | undefined => {
 };
 
 /**
- * The words the person selects in a markdown block of a review, with where beside them to offer a
- * comment on them; `null` while nothing is selected there. Only while `live`.
+ * What the person selects in a block of a review, words in markdown or lines of code or a diff, with
+ * where beside it to offer a comment on it; `null` while nothing is selected there. Only while `live`.
  */
 const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] => {
 	const [offer, setOffer] = useState<Offer | null>(null);
@@ -171,8 +181,8 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			was === next ||
 			(was !== null &&
 				next !== null &&
-				was.block === next.block &&
-				was.quote === next.quote &&
+				was.place === next.place &&
+				JSON.stringify(was.on) === JSON.stringify(next.on) &&
 				was.left === next.left &&
 				was.top === next.top);
 
@@ -202,13 +212,16 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			const start = range.startContainer;
 
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-			const host = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
-				"[data-quotable]",
-			);
+			const at = start instanceof Element ? start : start.parentElement;
+			const inCode = lineOf(start) !== null;
 
-			const quote = host === null || host === undefined ? undefined : quoteIn(host, selection);
+			const host = at?.closest<HTMLElement>(inCode ? "[data-block]" : "[data-quotable]") ?? null;
 
-			if (host === null || host === undefined || quote === undefined) {
+			const lines = host === null || !inCode ? undefined : linesIn(host, selection);
+			const quote = host === null || inCode ? undefined : quoteIn(host, selection);
+			const on = lines !== undefined ? { lines } : quote !== undefined ? { quote } : undefined;
+
+			if (host === null || on === undefined) {
 				offerOf(null);
 
 				return;
@@ -217,8 +230,8 @@ const useSelectionOffer = (live: boolean): readonly [Offer | null, () => void] =
 			const box = host.getBoundingClientRect();
 			const line = lastLineOf(range);
 			offerOf({
-				block: Number(host.dataset.quotable),
-				quote,
+				place: host.dataset.block ?? "",
+				on,
 				left:
 					line === undefined ? 0 : Math.max(0, Math.min(line.right - box.left, box.width - 120)),
 				top: line === undefined ? 0 : line.bottom - box.top + 8,
@@ -267,24 +280,44 @@ const filesOf = (block: Block): ReadonlyArray<string> => {
 	return files.length > 1 ? files.map((file) => file.path) : [];
 };
 
-/** A verdict as a reply's body is written: its notes and replies in lists of their own. */
-const bodyOf = (verdict: Approved | ChangesRequested): ReplyBody => {
-	if (verdict.outcome === "approved") {
-		const { notes, ...rest } = verdict;
-		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "approved" }>> = { ...rest };
+/** Which side and file of block `block` lines are on, as a comment on them names it. */
+const sidedIn = (block: Block, side: "old" | "new", file: number) => {
+	const path = filesOf(block)[file];
+	const sided: Types.Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
 
-		if (notes !== undefined) {
-			body.notes = [...notes];
+	if (block.type === "diff") {
+		sided.side = side;
+
+		if (path !== undefined) {
+			sided.file = path;
 		}
-
-		return body;
 	}
 
+	return sided;
+};
+
+/**
+ * The verdict ⌘↵ makes: asking for changes with a comment or a reply drafted, or else approving. With
+ * words in the box, none: they go with either, so which is for a button to say.
+ */
+const keyedOf = (count: number, comment: string | undefined): "approve" | "changes" | null => {
+	if (comment !== undefined) {
+		return null;
+	}
+
+	return count > 0 ? "changes" : "approve";
+};
+
+/** What ⌘↵ does with words in the box: nothing, and nothing of the browser's on a button in focus. */
+export const takeKeys = (): void => {};
+
+/** A verdict, or a question back, as a reply's body is written: its notes and replies in lists of their own. */
+const bodyOf = (verdict: Approved | ChangesRequested | FollowUp): ReplyBody => {
 	const { notes, replies, ...rest } = verdict;
 
-	const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "changes_requested" }>> = {
-		...rest,
-	};
+	const body: Types.Mutable<
+		Extract<ReplyBody, { readonly outcome: "approved" | "changes_requested" | "follow_up" }>
+	> = { ...rest };
 
 	if (notes !== undefined) {
 		body.notes = [...notes];
@@ -336,21 +369,19 @@ export interface VerdictDockProps {
 /**
  * The moves of a dock that sends a verdict on what is drafted: a review's, and a plan's. Each verdict
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
- * was. `changing` says whether anything is drafted to go with a request for changes (a comment, a
- * reply, words in the box), which makes that request the main move, as A48-0 draws it; `count` is how
- * many comments and replies go with it. Ask back sends the box as a question, or with the box empty,
- * goes to it. After a verdict or a dismissal that went, the draft is let go.
+ * was. `changing` says whether a comment or a reply is drafted, which makes asking for changes the main
+ * move, as A48-0 draws it, and `count` how many. Words in the box alone don't, as they go with an approval
+ * as well; `drafted` says whether there is any of these. `keyed` is the verdict ⌘↵ makes, none with words in
+ * the box. Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
+ * box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
-	{ ask, tree, draft, onReplied }: Pick<VerdictDockProps, "ask" | "tree" | "draft" | "onReplied">,
+	{ ask, draft, onReplied }: Pick<VerdictDockProps, "ask" | "draft" | "onReplied">,
 	{
 		box,
-		changes,
 	}: {
-		/** The dock's box, which Ask back takes the person to while it is empty. */
+		/** The dock's box, which Ask back takes the person to while nothing is drafted. */
 		readonly box: RefObject<HTMLTextAreaElement | null>;
-		/** What the dock's request for changes is called: "Request changes", "Keep planning". */
-		readonly changes: string;
 	},
 ) => {
 	// Why the last verdict the person tried can't go is said for as long as the draft is as it was then.
@@ -358,10 +389,11 @@ export const useVerdicts = (
 	const drafted = verdictOf(draft.draft, "changes_requested");
 	const count = (drafted.notes?.length ?? 0) + (drafted.replies?.length ?? 0);
 
-	const decide = (verdict: Approved | ChangesRequested) => {
-		const stopped =
-			(verdict.outcome === "approved" ? approvalProblem(draft.draft, changes) : null) ??
-			verdictProblem(ask.prompt.content, tree, verdict);
+	const decide = (
+		verdict: Approved | ChangesRequested | FollowUp,
+		as: string = verdict.outcome,
+	) => {
+		const stopped = verdictProblem(ask.prompt, ask.thread, verdict);
 
 		if (stopped !== null) {
 			refuse(stopped);
@@ -369,7 +401,7 @@ export const useVerdicts = (
 			return;
 		}
 
-		void send(verdict.outcome, bodyOf(verdict)).then((went) => {
+		void send(as, bodyOf(verdict)).then((went) => {
 			if (went) {
 				draft.clear();
 			}
@@ -380,28 +412,22 @@ export const useVerdicts = (
 		sending,
 		busy: sending !== null,
 		error,
-		/** Whether the box has words to ask back with. */
-		worded: drafted.comment !== undefined,
-		changing: count > 0 || drafted.comment !== undefined,
+		changing: count > 0,
+		drafted: count > 0 || drafted.comment !== undefined,
+		keyed: keyedOf(count, drafted.comment),
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
 			decide({ ...verdictOf(draft.draft, "approved"), ...extra }),
 		requestChanges: () => decide(verdictOf(draft.draft, "changes_requested")),
 		askBack: () => {
-			const words = draft.draft.comment.trim();
-
-			if (words === "") {
+			if (count === 0 && drafted.comment === undefined) {
 				box.current?.focus();
 
 				return;
 			}
 
-			void send("ask", { outcome: "follow_up", question: words }).then((went) => {
-				if (went) {
-					draft.comment("");
-				}
-			});
+			decide(verdictOf(draft.draft, "follow_up"), "ask");
 		},
 		dismiss: () =>
 			void send("dismiss", { outcome: "dismissed" }).then((went) => {
@@ -413,9 +439,10 @@ export const useVerdicts = (
 };
 
 /**
- * What the dock says on the left of its moves: what goes with the verdict ("2 comments"); in Side,
- * with nothing drafted, the comments still open ("2 open comments", B6C-0). A phone's has "2 comments"
- * as the way to the review's comments, in their sheet (ASS-0).
+ * What the dock says on the left of its moves (`Dock`'s `aside`): what goes with the verdict ("2
+ * comments"); in Side, with nothing drafted, the comments still open ("2 open comments", B6C-0). A
+ * phone's has "2 comments" there as the way to the review's comments, in their sheet (ASS-0), which
+ * stays while the workspace is walled (`Dock`'s `comments`).
  */
 export const dockAside = ({
 	mode,
@@ -425,55 +452,54 @@ export const dockAside = ({
 	count,
 }: Pick<VerdictDockProps, "mode" | "tree" | "comments" | "onComments"> & {
 	readonly count: number;
-}): ReactNode => {
+}): DockAside => {
 	const open = tree.open.length;
 
 	if (mode === "phone") {
-		return comments === 0 ? null : <CommentsButton count={comments} onClick={onComments} />;
+		return comments === 0
+			? {}
+			: { comments: <CommentsButton count={comments} onClick={onComments} /> };
 	}
 
 	if (count > 0) {
-		return count === 1 ? "1 comment" : `${count} comments`;
+		return { aside: count === 1 ? "1 comment" : `${count} comments` };
 	}
 
 	if (mode === "side" && open > 0) {
-		return open === 1 ? "1 open comment" : `${open} open comments`;
+		return { aside: open === 1 ? "1 open comment" : `${open} open comments` };
 	}
 
-	return null;
+	return {};
 };
 
 /**
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
- * then Request changes and Approve, Ask back and Dismiss. Approve is the main move, with ⌘↵, until
- * the person drafts a comment, a reply or words in the box, when Request changes is, as A48-0 draws
- * it. Someone the review is shared with gives a verdict only where its audience lets them decide,
- * and never dismisses it (`useMoves`).
+ * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
+ * the person. Approve is the main move, with ⌘↵, until they draft a comment or a reply, when Request
+ * changes is, where it stands; words in the box leave the keys pressing neither, which is said. Someone the review is shared with gives a verdict only where its audience
+ * lets them decide, and never dismisses it (`useMoves`).
  */
 function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
-	const verdicts = useVerdicts(props, { box, changes: "Request changes" });
-	const { sending, busy, changing, approve, requestChanges } = verdicts;
+	const verdicts = useVerdicts(props, { box });
+	const { sending, busy, changing, drafted, keyed, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	const sharee = useSharee(props.ask);
+	// Someone who can't give a verdict asks back with ⌘↵ once they've drafted something to ask, and
+	// someone it is shared with who can ask back does from the first, as on every ask.
+	const asking = mayAskBack && !decide && (drafted || sharee !== null);
+	const keys = { approve: () => approve(), changes: requestChanges };
 	useSendKey(
-		decide
-			? changing
-				? requestChanges
-				: approve
-			: sharee?.canAsk === true
-				? verdicts.askBack
-				: null,
+		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
 		busy,
 	);
 
 	const approveButton = (
 		<DockButton
-			key="approve"
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
-			keys={!changing}
+			keys={keyed === "approve"}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={() => approve()}
@@ -484,9 +510,8 @@ function ReviewDock(props: VerdictDockProps) {
 
 	const changesButton = (
 		<DockButton
-			key="changes"
 			tone={changing ? "primary" : "secondary"}
-			keys={changing}
+			keys={keyed === "changes"}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}
@@ -503,25 +528,32 @@ function ReviewDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			aside={
-				sharee === null ? dockAside({ ...props, count: verdicts.count }) : answersThis(sharee.owner)
-			}
+			{...dockAside({ ...props, count: verdicts.count })}
+			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
-				<DockField
-					ref={box}
-					label="Comment on the review"
-					placeholder={
-						sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
-					}
-					value={draft.draft.comment}
-					onChange={draft.comment}
-					disabled={busy}
-				/>
+				<>
+					<DockField
+						ref={box}
+						label="Comment on the review"
+						placeholder={
+							sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+						}
+						value={draft.draft.comment}
+						onChange={draft.comment}
+						disabled={busy}
+					/>
+					<Keyless said={decide && keyed === null && mode !== "phone"} />
+				</>
 			}
 		>
-			{!decide ? null : changing ? [changesButton, approveButton] : [approveButton, changesButton]}
+			{decide ? (
+				<>
+					{approveButton}
+					{changesButton}
+				</>
+			) : null}
 			<AskBackButton
-				main={sharee?.canAsk === true}
+				main={asking}
 				loading={sending === "ask"}
 				disabled={busy || !mayAskBack}
 				onClick={verdicts.askBack}
@@ -537,11 +569,11 @@ function ReviewDock(props: VerdictDockProps) {
  * A review: what the agent wants looked at, its comments, the thread so far, and the moves left.
  *
  * While it is the person's to answer, they comment on any part of it: words they select in markdown
- * (Comment, beside the selection), a line of code or of a diff by its number (Shift for a run of
+ * (Comment, beside the selection), lines of code or of a diff so too, or by a number (Shift for a run of
  * them), a spot on an image (in the smallest region holding it), a moment of a video ("Comment at
  * 0:42"), a node of a diagram, or a whole part from the keyboard. Each anchor is checked against its
  * block before its composer opens, and what stops it shows there. What they write is a draft, kept
- * in this browser until it goes with their verdict, and carried to a new version as far as it fits.
+ * in this browser until it goes with their verdict or Ask back, and carried to a new version as far as it fits.
  *
  * The comments are laid out as the person last chose, with the switch in the card's header:
  *
@@ -684,9 +716,9 @@ export function Commented({
 	const live = ask.status === "awaiting_human";
 	// While it is the agent's move: Dismiss, for a review whose agent has gone.
 	const waitingDock = useWaitingDock(ask, onReplied);
-	// Comments go only with a verdict: someone the review is shared with who can't give one (`useMoves`)
-	// has nothing to comment on, only the dock's box to ask back with, and on a plan, which a hook
-	// opened, not even that: it is theirs only to see, with one line for a dock (`SeeOnlyLine`).
+	// Someone the review is shared with who can't give a verdict (`useMoves`) has nothing to comment on,
+	// only the dock's box to ask back with, and on a plan, which a hook opened, not even that: it is
+	// theirs only to see, with one line for a dock (`SeeOnlyLine`).
 	const { decide } = useMoves(ask);
 	const commenting = live && decide;
 	const snapshotId = useId();
@@ -702,7 +734,7 @@ export function Commented({
 	// another ask and back finds it open; on the next, its words are a draft like any other.
 	const [composingAt, setComposing] = usePageDraft(ask, "composing", keptComposing, null);
 
-	const [problem, setProblem] = useState<{ readonly block: number; readonly text: string } | null>(
+	const [problem, setProblem] = useState<{ readonly place: string; readonly text: string } | null>(
 		null,
 	);
 
@@ -781,16 +813,13 @@ export function Commented({
 	 * Opens a composer on `on`, once its block can take a comment there; else says why, there. `file`
 	 * is the diff's file a pick of lines is in.
 	 */
-	const begin = (on: Anchor, file?: number) => {
-		const block = content[on.block - 1];
-
-		const stopped =
-			block === undefined ? `This review has no block ${on.block}.` : anchorProblem(block, on);
+	const begin = (on: On, file?: number) => {
+		const stopped = onProblem(ask, on);
 
 		leaveComposer();
 
 		if (stopped !== null) {
-			setProblem({ block: on.block, text: stopped });
+			setProblem({ place: placeKey(on), text: stopped });
 
 			return;
 		}
@@ -805,6 +834,25 @@ export function Commented({
 		setComposing(composing);
 	};
 
+	/** A new comment on what the person selected in a block: its words, or its lines of code. */
+	const onSelected = (number: number, block: Block, on: Offer["on"]) => {
+		if ("quote" in on) {
+			begin({ block: number, quote: on.quote });
+
+			return;
+		}
+
+		const { start, end, side, file } = on.lines;
+		const at: Anchor = { block: number, lines: { start, end, ...sidedIn(block, side, file) } };
+		const stopped = anchorProblem(block, at);
+
+		if (stopped === null) {
+			begin(at, file);
+		} else {
+			setProblem({ place: `${number}`, text: stopped });
+		}
+	};
+
 	/**
 	 * A pick of a line: a new comment on it, or with Shift, the open one's lines run on to it, within
 	 * its file. A diff of several files numbers each from its own start, so a run across two would
@@ -813,26 +861,18 @@ export function Commented({
 	const onLine =
 		(number: number, block: Block) =>
 		(line: number, side: "old" | "new", extend: boolean, file: number) => {
-			const path = filesOf(block)[file];
-			const sided: Types.Mutable<Pick<NonNullable<Anchor["lines"]>, "side" | "file">> = {};
-
-			if (block.type === "diff") {
-				sided.side = side;
-
-				if (path !== undefined) {
-					sided.file = path;
-				}
-			}
+			const sided = sidedIn(block, side, file);
 
 			const open =
 				composing === null ? undefined : drafts.find((note) => note.key === composing.key);
 
-			const lines = open?.on.lines;
+			const at = open === undefined ? undefined : shownOn(open.on);
+			const lines = at?.lines;
 
 			if (
 				extend &&
 				open !== undefined &&
-				open.on.block === number &&
+				at?.block === number &&
 				composing?.file === file &&
 				lines !== undefined &&
 				(lines.side ?? "new") === side
@@ -847,7 +887,7 @@ export function Commented({
 				if (stopped === null) {
 					draft.place(open.key, on);
 				} else {
-					setProblem({ block: number, text: stopped });
+					setProblem({ place: `${number}`, text: stopped });
 				}
 
 				return;
@@ -856,12 +896,16 @@ export function Commented({
 			begin({ block: number, lines: { start: line, end: line, ...sided } }, file);
 		};
 
+	/** The comments on the part at `place`, as `placeKey` names it. */
+	const commentsAt = (place: string): ReadonlyArray<Placed> =>
+		comments.filter((comment) => comment.sits && placeKey(comment.on) === place);
+
 	/**
-	 * The comments drawn as open on block `number`: a closed review's are all done, and all drawn as an
-	 * open one is, once opened out.
+	 * The comments drawn as open on the part at `place`: a closed review's are all done, and all drawn as
+	 * an open one is, once opened out.
 	 */
-	const openAt = (number: number): ReadonlyArray<Placed> => {
-		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
+	const openAt = (place: string): ReadonlyArray<Placed> => {
+		const here = commentsAt(place);
 
 		return closed === undefined ? here.filter((comment) => !comment.done) : drawnClosed ? here : [];
 	};
@@ -871,7 +915,11 @@ export function Commented({
 	// is then drawn again only when its marks do, not for each key the person types.
 	const lineKey = JSON.stringify(
 		content.map((_, index) =>
-			openAt(index + 1).flatMap((each) => (each.on.lines === undefined ? [] : [each.on.lines])),
+			openAt(`${index + 1}`).flatMap((each) => {
+				const lines = shownOn(each.on)?.lines;
+
+				return lines === undefined ? [] : [lines];
+			}),
 		),
 	);
 
@@ -924,17 +972,79 @@ export function Commented({
 			</div>
 		);
 
+	/** What draws the comments on words of a part under the passages they are on. */
+	const marksOf = (quoted: ReadonlyArray<Placed>): Pick<BlockHooks, "marks" | "under"> => {
+		if (quoted.length === 0) {
+			return {};
+		}
+
+		const byId = new Map(quoted.map((each) => [each.id, each]));
+
+		return {
+			marks: quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" })),
+			under: (keys: ReadonlyArray<string>, placed: boolean) =>
+				keys.flatMap((key) => {
+					const comment = byId.get(key);
+
+					return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
+				}),
+		};
+	};
+
+	/**
+	 * What is drawn under the part at `place`: why it took no comment there, the comment offered on what
+	 * the person selected in it, the comments on it, and Inline, those resolved.
+	 */
+	const besides = (
+		place: string,
+		under: ReadonlyArray<Placed>,
+		selected: (on: Offer["on"]) => void,
+	): ReactNode => (
+		<>
+			{problem?.place === place ? (
+				<p role="alert" className="flex items-center gap-2 text-[14px] leading-5 text-kumo-default">
+					<WarningCircle aria-hidden size={16} className="shrink-0" />
+					{problem.text}
+				</p>
+			) : null}
+			{offer?.place === place ? (
+				<button
+					type="button"
+					{...{ [ASIDE]: "" }}
+					// Keeps the selection: it is what the comment is on.
+					onMouseDown={(event: MouseEvent) => event.preventDefault()}
+					onClick={() => {
+						selected(offer.on);
+						dropOffer();
+						document.getSelection()?.removeAllRanges();
+					}}
+					style={{ left: offer.left, top: offer.top }}
+					className="absolute z-10 flex h-[34px] items-center gap-1.5 rounded-lg bg-kumo-brand px-3 text-[14px] leading-5 font-semibold text-kumo-inverse shadow-[0_4px_10px_#00000040] hover:bg-kumo-brand-hover"
+				>
+					<ChatText aria-hidden size={16} />
+					Comment
+				</button>
+			) : null}
+			{under.length === 0 ? null : (
+				<div {...{ [ASIDE]: "" }} className="flex flex-col gap-3">
+					{under.map((each) => card(each, false))}
+				</div>
+			)}
+			{mode === "inline" && closed === undefined
+				? folded(commentsAt(place).filter((each) => each.done))
+				: null}
+		</>
+	);
+
 	const blockAt = (block: Block, index: number): ReactNode => {
 		const number = index + 1;
 		const written = asWritten?.(block, number);
 		// Whether its words are drawn, to select and to underline a comment's quote in.
 		const worded = written === undefined && block.type === "markdown";
-		const here = comments.filter((comment) => comment.sits && comment.on.block === number);
-		const open = openAt(number);
+		const open = openAt(`${number}`);
 		const quoted = worded ? open.filter((each) => each.on.quote !== undefined) : [];
 		const under = open.filter((each) => !quoted.includes(each) && onPage(each));
-		const pinned = open.filter((each) => each.on.point !== undefined);
-		const byId = new Map(open.map((each) => [each.id, each]));
+		const pinned = open.filter((each) => shownOn(each.on)?.point !== undefined);
 		const marked = lineMarks[index];
 		const picked = linePicks[index];
 		const hooks: Types.Mutable<BlockHooks> = {};
@@ -943,22 +1053,16 @@ export function Commented({
 			hooks.marked = marked;
 		}
 
-		if (quoted.length !== 0) {
-			hooks.marks = quoted.map((each) => ({ key: each.id, quote: each.on.quote ?? "" }));
-			hooks.under = (keys: ReadonlyArray<string>, placed: boolean) =>
-				keys.flatMap((key) => {
-					const comment = byId.get(key);
-
-					return comment === undefined || !onPage(comment) ? [] : [card(comment, placed)];
-				});
-		}
+		Object.assign(hooks, marksOf(quoted));
 
 		if (pinned.length !== 0) {
-			hooks.pins = pinned.map((each) =>
-				each.on.point === undefined ? null : (
-					<Pin key={each.id} number={pins.get(each.id) ?? 0} mine={each.mine} at={each.on.point} />
-				),
-			);
+			hooks.pins = pinned.map((each) => {
+				const at = shownOn(each.on)?.point;
+
+				return at === undefined ? null : (
+					<Pin key={each.id} number={pins.get(each.id) ?? 0} mine={each.mine} at={at} />
+				);
+			});
 		}
 
 		if (commenting) {
@@ -1009,44 +1113,57 @@ export function Commented({
 						onPick={(seconds) => begin({ block: number, time: seconds })}
 					/>
 				) : null}
-				{problem?.block === number ? (
-					<p
-						role="alert"
-						className="flex items-center gap-2 text-[14px] leading-5 text-kumo-default"
-					>
-						<WarningCircle aria-hidden size={16} className="shrink-0" />
-						{problem.text}
-					</p>
-				) : null}
-				{offer?.block === number ? (
-					<button
-						type="button"
-						{...{ [ASIDE]: "" }}
-						// Keeps the selection: it is what the comment is on.
-						onMouseDown={(event: MouseEvent) => event.preventDefault()}
-						onClick={() => {
-							begin({ block: number, quote: offer.quote });
-							dropOffer();
-							document.getSelection()?.removeAllRanges();
-						}}
-						style={{ left: offer.left, top: offer.top }}
-						className="absolute z-10 flex h-[34px] items-center gap-1.5 rounded-lg bg-kumo-brand px-3 text-[14px] leading-5 font-semibold text-kumo-inverse shadow-[0_4px_10px_#00000040] hover:bg-kumo-brand-hover"
-					>
-						<ChatText aria-hidden size={16} />
-						Comment
-					</button>
-				) : null}
-				{under.length === 0 ? null : (
-					<div {...{ [ASIDE]: "" }} className="flex flex-col gap-3">
-						{under.map((each) => card(each, false))}
-					</div>
-				)}
-				{mode === "inline" && closed === undefined
-					? folded(here.filter((each) => each.done))
-					: null}
+				{besides(`${number}`, under, (on) => onSelected(number, block, on))}
 			</div>
 		);
 	};
+
+	/**
+	 * A part of the review beside its blocks, around what draws it: its title, its summary, or one of the
+	 * agent's messages, whose words take a comment as a block's do.
+	 */
+	const partAt = (
+		whole: On,
+		name: string,
+		marks: boolean,
+		draw: (hooks: Pick<BlockHooks, "marks" | "under">) => ReactNode,
+	): ReactNode => {
+		const place = placeKey(whole);
+		const open = openAt(place);
+		const quoted = marks ? open.filter((each) => each.on.quote !== undefined) : [];
+
+		return (
+			<div
+				data-block={place}
+				{...(commenting ? { "data-quotable": place } : {})}
+				className="relative flex flex-col gap-3"
+			>
+				{commenting ? (
+					<button
+						type="button"
+						{...{ [ASIDE]: "" }}
+						onClick={() => begin(whole)}
+						className={`sr-only focus:not-sr-only ${BLOCK_MOVE}`}
+					>
+						Comment on {name}
+					</button>
+				) : null}
+				{draw(marksOf(quoted))}
+				{besides(
+					place,
+					open.filter((each) => !quoted.includes(each) && onPage(each)),
+					(on) => {
+						if ("quote" in on) {
+							begin({ ...whole, quote: on.quote });
+						}
+					},
+				)}
+			</div>
+		);
+	};
+
+	// A closed review draws no thread, so its comments on the agent's answers are drawn after the rest.
+	const onAnswers = drawnClosed ? comments.filter((each) => each.sits && isSaid(each.on)) : [];
 
 	// Inline, an earlier round's comments whose words the version shown no longer has, by round.
 	const gone = new Map<number, Array<Placed>>();
@@ -1075,6 +1192,13 @@ export function Commented({
 						{closed === undefined ? folded(list.filter((each) => each.done)) : null}
 					</section>
 				));
+
+	const answered =
+		onAnswers.length === 0 ? null : (
+			<section aria-label="Comments on the agent's answers" className="flex flex-col gap-3 pt-6">
+				{onAnswers.map((each) => card(each, false))}
+			</section>
+		);
 
 	// A closed review's round and comments: E40-0's line, its comments' part opening them out on a wide
 	// screen, as Inline's "2 resolved" row does; a phone's, which opens them in their sheet, only says.
@@ -1147,14 +1271,18 @@ export function Commented({
 								? { actions: <LayoutSwitch layout={layout} onChange={setLayout} /> }
 								: {})}
 					/>
-					<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>
-						<Marked text={ask.prompt.title} />
-					</h1>
+					{partAt({ block: "title" }, "the title", false, () => (
+						<h1 className={closed === undefined ? TITLE : CLOSED_TITLE}>
+							<Marked text={ask.prompt.title} />
+						</h1>
+					))}
 					{closed?.reason}
 					{head}
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
-							<Prose text={ask.prompt.summary} className={BODY} />
+							{partAt({ block: "summary" }, "the summary", true, (hooks) => (
+								<Prose text={ask.prompt.summary ?? ""} className={BODY} {...hooks} />
+							))}
 						</div>
 					)}
 				</header>
@@ -1173,6 +1301,7 @@ export function Commented({
 					<>
 						{blocks}
 						{earlier}
+						{answered}
 					</>
 				) : (
 					// E40-0's review as it closed: under its own heading, its round and comments counted
@@ -1190,6 +1319,7 @@ export function Commented({
 						<div className="flex flex-col rounded-xl border border-(--loopback-rule,#ffffff14) px-5 py-5 [--loopback-body:var(--loopback-closed-text,#a1a1a6)] [--text-color-kumo-strong:var(--loopback-closed-strong,#e4e4e7)] md:px-6 md:py-[22px]">
 							{blocks}
 							{earlier}
+							{answered}
 						</div>
 					</section>
 				)}
@@ -1203,6 +1333,7 @@ export function Commented({
 					<Thread
 						ask={ask}
 						notesShown
+						around={(turn) => (words) => partAt({ turn }, "the agent's answer", true, words)}
 						cameBack={(entry) => cameBack({ ask, entry, comments, draft })}
 					/>
 				) : (

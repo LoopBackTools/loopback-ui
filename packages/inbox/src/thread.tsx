@@ -4,10 +4,16 @@ import type { ReactNode } from "react";
 import { isPlan } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
+import type { BlockHooks } from "./content.tsx";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow } from "./hooks.ts";
 import { useMe, whoIs } from "./people.tsx";
+
+/** Draws what is around a message, given what draws its words with the comments on them marked. */
+export type Around = (
+	words: (hooks: Pick<BlockHooks, "marks" | "under">) => ReactNode,
+) => ReactNode;
 
 const SAID = "text-[17px] text-kumo-default [--prose-leading:27px]";
 
@@ -23,6 +29,7 @@ function AgentSaid({
 	now,
 	changed,
 	round,
+	draw,
 	children,
 }: {
 	readonly message: string;
@@ -31,6 +38,8 @@ function AgentSaid({
 	readonly changed: boolean;
 	/** The round of a review the turn sent, if it sent one. */
 	readonly round: number | undefined;
+	/** Draws the message, where something is drawn around it (`Thread`'s `around`). */
+	readonly draw: Around | undefined;
 	readonly children?: ReactNode;
 }) {
 	const when = <span className="font-normal text-kumo-subtle">· {age(at, now)}</span>;
@@ -51,7 +60,11 @@ function AgentSaid({
 					<>The agent answered {when}</>
 				)}
 			</p>
-			{message === "" ? null : <Prose text={message} className={SAID} />}
+			{message === "" ? null : draw === undefined ? (
+				<Prose text={message} className={SAID} />
+			) : (
+				draw((hooks) => <Prose text={message} className={SAID} {...hooks} />)
+			)}
 			{children}
 		</div>
 	);
@@ -126,9 +139,11 @@ const said = (reply: Reply, who: string): Said => {
 		case "cant_do":
 			return withBody(`${who} couldn't do this`, reply.reason);
 		case "read":
-			return { title: `${who} read this` };
+			return withBody(`${who} read this`, reply.comment);
 		case "follow_up":
-			return withBody(`${who} asked`, reply.question);
+			return hasWords(reply.question)
+				? withBody(`${who} asked`, reply.question)
+				: { title: `${who} asked back` };
 		case "dismissed":
 			return { title: `${who} dismissed this` };
 		case "unknown":
@@ -157,10 +172,12 @@ function Turn({
 	entry,
 	now,
 	brought,
+	draw,
 }: {
 	readonly ask: KnownAsk;
 	readonly entry: Entry;
 	readonly now: number;
+	readonly draw: Around | undefined;
 	/** What the agent's turn brought back, beside what it said. */
 	readonly brought: ReactNode;
 }) {
@@ -176,6 +193,7 @@ function Turn({
 				now={now}
 				changed={entry.replaced !== undefined}
 				round={roundSent(ask, entry)}
+				draw={draw}
 			>
 				{brought}
 			</AgentSaid>
@@ -187,11 +205,11 @@ function Turn({
 	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
 }
 
-/** Whether a turn is a request for changes that said nothing beyond its comments. */
+/** Whether a turn is a request for changes, or a question back, that said nothing beyond its comments. */
 const onlyComments = (entry: Entry): boolean =>
 	entry.author === "human" &&
-	entry.reply.outcome === "changes_requested" &&
-	!hasWords(entry.reply.comment);
+	((entry.reply.outcome === "changes_requested" && !hasWords(entry.reply.comment)) ||
+		(entry.reply.outcome === "follow_up" && !hasWords(entry.reply.question)));
 
 /**
  * Whether the person's last turn asked the agent a question back: the one turn after which a board
@@ -206,8 +224,8 @@ const askedBack = (ask: KnownAsk): boolean =>
  * last: a question asked back, then the agent's answer under it, though the answer came with a
  * change to the ask. Then, while the agent owes an answer to a question the person asked back, that
  * it will answer here. Each turn is marked `data-turn`, the latest last, for the ask to open at.
- * Where a review's comments are drawn on it, `notesShown` leaves out a request for changes made of
- * comments alone. `cameBack` says what the agent's latest turn brought back beside its words, a
+ * Where a review's comments are drawn on it, `notesShown` leaves out a request for changes, or a
+ * question back, made of comments alone. `cameBack` says what the agent's latest turn brought back beside its words, a
  * review's comments it moved, in that turn: a turn that only moved them is drawn while it is the
  * latest, and an earlier one says only what it said.
  */
@@ -215,9 +233,12 @@ export function Thread({
 	ask,
 	notesShown = false,
 	cameBack,
+	around,
 }: {
 	readonly ask: KnownAsk;
 	readonly notesShown?: boolean;
+	/** Draws what is around the agent's message at a turn, counting from 1: a review's comments on it. */
+	readonly around?: (turn: number) => Around;
 	/** What an agent's turn brought back, beside what it said: `null` where nothing did. */
 	readonly cameBack?: (entry: AgentEntry) => ReactNode;
 }) {
@@ -247,6 +268,7 @@ export function Thread({
 							entry={entry}
 							now={now}
 							brought={broughtBy(entry)}
+							draw={around?.(ask.thread.indexOf(entry) + 1)}
 						/>
 					))}
 				</div>

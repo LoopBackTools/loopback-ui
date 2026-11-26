@@ -5,15 +5,14 @@ import type { ApiError, Ask } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
-import { useId, useRef, useState } from "react";
-import { waitingOf } from "./asks.ts";
+import { use, useId, useRef, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
-import { useClient } from "./context.tsx";
+import { PutAway, useClient, useWallOver } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { snoozeChoices, untilLabel } from "./time.ts";
-import { WaitingDot } from "./waiting.tsx";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /** The clock the boards draw on Snooze, on its button and in the phone's bar. */
 function Clock({ size, stroke }: { readonly size: number; readonly stroke: number }) {
@@ -116,9 +115,14 @@ interface Moves {
 	readonly wake: () => Promise<boolean>;
 }
 
-/** Snoozes and wakes `ask`: the card shows it snoozed or awake as the inbox's feeds hear of it. */
+/**
+ * Snoozes and wakes `ask`. A snooze that went takes the person back to the inbox's home
+ * (`PutAway`), however they snoozed it; one that failed leaves them on the ask, saying why. A
+ * wake leaves them where they are, the card showing the ask awake as the inbox's feeds hear of it.
+ */
 const useMoves = (ask: KnownAsk): Moves => {
 	const client = useClient();
+	const home = use(PutAway);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
 
@@ -143,7 +147,15 @@ const useMoves = (ask: KnownAsk): Moves => {
 	return {
 		busy,
 		failed,
-		snooze: (until) => run(client.snooze(ask, until.toISOString()), "snoozed"),
+		snooze: async (until) => {
+			const went = await run(client.snooze(ask, until.toISOString()), "snoozed");
+
+			if (went) {
+				home();
+			}
+
+			return went;
+		},
 		wake: () => run(client.wake(ask), "unsnoozed"),
 	};
 };
@@ -504,24 +516,32 @@ function SnoozeSheet({ until, note, moves }: Parts) {
  * Snooze, for the person alone: "Snooze", or "Until Thu 09:00" while the ask is snoozed, which wakes
  * then without a reload. Its menu (a sheet on a phone) offers the board's times, "Pick a date and
  * time", and while an agent waits on the ask the note that it keeps waiting; while the ask is
- * snoozed, Unsnooze first, which wakes it now.
+ * snoozed, Unsnooze first, which wakes it now. Once a snooze goes, the person is back at the inbox's
+ * home: on a phone the list, on a wide screen the list beside whatever the home opens by itself.
  */
 export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
+	const walled = useWallOver(ask) !== null;
 	const wide = useWide();
 	const me = useMe();
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
+	const waiting = useWaiting(ask);
 	const said: Types.Mutable<Pick<Parts, "until" | "note">> = {};
 
 	if (isSnoozed(ask, now) && ask.snoozedUntil !== undefined) {
 		said.until = `Until ${untilLabel(ask.snoozedUntil, new Date(now))}`;
 	}
 
-	if (waitingOf(ask) !== null) {
+	if (waiting !== null) {
 		said.note = `${asker(ask, me)} keeps waiting while it's snoozed.`;
 	}
 
 	const parts: Parts = { ...said, moves };
+
+	// Nothing moves on a walled ask.
+	if (walled) {
+		return null;
+	}
 
 	return wide ? <SnoozeMenu {...parts} /> : <SnoozeSheet {...parts} />;
 }

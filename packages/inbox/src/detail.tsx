@@ -15,7 +15,14 @@ import {
 import type { ReactNode } from "react";
 import { askKey, isPermission, isPlan, turnOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { FocusTaken, ShownAsk, useClient, useNavigation } from "./context.tsx";
+import {
+	FocusTaken,
+	ShownAsk,
+	useClient,
+	useNavigation,
+	useWallOver,
+	WalledContext,
+} from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
@@ -33,7 +40,8 @@ const nothing = () => {};
 
 /**
  * An ask the inbox could not draw, with the moves still open to the person: dismissing it, and, for
- * one sent by a newer version of Loopback than this page, reloading to see it.
+ * one sent by a newer version of Loopback than this page, reloading to see it. While the workspace is
+ * walled (`Walled`), the wall's line, and Subscribe where the host offers it, stand in for Dismiss.
  */
 function CannotShow({
 	ask,
@@ -47,7 +55,8 @@ function CannotShow({
 }) {
 	const { onSelect } = useNavigation();
 	// Dismissed only by someone the ask says may: one of a kind this page can't read may not say.
-	const dismissable = useMoves(ask).dismiss;
+	const dismissable = useMoves(ask).dismiss && ask.status !== "closed";
+	const walled = use(WalledContext);
 	const client = useClient();
 	const [sending, setSending] = useState(false);
 	const [failed, setFailed] = useState<string | null>(null);
@@ -81,7 +90,7 @@ function CannotShow({
 			<Banner
 				variant="error"
 				icon={<WarningCircle />}
-				title="This ask can't be shown"
+				title="This thread can't be shown"
 				description={
 					newer
 						? "It came from a newer version of Loopback than this page. Reload the page to see it."
@@ -97,6 +106,11 @@ function CannotShow({
 					description={failed}
 				/>
 			)}
+			{dismissable && walled !== null ? (
+				<p role="status" className="text-[15px] leading-[22px] text-kumo-default">
+					{walled.line}
+				</p>
+			) : null}
 			<div className="flex gap-2">
 				{newer ? (
 					<Button
@@ -109,7 +123,7 @@ function CannotShow({
 						Reload
 					</Button>
 				) : null}
-				{ask.status === "closed" || !dismissable ? null : (
+				{!dismissable ? null : walled === null ? (
 					<Button
 						className="w-fit"
 						variant="ghost"
@@ -119,6 +133,10 @@ function CannotShow({
 						onClick={() => void dismiss()}
 					>
 						Dismiss
+					</Button>
+				) : walled.onSubscribe === undefined ? null : (
+					<Button className="w-fit" variant="primary" size="lg" onClick={walled.onSubscribe}>
+						Subscribe
 					</Button>
 				)}
 			</div>
@@ -159,18 +177,22 @@ export function AskDetail({
 	/** Called once a reply is sent: the inbox moves on to whatever is next. */
 	readonly onReplied?: () => void;
 }) {
-	if (ask.kind === "unknown") {
-		return <CannotShow ask={ask} onReplied={onReplied} newer />;
-	}
+	const walled = useWallOver(ask);
 
 	return (
-		<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
-			<KeptFailure>
-				<ShownAsk value={ask}>
-					<ByKind ask={ask} onReplied={onReplied} />
-				</ShownAsk>
-			</KeptFailure>
-		</Drawable>
+		<WalledContext value={walled}>
+			{ask.kind === "unknown" ? (
+				<CannotShow ask={ask} onReplied={onReplied} newer />
+			) : (
+				<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
+					<KeptFailure>
+						<ShownAsk value={ask}>
+							<ByKind ask={ask} onReplied={onReplied} />
+						</ShownAsk>
+					</KeptFailure>
+				</Drawable>
+			)}
+		</WalledContext>
 	);
 }
 
@@ -311,9 +333,10 @@ const GAP = 16;
 
 /**
  * Where `scroller` puts the latest message `box` draws in view: the last turn of its thread (marked
- * `data-turn` by `Thread`), its foot just above the dock, or its head at the top where it is taller
- * than the room above the dock, under a phone's bar, which stays over what scrolls. With no thread,
- * the ask itself is the latest: its top.
+ * `data-turn` by `Thread`), with what the person answers it with under it, a question's choices or an
+ * action's steps (`data-answer`). Its foot is just above the dock, or its head at the top where it is
+ * taller than the room above the dock, under a phone's bar, which stays over what scrolls. With no
+ * thread, the ask itself is the latest: its top.
  */
 const latestTop = (box: Element, scroller: HTMLElement): number => {
 	const latest = [...box.querySelectorAll("[data-turn]")].at(-1);
@@ -327,8 +350,9 @@ const latestTop = (box: Element, scroller: HTMLElement): number => {
 	const bar = box.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
 	const top = view.top + bar + GAP;
 	const bottom = Math.min(view.bottom, dock?.top ?? view.bottom) - GAP;
-	const at = latest.getBoundingClientRect();
-	const by = at.height > bottom - top ? at.top - top : at.bottom - bottom;
+	const head = latest.getBoundingClientRect().top;
+	const foot = (box.querySelector("[data-answer]") ?? latest).getBoundingClientRect().bottom;
+	const by = foot - head > bottom - top ? head - top : foot - bottom;
 
 	return Math.max(0, scroller.scrollTop + by);
 };

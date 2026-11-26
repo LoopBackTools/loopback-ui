@@ -1,13 +1,5 @@
 import { contentAt, hasWords } from "@loopbacktools/client";
-import type {
-	Actor,
-	Anchor,
-	Block,
-	NoteNode,
-	NoteTurn,
-	ReviewAsk,
-	Spot,
-} from "@loopbacktools/client";
+import type { Actor, Block, NoteNode, NoteTurn, ReviewAsk, Spot } from "@loopbacktools/client";
 import { createContext, Fragment, use, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { fit } from "../dock.tsx";
@@ -24,6 +16,8 @@ import {
 } from "../people.tsx";
 import { Characters } from "../unseen.tsx";
 import { anchorWords } from "./anchor.ts";
+import { blockAt } from "./place.ts";
+import type { On } from "./place.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 
 /** Where a review's comments sit: beside the card, in a column of their own, or under what each is on. */
@@ -266,7 +260,7 @@ function AnchorLine({
 	focused = false,
 }: {
 	readonly block: Block | undefined;
-	readonly on: Anchor;
+	readonly on: On;
 	readonly number: number | undefined;
 	readonly mine: boolean;
 	readonly focused?: boolean;
@@ -525,7 +519,7 @@ function Composer({
 		>
 			{placed ? null : (
 				<AnchorLine
-					block={ask.prompt.content[note.on.block - 1]}
+					block={blockAt(ask.prompt.content, note.on)}
 					on={note.on}
 					number={number}
 					mine
@@ -635,7 +629,7 @@ function DraftCard({
 	);
 
 	const anchor = placed ? null : (
-		<AnchorLine block={ask.prompt.content[note.on.block - 1]} on={note.on} number={number} mine />
+		<AnchorLine block={blockAt(ask.prompt.content, note.on)} on={note.on} number={number} mine />
 	);
 
 	if (column) {
@@ -664,7 +658,7 @@ function DraftCard({
  * now, with Reply and Resolve at its right, as BGS-0 draws it. In a column, as A48-0 and B6C-0 draw
  * it: Reply and Resolve under its turns, and while the person replies, its box, Resolve beside it,
  * and the card set brighter. Resolve shows once the agent has answered it; what the person writes
- * goes with their verdict. A card that only says what came back on the comment (`still`) has no
+ * goes with their verdict or Ask back. A card that only says what came back on the comment (`still`) has no
  * moves: they are on the comment's own card.
  */
 function SentCard({
@@ -688,7 +682,7 @@ function SentCard({
 	const now = useNow();
 	const [first, ...turns] = note.turns;
 	const author = first?.author === "human" ? first.by : undefined;
-	// A reply goes only with a request for changes: someone who can't give one has nothing to write.
+	// Someone who can't give a verdict has the dock's box to ask back with, and nothing to write here.
 	const { decide } = useMoves(ask);
 	const live = !still && ask.status === "awaiting_human" && decide;
 	const reply = draft.draft.replies.find((each) => each.note === note.id);
@@ -697,7 +691,7 @@ function SentCard({
 	const resolved = reply?.resolved === true;
 	const resolvable = live && note.state === "with_person";
 	// The part as the round the comment was made on showed it, which an earlier round's may not be.
-	const block = (contentAt(ask, note.version) ?? ask.prompt.content)[note.on.block - 1];
+	const block = blockAt(contentAt(ask, note.version) ?? ask.prompt.content, note.on);
 
 	const anchor = placed ? null : (
 		<AnchorLine
@@ -929,7 +923,7 @@ export function DroppedNotice({
 					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the review.`}
 			</p>
 			{notes.map((note) => {
-				const words = anchorWords(ask.prompt.content[note.on.block - 1], note.on);
+				const words = anchorWords(blockAt(ask.prompt.content, note.on), note.on);
 
 				return (
 					<div key={note.key} className="flex flex-col gap-1">

@@ -14,8 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPermission, outcomeOf } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
 import { isString } from "../src/guards.ts";
-import { AskList } from "../src/list.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, List, stamped } from "./host.tsx";
 import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -768,9 +767,10 @@ describe("a closed permission prompt", () => {
 			open: [deploy],
 			recent: [allowed, { ...denied, id: "p-denied" }],
 			heard: new Map(),
+			paused: new Map(),
 		};
 
-		render(<AskList inbox={inbox} selected={null} />, { wrapper: Host });
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
 		expect(within(rowAt(0)).getByLabelText("Permission")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: /Recent/ }));
 		expect(within(rowAt(1)).getByLabelText("Permission")).toBeVisible();

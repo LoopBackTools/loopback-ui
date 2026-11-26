@@ -1,10 +1,12 @@
 import { diffFiles, LIMITS } from "@loopbacktools/client";
-import type { Anchor, Block, Spot } from "@loopbacktools/client";
+import type { Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
 import { isElement, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
+import { isSaid } from "./place.ts";
+import type { On } from "./place.ts";
 
 /** A fraction from 0 to 1, to four places: as finely as a pointer can place a spot. */
 const fraction = (value: number, of: number): number =>
@@ -102,10 +104,50 @@ const wordsIn = (node: Node): string => {
 	return [...node.childNodes].map(wordsIn).join("");
 };
 
+/** Where a text's words are, in the reader's language, where the browser can say. */
+const WORDS =
+	"Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "word" }) : undefined;
+
 /**
- * The words selected in `block`, whitespace as a reader sees it (each run one space, none at the
- * ends), when the selection lies inside the block and nothing the inbox drew beside its words is in
- * it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
+ * The word of `node`'s text that the character at `offset` is in, by where it starts and ends there;
+ * `undefined` where the character is in none, or the node isn't text.
+ */
+const wordAround = (node: Node, offset: number) => {
+	if (node.nodeType !== node.TEXT_NODE) {
+		return undefined;
+	}
+
+	const at = WORDS?.segment(node.textContent ?? "").containing(offset);
+
+	return at?.isWordLike === true
+		? { start: at.index, end: at.index + at.segment.length }
+		: undefined;
+};
+
+/**
+ * `range` with the words it starts and ends inside taken in whole: a drag that starts past the middle
+ * of a word's first letter leaves the letter out, as one that stops short of its last does.
+ */
+const wholeWords = (range: Range): Range => {
+	const whole = range.cloneRange();
+	const first = wordAround(range.startContainer, range.startOffset);
+	const last = wordAround(range.endContainer, range.endOffset - 1);
+
+	if (first !== undefined) {
+		whole.setStart(range.startContainer, first.start);
+	}
+
+	if (last !== undefined) {
+		whole.setEnd(range.endContainer, last.end);
+	}
+
+	return whole;
+};
+
+/**
+ * The words selected in `block`, each whole (`wholeWords`), whitespace as a reader sees it (each run one
+ * space, none at the ends), when the selection lies inside the block and nothing the inbox drew beside
+ * its words is in it, kept to the most a quote may hold (`capped`). `undefined` otherwise. A character that draws
  * nothing, which the block draws as a mark of its code point, is quoted as the character it is, so
  * the quote is the block's own words.
  */
@@ -126,9 +168,99 @@ export const quoteIn = (block: HTMLElement, selection: Selection): string | unde
 		}
 	}
 
-	const words = wordsIn(range.cloneContents()).replaceAll(/\s+/g, " ").trim();
+	const words = wordsIn(wholeWords(range).cloneContents()).replaceAll(/\s+/g, " ").trim();
 
 	return words === "" ? undefined : capped(words);
+};
+
+/** Lines of a code block or a diff, picked: from which to which, on a diff's side, in its nth file. */
+export interface PickedLines {
+	readonly start: number;
+	readonly end: number;
+	readonly side: "old" | "new";
+	readonly file: number;
+}
+
+/** The line of code `node` is in, as its row says it (`data-line`). */
+export const lineOf = (node: Node): HTMLElement | null => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	const element = node instanceof Element ? node : node.parentElement;
+
+	return element?.closest<HTMLElement>("[data-line]") ?? null;
+};
+
+/** The part of `node`'s contents that `range` takes in: empty where it takes in none of them. */
+const partOf = (range: Range, node: Node): Range => {
+	const part = document.createRange();
+	part.selectNodeContents(node);
+
+	if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+		part.setStart(range.startContainer, range.startOffset);
+	}
+
+	if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+		part.setEnd(range.endContainer, range.endOffset);
+	}
+
+	return part;
+};
+
+/**
+ * The lines of code in `block` the selection takes in, where it starts on one and takes in nothing but
+ * lines of one file there. A line it only touches the edge of isn't one of them, as a triple click's
+ * selection touches what follows the line clicked. A comment is on lines of one side, so one that runs
+ * over both a diff's old lines and its new ones is on the new. `undefined` for a selection of anything
+ * else.
+ */
+export const linesIn = (block: HTMLElement, selection: Selection): PickedLines | undefined => {
+	if (selection.rangeCount === 0 || selection.isCollapsed) {
+		return undefined;
+	}
+
+	const range = selection.getRangeAt(0);
+
+	const rows = [...block.querySelectorAll<HTMLElement>("[data-line]")].filter(
+		(row) => partOf(range, row.querySelector("code") ?? row).toString() !== "",
+	);
+
+	const [first] = rows;
+	const last = rows.at(-1);
+
+	if (first === undefined || last === undefined) {
+		return undefined;
+	}
+
+	// What follows the last line, up to where the selection ends, less what the inbox drew there, the
+	// offer to comment itself among it: words there are no line's.
+	const after = range.cloneRange();
+	after.setStartAfter(last);
+	const following = after.cloneContents();
+
+	for (const aside of following.querySelectorAll(`[${ASIDE}]`)) {
+		aside.remove();
+	}
+
+	if (
+		lineOf(range.startContainer) === null ||
+		(lineOf(range.endContainer) === null && following.textContent.trim() !== "") ||
+		(lineOf(range.endContainer) !== null && !block.contains(range.endContainer)) ||
+		rows.some((row) => row.dataset.file !== first.dataset.file)
+	) {
+		return undefined;
+	}
+
+	const side = rows.some((row) => row.dataset.side !== "old") ? "new" : "old";
+
+	const numbers = rows.flatMap((row) =>
+		(row.dataset.side ?? "new") === side ? [Number(row.dataset.line)] : [],
+	);
+
+	return {
+		start: Math.min(...numbers),
+		end: Math.max(...numbers),
+		side,
+		file: Number(first.dataset.file ?? 0),
+	};
 };
 
 /** A number at two digits at least, as a clock writes its minutes and seconds. */
@@ -185,12 +317,20 @@ const diffFileOf = (
 
 /**
  * What a comment is on, in words, for its card: the quote, the lines and their file ("retry.ts, lines
- * 23 to 24"), the region's label, the moment ("At 0:42") or the node. `undefined` for a comment on a
- * whole block, or on a spot no region holds, which its place says enough about.
+ * 23 to 24"), the region's label, the moment ("At 0:42") or the node; or that it
+ * is on the title, the summary or an answer of the agent's. `undefined` for a comment on a whole block, or on a spot no region holds, which its place says enough about.
  */
-export const anchorWords = (block: Block | undefined, on: Anchor): string | undefined => {
+export const anchorWords = (block: Block | undefined, on: On): string | undefined => {
 	if (on.quote !== undefined) {
 		return on.quote;
+	}
+
+	if (isSaid(on)) {
+		return "The agent's answer";
+	}
+
+	if (on.block === "title" || on.block === "summary") {
+		return `The ${on.block}`;
 	}
 
 	if (on.lines !== undefined) {

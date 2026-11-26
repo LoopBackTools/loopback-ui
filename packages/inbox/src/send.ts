@@ -4,7 +4,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
-import { useClient } from "./context.tsx";
+import { useClient, WalledContext } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
@@ -65,22 +65,30 @@ export interface Sending {
  * wrong, and `send`, which resolves to whether it went. `onSent` follows a reply that went.
  *
  * Every dock says what went wrong one way, in its message slot (`error`): `refuse` says why a move
- * won't go (an Allow, an approval or a Got it that would drop the box's words), for as long as
+ * won't go (an Allow that would drop the box's words, a request for changes that says nothing), for as long as
  * `about`, what the dock holds, is as it was then; a reply that fails says why it failed. Each move
  * sent clears what was said, and a failure replaces it, so an old refusal never hides a failure.
  *
  * Each reply is a call of its own, which nothing but its own end settles: a reply sent meanwhile on
  * another ask, from another dock or by a Dismiss, neither calls it off nor answers for it, so a draft
  * is cleared only once its own reply has gone.
+ *
+ * While the workspace is walled (`Walled`) nothing is sent, and `send` resolves to `false` at once:
+ * no agent could collect the reply. What the person drafted stays as it is.
  */
 export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
 	const client = useClient();
+	const walled = use(WalledContext) !== null;
 	const [sending, setSending] = useState<string | null>(null);
 	const held = use(FailureContext);
 	const [own, setOwn] = useState<Shown | null>(null);
 	const [shown, setShown] = held ?? [own, setOwn];
 
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
+		if (walled) {
+			return false;
+		}
+
 		setSending(key);
 		setShown(null);
 		const exit = await Effect.runPromiseExit(client.reply(ask, reply));

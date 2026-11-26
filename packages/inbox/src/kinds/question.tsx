@@ -15,7 +15,7 @@ import type { Types } from "effect";
 import { headline, lastChange } from "../asks.ts";
 import { BODY, Prose } from "../content.tsx";
 import { Marked } from "../hits.tsx";
-import { FocusTaken, useInboxKeys } from "../context.tsx";
+import { FocusTaken, useInboxKeys, WalledContext } from "../context.tsx";
 import {
 	AskBackButton,
 	DismissButton,
@@ -738,6 +738,9 @@ function Answering({
 	// dismisses it: their choices are then shown, not picked.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
 	const sharee = useSharee(ask);
+	// Nor while the ask is paused: what they picked and wrote before stays, shown, for when it carries on.
+	const paused = use(WalledContext) !== null;
+	const picks = decide && !paused;
 	// One question the person answers has one box for words, the dock's: the key of the question its
 	// words are, the answer in the person's own words, or added to a choice picked. What is written in
 	// the dock's box is kept as its words whatever the ask holds, so a question added meanwhile never
@@ -1002,7 +1005,7 @@ function Answering({
 		if (
 			taken.current ||
 			busy ||
-			!decide ||
+			!picks ||
 			event.metaKey ||
 			event.ctrlKey ||
 			event.altKey ||
@@ -1068,7 +1071,7 @@ function Answering({
 				questionKey={key}
 				draft={drafts[key] ?? NO_ANSWER}
 				fresh={fresh}
-				busy={busy || !decide}
+				busy={busy || !picks}
 				sending={sending}
 				onPick={(label) => pick(index, label)}
 				onWords={decide && boxKey === undefined ? (text) => write(key, text) : undefined}
@@ -1136,51 +1139,53 @@ function Answering({
 			}
 		>
 			<QuestionHead ask={ask} />
-			{several ? (
-				<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
-					{questions.map((question, index) => {
-						const key = keys[index] ?? String(index + 1);
+			<Thread ask={ask} />
+			<div data-answer="">
+				{several ? (
+					<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+						{questions.map((question, index) => {
+							const key = keys[index] ?? String(index + 1);
 
-						if (isFolded(key)) {
-							return (
-								<Folded
-									key={key}
-									label={labelOf(question, index)}
-									answer={answerLine(answerOf(question, key, drafts[key]))}
-									changeId={`${id}-change-${index}`}
-									onChange={() => reopen(key)}
-								/>
-							);
-						}
+							if (isFolded(key)) {
+								return (
+									<Folded
+										key={key}
+										label={labelOf(question, index)}
+										answer={answerLine(answerOf(question, key, drafts[key]))}
+										changeId={`${id}-change-${index}`}
+										onChange={() => reopen(key)}
+									/>
+								);
+							}
 
-						if (key !== open) {
+							if (key !== open) {
+								return (
+									<Waiting
+										key={key}
+										number={index + 1}
+										question={question}
+										onOpen={() => goTo(key)}
+									/>
+								);
+							}
+
 							return (
-								<Waiting
+								<Open
 									key={key}
 									number={index + 1}
 									question={question}
-									onOpen={() => goTo(key)}
-								/>
+									headingId={`${id}-heading-${index}`}
+									itemRef={openItem}
+								>
+									{answersFor(index, "pt-4 md:pt-5")}
+								</Open>
 							);
-						}
-
-						return (
-							<Open
-								key={key}
-								number={index + 1}
-								question={question}
-								headingId={`${id}-heading-${index}`}
-								itemRef={openItem}
-							>
-								{answersFor(index, "pt-4 md:pt-5")}
-							</Open>
-						);
-					})}
-				</ol>
-			) : (
-				answersFor(0, "pt-6 md:pt-8")
-			)}
-			<Thread ask={ask} />
+						})}
+					</ol>
+				) : (
+					answersFor(0, "pt-6 md:pt-8")
+				)}
+			</div>
 		</Frame>
 	);
 }

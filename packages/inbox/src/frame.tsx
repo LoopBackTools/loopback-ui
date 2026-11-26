@@ -2,7 +2,7 @@ import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
-import { editedAt, endingOf, isPermission, isPlan, lastChange, waitingOf } from "./asks.ts";
+import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
@@ -12,7 +12,7 @@ import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
-import { WaitingDot } from "./waiting.tsx";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
@@ -22,8 +22,6 @@ import { WaitingDot } from "./waiting.tsx";
  * the bottom, over a fade. In a window too short for a docked reply to leave room to read, as a
  * desktop browser zoomed to 200% or more makes it (`short`), the reply rests at the end of the ask
  * instead, on either.
- *
- * What is selected in it is tinted (`loopback-ask`), so the words keep their colour and stay legible.
  *
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
@@ -48,7 +46,7 @@ export function Frame({
 	if (wide) {
 		const card = (
 			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "loopback-ask px-4" : ""} ${
+				className={`flex flex-1 flex-col items-center pt-3 ${aside === undefined ? "px-4" : ""} ${
 					dock === undefined ? "pb-3" : "pb-7"
 				}`}
 			>
@@ -70,7 +68,7 @@ export function Frame({
 
 		return (
 			// The card scrolls in its own column, so the comments beside it stay where they are.
-			<div className="loopback-ask flex min-h-0 flex-1 gap-3">
+			<div className="flex min-h-0 flex-1 gap-3">
 				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
 				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
 			</div>
@@ -78,7 +76,7 @@ export function Frame({
 	}
 
 	return (
-		<article className="loopback-ask mx-auto flex w-full flex-1 flex-col px-5">
+		<article className="mx-auto flex w-full flex-1 flex-col px-5">
 			<PhoneBar
 				{...(shown === null
 					? {}
@@ -351,10 +349,9 @@ function Status({ ask }: { readonly ask: KnownAsk }) {
 	// Someone who can't decide it is told whose move it is, named, where the owner is told it is theirs;
 	// what blocks the agent is said to both.
 	const sharee = useSharee(ask);
+	const waiting = useWaiting(ask);
 
 	if (ask.status === "awaiting_human") {
-		const waiting = waitingOf(ask);
-
 		return waiting === null ? null : (
 			<span className="inline-flex items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand max-md:gap-2">
 				<WaitingDot />
@@ -420,7 +417,7 @@ export function CardHeader({
 
 	const end =
 		moves === null && actions === undefined ? null : (
-			<div className="ml-auto flex shrink-0 items-center gap-2">
+			<div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
 				{moves}
 				{actions}
 			</div>
@@ -447,10 +444,14 @@ export function CardHeader({
 	}
 
 	return (
-		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-[18px]">
-			<AskedBy ask={ask} now={now} phone={false} />
-			<Status ask={ask} />
-			{live}
+		// What it says wraps in the room the actions leave, so they stay at the right of its first line,
+		// while that room is enough to read in: in a narrower card the actions go under it.
+		<div className="flex flex-wrap items-start gap-x-3 gap-y-1 pb-[18px]">
+			<div className="flex min-h-9 min-w-[min(100%,320px)] flex-1 flex-wrap content-center items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+				<AskedBy ask={ask} now={now} phone={false} />
+				<Status ask={ask} />
+				{live}
+			</div>
 			{end}
 		</div>
 	);

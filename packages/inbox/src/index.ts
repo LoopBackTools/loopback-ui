@@ -9,6 +9,7 @@ export {
 	useInbox,
 	useSidebar,
 	useSignInAgainPort,
+	type Walled,
 } from "./context.tsx";
 
 export { askKey, headline, needsMe, type KnownAsk } from "./asks.ts";
@@ -24,6 +25,8 @@ export { Lane, Sheet } from "./sheet.tsx";
 export { useAttention, useNotifications } from "./attention.ts";
 
 export { useNow } from "./hooks.ts";
+
+export { usePaused } from "./paused.ts";
 
 export {
 	asker,

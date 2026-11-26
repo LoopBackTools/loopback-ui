@@ -474,7 +474,7 @@ function Answering({
 	};
 
 	// An allow carries no message to Claude Code, so it won't go while the box has words it would
-	// drop, as an approval won't drop a reply's (`approvalProblem`): they go with Deny or Ask back.
+	// drop: they go with Deny or Ask back.
 	const allow = () => {
 		if (said !== "") {
 			refuse("Your words go with Deny or Ask back.");

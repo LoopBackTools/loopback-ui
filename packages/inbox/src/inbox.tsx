@@ -1,12 +1,14 @@
 import { Loader, Tabs } from "@cloudflare/kumo";
-import type { Ask, AskRef } from "@loopbacktools/client";
+import { pausedUntil } from "@loopbacktools/client";
+import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { askKey, needsMe } from "./asks.ts";
 import {
 	AskRoom,
 	NavigationContext,
+	PutAway,
 	RailContext,
 	RootContext,
 	SearchContext,
@@ -14,22 +16,24 @@ import {
 	TellAsk,
 	useClient,
 	useInbox,
+	WallsContext,
 } from "./context.tsx";
-import type { InboxClient, InboxNavigation, SearchFrom, SearchState } from "./context.tsx";
+import type { InboxClient, InboxNavigation, SearchFrom, SearchState, Walled } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
 import {
+	SIDEBAR,
 	focusOf,
 	listWidthIn,
 	nextAfter,
 	onlyMine,
 	resizedTo,
 	shared,
-	SIDEBAR,
 	useFilter,
 	useNow,
 	useSidebarCollapsed,
 	useSidebarWidth,
+	useTheirsOpen,
 	useWide,
 	useWidthOf,
 } from "./hooks.ts";
@@ -41,6 +45,7 @@ import { useMe, WhoamiFailed } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
+import { untilLabel } from "./time.ts";
 import { UpdateBanner } from "./update.tsx";
 import { queryStems } from "./words.ts";
 
@@ -50,6 +55,34 @@ interface SidebarStyle extends CSSProperties {
 }
 
 const sidebarStyle = (width: number): SidebarStyle => ({ "--sidebar": `${width}px` });
+
+/**
+ * The wall over each ask while its owner's asks are paused (`WallsContext`): the host's words, `walled`,
+ * over the person's own, where it has any, and otherwise when they carry on.
+ */
+const useWalls = (
+	inbox: Pick<InboxState, "paused">,
+	me: string | undefined,
+	now: number,
+	walled: Walled | undefined,
+): ((ask: Pick<Ask, "owner">) => Walled | null) => {
+	const { paused } = inbox;
+
+	return useMemo(() => {
+		const walls = new Map<string, Walled>();
+
+		for (const owner of paused.keys()) {
+			const until = pausedUntil({ paused }, owner, now);
+
+			if (until !== undefined) {
+				const line = `Paused until ${untilLabel(until, new Date(now))}.`;
+				walls.set(owner, owner === me && walled !== undefined ? walled : { line });
+			}
+		}
+
+		return (ask) => walls.get(ask.owner) ?? null;
+	}, [paused, me, now, walled]);
+};
 
 /** The list folded to its rail, in pixels. */
 const RAIL = 72;
@@ -103,6 +136,12 @@ function FoldButton({
  * or folded to a rail of icons. `header` sits at the top of the list and `footer` at its foot: the
  * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
  * on the rail. On a phone the list and the ask take the screen in turn.
+ *
+ * While someone's asks are paused, as the feeds say (`InboxState.paused`), each such ask's dock draws a
+ * wall's line in place of its box and moves, it offers no snooze or archive, and nothing says an agent
+ * waits. Once they carry on, each comes back, the dock with whatever the person wrote in it. `walled` is
+ * the host's own words for the person's, and its Subscribe, where it offers one (`Walled`); without it,
+ * and for anyone else's, the line says until when.
  */
 export function Inbox({
 	selected: picked,
@@ -112,6 +151,8 @@ export function Inbox({
 	footer,
 	banner,
 	main,
+	cover,
+	walled,
 }: InboxNavigation & {
 	readonly header?: ReactNode;
 	readonly footer?: ReactNode;
@@ -122,8 +163,17 @@ export function Inbox({
 	readonly banner?: ReactNode;
 	/** A page of the host's own, open beside the list in place of an ask: drawn in a `Sheet`. */
 	readonly main?: ReactNode;
+	/**
+	 * Something of the host's in place of whatever ask is open, the person's pick or one that opened by
+	 * itself, as a wall at a plan's limit: on a phone it takes the screen, over the list too. The ask under
+	 * it is kept as the person left it, what they wrote in it included, and is open again once it goes.
+	 */
+	readonly cover?: ReactNode;
+	/** The host's words on the person's own asks while they are paused, and its way to subscribe. */
+	readonly walled?: Walled;
 }) {
 	const root = useRef<HTMLDivElement>(null);
+	const besideRef = useRef<HTMLElement>(null);
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();
@@ -136,16 +186,17 @@ export function Inbox({
 
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
 	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
-	const now = useNow(inbox.open);
+	const now = useNow(inbox.open, [...everything.paused.values()]);
+	const walls = useWalls(everything, me, now, walled);
 	// What was kept for an ask that has closed, however it closed, is let go.
 	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
 	// On a wide screen the top ask that needs the person opens by itself; on a phone the list comes
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
 	// Once on screen, the ask that opened by itself is the one the person is on, as one they picked
-	// is, until they move: a newer ask, another handed back to them, its own agent closing it or a
-	// reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
-	// as they move: picking an ask, a reply that moves them on (`advance`), a page of the host's, a
-	// phone's list, another workspace.
+	// is, until they move: a newer ask, another handed back to them, its own agent closing it, the host's
+	// cover or a reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
+	// as they move: picking an ask, a reply that moves them on (`advance`), a snooze or an archive that
+	// takes them home (`home`), a page of the host's, a phone's list, another workspace.
 	const client = useClient();
 
 	const [shownByItself, setShownByItself] = useState<{
@@ -153,9 +204,48 @@ export function Inbox({
 		readonly ask: AskRef;
 	} | null>(null);
 
+	// The asks the person's own moves took off the screen (a reply, a snooze or an archive), each as it
+	// was when they made its move, until the feeds hear of it: what opens by itself meanwhile is never one
+	// of them again, nor are they counted among those that need them, as Loopback has already answered
+	// that the move went. Each is let go once the feeds say it no longer needs them, or say anything newer
+	// of it, as the agent's answer to a question back is.
+	const [moved, setMoved] = useState<ReadonlyArray<{ readonly key: string; readonly at: string }>>(
+		[],
+	);
+
+	const unheard = moved.filter((move) =>
+		inbox.open.some(
+			(ask) => askKey(ask) === move.key && ask.updatedAt === move.at && needsMe(ask, now),
+		),
+	);
+
+	if (unheard.length !== moved.length) {
+		setMoved(unheard);
+	}
+
+	const awake =
+		unheard.length === 0
+			? inbox
+			: {
+					...inbox,
+					open: inbox.open.filter((ask) => !unheard.some((move) => move.key === askKey(ask))),
+				};
+
+	// No ask is drawn under the host's cover, so none opens by itself there, but the one that had is still
+	// held for when it goes.
+	const covered = cover !== undefined;
+	const drawn = main === undefined && !covered;
+	// It opens at its top, however far the ask under it was scrolled, which is kept as that goes. A page of
+	// the host's own is drawn over it, and stays where the person is reading it.
+	const covering = covered && main === undefined;
+	useLayoutEffect(() => {
+		if (covering && besideRef.current !== null) {
+			besideRef.current.scrollTop = 0;
+		}
+	}, [covering]);
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
-	const focused = main === undefined ? focusOf(inbox, picked ?? held, now) : null;
+	const focused = drawn ? focusOf(awake, picked ?? held, now) : null;
 
 	if (!holding && shownByItself !== null) {
 		setShownByItself(null);
@@ -164,12 +254,12 @@ export function Inbox({
 	}
 
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
-	const markedAsk = wide ? focused : main === undefined ? picked : null;
+	const markedAsk = wide ? focused : drawn ? picked : null;
 	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
-	const listShown = picked === null && main === undefined;
+	const listShown = picked === null && drawn;
 	// What needs the person: Your turn, which a reply, or an ask leaving the feeds, moves them on to.
-	const yours = inbox.open.filter((ask) => needsMe(ask, now));
+	const yours = awake.open.filter((ask) => needsMe(ask, now));
 
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,
 	// archived, found by a search or linked to, is loaded by its owner and id. One that left the feeds
@@ -302,25 +392,48 @@ export function Inbox({
 	};
 
 	// The host's selection, as of the last view the person saw, by its key: `null` with nothing
-	// picked. A reply reads it as it lands, which can be well after the view that sent it.
-	const choice = picked === null ? null : askKey(picked);
+	// picked, and `undefined` under the host's cover, which no reply moves on. A reply reads it as it
+	// lands, which can be well after the view that sent it.
+	const choice = covered ? undefined : picked === null ? null : askKey(picked);
 	const selection = useRef(choice);
 	useLayoutEffect(() => {
 		selection.current = choice;
 	}, [choice]);
+
+	/** Keeps an ask the person's move took off the screen from opening by itself before the feeds hear. */
+	const leave = (ask: Ask) =>
+		setMoved((was) => [
+			...was.filter((move) => move.key !== askKey(ask)),
+			{ key: askKey(ask), at: ask.updatedAt },
+		]);
 
 	// Once an ask is answered, open whatever else needs the person; with nothing left, clear the
 	// view so it shows that everything is done rather than the ask just answered. Only while the
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
 	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
-	const advance = (answered: Ask, sentFrom: string | null) => {
+	const advance = (answered: Ask, sentFrom: string | null | undefined) => {
 		if (selection.current === sentFrom) {
 			setShownByItself(null);
+			leave(answered);
 			onSelect(nextAfter(yours, answered));
 		}
 	};
 
+	// Once the person put the ask on screen away, snoozed or archived, back to the inbox's home through
+	// the host, as the phone's way back goes: on a phone the list; on a wide screen the list, with whatever
+	// else needs them opened by itself, or All done. The ask that opened by itself is let go, so the home
+	// opens afresh. Only while the host's selection is still the one the move was sent from, as a reply
+	// moves on: one that lands after the person moved on never moves them.
+	const home = (ask: Ask, sentFrom: string | null | undefined) => {
+		if (selection.current === sentFrom) {
+			setShownByItself(null);
+			leave(ask);
+			onSelect(null);
+		}
+	};
+
+	const theirsFold = useTheirsOpen();
 	const allDone = inbox.status === "live" && yours.length === 0;
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
@@ -350,146 +463,158 @@ export function Inbox({
 				}
 			/>
 		) : (
-			<AskList inbox={inbox} selected={marked} />
+			<AskList inbox={inbox} selected={marked} theirs={theirsFold} />
 		);
 
 	return (
-		<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
-			<RailContext value={askRail}>
-				<RootContext value={root}>
-					<SidebarContext value={{ collapsed: rail, toggle }}>
-						<SearchContext value={searchState}>
-							<AskRoom
-								value={wide && room !== null ? room - CANVAS_PADDING - (rail ? RAIL : width) : null}
-							>
-								<div
-									ref={root}
-									className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
+		<WallsContext value={walls}>
+			<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
+				<RailContext value={askRail}>
+					<RootContext value={root}>
+						<SidebarContext value={{ collapsed: rail, toggle }}>
+							<SearchContext value={searchState}>
+								<AskRoom
+									value={
+										wide && room !== null ? room - CANVAS_PADDING - (rail ? RAIL : width) : null
+									}
 								>
 									<div
-										className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
-											listShown ? "flex" : "hidden"
-										}`}
+										ref={root}
+										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-3 md:px-3"
 									>
-										<aside
-											style={sidebarStyle(width)}
-											className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
-												rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+										<div
+											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
+												listShown ? "flex" : "hidden"
 											}`}
 										>
-											{/*
-											 * The host's header stays mounted while search has a phone's screen, only hidden:
-											 * what it runs, the tab's count and notifications (`useAttention`), keeps running.
-											 */}
-											{header === undefined ? null : (
-												<div className="shrink-0" hidden={fullScreen}>
-													{header}
-												</div>
-											)}
-											{banner === undefined || wide || fullScreen ? null : (
-												<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
-											)}
-											{rail ? <RailDivider /> : null}
-											{rail ? null : <UpdateBanner />}
-											{rail ? null : <WhoamiFailed />}
-											{search !== null ? (
-												<SearchPanel key={search.run} />
-											) : choosing && !rail ? (
-												<div className="shrink-0 px-5 pt-3">
-													<Tabs
-														value={filter}
-														onValueChange={(value) => {
-															// SAFETY: the tabs offer only "all" and "mine", each a filter.
-															// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
-															setFilter(value as Filter);
-														}}
-														tabs={[
-															{ value: "all", label: "Everyone's" },
-															{ value: "mine", label: "My agents'" },
-														]}
-													/>
-												</div>
-											) : null}
-											{search !== null ? null : (
-												<div
-													// In a short window the list scrolls whole, header and footer with it,
-													// rather than between them in what little room they leave.
-													className={`min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible ${
-														rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
-													}`}
-												>
-													{list}
-												</div>
-											)}
-											{fullScreen ? null : rail ? (
-												<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-													<FoldButton collapsed onToggle={toggle} />
-													{footer}
-												</div>
-											) : (
-												<div className="flex shrink-0 items-center gap-2 pt-3">
-													<div className="min-w-0 flex-1">{footer}</div>
-													{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
-												</div>
-											)}
-										</aside>
-										{wide && !rail ? (
-											<ResizeHandle
-												label="Resize the inbox list"
-												edge="right"
-												width={width}
-												min={SIDEBAR.min}
-												max={roomy}
-												onResize={(next) => resize(resizedTo(chosen, next, roomy))}
-												onReset={() => resize(SIDEBAR.initial)}
-											/>
-										) : null}
-									</div>
-									<main
-										className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
-									>
-										{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
-										{main !== undefined ? (
-											main
-										) : selected !== undefined ? (
-											<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
-												<TellAsk value={tell}>
-													<AskDetail ask={selected} onReplied={() => advance(selected, choice)} />
-												</TellAsk>
-											</HitsContext>
-										) : missing ? (
-											<InsteadOfAsk>
-												<EmptyState title="This ask is gone" />
-											</InsteadOfAsk>
-										) : failure !== undefined ? (
-											<InsteadOfAsk>
-												<EmptyState title="This ask didn't load" description={failure} />
-											</InsteadOfAsk>
-										) : loading ? (
-											<InsteadOfAsk>
-												<div className="flex flex-1 justify-center p-8">
-													<Loader />
-												</div>
-											</InsteadOfAsk>
-										) : (
-											<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
-												{allDone ? (
-													<EmptyState
-														icon={<CheckCircle size={48} weight="duotone" />}
-														title="All done"
-														description="Nothing needs you right now. When an agent asks, it appears here."
-													/>
+											<aside
+												style={sidebarStyle(width)}
+												className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
+													rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+												}`}
+											>
+												{/*
+												 * The host's header stays mounted while search has a phone's screen, only hidden:
+												 * what it runs, the tab's count and notifications (`useAttention`), keeps running.
+												 */}
+												{header === undefined ? null : (
+													<div className="shrink-0" hidden={fullScreen}>
+														{header}
+													</div>
+												)}
+												{banner === undefined || wide || fullScreen ? null : (
+													<div className="shrink-0 px-1 pt-4 empty:hidden">{banner}</div>
+												)}
+												{rail ? <RailDivider /> : null}
+												{rail ? null : <UpdateBanner />}
+												{rail ? null : <WhoamiFailed />}
+												{search !== null ? (
+													<SearchPanel key={search.run} />
+												) : choosing && !rail ? (
+													<div className="shrink-0 px-5 pt-3">
+														<Tabs
+															value={filter}
+															onValueChange={(value) => {
+																// SAFETY: the tabs offer only "all" and "mine", each a filter.
+																// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
+																setFilter(value as Filter);
+															}}
+															tabs={[
+																{ value: "all", label: "Everyone's" },
+																{ value: "mine", label: "My agents'" },
+															]}
+														/>
+													</div>
 												) : null}
-											</div>
-										)}
-									</main>
-								</div>
-							</AskRoom>
-						</SearchContext>
-					</SidebarContext>
-				</RootContext>
-			</RailContext>
-		</NavigationContext>
+												{search !== null ? null : (
+													<div
+														// In a short window the list scrolls whole, header and footer with it,
+														// rather than between them in what little room they leave.
+														className={`min-h-0 flex-1 overflow-y-auto short:flex-none short:overflow-visible ${
+															rail ? "-mx-3 px-3 [scrollbar-width:none]" : "pt-6"
+														}`}
+													>
+														{list}
+													</div>
+												)}
+												{fullScreen ? null : rail ? (
+													<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+														<FoldButton collapsed onToggle={toggle} />
+														{footer}
+													</div>
+												) : (
+													<div className="flex shrink-0 items-center gap-2 pt-3">
+														<div className="min-w-0 flex-1">{footer}</div>
+														{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
+													</div>
+												)}
+											</aside>
+											{wide && !rail ? (
+												<ResizeHandle
+													label="Resize the inbox list"
+													edge="right"
+													width={width}
+													min={SIDEBAR.min}
+													max={roomy}
+													onResize={(next) => resize(resizedTo(chosen, next, roomy))}
+													onReset={() => resize(SIDEBAR.initial)}
+												/>
+											) : null}
+										</div>
+										<main
+											ref={besideRef}
+											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+										>
+											{banner === undefined || !wide ? null : <Lane>{banner}</Lane>}
+											{main !== undefined ? (
+												main
+											) : covered ? (
+												cover
+											) : selected !== undefined ? (
+												<HitsContext value={hits === null || hits.size === 0 ? null : hits}>
+													<TellAsk value={tell}>
+														<PutAway value={() => home(selected, choice)}>
+															<AskDetail
+																ask={selected}
+																onReplied={() => advance(selected, choice)}
+															/>
+														</PutAway>
+													</TellAsk>
+												</HitsContext>
+											) : missing ? (
+												<InsteadOfAsk>
+													<EmptyState title="This thread is gone" />
+												</InsteadOfAsk>
+											) : failure !== undefined ? (
+												<InsteadOfAsk>
+													<EmptyState title="This thread didn't load" description={failure} />
+												</InsteadOfAsk>
+											) : loading ? (
+												<InsteadOfAsk>
+													<div className="flex flex-1 justify-center p-8">
+														<Loader />
+													</div>
+												</InsteadOfAsk>
+											) : (
+												<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
+													{allDone ? (
+														<EmptyState
+															icon={<CheckCircle size={48} weight="duotone" />}
+															title="All done"
+															description="Nothing needs you right now. When an agent asks, it appears here."
+														/>
+													) : null}
+												</div>
+											)}
+										</main>
+									</div>
+								</AskRoom>
+							</SearchContext>
+						</SidebarContext>
+					</RootContext>
+				</RailContext>
+			</NavigationContext>
+		</WallsContext>
 	);
 }
 

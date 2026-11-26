@@ -43,6 +43,7 @@ const live = (...open: Array<Ask>): InboxState => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** Notifications as a browser makes them, kept so a test can read them. */
@@ -165,7 +166,7 @@ describe("a share the reader can only see", () => {
 		// Looked up by its owner and id, the ask is no longer in the owner's store for this reader: the
 		// view moves on to the next ask that needs them, as after a reply, and says nothing is gone.
 		expect(await screen.findByRole("heading", { level: 1, name: "Which host?" })).toBeVisible();
-		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
 		expect(screen.queryByText("Which region?")).toBeNull();
 		expect(within(section("Your turn")).getByText("Which host?")).toBeVisible();
 	});
@@ -176,7 +177,7 @@ describe("a share the reader can only see", () => {
 		expect(await screen.findByRole("heading", { level: 1, name: "Which region?" })).toBeVisible();
 		hears(inbox, live());
 		expect(await screen.findByText("All done")).toBeVisible();
-		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 	});
 

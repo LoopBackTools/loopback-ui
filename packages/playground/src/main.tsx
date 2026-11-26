@@ -2,7 +2,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import { Action, createLoopbackApp, groupsMenuItem, groupsPages, Notice } from "@loopbacktools/app";
 import type { WorkspaceSummary } from "@loopbacktools/app";
 import { INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
-import type { InboxClient } from "@loopbacktools/inbox";
+import type { InboxClient, Walled } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
 import { Stream } from "effect";
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -137,11 +137,78 @@ const clientOf = (workspace: string): InboxClient => {
 	return space.playground.client;
 };
 
+/** Who sees the wall: an owner, who can subscribe, or a member, who reads the line alone. */
+type Wall = "owner" | "member";
+
+/** The wall as the address asks for it: an owner's for `?walled`, a member's for `?walled=member`. */
+const wallFrom = (asked: string): Wall => (asked === "member" ? "member" : "owner");
+
+const askedWall = new URLSearchParams(location.search).get("walled");
+let wall = askedWall === null ? null : wallFrom(askedWall);
+const wallListeners = new Set<() => void>();
+
+/** When a walled workspace's asks carry on by themselves: five days from now. */
+const RESETS_IN = 5 * 24 * 60 * 60_000;
+
+/** Has every workspace's feeds say the person's asks are paused, or carry on, as Loopback does. */
+const pauseAll = (next: Wall | null) => {
+	for (const { playground } of spaces) {
+		playground.pause(next === null ? null : new Date(Date.now() + RESETS_IN).toISOString());
+	}
+};
+
+pauseAll(wall);
+
+const setWall = (next: Wall | null) => {
+	wall = next;
+	pauseAll(next);
+
+	for (const listener of wallListeners) {
+		listener();
+	}
+};
+
+/**
+ * Hosted's wall over a workspace's replies past its plan's limit, as hosted's words would put it.
+ * Subscribe lifts it, as paying does, and the dock comes back with what was written in it.
+ */
+const WALLS: Record<Wall, Walled> = {
+	owner: {
+		line: "Your agents can't reach you until Monday, when this week's limit resets.",
+		onSubscribe: () => setWall(null),
+	},
+	member: {
+		line: "Your agents can't reach you until Monday, when this week's limit resets. An owner can subscribe to lift it.",
+	},
+};
+
+/** A deployment's words on the person's paused asks, once a wall is asked for. */
+const useWalled = (): Walled | undefined => {
+	const now = useSyncExternalStore(
+		(listener) => {
+			wallListeners.add(listener);
+
+			return () => wallListeners.delete(listener);
+		},
+		() => wall,
+	);
+
+	return now === null ? undefined : WALLS[now];
+};
+
 /**
  * From the browser's console: `loopbackPlayground.raise(10)` has an agent ask something in ten
  * seconds, time to switch to another tab or app and see the notification and the tab's count.
+ * `loopbackPlayground.wall("owner")` or `wall("member")` walls the workspaces' replies, as `?walled`
+ * does, and `loopbackPlayground.lift()` lifts the wall, as the week resetting does.
  */
-Object.assign(window, { loopbackPlayground: { raise: spaces[0]?.playground.raise } });
+Object.assign(window, {
+	loopbackPlayground: {
+		raise: spaces[0]?.playground.raise,
+		wall: (who: Wall = "owner") => setWall(who),
+		lift: () => setWall(null),
+	},
+});
 
 /**
  * The passkey prompt hosted shows, as a banner above the ask until it is answered. Not in the Boards
@@ -240,6 +307,7 @@ const App = createLoopbackApp({
 			groupsMenuItem("sharing"),
 		],
 		Banner: Passkey,
+		useWalled,
 	},
 });
 

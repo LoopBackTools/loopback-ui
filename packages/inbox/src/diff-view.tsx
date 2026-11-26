@@ -119,6 +119,9 @@ function Lines({
 								<div
 									// Lines never move within a hunk: their place is their identity.
 									key={index}
+									{...(onLine === undefined || number === undefined
+										? {}
+										: { "data-line": number, "data-side": side, "data-file": fileAt })}
 									className={`${ROW_BOX} ${on ? MARKED_ROW : `border-transparent ${ROW[line.kind]}`}`}
 								>
 									<span

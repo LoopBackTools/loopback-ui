@@ -1,6 +1,8 @@
 import { Check } from "@phosphor-icons/react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WalledContext } from "../src/context.tsx";
+import type { Walled } from "../src/context.tsx";
 import { AskBackButton, DismissButton, Dock, DockButton } from "../src/dock.tsx";
 
 /**
@@ -113,6 +115,11 @@ const reviewDock = (phone = false) => (
 	</Dock>
 );
 
+/** The review's dock behind `walled`, or with no wall. */
+const behind = (walled: Walled | null) => (
+	<WalledContext value={walled}>{reviewDock()}</WalledContext>
+);
+
 const dock = (): HTMLElement => {
 	const found = document.querySelector<HTMLElement>(".surface-dock");
 
@@ -166,6 +173,26 @@ describe("a wide dock's moves in the room it has", () => {
 		room = 240;
 		render(reviewDock());
 		expect(dock().dataset.fit).toBe("bare");
+	});
+
+	it.each<[string, Walled]>([
+		["an owner's", { line: "Back on Monday.", onSubscribe: () => {} }],
+		["a member's", { line: "Back on Monday." }],
+	])("fits them as the window is resized once %s wall has lifted", (_, wall) => {
+		// Walled as the ask opens, then again over moves already fitted.
+		const { rerender } = render(behind(wall));
+		rerender(behind(null));
+		expect(dock().dataset.fit).toBeUndefined();
+		resize(520);
+		expect(dock().dataset.fit).toBe("compact");
+		rerender(behind(wall));
+		resize(432);
+		rerender(behind(null));
+		expect(dock().dataset.fit).toBe("bare");
+		resize(520);
+		expect(dock().dataset.fit).toBe("compact");
+		resize(800);
+		expect(dock().dataset.fit).toBeUndefined();
 	});
 
 	it("fits them again as the window is resized, either way", () => {

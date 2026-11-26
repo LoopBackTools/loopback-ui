@@ -11,6 +11,7 @@ import type {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox } from "../src/index.ts";
@@ -308,6 +309,7 @@ const feed = (recent: ReadonlyArray<Ask>) =>
 			open: [],
 			recent: [...recent],
 			heard: new Map(),
+			paused: new Map(),
 		}),
 	);
 
@@ -370,6 +372,40 @@ describe("a closed ask", () => {
 		expect(
 			screen.getByRole("button", { name: "2 comments, both resolved" }).closest("p"),
 		).toHaveTextContent("Round 2 · 2 comments, both resolved");
+	});
+
+	it("draws a closed review's comment on the agent's answer once its comments are opened", async () => {
+		const user = userEvent.setup();
+
+		show({
+			...approvedReview,
+			thread: [
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(30),
+					reply: { outcome: "follow_up", question: "Why six?" },
+				},
+				{ author: "agent", at: minutesAgo(29), message: "Six cover **four minutes**." },
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(28),
+					reply: {
+						outcome: "approved",
+						version: 1,
+						notes: [{ on: { turn: 2, quote: "four minutes" }, text: "Say so in the docs." }],
+					},
+				},
+			],
+		});
+
+		expect(screen.queryByText("Say so in the docs.")).toBeNull();
+		await user.click(screen.getByRole("button", { name: "1 comment, resolved" }));
+
+		const answers = screen.getByRole("region", { name: "Comments on the agent's answers" });
+		expect(within(answers).getByText("four minutes")).toBeVisible();
+		expect(within(answers).getByText("Say so in the docs.")).toBeVisible();
 	});
 
 	it("folds a closed review's comments into the line that counts them, and opens them from it", async () => {
@@ -437,10 +473,81 @@ describe("a closed ask", () => {
 		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: /Got it/ })).toBeNull();
 	});
+
+	it("shows what they said as they read an update", async () => {
+		show({
+			...read,
+			thread: [
+				{
+					author: "human",
+					by: ME,
+					at: minutesAgo(10),
+					reply: { outcome: "read", version: 1, comment: "Good. Keep the old one a week." },
+				},
+			],
+		});
+		expect(await screen.findByText("Good. Keep the old one a week.")).toBeVisible();
+	});
 });
 
 describe("archiving", () => {
-	it("archives a closed ask, keeps it open, and offers Unarchive", async () => {
+	it("goes back to the inbox's home, All done with nothing else open", async () => {
+		const user = userEvent.setup();
+		const archivedAt = new Date().toISOString();
+		answers.set("POST /asks/q9/archive", () => Response.json({ ...answered, archivedAt }));
+		const moved: Array<AskRef | null> = [];
+
+		function Navigated() {
+			const [selected, setSelected] = useState<AskRef | null>({ id: "q9", owner: ME.id });
+
+			return (
+				<Inbox
+					selected={selected}
+					onSelect={(ask) => {
+						moved.push(ask);
+						setSelected(ask);
+					}}
+					hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+				/>
+			);
+		}
+
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([answered]))}>
+				<div style={{ height: 600 }}>
+					<Navigated />
+				</div>
+			</Host>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		await waitFor(() => expect(moved).toEqual([null]));
+		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+
+	it("stays on the ask, saying why, where the archive didn't go", async () => {
+		const user = userEvent.setup();
+		answers.set("POST /asks/q9/archive", () =>
+			Response.json({ code: "server.error", message: "Try again." }, { status: 500 }),
+		);
+		const moved = vi.fn();
+		render(
+			<Host inbox={SubscriptionRef.changes(feed([answered]))}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selected={{ id: "q9", owner: ME.id }}
+						onSelect={moved}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+					/>
+				</div>
+			</Host>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("It was not archived");
+		expect(moved).not.toHaveBeenCalled();
+	});
+
+	it("shows an archived ask as archived wherever it is still open, and offers Unarchive", async () => {
 		const user = userEvent.setup();
 		const archivedAt = new Date().toISOString();
 		answers.set("POST /asks/q9/archive", () => Response.json({ ...answered, archivedAt }));
@@ -454,7 +561,13 @@ describe("archiving", () => {
 		// all the same, as the archive answered, with nothing fetched.
 		act(() =>
 			Effect.runSync(
-				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [],
+					heard: new Map(),
+					paused: new Map(),
+				}),
 			),
 		);
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
@@ -473,7 +586,13 @@ describe("archiving", () => {
 		await waitFor(() => expect(sent).toHaveLength(1));
 		act(() =>
 			Effect.runSync(
-				SubscriptionRef.set(inbox, { status: "live", open: [], recent: [], heard: new Map() }),
+				SubscriptionRef.set(inbox, {
+					status: "live",
+					open: [],
+					recent: [],
+					heard: new Map(),
+					paused: new Map(),
+				}),
 			),
 		);
 		expect(await screen.findByRole("button", { name: "Unarchive" })).toBeVisible();
@@ -485,6 +604,7 @@ describe("archiving", () => {
 					open: [],
 					recent: [{ ...answered }],
 					heard: new Map(),
+					paused: new Map(),
 				}),
 			),
 		);
@@ -518,7 +638,7 @@ describe("an ask the inbox doesn't hold", () => {
 
 	it("says an ask is gone when it can't be found", async () => {
 		showInbox(feed([]), "q-gone");
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		expect(await screen.findByText("This thread is gone")).toBeVisible();
 		expect(screen.queryByText("Not in the inbox")).toBeNull();
 	});
 
@@ -527,9 +647,9 @@ describe("an ask the inbox doesn't hold", () => {
 			Response.json({ code: "internal", message: "The store didn't answer." }, { status: 500 }),
 		);
 		showInbox(feed([]), "q9");
-		expect(await screen.findByText("This ask didn't load")).toBeVisible();
+		expect(await screen.findByText("This thread didn't load")).toBeVisible();
 		expect(screen.getByText("The store didn't answer.")).toBeVisible();
-		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
 	});
 
 	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
@@ -558,7 +678,7 @@ describe("an ask the inbox doesn't hold", () => {
 		await user.click(await screen.findByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null]);
 		act(() => answer(notFound()));
-		expect(await screen.findByText("This ask is gone")).toBeVisible();
+		expect(await screen.findByText("This thread is gone")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null, null]);
 		cleanup();
@@ -576,7 +696,7 @@ describe("an ask the inbox doesn't hold", () => {
 				</div>
 			</Host>,
 		);
-		expect(await screen.findByText("This ask didn't load")).toBeVisible();
+		expect(await screen.findByText("This thread didn't load")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Inbox" }));
 		expect(chosen).toEqual([null, null, null]);
 	});
@@ -646,7 +766,7 @@ describe("an ask the inbox doesn't hold", () => {
 		// else needs them, and the view never says it is gone.
 		act(() => answer(notFound()));
 		await waitFor(() => expect(chosen).toEqual([null]));
-		expect(screen.queryByText("This ask is gone")).toBeNull();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 	});
 });

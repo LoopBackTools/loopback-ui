@@ -10,8 +10,8 @@ import { ChatCircle, ChatCircleDots } from "@phosphor-icons/react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AskList, AskRail } from "../src/list.tsx";
-import { Host, stamped } from "./host.tsx";
+import { AskRail } from "../src/list.tsx";
+import { Host, List, stamped } from "./host.tsx";
 
 const ask = (id: string, status: Ask["status"]): QuestionAsk => ({
 	kind: "question",
@@ -33,6 +33,7 @@ const inbox = (open: Array<Ask>, recent: Array<Ask>): InboxState => ({
 	open,
 	recent,
 	heard: new Map(),
+	paused: new Map(),
 });
 
 afterEach(() => {
@@ -49,7 +50,7 @@ describe("the ask list", () => {
 	it("draws a closed question's kind as Paper's ChatCircle, an open one's as ChatCircleDots", async () => {
 		const user = userEvent.setup();
 		render(
-			<AskList
+			<List
 				inbox={inbox([ask("open", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -67,7 +68,7 @@ describe("the ask list", () => {
 		const user = userEvent.setup();
 
 		const { rerender } = render(
-			<AskList
+			<List
 				inbox={inbox([ask("mine", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -83,7 +84,7 @@ describe("the ask list", () => {
 		expect(screen.getByText("Question done?")).toBeInTheDocument();
 
 		rerender(
-			<AskList
+			<List
 				inbox={inbox([ask("mine", "awaiting_human")], [ask("done", "closed")])}
 				selected={null}
 			/>,
@@ -92,7 +93,7 @@ describe("the ask list", () => {
 	});
 
 	it("says so when nothing needs the person", () => {
-		render(<AskList inbox={inbox([], [ask("done", "closed")])} selected={null} />, {
+		render(<List inbox={inbox([], [ask("done", "closed")])} selected={null} />, {
 			wrapper: Host,
 		});
 		expect(screen.getByText("Nothing needs you right now.")).toBeInTheDocument();
@@ -111,16 +112,16 @@ describe("the ask list", () => {
 			updatedAt: "2026-10-28T11:00:00.000Z",
 		};
 
-		render(<AskList inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
+		render(<List inbox={inbox([unknown, ask("a", "awaiting_human")], [])} selected={null} />, {
 			wrapper: Host,
 		});
-		expect(screen.getByText("An ask this page can't show")).toBeInTheDocument();
+		expect(screen.getByText("A thread this page can't show")).toBeInTheDocument();
 		expect(screen.getByText("Question a?")).toBeInTheDocument();
 	});
 });
 
 const show = (open: Array<Ask>, recent: Array<Ask>) =>
-	render(<AskList inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
+	render(<List inbox={inbox(open, recent)} selected={null} />, { wrapper: Host });
 
 /** The row an ask is listed in, found by its headline. */
 const row = (name: string): HTMLElement => {
@@ -293,6 +294,42 @@ describe("the sections", () => {
 		expect(screen.queryByText("Nothing needs you right now.")).toBeNull();
 	});
 
+	it("lists an update no one hears the person on, as an auto-mode block's, in Recent before what closed, every one of them", async () => {
+		const user = userEvent.setup();
+
+		const blocked = Array.from({ length: 6 }, (_, at) => ({
+			...update(`u-${at}`, `Auto mode blocked: ${at}`),
+			permissions: { ...update("u", "Blocked").permissions, askBack: false },
+		}));
+
+		show([...blocked], [shipped, landing]);
+		expect(screen.getByText("Nothing needs you right now.")).toBeVisible();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		await user.click(screen.getByRole("button", { name: /^Recent\s*8/ }));
+
+		for (const at of blocked.keys()) {
+			expect(row(`Auto mode blocked: ${at}`)).toBeVisible();
+		}
+
+		// What closed is after them, and Show all counts it alone, as that is what it shows.
+		expect(within(section("Recent")).getByRole("button", { name: "Show all 2" })).toBeVisible();
+	});
+
+	it("offers no Show all with nothing closed, only an update that tells the person something", async () => {
+		const user = userEvent.setup();
+		const { permissions } = live;
+		show([{ ...live, permissions: { ...permissions, askBack: false } }], []);
+		await user.click(screen.getByRole("button", { name: /^Recent\s*1/ }));
+		expect(row("Webhook retries are live")).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	it("lists an update shared with the person, who may only see it, where any update is", () => {
+		const { permissions } = live;
+		show([{ ...live, permissions: { ...permissions, askBack: false, dismiss: false } }], []);
+		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+	});
+
 	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
 		show([databases, postgres], []);
 		const name = "Which Postgres host should billing-api use in production?";
@@ -409,21 +446,36 @@ describe("a row's meta and what it says of the agent", () => {
 });
 
 describe("the Waiting on the agent section", () => {
-	it("is folded by default, its count in the heading, and stays open once opened", async () => {
+	it("is folded on every visit, its count in the heading, and stays open once opened until the next", async () => {
 		const user = userEvent.setup();
-		const { rerender } = show([waiting("w1"), waiting("w2")], []);
+		const { rerender, unmount } = show([waiting("w1"), waiting("w2")], []);
 		const heading = screen.getByRole("button", { name: /^Waiting on the agent\s*2/ });
 		expect(heading).toHaveAttribute("aria-expanded", "false");
 		expect(screen.queryByText("Question w1?")).toBeNull();
 
 		await user.click(heading);
 		expect(screen.getByText("Question w1?")).toBeInTheDocument();
-		expect(localStorage.getItem("loopback.theirs")).toBe("open");
 
-		rerender(<AskList inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
+		rerender(<List inbox={inbox([waiting("w1"), waiting("w2")], [])} selected={null} />);
 		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",
+		);
+
+		unmount();
+		show([waiting("w1"), waiting("w2")], []);
+		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
+		);
+	});
+
+	it("is folded for someone whose browser kept it open from before", () => {
+		localStorage.setItem("loopback.theirs", "open");
+		show([waiting("w1")], []);
+		expect(screen.getByRole("button", { name: /^Waiting on the agent/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
 		);
 	});
 

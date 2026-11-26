@@ -139,6 +139,7 @@ const live = (open: ReadonlyArray<Ask>): InboxState => ({
 	open: [...open],
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** An inbox holding `open`, in a host that opens `selected`. */
@@ -271,6 +272,7 @@ const states = (...open: Array<ReadonlyArray<Ask>>) =>
 			open: asks.filter((ask) => ask.status !== "closed"),
 			recent: asks.filter((ask) => ask.status === "closed"),
 			heard: new Map(),
+			paused: new Map(),
 		})),
 	).pipe(Stream.concat(Stream.never));
 
@@ -380,7 +382,7 @@ const snapshots = async (own: Snapshot) => {
 		FeedSocket.of("own").frame({ type: "snapshot", snapshot: own });
 		FeedSocket.of("workspace").frame({ type: "snapshot", snapshot: { open: [], recent: [] } });
 	});
-	await screen.findByRole("navigation", { name: "Asks" });
+	await screen.findByRole("navigation", { name: "Threads" });
 	held.resolve();
 };
 
@@ -518,7 +520,7 @@ describe("a list that comes back short", () => {
 		await snapshots({ open: first, recent: [], nextOpen: cursor });
 		// Tried more than once before it says so.
 		const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
-		expect(alert).toHaveTextContent("Some asks didn't load.");
+		expect(alert).toHaveTextContent("Some threads didn't load.");
 		expect(
 			requests.filter((each) => each.url.startsWith("/asks?open=true")).length,
 		).toBeGreaterThan(1);
@@ -783,7 +785,7 @@ describe("an ask shared with the person", () => {
 	it("lets only the owner dismiss an ask this page can't show", async () => {
 		const view = show(unknown(BEA));
 		await waitFor(() => expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull());
-		expect(screen.getByText("This ask can't be shown")).toBeVisible();
+		expect(screen.getByText("This thread can't be shown")).toBeVisible();
 		view.unmount();
 		show(unknown(ADA));
 		await act(

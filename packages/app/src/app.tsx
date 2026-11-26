@@ -10,6 +10,7 @@ import {
 	useAskWhoamiAgain,
 	useWhoamiResult,
 } from "@loopbacktools/inbox";
+import type { Walled } from "@loopbacktools/inbox";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
@@ -172,9 +173,10 @@ function Hint({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * How to connect an agent to a workspace, as the server says its agents sign in: the commands that
- * connect one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
- * is not always where this page is.
+ * How to connect an agent to a workspace, as the server says its agents sign in: the command that
+ * connects one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
+ * is not always where this page is. It is the plugin's where they sign in with OAuth, as the plugin
+ * holds the MCP server, and the server's own where they send a token, which the plugin can't.
  */
 function Connect({
 	workspace,
@@ -189,12 +191,13 @@ function Connect({
 		return <Waiting />;
 	}
 
-	const oauth = AsyncResult.isSuccess(signIn) && signIn.value === "oauth";
-
-	const { mcp, addServer, installPlugin, llmsTxt } = connectCommands(
+	const commands = connectCommands(
 		client.baseUrl,
-		oauth ? "oauth" : "token",
+		AsyncResult.isSuccess(signIn) && signIn.value === "oauth" ? "oauth" : "token",
 	);
+
+	const { mcp, llmsTxt } = commands;
+	const oauth = commands.signIn === "oauth";
 
 	return (
 		<Page
@@ -207,17 +210,17 @@ function Connect({
 			}
 		>
 			<Section title="Claude Code">
-				<CopyBox command text={addServer} />
-				<Hint>
-					{oauth
-						? "Then run /mcp in Claude Code and sign in when it asks."
-						: "With the token in LOOPBACK_TOKEN, in the shell you run it from."}
-				</Hint>
-				<CopyBox command text={installPlugin} />
-				<Hint>
-					Then install the plugin, so every question comes here without your having to ask for it.
-					It needs nothing else.
-				</Hint>
+				{commands.signIn === "oauth" ? (
+					<>
+						<CopyBox command text={commands.installPlugin} />
+						<Hint>Then run /mcp in Claude Code, choose {commands.server} and sign in.</Hint>
+					</>
+				) : (
+					<>
+						<CopyBox command text={commands.addServer} />
+						<Hint>With the token in LOOPBACK_TOKEN, in the shell you run it from.</Hint>
+					</>
+				)}
 			</Section>
 			<Section title="Or have your agent do it">
 				<CopyBox text={`Connect yourself to Loopback as ${llmsTxt} says.`} />
@@ -239,10 +242,24 @@ function Connect({
 	);
 }
 
+/** A workspace on screen: its list, and what is open beside it. */
+interface Opened {
+	readonly workspace: string;
+	/** The person's workspaces, for the header's menu. */
+	readonly list: ReadonlyArray<WorkspaceSummary>;
+	/** The ask the address names, open beside the list. */
+	readonly selected: AskRef | null;
+	/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
+	readonly page?: ReactNode;
+}
+
 const noPreference = (): string | undefined => undefined;
 
 /** A deployment that covers nothing: the ask opens by itself. */
 const noCover = (): ReactNode | undefined => undefined;
+
+/** A deployment that walls nothing: every ask's moves are there, as a self-hosted Loopback's are. */
+const noWall = (): Walled | undefined => undefined;
 
 /**
  * The Loopback app, for a deployment to render: its inbox, a page on connecting agents, and the
@@ -258,6 +275,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const { create } = options.workspaces;
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
 	const useCover = options.extensions?.useCover ?? noCover;
+	const useWalled = options.extensions?.useWalled ?? noWall;
 
 	/**
 	 * Who is signed in, as the deployment says, whose sign-out lets go of every draft kept in this
@@ -382,26 +400,42 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	 * page open beside its list. Another workspace is another client, so switching reconnects to that
 	 * one.
 	 */
-	function Shell({
-		workspace,
-		list,
-		selected,
-		page,
-	}: {
-		readonly workspace: string;
-		readonly list: ReadonlyArray<WorkspaceSummary>;
-		/** The ask the address names, open beside the list. */
-		readonly selected: AskRef | null;
-		/** A page open beside the list in place of an ask: the app's own, or the deployment's. */
-		readonly page?: ReactNode;
-	}) {
+	function Shell(opened: Opened) {
 		const signedIn = useSignedInHere();
-		const client = useClient(workspace);
-		const cover = useCover(workspace);
-		// A page, or an ask the person opened, comes before the deployment's cover.
-		const main = page ?? (selected === null ? cover : undefined);
-		const navigate = useNavigate();
+		const client = useClient(opened.workspace);
 		const signInAgain = useSignInAgain();
+
+		return (
+			<InboxProvider client={client} signInAgain={signInAgain}>
+				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
+					<Beside {...opened} />
+				</PersonOnly>
+			</InboxProvider>
+		);
+	}
+
+	/**
+	 * The list and what is open beside it. The deployment's cover draws over the view it comes up over, an
+	 * ask open there among them, and gives way to whatever the person opens from then on: going back to
+	 * that view, or to the inbox with no ask open, goes back to the cover. A page comes before it, and the
+	 * cover then comes up over the first view of the inbox after the page.
+	 */
+	function Beside({ workspace, list, selected, page }: Opened) {
+		const signedIn = useSignedInHere();
+		const cover = useCover(workspace);
+		const walled = useWalled(workspace);
+		const navigate = useNavigate();
+		// The view is the history entry, so opening an ask, the same one too, is another.
+		const { key: view } = useLocation();
+		const [cameUp, setCameUp] = useState<{ workspace: string; view: string } | null>(null);
+		const up = cover === undefined || cameUp?.workspace !== workspace ? null : cameUp;
+		const over = up ?? (cover === undefined || page !== undefined ? null : { workspace, view });
+
+		if (over !== cameUp) {
+			setCameUp(over);
+		}
+
+		const covering = selected === null || over?.view === view ? cover : undefined;
 
 		const onSelect = useCallback(
 			(ask: AskRef | null) => void navigate(inboxPath(workspace, ask ?? undefined)),
@@ -411,28 +445,24 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const hrefFor = useCallback((ask: AskRef) => inboxPath(workspace, ask), [workspace]);
 
 		return (
-			<InboxProvider client={client} signInAgain={signInAgain}>
-				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
-					<Inbox
-						selected={selected}
-						onSelect={onSelect}
-						hrefFor={hrefFor}
-						{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
-						{...(main === undefined
-							? {}
-							: { main: page === undefined ? main : <InAppContext value>{main}</InAppContext> })}
-						header={
-							<Header
-								workspace={workspace}
-								workspaces={list}
-								workspaceItems={workspaceMenu?.(workspace) ?? []}
-								create={create}
-							/>
-						}
-						footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+			<Inbox
+				selected={selected}
+				onSelect={onSelect}
+				hrefFor={hrefFor}
+				{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
+				{...(walled === undefined ? {} : { walled })}
+				{...(covering === undefined ? {} : { cover: covering })}
+				{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
+				header={
+					<Header
+						workspace={workspace}
+						workspaces={list}
+						workspaceItems={workspaceMenu?.(workspace) ?? []}
+						create={create}
 					/>
-				</PersonOnly>
-			</InboxProvider>
+				}
+				footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
+			/>
 		);
 	}
 

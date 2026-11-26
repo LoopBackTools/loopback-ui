@@ -176,6 +176,7 @@ const holding = (open: Array<Ask>): InboxState => ({
 	open,
 	recent: [...RECENT],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 const showInbox = async (state: InboxState = holding([]), selected: string | null = null) => {
@@ -185,6 +186,9 @@ const showInbox = async (state: InboxState = holding([]), selected: string | nul
 
 	return user;
 };
+
+/** The heading of Waiting on the agent, which opens and closes it. */
+const heading = () => screen.getByRole("button", { name: /^Waiting on the agent/ });
 
 /** Opens search from the header and searches for `words`, once the person stops typing. */
 const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
@@ -447,10 +451,22 @@ describe("search", () => {
 		const user = await showInbox();
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.getByRole("button", { name: "Search" })).toHaveAttribute("aria-pressed", "true");
-		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		expect(screen.queryByRole("navigation", { name: "Threads" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.queryByRole("searchbox")).toBeNull();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeVisible();
+	});
+
+	it("leaves Waiting on the agent open, as the person left it, once search closes", async () => {
+		const user = await showInbox(
+			holding([{ ...neonQuestion, id: "theirs", status: "awaiting_agent" }]),
+		);
+
+		await user.click(heading());
+		expect(heading()).toHaveAttribute("aria-expanded", "true");
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		expect(heading()).toHaveAttribute("aria-expanded", "true");
 	});
 
 	it("opens full screen with Cancel on a phone", async () => {
@@ -461,9 +477,9 @@ describe("search", () => {
 		expect(screen.getByRole("searchbox")).toBeVisible();
 		// Full screen: neither the header nor the list beside it.
 		expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
-		expect(screen.queryByRole("navigation", { name: "Asks" })).toBeNull();
+		expect(screen.queryByRole("navigation", { name: "Threads" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeVisible();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeVisible();
 	});
 
 	it("keeps ⌘↵ in the search field from answering the ask open beside it", async () => {

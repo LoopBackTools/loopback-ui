@@ -24,15 +24,15 @@ import {
 	outcomeOf,
 	ownerOf,
 	sectionsOf,
-	waitingOf,
 	waitsOnOthers,
 } from "./asks.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { unloadedAtom } from "./state.ts";
 import { Characters, markedText } from "./unseen.tsx";
-import { WaitingDot } from "./waiting.tsx";
-import { age, ago, useNow, useRecentOpen, useSnoozedOpen, useTheirsOpen } from "./hooks.ts";
+import { useWaiting, WaitingDot } from "./waiting.tsx";
+import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
+import type { useTheirsOpen } from "./hooks.ts";
 import { untilLabel } from "./time.ts";
 
 export function KindIcon({
@@ -92,10 +92,10 @@ function SnoozedIcon() {
  * What a row or the rail says of an agent blocked on an ask: "Blocking" when it said what blocks it;
  * otherwise "Agent waiting" where it waits on the person reading, or "Waiting for {owner}" where it
  * waits on someone else (`waitsOnOthers`), as the card's header says it. `null` when no agent
- * waits: only waiting is news.
+ * waits, a paused ask's among them (`useWaiting`): only waiting is news.
  */
-const waitingWords = (ask: Ask): string | null => {
-	const waiting = waitingOf(ask);
+const useWaitingWords = (ask: Ask): string | null => {
+	const waiting = useWaiting(ask);
 
 	return waiting === null
 		? null
@@ -106,9 +106,9 @@ const waitingWords = (ask: Ask): string | null => {
 				: "Agent waiting";
 };
 
-/** That an agent is blocked on the ask right now, in the waiting orange (`waitingWords`). */
+/** That an agent is blocked on the ask right now, in the waiting orange (`useWaitingWords`). */
 export function Waiting({ ask }: { readonly ask: Ask }) {
-	const words = waitingWords(ask);
+	const words = useWaitingWords(ask);
 
 	if (words === null) {
 		return null;
@@ -342,8 +342,9 @@ function Section({
 }
 
 /**
- * How many rows Recent lists while open, as DXI-0 and E40-0 draw it: its first four, the rest a
- * search away through Show all.
+ * How many closed asks Recent lists while open, as DXI-0 and E40-0 draw it: its first four, the rest a
+ * search away through Show all. What only tells the person something is above them, all of it, as no
+ * search of closed asks has it.
  */
 const RECENT_ROWS = 4;
 
@@ -396,7 +397,7 @@ function Unloaded() {
 			className="flex items-center gap-2 px-5 text-[14px] leading-5 text-kumo-default"
 		>
 			<WarningCircle aria-hidden size={16} className="shrink-0" />
-			Some asks didn&apos;t load.
+			Some threads didn&apos;t load.
 			<button
 				type="button"
 				disabled={trying}
@@ -417,19 +418,22 @@ function Unloaded() {
 export function AskList({
 	inbox,
 	selected,
+	theirs: [theirsOpen, toggleTheirs],
 }: {
 	readonly inbox: InboxState;
 	readonly selected: string | null;
+	/** Whether Waiting on the agent is open, and what opens and closes it (`useTheirsOpen`). */
+	readonly theirs: ReturnType<typeof useTheirsOpen>;
 }) {
 	// The inbox ticks its clock as a snoozed ask wakes (`Inbox`'s `useNow`): the list follows it.
 	const now = useNow();
 	const [recentOpen, toggleRecent] = useRecentOpen();
-	const [theirsOpen, toggleTheirs] = useTheirsOpen();
 	const [snoozedOpen, toggleSnoozed] = useSnoozedOpen();
 	const { yours, others, theirs, snoozed, recent } = sectionsOf(inbox, now);
+	const unread = recent.length - inbox.recent.length;
 
 	return (
-		<nav aria-label="Asks" className="flex flex-col gap-6 pb-6">
+		<nav aria-label="Threads" className="flex flex-col gap-6 pb-6">
 			{yours.length === 0 ? (
 				<p className="px-5 text-[17px] leading-[26px] text-kumo-subtle">
 					Nothing needs you right now.
@@ -457,8 +461,8 @@ export function AskList({
 				selected={selected}
 				now={now}
 				collapse={{ open: recentOpen, toggle: toggleRecent }}
-				shown={RECENT_ROWS}
-				footer={<ShowAll count={recent.length} />}
+				shown={unread + RECENT_ROWS}
+				footer={inbox.recent.length === 0 ? null : <ShowAll count={inbox.recent.length} />}
 			/>
 			<Unloaded />
 		</nav>
@@ -479,7 +483,7 @@ function RailItem({
 	readonly selected: boolean;
 	readonly now: number;
 }) {
-	const words = waitingWords(ask);
+	const words = useWaitingWords(ask);
 
 	return (
 		<Tooltip
@@ -547,7 +551,7 @@ export function AskRail({
 	).filter(([, group]) => group.length > 0);
 
 	return (
-		<nav aria-label="Asks" className="flex flex-col items-center gap-1 pt-2">
+		<nav aria-label="Threads" className="flex flex-col items-center gap-1 pt-2">
 			{groups.map(([name, group], index) => (
 				<Fragment key={name}>
 					{index === 0 ? null : <RailDivider />}

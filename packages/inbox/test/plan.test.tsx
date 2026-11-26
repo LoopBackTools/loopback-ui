@@ -322,6 +322,14 @@ const selectText = (words: string) => {
 	throw new Error(`"${words}" isn't on the page.`);
 };
 
+/** Every button's words, without the keys drawn on the main one, in the order they are drawn. */
+const moves = () =>
+	screen.getAllByRole("button").map((button) => button.textContent.replaceAll(/Ctrl|[⌘↵]/g, ""));
+
+/** The dock's moves, in the order they are drawn. */
+const dock = () =>
+	moves().filter((words) => /^(?:Approve|Keep planning|Ask back|Dismiss)$/.test(words));
+
 describe("a plan's approval", () => {
 	it("approves with the mode chosen beside Approve", async () => {
 		const user = userEvent.setup();
@@ -382,21 +390,64 @@ describe("a plan's approval", () => {
 		});
 	});
 
-	it("makes Keep planning the main move, with ⌘↵, once something is written for it", async () => {
+	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
 		const user = userEvent.setup();
 		show(plan);
-		const keep = screen.getByRole("button", { name: /Keep planning/ });
+		const before = moves();
+		await user.type(box(), "Go ahead.");
+		expect(moves()).toEqual(before);
 		const approve = screen.getByRole("button", { name: /^Approve/ });
-		expect(keep).toHaveAttribute("data-tone", "secondary");
-		expect(keep).not.toHaveAttribute("aria-keyshortcuts");
-		await user.type(box(), "Keep dead letters for good.");
-		expect(keep).toHaveAttribute("data-tone", "primary");
-		expect(keep).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(approve).toHaveAttribute("data-tone", "primary");
 		expect(approve).not.toHaveAttribute("aria-keyshortcuts");
+		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
+			"data-tone",
+			"secondary",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		await user.click(approve);
+		expect(sent.map((each) => each.reply)).toEqual([
+			{ outcome: "approved", version: 1, mode: "acceptEdits", comment: "Go ahead." },
+		]);
+	});
+
+	it("approves with ⌘↵ again once the words in the box are cleared, having said they pressed nothing", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		await user.type(box(), "Go ahead.");
+
+		expect(
+			screen.getByText(/Enter sends nothing while there are words in the box/),
+		).toHaveAttribute("aria-live", "polite");
+
+		await user.clear(box());
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent.map((each) => each.reply)).toEqual([
-			{ outcome: "changes_requested", version: 1, comment: "Keep dead letters for good." },
+			{ outcome: "approved", version: 1, mode: "acceptEdits" },
 		]);
+	});
+
+	it("keeps planning with ⌘↵ with a comment drafted and no words in the box, its moves where they were", async () => {
+		const user = userEvent.setup();
+		show(plan);
+
+		const order = ["Approve", "Keep planning", "Ask back", "Dismiss"];
+		expect(dock()).toEqual(order);
+		selectText("keep it for 30 days");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Keep them for good.");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		expect(dock()).toEqual(order);
+		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
+			"aria-keyshortcuts",
+			"Meta+Enter Control+Enter",
+		);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "changes_requested",
+			notes: [{ text: "Keep them for good." }],
+		});
 	});
 
 	it("comments on the plan's words, as on a review's, and keeps planning with the comment", async () => {
@@ -424,6 +475,21 @@ describe("a plan's approval", () => {
 		expect(sent).toEqual([]);
 	});
 
+	it("asks back with a comment alone", async () => {
+		const user = userEvent.setup();
+		show(plan);
+		selectText("keep it for 30 days");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(screen.getByRole("textbox", { name: "Comment" }), "Why 30?");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "keep it for 30 days" }, text: "Why 30?" }],
+		});
+	});
+
 	it("asks back with what is written", async () => {
 		const user = userEvent.setup();
 		show(plan);
@@ -442,7 +508,7 @@ describe("a plan's approval", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "dismissed" });
 	});
 
-	it("names Keep planning as what a worded reply goes with, when approving would drop it", async () => {
+	it("approves with a reply drafted, beside the mode", async () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
 		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
@@ -454,25 +520,18 @@ describe("a plan's approval", () => {
 		await user.click(within(card).getByRole("button", { name: "Reply" }));
 		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
 		await user.click(screen.getByRole("button", { name: /^Approve/ }));
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"Your reply on n1 goes with Keep planning.",
-		);
-		expect(sent).toEqual([]);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toMatchObject({
+			outcome: "approved",
+			replies: [{ note: "n1", text: "Keep them" }],
+		});
 	});
 
-	it("shows why a move after a refused approval failed, never the refusal", async () => {
+	it("shows why a move after a refused one failed, never the refusal", async () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
-		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
-
-		if (card === null) {
-			throw new Error("No comment n1 is shown.");
-		}
-
-		await user.click(within(card).getByRole("button", { name: "Reply" }));
-		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
-		await user.click(screen.getByRole("button", { name: /^Approve/ }));
-		expect(await screen.findByRole("alert")).toHaveTextContent("goes with Keep planning");
+		await user.click(screen.getByRole("button", { name: /Keep planning/ }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("Say what to change");
 		vi.stubGlobal("fetch", async () =>
 			Response.json({ code: "unavailable", message: "Try again soon." }, { status: 503 }),
 		);
@@ -480,7 +539,7 @@ describe("a plan's approval", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
 		);
-		expect(screen.getByRole("alert")).not.toHaveTextContent("goes with Keep planning");
+		expect(screen.getByRole("alert")).not.toHaveTextContent("Say what to change");
 	});
 
 	it("opens Inline, as the plan boards do, with no Side column", () => {

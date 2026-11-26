@@ -24,6 +24,7 @@ const live = (...open: Array<Ask>): InboxState => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 /** An ask the person snoozed for an hour. */
@@ -178,6 +179,24 @@ describe("notifications", () => {
 		const { rerender } = render(<Attention inbox={live()} />);
 		rerender(<Attention inbox={live(snoozed("q1", "Later?"), update("u1", "Deployed"))} />);
 		expect(Shown.made.map((note) => note.options.body)).toEqual(["Deployed"]);
+	});
+
+	it("counts and raises none for an update no one hears them on, as an auto-mode block's", () => {
+		looking(false);
+		const { rerender } = render(<Attention inbox={live()} />);
+		const { permissions } = update("u1", "Deployed");
+
+		rerender(
+			<Attention
+				inbox={live({
+					...update("u1", "Auto mode blocked: Bash"),
+					permissions: { ...permissions, askBack: false },
+				})}
+			/>,
+		);
+
+		expect(Shown.made).toEqual([]);
+		expect(document.title).toBe("Loopback");
 	});
 
 	it("takes a notification away once its ask no longer waits on the person", () => {

@@ -1,5 +1,5 @@
-import { hasWords, plainText } from "@loopbacktools/client";
-import type { Anchor, Block, NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
+import { hasWords, plainText, saidAt } from "@loopbacktools/client";
+import type { NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AskRoom } from "../context.tsx";
@@ -18,6 +18,8 @@ import { BottomSheet } from "../sheet.tsx";
 import { Characters } from "../unseen.tsx";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 import { ComposingContext, NoteCard, resolverOf } from "./notes.tsx";
+import { blockAt, blockNumber, isSaid, onProblem, placeOrder, shownOn } from "./place.ts";
+import type { On } from "./place.ts";
 import { placeOf } from "./rounds.ts";
 
 /**
@@ -30,7 +32,7 @@ export interface Placed {
 	readonly id: string;
 	readonly note: NoteNode | DraftNote;
 	/** What it is on in the version shown: an earlier round's, in the block that holds its words now. */
-	readonly on: Anchor;
+	readonly on: On;
 	readonly sits: boolean;
 	/** The round (the version) it was made on. */
 	readonly round: number;
@@ -66,14 +68,56 @@ const wordsOf = (text: string): string => {
 	return words;
 };
 
+/** The markdown a comment's quote is of: a block's, the title's, the summary's, or a message's. */
+const wordsAt = (ask: ReviewAsk, on: On): string | undefined => {
+	if (isSaid(on)) {
+		return saidAt(ask.thread, on.turn);
+	}
+
+	if (on.block === "title" || on.block === "summary") {
+		return ask.prompt[on.block];
+	}
+
+	const block = blockAt(ask.prompt.content, on);
+
+	return block?.type === "markdown" ? block.text : undefined;
+};
+
+/**
+ * Where a sent comment sits in the version shown, as its anchor: as it was made, on this version; on an
+ * earlier one, on the block its words are in now, or on the title, the summary or a message while what
+ * it is on is there. `undefined` where its words are gone.
+ */
+const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
+	const on = shownOn(note.on);
+
+	if (note.version === ask.version) {
+		return note.on;
+	}
+
+	if (on === undefined || blockNumber(on) === undefined) {
+		return onProblem(ask, note.on) === null ? note.on : undefined;
+	}
+
+	const block = placeOf(on, ask.prompt.content);
+
+	return block === undefined ? undefined : block === on.block ? on : { ...on, block };
+};
+
 /**
  * How far into its block a comment is, to list comments as the review reads: a quote by where its
  * words are, lines by the first, a moment by its time, a spot by how far down it is. A comment on a
  * whole part comes before anything in it.
  */
-const depthIn = (block: Block | undefined, on: Anchor): number => {
-	if (on.quote !== undefined && block?.type === "markdown") {
-		return Math.max(wordsOf(block.text).indexOf(on.quote.replaceAll(/\s+/g, " ").trim()), 0);
+const depthIn = (ask: ReviewAsk, on: On): number => {
+	const words = wordsAt(ask, on);
+
+	if (on.quote !== undefined && words !== undefined) {
+		return Math.max(wordsOf(words).indexOf(on.quote.replaceAll(/\s+/g, " ").trim()), 0);
+	}
+
+	if (isSaid(on)) {
+		return -1;
 	}
 
 	if (on.lines !== undefined) {
@@ -92,8 +136,8 @@ const depthIn = (block: Block | undefined, on: Anchor): number => {
 };
 
 /**
- * Every comment on a review, as the review reads: those that sit in the version shown, by block and
- * then by where in it, then those whose words an earlier round had, by round. The person's own
+ * Every comment on a review, as the review reads: those that sit in the version shown, on its title, its
+ * summary, its blocks and then the agent's messages, and by where in each, then those whose words an earlier round had, by round. The person's own
  * drafts are among them while the review is theirs to answer.
  */
 export const commentsOf = (
@@ -102,17 +146,15 @@ export const commentsOf = (
 	drafts: ReadonlyArray<DraftNote>,
 	me: string | undefined,
 ): ReadonlyArray<Placed> => {
-	const { content } = ask.prompt;
-
 	const sent = tree.notes.map((note): Placed => {
 		const [first] = note.turns;
-		const block = note.version < ask.version ? placeOf(note, content) : note.on.block;
+		const on = sitsOn(ask, note);
 
 		return {
 			id: note.id,
 			note,
-			on: block === undefined || block === note.on.block ? note.on : { ...note.on, block },
-			sits: block !== undefined,
+			on: on ?? note.on,
+			sits: on !== undefined,
 			round: note.version,
 			mine: isMe(first?.author === "human" ? first.by : undefined, me),
 			done: note.state === "done",
@@ -133,7 +175,7 @@ export const commentsOf = (
 			: [];
 
 	const all = [...sent, ...own];
-	const depth = new Map(all.map((each) => [each.id, depthIn(content[each.on.block - 1], each.on)]));
+	const depth = new Map(all.map((each) => [each.id, depthIn(ask, each.on)]));
 
 	return all.toSorted((a, b) => {
 		if (a.sits !== b.sits) {
@@ -144,7 +186,7 @@ export const commentsOf = (
 			return a.round - b.round;
 		}
 
-		return a.on.block - b.on.block || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0);
+		return placeOrder(a.on) - placeOrder(b.on) || (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0);
 	});
 };
 
@@ -157,12 +199,14 @@ export const pinsOf = (comments: ReadonlyArray<Placed>): ReadonlyMap<string, num
 	const counts = new Map<number, number>();
 
 	for (const each of comments) {
-		if (each.done || !each.sits || each.on.point === undefined) {
+		const block = blockNumber(each.on);
+
+		if (each.done || !each.sits || block === undefined || shownOn(each.on)?.point === undefined) {
 			continue;
 		}
 
-		const next = (counts.get(each.on.block) ?? 0) + 1;
-		counts.set(each.on.block, next);
+		const next = (counts.get(block) ?? 0) + 1;
+		counts.set(block, next);
 		numbers.set(each.id, next);
 	}
 

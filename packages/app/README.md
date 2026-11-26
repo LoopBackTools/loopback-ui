@@ -66,8 +66,10 @@ const App = createLoopbackApp({
 		accountMenu: [{ label: "Your account", to: "/account" }],
 		workspaceMenu: (workspace) => [{ label: "Members", to: `${inboxPath(workspace)}/members` }],
 		Banner: ({ workspace }) => <YourBanner workspace={workspace} />,
-		// Optional: what to draw in place of the ask that would open by itself, if anything.
+		// Optional: what to draw in place of the ask open beside the list, if anything.
 		useCover: (workspace) => useYourCover(workspace),
+		// Optional: your words on the person's asks while they are paused: { line, onSubscribe? }.
+		useWalled: (workspace) => useYourWall(workspace),
 	},
 });
 
@@ -94,7 +96,7 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
 - `/w/:space/connect` (`connectPath(space)`): how to connect an agent, beside the list. Its commands
   name where the workspace's Loopback is served, as its client does (`baseUrl`), which need not be
   where the app is (`connectCommands`). Whether agents sign in with OAuth or send a token comes from
-  the server itself.
+  the server itself: with OAuth it is the plugin to install, with a token the MCP server to add.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
   authorization an agent started, say.
@@ -135,6 +137,14 @@ says (`people`, `waiting`), then the deployment's items and making a new one. Th
 whatever is open beside the list, as wide as it; on a phone, at the top of the list. The person's menu is at the
 foot of the list: connecting an agent, the deployment's account items, and signing out, where there
 is something to sign out of, which first lets go of every unsent reply kept in the browser. Folded to a rail, the list keeps both, as the mark and an avatar.
+
+At a plan's limit Loopback pauses a person's asks, and its feeds say so: `usePaused`, from the inbox,
+is until when. `useCover` and `useWalled` are called inside the workspace's inbox, so both read it.
+`useCover` draws something of the deployment's, its wall, in place of the ask open beside the list: it
+comes up over the view the person is on, gives way to an ask they open from then on, and shows again in
+the inbox with no ask open, until it is `undefined`. A page comes before it. The ask under it is kept as
+the person left it. `useWalled` gives the inbox its `walled` (the inbox's `Walled`): a paused ask's moves
+give way to its line, and Subscribe where it offers one.
 
 ## A workspace's groups
 

@@ -47,6 +47,7 @@ const live = (open: Array<Ask>) => ({
 	open,
 	recent: [],
 	heard: new Map(),
+	paused: new Map(),
 });
 
 describe("the inbox shows", () => {
@@ -73,6 +74,30 @@ describe("the inbox shows", () => {
 		expect(focusOf(live([snoozed]), null, Date.parse("2026-11-19T09:00:01.000Z"))).toEqual(
 			ref("a"),
 		);
+	});
+
+	it("never opens an update no one hears the person on by itself, as an auto-mode block's", () => {
+		const { permissions } = stamped("person-1");
+
+		const blocked: UpdateAsk = {
+			kind: "update",
+			prompt: { title: "Auto mode blocked: Bash" },
+			id: "a",
+			status: "awaiting_human",
+			version: 1,
+			waiting: false,
+			owner: "person-1",
+			...stamped("person-1"),
+			permissions: { ...permissions, askBack: false },
+			thread: [],
+			createdAt: "2026-10-28T10:00:00.000Z",
+			updatedAt: "2026-10-28T10:00:00.000Z",
+		};
+
+		expect(focusOf(live([blocked, ask("b")]), null, now)).toEqual(ref("b"));
+		expect(focusOf(live([blocked]), null, now)).toBeNull();
+		// Picked, it opens.
+		expect(focusOf(live([blocked]), ref("a"), now)).toEqual(ref("a"));
 	});
 
 	it("opens an update by itself, as any ask that needs the person", () => {

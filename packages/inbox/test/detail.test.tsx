@@ -1,5 +1,5 @@
 import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -79,10 +79,11 @@ describe("reviewing work", () => {
 		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Ship it" });
 	});
 
-	it("asks for changes with the box's text, from the keyboard", async () => {
+	it("asks for changes with the box's text", async () => {
 		const user = userEvent.setup();
 		show(review);
-		await user.type(screen.getByRole("textbox"), "Warmer, please{Meta>}{Enter}{/Meta}");
+		await user.type(screen.getByRole("textbox"), "Warmer, please");
+		await user.click(screen.getByRole("button", { name: "Request changes" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",
@@ -130,6 +131,13 @@ const approve = () => screen.getByRole("button", { name: /Approve/ });
 
 const changes = () => screen.getByRole("button", { name: /Request changes/ });
 
+/** What assistive technology hears while the keys make no move. */
+const KEYLESS = /Enter sends nothing while there are words in the box/;
+
+/** Every button's words, without the keys drawn on the main one, in the order they are drawn. */
+const drawn = () =>
+	screen.getAllByRole("button").map((button) => button.textContent.replaceAll(/Ctrl|[⌘↵]/g, ""));
+
 describe("the dock on a wide screen", () => {
 	it("marks the move ⌘↵ makes with its keys, on that button alone", () => {
 		show(review);
@@ -142,16 +150,62 @@ describe("the dock on a wide screen", () => {
 		}
 	});
 
-	it("makes asking for changes the main move, with ⌘↵, once there is feedback", async () => {
+	it("leaves every move where it was, Approve the main one, as words are typed in the box, which ⌘↵ sends nowhere", async () => {
 		const user = userEvent.setup();
 		show(review);
+		const before = drawn();
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(drawn()).toEqual(before);
 		expect(approve()).toHaveAttribute("data-tone", "primary");
 		expect(changes()).toHaveAttribute("data-tone", "secondary");
-		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
-		expect(changes()).toHaveAttribute("data-tone", "primary");
-		expect(changes()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
-		expect(approve()).toHaveAttribute("data-tone", "secondary");
+		// Neither says it has the keys, as they press neither.
 		expect(approve()).not.toHaveAttribute("aria-keyshortcuts");
+		expect(changes()).not.toHaveAttribute("aria-keyshortcuts");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		expect(sent).toEqual([]);
+		await user.click(approve());
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2, comment: "Warmer" });
+	});
+
+	it("says the keys press nothing while there are words in the box", async () => {
+		const user = userEvent.setup();
+		show(review);
+		expect(screen.queryByText(KEYLESS)).toBeNull();
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(screen.getByText(KEYLESS)).toHaveAttribute("aria-live", "polite");
+		expect(within(approve()).queryByText("↵")).toBeNull();
+	});
+
+	it("takes the keys while there are words in the box, so they press no button the person is on", async () => {
+		const user = userEvent.setup();
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		const dismiss = screen.getByRole("button", { name: "Dismiss" });
+		dismiss.focus();
+		// A handler that takes the key prevents what the browser does with it.
+		expect(fireEvent.keyDown(dismiss, { key: "Enter", ctrlKey: true })).toBe(false);
+		expect(sent).toEqual([]);
+	});
+
+	it("says nothing of the keys on a phone, which draws none", async () => {
+		const user = userEvent.setup();
+		onAPhone();
+		show(review);
+		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
+		expect(screen.queryByText(KEYLESS)).toBeNull();
+	});
+
+	it("approves with ⌘↵ again once the words in the box are cleared", async () => {
+		const user = userEvent.setup();
+		show(review);
+		const box = screen.getByRole("textbox", { name: "Comment on the review" });
+		await user.type(box, "Warmer");
+		await user.clear(box);
+		expect(approve()).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({ outcome: "approved", version: 2 });
 	});
 
 	it("labels dismissing in words", () => {
@@ -233,24 +287,6 @@ describe("which project an ask is from", () => {
 	});
 });
 
-describe("what is selected in an ask", () => {
-	it("is tinted, as the ask's view is marked, on a wide screen and a phone, beside a review's comments too", () => {
-		for (const ask of [question, review]) {
-			const wide = show(ask);
-			expect(wide.container.querySelector(".loopback-ask")).toContainElement(
-				screen.getByRole("heading", { level: 1 }),
-			);
-			cleanup();
-		}
-
-		onAPhone();
-		const phone = show(question);
-		expect(phone.container.querySelector(".loopback-ask")).toContainElement(
-			screen.getByRole("heading", { level: 1 }),
-		);
-	});
-});
-
 describe("answering on a phone", () => {
 	it("replies in the same dock as a wide screen, its box and buttons cornered alike", () => {
 		show(question);
@@ -299,9 +335,7 @@ describe("answering on a phone", () => {
 			screen.getByRole("textbox", { name: "Comment on the review" }),
 			"Warmer, please",
 		);
-		const changes = screen.getByRole("button", { name: "Request changes" });
-		expect(changes).toHaveAttribute("data-tone", "primary");
-		await user.click(changes);
+		await user.click(screen.getByRole("button", { name: "Request changes" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",
@@ -330,7 +364,7 @@ describe("an ask the inbox cannot draw", () => {
 		const broken = { ...review, id: "r9", prompt: { title: "Saved half-way" } } as Ask;
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		show(broken);
-		expect(screen.getByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(screen.getByText(/This thread can't be shown/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /Inbox/ })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
@@ -353,7 +387,7 @@ describe("a message from a newer version of Loopback", () => {
 			createdAt: "2026-10-27T10:00:00.000Z",
 			updatedAt: "2026-10-27T10:00:00.000Z",
 		});
-		expect(screen.getByText(/This ask can't be shown/)).toBeInTheDocument();
+		expect(screen.getByText(/This thread can't be shown/)).toBeInTheDocument();
 		expect(screen.getByText(/newer version of Loopback than this page/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Dismiss" }));

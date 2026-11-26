@@ -4,9 +4,11 @@ import type { Ask, InboxState, LoopbackApi } from "@loopbacktools/client";
 import { Person } from "@phosphor-icons/react";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
+import { usePaused } from "@loopbacktools/inbox";
 import { useSyncExternalStore } from "react";
+import { Link } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLoopbackApp } from "../src/index.ts";
 import type {
@@ -57,8 +59,10 @@ const clientWith = (
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
 	// Served where the page is, as the app's own Loopback is, unless a test says.
 	baseUrl: string = window.location.origin,
+	// Whose asks its feeds say are paused: nobody's, unless a test says.
+	paused: Stream.Stream<InboxState["paused"]> = Stream.make(new Map<string, string>()),
 ): LoopbackApi => {
-	const state: InboxState = { status, open, recent: [], heard: new Map() };
+	const state: InboxState = { status, open, recent: [], heard: new Map(), paused: new Map() };
 
 	return {
 		baseUrl,
@@ -82,7 +86,10 @@ const clientWith = (
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.succeed(agentSignIn),
 		events: Stream.empty,
-		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
+		inbox: paused.pipe(
+			Stream.map((now) => ({ ...state, paused: now })),
+			Stream.concat(Stream.never),
+		),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),
 	};
 };
@@ -151,7 +158,10 @@ const deployment = ({
 	asks,
 	whoami,
 	edge,
+	paused,
 }: {
+	/** Whose asks each workspace's feeds say are paused. */
+	paused?: Stream.Stream<InboxState["paused"]>;
 	continueAt?: (search: URLSearchParams) => string | undefined;
 	/** Where each workspace's Loopback is served, as its client names it: where the page is, unless a test says. */
 	edge?: string;
@@ -178,6 +188,7 @@ const deployment = ({
 				connection,
 				whoami,
 				edge,
+				paused,
 			);
 
 		clients.set(workspace, client);
@@ -468,7 +479,7 @@ describe("the header", () => {
 
 	it("says nothing about the connection while it's live", async () => {
 		open(deployment().options, "/w/acme");
-		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(screen.queryByText("Live")).toBeNull();
 		expect(screen.queryByText("Reconnecting")).toBeNull();
 	});
@@ -640,7 +651,7 @@ describe("the header", () => {
 			requestPermission: vi.fn<() => Promise<NotificationPermission>>(),
 		});
 		open(deployment().options, "/w/acme");
-		expect(await screen.findByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
 		// On the rail too, above the bell.
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
@@ -668,7 +679,7 @@ describe("the list's foot and the rail", () => {
 		expect(account).toHaveTextContent("Ada");
 		const list = account.closest("aside");
 		expect(list).toBeInstanceOf(HTMLElement);
-		expect(within(list!).getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(within(list!).getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		await user.click(account);
 		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
 	});
@@ -750,7 +761,7 @@ describe("pages beside the list", () => {
 
 		open(options, "/w/acme/settings");
 		expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 		expect(clientFor).toHaveBeenLastCalledWith("acme");
 		expect(screen.getByText("Add a passkey")).toBeInTheDocument();
 		// Drawn in the app, the list is the way back.
@@ -804,7 +815,7 @@ describe("pages beside the list", () => {
 	it("shows how to connect an agent beside the list", async () => {
 		open(deployment().options, "/w/acme/connect");
 		expect(await screen.findByRole("heading", { name: "Connect an agent" })).toBeInTheDocument();
-		expect(screen.getByRole("navigation", { name: "Asks" })).toBeInTheDocument();
+		expect(screen.getByRole("navigation", { name: "Threads" })).toBeInTheDocument();
 	});
 });
 
@@ -835,7 +846,52 @@ const toCopy = (text: string) =>
 /** The ask opened beside the list: its question as the page's heading. */
 const askOpen = () => screen.queryByRole("heading", { name: "A question in acme?" });
 
+/** Whose asks the feeds say are paused, as a test has them say: Ada's, or nobody's. */
+const pausing = () => {
+	const until = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+	const feeds = Effect.runSync(SubscriptionRef.make<InboxState["paused"]>(new Map()));
+
+	const say = (paused: InboxState["paused"]) =>
+		act(() => Effect.runSync(SubscriptionRef.set(feeds, paused)));
+
+	return {
+		until,
+		paused: SubscriptionRef.changes(feeds),
+		pause: () => say(new Map([["ada", until]])),
+		lift: () => say(new Map()),
+	};
+};
+
+/** Two questions in Acme, the newest first, and the links to each. */
+const TWO = [ask("acme-2", "A second question?"), ask("acme-1", "A question in acme?")];
+const FIRST_ASK = "/w/acme/asks/acme-1?owner=ada";
+const SECOND_ASK = "/w/acme/asks/acme-2?owner=ada";
+
+/** The row an ask is listed in. */
+const row = (path: string): HTMLElement => {
+	const found = document.querySelector<HTMLElement>(`nav a[href="${path}"]`);
+
+	if (found === null) {
+		throw new Error(`No row links to ${path}.`);
+	}
+
+	return found;
+};
+
+/** The deployment's cover, where it is drawn. */
+const cover = () => screen.queryByText("Your agents are waiting");
+
 describe("a deployment's cover", () => {
+	/** Hosted's, in outline: over the inbox while the person's own asks are paused, with a card for one. */
+	const whilePaused: Extensions = {
+		useCover: () =>
+			usePaused() === undefined ? undefined : (
+				<p>
+					Your agents are waiting <Link to={FIRST_ASK}>The first question</Link>
+				</p>
+			),
+	};
+
 	it("draws in place of the ask that would open by itself", async () => {
 		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
 		open(deployment({ extensions }).options, "/w/acme");
@@ -845,17 +901,137 @@ describe("a deployment's cover", () => {
 		expect(askOpen()).toBeNull();
 	});
 
-	it("gives way to an ask the person opens", async () => {
-		const extensions: Extensions = { useCover: () => <p>Your agents are waiting</p> };
-		open(deployment({ extensions }).options, "/w/acme/asks/acme-1?owner=ada");
-		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeInTheDocument();
-		expect(screen.queryByText("Your agents are waiting")).toBeNull();
+	it("draws over the ask open as it comes up, at once, and gives it back as it was", async () => {
+		const user = userEvent.setup();
+		const { paused, pause, lift } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		await user.type(screen.getByRole("textbox"), "Use eu");
+		pause();
+		expect(cover()).toBeVisible();
+		expect(askOpen()).toBeNull();
+		expect(here()).toBe(FIRST_ASK);
+		lift();
+		expect(cover()).toBeNull();
+		expect(askOpen()).toBeVisible();
+		expect(screen.getByRole("textbox")).toHaveValue("Use eu");
+		expect(here()).toBe(FIRST_ASK);
+	});
+
+	it("draws over the ask a page is loaded at", async () => {
+		const { paused, pause } = pausing();
+		pause();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByText("Your agents are waiting")).toBeVisible();
+		expect(askOpen()).toBeNull();
+	});
+
+	it("gives way to an ask opened from it or from the list, the one it came up over among them", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(screen.getByRole("link", { name: "The first question" }));
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		expect(cover()).toBeNull();
+		await user.click(row(SECOND_ASK));
+		expect(await screen.findByRole("heading", { name: "A second question?" })).toBeVisible();
+		expect(cover()).toBeNull();
+	});
+
+	it("gives way to the ask it came up over, opened again from the list", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(row(FIRST_ASK));
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		expect(cover()).toBeNull();
+	});
+
+	it("is back at the inbox's home, and over the view the person is on as it next comes up", async () => {
+		const user = userEvent.setup();
+		const { paused, pause, lift } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, "/w/acme");
+		expect(await screen.findByRole("heading", { name: "A second question?" })).toBeVisible();
+		pause();
+		await user.click(row(FIRST_ASK));
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		act(() => window.history.back());
+		expect(await screen.findByText("Your agents are waiting")).toBeVisible();
+		await user.click(row(FIRST_ASK));
+		await waitFor(() => expect(cover()).toBeNull());
+		// Lifted and paused again, it comes up over the ask that is open.
+		lift();
+		pause();
+		expect(cover()).toBeVisible();
+		expect(askOpen()).toBeNull();
+	});
+
+	it("is at the inbox's home, gone to from an ask it gave way to", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+		open(deployment({ extensions: whilePaused, asks: TWO, paused }).options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(row(SECOND_ASK));
+		expect(await screen.findByRole("heading", { name: "A second question?" })).toBeVisible();
+		await user.click(screen.getByRole("link", { name: "Loopback" }));
+		expect(here()).toBe("/w/acme");
+		expect(cover()).toBeVisible();
+	});
+
+	it("comes up over an ask of another workspace the person goes to", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+
+		const extensions: Extensions = {
+			...whilePaused,
+			Banner: () => <Link to="/w/beta/asks/acme-1?owner=ada">The same in Beta</Link>,
+		};
+
+		const { options } = deployment({ extensions, asks: TWO, paused, workspaces: [ACME, BETA] });
+		open(options, FIRST_ASK);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		pause();
+		await user.click(row(FIRST_ASK));
+		await waitFor(() => expect(cover()).toBeNull());
+		await user.click(screen.getByRole("link", { name: "The same in Beta" }));
+		expect(await screen.findByText("Your agents are waiting")).toBeVisible();
+		expect(askOpen()).toBeNull();
 	});
 
 	it("leaves the ask to open by itself when it draws nothing", async () => {
 		const extensions: Extensions = { useCover: () => undefined };
 		open(deployment({ extensions }).options, "/w/acme");
 		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeInTheDocument();
+	});
+
+	it("comes up over the first ask opened from the page it found open", async () => {
+		const user = userEvent.setup();
+		const { paused, pause } = pausing();
+
+		const extensions: Extensions = {
+			...whilePaused,
+			pages: [
+				{
+					path: `${INBOX_ROUTES.space}/settings`,
+					signedIn: true,
+					inApp: true,
+					Page: () => <h1>Settings</h1>,
+				},
+			],
+		};
+
+		open(deployment({ extensions, asks: TWO, paused }).options, "/w/acme/settings");
+		expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+		pause();
+		expect(cover()).toBeNull();
+		await user.click(row(FIRST_ASK));
+		expect(await screen.findByText("Your agents are waiting")).toBeVisible();
+		expect(askOpen()).toBeNull();
 	});
 
 	it("gives way to a page open beside the list", async () => {
@@ -894,6 +1070,57 @@ describe("a deployment's cover", () => {
 		open(deployment({ extensions }).options, "/w/acme");
 		await screen.findByRole("heading", { name: "A question in acme?" });
 		expect(new Set(asked)).toEqual(new Set(["acme"]));
+	});
+});
+
+describe("a deployment's wall over a workspace's replies", () => {
+	const LINE = "Your agents can't reach you until Monday.";
+
+	it("puts its line and Subscribe in the open ask's dock, in place of its moves, until it lifts", async () => {
+		const user = userEvent.setup();
+		const onSubscribe = vi.fn<() => void>();
+
+		const wall = held<{ line: string; onSubscribe: () => void } | undefined>({
+			line: LINE,
+			onSubscribe,
+		});
+
+		const asked: Array<string> = [];
+
+		const extensions: Extensions = {
+			useWalled: (workspace) => {
+				asked.push(workspace);
+
+				return wall.use();
+			},
+		};
+
+		const until = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+
+		const paused = Effect.runSync(
+			SubscriptionRef.make<InboxState["paused"]>(new Map([["ada", until]])),
+		);
+
+		open(
+			deployment({ extensions, paused: SubscriptionRef.changes(paused) }).options,
+			"/w/acme/asks/acme-1?owner=ada",
+		);
+		expect(await screen.findByRole("heading", { name: "A question in acme?" })).toBeVisible();
+		expect(await screen.findByText(LINE)).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^(Send|Ask back|Dismiss)/ })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Subscribe" }));
+		expect(onSubscribe).toHaveBeenCalledOnce();
+		expect(new Set(asked)).toEqual(new Set(["acme"]));
+		// The deployment's word alone lifts nothing: the store's does, and the line says until when.
+		act(() => wall.set(undefined));
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.getByText(/^Paused until .+\.$/)).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+		// Subscribed: the moves come back, nothing reloaded.
+		act(() => Effect.runSync(SubscriptionRef.set(paused, new Map())));
+		expect(await screen.findByRole("button", { name: /^Send/ })).toBeVisible();
+		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
 	});
 });
 
@@ -980,15 +1207,33 @@ describe("the kind of credential someone signs in with", () => {
 });
 
 describe("connecting an agent", () => {
-	it("says to sign in with OAuth where the server says agents do", async () => {
+	it("says to install the plugin and sign in to its server where the server says agents use OAuth", async () => {
 		open(deployment({ agents: "oauth" }).options, "/w/acme/connect");
 		expect(
-			await toCopy(`claude mcp add --scope user --transport http loopback ${location.origin}/mcp`),
+			await toCopy(
+				`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
+			),
 		).toBeInTheDocument();
-		expect(screen.queryByText(/LOOPBACK_TOKEN/)).toBeNull();
+		expect(
+			screen.getByText(
+				"Then run /mcp in Claude Code, choose plugin:loopback:loopback and sign in.",
+			),
+		).toBeInTheDocument();
+		// The plugin holds the MCP server: one added by hand at its address would take its place.
+		expect(document.body.textContent).not.toContain("claude mcp add");
+		expect(document.body.textContent).not.toContain("LOOPBACK_TOKEN");
 	});
 
-	it("says to send the token where the server says agents do", async () => {
+	it("installs the plugin with no address of its own for Loopback's hosted one", async () => {
+		const edge = "https://app.loopback.tools";
+		open(deployment({ agents: "oauth", edge }).options, "/w/acme/connect");
+		expect(
+			await toCopy("claude plugin install loopback --marketplace LoopBackTools/loopback"),
+		).toBeInTheDocument();
+		expect(document.body.textContent).not.toContain("mcp_url");
+	});
+
+	it("says to send the token, and not to install the plugin, where the server says agents do", async () => {
 		open(deployment({ agents: "token" }).options, "/w/acme/connect");
 		const command = `claude mcp add --scope user --transport http loopback ${location.origin}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`;
 		const box = await toCopy(command);
@@ -1001,6 +1246,10 @@ describe("connecting an agent", () => {
 		for (const part of parts) {
 			expect(part).toHaveClass("inline-block", "max-w-full", "wrap-anywhere");
 		}
+
+		// The plugin's server signs in with OAuth only, so it can't connect here.
+		expect(document.body.textContent).not.toContain("claude plugin install");
+		expect(document.body.textContent).not.toContain("/mcp in Claude Code");
 	});
 
 	it("copies a command whole, however it is wrapped on screen", async () => {
@@ -1009,7 +1258,7 @@ describe("connecting an agent", () => {
 		const [first] = await screen.findAllByRole("button", { name: "Copy" });
 		await user.click(first!);
 		expect(await navigator.clipboard.readText()).toBe(
-			`claude mcp add --scope user --transport http loopback ${location.origin}/mcp`,
+			`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
 		);
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 	});
@@ -1037,10 +1286,11 @@ describe("connecting an agent", () => {
 		async (agents) => {
 			const edge = "https://loopback.example.workers.dev";
 			open(deployment({ agents, edge }).options, "/w/acme/connect");
-			const add = `claude mcp add --scope user --transport http loopback ${edge}/mcp`;
 			expect(
 				await toCopy(
-					agents === "oauth" ? add : `${add} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
+					agents === "oauth"
+						? `claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${edge}/mcp`
+						: `claude mcp add --scope user --transport http loopback ${edge}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
 				),
 			).toBeInTheDocument();
 			expect(await toCopy(`${edge}/mcp`)).toBeInTheDocument();
@@ -1052,14 +1302,13 @@ describe("connecting an agent", () => {
 	);
 
 	it.each(["oauth", "token"] as const)(
-		"says to install the plugin, or to hand the agent llms.txt, where agents sign in with %s",
+		"says to hand the agent llms.txt, where agents sign in with %s",
 		async (agents) => {
 			open(deployment({ agents }).options, "/w/acme/connect");
 			expect(
-				await toCopy("claude plugin install loopback --marketplace LoopBackTools/loopback"),
-			).toBeInTheDocument();
-			expect(
-				screen.getByText(`Connect yourself to Loopback as ${location.origin}/llms.txt says.`),
+				await screen.findByText(
+					`Connect yourself to Loopback as ${location.origin}/llms.txt says.`,
+				),
 			).toBeInTheDocument();
 		},
 	);

@@ -38,8 +38,8 @@ else from it:
 - **`workspaces`** lists the workspaces the person can open (`useList`), gives the client for one
   (`useClient`), and optionally says which opens first (`usePreferred`) and makes a new one (`create`).
 - **`extensions`** is optional: the deployment's own `pages`, items for the `workspaceMenu` and the
-  `accountMenu`, a `Banner` above a workspace's inbox, and `useCover`, which draws in place of the ask
-  that would open by itself.
+  `accountMenu`, a `Banner` above a workspace's inbox, `useCover`, which draws in place of the ask open
+  beside its list, and `useWalled`, its words on the person's asks while they are paused.
 
 The app's routes are the contract's (`INBOX_ROUTES`: `/w/:space`, `/w/:space/asks/:askId` and
 `/w/:space/connect`), and every link to one is built with its `inboxPath` and `connectPath`, which

@@ -58,22 +58,30 @@ export const headline = (ask: Ask): string => {
 		}
 
 		case "unknown":
-			return "An ask this page can't show";
+			return "A thread this page can't show";
 		default:
 			return ask.prompt.title;
 	}
 };
 
 /**
- * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
- * until it wakes, an update among them. Of the asks they may answer (`needsMe`), what Your turn
- * lists, the tab counts and notifies of, and the inbox opens by itself. The client's `needsYou` says
- * the same from the server's next build on, but the server vendored here, 8017c7e, still leaves
- * updates out of it: the inbox holds the rule until it vendors a server that counts them, and then
- * reads the client's again.
+ * Whether an ask only tells its owner of something no one hears them on: an update they can't ask back
+ * on, as an auto-mode block's, where someone an update is shared with may not for other reasons.
  */
-export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
-	ask.status === "awaiting_human" && !isSnoozed(ask, now);
+const isNotice = (ask: Ask): boolean =>
+	ask.kind === "update" &&
+	ask.status !== "closed" &&
+	!ask.permissions.askBack &&
+	ask.permissions.dismiss;
+
+/**
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
+ * until it wakes, an update among them, but not one that only tells them something (`isNotice`). Of
+ * the asks they may answer (`needsMe`), what Your turn lists, the tab counts and notifies of, and the
+ * inbox opens by itself.
+ */
+export const needsYou = (ask: Ask, now: number): boolean =>
+	ask.status === "awaiting_human" && !isSnoozed(ask, now) && !isNotice(ask);
 
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
@@ -85,7 +93,7 @@ export interface Sections {
 	readonly theirs: ReadonlyArray<Ask>;
 	/** Those the person snoozed, until each wakes. */
 	readonly snoozed: ReadonlyArray<Ask>;
-	/** Closed asks. */
+	/** Closed asks, after those that only tell the person something, which wait in the open list unread. */
 	readonly recent: ReadonlyArray<Ask>;
 }
 
@@ -117,7 +125,7 @@ export const sectionsOf = (inbox: InboxState, now: number): Sections => {
 		others: awake.filter(waitsOnOthers),
 		theirs: awake.filter((ask) => ask.status === "awaiting_agent"),
 		snoozed: inbox.open.filter((ask) => isSnoozed(ask, now)),
-		recent: inbox.recent,
+		recent: [...awake.filter(isNotice), ...inbox.recent],
 	};
 };
 
@@ -236,6 +244,7 @@ const wordsOf = (reply: Reply): string | undefined => {
 		case "answered":
 		case "approved":
 		case "changes_requested":
+		case "read":
 			return reply.comment;
 		case "done":
 			return reply.note;

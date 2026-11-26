@@ -196,6 +196,23 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   card at the ask's width that takes the screen on a phone, with the way back to the list. `banner`
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
   `Lane` draws anything else at that width.
+- `Inbox`'s `cover` draws something of yours in place of whatever ask is open, a wall at a plan's limit,
+  say: on a phone it takes the screen, over the list too. The ask under it is kept as the person left it,
+  what they wrote in it included, and is open again once you give no `cover`. A reply that lands
+  meanwhile moves them nowhere. Your `main` page comes before it.
+- `usePaused()` is until when the person's own asks are paused, as at a plan's limit, as the feeds say it
+  (`InboxState.paused`) and until the page's clock ends it; `undefined` while they carry on.
+- `Inbox`'s `walled` (a `Walled`) is your words on the person's own asks while they are paused. Loopback
+  says whose are, takes no move on one and lets no agent collect an answer. Each reads and is searched as
+  ever, but offers no snooze or archive, nothing says an agent waits, in words or in orange, in the list
+  or on the open ask, and nothing is sent: each dock's box and moves, on every kind, give way to `line`,
+  your own words on the plan and when it resets, and to a Subscribe button that calls `onSubscribe`,
+  where you give it (an owner's, say; anyone else reads the line alone). Without `walled`, and on anyone
+  else's paused ask, the line says until when; someone a hook's ask is shared with reads it in place of
+  who can answer. ⌘↵ presses nothing, and a question's choices and the boxes
+  under them are shown but take nothing. What the person wrote, picked and ticked is kept, as are comments
+  on a review, which can still be written, and a phone's way to them stays. Once the feeds say the asks
+  carry on, each dock is back as it was, with their drafts in it and nothing to reload.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
   title counts what needs them, as Your turn lists it (`needsMe`): no snoozed ask, and none shared
   with them to see only. A new ask raises a notification while they're looking elsewhere, in another
@@ -208,8 +225,8 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
   inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
-  the tab's count have it: their move and not snoozed, an update among them, and theirs to decide,
-  so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
+  the tab's count have it: their move and not snoozed, an update among them but not one that only
+  tells them something, and theirs to decide, so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
   ask and its agent in the inbox's words; `initials(name)` is an avatar's.
 - `forgetDrafts()` lets go of every unsent reply kept in this browser, and of every draft and
   place a mounted inbox holds for the page. The inbox keeps each draft under the reader `whoami`
