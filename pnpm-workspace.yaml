@@ -3,9 +3,9 @@ packages:
 
 # The server build the UI is tested against, vendored from loopback-server (see vendor/SOURCE).
 overrides:
-  "@loopbacktools/contract": file:./vendor/loopbacktools-contract-0.8.0-dev.0.r4.gb74a80b.tgz
-  "@loopbacktools/server": file:./vendor/loopbacktools-server-0.8.0-dev.0.r4.gb74a80b.tgz
-  "@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.gb74a80b.tgz
+  "@loopbacktools/contract": file:./vendor/loopbacktools-contract-0.8.0-dev.0.r4.g5910d6e.tgz
+  "@loopbacktools/server": file:./vendor/loopbacktools-server-0.8.0-dev.0.r4.g5910d6e.tgz
+  "@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.g5910d6e.tgz
 
 # A release must be two weeks old (in minutes) before a resolution may pick it.
 minimumReleaseAge: 20160
@@ -101,7 +101,7 @@ catalog:
   # The server line's client, as the inbox and the app take it as a peer (`catalog:`): the version
   # vendored exactly while that line is unreleased, a range from it once released. `pnpm pack` writes
   # it into their tarballs; `pnpm vendor:server` writes it here.
-  "@loopbacktools/client": 0.8.0-dev.0.r4.gb74a80b
+  "@loopbacktools/client": 0.8.0-dev.0.r4.g5910d6e
 
   # toolchain
   typescript: 7.1.0-beta

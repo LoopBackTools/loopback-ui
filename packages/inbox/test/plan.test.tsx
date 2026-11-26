@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { HitsContext } from "../src/hits.tsx";
-import { queryStems } from "../src/words.ts";
+import { queryWords } from "../src/words.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -853,10 +853,10 @@ describe("a plan's text", () => {
 		"never lets a word of %s go unseen with search's words marked in it",
 		(_, text) => {
 			const title = titleOf(text);
-			const stems = queryStems(text);
+			const looked = queryWords(text);
 			render(
 				<Host reader={READER}>
-					<HitsContext value={stems}>
+					<HitsContext value={looked}>
 						<AskDetail ask={planOf(text, "p-agreement-hits", title)} />
 					</HitsContext>
 				</Host>,

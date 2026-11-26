@@ -22,7 +22,7 @@ import { useMe } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
-import { marked, matchedLine, queryStems } from "./words.ts";
+import { marked, matchedLine, queryWords } from "./words.ts";
 import type { Matched } from "./words.ts";
 
 export { type SearchFilter, useSearch } from "./context.tsx";
@@ -136,7 +136,7 @@ const requestOf = (
 interface Found {
 	readonly request: string;
 	readonly items: ReadonlyArray<Ask>;
-	/** Where its list carries on: only a list without words has more pages. */
+	/** Where its list carries on, while it does. */
 	readonly next?: string;
 	/** The next page is on its way. */
 	readonly paging?: boolean;
@@ -476,7 +476,7 @@ function Result({
 }) {
 	const me = useMe();
 	const id = useId();
-	const stems = queryStems(query);
+	const looked = queryWords(query);
 	const line = matchedLine(ask, query, me);
 
 	// Named by its title; its line, place and ending describe it.
@@ -499,7 +499,7 @@ function Result({
 					wide && closed && !selected ? "text-(--loopback-body,#d4d4d8)" : "text-kumo-default"
 				}`}
 			>
-				<Bold line={marked(headline(ask), stems)} lit={wide} />
+				<Bold line={marked(headline(ask), looked)} lit={wide} />
 			</span>
 			{line === undefined ? null : (
 				<span id={`${id}-line`} className="text-[15px] leading-[22px] text-kumo-subtle">
@@ -570,9 +570,10 @@ const projectsOf = (asks: ReadonlyArray<Ask>): ReadonlyArray<string> =>
 /**
  * Search in the list's place, as EJ6-0 draws it, and on a phone full screen with Cancel, as ESD-0
  * does: the field, All | Open | Closed, the project menu, "N results" and the results. Typing waits
- * WAIT after the last key; a filter or a project searches at once. Search by words comes in one page,
- * the best matches first; a list without words (Show all, or a project) comes a page at a time, the
- * next loading as the end of the results comes on screen. Escape, or Cancel on a phone, closes it.
+ * WAIT after the last key; a filter or a project searches at once. Results come newest first, a page
+ * at a time, the next loading as the end of the results comes on screen: a search by words reads at
+ * most the newest 20,000 asks a page, so a page of one may come back empty and carry on. Escape, or
+ * Cancel on a phone, closes it.
  */
 export function SearchPanel() {
 	const { from, close, query, setQuery, setOpened, shown } = use(SearchContext);

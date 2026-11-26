@@ -7,9 +7,9 @@ import type {
 	UpdateAsk,
 } from "@loopbacktools/client";
 import { ChatCircle, ChatCircleDots } from "@phosphor-icons/react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AskRail } from "../src/list.tsx";
 import { Host, List, stamped } from "./host.tsx";
 
@@ -272,6 +272,32 @@ describe("the sections", () => {
 		expect(
 			within(row("Retry failed webhooks with backoff")).getByText("Agent waiting"),
 		).toBeVisible();
+	});
+
+	it("says Agent waiting until the moment the ask says, as the page's clock reaches it, and not after", () => {
+		vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+
+		const until = new Date(NOW.getTime() + 60_000).toISOString();
+		show([{ ...retries, waitingUntil: until }], []);
+		expect(
+			within(row("Retry failed webhooks with backoff")).getByText("Agent waiting"),
+		).toBeVisible();
+		act(() => {
+			vi.advanceTimersByTime(61_000);
+		});
+		expect(
+			within(row("Retry failed webhooks with backoff")).queryByText("Agent waiting"),
+		).toBeNull();
+	});
+
+	it("says no agent waits on an ask whose waiting ended before it was drawn", () => {
+		show([{ ...retries, waitingUntil: ago(1) }], []);
+		expect(
+			within(row("Retry failed webhooks with backoff")).queryByText("Agent waiting"),
+		).toBeNull();
 	});
 
 	it("shows no orange for a blocking ask no agent waits on", () => {

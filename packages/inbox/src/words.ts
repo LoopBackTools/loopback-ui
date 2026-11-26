@@ -1,51 +1,33 @@
-import { plainLines, questionKey, searchWords, splitWords } from "@loopbacktools/client";
+import { foldWord, plainLines, questionKey, searchWords, splitWords } from "@loopbacktools/client";
 import type { Ask, Entry, Question, SearchWords } from "@loopbacktools/client";
-import { stemmer } from "stemmer";
 import { headline } from "./asks.ts";
 
 /**
- * Words as the server's search finds them: an ask's words as the contract reads them for the index
- * (`searchWords`), split where its `unicode61` tokenizer splits them (`splitWords`); folded as
- * `unicode61` folds them, accents and case aside; and stemmed as FTS5's `porter` tokenizer stems
- * them, so "retries" finds "retry". The UI marks the words a search found with these, and so bolds
- * what the server matched.
+ * Words as the server's search finds them: an ask's words as the contract reads them
+ * (`searchWords`), split as it splits them (`splitWords`) and folded as it folds them, case and
+ * accents aside (`foldWord`), each found as written, never stemmed. The UI marks the words a search
+ * found with these, and so bolds what the server matched.
  */
 
 /** A word: a run of letters, numbers and combining marks. */
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 
-/** A word without its accents and in lower case, as `unicode61` holds it (`remove_diacritics`). */
-export const fold = (word: string): string =>
-	word.normalize("NFD").replaceAll(/\p{M}/gu, "").toLowerCase();
-
-const encoder = new TextEncoder();
-
-/**
- * A folded word's stem, as FTS5's porter tokenizer takes it. FTS5 leaves a token of fewer than 3 or
- * more than 64 bytes as it is; `stemmer` leaves one of fewer than 3 characters as it is.
- */
-const stem = (folded: string): string =>
-	encoder.encode(folded).length > 64 ? folded : stemmer(folded);
-
-/** The stem a word is found by. */
-const stemOf = (word: string): string => stem(fold(word));
-
-/** The stems of a query's words: what the index matches each word of what it holds against. */
-export const queryStems = (query: string): ReadonlySet<string> =>
-	new Set(splitWords(query).map(stemOf));
+/** A query's words, folded: what the server matches each word of an ask against. */
+export const queryWords = (query: string): ReadonlySet<string> =>
+	new Set(splitWords(query).map(foldWord));
 
 /** A line of text in parts, each one of the query's words or what lies between them. */
 export interface Matched {
 	readonly parts: ReadonlyArray<{ readonly text: string; readonly hit: boolean }>;
 }
 
-/** `text` in parts: each word that stems as one of `stems` is a hit, the rest as it is between them. */
-export const marked = (text: string, stems: ReadonlySet<string>): Matched => {
+/** `text` in parts: each word that folds to one of `words` is a hit, the rest as it is between them. */
+export const marked = (text: string, words: ReadonlySet<string>): Matched => {
 	const parts: Array<{ text: string; hit: boolean }> = [];
 	let from = 0;
 
 	for (const match of text.matchAll(WORD)) {
-		if (!stems.has(stemOf(match[0]))) {
+		if (!words.has(foldWord(match[0]))) {
 			continue;
 		}
 
@@ -196,7 +178,7 @@ const cut = (sentence: string, hit: { readonly start: number; readonly end: numb
  * indexes it (context, questions, choices, summary, markdown, steps, body, captions and region
  * labels), the title left out. Markdown is read block by block as it is drawn, never a comment it
  * hides; each block, and each line of anything else, is then read a sentence at a time. A word is a
- * hit where it stems as one of the query's words does. With no hit anywhere, there is no line: the
+ * hit where it folds to one of the query's words. With no hit anywhere, there is no line: the
  * title carries the bold.
  */
 export const matchedLine = (
@@ -204,9 +186,9 @@ export const matchedLine = (
 	query: string,
 	me: string | undefined,
 ): Matched | undefined => {
-	const stems = queryStems(query);
+	const looked = queryWords(query);
 
-	if (stems.size === 0) {
+	if (looked.size === 0) {
 		return undefined;
 	}
 
@@ -217,13 +199,13 @@ export const matchedLine = (
 	for (const candidate of candidates) {
 		for (const line of candidate.split("\n")) {
 			for (const sentence of sentencesOf(line)) {
-				const hit = [...sentence.matchAll(WORD)].find((match) => stems.has(stemOf(match[0])));
+				const hit = [...sentence.matchAll(WORD)].find((match) => looked.has(foldWord(match[0])));
 
 				if (hit === undefined) {
 					continue;
 				}
 
-				return marked(cut(sentence, { start: hit.index, end: hit.index + hit[0].length }), stems);
+				return marked(cut(sentence, { start: hit.index, end: hit.index + hit[0].length }), looked);
 			}
 		}
 	}

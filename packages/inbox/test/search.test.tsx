@@ -426,6 +426,37 @@ describe("search", () => {
 		expect(searches[1]?.signal?.aborted).toBe(false);
 	});
 
+	it("reads on past a page a search stopped at with nothing, saying No results only at the end", async () => {
+		vi.stubGlobal("IntersectionObserver", OnScreen);
+		const user = await showInbox();
+		// The first page read as far as one search reads and found nothing; the next waits to land.
+		const held: Array<() => void> = [];
+		vi.stubGlobal("fetch", async (href: string) => {
+			const url = new URL(href);
+
+			if (url.pathname.endsWith("/whoami")) {
+				return Response.json({ space: "acme", actor: ME, credential: "person" });
+			}
+
+			if (!url.searchParams.has("before")) {
+				return Response.json({ items: [], nextBefore: "1763000000000_q7" });
+			}
+
+			await new Promise<void>((land) => {
+				held.push(land);
+			});
+
+			return Response.json({ items: [neonQuestion] });
+		});
+
+		await user.click(screen.getByRole("button", { name: "Search" }));
+		await user.type(screen.getByRole("searchbox"), "neon");
+		await waitFor(() => expect(held).toHaveLength(1));
+		expect(screen.queryByText("No results")).toBeNull();
+		act(() => held[0]?.());
+		expect(await screen.findByText("1 result")).toBeVisible();
+	});
+
 	it("opens Recent's Show all as closed asks with no query", async () => {
 		const user = await showInbox();
 		await showAll(user);

@@ -2,7 +2,7 @@ import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { wordsOf } from "../src/hast.ts";
 import { splitWords } from "@loopbacktools/client";
-import { fold, marked, matchedLine, queryStems } from "../src/words.ts";
+import { marked, matchedLine, queryWords } from "../src/words.ts";
 import type { Matched } from "../src/words.ts";
 import { answeredHost, answeredMany, before, ME, neonAction, neonPlan, titleOnly } from "./neon.ts";
 
@@ -14,8 +14,8 @@ const text = (line: Matched | undefined): string | undefined =>
 const hits = (line: Matched | undefined): ReadonlyArray<string> =>
 	line?.parts.filter((part) => part.hit).map((part) => part.text) ?? [];
 
-describe("words, as the server's index holds them", () => {
-	it("splits as the server does, punctuation and FTS5 syntax included", () =>
+describe("words, as the server's search reads them", () => {
+	it("splits as the server does, punctuation and query syntax included", () =>
 		expect(splitWords("NEAR(orange) plan.ts:42 orange,overall")).toEqual([
 			"NEAR",
 			"orange",
@@ -29,25 +29,18 @@ describe("words, as the server's index holds them", () => {
 	it("drops the empty words either end of the text leaves", () =>
 		expect(splitWords("  (neon)  ")).toEqual(["neon"]));
 
-	it("folds case and accents as unicode61 does", () => expect(fold("Crème")).toBe("creme"));
+	it("folds case and accents as the server does", () =>
+		expect(queryWords("Crème BRÛLÉE")).toEqual(new Set(["creme", "brulee"])));
 
-	it("stems as porter does, so retries finds retry", () =>
-		expect(queryStems("retries")).toEqual(new Set(["retri"])));
+	it("looks for each word as written, never stemmed, as the server finds it", () =>
+		expect(queryWords("retries is")).toEqual(new Set(["retries", "is"])));
 
-	it("leaves a word of fewer than three letters unstemmed, as FTS5's porter does", () =>
-		expect(queryStems("is as")).toEqual(new Set(["is", "as"])));
-
-	it("bolds every word of a text that stems as a query's word does", () =>
-		expect(
-			marked("Retry the retried webhook, then retrying stops.", queryStems("retries")),
-		).toEqual({
+	it("bolds every word of a text that is one of the query's, case and accents aside", () =>
+		expect(marked("Retry the retried webhook, then Retries stop.", queryWords("retries"))).toEqual({
 			parts: [
-				{ text: "Retry", hit: true },
-				{ text: " the ", hit: false },
-				{ text: "retried", hit: true },
-				{ text: " webhook, then ", hit: false },
-				{ text: "retrying", hit: true },
-				{ text: " stops.", hit: false },
+				{ text: "Retry the retried webhook, then ", hit: false },
+				{ text: "Retries", hit: true },
+				{ text: " stop.", hit: false },
 			],
 		}));
 });

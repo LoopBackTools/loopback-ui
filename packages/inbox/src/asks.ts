@@ -318,11 +318,19 @@ export const lastWords = (ask: Ask): LastWords | undefined => {
 };
 
 /**
- * That an agent is blocked on the person's answer, and what it said blocks it, if it did. `null`
- * unless the ask is the person's move with an agent waiting on it; an update never holds an agent up.
+ * Whether an agent waits on the ask at `now` (ms): as the server says, until the moment it gives
+ * (`waitingUntil`), when it gives one, as nothing else will say the agent stopped then.
  */
-export const waitingOf = (ask: Ask): { readonly blocking?: string } | null => {
-	if (ask.status !== "awaiting_human" || !ask.waiting || ask.kind === "update") {
+export const agentWaits = (ask: Ask, now: number): boolean =>
+	ask.waiting && (ask.waitingUntil === undefined || Date.parse(ask.waitingUntil) > now);
+
+/**
+ * That an agent is blocked on the person's answer, and what it said blocks it, if it did. `null`
+ * unless the ask is the person's move with an agent waiting on it at `now` (`agentWaits`); an update
+ * never holds an agent up.
+ */
+export const waitingOf = (ask: Ask, now: number): { readonly blocking?: string } | null => {
+	if (ask.status !== "awaiting_human" || !agentWaits(ask, now) || ask.kind === "update") {
 		return null;
 	}
 
