@@ -119,6 +119,102 @@ it("keeps asking while Loopback says its core is on its way, past the network's 
 	vi.useRealTimers();
 });
 
+/**
+ * A client whose whoami Loopback refuses `refusals` times as its core is on its way, with `retryAfter`
+ * as the `Retry-After` it sends, if any, then answers; with the time, in ms, it was asked each time.
+ */
+const comingUp = (refusals: number, retryAfter?: string) => {
+	const asked: Array<number> = [];
+	const headers = new Headers();
+
+	if (retryAfter !== undefined) {
+		headers.set("Retry-After", retryAfter);
+	}
+
+	const client = make({
+		baseUrl: "http://loopback.test",
+		token: "token",
+		fetch: async () => {
+			asked.push(Date.now());
+
+			return asked.length <= refusals
+				? Response.json(
+						{ code: "core.retry_later", message: "Loopback is starting. Try again shortly." },
+						{ status: 503, headers },
+					)
+				: Response.json(ADA);
+		},
+	});
+
+	return { client, asked };
+};
+
+/** Has the page hold whoami for `ms` on fake timers, and says whether it ever failed meanwhile. */
+const held = async (client: ReturnType<typeof make>, ms: number) => {
+	const registry = AtomRegistry.make();
+	const unmount = registry.mount(whoamiAtom(client));
+	let failed = false;
+
+	for (let at = 0; at < ms; at += 100) {
+		await vi.advanceTimersByTimeAsync(100);
+		failed ||= AsyncResult.isFailure(registry.get(whoamiAtom(client)));
+	}
+
+	const answered = AsyncResult.getOrElse(registry.get(whoamiAtom(client)), () => undefined);
+	unmount();
+
+	return { failed, answered };
+};
+
+it("waits as long as Loopback's Retry-After asks before asking whoami again", async () => {
+	vi.useFakeTimers();
+	const { client, asked } = comingUp(1, "30");
+	const registry = AtomRegistry.make();
+	const unmount = registry.mount(whoamiAtom(client));
+	await vi.advanceTimersByTimeAsync(29_900);
+	expect(asked).toHaveLength(1);
+	await vi.advanceTimersByTimeAsync(200);
+	expect(asked).toHaveLength(2);
+	expect(AsyncResult.getOrElse(registry.get(whoamiAtom(client)), () => undefined)).toEqual(ADA);
+	unmount();
+	vi.useRealTimers();
+});
+
+it("asks whoami again as soon as Retry-After says, however long it has waited", async () => {
+	vi.useFakeTimers();
+	// Backing off as before, eight refusals would take about 45 seconds; two apart, they take 16.
+	const { client, asked } = comingUp(8, "2");
+	const { failed, answered } = await held(client, 17_000);
+	expect(failed).toBe(false);
+	expect(answered).toEqual(ADA);
+	expect(asked.slice(1).map((at, index) => at - (asked[index] ?? 0))).toEqual(Array(8).fill(2000));
+	vi.useRealTimers();
+});
+
+it("waits at least half a second where Retry-After asks for none", async () => {
+	vi.useFakeTimers();
+	const { client, asked } = comingUp(1_000_000, "0");
+	const { failed } = await held(client, 5000);
+	expect(failed).toBe(false);
+	expect(asked.length).toBeGreaterThan(1);
+	expect(asked.length).toBeLessThanOrEqual(11);
+	vi.useRealTimers();
+});
+
+it("backs off as before, at most ten seconds apart, where Loopback sends no Retry-After", async () => {
+	vi.useFakeTimers();
+	// Doubling from half a second, give or take a fifth, eight waits come to 45 seconds at most 56.
+	const { client, asked } = comingUp(8);
+	const { failed, answered } = await held(client, 60_000);
+	expect(failed).toBe(false);
+	expect(answered).toEqual(ADA);
+	expect(asked).toHaveLength(9);
+	const waits = asked.slice(1).map((at, index) => at - (asked[index] ?? 0));
+	expect(Math.max(...waits)).toBeLessThanOrEqual(10_000);
+	expect(waits[0]).toBeLessThan(1000);
+	vi.useRealTimers();
+});
+
 it("keeps a whoami refused for another reason as a failure, never as no one", async () => {
 	let asked = 0;
 

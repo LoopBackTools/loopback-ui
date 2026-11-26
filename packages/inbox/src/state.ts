@@ -136,32 +136,50 @@ export const updateAtom = Atom.family((client: InboxClient) =>
 /** How a whoami is asked again: from half a second, doubling, give or take a little each time. */
 const AGAIN_WHOAMI = Schedule.exponential("500 millis").pipe(Schedule.jittered);
 
-/** The longest a whoami waits to be asked again while Loopback says its core is on its way. */
+/**
+ * The longest a whoami backs off to while Loopback says its core is on its way and sends no
+ * `Retry-After`.
+ */
 const LATER_AT_MOST = Duration.seconds(10);
+
+/**
+ * The soonest a whoami is asked again as a `Retry-After` says: half a second, the backoff's first
+ * step, so one asking for no wait at all, as a date already past does, never has it asked at once,
+ * over and over. The client takes a `Retry-After` to ask for a minute at most.
+ */
+const RETRY_AFTER_AT_LEAST = Duration.millis(500);
 
 /** Loopback is making or updating the core that answers, and asks to be asked again soon. */
 const later = (error: ApiError): boolean => error.code === "core.retry_later";
 
 /**
+ * How a whoami is asked again while Loopback says its core is on its way: after as long as the
+ * refusal's `Retry-After` asks (`retryAfter`), at least half a second, and where it sends none, as
+ * any whoami backs off, to at most 10 seconds apart.
+ */
+const AGAIN_LATER = AGAIN_WHOAMI.pipe(
+	Schedule.modifyDelay(({ input, duration }: Schedule.Metadata<Duration.Duration, ApiError>) =>
+		Effect.succeed(
+			input.retryAfter === undefined
+				? Duration.min(duration, LATER_AT_MOST)
+				: Duration.max(Duration.millis(input.retryAfter), RETRY_AFTER_AT_LEAST),
+		),
+	),
+);
+
+/**
  * Who a client is signed in as, and with what kind of credential, once Loopback says. While Loopback
  * says its core is on its way (`core.retry_later`), it is asked again for as long as the page holds
- * it, backing off as any whoami does to at most 10 seconds apart, so the inbox opens as soon as the
- * core answers. The client's errors carry no `Retry-After`, so the page can't wait as long as one
- * says. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
+ * it, as long after each refusal as its `Retry-After` asks, and where it sends none, backing off as
+ * any whoami does to at most 10 seconds apart (`AGAIN_LATER`), so the inbox opens as soon as the core
+ * answers. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
  * times, backing off; one refused for any other reason, or still failing after that, stays a
  * failure, which the page shows: it never reads as no one, nor as anyone.
  */
 export const whoamiAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		client.whoami.pipe(
-			Effect.retry({
-				while: later,
-				schedule: AGAIN_WHOAMI.pipe(
-					Schedule.modifyDelay(({ duration }) =>
-						Effect.succeed(Duration.min(duration, LATER_AT_MOST)),
-					),
-				),
-			}),
+			Effect.retry({ while: later, schedule: AGAIN_LATER }),
 			Effect.retry({
 				while: (error) => !later(error) && (error.status === 0 || error.status >= 500),
 				schedule: AGAIN_WHOAMI,

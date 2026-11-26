@@ -236,10 +236,14 @@ from `--loopback-*` custom properties, falling back to Kumo's or to the boards' 
   it.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
-  the person's own or one of their agents', once Loopback says. A whoami that never reached
-  Loopback, or met it failing, is asked again a few times, backing off; one refused for any other
-  reason stays a failure. `useWhoamiResult()` says which, being found out, said or failed, and
-  `useAskWhoamiAgain()` asks again, as the inbox's own Try again does above the list.
+  the person's own or one of their agents', once Loopback says. While Loopback says its core is on
+  its way (`core.retry_later`), whoami is asked again for as long as the page holds it: as long after
+  each refusal as its `Retry-After` asks (the client's `retryAfter`, at most a minute), never sooner
+  than half a second, and where it sends none, backing off from half a second to at most 10 seconds
+  apart. A whoami that never reached Loopback, or met it failing otherwise, is asked again a few
+  times, backing off; one refused for any other reason stays a failure. `useWhoamiResult()` says
+  which, being found out, said or failed, and `useAskWhoamiAgain()` asks again, as the inbox's own
+  Try again does above the list.
 - Asks are named by their owner and id (`AskRef`), as two people's asks can share an id: `selected`,
   `onSelect` and `hrefFor` take one, and `askKey(ask)`, the contract's, is the one string to key an
   ask by. Each ask offers its reader the moves the server stamps on it for them (`Ask.permissions`),
