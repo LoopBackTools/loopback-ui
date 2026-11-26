@@ -274,7 +274,7 @@ function PlanDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });
-	const { sending, busy, changing, drafted, keyed, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, keyed, keycaps, requestChanges } = verdicts;
 	const [working, setWorking] = usePlanMode();
 	const approve = () => verdicts.approve({ mode: working });
 	// A plan's review is its owner's alone: plan mode's hook opened it, so one shared with someone is
@@ -293,7 +293,7 @@ function PlanDock(props: VerdictDockProps) {
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
-			keys={keyed === "approve"}
+			keys={keycaps("approve")}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={approve}
@@ -311,7 +311,7 @@ function PlanDock(props: VerdictDockProps) {
 	const keepButton = (
 		<DockButton
 			tone={changing ? "primary" : "secondary"}
-			keys={keyed === "changes"}
+			keys={keycaps("changes")}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}

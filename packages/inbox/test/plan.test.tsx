@@ -399,10 +399,15 @@ describe("a plan's approval", () => {
 		const approve = screen.getByRole("button", { name: /^Approve/ });
 		expect(approve).toHaveAttribute("data-tone", "primary");
 		expect(approve).not.toHaveAttribute("aria-keyshortcuts");
+		// Its keycaps keep their room, hidden, so Approve stays as wide as it was.
+		expect(within(approve).getByText("↵").parentElement).toHaveClass("invisible");
 		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
 			"data-tone",
 			"secondary",
 		);
+		expect(
+			within(screen.getByRole("button", { name: /Keep planning/ })).queryByText("↵"),
+		).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent).toEqual([]);
 		await user.click(approve);

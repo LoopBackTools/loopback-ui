@@ -131,6 +131,9 @@ const approve = () => screen.getByRole("button", { name: /Approve/ });
 
 const changes = () => screen.getByRole("button", { name: /Request changes/ });
 
+/** Approve's keycaps, shown or held in their room. */
+const caps = () => within(approve()).getByText("↵").parentElement;
+
 /** What assistive technology hears while the keys make no move. */
 const KEYLESS = /Enter sends nothing while there are words in the box/;
 
@@ -174,7 +177,19 @@ describe("the dock on a wide screen", () => {
 		expect(screen.queryByText(KEYLESS)).toBeNull();
 		await user.type(screen.getByRole("textbox", { name: "Comment on the review" }), "Warmer");
 		expect(screen.getByText(KEYLESS)).toHaveAttribute("aria-live", "polite");
-		expect(within(approve()).queryByText("↵")).toBeNull();
+	});
+
+	it("keeps Approve as wide as it was while there are words in the box, its keycaps hidden in their room, and shows them again once the box is cleared", async () => {
+		const user = userEvent.setup();
+		show(review);
+		expect(caps()).not.toHaveClass("invisible");
+		const box = screen.getByRole("textbox", { name: "Comment on the review" });
+		await user.type(box, "Warmer");
+		expect(caps()).toHaveClass("invisible");
+		expect(caps()).toHaveAttribute("aria-hidden", "true");
+		expect(within(changes()).queryByText("↵")).toBeNull();
+		await user.clear(box);
+		expect(caps()).not.toHaveClass("invisible");
 	});
 
 	it("takes the keys while there are words in the box, so they press no button the person is on", async () => {

@@ -1109,6 +1109,11 @@ describe("the review's dock", () => {
 		expect(screen.getByRole("button", { name: /Request changes/ })).not.toHaveAttribute(
 			"aria-keyshortcuts",
 		);
+		// Request changes keeps its keycaps' room, hidden, so nothing moves; Approve has none.
+		expect(
+			within(screen.getByRole("button", { name: /Request changes/ })).getByText("↵").parentElement,
+		).toHaveClass("invisible");
+		expect(within(screen.getByRole("button", { name: /Approve/ })).queryByText("↵")).toBeNull();
 		await user.keyboard("{Meta>}{Enter}{/Meta}");
 		expect(sent).toEqual([]);
 		await user.clear(screen.getByRole("textbox", { name: "Comment on the review" }));

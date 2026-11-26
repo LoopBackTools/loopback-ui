@@ -33,13 +33,25 @@ const apple = (): boolean =>
 	typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /**
+ * Whether a move carries ⌘↵: `true`, the keys press it, which shows its keycaps; `"held"`, they press
+ * nothing now, as while there are words in a verdict's box, and the move they pressed keeps its
+ * keycaps' room, hidden, so it stays as wide as it was and no move shifts as the person types; and
+ * `false`, none.
+ */
+export type Keycaps = boolean | "held";
+
+/**
  * ⌘↵, or Ctrl↵ off Apple's keyboards, as keycaps on the button the shortcut presses, so the
  * shortcut is learnt where it is used. The button names the shortcut to assistive technology itself.
- * A dock too narrow for them leaves them out (`fitMoves`), as a phone's has none.
+ * A dock too narrow for them leaves them out (`fitMoves`), as a phone's has none. `held` keeps their
+ * room with nothing drawn in it (`Keycaps`).
  */
-function Keys() {
+function Keys({ held }: { readonly held: boolean }) {
 	return (
-		<span aria-hidden className="flex items-center gap-[3px] pl-1 group-data-fit/dock:hidden">
+		<span
+			aria-hidden
+			className={`flex items-center gap-[3px] pl-1 group-data-fit/dock:hidden ${held ? "invisible" : ""}`}
+		>
 			<kbd className="keycap font-sans">{apple() ? "⌘" : "Ctrl"}</kbd>
 			<kbd className="keycap font-sans">↵</kbd>
 		</span>
@@ -220,10 +232,10 @@ export function DockButton({
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
 	/**
-	 * Whether ⌘↵ presses it: assistive technology is told, and on a wide screen its keycaps show. A
-	 * phone has no keyboard to learn it on.
+	 * Whether ⌘↵ presses it: assistive technology is told, and on a wide screen its keycaps show, or
+	 * keep their room while the keys press nothing (`Keycaps`). A phone has no keyboard to learn it on.
 	 */
-	readonly keys?: boolean;
+	readonly keys?: Keycaps;
 	/** The id of what says why it is greyed out, for assistive technology to say with it. */
 	readonly describedBy?: string;
 	/** The button itself, for a move that hands focus to it. */
@@ -239,7 +251,7 @@ export function DockButton({
 			type="button"
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
-			aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
+			aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 			aria-describedby={describedBy}
 			data-tone={tone}
 			onClick={onClick}
@@ -270,7 +282,7 @@ export function DockButton({
 				</span>
 			)}
 			{children}
-			{keys && !phone ? <Keys /> : null}
+			{keys === false || phone ? null : <Keys held={keys === "held"} />}
 		</button>
 	);
 }
@@ -399,7 +411,7 @@ export function SplitButton({
 	readonly label: string;
 	readonly icon?: ReactNode;
 	/** Whether ⌘↵ presses the move, as `DockButton`'s `keys`. */
-	readonly keys?: boolean;
+	readonly keys?: Keycaps;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
 	readonly onClick: () => void;
@@ -513,7 +525,7 @@ export function SplitButton({
 				type="button"
 				disabled={off}
 				aria-busy={loading || undefined}
-				aria-keyshortcuts={keys ? "Meta+Enter Control+Enter" : undefined}
+				aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 				data-tone={tone}
 				onClick={onClick}
 				className={`${half} gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
@@ -530,7 +542,7 @@ export function SplitButton({
 					</span>
 				)}
 				{label}
-				{keys && !phone ? <Keys /> : null}
+				{keys === false || phone ? null : <Keys held={keys === "held"} />}
 			</button>
 			{/* The line between the two halves, in the button's own colour. */}
 			<span

@@ -43,7 +43,7 @@ import {
 	Keyless,
 	useSendKey,
 } from "../dock.tsx";
-import type { DockAside } from "../dock.tsx";
+import type { DockAside, Keycaps } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { usePageDraft } from "../drafts.ts";
@@ -315,6 +315,23 @@ const keyedOf = (notes: number, comment: string | undefined): "approve" | "chang
 	return notes > 0 ? "changes" : "approve";
 };
 
+/**
+ * How a verdict's button carries ⌘↵ (`Keycaps`): its keycaps on the verdict the keys make; with words
+ * in the box, which leave them pressing neither, kept hidden in their room on the verdict they made
+ * before the words, so no move changes width as the person types.
+ */
+const keycapsOf = (
+	verdict: "approve" | "changes",
+	notes: number,
+	comment: string | undefined,
+): Keycaps => {
+	if (keyedOf(notes, comment) === verdict) {
+		return true;
+	}
+
+	return keyedOf(notes, undefined) === verdict ? "held" : false;
+};
+
 /** What ⌘↵ does with words in the box: nothing, and nothing of the browser's on a button in focus. */
 export const takeKeys = (): void => {};
 
@@ -380,7 +397,7 @@ export interface VerdictDockProps {
  * as A48-0 draws it; replies and resolves alone don't, as an approval carries them,
  * and nor do words in the box, which go with an approval as well. `count` is how many comments and
  * replies are drafted, and `drafted` says whether there is any of these or words in the box. `keyed` is the verdict ⌘↵ makes, none with words in
- * the box. Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
+ * the box, and `keycaps` how each verdict's button carries them (`keycapsOf`). Ask back sends the same, with the box's words as a question, or with nothing drafted goes to the
  * box. After a move that went, the draft is let go.
  */
 export const useVerdicts = (
@@ -424,6 +441,7 @@ export const useVerdicts = (
 		changing: notes > 0,
 		drafted: count > 0 || drafted.comment !== undefined,
 		keyed: keyedOf(notes, drafted.comment),
+		keycaps: (verdict: "approve" | "changes") => keycapsOf(verdict, notes, drafted.comment),
 		count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
@@ -492,7 +510,7 @@ function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });
-	const { sending, busy, changing, drafted, keyed, approve, requestChanges } = verdicts;
+	const { sending, busy, changing, drafted, keyed, keycaps, approve, requestChanges } = verdicts;
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've written something to ask.
 	const asking = mayAskBack && !decide && drafted;
@@ -506,7 +524,7 @@ function ReviewDock(props: VerdictDockProps) {
 		<DockButton
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
-			keys={keyed === "approve"}
+			keys={keycaps("approve")}
 			loading={sending === "approved"}
 			disabled={busy}
 			onClick={() => approve()}
@@ -518,7 +536,7 @@ function ReviewDock(props: VerdictDockProps) {
 	const changesButton = (
 		<DockButton
 			tone={changing ? "primary" : "secondary"}
-			keys={keyed === "changes"}
+			keys={keycaps("changes")}
 			loading={sending === "changes_requested"}
 			disabled={busy}
 			onClick={requestChanges}
