@@ -957,6 +957,47 @@ describe("the review's dock", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
+	it("keeps Approve the main move, with ⌘↵, with only a reply and a resolve drafted, until a new comment", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(within(noteCard("n2")).getByRole("button", { name: "Resolve" }));
+		const approve = screen.getByRole("button", { name: /Approve/ });
+		expect(approve).toHaveAttribute("data-tone", "primary");
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"data-tone",
+			"secondary",
+		);
+		// A new comment still makes Request changes the main move.
+		selectText("and still returns 200");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await comment(user, "Does Stripe still get its 200?");
+		expect(screen.getByRole("button", { name: /Request changes/ })).toHaveAttribute(
+			"data-tone",
+			"primary",
+		);
+		expect(screen.getByRole("button", { name: /Approve/ })).not.toHaveAttribute(
+			"aria-keyshortcuts",
+		);
+	});
+
+	it("approves with ⌘↵ with only a reply drafted", async () => {
+		const user = userEvent.setup();
+		show(answered);
+		await user.click(within(noteCard("n1")).getByRole("button", { name: "Reply" }));
+		await user.type(within(noteCard("n1")).getByRole("textbox", { name: "Reply" }), "Keep them");
+		await user.click(document.body);
+		await user.keyboard("{Meta>}{Enter}{/Meta}");
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "approved",
+			version: 2,
+			replies: [{ note: "n1", text: "Keep them" }],
+		});
+	});
+
 	it("says what a request for changes needs when nothing is written", async () => {
 		const user = userEvent.setup();
 		show();

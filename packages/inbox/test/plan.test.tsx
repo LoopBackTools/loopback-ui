@@ -527,6 +527,26 @@ describe("a plan's approval", () => {
 		});
 	});
 
+	it("keeps Approve the main move, with ⌘↵, with only a reply drafted", async () => {
+		const user = userEvent.setup();
+		show(answeredPlan);
+		const card = document.querySelector<HTMLElement>('[data-note="n1"]');
+
+		if (card === null) {
+			throw new Error("No comment n1 is shown.");
+		}
+
+		await user.click(within(card).getByRole("button", { name: "Reply" }));
+		await user.type(within(card).getByRole("textbox", { name: "Reply" }), "Keep them");
+		const approve = screen.getByRole("button", { name: /^Approve/ });
+		expect(approve).toHaveAttribute("data-tone", "primary");
+		expect(approve).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+		expect(screen.getByRole("button", { name: /Keep planning/ })).toHaveAttribute(
+			"data-tone",
+			"secondary",
+		);
+	});
+
 	it("shows why a move after a refused one failed, never the refusal", async () => {
 		const user = userEvent.setup();
 		show(answeredPlan);
