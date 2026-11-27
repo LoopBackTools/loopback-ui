@@ -51,6 +51,60 @@ describe("a workspace tile", () => {
 	});
 });
 
+describe("a workspace tile's sizes", () => {
+	it("is 72px, its corners 18px and its letter 32px, heading the workspace's settings", () => {
+		const { container } = render(<WorkspaceTile name="Bison Labs" size="xl" />);
+		const tile = container.firstElementChild;
+		expect(tile).toHaveClass("size-[72px]", "rounded-[18px]", "text-[32px]", "leading-[38px]");
+		expect(tile).not.toHaveClass("size-[52px]");
+		expect(container).toHaveTextContent("B");
+	});
+
+	it("draws its picture filling it at that size too", () => {
+		const { container } = render(<WorkspaceTile name="Bison Labs" size="xl" picture={PICTURE} />);
+		expect(container.firstElementChild).toHaveClass("size-[72px]");
+		expect(imgIn(container)).toHaveClass("size-full", "rounded-[inherit]");
+	});
+
+	it("keeps 52px for an invitation and 30px in the switcher", () => {
+		expect(
+			render(<WorkspaceTile name="Bison Labs" size="lg" />).container.firstElementChild,
+		).toHaveClass("size-[52px]");
+		cleanup();
+		expect(render(<WorkspaceTile name="Bison Labs" />).container.firstElementChild).toHaveClass(
+			"size-[30px]",
+		);
+	});
+});
+
+describe("an avatar's sizes", () => {
+	it("is 56px with its initials at 20px, heading a person's account", () => {
+		const { container } = render(<Avatar name="Priya Shah" size="lg" />);
+		const avatar = container.firstElementChild;
+		expect(avatar).toHaveClass("size-14", "rounded-full", "text-[20px]");
+		expect(avatar).not.toHaveClass("text-[14px]");
+		expect(container).toHaveTextContent("PS");
+	});
+
+	it("draws its picture filling it at that size too", () => {
+		const { container } = render(<Avatar name="Priya Shah" size="lg" picture={PICTURE} />);
+		expect(container.firstElementChild).toHaveClass("size-14");
+		expect(imgIn(container)).toHaveClass("size-full", "rounded-[inherit]");
+	});
+
+	it("draws the figure at 56px where it has no name", () => {
+		const { container } = render(<Avatar name={undefined} size="lg" />);
+		const figure = container.querySelector("svg");
+		expect(figure).toHaveAttribute("width", "56");
+		expect(figure).toHaveAttribute("height", "56");
+	});
+
+	it("keeps 32px with its initials at 14px in the account menu", () => {
+		const { container } = render(<Avatar name="Priya Shah" />);
+		expect(container.firstElementChild).toHaveClass("size-8", "text-[14px]");
+	});
+});
+
 describe("an avatar", () => {
 	it("shows the initials with no picture", () => {
 		const { container } = render(<Avatar name="Priya Shah" />);

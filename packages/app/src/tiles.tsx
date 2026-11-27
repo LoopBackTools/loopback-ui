@@ -3,7 +3,18 @@ import { UserCircle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
-const AVATAR_SIZE = { sm: "size-8", md: "size-9" } as const;
+/**
+ * How large a person's circle is, and their initials in it: small in the account menu, a little
+ * larger in a row, and large heading their account, where they change their picture.
+ */
+const AVATAR_SIZE = {
+	sm: "size-8 text-[14px]",
+	md: "size-9 text-[14px]",
+	lg: "size-14 text-[20px]",
+} as const;
+
+/** The figure that stands in for someone with no name, as wide as the circle it takes the place of. */
+const FIGURE_SIZE = { sm: 30, md: 36, lg: 56 } as const;
 
 /**
  * A tile's face: the picture at `src` filling it, with `fallback` (the letter or initials) showing
@@ -57,14 +68,14 @@ export function Avatar({
 	/** The address of their picture, where they have one. */
 	readonly picture?: string | undefined;
 }) {
-	const figure = <UserCircle size={size === "sm" ? 30 : 36} className="shrink-0" />;
+	const figure = <UserCircle size={FIGURE_SIZE[size]} className="shrink-0" />;
 
 	return name === undefined && picture === undefined ? (
 		figure
 	) : (
 		<span
 			aria-hidden
-			className={`relative flex ${AVATAR_SIZE[size]} shrink-0 items-center justify-center rounded-full text-[14px] font-semibold ${
+			className={`relative flex ${AVATAR_SIZE[size]} shrink-0 items-center justify-center rounded-full font-semibold ${
 				you ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
 			}`}
 		>
@@ -73,14 +84,20 @@ export function Avatar({
 	);
 }
 
+/**
+ * How large a workspace's tile is, its corners and its letter: small in the switcher, large heading
+ * an invitation, and larger still heading the workspace's settings, where its picture is changed.
+ */
 const TILE_SIZE = {
 	sm: "size-[30px] rounded-lg text-[15px]",
 	lg: "size-[52px] rounded-[14px] text-[24px] leading-7",
+	xl: "size-[72px] rounded-[18px] text-[32px] leading-[38px]",
 } as const;
 
 /**
  * A workspace's tile: the first letter of its name, filled for the one open, or on its own as the
- * mark of a page about it. A `picture` fills the tile, the letter showing while it loads and if it can't. Small in the switcher, large heading an invitation.
+ * mark of a page about it. A `picture` fills the tile, the letter showing while it loads and if it
+ * can't.
  */
 export function WorkspaceTile({
 	name,
