@@ -107,11 +107,17 @@
 - A review's comments column resizes by its left edge, as the list does by its right: drag it, or focus it and move it with the arrow keys, with the width shown while dragging; it is remembered in this browser (`loopback.comments` in local storage), and a double click sets it back. By default it is still 36% of the window between 280 and 360, and the person can set it from 280 to the larger of 360 and half the window, so it widens as the list does (to 640 in a 1280 window). It never widens past where the card beside it would be narrower than 360, so the dock keeps its moves to one row, or two at most. Where the list is opened out over a review in a window with no room for the column beside a card that wide, the comments are drawn Inline, with no Side to switch to, and the list stays open; folding it gives the review its column back.
 - With several questions, their own boxes never stand in the dock's way: an empty one holds back neither Send nor Ask back, typing in one keeps focus there with ⌘↵ still making the dock's main move, and the dock's words always go as the dock's, a comment or a question back. Words written in the dock's box while an ask had one question stay there when the agent adds questions, rather than becoming the first question's own answer: one question's words are kept as the dock's box's draft (`loopback.draft.<ask>.comment`), and words kept under a question's own box from before still show in the dock's box ahead of them.
 - When the agent answers a review, its turn in the thread, where the review opens, says plainly what came back: its message, then each comment it replied on as a short thread, the comment and the reply under it, each it resolved folded to one line ("Resolved by Claude Code: …", opening to the comment), and how many comments are still open ("2 open comments"). A turn that sent a new version is headed by its round ("The agent sent round 2"), as the card's header counts it. It is said in the agent's latest turn, each comment as it stood then, the same in Side, Inline and on a phone; an earlier turn keeps only its message, and a turn that only moved comments, which drew nothing before, is drawn while it is the latest. Reply and Resolve stay on each comment's own card. A latest turn taller than the room above the dock opens at its head, which on a phone now sits under the bar at the top rather than behind it.
-- An open ask's owner shares it from Share, beside Snooze: with everyone in the workspace or with
-  groups, and whether they can answer it or only see it and ask back. A hook's ask, a permission
-  prompt or a plan, is shared to be seen only. Each change is sent as it is made, through the host's
-  sign-in-again where it needs a recent sign-in, and reads `/groups` as it goes, so a group removed
-  meanwhile is dropped rather than refused. A closed shared ask names whom it was shared with.
+- An open ask's owner shares it from Share, beside Snooze: with everyone in the workspace, with
+  groups or with people, and whether they can answer it or only see it and ask back. Where the
+  workspace has both groups and other people, a Groups and a People tab list them, each with its own
+  search ("Find a group", "Find someone"), the ticked first; it opens on People where only people
+  are ticked. A person's row shows their email where the deployment gives one, and the owner is never
+  listed. The button names people as it names groups ("Priya Shah", "Design +1"), and describes
+  everyone it is shared with ("Shared with Design and Priya Shah · they can answer"). A hook's ask, a
+  permission prompt or a plan, is shared to be seen only. Each change is sent as it is made, through
+  the host's sign-in-again where it needs a recent sign-in, and reads `/groups` and `/people` as it
+  goes, so a group or a person removed meanwhile is dropped rather than refused; it sends no
+  `people` where no one is chosen. A closed shared ask names whom it was shared with.
 - An ask shared with the person to see and ask back lists under Waiting on others, after Your turn
   and in the rail, with whose agent asked and whose answer it waits for ("{owner}'s agent", "Waiting
   for {owner}", or "Blocking"). It never counts in the tab's title, notifies or opens by itself.
