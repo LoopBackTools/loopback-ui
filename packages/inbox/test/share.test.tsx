@@ -708,14 +708,25 @@ describe("the Share control", () => {
 		);
 
 		showAsk(postgres(both));
-		expect(
-			await screen.findByRole("button", { name: "Shared with Design +1" }),
-		).toHaveAccessibleDescription("Shared with Design and Priya Shah · they can answer");
+		const button = await screen.findByRole("button", { name: "Shared with Design +1" });
+		// Its name says "Shared with" once; its description goes on with everyone and what they can do.
+		expect(button).toHaveAccessibleDescription("Design and Priya Shah · they can answer");
+		expect(button).toHaveAttribute("title", "Shared with Design and Priya Shah · they can answer");
 		cleanup();
 
-		// A closed ask shared with Priya alone names her where Share sat.
+		// A closed ask shared with Priya alone names her where Share sat, with nothing only a pointer finds.
 		showAsk(closed({ ...both, groups: [] }));
-		expect(await screen.findByText("Priya Shah")).toBeVisible();
+		const named = await screen.findByText("Priya Shah");
+		expect(named).toBeVisible();
+		expect(named.closest("[title]")).toBeNull();
+		cleanup();
+
+		// On a phone, where nothing hovers, the bar's button is described, with no tooltip.
+		phone();
+		showAsk(postgres(both));
+		const bar = await screen.findByRole("button", { name: "Shared with Design +1" });
+		expect(bar).toHaveAccessibleDescription("Design and Priya Shah · they can answer");
+		expect(bar).not.toHaveAttribute("title");
 	});
 
 	it("(d) someone gone from /people isn't offered, and is left out of the next send", async () => {
@@ -804,8 +815,9 @@ describe("the Share control", () => {
 			).toBeEnabled(),
 		);
 
-		const groups = within(sheet).getByRole("tab", { name: "Groups 3" });
-		const people = within(sheet).getByRole("tab", { name: "People 11" });
+		const tabs = within(sheet).getByRole("tablist", { name: "Share with" });
+		const groups = within(tabs).getByRole("tab", { name: "Groups 3" });
+		const people = within(tabs).getByRole("tab", { name: "People 11" });
 		expect(people).toHaveAttribute("aria-selected", "true");
 		expect(groups).toHaveAttribute("aria-selected", "false");
 		expect(within(sheet).getByRole("textbox", { name: "Find someone" })).toBeVisible();
@@ -934,5 +946,52 @@ describe("the Share control", () => {
 		expect(within(again).getByRole("menuitemradio", { name: "Groups 4" })).toBeChecked();
 		await user.click(within(again).getByRole("menuitemradio", { name: "People 11" }));
 		expect(within(again).getByRole("textbox", { name: "Find someone" })).toHaveValue("");
+	});
+
+	it("offers nothing to choose until the groups come, then opens on its tab", async () => {
+		const user = userEvent.setup();
+		// `/people` answers at once; `/groups` only when the test lets it.
+		const { promise: later, resolve: arrive } = Promise.withResolvers<void>();
+
+		answers.set("GET /groups", async () => {
+			await later;
+
+			return Response.json({ groups: THREE });
+		});
+
+		showAsk(postgres({ workspace: false, groups: [], people: [PRIYA.id], canDecide: false }));
+		await user.click(await screen.findByRole("button", { name: "Shared with Priya Shah" }));
+		const menu = await screen.findByRole("menu");
+		// Everyone's count needs only `/people`: once it shows, the people have come.
+		await waitFor(() => expect(who(menu)).toEqual(["Everyone in this workspace 12"]));
+		expect(within(menu).queryByRole("menuitemradio", { name: /^(Groups|People)/ })).toBeNull();
+		expect(within(menu).queryByRole("textbox")).toBeNull();
+		arrive();
+
+		// Only people are ticked, so it opens on People, never on the people alone first.
+		await waitFor(() =>
+			expect(within(menu).getByRole("menuitemradio", { name: "People 11" })).toBeChecked(),
+		);
+
+		expect(within(menu).getByRole("menuitemradio", { name: "Groups 3" })).not.toBeChecked();
+		expect(within(menu).getByRole("textbox", { name: "Find someone" })).toBeVisible();
+	});
+
+	it("names someone whose name is blank by their id", async () => {
+		const user = userEvent.setup();
+		const blank: Person = { id: "token-ci", name: "   " };
+		answers.set("GET /people", () => Response.json({ people: [...PEOPLE, blank] }));
+		answers.set("GET /groups", () => Response.json({ groups: [] }));
+
+		expect(
+			shareLabel({ workspace: false, groups: [], people: [blank.id], canDecide: false }, GROUPS, [
+				blank,
+			]),
+		).toBe("token-ci");
+
+		showAsk(postgres());
+		const menu = await openMenu(user);
+		const row = within(menu).getByRole("menuitemcheckbox", { name: "token-ci" });
+		expect(within(row).getByText("TO")).toBeVisible();
 	});
 });

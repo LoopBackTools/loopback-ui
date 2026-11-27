@@ -51,8 +51,8 @@ const chosenOf = (audience: Audience): Chosen => ({
  * The audience the menu's choices send: the groups `/groups` still lists (`known`), each once, as a
  * group since removed would have Loopback refuse the whole of it; the people `/people` still lists
  * (`listed`), sorted, for the same reason, or all those chosen where it couldn't say, for Loopback
- * to check, and no `people` at all where there are none; and on a hook's ask, a permission prompt or
- * a plan, never `canDecide`, as only the owner answers what their Claude Code asks.
+ * to check, and no `people` at all where there are none; and on a hook's ask, a permission prompt
+ * or a plan, never `canDecide`, as only the owner answers what their Claude Code asks.
  */
 export const audienceOf = (
 	chosen: Chosen,
@@ -98,8 +98,11 @@ export const writableAudience = (audience: Audience) => {
 	return { ...copy, people: [...audience.people] };
 };
 
-/** A person as the Share control names them: by their name, or by their id where they have none. */
-const nameOf = (person: Person): string => person.name ?? person.id;
+/**
+ * A person as the Share control names them: by their name, or by their id where they have none or
+ * it is blank.
+ */
+const nameOf = (person: Person): string => person.name?.trim() || person.id;
 
 /**
  * Whom an audience reaches beyond the workspace, by name: its groups, then its people, as `/groups`
@@ -142,8 +145,8 @@ const sharedWith = (
 };
 
 /**
- * What the Share button says: "Share" while the ask is shared with no one; otherwise "Everyone", the
- * one group's or person's name, or the first's and how many more ("Design +2"), groups before
+ * What the Share button says: "Share" while the ask is shared with no one; otherwise "Everyone",
+ * the one group's or person's name, or the first's and how many more ("Design +2"), groups before
  * people.
  */
 export const shareLabel = (
@@ -161,11 +164,11 @@ const inLine = (names: ReadonlyArray<string>): string => {
 };
 
 /**
- * The shared-with line: everyone an audience reaches, by name, and what they can do with the thread
- * ("Shared with Design and Priya Shah · they can answer"), or `null` for no one. On a hook's ask they
- * can only see it. The Share button's description, where the button names only the first.
+ * Everyone an audience reaches, by name, and what they can do with the thread ("Design and Priya
+ * Shah · they can answer"), or `null` for no one. On a hook's ask they can only see it. What the
+ * Share button describes, after its name has said "Shared with" and the first.
  */
-export const sharedLine = (
+const whoCan = (
 	audience: Audience,
 	groups: ReadonlyArray<Group>,
 	people: ReadonlyArray<Person>,
@@ -181,7 +184,23 @@ export const sharedLine = (
 
 	const can = hook ? "see" : audience.canDecide ? "answer" : "see and ask back";
 
-	return `Shared with ${inLine(names)} · they can ${can}`;
+	return `${inLine(names)} · they can ${can}`;
+};
+
+/**
+ * The shared-with line: everyone an audience reaches and what they can do (`whoCan`), as a line
+ * ("Shared with Design and Priya Shah · they can answer"), or `null` for no one. The wide Share
+ * button's tooltip, where the button names only the first.
+ */
+export const sharedLine = (
+	audience: Audience,
+	groups: ReadonlyArray<Group>,
+	people: ReadonlyArray<Person>,
+	hook: boolean,
+): string | null => {
+	const who = whoCan(audience, groups, people, hook);
+
+	return who === null ? null : `Shared with ${who}`;
 };
 
 /** Whether two lists of ids hold the same ids. */
@@ -291,8 +310,10 @@ const usePeopleAgain = (): Effect.Effect<ReadonlyArray<Person> | undefined> => {
 interface Sharing {
 	/** What the button says (`shareLabel`). */
 	readonly label: string;
-	/** Everyone it is shared with and what they can do, as the button describes it (`sharedLine`). */
+	/** Everyone it is shared with and what they can do: the wide button's tooltip (`sharedLine`). */
 	readonly line: string | null;
+	/** The same, as the button describes it to a screen reader after its name (`whoCan`). */
+	readonly detail: string | null;
 	/** Whether the ask is shared with anyone. */
 	readonly shared: boolean;
 	/** The choices as the person last made them, or as Loopback last said. */
@@ -449,6 +470,7 @@ const useSharing = (ask: KnownAsk): Sharing => {
 	return {
 		label: label ?? "Share",
 		line: sharedLine(current, known, people ?? [], hook),
+		detail: whoCan(current, known, people ?? [], hook),
 		shared: label !== null,
 		chosen,
 		hook,
@@ -565,10 +587,10 @@ interface Found<T> {
 }
 
 /**
- * The choices of `all` with a word (`words`, its name first) that holds what the person typed into
- * the list's search, in any case, 20 at a time: those ticked as the menu opened (`first`) first, then
- * by name. The order is the one the menu opened with, so nothing moves under the pointer as it is
- * ticked.
+ * The choices of `all` with a word (`words`, its name first) that holds what the person typed
+ * into the list's search, in any case, 20 at a time: those ticked as the menu opened (`first`)
+ * first, then by name. The order is the one the menu opened with, so nothing moves under the
+ * pointer as it is ticked.
  */
 const useFound = <T extends { readonly id: string }>(
 	all: ReadonlyArray<T>,
@@ -601,7 +623,7 @@ const useFound = <T extends { readonly id: string }>(
 	};
 };
 
-/** What a list of choices shows: the groups and people to offer, each filtered, a page at a time. */
+/** What a list of choices shows: the groups and people to offer, each filtered, a page at once. */
 interface Offered {
 	/** Whether the menu's choices can be made: the groups are listed, and whether anyone is. */
 	readonly ready: boolean;
@@ -622,7 +644,9 @@ interface Offered {
  * The choices a menu or sheet offers beside Everyone: the workspace's groups, and its people but
  * the owner, under a tab each where it has both, or the one list on its own. It opens on People
  * where people are ticked and no group is, and on Groups otherwise; each list has its own search.
- * No groups and no one at all where the workspace lists no one.
+ * Nothing until both `/groups` and `/people` have answered, so the menu never draws one list alone
+ * and then turns to tabs as the other comes. No groups and no one at all where the workspace lists
+ * no one.
  */
 const useOffered = (sharing: Sharing): Offered => {
 	const groups = sharing.groups ?? [];
@@ -631,8 +655,9 @@ const useOffered = (sharing: Sharing): Offered => {
 	const [picked, setPicked] = useState<Tab | null>(null);
 	const others = (sharing.people ?? []).filter((person) => person.id !== sharing.owner);
 	const nobodyListed = sharing.people !== undefined && sharing.people.length === 0;
-	const offerGroups = sharing.peopleSettled && !nobodyListed && groups.length > 0;
-	const offerPeople = others.length > 0;
+	const answered = sharing.groups !== undefined && sharing.peopleSettled;
+	const offerGroups = answered && !nobodyListed && groups.length > 0;
+	const offerPeople = answered && others.length > 0;
 
 	const groupsFound = useFound(groups, (group) => [group.name], first);
 
@@ -835,19 +860,36 @@ const tabCount = (open: boolean): string =>
 	`font-normal tabular-nums ${open ? "text-kumo-subtle" : "text-(--loopback-share-tab-count,#6e6e76)"}`;
 
 /**
+ * What the Share button describes after its name (`whoCan`), never drawn: its name has said "Shared
+ * with" and the first already, so the description goes on from there.
+ */
+function Detail({ id, detail }: { readonly id: string; readonly detail: string | null }) {
+	return detail === null ? null : (
+		<span id={id} hidden>
+			{detail}
+		</span>
+	);
+}
+
+/**
  * Share on a wide screen: the button in the card's header, beside Snooze, and its menu under it, as
  * EXI-0 draws it. The button says whom the ask is shared with (FA3-0's "Design"), or "Share", and
- * describes everyone it is shared with and what they can do (`sharedLine`).
+ * describes everyone it is shared with and what they can do (`whoCan`), the whole line its tooltip
+ * (`sharedLine`).
  */
 export function ShareMenu({ sharing }: { readonly sharing: Sharing }) {
+	const described = useId();
+
 	return (
 		<>
 			<Failed failed={sharing.failed} />
+			<Detail id={described} detail={sharing.detail} />
 			<DropdownMenu open={sharing.open} onOpenChange={sharing.setOpen}>
 				<DropdownMenu.Trigger>
 					<button
 						type="button"
 						aria-label={sharing.shared ? `Shared with ${sharing.label}` : undefined}
+						aria-describedby={sharing.detail === null ? undefined : described}
 						title={sharing.line ?? undefined}
 						className={`${BUTTON} ${OPENED} h-9`}
 					>
@@ -902,7 +944,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 						<DropdownMenu.RadioGroup
 							value={tab}
 							onValueChange={(value) => offered.setTab(value === "people" ? "people" : "groups")}
-							className={`${TRACK} mx-1 mt-0.5 mb-2`}
+							className={`${TRACK} mx-1 mt-1 mb-2.5`}
 						>
 							{TABS.map((each) => (
 								<DropdownMenu.RadioItem
@@ -916,7 +958,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 							))}
 						</DropdownMenu.RadioGroup>
 					) : null}
-					<label className="mx-1 mb-1.5 flex h-10 shrink-0 items-center gap-2.5 rounded-lg border border-(--loopback-find-edge,#ffffff1a) bg-(--loopback-find,#ffffff0a) px-3">
+					<label className="mx-1 mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-lg border border-(--loopback-find-edge,#ffffff1a) bg-(--loopback-find,#ffffff0a) px-3">
 						<Magnifier size={15} />
 						<input
 							type="text"
@@ -1077,12 +1119,14 @@ function SheetChoice({
  * with whom. The sheet stays open as each change goes, as the menu does.
  */
 export function ShareSheet({ sharing }: { readonly sharing: Sharing }) {
+	const described = useId();
+
 	return (
 		<>
 			<button
 				type="button"
 				aria-label={sharing.shared ? `Shared with ${sharing.label}` : "Share"}
-				title={sharing.line ?? undefined}
+				aria-describedby={sharing.detail === null ? undefined : described}
 				aria-haspopup="dialog"
 				aria-expanded={sharing.open}
 				onClick={() => sharing.setOpen(true)}
@@ -1093,6 +1137,7 @@ export function ShareSheet({ sharing }: { readonly sharing: Sharing }) {
 				<People size={22} stroke={1.9} />
 				{sharing.shared ? <span className="min-w-0 truncate">{sharing.label}</span> : null}
 			</button>
+			<Detail id={described} detail={sharing.detail} />
 			<BottomSheet
 				menu
 				open={sharing.open}
@@ -1134,7 +1179,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 				<>
 					<hr className={SHEET_RULE} />
 					{offered.tabs ? (
-						<div role="tablist" className={`${TRACK} mx-3 mt-0.5 mb-2`}>
+						<div role="tablist" aria-label="Share with" className={`${TRACK} mx-3 mt-1 mb-2.5`}>
 							{TABS.map((each) => (
 								<button
 									key={each.value}
@@ -1163,7 +1208,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 						className="flex flex-col"
 					>
 						{/* The field's words stay at 16px, as a phone zooms into a field set smaller. */}
-						<label className="mx-3 mb-1.5 flex h-[46px] shrink-0 items-center gap-2.5 rounded-lg border border-(--loopback-find-edge,#ffffff1a) bg-(--loopback-find,#ffffff0a) px-3">
+						<label className="mx-3 mb-2 flex h-[46px] shrink-0 items-center gap-2.5 rounded-lg border border-(--loopback-find-edge,#ffffff1a) bg-(--loopback-find,#ffffff0a) px-3">
 							<Magnifier size={15} />
 							<input
 								type="text"
@@ -1273,9 +1318,9 @@ function Share({ ask }: { readonly ask: KnownAsk }) {
 
 /**
  * Share, for the ask's owner while it is open: whom it is shared with, the whole workspace or some
- * of its groups and people, and whether they may answer it or only see it and ask back; on a hook's ask, only
- * see it. A menu under the button on a wide screen, a sheet on a phone; the button says whom it is
- * shared with. Nothing for anyone it is shared with, nor on a closed ask (`SharedWith`).
+ * of its groups and people, and whether they may answer it or only see it and ask back; on a hook's
+ * ask, only see it. A menu under the button on a wide screen, a sheet on a phone; the button says
+ * whom it is shared with. Nothing for anyone it is shared with, nor on a closed ask (`SharedWith`).
  */
 export function ShareButton({ ask }: { readonly ask: KnownAsk }) {
 	const { share } = useMoves(ask);
@@ -1287,15 +1332,10 @@ export function ShareButton({ ask }: { readonly ask: KnownAsk }) {
 function Shared({ ask }: { readonly ask: KnownAsk }) {
 	const { groups } = useGroups(ask.audience.groups.length > 0);
 	const { people } = usePeople(peopleOf(ask.audience).length > 0);
-	const hook = isPermission(ask) || isPlan(ask);
 	const named = sharedWith(ask.audience, groups ?? [], people ?? []);
-	const line = sharedLine(ask.audience, groups ?? [], people ?? [], hook);
 
 	return named === null ? null : (
-		<span
-			title={line ?? undefined}
-			className="flex h-9 shrink-0 items-center gap-2 text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-subtle max-md:px-3"
-		>
+		<span className="flex h-9 shrink-0 items-center gap-2 text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-subtle max-md:px-3">
 			<People size={16} stroke={2} />
 			<span className="sr-only">Shared with </span>
 			<span>{named}</span>
