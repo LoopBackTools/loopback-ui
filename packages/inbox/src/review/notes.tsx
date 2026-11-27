@@ -15,7 +15,7 @@ import {
 	useMyself,
 } from "../people.tsx";
 import { Characters } from "../unseen.tsx";
-import { anchorWords } from "./anchor.ts";
+import { anchorWords, fellWords } from "./anchor.ts";
 import { blockAt, contentOf, shownAt } from "./place.ts";
 import type { NotedAsk, On } from "./place.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
@@ -504,6 +504,23 @@ function CommentBox({
 }
 
 /**
+ * That an edit took away what a draft comment was on, and it fell to the whole of its part, said on
+ * its card in plain words (`fellWords`), so it is never moved without the person knowing. Nothing for
+ * a comment still where it was made.
+ */
+function FellLine({ ask, note }: { readonly ask: NotedAsk; readonly note: DraftNote }) {
+	if (note.fell === undefined) {
+		return null;
+	}
+
+	return (
+		<p className={QUIET}>
+			<Characters words={fellWords(note.fell, note.on, blockAt(contentOf(ask.prompt), note.on))} />
+		</p>
+	);
+}
+
+/**
  * A comment being written, as BGS-0 draws one under its passage and A48-0 in the column: its box,
  * then Comment, which keeps it in the draft, and Cancel. ⌘↵ in the box is Comment, not the dock's
  * move, and Escape is Cancel.
@@ -549,6 +566,7 @@ function Composer({
 				column ? "p-3.5" : "p-3"
 			}`}
 		>
+			<FellLine ask={ask} note={note} />
 			{placed ? null : (
 				<AnchorLine
 					block={blockAt(contentOf(ask.prompt), note.on)}
@@ -667,6 +685,7 @@ function DraftCard({
 	if (column) {
 		return (
 			<div data-note={note.key} className={`${CARD} gap-2.5 p-3.5`}>
+				<FellLine ask={ask} note={note} />
 				{anchor}
 				{byline}
 				<p className={COLUMN_WORDS}>{note.text}</p>
@@ -677,6 +696,7 @@ function DraftCard({
 
 	return (
 		<div data-note={note.key} className={`${CARD} gap-2 px-[18px] py-3.5`}>
+			<FellLine ask={ask} note={note} />
 			{anchor}
 			{byline}
 			<p className={WORDS}>{note.text}</p>

@@ -33,12 +33,18 @@ export { askKey };
 export const refOf = (ask: AskRef): AskRef => ({ id: ask.id, owner: ask.owner });
 
 /**
+ * Whether the agent's new versions of an ask are edits of it, drawn in place as they arrive rather
+ * than as a new turn: an update's, which a live update has many of. Anything the person has open
+ * on it, a draft comment being written among it, stays open through them.
+ */
+export const editedInPlace = (ask: Pick<KnownAsk, "kind">): boolean => ask.kind === "update";
+
+/**
  * How many turns an ask has taken: every entry of its thread, each a move of the person's or the
- * agent's, a new version included, but an update's edits of what it says, which a live update has
- * many of, and which redraw it in place.
+ * agent's, a new version included, but the edits of an ask edited in place (`editedInPlace`).
  */
 export const turnsOf = (ask: KnownAsk): number =>
-	ask.kind === "update"
+	editedInPlace(ask)
 		? ask.thread.filter((entry) => !(entry.author === "agent" && entry.replaced !== undefined))
 				.length
 		: ask.thread.length;

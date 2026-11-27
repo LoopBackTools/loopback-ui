@@ -25,9 +25,9 @@ import { FIELD_NAMES } from "../review/anchor.ts";
 import { CommentingLayer, CommentsSaid, dockAside, useCommenting } from "../review/commenting.tsx";
 import type { Commenting } from "../review/commenting.tsx";
 import { draftedOf } from "../review/draft.ts";
+import type { Drafted } from "../review/draft.ts";
 import { THREAD_LAYOUT } from "../review/notes.tsx";
 import { useDraftedReply } from "../review/reply.ts";
-import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 import { useAgentWaits } from "../waiting.tsx";
 
@@ -151,20 +151,65 @@ function GotItButton({
 }
 
 /**
+ * The read Got it sends, naming the version: with what the person wrote for the agent to hear, the
+ * box's words (`words`, trimmed) as its comment and what is drafted on the update's parts, its
+ * comments and replies (`drafted`); with nothing for it to hear, alone.
+ */
+const readOf = (ask: UpdateAsk, words: string, drafted: Drafted | undefined): Read => {
+	const said: Types.Mutable<Read> = { outcome: "read", version: ask.version };
+
+	if (drafted === undefined) {
+		return said;
+	}
+
+	if (words !== "") {
+		said.comment = words;
+	}
+
+	if (drafted.notes !== undefined) {
+		said.notes = drafted.notes;
+	}
+
+	if (drafted.replies !== undefined) {
+		said.replies = drafted.replies;
+	}
+
+	return said;
+};
+
+/**
  * An update the agent is answering a question back on: Got it, which closes it and settles the
  * answer the agent owed, and Dismiss, with no box and no Ask back. No dock where the person may do
- * neither.
+ * neither. What the person kept from their turn, the box's words, comments and replies, goes with
+ * Got it to the agent, which hears it on its move as on theirs; Dismiss lets it go.
  */
 function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+	const [words, setWords] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	const { decide, dismiss } = useMoves(ask);
 	const wide = useWide();
-	const { sending, error, send } = useSend(ask, onReplied);
-	const busy = sending !== null;
-	const gotIt = () => void send("got-it", { outcome: "read", version: ask.version });
-	useSendKey(decide ? gotIt : null, busy);
 	// The comments the person sent with their question back, under what each is on: nothing to write
 	// now, as it is the agent's move.
 	const notes = useCommenting(ask, { commenting: false, layout: THREAD_LAYOUT, closed: false });
+	// No box is drawn on the agent's move, so nothing is ever asked back from here.
+	const box = useRef<HTMLTextAreaElement | null>(null);
+
+	const reply = useDraftedReply<Read>(
+		{ ask, draft: notes.draft, onReplied },
+		{ box, words, problem: (made) => verdictProblem(ask, ask.thread, made) },
+	);
+
+	const { sending, busy, error } = reply;
+
+	const clear = (went: boolean) => {
+		if (went) {
+			setWords("");
+		}
+	};
+
+	const gotIt = () =>
+		void reply.send(readOf(ask, words.trim(), draftedOf(notes.draft.draft)), "got-it").then(clear);
+
+	useSendKey(decide ? gotIt : null, busy);
 
 	return (
 		<CommentingLayer notes={notes}>
@@ -180,7 +225,7 @@ function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 								<DismissButton
 									loading={sending === "dismiss"}
 									disabled={busy}
-									onClick={() => void send("dismiss", { outcome: "dismissed" })}
+									onClick={() => void reply.dismiss().then(clear)}
 								/>
 							) : null}
 						</Dock>
@@ -279,36 +324,12 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		}
 	};
 
-	/**
-	 * The read Got it sends, naming the version: to an agent that follows, with the box's words as its
-	 * comment and what is drafted on the update's parts, its comments and replies; with no agent to
-	 * hear them, alone.
-	 */
-	const readOf = (): Read => {
-		const said: Types.Mutable<Read> = { outcome: "read", version: ask.version };
-
-		if (!follows) {
-			return said;
-		}
-
-		const { notes: made, replies } = draftedOf(notes.draft.draft);
-
-		if (words !== "") {
-			said.comment = words;
-		}
-
-		if (made !== undefined) {
-			said.notes = made;
-		}
-
-		if (replies !== undefined) {
-			said.replies = replies;
-		}
-
-		return said;
-	};
-
-	const read = () => void reply.send(readOf(), "got-it").then(clear);
+	// To an agent that follows, the box's words and what is drafted go with the read; with no agent to
+	// hear them, it goes alone.
+	const read = () =>
+		void reply
+			.send(readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined), "got-it")
+			.then(clear);
 
 	// Got it closes the update, what is written going with it to the agent that follows. A note no
 	// agent follows to hear goes only once the person says to discard it.

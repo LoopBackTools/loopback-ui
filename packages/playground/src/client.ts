@@ -158,6 +158,8 @@ export interface Playground {
 	readonly onChange: (listener: () => void) => () => void;
 	/** Pauses the person's asks until a time, as Loopback does past a plan's limit, or has them carry on. */
 	readonly pause: (until: string | null) => void;
+	/** Has the agent edit an update in place, its words now `body`, as a live update's change as it is read. */
+	readonly edit: (id: string, body: string) => void;
 }
 
 /**
@@ -459,6 +461,31 @@ export const playgroundClient = (
 			});
 		}, afterSeconds * 1000);
 
+	const edit = (id: string, body: string) => {
+		const ask = [...asks.values()].find((each) => each.id === id);
+
+		if (ask?.kind !== "update") {
+			return;
+		}
+
+		const at = new Date().toISOString();
+
+		put({
+			...ask,
+			version: ask.version + 1,
+			updatedAt: at,
+			prompt: { ...ask.prompt, body },
+			thread: [
+				...ask.thread,
+				{
+					author: "agent",
+					at,
+					replaced: { kind: "update", version: ask.version, prompt: ask.prompt },
+				},
+			],
+		});
+	};
+
 	/** The workspace's groups, by id, made, renamed and filled as an owner would. */
 	const groups = new Map<string, Group>(listed.map((group) => [group.id, group]));
 	let made = 0;
@@ -616,5 +643,5 @@ export const playgroundClient = (
 		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
 	};
 
-	return { client, raise, waiting, onChange, pause };
+	return { client, raise, waiting, onChange, pause, edit };
 };

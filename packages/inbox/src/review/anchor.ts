@@ -5,6 +5,7 @@ import { isElement, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
+import type { Fell } from "./draft.ts";
 import { isSaid } from "./place.ts";
 import type { On } from "./place.ts";
 
@@ -358,6 +359,32 @@ export const blockName = (block: Block, number: number): string => {
 		default:
 			return `part ${number}`;
 	}
+};
+
+/** What a comment fell from, as its card says (`fellWords`). */
+const FELL_WORDS: Readonly<Record<Fell, string>> = {
+	quote: "The words you commented on changed.",
+	lines: "The lines you commented on changed.",
+	spot: "The spot you commented on changed.",
+	moment: "The moment you commented on changed.",
+	region: "The part you commented on changed.",
+};
+
+/**
+ * What a comment's card says where an edit took away what it was on and it fell to the whole of its
+ * part (`Fell`): "The words you commented on changed. This comment is now on the whole of the
+ * update's words." `block` is the block it is on now, where it is on one.
+ */
+export const fellWords = (fell: Fell, on: On, block: Block | undefined): string => {
+	const part = isSaid(on)
+		? "the agent's answer"
+		: isHeadField(on.block)
+			? FIELD_NAMES[on.block]
+			: block === undefined
+				? `part ${on.block}`
+				: blockName(block, on.block);
+
+	return `${FELL_WORDS[fell]} This comment is now on the whole of ${part}.`;
 };
 
 /** "line 42", "lines 42 to 44". */

@@ -1,9 +1,12 @@
 import type { Ask, Entry, Reply, UpdateAsk } from "@loopbacktools/client";
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
+import { parseJson } from "../src/json.ts";
+import type { Json } from "../src/json.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -565,26 +568,37 @@ describe("a closed update with comments", () => {
 });
 
 describe("an update's next version under a draft comment", () => {
-	it("says the comment it can't hold is no longer on the update", () => {
+	it("says a comment on a part the new version took away is no longer on the update", () => {
+		const two: UpdateAsk = {
+			...retries,
+			prompt: {
+				...retries.prompt,
+				content: [
+					...(retries.prompt.content ?? []),
+					{ type: "code", code: "export const QUEUE = 'retries';", filename: "queue.ts" },
+				],
+			},
+		};
+
 		localStorage.setItem(
-			draftKey("person-1", retries, "reviewParts"),
+			draftKey("person-1", retries, "review"),
 			JSON.stringify({
 				version: 1,
 				comment: "",
-				notes: [{ key: "p1", on: ON_WORDS, text: "Why 30?" }],
+				notes: [{ key: "d1", on: { block: 2 }, text: "Why a queue?" }],
 				replies: [],
 			}),
 		);
 
 		show({
-			...retries,
+			...two,
 			version: 2,
-			prompt: { ...retries.prompt, body: "Failed Stripe events now retry with backoff." },
+			prompt: retries.prompt,
 			thread: [
 				{
 					author: "agent",
 					at: minutesAgo(1),
-					replaced: { kind: "update", version: 1, prompt: retries.prompt },
+					replaced: { kind: "update", version: 1, prompt: two.prompt },
 				},
 			],
 		});
@@ -594,5 +608,205 @@ describe("an update's next version under a draft comment", () => {
 				"The agent changed what your comment was on, so it's no longer on the update.",
 			),
 		).toBeVisible();
+	});
+});
+
+/** The update's next version, as its agent edits it in place: `prompt` for what it says now. */
+const editedTo = (ask: UpdateAsk, prompt: UpdateAsk["prompt"]): UpdateAsk => ({
+	...ask,
+	version: ask.version + 1,
+	updatedAt: minutesAgo(0),
+	prompt,
+	thread: [
+		...ask.thread,
+		{
+			author: "agent",
+			at: minutesAgo(0),
+			replaced: { kind: "update", version: ask.version, prompt: ask.prompt },
+		},
+	],
+});
+
+/** The same view, mounted, drawn again with `ask`: an agent's edit arriving as the person reads. */
+const drawAgain = (rerender: (ui: ReactNode) => void, ask: Ask) =>
+	rerender(
+		<Host reader={READER}>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+/** What a comment on words the edit took away says on its card. */
+const FELL_ON_WORDS =
+	"The words you commented on changed. This comment is now on the whole of the update's words.";
+
+/** The update's words with the quote taken out of them. */
+const SHORTER = { ...retries.prompt, body: "Failed Stripe events now retry with backoff." };
+
+describe("an agent's edit of the update under the person's comments", () => {
+	it("keeps a comment being written on words the edit takes away, on the whole of the words, saying so", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(retries);
+		selectText("capped at 30 seconds");
+		await user.click(screen.getByRole("button", { name: "Comment" }));
+		await user.type(within(composer()).getByRole("textbox", { name: "Comment" }), "Why 30?");
+		drawAgain(rerender, editedTo(retries, SHORTER));
+		expect(within(composer()).getByRole("textbox", { name: "Comment" })).toHaveValue("Why 30?");
+		expect(within(composer()).getByText(FELL_ON_WORDS)).toBeVisible();
+		await user.click(within(composer()).getByRole("button", { name: "Comment" }));
+		expect(screen.getByText(FELL_ON_WORDS)).toBeVisible();
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		expect(sent).toEqual([
+			{ outcome: "read", version: 2, notes: [{ on: { block: "body" }, text: "Why 30?" }] },
+		]);
+	});
+
+	it("keeps a comment on the whole of the words through an edit of them, as it was", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(retries);
+		await user.click(screen.getByRole("button", { name: "Comment on the update's words" }));
+		await writeComment(user, "Say more.");
+		drawAgain(rerender, editedTo(retries, SHORTER));
+		expect(screen.getByText("Say more.")).toBeVisible();
+		expect(screen.queryByText(/This comment is now on/)).toBeNull();
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		expect(sent).toEqual([
+			{ outcome: "read", version: 2, notes: [{ on: { block: "body" }, text: "Say more." }] },
+		]);
+	});
+
+	it("moves a comment on lines of a part the edit changed to the whole part, saying so", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(retries);
+		await user.click(screen.getByRole("button", { name: "Line 1" }));
+		await writeComment(user, "Why six?");
+
+		drawAgain(
+			rerender,
+			editedTo(retries, {
+				...retries.prompt,
+				content: [{ type: "code", code: "export const MAX_ATTEMPTS = 8;", filename: "retry.ts" }],
+			}),
+		);
+
+		expect(
+			screen.getByText(
+				"The lines you commented on changed. This comment is now on the whole of retry.ts.",
+			),
+		).toBeVisible();
+
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		expect(sent).toEqual([
+			{ outcome: "read", version: 2, notes: [{ on: { block: 1 }, text: "Why six?" }] },
+		]);
+	});
+
+	it("says a comment on a part the edit took away is no longer on the update, with its words", async () => {
+		const user = userEvent.setup();
+
+		const two: UpdateAsk = {
+			...retries,
+			prompt: {
+				...retries.prompt,
+				content: [
+					...(retries.prompt.content ?? []),
+					{ type: "code", code: "export const QUEUE = 'retries';", filename: "queue.ts" },
+				],
+			},
+		};
+
+		const { rerender } = show(two);
+		await user.click(screen.getByRole("button", { name: "Comment on queue.ts" }));
+		await writeComment(user, "Why a queue?");
+		drawAgain(rerender, editedTo(two, retries.prompt));
+		const notice = screen.getByRole("status");
+		expect(notice).toHaveTextContent(
+			"The agent changed what your comment was on, so it's no longer on the update.",
+		);
+		expect(within(notice).getByText("Why a queue?")).toBeVisible();
+	});
+
+	it("keeps every comment it can in the browser at once, where each sits on the new version", async () => {
+		const user = userEvent.setup();
+		const { rerender } = show(retries);
+		await commentOn(user, "capped at 30 seconds", "Why 30?");
+		await user.click(screen.getByRole("button", { name: "Line 1" }));
+		await writeComment(user, "Why six?");
+
+		drawAgain(
+			rerender,
+			editedTo(retries, {
+				...SHORTER,
+				content: [{ type: "code", code: "export const MAX_ATTEMPTS = 8;", filename: "retry.ts" }],
+			}),
+		);
+
+		const kept = (part: string): Json =>
+			parseJson(localStorage.getItem(draftKey("person-1", retries, part)) ?? "null");
+
+		await waitFor(() => {
+			expect(kept("reviewParts")).toMatchObject({
+				version: 2,
+				notes: [{ on: { block: "body" }, text: "Why 30?", fell: "quote" }],
+			});
+
+			expect(kept("review")).toMatchObject({
+				version: 2,
+				notes: [{ on: { block: 1 }, text: "Why six?", fell: "lines" }],
+			});
+		});
+	});
+
+	it("still says a comment fell to the whole part once the page is opened again", async () => {
+		const user = userEvent.setup();
+		const { rerender, unmount } = show(retries);
+		await commentOn(user, "capped at 30 seconds", "Why 30?");
+		const edited = editedTo(retries, SHORTER);
+		drawAgain(rerender, edited);
+		unmount();
+		show(edited);
+		expect(screen.getByText(FELL_ON_WORDS)).toBeVisible();
+	});
+});
+
+describe("Got it on the agent's move", () => {
+	it("sends what the person kept with the read: the box's words, their comments and replies", async () => {
+		const user = userEvent.setup();
+		localStorage.setItem(draftKey("person-1", retries, "comment"), JSON.stringify("Looks good."));
+
+		// A draft keeps its replies with its comments on blocks, and its comments on a field apart.
+		localStorage.setItem(
+			draftKey("person-1", retries, "review"),
+			JSON.stringify({
+				version: 1,
+				comment: "",
+				notes: [],
+				replies: [{ note: "n1", text: "Still?", resolved: false }],
+			}),
+		);
+
+		localStorage.setItem(
+			draftKey("person-1", retries, "reviewParts"),
+			JSON.stringify({
+				version: 1,
+				comment: "",
+				notes: [{ key: "p1", on: { block: "title" }, text: "Production only?" }],
+				replies: [],
+			}),
+		);
+
+		show({ ...retries, status: "awaiting_agent", thread: [askedOnWords] });
+		await user.click(screen.getByRole("button", { name: /Got it/ }));
+		expect(sent).toEqual([
+			{
+				outcome: "read",
+				version: 1,
+				comment: "Looks good.",
+				notes: [{ on: { block: "title" }, text: "Production only?" }],
+				replies: [{ note: "n1", text: "Still?" }],
+			},
+		]);
+		await waitFor(() =>
+			expect(localStorage.getItem(draftKey("person-1", retries, "comment"))).toBeNull(),
+		);
 	});
 });

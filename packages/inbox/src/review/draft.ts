@@ -10,6 +10,7 @@ import type {
 } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Types } from "effect";
+import { editedInPlace } from "../asks.ts";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
@@ -24,11 +25,21 @@ import {
 } from "./place.ts";
 import type { NotedAsk, On, Shown, Versioned } from "./place.ts";
 
+/**
+ * What a comment on a place in a part was on, where an edit in place took that place away and the
+ * comment fell to the whole part (`keptOnVersion`): words of it, lines, a spot, a moment, or a region.
+ */
+export type Fell = "quote" | "lines" | "spot" | "moment" | "region";
+
+const FELL: ReadonlyArray<Fell> = ["quote", "lines", "spot", "moment", "region"];
+
 /** A comment the person is writing on part of what an ask shows, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
 	readonly key: string;
 	readonly on: On;
 	readonly text: string;
+	/** What it was on before an edit in place took that away, and it fell to the whole part. */
+	readonly fell?: Fell;
 }
 
 /** What the person is writing on a comment already sent, or that they resolve it. */
@@ -259,12 +270,57 @@ const heldOn = (note: DraftNote, ask: Versioned, before?: Shown): On | undefined
 	);
 };
 
+/** What a comment on a place in a part was on (`Fell`); `undefined` for one on the whole part. */
+const fellFrom = ({ quote, lines, point, time, region }: Anchor): Fell | undefined => {
+	if (quote !== undefined) {
+		return "quote";
+	}
+
+	if (lines !== undefined) {
+		return "lines";
+	}
+
+	if (point !== undefined) {
+		return "spot";
+	}
+
+	return time !== undefined ? "moment" : region !== undefined ? "region" : undefined;
+};
+
+/**
+ * Where an edit in place leaves a comment whose place in a part it took away: on the whole of the
+ * part, while the part is still there, as a field with words or a block in its place, and marked
+ * with what it was on (`fell`), for its card to say so. One whose part is gone is let go.
+ */
+const fallen = (note: DraftNote, ask: Versioned): DraftNote | undefined => {
+	const shown = shownOn(note.on);
+
+	if (shown === undefined) {
+		return undefined;
+	}
+
+	const whole: Anchor = { block: shown.block };
+
+	if (onProblem(ask, whole) !== null) {
+		return undefined;
+	}
+
+	const fell = fellFrom(shown);
+
+	return fell === undefined ? { ...note, on: whole } : { ...note, on: whole, fell };
+};
+
 /**
  * The draft as a new version can hold it: its version moved on, each note moved to where it sits on
  * the new content, and each the new content can't hold as the person meant it dropped (`heldOn`).
  * `before` is what the version the draft was written on showed, all of it, which the agent's turn that
  * replaced it keeps. The comment and the replies are kept: they are on the ask and its comments, which
  * every version has.
+ *
+ * An ask edited in place (`editedInPlace`), whose versions arrive as the person writes, never loses a
+ * word of the draft to one: a comment whose place the edit took away falls to the whole of its part
+ * (`fallen`), one on a whole part stays on it however the part reads now, and only one whose part is
+ * gone is dropped.
  */
 export const keptOnVersion = (draft: ReviewDraft, ask: Versioned, before?: Shown): ReviewDraft => ({
 	...draft,
@@ -272,7 +328,13 @@ export const keptOnVersion = (draft: ReviewDraft, ask: Versioned, before?: Shown
 	notes: draft.notes.flatMap((note) => {
 		const on = heldOn(note, ask, before);
 
-		return on === undefined ? [] : [on === note.on ? note : { ...note, on }];
+		if (on !== undefined) {
+			return [on === note.on ? note : { ...note, on }];
+		}
+
+		const fell = editedInPlace(ask) ? fallen(note, ask) : undefined;
+
+		return fell === undefined ? [] : [fell];
 	}),
 });
 
@@ -363,10 +425,17 @@ const keptReview =
 			}
 
 			const on = keptAnchor(note.on);
+			const fell = FELL.find((each) => each === note.fell);
 
-			return on === undefined || !hasWords(note.text)
-				? []
-				: [{ key: note.key, on, text: note.text }];
+			if (on === undefined || !hasWords(note.text)) {
+				return [];
+			}
+
+			return [
+				fell === undefined
+					? { key: note.key, on, text: note.text }
+					: { key: note.key, on, text: note.text, fell },
+			];
 		});
 
 		const replies = (isList(kept.replies) ? kept.replies : []).flatMap((reply): Array<DraftReply> =>
@@ -444,7 +513,8 @@ export interface ReviewDrafting {
  * remove it, and `place` moves it, as a pick of lines runs on. `reply` writes on a comment already
  * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
  * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
- * what the move to this version took away, for the person to be told, with their words.
+ * what the moves to this version took away, for the person to be told, with their words: on an ask
+ * edited in place, every move this visit.
  */
 export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	const { version } = ask;
@@ -476,13 +546,25 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 		keepParts({ ...emptyAt(next.version), notes: next.notes.filter((note) => !onBlock(note)) });
 	};
 
-	// What this version couldn't hold, as the draft was when it arrived: the view is drawn afresh for
-	// each version, and the move is kept in the browser at once.
-	const [dropped] = useState(() =>
-		[...kept.notes, ...parts.notes].filter(
-			(note) => !draft.notes.some((each) => each.key === note.key),
-		),
-	);
+	// What the move to this version couldn't hold, the draft as it was then: kept for the visit, as an
+	// ask edited in place moves on without being drawn afresh, and the move is kept in the browser at
+	// once, so the next version's adds to it.
+	const moving = kept.version !== version || parts.version !== version;
+	const [droppedBefore, keepDropped] = useState<ReadonlyArray<DraftNote>>([]);
+
+	const droppedNow = moving
+		? [...kept.notes, ...parts.notes].filter(
+				(note) =>
+					!draft.notes.some((each) => each.key === note.key) &&
+					!droppedBefore.some((each) => each.key === note.key),
+			)
+		: [];
+
+	const dropped = droppedNow.length === 0 ? droppedBefore : [...droppedBefore, ...droppedNow];
+
+	if (droppedNow.length > 0) {
+		keepDropped(dropped);
+	}
 
 	// The draft as the latest change left it, so several changes in one event build on each other.
 	const latest = useRef(draft);
@@ -492,7 +574,7 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	// No dependency list: it runs after every render, for one that brings a new version.
 	useEffect(() => {
 		// A draft kept on an earlier version is kept as the new version holds it.
-		if (kept.version !== version || parts.version !== version) {
+		if (moving) {
 			keep(draft);
 		}
 	}, undefined);
