@@ -50,6 +50,24 @@ export const audienceOf = (
 	};
 };
 
+/**
+ * An audience as the wire takes it, its lists copied mutable, `people` kept out where the audience
+ * leaves it out.
+ */
+export const writableAudience = (audience: Audience) => {
+	const copy = {
+		workspace: audience.workspace,
+		groups: [...audience.groups],
+		canDecide: audience.canDecide,
+	};
+
+	if (audience.people === undefined) {
+		return copy;
+	}
+
+	return { ...copy, people: [...audience.people] };
+};
+
 /** Whom an audience reaches, in a word or two, or `null` for no one: as `shareLabel` names it. */
 const sharedWith = (audience: Audience, groups: ReadonlyArray<Group>): string | null => {
 	if (audience.workspace) {
@@ -237,7 +255,7 @@ const useSharing = (ask: KnownAsk): Sharing => {
 			const audience = audienceOf(next, fresh.groups, hook);
 
 			return Effect.map(
-				signInAgain(client.setAudience(refOf(ask), { ...audience, groups: [...audience.groups] })),
+				signInAgain(client.setAudience(refOf(ask), writableAudience(audience))),
 				(answer) => ({ audience, answer }),
 			);
 		});

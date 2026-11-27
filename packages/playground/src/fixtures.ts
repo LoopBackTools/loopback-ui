@@ -60,14 +60,26 @@ const PRIYAS_AUDIENCE = { workspace: true, groups: [], canDecide: false };
  * What the server stamps on one of Sam's own asks as Sam reads it: raised by Sam's agent, shared as
  * `audience` says, and every move Sam's, by the contract's rule for an ask's owner (`permissionsOf`).
  */
-const own = (audience: Audience = UNSHARED, hook = false) => ({
-	raisedBy: ME,
-	audience,
-	permissions: permissionsOf(
-		{ owner: ME.id, hook, audience: { ...audience, groups: [...audience.groups] } },
-		{ id: ME.id, groups: [] },
-	),
-});
+const own = (audience: Audience = UNSHARED, hook = false) => {
+	const copy = {
+		workspace: audience.workspace,
+		groups: [...audience.groups],
+		canDecide: audience.canDecide,
+	};
+
+	return {
+		raisedBy: ME,
+		audience,
+		permissions: permissionsOf(
+			{
+				owner: ME.id,
+				hook,
+				audience: audience.people === undefined ? copy : { ...copy, people: [...audience.people] },
+			},
+			{ id: ME.id, groups: [] },
+		),
+	};
+};
 
 /** Sam's own ask, shared with no one, as every ask is when it opens. */
 export const OWN = own();
