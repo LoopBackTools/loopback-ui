@@ -20,9 +20,10 @@ import {
 import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
-import { Switch, SwitchChoice } from "../review/notes.tsx";
+import { dockAside } from "../review/commenting.tsx";
+import { PLAN_LAYOUT, Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
-import { Commented, dockAside, takeKeys, useVerdicts } from "./review.tsx";
+import { Commented, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
 /**
@@ -421,7 +422,7 @@ export function PlanView({
 		<Commented
 			ask={ask}
 			onReplied={onReplied}
-			layoutFallback="inline"
+			layout={PLAN_LAYOUT}
 			head={
 				<PlanFile
 					name={file?.type === "markdown" ? file.filename : undefined}

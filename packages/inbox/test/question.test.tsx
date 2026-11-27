@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Types } from "effect";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
+import { buttonTone } from "../src/tone.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -262,6 +263,8 @@ describe("several questions", () => {
 		expect(within(question(2)).getByRole("heading", { name: /Which region/ })).toHaveFocus();
 
 		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.tab(); // onto Done, under the box
+		expect(within(question(2)).getByRole("button", { name: "Done" })).toHaveFocus();
 		await user.tab(); // onto Checks, which opens as Region folds
 		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
 		expect(within(question(3)).getByRole("heading", { name: /What should run/ })).toHaveFocus();
@@ -273,6 +276,77 @@ describe("several questions", () => {
 		await user.click(comment());
 		expect(within(question(1)).getByRole("button", { name: "Change" })).toBeVisible();
 		expect(comment()).toHaveFocus();
+	});
+
+	it("offers Done under the open question once it has words, which folds it and opens the next", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		expect(within(question(2)).queryByRole("button", { name: "Done" })).toBeNull();
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.click(within(question(2)).getByRole("button", { name: "Done" }));
+		expect(within(question(2)).getByText("Frankfurt, with a read replica in London")).toBeVisible();
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(3)).getByRole("heading", { name: /What should run/ })).toHaveFocus();
+		expect(sent).toHaveLength(0);
+	});
+
+	it("offers Done on a question that takes several once one is ticked, folding it to its ticks", async () => {
+		const user = userEvent.setup();
+		show({ ...several, prompt: { questions: [checks, database], context: CONTEXT } });
+		expect(within(question(1)).queryByRole("button", { name: "Done" })).toBeNull();
+		await user.click(screen.getByRole("checkbox", { name: /Backup snapshot/ }));
+		await user.click(within(question(1)).getByRole("button", { name: "Done" }));
+		expect(within(question(1)).getByText("Backup snapshot")).toBeVisible();
+		expect(within(question(2)).getByRole("heading", { name: /Which Postgres host/ })).toHaveFocus();
+	});
+
+	it("puts focus on the last question's Change when Done folds it", async () => {
+		const user = userEvent.setup();
+		show({ ...several, prompt: { questions: [database, region], context: CONTEXT } });
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.click(within(question(2)).getByRole("button", { name: "Done" }));
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toHaveFocus();
+		expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+	});
+
+	it("still moves on with a click on the next question, Done or not", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		await user.click(within(question(3)).getByRole("button", { name: /What should run/ }));
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(3)).getByRole("heading", { name: /What should run/ })).toBeVisible();
+	});
+
+	it("draws Done as the dock's other moves are drawn, with a folded answer's tick", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt");
+		const done = within(question(2)).getByRole("button", { name: "Done" });
+		expect(done.className).toContain(buttonTone.secondary);
+		expect(done.querySelector("path")?.getAttribute("d")).toBe("M5 12.5l4.5 4.5L19 7.5");
+	});
+
+	it("offers no Done to someone it is shared with who may only ask back", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Frankfurt, with a read replica in London");
+		cleanup();
+
+		show({ ...several, permissions: { ...several.permissions, decide: false } });
+		expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+		const change = within(question(2)).queryByRole("button", { name: "Change" });
+
+		if (change !== null) {
+			await user.click(change);
+		}
+
+		expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
 	});
 
 	it("keeps focus on an earlier Change reached by Shift+Tab, folding the answered question it left", async () => {

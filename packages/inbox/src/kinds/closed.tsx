@@ -1,5 +1,5 @@
 import { questionKey } from "@loopbacktools/client";
-import type { QuestionAsk } from "@loopbacktools/client";
+import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
@@ -13,6 +13,8 @@ import { PutAway, TellAsk, useClient, useWallOver } from "../context.tsx";
 import { Frame } from "../frame.tsx";
 import { useNow } from "../hooks.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
+import { CommentingLayer, CommentsSaid, useCommenting } from "../review/commenting.tsx";
+import { THREAD_LAYOUT } from "../review/notes.tsx";
 import { stampLabel } from "../time.ts";
 import { Characters } from "../unseen.tsx";
 import { ActionHead, ClosedSteps } from "./action.tsx";
@@ -221,32 +223,62 @@ function ClosedQuestion({
 
 	const byKey = new Map(answers.map((answer) => [answer.question, answer]));
 	const { questions } = ask.prompt;
+	// Its comments, all done, folded into the line that counts them, which opens them out.
+	const notes = useCommenting(ask, { commenting: false, layout: THREAD_LAYOUT, closed: true });
 
 	return (
-		<Frame>
-			<QuestionHead ask={ask} actions={actions} under={under} />
-			{answers.length > 0 ? (
-				<ol aria-label="Answers" className="flex flex-col pt-5">
-					{questions.map((question, index) => {
-						const key = questionKey(question, index);
-						const answer = byKey.get(key);
+		<CommentingLayer notes={notes}>
+			<Frame>
+				<QuestionHead ask={ask} notes={notes} actions={actions} under={under} />
+				<CommentsSaid notes={notes} />
+				{answers.length > 0 ? (
+					<ol aria-label="Answers" className="flex flex-col pt-5">
+						{questions.map((question, index) => {
+							const key = questionKey(question, index);
+							const answer = byKey.get(key);
 
-						return answer === undefined ? (
-							<Waiting key={key} number={index + 1} question={question} />
-						) : (
-							<Folded key={key} label={labelOf(question, index)} answer={answerLine(answer)} />
-						);
-					})}
-				</ol>
-			) : questions.length > 1 ? (
-				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
-					{questions.map((question, index) => (
-						<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
-					))}
-				</ol>
-			) : null}
-			<LastWords ask={ask} spaced={answers.length === 0} />
-		</Frame>
+							return answer === undefined ? (
+								<Waiting key={key} number={index + 1} question={question} />
+							) : (
+								<Folded key={key} label={labelOf(question, index)} answer={answerLine(answer)} />
+							);
+						})}
+					</ol>
+				) : questions.length > 1 ? (
+					<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+						{questions.map((question, index) => (
+							<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
+						))}
+					</ol>
+				) : null}
+				{notes.earlier}
+				{notes.answered}
+				{notes.closedComments === null ? null : <div className="pt-6">{notes.closedComments}</div>}
+				<LastWords ask={ask} spaced={answers.length === 0} />
+			</Frame>
+		</CommentingLayer>
+	);
+}
+
+/** A closed update, as it was read, its comments, all done, folded into the line that counts them. */
+function ClosedUpdate({
+	ask,
+	actions,
+	under,
+}: {
+	readonly ask: UpdateAsk;
+	readonly actions: ReactNode;
+	readonly under: ReactNode;
+}) {
+	const notes = useCommenting(ask, { commenting: false, layout: THREAD_LAYOUT, closed: true });
+
+	return (
+		<CommentingLayer notes={notes}>
+			<Frame>
+				<Said ask={ask} notes={notes} actions={actions} under={under} />
+				<LastWords ask={ask} spaced />
+			</Frame>
+		</CommentingLayer>
 	);
 }
 
@@ -384,11 +416,6 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 				</Frame>
 			);
 		case "update":
-			return (
-				<Frame>
-					<Said ask={ask} actions={actions} under={reason} />
-					<LastWords ask={ask} spaced />
-				</Frame>
-			);
+			return <ClosedUpdate ask={ask} actions={actions} under={reason} />;
 	}
 }

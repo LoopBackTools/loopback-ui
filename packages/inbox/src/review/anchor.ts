@@ -1,10 +1,11 @@
-import { diffFiles, LIMITS } from "@loopbacktools/client";
-import type { Block, Spot } from "@loopbacktools/client";
+import { diffFiles, isHeadField, LIMITS } from "@loopbacktools/client";
+import type { Block, HeadField, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
 import { isElement, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
+import type { Fell } from "./draft.ts";
 import { isSaid } from "./place.ts";
 import type { On } from "./place.ts";
 
@@ -331,6 +332,17 @@ export const timeLabel = (seconds: number): string => {
 };
 
 /**
+ * Each field of what an ask shows beside its blocks, as a person would name it: a comment on the whole
+ * of one says it is on it ("The title"), and its "Comment on …" button names it.
+ */
+export const FIELD_NAMES = {
+	title: "the title",
+	summary: "the summary",
+	body: "the update's words",
+	context: "the context",
+} as const satisfies Record<HeadField, string>;
+
+/**
  * A block as a person would name it: by its file or caption, or else by its place among the
  * review's parts ("part 3").
  */
@@ -347,6 +359,32 @@ export const blockName = (block: Block, number: number): string => {
 		default:
 			return `part ${number}`;
 	}
+};
+
+/** What a comment fell from, as its card says (`fellWords`). */
+const FELL_WORDS: Readonly<Record<Fell, string>> = {
+	quote: "The words you commented on changed",
+	lines: "The lines you commented on changed",
+	spot: "The spot you commented on changed",
+	moment: "The moment you commented on changed",
+	region: "The part you commented on changed",
+};
+
+/**
+ * What a comment's card says where an edit took away what it was on and it fell to the whole of its
+ * part (`Fell`), in one sentence: "The words you commented on changed, so this comment now covers all
+ * of the update's words." `block` is the block it is on now, where it is on one.
+ */
+export const fellWords = (fell: Fell, on: On, block: Block | undefined): string => {
+	const part = isSaid(on)
+		? "the agent's answer"
+		: isHeadField(on.block)
+			? FIELD_NAMES[on.block]
+			: block === undefined
+				? `part ${on.block}`
+				: blockName(block, on.block);
+
+	return `${FELL_WORDS[fell]}, so this comment now covers all of ${part}.`;
 };
 
 /** "line 42", "lines 42 to 44". */
@@ -371,7 +409,7 @@ const diffFileOf = (
 /**
  * What a comment is on, in words, for its card: the quote, the lines and their file ("retry.ts, lines
  * 23 to 24"), the region's label, the moment ("At 0:42") or the node; or that it
- * is on the title, the summary or an answer of the agent's. `undefined` for a comment on a whole block, or on a spot no region holds, which its place says enough about.
+ * is on a part named by a word (the title, the summary) or an answer of the agent's. `undefined` for a comment on a whole block, or on a spot no region holds, which its place says enough about.
  */
 export const anchorWords = (block: Block | undefined, on: On): string | undefined => {
 	if (on.quote !== undefined) {
@@ -382,8 +420,8 @@ export const anchorWords = (block: Block | undefined, on: On): string | undefine
 		return "The agent's answer";
 	}
 
-	if (on.block === "title" || on.block === "summary") {
-		return `The ${on.block}`;
+	if (isHeadField(on.block)) {
+		return capital(FIELD_NAMES[on.block]);
 	}
 
 	if (on.lines !== undefined) {

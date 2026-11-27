@@ -5,7 +5,7 @@ import Markdown, { defaultUrlTransform } from "react-markdown";
 import type { Components, UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Types } from "effect";
-import { checking, checklistComponents } from "./checklist.tsx";
+import { checking, ChecklistItem, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
 import { isNumber, isString } from "./guards.ts";
@@ -493,6 +493,25 @@ function Step({
 /** Markdown's elements where its checklists are live, as an update's progress is. */
 const liveComponents: Components = { ...markdownComponents, ...checklistComponents };
 
+/**
+ * A live checklist's elements with what `marking` hangs on them, as `markedComponents` draws any
+ * markdown's: an item a comment quotes, a checklist's or any list's, with its comments drawn inside
+ * it, under its words.
+ */
+const markedLiveComponents: Components = {
+	...markedComponents,
+	li: ({ node, children }) => {
+		const keys = notesOf(node);
+
+		return (
+			<ChecklistItem node={node}>
+				{children}
+				{keys.length === 0 ? null : <NotesUnder keys={keys} placed className="mt-3" />}
+			</ChecklistItem>
+		);
+	},
+};
+
 const NO_MARKS: ReadonlyArray<Mark> = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
@@ -505,10 +524,10 @@ const CHECKING = [checking];
  * to tick, a fenced block a command and a quote a message to pass on, each with Copy. A review's
  * comments are never drawn on steps. With `live`, its task lists are checklists of work under way, as
  * CH3-0 draws an update's: what the agent ticked is done, and the first item it hasn't is in
- * progress. With `plan`, it is a plan's, drawn with `planMarkdown`: an HTML comment in it draws as
- * nothing, the heading its title was taken from is left out, and each link keeps the href its URL
- * transform leaves, exactly as `hiddenLines` measures; its fenced code wraps, so none of it scrolls
- * out of view. In an ask opened from search, the words it looked for are bold (`useHits`), outside
+ * progress; comments on its words are drawn as on any markdown's. With `plan`, it is a plan's, drawn
+ * with `planMarkdown`: an HTML comment in it draws as nothing, the heading its title was taken from
+ * is left out, and each link keeps the href its URL transform leaves, exactly as `hiddenLines`
+ * measures; its fenced code wraps, so none of it scrolls out of view. In an ask opened from search, the words it looked for are bold (`useHits`), outside
  * code, as a last step `planMarkdown` never takes. Last of all, and always, each character that
  * draws nothing, in its words or its inline code, is marked by its code point (`markingUnseen`).
  */
@@ -547,9 +566,7 @@ export function Prose({
 	const title = plan?.title;
 
 	const quoted =
-		under === undefined || steps || checklists
-			? ""
-			: JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
+		under === undefined || steps ? "" : JSON.stringify(marks.map(({ key, quote }) => [key, quote]));
 
 	// The words a search looked for, while the ask was opened from its results.
 	const hits = useHits();
@@ -561,10 +578,13 @@ export function Prose({
 		const keyed = quoted === "" ? [] : (JSON.parse(quoted) as Array<[string, string]>);
 		const marked = keyed.map(([key, quote]): Mark => ({ key, quote }));
 
+		// A live checklist's items are found before comments find their words in them.
 		const own = steps
 			? STEPPING
 			: checklists
-				? CHECKING
+				? marked.length === 0
+					? CHECKING
+					: [checking, marking(marked, QUOTED)]
 				: marked.length === 0
 					? NO_PLUGINS
 					: [marking(marked, QUOTED)];
@@ -589,7 +609,9 @@ export function Prose({
 					steps
 						? stepComponents
 						: checklists
-							? liveComponents
+							? marked.length === 0
+								? liveComponents
+								: markedLiveComponents
 							: pipeline !== undefined
 								? marked.length === 0
 									? planComponents
@@ -708,7 +730,8 @@ function FileName({ children }: { readonly children: string }) {
 export interface BlockHooks extends LinePicks {
 	readonly onSpot?: (spot: Spot) => void;
 	readonly pins?: ReactNode;
-	readonly onTime?: (seconds: number) => void;
+	/** Where a video is, as it plays or moves, and whether it has played or been moved yet. */
+	readonly onTime?: (seconds: number, begun: boolean) => void;
 	readonly onNode?: (id: string) => void;
 	readonly marks?: ReadonlyArray<Mark>;
 	readonly under?: (keys: ReadonlyArray<string>, placed: boolean) => ReactNode;

@@ -1,10 +1,11 @@
-import type { Block, UpdateAsk } from "@loopbacktools/client";
+import { verdictProblem } from "@loopbacktools/client";
+import type { Read, UpdateAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { BlockView, Prose } from "../content.tsx";
+import type { Types } from "effect";
+import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys } from "../context.tsx";
-import { Marked } from "../hits.tsx";
 import {
 	AskBackButton,
 	answersThis,
@@ -20,7 +21,13 @@ import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
-import { useSend } from "../send.ts";
+import { FIELD_NAMES } from "../review/anchor.ts";
+import { CommentingLayer, CommentsSaid, dockAside, useCommenting } from "../review/commenting.tsx";
+import type { Commenting } from "../review/commenting.tsx";
+import { draftedOf } from "../review/draft.ts";
+import type { Drafted } from "../review/draft.ts";
+import { THREAD_LAYOUT } from "../review/notes.tsx";
+import { useDraftedReply } from "../review/reply.ts";
 import { Thread } from "../thread.tsx";
 import { useAgentWaits } from "../waiting.tsx";
 
@@ -28,46 +35,59 @@ import { useAgentWaits } from "../waiting.tsx";
 const WORDS =
 	"text-[16px] text-(--loopback-body,#d4d4d8) [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
 
-/** One of an update's parts. */
-const partAt = (block: Block, index: number) => (
-	// The parts are an ordered snapshot of the version shown, with no ids: position is identity.
-	<BlockView key={index} block={block} />
-);
-
 /**
  * What the update says: who sent it and when (edited since, and Live, while the agent edits it), its
  * title, then its words and its parts, as CBS-0, CH3-0 and CP7-0 draw them: tables, checklists live
  * while it is open, charts as diagrams, and video. A closed update's has Archive at the right of
  * who sent it, and its agent's reason, where it closed it, under the title (`under`).
+ *
+ * Its title, its words and each of its parts are drawn through the layer of comments (`notes`), as a
+ * review's are: where the person may comment, each takes one; the comments on each sit under it, or
+ * in their column; and the Side | Inline switch is at the right of who sent it once there is one.
  */
 export function Said({
 	ask,
+	notes,
 	actions,
 	under,
 }: {
 	readonly ask: UpdateAsk;
+	readonly notes: Commenting;
 	readonly actions?: ReactNode;
 	readonly under?: ReactNode;
 }) {
 	const { title, body, content = [] } = ask.prompt;
+	const right = actions ?? notes.layoutSwitch;
 
 	return (
 		<>
 			<header className="flex flex-col">
-				<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
-				<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>
-					<Marked text={title} />
-				</h1>
+				<CardHeader ask={ask} {...(right === undefined ? {} : { actions: right })} />
+				{notes.part({ block: "title" }, FIELD_NAMES.title, (hooks) => (
+					<QuotedLine
+						text={title}
+						{...hooks}
+						line={(words) => (
+							<h1 className={ask.status === "closed" ? CLOSED_TITLE : TITLE}>{words}</h1>
+						)}
+					/>
+				))}
 				{under}
 			</header>
+			<CommentsSaid notes={notes} />
 			{body === undefined && content.length === 0 ? null : (
 				<div className="flex flex-col gap-3.5 pt-3 md:gap-4 md:pt-[18px]">
-					{body === undefined ? null : (
-						<Prose text={body} className={WORDS} live={ask.status !== "closed"} />
-					)}
-					{content.map(partAt)}
+					{body === undefined
+						? null
+						: notes.part({ block: "body" }, FIELD_NAMES.body, (hooks) => (
+								<Prose text={body} className={WORDS} live={ask.status !== "closed"} {...hooks} />
+							))}
+					{content.map((block, index) => notes.block(block, index))}
 				</div>
 			)}
+			{notes.earlier}
+			{notes.answered}
+			{notes.closedComments === null ? null : <div className="pt-6">{notes.closedComments}</div>}
 		</>
 	);
 }
@@ -131,40 +151,91 @@ function GotItButton({
 }
 
 /**
+ * The read Got it sends, naming the version: with what the person wrote for the agent to hear, the
+ * box's words (`words`, trimmed) as its comment and what is drafted on the update's parts, its
+ * comments and replies (`drafted`); with nothing for it to hear, alone.
+ */
+const readOf = (ask: UpdateAsk, words: string, drafted: Drafted | undefined): Read => {
+	const said: Types.Mutable<Read> = { outcome: "read", version: ask.version };
+
+	if (drafted === undefined) {
+		return said;
+	}
+
+	if (words !== "") {
+		said.comment = words;
+	}
+
+	if (drafted.notes !== undefined) {
+		said.notes = drafted.notes;
+	}
+
+	if (drafted.replies !== undefined) {
+		said.replies = drafted.replies;
+	}
+
+	return said;
+};
+
+/**
  * An update the agent is answering a question back on: Got it, which closes it and settles the
  * answer the agent owed, and Dismiss, with no box and no Ask back. No dock where the person may do
- * neither.
+ * neither. What the person kept from their turn, the box's words, comments and replies, goes with
+ * Got it to the agent, which hears it on its move as on theirs; Dismiss lets it go.
  */
 function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+	const [words, setWords] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	const { decide, dismiss } = useMoves(ask);
 	const wide = useWide();
-	const { sending, error, send } = useSend(ask, onReplied);
-	const busy = sending !== null;
-	const gotIt = () => void send("got-it", { outcome: "read", version: ask.version });
+	// The comments the person sent with their question back, under what each is on: nothing to write
+	// now, as it is the agent's move.
+	const notes = useCommenting(ask, { commenting: false, layout: THREAD_LAYOUT, closed: false });
+	// No box is drawn on the agent's move, so nothing is ever asked back from here.
+	const box = useRef<HTMLTextAreaElement | null>(null);
+
+	const reply = useDraftedReply<Read>(
+		{ ask, draft: notes.draft, onReplied },
+		{ box, words, problem: (made) => verdictProblem(ask, ask.thread, made) },
+	);
+
+	const { sending, busy, error } = reply;
+
+	const clear = (went: boolean) => {
+		if (went) {
+			setWords("");
+		}
+	};
+
+	const gotIt = () =>
+		void reply.send(readOf(ask, words.trim(), draftedOf(notes.draft.draft)), "got-it").then(clear);
+
 	useSendKey(decide ? gotIt : null, busy);
 
 	return (
-		<Frame
-			dock={
-				decide || dismiss ? (
-					<Dock phone={!wide} error={error}>
-						{decide ? (
-							<GotItButton main loading={sending === "got-it"} disabled={busy} onClick={gotIt} />
-						) : null}
-						{dismiss ? (
-							<DismissButton
-								loading={sending === "dismiss"}
-								disabled={busy}
-								onClick={() => void send("dismiss", { outcome: "dismissed" })}
-							/>
-						) : null}
-					</Dock>
-				) : undefined
-			}
-		>
-			<Said ask={ask} />
-			<Thread ask={ask} />
-		</Frame>
+		<CommentingLayer notes={notes}>
+			<Frame
+				{...notes.frame}
+				dock={
+					decide || dismiss ? (
+						<Dock phone={!wide} error={error}>
+							{decide ? (
+								<GotItButton main loading={sending === "got-it"} disabled={busy} onClick={gotIt} />
+							) : null}
+							{dismiss ? (
+								<DismissButton
+									loading={sending === "dismiss"}
+									disabled={busy}
+									onClick={() => void reply.dismiss().then(clear)}
+								/>
+							) : null}
+						</Dock>
+					) : undefined
+				}
+			>
+				<Said ask={ask} notes={notes} />
+				<Thread ask={ask} {...notes.thread} />
+			</Frame>
+		</CommentingLayer>
 	);
 }
 
@@ -172,6 +243,7 @@ function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 const NO_AGENT = "No agent is following this update now.";
 
 function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+	// The box's words are kept where they always were, so words written before stay.
 	const [question, setQuestion] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Someone it is shared with presses Got it only where its audience lets them decide, and never
 	// dismisses it.
@@ -181,17 +253,31 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// Only an agent that follows the update hears a question back, and none hears one on an update
 	// its permissions say no one may ask back on, as an auto-mode block's: with none, there is no box.
 	const follows = useAgentWaits(ask) && ask.permissions?.askBack !== false;
-	const { sending, error, send } = useSend(ask, onReplied);
-	const busy = sending !== null;
-	const wide = useWide();
+
+	// Comments too go only to an agent that follows, from someone who may decide the update.
+	const notes = useCommenting(ask, {
+		commenting: decide && follows,
+		layout: THREAD_LAYOUT,
+		closed: false,
+	});
+
 	const box = useRef<HTMLTextAreaElement | null>(null);
+
+	const reply = useDraftedReply<Read>(
+		{ ask, draft: notes.draft, onReplied },
+		{ box, words: question, problem: (made) => verdictProblem(ask, ask.thread, made) },
+	);
+
+	const { sending, busy, error, count } = reply;
+	const wide = useWide();
 	const gotItRef = useRef<HTMLButtonElement | null>(null);
 	const cancelRef = useRef<HTMLButtonElement | null>(null);
 	const reason = useId();
-	// A note written while an agent followed is the person's still once none does: the box stays,
-	// holding it, and once it has, for the rest of this visit, emptied or not, so it never goes from
-	// under them as they edit it. With no note, as with none on arriving, there is no box.
-	const noted = !follows && words !== "";
+	// A note, words in the box or comments, written while an agent followed is the person's still once
+	// none does: the box stays, holding the words, and once it has, for the rest of this visit, emptied
+	// or not, so it never goes from under them as they edit it. With no note, as with none on arriving,
+	// there is no box.
+	const noted = !follows && (words !== "" || count > 0);
 	const [held, setHeld] = useState(false);
 
 	if (noted && !held) {
@@ -207,9 +293,9 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		setDiscarding(false);
 	}
 
-	// Got it is the main move, with ⌘↵, words or none. Where the person may only ask back, Ask back is,
-	// once there are words, and for someone it is shared with who can't decide it from the first, as
-	// on every ask.
+	// Got it is the main move, with ⌘↵, words, comments or none. Where the person may only ask back,
+	// Ask back is, once there are words, and for someone it is shared with who can't decide it from the
+	// first, as on every ask.
 	const asking = follows && mayAskBack && !decide && (words !== "" || sharee !== null);
 
 	// The button that takes focus as the row turns to asking and back: Cancel, the way out, as the
@@ -238,15 +324,15 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		}
 	};
 
+	// To an agent that follows, the box's words and what is drafted go with the read; with no agent to
+	// hear them, it goes alone.
 	const read = () =>
-		void send("got-it", {
-			outcome: "read",
-			version: ask.version,
-			...(follows && words !== "" ? { comment: words } : undefined),
-		}).then(clear);
+		void reply
+			.send(readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined), "got-it")
+			.then(clear);
 
-	// Got it closes the update, the box's words going with it to the agent that follows. A note no agent
-	// follows to hear goes only once the person says to discard it.
+	// Got it closes the update, what is written going with it to the agent that follows. A note no
+	// agent follows to hear goes only once the person says to discard it.
 	const gotIt = () => {
 		if (noted) {
 			step(true);
@@ -257,22 +343,16 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 		read();
 	};
 
-	// With no words yet, Ask back takes the person to the box to write them, as on every ask.
+	// With nothing drafted, Ask back takes the person to the box to write in, as on every ask.
 	const askBack = () => {
 		if (!follows) {
 			return;
 		}
 
-		if (words === "") {
-			box.current?.focus();
-
-			return;
-		}
-
-		void send("ask", { outcome: "follow_up", question: words }).then(clear);
+		void reply.askBack().then(clear);
 	};
 
-	const dismiss = () => void send("dismiss", { outcome: "dismissed" }).then(clear);
+	const dismiss = () => void reply.dismiss().then(clear);
 
 	// While the row asks, ⌘↵ presses nothing, so the keys pressed twice never discard the note, and
 	// Escape is Cancel.
@@ -342,48 +422,57 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 				...(dismissable ? [dismissButton] : []),
 			];
 
+	// What goes with the reply, counted beside the moves, or on a phone the way to the comments' sheet.
+	const counted = dockAside({ ...notes.dock, count });
+
 	return (
-		<Frame
-			dock={
-				sharee !== null && moves.length === 0 ? (
-					<SeeOnlyLine owner={sharee.owner} />
-				) : moves.length === 0 ? undefined : (
-					<Dock
-						phone={!wide}
-						error={error}
-						aside={
-							boxed && !follows ? (
-								<span id={reason}>{NO_AGENT}</span>
-							) : sharee === null ? null : (
-								answersThis(sharee.owner)
-							)
-						}
-						field={
-							boxed ? (
-								<DockField
-									ref={box}
-									label={decide ? "Comment on the update" : "Ask a question back"}
-									placeholder={
-										decide
-											? "Add a comment, or ask a question back"
-											: sharee === null
-												? "Ask a question back"
-												: askTheAgent(sharee.owner)
-									}
-									value={question}
-									onChange={setQuestion}
-									disabled={busy}
-								/>
-							) : null
-						}
-					>
-						{moves}
-					</Dock>
-				)
-			}
-		>
-			<Said ask={ask} />
-			<Thread ask={ask} />
-		</Frame>
+		<CommentingLayer notes={notes}>
+			<Frame
+				{...notes.frame}
+				dock={
+					sharee !== null && moves.length === 0 ? (
+						<SeeOnlyLine owner={sharee.owner} />
+					) : moves.length === 0 ? undefined : (
+						<Dock
+							phone={!wide}
+							error={error}
+							aside={
+								boxed && !follows ? (
+									<span id={reason}>{NO_AGENT}</span>
+								) : sharee === null ? (
+									(counted.aside ?? null)
+								) : (
+									answersThis(sharee.owner)
+								)
+							}
+							{...(counted.comments === undefined ? {} : { comments: counted.comments })}
+							field={
+								boxed ? (
+									<DockField
+										ref={box}
+										label={decide ? "Comment on the update" : "Ask a question back"}
+										placeholder={
+											decide
+												? "Add a comment, or ask a question back"
+												: sharee === null
+													? "Ask a question back"
+													: askTheAgent(sharee.owner)
+										}
+										value={question}
+										onChange={setQuestion}
+										disabled={busy}
+									/>
+								) : null
+							}
+						>
+							{moves}
+						</Dock>
+					)
+				}
+			>
+				<Said ask={ask} notes={notes} />
+				<Thread ask={ask} {...notes.thread} />
+			</Frame>
+		</CommentingLayer>
 	);
 }

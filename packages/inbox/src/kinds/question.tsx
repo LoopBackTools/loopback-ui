@@ -1,11 +1,17 @@
 import { Loader, Text } from "@cloudflare/kumo";
-import { answersProblem, hasWords, plainText, questionKey } from "@loopbacktools/client";
+import {
+	answersProblem,
+	hasWords,
+	plainText,
+	questionKey,
+	verdictProblem,
+} from "@loopbacktools/client";
 import type {
+	Answered,
 	Choice,
 	Question,
 	QuestionAnswer,
 	QuestionAsk,
-	ReplyBody,
 } from "@loopbacktools/client";
 import { PaperPlaneRight } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
@@ -32,9 +38,15 @@ import { keptText, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
-import { useSend } from "../send.ts";
 import { isJsonObject, isString } from "../guards.ts";
+import { FIELD_NAMES } from "../review/anchor.ts";
+import { CommentingLayer, CommentsSaid, dockAside, useCommenting } from "../review/commenting.tsx";
+import type { Commenting } from "../review/commenting.tsx";
+import { CommentsButton } from "../review/comments.tsx";
+import { draftedOf } from "../review/draft.ts";
 import { useUpload } from "../review/media.tsx";
+import { THREAD_LAYOUT } from "../review/notes.tsx";
+import { useDraftedReply } from "../review/reply.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { parseJson } from "../json.ts";
@@ -614,18 +626,23 @@ function Open({
 /**
  * The top of a question ask's card: who asked, the question when there is one, what changed, the
  * context. A closed ask's has Archive at the right of who asked, and its agent's reason, where it
- * closed it, under the question (`under`).
+ * closed it, under the question (`under`). Its context is drawn through the layer of comments
+ * (`notes`): where the person may comment, it takes one, and the comments on it sit under it, or in
+ * their column; the Side | Inline switch is at the right of who asked once there is one.
  */
 export function QuestionHead({
 	ask,
+	notes,
 	actions,
 	under,
 }: {
 	readonly ask: QuestionAsk;
+	readonly notes: Commenting;
 	readonly actions?: ReactNode;
 	readonly under?: ReactNode;
 }) {
 	const { questions, context } = ask.prompt;
+	const right = actions ?? notes.layoutSwitch;
 	const [only] = questions;
 	const title = questions.length === 1 && only !== undefined ? only.question : null;
 	// Once closed, several questions are headed by their headers, listed, as DXI-0 titles them.
@@ -633,7 +650,7 @@ export function QuestionHead({
 
 	return (
 		<header className="flex flex-col">
-			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
+			<CardHeader ask={ask} {...(right === undefined ? {} : { actions: right })} />
 			{listed ? (
 				<h1 className={CLOSED_HEADLINE}>
 					<Marked text={headline(ask)} />
@@ -665,7 +682,11 @@ export function QuestionHead({
 					}`}
 				>
 					<ChangedLine ask={ask} />
-					{context === undefined ? null : <Prose text={context} className={BODY} />}
+					{context === undefined
+						? null
+						: notes.part({ block: "context" }, FIELD_NAMES.context, (hooks) => (
+								<Prose text={context} className={BODY} {...hooks} />
+							))}
 				</div>
 			)}
 		</header>
@@ -676,7 +697,7 @@ export function QuestionHead({
  * A question ask, answered in one card. One question is the card's headline, its choices under it,
  * and picking a single choice sends it. Several are numbered, one open at a time: each folds to its
  * answer once answered, on a pick where it takes one choice and otherwise on leaving it with a pick
- * or words, and Change opens it again. Each of several questions has its own box for words under
+ * or words, or on its Done, under its box once it has either, and Change opens it again. Each of several questions has its own box for words under
  * its choices, and the dock's box takes a comment on the answers, or a question back. One question
  * the person answers has no box of its own: the dock's box is where its words go, the answer in the
  * person's own words, or added to the choice they pick, and it asks a question back too; a draft kept
@@ -700,23 +721,31 @@ export function QuestionView({
 	return <Agents ask={ask} onReplied={onReplied} />;
 }
 
-/** A question the agent is answering: what was asked, with Dismiss for the one whose agent has gone. */
+/**
+ * A question the agent is answering: what was asked, with Dismiss for the one whose agent has gone,
+ * and the comments the person sent with their question back, under what each is on.
+ */
 function Agents({ ask, onReplied }: { readonly ask: QuestionAsk; readonly onReplied: () => void }) {
 	const { questions } = ask.prompt;
 	const dock = useWaitingDock(ask, onReplied);
+	const notes = useCommenting(ask, { commenting: false, layout: THREAD_LAYOUT, closed: false });
 
 	return (
-		<Frame dock={dock}>
-			<QuestionHead ask={ask} />
-			{questions.length > 1 ? (
-				<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
-					{questions.map((question, index) => (
-						<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
-					))}
-				</ol>
-			) : null}
-			<Thread ask={ask} />
-		</Frame>
+		<CommentingLayer notes={notes}>
+			<Frame dock={dock} {...notes.frame}>
+				<QuestionHead ask={ask} notes={notes} />
+				<CommentsSaid notes={notes} />
+				{notes.earlier}
+				{questions.length > 1 ? (
+					<ol aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+						{questions.map((question, index) => (
+							<Waiting key={questionKey(question, index)} number={index + 1} question={question} />
+						))}
+					</ol>
+				) : null}
+				<Thread ask={ask} {...notes.thread} />
+			</Frame>
+		</CommentingLayer>
 	);
 }
 
@@ -732,11 +761,18 @@ function Answering({
 	const keys = questions.map((question, index) => questionKey(question, index));
 	const [kept, setDrafts] = useDraft(useDraftKey(ask, "answers"), keptAnswers, NO_ANSWERS);
 	const [comment, setComment] = useDraft(useDraftKey(ask, "comment"), keptText, "");
-	const { sending, error, send, refuse } = useSend(ask, onReplied);
-	const busy = sending !== null;
 	// Someone it is shared with answers only where its audience lets them decide, and never
 	// dismisses it: their choices are then shown, not picked.
 	const { askBack: mayAskBack, decide, dismiss: dismissable } = useMoves(ask);
+
+	// They comment on the context only where they decide it. A permission prompt, which takes no
+	// comment, never comes here: it has a view of its own, drawn without the layer.
+	const notes = useCommenting(ask, {
+		commenting: decide,
+		layout: THREAD_LAYOUT,
+		closed: false,
+	});
+
 	const sharee = useSharee(ask);
 	// Nor while the ask is paused: what they picked and wrote before stays, shown, for when it carries on.
 	const paused = use(WalledContext) !== null;
@@ -781,21 +817,46 @@ function Answering({
 	const ready = answersProblem(questions, answers) === null;
 	// The comment that goes with the answers: none where the dock's box is the question's own words.
 	const words = boxKey === undefined ? comment.trim() : "";
-	// What Ask back sends: the dock's box, whatever it holds.
-	const asked = boxText.trim();
 	const commentBox = useRef<HTMLTextAreaElement | null>(null);
+
+	// What Ask back sends is the dock's box, whatever it holds, with what is drafted on the context.
+	// Answers are checked against the questions as Loopback holds them, and every reply's comments
+	// against what the ask shows.
+	const reply = useDraftedReply<Answered>(
+		{ ask, draft: notes.draft, onReplied },
+		{
+			box: commentBox,
+			words: boxText,
+			problem: (made) =>
+				(made.outcome === "answered" ? answersProblem(questions, made.answers) : null) ??
+				verdictProblem(ask, ask.thread, made),
+		},
+	);
+
+	const { sending, busy, error } = reply;
 	const wide = useWide();
 	const id = useId();
 
-	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): ReplyBody => {
-		const body: Types.Mutable<Extract<ReplyBody, { readonly outcome: "answered" }>> = {
+	/** The answers sent, with the dock's comment on them and what is drafted on the context. */
+	const answeredWith = (answering: ReadonlyArray<QuestionAnswer>): Answered => {
+		const { notes: made, replies } = draftedOf(notes.draft.draft);
+
+		const body: Types.Mutable<Answered> = {
 			outcome: "answered",
 			version: ask.version,
-			answers: answering.map((answer) => ({ ...answer, selected: [...answer.selected] })),
+			answers: answering,
 		};
 
 		if (words !== "") {
 			body.comment = words;
+		}
+
+		if (made !== undefined) {
+			body.notes = made;
+		}
+
+		if (replies !== undefined) {
+			body.replies = replies;
 		}
 
 		return body;
@@ -808,15 +869,7 @@ function Answering({
 
 	/** Sends answers that fit the questions; of any that don't, says why, as Loopback would refuse them. */
 	const sendAnswers = async (key: string, answering: ReadonlyArray<QuestionAnswer>) => {
-		const problem = answersProblem(questions, answering);
-
-		if (problem !== null) {
-			refuse(problem);
-
-			return;
-		}
-
-		if (await send(key, answeredWith(answering))) {
+		if (await reply.send(answeredWith(answering), key)) {
 			clear();
 		}
 	};
@@ -824,13 +877,7 @@ function Answering({
 	const sendAll = () => sendAnswers("send", answers);
 
 	const askBack = async () => {
-		if (asked === "") {
-			commentBox.current?.focus();
-
-			return;
-		}
-
-		if (await send("ask", { outcome: "follow_up", question: asked })) {
+		if (await reply.askBack()) {
 			// The box is emptied of what went; what is picked stays.
 			if (boxKey !== undefined && ownBefore !== "") {
 				setDrafts(withAnswer(kept, boxKey, { ...(kept[boxKey] ?? NO_ANSWER), text: "" }));
@@ -841,7 +888,7 @@ function Answering({
 	};
 
 	const dismiss = async () => {
-		if (await send("dismiss", { outcome: "dismissed" })) {
+		if (await reply.dismiss()) {
 			clear();
 		}
 	};
@@ -1051,7 +1098,7 @@ function Answering({
 
 	const [only] = questions;
 
-	const aside = !decide
+	const hint = !decide
 		? sharee?.canAsk === true
 			? answersThis(sharee.owner)
 			: null
@@ -1060,6 +1107,30 @@ function Answering({
 			: only !== undefined && only.multiSelect !== true && (only.options?.length ?? 0) > 0
 				? "Picking a choice sends it, with any comment you've written"
 				: null;
+
+	// What goes with the answers, counted after the hint ("0 of 3 answered · 1 comment"); on a phone,
+	// where the comments are only in their sheet, the count opens it, after the hint as on a wide
+	// screen ("0 of 3 answered · 1 comment ›").
+	const counted = dockAside({ ...notes.dock, count: reply.count });
+
+	const aside = !decide ? (
+		hint
+	) : counted.comments !== undefined ? (
+		hint === null ? null : (
+			<span>
+				{hint} ·{" "}
+				<CommentsButton inline count={notes.dock.comments} onClick={notes.dock.onComments} />
+			</span>
+		)
+	) : isString(counted.aside) ? (
+		hint === null ? (
+			counted.aside
+		) : (
+			`${String(hint)} · ${counted.aside}`
+		)
+	) : (
+		hint
+	);
 
 	const answersFor = (index: number, className: string) => {
 		const question = questions[index];
@@ -1081,111 +1152,138 @@ function Answering({
 	};
 
 	return (
-		<Frame
-			dock={
-				sharee !== null && !sharee.canAsk ? (
-					<SeeOnlyLine owner={sharee.owner} />
-				) : (
-					<Dock
-						phone={!wide}
-						error={error}
-						aside={aside}
-						field={
-							<DockField
-								ref={commentBox}
-								label={boxKey === undefined ? "Comment" : "Your answer"}
-								placeholder={
-									sharee !== null
-										? askTheAgent(sharee.owner)
-										: boxKey === undefined
-											? "Add a comment, or ask a question back"
-											: only?.multiSelect === true
-												? "Add your own answer, or ask a question back"
-												: "Answer in your own words, or ask a question back"
-								}
-								value={boxText}
-								onChange={writeBox}
-								disabled={busy}
-							/>
-						}
-					>
-						{decide ? (
-							<DockButton
-								tone="primary"
-								icon={<PaperPlaneRight size={16} />}
-								keys
-								loading={sending === "send"}
-								disabled={busy || !ready}
-								onClick={() => void sendAll()}
-							>
-								Send
-							</DockButton>
-						) : null}
-						<AskBackButton
-							main={sharee?.canAsk === true}
-							loading={sending === "ask"}
-							disabled={busy || !mayAskBack}
-							onClick={() => void askBack()}
-						/>
-						{dismissable ? (
-							<DismissButton
-								loading={sending === "dismiss"}
-								disabled={busy}
-								onClick={() => void dismiss()}
-							/>
-						) : null}
-					</Dock>
-				)
-			}
-		>
-			<QuestionHead ask={ask} />
-			<Thread ask={ask} />
-			<div data-answer="">
-				{several ? (
-					<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
-						{questions.map((question, index) => {
-							const key = keys[index] ?? String(index + 1);
-
-							if (isFolded(key)) {
-								return (
-									<Folded
-										key={key}
-										label={labelOf(question, index)}
-										answer={answerLine(answerOf(question, key, drafts[key]))}
-										changeId={`${id}-change-${index}`}
-										onChange={() => reopen(key)}
-									/>
-								);
+		<CommentingLayer notes={notes}>
+			<Frame
+				{...notes.frame}
+				dock={
+					sharee !== null && !sharee.canAsk ? (
+						<SeeOnlyLine owner={sharee.owner} />
+					) : (
+						<Dock
+							phone={!wide}
+							error={error}
+							aside={aside}
+							{...(counted.comments === undefined ? {} : { comments: counted.comments })}
+							field={
+								<DockField
+									ref={commentBox}
+									label={boxKey === undefined ? "Comment" : "Your answer"}
+									placeholder={
+										sharee !== null
+											? askTheAgent(sharee.owner)
+											: boxKey === undefined
+												? "Add a comment, or ask a question back"
+												: only?.multiSelect === true
+													? "Add your own answer, or ask a question back"
+													: "Answer in your own words, or ask a question back"
+									}
+									value={boxText}
+									onChange={writeBox}
+									disabled={busy}
+								/>
 							}
+						>
+							{decide ? (
+								<DockButton
+									tone="primary"
+									icon={<PaperPlaneRight size={16} />}
+									keys
+									loading={sending === "send"}
+									disabled={busy || !ready}
+									onClick={() => void sendAll()}
+								>
+									Send
+								</DockButton>
+							) : null}
+							<AskBackButton
+								main={sharee?.canAsk === true}
+								loading={sending === "ask"}
+								disabled={busy || !mayAskBack}
+								onClick={() => void askBack()}
+							/>
+							{dismissable ? (
+								<DismissButton
+									loading={sending === "dismiss"}
+									disabled={busy}
+									onClick={() => void dismiss()}
+								/>
+							) : null}
+						</Dock>
+					)
+				}
+			>
+				<QuestionHead ask={ask} notes={notes} />
+				<CommentsSaid notes={notes} />
+				{notes.earlier}
+				<Thread ask={ask} {...notes.thread} />
+				<div data-answer="">
+					{several ? (
+						<ol ref={list} aria-label="Questions" className="flex flex-col pt-5 md:pt-7">
+							{questions.map((question, index) => {
+								const key = keys[index] ?? String(index + 1);
 
-							if (key !== open) {
+								if (isFolded(key)) {
+									return (
+										<Folded
+											key={key}
+											label={labelOf(question, index)}
+											answer={answerLine(answerOf(question, key, drafts[key]))}
+											changeId={`${id}-change-${index}`}
+											onChange={() => reopen(key)}
+										/>
+									);
+								}
+
+								if (key !== open) {
+									return (
+										<Waiting
+											key={key}
+											number={index + 1}
+											question={question}
+											onOpen={() => goTo(key)}
+										/>
+									);
+								}
+
 								return (
-									<Waiting
+									<Open
 										key={key}
 										number={index + 1}
 										question={question}
-										onOpen={() => goTo(key)}
-									/>
+										headingId={`${id}-heading-${index}`}
+										itemRef={openItem}
+									>
+										{answersFor(index, "pt-4 md:pt-5")}
+										{decide && answered.has(key) ? (
+											<div className="flex justify-end pt-3">
+												<button
+													type="button"
+													onClick={() => fold(key)}
+													className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[15px] leading-[22px] ${buttonTone.secondary}`}
+												>
+													<svg aria-hidden width="16" height="16" viewBox="0 0 24 24">
+														<path
+															d="M5 12.5l4.5 4.5L19 7.5"
+															fill="none"
+															stroke="currentColor"
+															strokeWidth="2.5"
+															strokeLinecap="round"
+															strokeLinejoin="round"
+														/>
+													</svg>
+													Done
+												</button>
+											</div>
+										) : null}
+									</Open>
 								);
-							}
-
-							return (
-								<Open
-									key={key}
-									number={index + 1}
-									question={question}
-									headingId={`${id}-heading-${index}`}
-									itemRef={openItem}
-								>
-									{answersFor(index, "pt-4 md:pt-5")}
-								</Open>
-							);
-						})}
-					</ol>
-				) : (
-					answersFor(0, "pt-6 md:pt-8")
-				)}
-			</div>
-		</Frame>
+							})}
+						</ol>
+					) : (
+						answersFor(0, "pt-6 md:pt-8")
+					)}
+				</div>
+			</Frame>
+		</CommentingLayer>
 	);
 }

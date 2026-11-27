@@ -1,5 +1,5 @@
-import { contentAt, hasWords } from "@loopbacktools/client";
-import type { Actor, Block, NoteNode, NoteTurn, ReviewAsk, Spot } from "@loopbacktools/client";
+import { hasWords } from "@loopbacktools/client";
+import type { Actor, Block, NoteNode, NoteTurn, Spot } from "@loopbacktools/client";
 import { createContext, Fragment, use, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { fit } from "../dock.tsx";
@@ -15,20 +15,52 @@ import {
 	useMyself,
 } from "../people.tsx";
 import { Characters } from "../unseen.tsx";
-import { anchorWords } from "./anchor.ts";
-import { blockAt } from "./place.ts";
-import type { On } from "./place.ts";
+import { anchorWords, fellWords } from "./anchor.ts";
+import { blockAt, contentOf, shownAt } from "./place.ts";
+import type { NotedAsk, On } from "./place.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 
-/** Where a review's comments sit: beside the card, in a column of their own, or under what each is on. */
+/** Where an ask's comments sit: beside the card, in a column of their own, or under what each is on. */
 export type ReviewLayout = "inline" | "side";
 
-const LAYOUT_KEY = "loopback.review.layout";
+/**
+ * How a kind lays its comments out: where the person's choice is kept in this browser, where the
+ * comments sit until they choose, and whether its comments wait for the person to choose to make one
+ * (`onDemand`): the Side | Inline switch, and Side with it, until the ask has its first comment, and
+ * a video's "Comment at" until it has played or been moved, so nothing new shows before then.
+ */
+export interface Layouts {
+	readonly key: string;
+	readonly fallback: ReviewLayout;
+	readonly onDemand: boolean;
+}
 
-/** The layout the person chose in this browser, if they have. */
-const keptLayout = (): ReviewLayout | undefined => {
+/** A review's: beside it, as A48-0 lays them out, the switch there while it is open. */
+export const REVIEW_LAYOUT: Layouts = {
+	key: "loopback.review.layout",
+	fallback: "side",
+	onDemand: false,
+};
+
+/** A plan's: kept with a review's, inline under what each is on, as the plan boards (CVB-0) open one. */
+export const PLAN_LAYOUT: Layouts = { ...REVIEW_LAYOUT, fallback: "inline" };
+
+/**
+ * An update's and a question's, which the person comments on only when they choose to: kept apart
+ * from a review's, so Side chosen there never folds the list as they start a comment here; inline
+ * until they choose; and no switch until the ask has a comment, nor a video's "Comment at" until it
+ * has played or been moved.
+ */
+export const THREAD_LAYOUT: Layouts = {
+	key: "loopback.thread.layout",
+	fallback: "inline",
+	onDemand: true,
+};
+
+/** The layout the person chose in this browser under `key`, if they have. */
+const keptLayout = (key: string): ReviewLayout | undefined => {
 	try {
-		const kept = localStorage.getItem(LAYOUT_KEY);
+		const kept = localStorage.getItem(key);
 
 		return kept === "inline" || kept === "side" ? kept : undefined;
 	} catch {
@@ -37,20 +69,20 @@ const keptLayout = (): ReviewLayout | undefined => {
 };
 
 /**
- * Where a review's comments sit, as the person last left it in this browser, for a review and a
- * plan alike; until they choose, `fallback`: beside a review, as A48-0 lays them out, or inline
- * under what each is on, as the plan boards (CVB-0) open a plan.
+ * Where an ask's comments sit, as the person last left it in this browser for its kind (`Layouts`);
+ * until they choose, its kind's fallback.
  */
-export const useReviewLayout = (
-	fallback: ReviewLayout = "side",
-): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
-	const [layout, setLayout] = useState<ReviewLayout>(() => keptLayout() ?? fallback);
+export const useReviewLayout = ({
+	key,
+	fallback,
+}: Layouts): readonly [ReviewLayout, (next: ReviewLayout) => void] => {
+	const [layout, setLayout] = useState<ReviewLayout>(() => keptLayout(key) ?? fallback);
 
 	const choose = (next: ReviewLayout) => {
 		setLayout(next);
 
 		try {
-			localStorage.setItem(LAYOUT_KEY, next);
+			localStorage.setItem(key, next);
 		} catch {
 			// Remembered for this tab only.
 		}
@@ -344,7 +376,7 @@ function Turn({
 	now,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly turn: NoteTurn;
 	readonly now: number;
 	readonly column: boolean;
@@ -393,7 +425,7 @@ function Turn({
 }
 
 /** A comment's state, in words: whose move it is, or that it is done. */
-const stateOf = (ask: ReviewAsk, note: NoteNode, me: string | undefined): string => {
+const stateOf = (ask: NotedAsk, note: NoteNode, me: string | undefined): string => {
 	switch (note.state) {
 		case "with_agent":
 			return `With ${asker(ask, me)}`;
@@ -406,7 +438,7 @@ const stateOf = (ask: ReviewAsk, note: NoteNode, me: string | undefined): string
 
 /** Who resolved a comment, by name, where a turn says: the agent, or a person. */
 export const resolverOf = (
-	ask: ReviewAsk,
+	ask: NotedAsk,
 	note: NoteNode,
 	me: string | undefined,
 ): string | undefined => {
@@ -472,6 +504,23 @@ function CommentBox({
 }
 
 /**
+ * That an edit took away what a draft comment was on, and it fell to the whole of its part, said on
+ * its card in plain words (`fellWords`), so it is never moved without the person knowing. Nothing for
+ * a comment still where it was made.
+ */
+function FellLine({ ask, note }: { readonly ask: NotedAsk; readonly note: DraftNote }) {
+	if (note.fell === undefined) {
+		return null;
+	}
+
+	return (
+		<p className={QUIET}>
+			<Characters words={fellWords(note.fell, note.on, blockAt(contentOf(ask.prompt), note.on))} />
+		</p>
+	);
+}
+
+/**
  * A comment being written, as BGS-0 draws one under its passage and A48-0 in the column: its box,
  * then Comment, which keeps it in the draft, and Cancel. ⌘↵ in the box is Comment, not the dock's
  * move, and Escape is Cancel.
@@ -484,7 +533,7 @@ function Composer({
 	placed,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -517,9 +566,10 @@ function Composer({
 				column ? "p-3.5" : "p-3"
 			}`}
 		>
+			<FellLine ask={ask} note={note} />
 			{placed ? null : (
 				<AnchorLine
-					block={blockAt(ask.prompt.content, note.on)}
+					block={blockAt(contentOf(ask.prompt), note.on)}
 					on={note.on}
 					number={number}
 					mine
@@ -579,7 +629,7 @@ function DraftCard({
 	placed,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -629,12 +679,13 @@ function DraftCard({
 	);
 
 	const anchor = placed ? null : (
-		<AnchorLine block={blockAt(ask.prompt.content, note.on)} on={note.on} number={number} mine />
+		<AnchorLine block={blockAt(contentOf(ask.prompt), note.on)} on={note.on} number={number} mine />
 	);
 
 	if (column) {
 		return (
 			<div data-note={note.key} className={`${CARD} gap-2.5 p-3.5`}>
+				<FellLine ask={ask} note={note} />
 				{anchor}
 				{byline}
 				<p className={COLUMN_WORDS}>{note.text}</p>
@@ -645,6 +696,7 @@ function DraftCard({
 
 	return (
 		<div data-note={note.key} className={`${CARD} gap-2 px-[18px] py-3.5`}>
+			<FellLine ask={ask} note={note} />
 			{anchor}
 			{byline}
 			<p className={WORDS}>{note.text}</p>
@@ -670,7 +722,7 @@ function SentCard({
 	column,
 	still,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -691,7 +743,7 @@ function SentCard({
 	const resolved = reply?.resolved === true;
 	const resolvable = live && note.state === "with_person";
 	// The part as the round the comment was made on showed it, which an earlier round's may not be.
-	const block = blockAt(contentAt(ask, note.version) ?? ask.prompt.content, note.on);
+	const block = blockAt(contentOf(shownAt(ask, note.version) ?? ask.prompt), note.on);
 
 	const anchor = placed ? null : (
 		<AnchorLine
@@ -843,7 +895,7 @@ export function NoteCard({
 	column = false,
 	still = false,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: NoteNode | DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number?: number;
@@ -906,7 +958,7 @@ export function DroppedNotice({
 	ask,
 	notes,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly notes: ReadonlyArray<DraftNote>;
 }) {
 	if (notes.length === 0) {
@@ -922,11 +974,11 @@ export function DroppedNotice({
 		>
 			<p className="text-[16px] leading-[26px] font-semibold text-kumo-default">
 				{notes.length === 1
-					? "The agent changed what your comment was on, so it's no longer on the review."
-					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the review.`}
+					? `The agent changed what your comment was on, so it's no longer on the ${ask.kind}.`
+					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the ${ask.kind}.`}
 			</p>
 			{notes.map((note) => {
-				const words = anchorWords(blockAt(ask.prompt.content, note.on), note.on);
+				const words = anchorWords(blockAt(contentOf(ask.prompt), note.on), note.on);
 
 				return (
 					<div key={note.key} className="flex flex-col gap-1">
