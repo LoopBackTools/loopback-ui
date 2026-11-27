@@ -814,8 +814,9 @@ const ownKeys = (event: KeyboardEvent<HTMLInputElement>) => {
 /**
  * A row of the Share menu, Kumo's item set as EXI-0 sets it, filled while ticked. Kumo's checkbox item
  * draws a tick of its own while ticked, its one child that says it is (`*:data-checked`), which the
- * row hides for the board's box; nor does a row dim while a change is on its way. A group's is 44
- * high, a person's 56, as JI3-0 and J68-0 draw them.
+ * row hides for the board's box; nor does a row dim while a change is on its way, or a person's while
+ * a hundred are ticked (`LIMITS.audiencePeople`) and no one else can be. A group's is 44 high, a
+ * person's 56, as JI3-0 and J68-0 draw them.
  */
 const ROW_SET =
 	"flex shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-0 text-[16px] leading-6 text-kumo-default outline-none data-checked:bg-(--loopback-snooze-on,#ffffff14) data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:bg-(--loopback-snooze-on,#ffffff14) *:data-checked:hidden";
