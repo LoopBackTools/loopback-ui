@@ -11,7 +11,7 @@ import type {
 } from "@loopbacktools/client";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { use, useId, useState } from "react";
+import { use, useEffect, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { isPermission, isPlan, refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
@@ -388,8 +388,48 @@ const useSharing = (ask: KnownAsk): Sharing => {
 
 	const { people, settled: peopleSettled, refresh: refreshPeople } = usePeople(peopleWanted);
 
+	// People the audience names that the list read so far doesn't hold, such as someone who joined
+	// after it was read: `/people` is read once more for each distinct set of them, never again for
+	// the same set, so someone truly gone stays unlisted after that one read.
+	const missing =
+		people === undefined
+			? []
+			: peopleOf(current).filter((id) => !people.some((person) => person.id === id));
+
+	const missingKey = [...missing].sort().join("\n");
+
+	const [reread, setReread] = useState("");
+
+	useEffect(() => {
+		if (missingKey === "") {
+			return;
+		}
+
+		const key = missingKey;
+		let live = true;
+
+		void Effect.runPromise(peopleAgain).then(() => {
+			if (live) {
+				setReread(key);
+			}
+		});
+
+		return () => {
+			live = false;
+		};
+		// `peopleAgain` is a new effect each render; the set of missing ids is what triggers a read.
+		// oxlint-disable-next-line react-hooks/exhaustive-deps
+	}, [missingKey]);
+
 	const known = groups ?? [];
-	const label = sharedWith(current, known, people ?? []);
+	const named = sharedWith(current, known, people ?? []);
+
+	// While that read is out, an audience naming people is never "Share": it counts them instead.
+	const label =
+		named === null && missingKey !== "" && reread !== missingKey
+			? `${missing.length} ${missing.length === 1 ? "person" : "people"}`
+			: named;
+
 	const chosen = pending ?? chosenOf(current);
 
 	const change = (next: Chosen) => {
