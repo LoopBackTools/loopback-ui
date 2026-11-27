@@ -637,7 +637,7 @@ const drawAgain = (rerender: (ui: ReactNode) => void, ask: Ask) =>
 
 /** What a comment on words the edit took away says on its card. */
 const FELL_ON_WORDS =
-	"The words you commented on changed. This comment is now on the whole of the update's words.";
+	"The words you commented on changed, so this comment now covers all of the update's words.";
 
 /** The update's words with the quote taken out of them. */
 const SHORTER = { ...retries.prompt, body: "Failed Stripe events now retry with backoff." };
@@ -690,7 +690,7 @@ describe("an agent's edit of the update under the person's comments", () => {
 
 		expect(
 			screen.getByText(
-				"The lines you commented on changed. This comment is now on the whole of retry.ts.",
+				"The lines you commented on changed, so this comment now covers all of retry.ts.",
 			),
 		).toBeVisible();
 
