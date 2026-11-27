@@ -994,4 +994,92 @@ describe("the Share control", () => {
 		const row = within(menu).getByRole("menuitemcheckbox", { name: "token-ci" });
 		expect(within(row).getByText("TO")).toBeVisible();
 	});
+
+	it("holds the people ticked to a hundred: past it, no one else can be ticked", async () => {
+		const user = userEvent.setup();
+		const ask = aHundredTicked();
+		showAsk(ask);
+		const menu = await openMenu(user, "Shared with Someone 000 +99");
+		const find = within(menu).getByRole("textbox", { name: "Find someone" });
+		await user.type(find, "one more");
+		const another = within(menu).getByRole("menuitemcheckbox", { name: "One More" });
+		expect(another).toHaveAttribute("aria-disabled", "true");
+		await user.click(another);
+		expect(another).not.toBeChecked();
+		expect(sent).toEqual([]);
+
+		// Someone ticked can still be unticked, which leaves room for another.
+		await user.clear(find);
+		await user.type(find, "someone 042");
+		const ticked = within(menu).getByRole("menuitemcheckbox", { name: "Someone 042" });
+		expect(ticked).not.toHaveAttribute("aria-disabled", "true");
+		await user.click(ticked);
+		await waitFor(() => expect(sent).toHaveLength(1));
+
+		expect(sent[0]?.body).toEqual({
+			workspace: false,
+			groups: [],
+			people: HUNDRED.flatMap((person) => (person.id === "many-042" ? [] : [person.id])),
+			canDecide: false,
+		});
+
+		await user.clear(find);
+		await user.type(find, "one more");
+
+		await waitFor(() =>
+			expect(within(menu).getByRole("menuitemcheckbox", { name: "One More" })).not.toHaveAttribute(
+				"aria-disabled",
+				"true",
+			),
+		);
+	});
+
+	it("on a phone, holds the people ticked to a hundred too", async () => {
+		phone();
+		const user = userEvent.setup();
+		showAsk(aHundredTicked());
+		await user.click(await screen.findByRole("button", { name: "Shared with Someone 000 +99" }));
+		const sheet = await screen.findByRole("dialog", { name: "Share with" });
+
+		await waitFor(() =>
+			expect(
+				within(sheet).getByRole("checkbox", { name: /^Everyone in this workspace/ }),
+			).toBeEnabled(),
+		);
+
+		await user.type(within(sheet).getByRole("textbox", { name: "Find someone" }), "one more");
+		const another = within(sheet).getByRole("checkbox", { name: "One More" });
+		expect(another).toBeDisabled();
+		await user.click(another);
+		expect(another).not.toBeChecked();
+		expect(sent).toEqual([]);
+	});
 });
+
+/** A hundred people, as many as a thread may be shared with, by name. */
+const HUNDRED: ReadonlyArray<Person> = Array.from({ length: 100 }, (_, n) => ({
+	id: `many-${String(n).padStart(3, "0")}`,
+	name: `Someone ${String(n).padStart(3, "0")}`,
+}));
+
+/**
+ * Zane's ask shared with a hundred people, in a workspace that lists one more and no groups, which
+ * Loopback shares as asked.
+ */
+const aHundredTicked = () => {
+	answers.set("GET /people", () =>
+		Response.json({ people: [ME, ...HUNDRED, { id: "another", name: "One More" }] }),
+	);
+	answers.set("GET /groups", () => Response.json({ groups: [] }));
+
+	const ask = postgres({
+		workspace: false,
+		groups: [],
+		people: HUNDRED.map((person) => person.id),
+		canDecide: false,
+	});
+
+	answers.set("PUT /asks/q1/audience", (body) => Response.json({ ...ask, audience: body }));
+
+	return ask;
+};

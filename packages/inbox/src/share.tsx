@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { DropdownMenu } from "@cloudflare/kumo";
-import { askKey } from "@loopbacktools/client";
+import { askKey, LIMITS } from "@loopbacktools/client";
 import type {
 	ApiError,
 	Audience,
@@ -328,6 +328,11 @@ interface Sharing {
 	readonly groupsFailed: string | null;
 	/** The workspace's people, once listed. */
 	readonly people: ReadonlyArray<Person> | undefined;
+	/**
+	 * Whether as many people are ticked as a thread may be shared with (`LIMITS.audiencePeople`): no
+	 * one else can be ticked until someone is unticked.
+	 */
+	readonly full: boolean;
 	/** Whether `/people` has answered, or failed. */
 	readonly peopleSettled: boolean;
 	/** While a change is on its way. */
@@ -478,6 +483,7 @@ const useSharing = (ask: KnownAsk): Sharing => {
 		groups,
 		groupsFailed,
 		people,
+		full: peopleOf(audienceOf(chosen, known, people, hook)).length >= LIMITS.audiencePeople,
 		peopleSettled,
 		busy,
 		failed,
@@ -623,7 +629,7 @@ const useFound = <T extends { readonly id: string }>(
 	};
 };
 
-/** What a list of choices shows: the groups and people to offer, each filtered, a page at once. */
+/** What a list of choices shows: the groups and people to offer, each filtered, a page at a time. */
 interface Offered {
 	/** Whether the menu's choices can be made: the groups are listed, and whether anyone is. */
 	readonly ready: boolean;
@@ -984,7 +990,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 										<DropdownMenu.CheckboxItem
 											key={person.id}
 											checked={on}
-											disabled={off}
+											disabled={off || (sharing.full && !on)}
 											onCheckedChange={(next) => change(withPerson(chosen, person.id, next))}
 											className={PERSON_ROW}
 										>
@@ -1230,7 +1236,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 											<SheetChoice
 												key={person.id}
 												on={on}
-												disabled={off}
+												disabled={off || (sharing.full && !on)}
 												onToggle={() => change(withPerson(chosen, person.id, !on))}
 												count={undefined}
 												lead={<Avatar person={person} />}
