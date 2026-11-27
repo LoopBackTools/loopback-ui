@@ -240,6 +240,23 @@ const showcase = (
 	prompt: { title, summary, content },
 });
 
+/**
+ * A plan with a table of its phases: two short columns beside a long one, the shape of table whose
+ * short columns were once squeezed a letter to a line beside the comments.
+ */
+const PHASES_PLAN = `# Plan: control planes for the daemon
+
+This replaces the old plan file. Tasks 1–17 keep their shape, with piece 2's domain changes folded in. Tasks 18–31 build the control planes, then move MCP, the CLI and the app onto them.
+
+## The phases
+
+| Phase | Tasks | What it builds |
+| --- | --- | --- |
+| A · Groundwork | 1–2 | Close-on-exec for daemon descriptors; rename the code to Loopback (keeping \`Vibe2\`, \`.vibe/\`, \`vibe2\`) |
+| B · Domain | 3–17 | The ask, its versions and its notes as one model, with piece 2's changes folded in |
+| C · Control planes | 18–31 | The control planes, then MCP, the CLI and the app moved onto them |
+`;
+
 /** How long dead letters could be kept, the middle way the agent added once asked. */
 const RETENTION = [
 	{ label: "30 days", description: "Enough to replay a bad deploy's failures, then gone." },
@@ -792,6 +809,28 @@ export const fixtures = (): Fixtures => ({
 				{ type: "diagram", syntax: "dot", source: DOT, caption: "As dot" },
 			],
 		),
+		// A plan with a table of its phases, for the person to approve.
+		{
+			id: "x-table",
+			kind: "review",
+			plan: true,
+			status: "awaiting_human",
+			version: 1,
+			waiting: true,
+			project: "loopback",
+			client: CLIENT,
+			owner: ME.id,
+			...OWN,
+			thread: [],
+			createdAt: ago(55),
+			updatedAt: ago(55),
+			prompt: {
+				title: "Plan: control planes for the daemon",
+				content: [
+					{ type: "markdown", filename: "~/.claude/plans/control-planes.md", text: PHASES_PLAN },
+				],
+			},
+		},
 	],
 	recent: [
 		expired("c-expired", "Pin the Stripe API version in the webhook handler?", "billing-api", 70),

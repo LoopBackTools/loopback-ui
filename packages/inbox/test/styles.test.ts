@@ -168,3 +168,22 @@ it("calls a window short only with a mouse or trackpad, at 520px tall or less", 
 		[...css.matchAll(/@custom-variant\s+short\s+\(([^;]*)\);/g)].map((found) => found[1]),
 	).toEqual(["@media (pointer: fine) and (max-height: 520px)"]);
 });
+
+// jsdom lays nothing out, so this holds a table cell's wrapping to its rule; a headless Chrome
+// measured a plan's table of phases against it, beside the comments and on a phone: no word of a
+// cell broken across lines, and the table scrolling in its box where it is wider. Wrapping
+// `anywhere`, which the rest of markdown does, counts a break between any two letters in a cell's
+// narrowest width, so a table squeezes its short columns to a letter a line.
+it("keeps each word of a table's cells whole as the table is laid out", async () => {
+	for (const cell of [".loopback-markdown th", ".loopback-markdown td"]) {
+		const wraps = (await rulesFor(cell)).flatMap((rule) =>
+			[...rule.matchAll(/overflow-wrap:\s*([^;]+);/g)].map((found) => found[1]?.trim()),
+		);
+
+		expect(wraps).toEqual(["break-word"]);
+	}
+
+	expect((await rulesFor(".loopback-markdown .loopback-table")).join(";")).toMatch(
+		/overflow-x:\s*auto/,
+	);
+});
