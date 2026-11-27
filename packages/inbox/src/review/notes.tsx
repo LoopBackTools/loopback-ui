@@ -1,5 +1,5 @@
-import { contentAt, hasWords } from "@loopbacktools/client";
-import type { Actor, Block, NoteNode, NoteTurn, ReviewAsk, Spot } from "@loopbacktools/client";
+import { hasWords } from "@loopbacktools/client";
+import type { Actor, Block, NoteNode, NoteTurn, Spot } from "@loopbacktools/client";
 import { createContext, Fragment, use, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { fit } from "../dock.tsx";
@@ -16,8 +16,8 @@ import {
 } from "../people.tsx";
 import { Characters } from "../unseen.tsx";
 import { anchorWords } from "./anchor.ts";
-import { blockAt } from "./place.ts";
-import type { On } from "./place.ts";
+import { blockAt, shownAt, shownOf } from "./place.ts";
+import type { NotedAsk, On } from "./place.ts";
 import type { DraftNote, useReviewDraft } from "./draft.ts";
 
 /** Where a review's comments sit: beside the card, in a column of their own, or under what each is on. */
@@ -344,7 +344,7 @@ function Turn({
 	now,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly turn: NoteTurn;
 	readonly now: number;
 	readonly column: boolean;
@@ -393,7 +393,7 @@ function Turn({
 }
 
 /** A comment's state, in words: whose move it is, or that it is done. */
-const stateOf = (ask: ReviewAsk, note: NoteNode, me: string | undefined): string => {
+const stateOf = (ask: NotedAsk, note: NoteNode, me: string | undefined): string => {
 	switch (note.state) {
 		case "with_agent":
 			return `With ${asker(ask, me)}`;
@@ -406,7 +406,7 @@ const stateOf = (ask: ReviewAsk, note: NoteNode, me: string | undefined): string
 
 /** Who resolved a comment, by name, where a turn says: the agent, or a person. */
 export const resolverOf = (
-	ask: ReviewAsk,
+	ask: NotedAsk,
 	note: NoteNode,
 	me: string | undefined,
 ): string | undefined => {
@@ -484,7 +484,7 @@ function Composer({
 	placed,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -519,7 +519,7 @@ function Composer({
 		>
 			{placed ? null : (
 				<AnchorLine
-					block={blockAt(ask.prompt.content, note.on)}
+					block={blockAt(shownOf(ask).content, note.on)}
 					on={note.on}
 					number={number}
 					mine
@@ -579,7 +579,7 @@ function DraftCard({
 	placed,
 	column,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -629,7 +629,7 @@ function DraftCard({
 	);
 
 	const anchor = placed ? null : (
-		<AnchorLine block={blockAt(ask.prompt.content, note.on)} on={note.on} number={number} mine />
+		<AnchorLine block={blockAt(shownOf(ask).content, note.on)} on={note.on} number={number} mine />
 	);
 
 	if (column) {
@@ -670,7 +670,7 @@ function SentCard({
 	column,
 	still,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number: number | undefined;
@@ -691,7 +691,7 @@ function SentCard({
 	const resolved = reply?.resolved === true;
 	const resolvable = live && note.state === "with_person";
 	// The part as the round the comment was made on showed it, which an earlier round's may not be.
-	const block = blockAt(contentAt(ask, note.version) ?? ask.prompt.content, note.on);
+	const block = blockAt((shownAt(ask, note.version) ?? shownOf(ask)).content, note.on);
 
 	const anchor = placed ? null : (
 		<AnchorLine
@@ -843,7 +843,7 @@ export function NoteCard({
 	column = false,
 	still = false,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: NoteNode | DraftNote;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly number?: number;
@@ -906,7 +906,7 @@ export function DroppedNotice({
 	ask,
 	notes,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly notes: ReadonlyArray<DraftNote>;
 }) {
 	if (notes.length === 0) {
@@ -926,7 +926,7 @@ export function DroppedNotice({
 					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the review.`}
 			</p>
 			{notes.map((note) => {
-				const words = anchorWords(blockAt(ask.prompt.content, note.on), note.on);
+				const words = anchorWords(blockAt(shownOf(ask).content, note.on), note.on);
 
 				return (
 					<div key={note.key} className="flex flex-col gap-1">

@@ -1,10 +1,11 @@
 import { foldNotes } from "@loopbacktools/client";
-import type { Entry, NoteNode, ReviewAsk } from "@loopbacktools/client";
+import type { Entry, NoteNode } from "@loopbacktools/client";
 import type { ReactNode } from "react";
 import { FoldedNote, numbered, pinsOf } from "./comments.tsx";
 import type { Placed } from "./comments.tsx";
 import type { useReviewDraft } from "./draft.ts";
 import { NoteCard } from "./notes.tsx";
+import type { NotedAsk } from "./place.ts";
 
 /** A comment as it stood when the turn at `at` was taken: its turns until then. */
 const asOf = (note: NoteNode, at: number): NoteNode => ({
@@ -13,7 +14,7 @@ const asOf = (note: NoteNode, at: number): NoteNode => ({
 });
 
 /**
- * What an agent's turn on a review brought back on its comments, to say in that turn of the thread,
+ * What an agent's turn on an ask brought back on its comments, to say in that turn of the thread,
  * with B6C-0's parts and in its order: each comment it replied on as a short thread, the comment and
  * the reply under it, then each it resolved folded to one line ("Resolved by Claude Code: Cap the
  * wait at 30 seconds"), each as the review reads them; then how many are still open, in the words
@@ -26,7 +27,7 @@ export const cameBack = ({
 	comments,
 	draft,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly entry: Extract<Entry, { readonly author: "agent" }>;
 	/** The review's comments, as `commentsOf` places them. */
 	readonly comments: ReadonlyArray<Placed>;

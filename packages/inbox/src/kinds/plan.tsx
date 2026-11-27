@@ -20,9 +20,10 @@ import {
 import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
+import { dockAside } from "../review/commenting.tsx";
 import { Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
-import { Commented, dockAside, takeKeys, useVerdicts } from "./review.tsx";
+import { Commented, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
 
 /**

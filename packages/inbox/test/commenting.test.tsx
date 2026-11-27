@@ -1,0 +1,228 @@
+import type { Entry, ReviewAsk } from "@loopbacktools/client";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { QuotedLine } from "../src/content.tsx";
+import { CardHeader, Frame } from "../src/frame.tsx";
+import { CommentingLayer, useCommenting } from "../src/review/commenting.tsx";
+import { Thread } from "../src/thread.tsx";
+import { Host, READER, stamped } from "./host.tsx";
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** An ask the person may comment on, with nothing on it yet. */
+const fresh: ReviewAsk = {
+	id: "r-layer",
+	kind: "review",
+	plan: false,
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	owner: "person-1",
+	...stamped("person-1"),
+	client: "claude-code 2.0.31",
+	thread: [],
+	createdAt: minutesAgo(20),
+	updatedAt: minutesAgo(20),
+	prompt: {
+		title: "Retry failed webhooks",
+		content: [{ type: "markdown", text: "Retry with backoff, capped at 30 seconds." }],
+	},
+};
+
+/** Sam's question back on the ask's words: a comment sent. */
+const asked: Entry = {
+	author: "human",
+	by: { id: "person-sam", name: "Sam Okafor" },
+	at: minutesAgo(10),
+	reply: {
+		outcome: "follow_up",
+		version: 1,
+		notes: [{ on: { block: 1, quote: "capped at 30 seconds" }, text: "Why 30?" }],
+	},
+};
+
+/**
+ * A card drawn through the layer as a kind draws its own: its header with the layer's switch, its
+ * title and its blocks each wrapped by it, and the thread.
+ */
+function Card({
+	ask,
+	commenting,
+	sideOnceCommented,
+}: {
+	readonly ask: ReviewAsk;
+	readonly commenting: boolean;
+	readonly sideOnceCommented: boolean;
+}) {
+	const notes = useCommenting(ask, {
+		commenting,
+		layoutFallback: "inline",
+		sideOnceCommented,
+		closed: false,
+	});
+
+	return (
+		<CommentingLayer notes={notes}>
+			<Frame {...notes.frame}>
+				<header>
+					<CardHeader
+						ask={ask}
+						{...(notes.layoutSwitch === undefined ? {} : { actions: notes.layoutSwitch })}
+					/>
+					{notes.part({ block: "title" }, "the title", (hooks) => (
+						<QuotedLine text={ask.prompt.title} {...hooks} line={(words) => <h1>{words}</h1>} />
+					))}
+				</header>
+				{ask.prompt.content.map((block, index) => notes.block(block, index))}
+				<Thread ask={ask} {...notes.thread} />
+			</Frame>
+		</CommentingLayer>
+	);
+}
+
+const show = (ask: ReviewAsk, { commenting = true, sideOnceCommented = false } = {}) =>
+	render(
+		<Host reader={READER}>
+			<Card ask={ask} commenting={commenting} sideOnceCommented={sideOnceCommented} />
+		</Host>,
+	);
+
+/** Selects `words` where they are written on the page, as a person's drag would. */
+const selectText = (words: string) => {
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		const at = node.textContent?.indexOf(words) ?? -1;
+
+		if (at === -1) {
+			continue;
+		}
+
+		const range = document.createRange();
+		range.setStart(node, at);
+		range.setEnd(node, at + words.length);
+		act(() => {
+			const selection = document.getSelection();
+			selection?.removeAllRanges();
+			selection?.addRange(range);
+			document.dispatchEvent(new Event("selectionchange"));
+		});
+
+		return;
+	}
+
+	throw new Error(`"${words}" isn't on the page.`);
+};
+
+/** The Side | Inline switch, where it is drawn. */
+const layoutSwitch = () => screen.queryByRole("group", { name: "Comments" });
+
+afterEach(() => {
+	cleanup();
+	localStorage.clear();
+	document.getSelection()?.removeAllRanges();
+});
+
+describe("Side and its switch, on an ask that waits for a comment", () => {
+	it("offers a review's switch from the first, while it is open", async () => {
+		show(fresh);
+
+		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
+		expect(layoutSwitch()).not.toBeNull();
+	});
+
+	it("shows no switch and no column until the ask has a comment, though the person chose Side", async () => {
+		localStorage.setItem("loopback.review.layout", "side");
+		show(fresh, { sideOnceCommented: true });
+
+		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
+		expect(layoutSwitch()).toBeNull();
+		expect(screen.queryByRole("complementary", { name: "Comments" })).toBeNull();
+	});
+
+	it("takes a comment on a part from the keyboard, written under it", async () => {
+		show(fresh, { sideOnceCommented: true });
+
+		await userEvent.click(await screen.findByRole("button", { name: "Comment on the title" }));
+
+		const box = screen.getByRole("textbox", { name: "Comment" });
+
+		expect(box).toHaveFocus();
+		expect(box.closest("[data-block='title']")).not.toBeNull();
+	});
+
+	it("offers the switch once the person starts a comment, and Side as they chose it", async () => {
+		localStorage.setItem("loopback.review.layout", "side");
+		show(fresh, { sideOnceCommented: true });
+
+		await userEvent.click(await screen.findByRole("button", { name: "Comment on the title" }));
+
+		expect(layoutSwitch()).not.toBeNull();
+		expect(screen.getByRole("complementary", { name: "Comments" })).toBeVisible();
+	});
+
+	it("offers the switch from the first where a comment was sent", async () => {
+		show({ ...fresh, thread: [asked] }, { sideOnceCommented: true });
+
+		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
+		expect(layoutSwitch()).not.toBeNull();
+	});
+});
+
+describe("an ask the person may not comment on now", () => {
+	it("marks every part to select in, and offers a comment on each, where they may", async () => {
+		show(fresh);
+
+		expect(await screen.findByRole("button", { name: "Comment on the title" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Comment on part 1" })).toBeInTheDocument();
+		expect(document.querySelectorAll("[data-quotable]")).toHaveLength(2);
+
+		selectText("capped at 30 seconds");
+
+		expect(screen.getByRole("button", { name: "Comment" })).toBeVisible();
+	});
+
+	it("draws none of the layer's moves: no part to select in, no Comment, no keyboard's way", async () => {
+		show(fresh, { commenting: false });
+
+		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
+		expect(screen.queryByRole("button", { name: /^Comment on / })).toBeNull();
+		expect(document.querySelectorAll("[data-quotable]")).toHaveLength(0);
+
+		selectText("capped at 30 seconds");
+
+		expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+	});
+
+	it.each([
+		[true, "offers", 1],
+		[false, "offers no", 0],
+	] as const)(
+		"where commenting is %s, %s Comment on lines of code selected",
+		async (commenting, _, offered) => {
+			show(
+				{
+					...fresh,
+					prompt: { ...fresh.prompt, content: [{ type: "code", code: "const first = 1;" }] },
+				},
+				{ commenting },
+			);
+
+			expect(await screen.findByText("first = 1", { exact: false })).toBeVisible();
+
+			selectText("first = 1");
+
+			expect(screen.queryAllByRole("button", { name: "Comment" })).toHaveLength(offered);
+		},
+	);
+
+	it("still draws each part in its place, marked, and the comments sent on it", async () => {
+		show({ ...fresh, thread: [asked] }, { commenting: false });
+
+		expect(await screen.findByText("Why 30?")).toBeVisible();
+		expect(document.querySelector("[data-block='title']")).not.toBeNull();
+		expect(document.querySelector("[data-block='1']")).not.toBeNull();
+	});
+});

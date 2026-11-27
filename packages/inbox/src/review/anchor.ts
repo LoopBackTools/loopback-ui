@@ -1,7 +1,7 @@
 import { diffFiles, LIMITS } from "@loopbacktools/client";
 import type { Block, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
-import { isElement, isString } from "../guards.ts";
+import { isElement, isNumber, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
@@ -371,7 +371,7 @@ const diffFileOf = (
 /**
  * What a comment is on, in words, for its card: the quote, the lines and their file ("retry.ts, lines
  * 23 to 24"), the region's label, the moment ("At 0:42") or the node; or that it
- * is on the title, the summary or an answer of the agent's. `undefined` for a comment on a whole block, or on a spot no region holds, which its place says enough about.
+ * is on a part named by a word (the title, the summary) or an answer of the agent's. `undefined` for a comment on a whole block, or on a spot no region holds, which its place says enough about.
  */
 export const anchorWords = (block: Block | undefined, on: On): string | undefined => {
 	if (on.quote !== undefined) {
@@ -382,7 +382,7 @@ export const anchorWords = (block: Block | undefined, on: On): string | undefine
 		return "The agent's answer";
 	}
 
-	if (on.block === "title" || on.block === "summary") {
+	if (!isNumber(on.block)) {
 		return `The ${on.block}`;
 	}
 

@@ -1,22 +1,30 @@
-import { anchorProblem, hasWords, promptAt } from "@loopbacktools/client";
+import { anchorProblem, hasWords } from "@loopbacktools/client";
 import type {
 	Anchor,
 	Approved,
 	Block,
 	ChangesRequested,
 	FollowUp,
-	ReviewAsk,
-	ReviewPrompt,
+	NewNote,
+	NoteReply,
 } from "@loopbacktools/client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Types } from "effect";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
-import { blockNumber, headHolds, isSaid, onProblem } from "./place.ts";
-import type { On } from "./place.ts";
+import {
+	blockNumber,
+	headHolds,
+	isNamed,
+	onProblem,
+	shownAt,
+	shownOn,
+	versionedOf,
+} from "./place.ts";
+import type { NotedAsk, On, Shown, Versioned } from "./place.ts";
 
-/** A comment the person is writing on part of a review, not yet sent. `key` is this draft's own. */
+/** A comment the person is writing on part of what an ask shows, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
 	readonly key: string;
 	readonly on: On;
@@ -32,8 +40,9 @@ export interface DraftReply {
 }
 
 /**
- * Everything the person has written on a review and not yet sent: the version they wrote it on, a
- * comment on the whole review (the dock's box), their new comments, and their replies.
+ * Everything the person has written on an ask that takes comments and not yet sent: the version they
+ * wrote it on, a comment on the whole of it (the dock's box), their new comments, and their replies.
+ * A review's, and a plan's, is its draft verdict.
  */
 export interface ReviewDraft {
 	readonly version: number;
@@ -50,37 +59,26 @@ const emptyAt = (version: number): ReviewDraft => ({
 	replies: [],
 });
 
+/** What a reply that carries the draft says of it (`draftedOf`). */
+export interface Drafted {
+	readonly version: number;
+	readonly comment?: string;
+	readonly notes?: ReadonlyArray<NewNote>;
+	readonly replies?: ReadonlyArray<NoteReply>;
+}
+
 /**
- * The verdict the draft makes with `outcome`, or the question back: the box's words (a verdict's
- * comment, a question back's question), its notes and its replies, each with its words trimmed, and
- * every part with nothing in it left out (a reply goes with words or resolved, or not at all). An
- * approval closes the review, every comment done with it. A question back names the version only with notes or replies, which are on
- * it, as the contract has it.
+ * What any reply that carries the draft says of it, whatever the reply is: the version it was written
+ * on, the box's words, its notes and its replies, each with its words trimmed, and every part with
+ * nothing in it left out (a reply goes with words or resolved, or not at all). Each kind's reply is
+ * built on it, as a review's verdict is (`verdictOf`).
  */
-export function verdictOf(draft: ReviewDraft, outcome: "approved"): Approved;
-export function verdictOf(draft: ReviewDraft, outcome: "changes_requested"): ChangesRequested;
-export function verdictOf(draft: ReviewDraft, outcome: "follow_up"): FollowUp;
-export function verdictOf(
-	draft: ReviewDraft,
-	outcome: "approved" | "changes_requested" | "follow_up",
-): Approved | ChangesRequested | FollowUp {
+export const draftedOf = (draft: ReviewDraft): Drafted => {
 	const comment = draft.comment.trim();
 
 	const notes = draft.notes
 		.filter((note) => hasWords(note.text))
 		.map((note) => ({ on: note.on, text: note.text.trim() }));
-
-	const said: Types.Mutable<Pick<Approved, "version" | "comment" | "notes" | "replies">> = {
-		version: draft.version,
-	};
-
-	if (comment !== "") {
-		said.comment = comment;
-	}
-
-	if (notes.length !== 0) {
-		said.notes = notes;
-	}
 
 	const replies = draft.replies.flatMap((reply) => {
 		const text = reply.text.trim();
@@ -89,9 +87,7 @@ export function verdictOf(
 			return [];
 		}
 
-		const kept: Types.Mutable<NonNullable<ChangesRequested["replies"]>[number]> = {
-			note: reply.note,
-		};
+		const kept: Types.Mutable<NoteReply> = { note: reply.note };
 
 		if (text !== "") {
 			kept.text = text;
@@ -104,30 +100,59 @@ export function verdictOf(
 		return [kept];
 	});
 
-	if (outcome === "follow_up") {
-		const asked: Types.Mutable<FollowUp> = { outcome };
+	const said: Types.Mutable<Drafted> = { version: draft.version };
 
-		if (comment !== "") {
-			asked.question = comment;
-		}
+	if (comment !== "") {
+		said.comment = comment;
+	}
 
-		if (notes.length !== 0 || replies.length !== 0) {
-			asked.version = draft.version;
-		}
-
-		if (notes.length !== 0) {
-			asked.notes = notes;
-		}
-
-		if (replies.length !== 0) {
-			asked.replies = replies;
-		}
-
-		return asked;
+	if (notes.length !== 0) {
+		said.notes = notes;
 	}
 
 	if (replies.length !== 0) {
 		said.replies = replies;
+	}
+
+	return said;
+};
+
+/**
+ * The verdict the draft makes with `outcome`, or the question back: what the draft says (`draftedOf`),
+ * the box's words being a verdict's comment, or a question back's question. An approval closes the
+ * review, every comment done with it. A question back names the version only with notes or replies,
+ * which are on it, as the contract has it.
+ */
+export function verdictOf(draft: ReviewDraft, outcome: "approved"): Approved;
+export function verdictOf(draft: ReviewDraft, outcome: "changes_requested"): ChangesRequested;
+export function verdictOf(draft: ReviewDraft, outcome: "follow_up"): FollowUp;
+export function verdictOf(
+	draft: ReviewDraft,
+	outcome: "approved" | "changes_requested" | "follow_up",
+): Approved | ChangesRequested | FollowUp {
+	const said = draftedOf(draft);
+
+	if (outcome === "follow_up") {
+		const { comment, notes, replies } = said;
+		const asked: Types.Mutable<FollowUp> = { outcome };
+
+		if (comment !== undefined) {
+			asked.question = comment;
+		}
+
+		if (notes !== undefined || replies !== undefined) {
+			asked.version = draft.version;
+		}
+
+		if (notes !== undefined) {
+			asked.notes = notes;
+		}
+
+		if (replies !== undefined) {
+			asked.replies = replies;
+		}
+
+		return asked;
 	}
 
 	return outcome === "approved" ? { outcome, ...said } : { outcome, ...said };
@@ -204,41 +229,38 @@ const heldAt = (
 };
 
 /**
- * Where a draft comment sits on a review's new version, or `undefined` where the new version can't hold
- * it. One on the agent's message always does, as a thread only grows; one on the title or the summary
- * does while what it is on is there, one on the whole of either while it reads as it did in `before`
- * (`headHolds`).
+ * Where a draft comment sits on an ask's new version, or `undefined` where the new version can't hold
+ * it. One on the agent's message always does, as a thread only grows; one on a part named by a word
+ * (the title, the summary) does while what it is on is there, one on the whole of it while it reads
+ * as it did in `before` (`headHolds`).
  */
 const heldOn = (
 	note: DraftNote,
-	review: Pick<ReviewAsk, "prompt" | "thread">,
-	before?: ReviewPrompt,
+	ask: Pick<Versioned, "prompt" | "thread">,
+	before?: Shown,
 ): On | undefined => {
 	const { on } = note;
+	const shown = shownOn(on);
 
-	if (isSaid(on) || on.block === "title" || on.block === "summary") {
-		return onProblem(review, on) === null && headHolds(on, before, review.prompt) ? on : undefined;
+	if (shown === undefined || !isNumber(shown.block)) {
+		return onProblem(ask, on) === null && headHolds(on, before, ask.prompt) ? on : undefined;
 	}
 
-	return heldAt(on, on.block, review.prompt.content, before?.content);
+	return heldAt(shown, shown.block, ask.prompt.content, before?.content);
 };
 
 /**
  * The draft as a new version can hold it: its version moved on, each note moved to where it sits on
  * the new content, and each the new content can't hold as the person meant it dropped (`heldOn`).
  * `before` is what the version the draft was written on showed, all of it, which the agent's turn that
- * replaced it keeps. The comment and the replies are kept: they are on the review and its comments, which
+ * replaced it keeps. The comment and the replies are kept: they are on the ask and its comments, which
  * every version has.
  */
-export const keptOnVersion = (
-	draft: ReviewDraft,
-	review: Pick<ReviewAsk, "version" | "prompt" | "thread">,
-	before?: ReviewPrompt,
-): ReviewDraft => ({
+export const keptOnVersion = (draft: ReviewDraft, ask: Versioned, before?: Shown): ReviewDraft => ({
 	...draft,
-	version: review.version,
+	version: ask.version,
 	notes: draft.notes.flatMap((note) => {
-		const on = heldOn(note, review, before);
+		const on = heldOn(note, ask, before);
 
 		return on === undefined ? [] : [on === note.on ? note : { ...note, on }];
 	}),
@@ -267,8 +289,7 @@ const keptAnchor = (kept: Json | undefined): On | undefined => {
 	}
 
 	if (
-		kept.block !== "title" &&
-		kept.block !== "summary" &&
+		!isNamed(kept.block) &&
 		(!isNumber(kept.block) || !Number.isInteger(kept.block) || kept.block < 1)
 	) {
 		return undefined;
@@ -315,9 +336,9 @@ const keptAnchor = (kept: Json | undefined): On | undefined => {
 };
 
 /**
- * A review's draft as it was kept, read as leniently as another version of this page may have left
- * it: what can't be read is left out, as is a comment with nothing written in it, a composer left
- * open and empty.
+ * A draft as it was kept, read as leniently as another version of this page may have left it: what
+ * can't be read is left out, as is a comment with nothing written in it, a composer left open and
+ * empty.
  */
 const keptReview =
 	(version: number) =>
@@ -355,7 +376,7 @@ const keptReview =
 		};
 	};
 
-/** Whether a draft note is on a block, rather than the title, the summary or an answer. */
+/** Whether a draft note is on a block, rather than a part named by a word (the title) or an answer. */
 const onBlock = (note: Pick<DraftNote, "on">): boolean => blockNumber(note.on) !== undefined;
 
 /**
@@ -385,7 +406,7 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 	};
 };
 
-/** A review's draft, and the moves that change it (`useReviewDraft`). */
+/** An ask's draft, and the moves that change it (`useReviewDraft`). */
 export interface ReviewDrafting {
 	readonly draft: ReviewDraft;
 	readonly add: (on: On) => string;
@@ -400,21 +421,22 @@ export interface ReviewDrafting {
 }
 
 /**
- * What the person is writing on a review, kept in this browser (as its draft's part `review`) until
- * it is sent: a reload, or the agent's next turn, loses none of it. When the agent sends a new
- * version, the draft moves to it, less the comments the new version can't hold (`keptOnVersion`).
+ * What the person is writing on an ask that takes comments, kept in this browser (as its draft's part
+ * `review`, the name a review's has always been kept by) until it is sent: a reload, or the agent's
+ * next turn, loses none of it. When the agent sends a new version, the draft moves to it, less the
+ * comments the new version can't hold (`keptOnVersion`).
  *
  * Its comments on anything but a block are kept as a part of their own (`reviewParts`): a page from
  * before they could be made reads the draft without them, and saves it whole, so kept within it they
  * would be lost at its next key.
  *
- * `add` starts a comment on a part of the review and gives its key; `write` and `drop` change and
+ * `add` starts a comment on a part of what the ask shows and gives its key; `write` and `drop` change and
  * remove it, and `place` moves it, as a pick of lines runs on. `reply` writes on a comment already
  * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
  * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
  * what the move to this version took away, for the person to be told, with their words.
  */
-export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
+export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	const { version } = ask;
 
 	const [kept, keepBlocks] = useDraft(
@@ -432,7 +454,9 @@ export const useReviewDraft = (ask: ReviewAsk): ReviewDrafting => {
 	// The same draft while nothing it is made of changes: what is drawn from it is placed once for it.
 	const draft = useMemo((): ReviewDraft => {
 		const here = (part: ReviewDraft) =>
-			part.version === ask.version ? part : keptOnVersion(part, ask, promptAt(ask, part.version));
+			part.version === ask.version
+				? part
+				: keptOnVersion(part, versionedOf(ask), shownAt(ask, part.version));
 
 		const blocks = here(kept);
 

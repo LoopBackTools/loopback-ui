@@ -1,8 +1,9 @@
-import { hasWords, plainText, promptAt, saidAt } from "@loopbacktools/client";
-import type { NoteNode, NoteTree, ReviewAsk } from "@loopbacktools/client";
+import { hasWords, plainText, saidAt } from "@loopbacktools/client";
+import type { NoteNode, NoteTree } from "@loopbacktools/client";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AskRoom } from "../context.tsx";
+import { isNumber } from "../guards.ts";
 import {
 	COMMENTS,
 	commentsDefault,
@@ -25,13 +26,16 @@ import {
 	isSaid,
 	onProblem,
 	placeOrder,
+	shownAt,
+	shownOf,
 	shownOn,
+	versionedOf,
 } from "./place.ts";
-import type { On } from "./place.ts";
+import type { NotedAsk, On } from "./place.ts";
 import { placeOf } from "./rounds.ts";
 
 /**
- * One comment on a review, sent or the person's own draft, and where it sits in the version shown:
+ * One comment on an ask, sent or the person's own draft, and where it sits in the version shown:
  * an earlier round's comment moves with its words (`placeOf`), and one whose words are gone sits
  * nowhere in it (`sits` false), listed after the rest under the round it was made on.
  */
@@ -76,28 +80,30 @@ const wordsOf = (text: string): string => {
 	return words;
 };
 
-/** The markdown a comment's quote is of: a block's, the title's, the summary's, or a message's. */
-const wordsAt = (ask: ReviewAsk, on: On): string | undefined => {
+/** The markdown a comment's quote is of: a block's, a part's named by a word (the title's), or a message's. */
+const wordsAt = (ask: NotedAsk, on: On): string | undefined => {
 	if (isSaid(on)) {
 		return saidAt(ask.thread, on.turn);
 	}
 
-	if (on.block === "title" || on.block === "summary") {
-		return ask.prompt[on.block];
+	const shown = shownOf(ask);
+
+	if (!isNumber(on.block)) {
+		return shown[on.block];
 	}
 
-	const block = blockAt(ask.prompt.content, on);
+	const block = blockAt(shown.content, on);
 
 	return block?.type === "markdown" ? block.text : undefined;
 };
 
 /**
  * Where a sent comment sits in the version shown, as its anchor: as it was made, on this version; on an
- * earlier one, on the block its words are in now, or on the title, the summary or a message while what
- * it is on is there, one on the whole title or summary while it reads as it did (`headHolds`).
- * `undefined` where its words are gone.
+ * earlier one, on the block its words are in now, or on a part named by a word (the title) or a
+ * message while what it is on is there, one on the whole of a named part while it reads as it did
+ * (`headHolds`). `undefined` where its words are gone.
  */
-const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
+const sitsOn = (ask: NotedAsk, note: NoteNode): On | undefined => {
 	const on = shownOn(note.on);
 
 	if (note.version === ask.version) {
@@ -105,13 +111,13 @@ const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
 	}
 
 	if (on === undefined || blockNumber(on) === undefined) {
-		return onProblem(ask, note.on) === null &&
-			headHolds(note.on, promptAt(ask, note.version), ask.prompt)
+		return onProblem(versionedOf(ask), note.on) === null &&
+			headHolds(note.on, shownAt(ask, note.version), shownOf(ask))
 			? note.on
 			: undefined;
 	}
 
-	const block = placeOf(on, ask.prompt.content);
+	const block = placeOf(on, shownOf(ask).content);
 
 	return block === undefined ? undefined : block === on.block ? on : { ...on, block };
 };
@@ -121,7 +127,7 @@ const sitsOn = (ask: ReviewAsk, note: NoteNode): On | undefined => {
  * words are, lines by the first, a moment by its time, a spot by how far down it is. A comment on a
  * whole part comes before anything in it.
  */
-const depthIn = (ask: ReviewAsk, on: On): number => {
+const depthIn = (ask: NotedAsk, on: On): number => {
 	const words = wordsAt(ask, on);
 
 	if (on.quote !== undefined && words !== undefined) {
@@ -148,12 +154,13 @@ const depthIn = (ask: ReviewAsk, on: On): number => {
 };
 
 /**
- * Every comment on a review, as the review reads: those that sit in the version shown, on its title, its
- * summary, its blocks and then the agent's messages, and by where in each, then those whose words an earlier round had, by round. The person's own
- * drafts are among them while the review is theirs to answer.
+ * Every comment on an ask, as it reads: those that sit in the version shown, on its parts named by a
+ * word (its title, its summary), its blocks and then the agent's messages, and by where in each, then
+ * those whose words an earlier round had, by round. The person's own drafts are among them while the
+ * ask is theirs to answer.
  */
 export const commentsOf = (
-	ask: ReviewAsk,
+	ask: NotedAsk,
 	tree: NoteTree,
 	drafts: ReadonlyArray<DraftNote>,
 	me: string | undefined,
@@ -316,7 +323,7 @@ export function FoldedNote({
 	draft,
 	still = false,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly note: NoteNode;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	readonly still?: boolean;
@@ -410,7 +417,7 @@ interface CommentTabs {
  * after them; Resolved, those resolved in full, an approval's among them.
  */
 const useCommentTabs = (
-	ask: ReviewAsk,
+	ask: NotedAsk,
 	draft: ReturnType<typeof useReviewDraft>,
 	comments: ReadonlyArray<Placed>,
 ): CommentTabs => {
@@ -527,7 +534,7 @@ export function CommentsColumn({
 	draft,
 	comments,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	/** The review's comments, as `commentsOf` places them. */
 	readonly comments: ReadonlyArray<Placed>;
@@ -582,7 +589,7 @@ export function CommentsSheet({
 	open,
 	onClose,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: NotedAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	/** The review's comments, as `commentsOf` places them. */
 	readonly comments: ReadonlyArray<Placed>;
