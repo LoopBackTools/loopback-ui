@@ -676,7 +676,7 @@ export function QuestionHead({
  * A question ask, answered in one card. One question is the card's headline, its choices under it,
  * and picking a single choice sends it. Several are numbered, one open at a time: each folds to its
  * answer once answered, on a pick where it takes one choice and otherwise on leaving it with a pick
- * or words, and Change opens it again. Each of several questions has its own box for words under
+ * or words, or on its Done, under its box once it has either, and Change opens it again. Each of several questions has its own box for words under
  * its choices, and the dock's box takes a comment on the answers, or a question back. One question
  * the person answers has no box of its own: the dock's box is where its words go, the answer in the
  * person's own words, or added to the choice they pick, and it asks a question back too; a draft kept
@@ -1178,6 +1178,27 @@ function Answering({
 									itemRef={openItem}
 								>
 									{answersFor(index, "pt-4 md:pt-5")}
+									{decide && answered.has(key) ? (
+										<div className="flex justify-end pt-3">
+											<button
+												type="button"
+												onClick={() => fold(key)}
+												className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[15px] leading-[22px] ${buttonTone.secondary}`}
+											>
+												<svg aria-hidden width="16" height="16" viewBox="0 0 24 24">
+													<path
+														d="M5 12.5l4.5 4.5L19 7.5"
+														fill="none"
+														stroke="currentColor"
+														strokeWidth="2.5"
+														strokeLinecap="round"
+														strokeLinejoin="round"
+													/>
+												</svg>
+												Done
+											</button>
+										</div>
+									) : null}
 								</Open>
 							);
 						})}
