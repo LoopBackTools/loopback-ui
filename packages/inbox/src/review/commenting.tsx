@@ -48,8 +48,8 @@ import {
 	Pin,
 	useReviewLayout,
 } from "./notes.tsx";
-import type { Composing, ReviewLayout } from "./notes.tsx";
-import { isSaid, onProblem, placeKey, shownOf, shownOn, versionedOf } from "./place.ts";
+import type { Composing, Layouts } from "./notes.tsx";
+import { contentOf, isSaid, onProblem, placeKey, shownOn } from "./place.ts";
 import type { NotedAsk, On } from "./place.ts";
 
 /**
@@ -58,23 +58,31 @@ import type { NotedAsk, On } from "./place.ts";
  */
 const momentsStore = () => {
 	const moments = new Map<number, number>();
+	// The videos with a moment of their own: played, or moved to one.
+	const begun = new Set<number>();
 	const listeners = new Set<() => void>();
 
 	return {
-		set: (block: number, seconds: number) => {
+		set: (block: number, seconds: number, started: boolean) => {
 			const whole = Math.max(0, Math.floor(seconds));
+			const starts = started && !begun.has(block);
 
-			if (moments.get(block) === whole) {
+			if (moments.get(block) === whole && !starts) {
 				return;
 			}
 
 			moments.set(block, whole);
+
+			if (starts) {
+				begun.add(block);
+			}
 
 			for (const listener of listeners) {
 				listener();
 			}
 		},
 		get: (block: number) => moments.get(block) ?? 0,
+		begun: (block: number) => begun.has(block),
 		subscribe: (listener: () => void) => {
 			listeners.add(listener);
 
@@ -83,21 +91,40 @@ const momentsStore = () => {
 	};
 };
 
+/**
+ * The keyboard's "Comment on …", shown only while it has focus. Out of the flow until then, it is
+ * pinned to its part's corner, or the page's where its part isn't positioned: placed where it fell,
+ * below what the ask shows in view, it would reach past the ask's own scroller and let the page
+ * scroll under the inbox.
+ */
+const KEYBOARD = "sr-only top-0 left-0 focus:not-sr-only";
+
 /** A quiet move on a block, in words: "Comment at 0:42" under a video. */
 const BLOCK_MOVE =
 	"flex h-8 w-fit items-center gap-1.5 rounded-lg px-1 text-[14px] leading-5 font-medium text-kumo-subtle hover:text-kumo-default";
 
-/** "Comment at 0:42" under a video, at the moment it is at. */
+/**
+ * "Comment at 0:42" under a video, at the moment it is at; on an ask whose comments wait for the
+ * person to choose to make one (`onDemand`), only once the video has a moment of its own to comment
+ * on: once it has played, or been moved to one.
+ */
 function MomentButton({
 	moments,
 	block,
+	onDemand,
 	onPick,
 }: {
 	readonly moments: ReturnType<typeof momentsStore>;
 	readonly block: number;
+	readonly onDemand: boolean;
 	readonly onPick: (seconds: number) => void;
 }) {
 	const seconds = useSyncExternalStore(moments.subscribe, () => moments.get(block));
+	const begun = useSyncExternalStore(moments.subscribe, () => moments.begun(block));
+
+	if (onDemand && !begun) {
+		return null;
+	}
 
 	return (
 		<button type="button" className={BLOCK_MOVE} onClick={() => onPick(seconds)}>
@@ -346,7 +373,8 @@ export interface RoundAndComments {
 /**
  * A closed ask's round and its comments, as E40-0 counts them beside a review's content: "Round 2"
  * and "2 comments, both resolved" (E40-0's words; one is "1 comment, resolved", more "N comments, all
- * resolved"). Nothing is owed on a closed ask, so its comments are all done.
+ * resolved"). Nothing is owed on a closed ask, so its comments are all done. Only a review is said
+ * to have rounds: an update's and a question's line counts their comments alone.
  */
 const roundAndComments = (ask: NotedAsk, tree: NoteTree): RoundAndComments => {
 	const total = tree.notes.length;
@@ -369,7 +397,7 @@ const roundAndComments = (ask: NotedAsk, tree: NoteTree): RoundAndComments => {
 
 	const said: Types.Mutable<RoundAndComments> = {};
 
-	if (ask.version > 1) {
+	if (ask.kind === "review" && ask.version > 1) {
 		said.round = `Round ${ask.version}`;
 	}
 
@@ -388,15 +416,14 @@ export interface CommentingSetup {
 	 * beside a selection, no "Comment on …" button, and no part marked to select in.
 	 */
 	readonly commenting: boolean;
-	/** Where the comments sit until the person chooses: beside a review, inline on a plan. */
-	readonly layoutFallback: ReviewLayout;
 	/**
-	 * Whether the Side | Inline switch, and Side with it, wait for a comment, the person's own or one
-	 * sent: an ask the person comments on only when they choose to shows neither until it has one,
-	 * and lays its comments out Inline until then. Left out, as on a review, both are there while the
-	 * ask is open, and once it is closed while it has comments.
+	 * How its kind lays the comments out (`Layouts`): where the person's choice is kept, where the
+	 * comments sit until they choose, and whether the Side | Inline switch, and Side with it, wait for
+	 * a comment, the person's own or one sent. An ask that waits shows neither until it has one, and
+	 * lays its comments out Inline until then; a review has both while it is open, and once closed
+	 * while it has comments.
 	 */
-	readonly sideOnceCommented?: boolean;
+	readonly layout: Layouts;
 	/**
 	 * Whether the ask is drawn closed (`ClosedParts`): its comments, all done, fold into the line that
 	 * counts them ("2 comments, both resolved", E40-0), which opens them out in full under what each
@@ -508,14 +535,14 @@ export interface Commenting {
  */
 export const useCommenting = (
 	ask: NotedAsk,
-	{ commenting, layoutFallback, sideOnceCommented = false, closed }: CommentingSetup,
+	{ commenting, layout: layouts, closed }: CommentingSetup,
 ): Commenting => {
 	const live = ask.status === "awaiting_human";
 	// Whether a closed ask's comments, folded into the line that counts them, are opened out.
 	const [unfolded, setUnfolded] = useState(false);
 	const wide = useWide();
 	const me = useMe();
-	const [layout, setLayout] = useReviewLayout(layoutFallback);
+	const [layout, setLayout] = useReviewLayout(layouts);
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
 
@@ -532,14 +559,14 @@ export const useCommenting = (
 	const [sheet, setSheet] = useState(false);
 	// What the ask shows, read once for it: its blocks' marks and picks below are made again only when
 	// those blocks are.
-	const { content } = useMemo(() => shownOf(ask), [ask]);
+	const content = useMemo(() => contentOf(ask.prompt), [ask]);
 	const { notes: drafts } = draft.draft;
 	// Placed once for what they depend on: a key typed in the dock's box moves none of them.
 	const comments = useMemo(() => commentsOf(ask, tree, drafts, me), [ask, tree, drafts, me]);
 
 	// An ask with comments, or open to them: one closed with none has nothing to lay out. One that
 	// waits for a comment has nothing to lay out until it has one.
-	const takes = sideOnceCommented ? comments.length > 0 : live || tree.notes.length > 0;
+	const takes = layouts.onDemand ? comments.length > 0 : live || tree.notes.length > 0;
 
 	// Side folds the list to its rail while the ask is open, and needs room beside it for the card at
 	// its narrowest and the comments at theirs. With the list opened out in a narrow window there is
@@ -605,7 +632,7 @@ export const useCommenting = (
 	 * the diff's file a pick of lines is in.
 	 */
 	const begin = (on: On, file?: number) => {
-		const stopped = onProblem(versionedOf(ask), on);
+		const stopped = onProblem(ask, on);
 
 		leaveComposer();
 
@@ -829,6 +856,15 @@ export const useCommenting = (
 		</>
 	);
 
+	/**
+	 * How the part at `place` is positioned: what is offered on a selection in it is placed from its
+	 * corner. A review's parts always are; on an ask that waits for a comment, a part is only while a
+	 * comment is offered in it, so it is drawn on the page exactly as without the layer: a positioned
+	 * box around a video draws the page's text a shade differently.
+	 */
+	const placed = (place: string): string =>
+		layouts.onDemand && offer?.place !== place ? "" : "relative";
+
 	const blockAt = (block: Block, index: number, drawn?: BlockDrawn): ReactNode => {
 		const number = index + 1;
 		const written = drawn?.written;
@@ -874,7 +910,7 @@ export const useCommenting = (
 				begin(at);
 			};
 
-			hooks.onTime = (seconds) => moments.set(number, seconds);
+			hooks.onTime = (seconds, started) => moments.set(number, seconds, started);
 			hooks.onNode = (id) => begin({ block: number, region: id });
 		}
 
@@ -884,7 +920,7 @@ export const useCommenting = (
 				key={index}
 				data-block={number}
 				{...(commenting && worded ? { "data-quotable": number } : {})}
-				className="relative flex flex-col gap-3"
+				className={`${placed(`${number}`)} flex flex-col gap-3`}
 			>
 				{commenting ? (
 					// For the keyboard, which can't select words or point at a spot: a comment on the whole
@@ -893,7 +929,7 @@ export const useCommenting = (
 						type="button"
 						{...{ [ASIDE]: "" }}
 						onClick={() => begin({ block: number })}
-						className={`sr-only focus:not-sr-only ${BLOCK_MOVE}`}
+						className={`${KEYBOARD} ${BLOCK_MOVE}`}
 					>
 						Comment on {blockName(block, number)}
 					</button>
@@ -903,6 +939,7 @@ export const useCommenting = (
 					<MomentButton
 						moments={moments}
 						block={number}
+						onDemand={layouts.onDemand}
 						onPick={(seconds) => begin({ block: number, time: seconds })}
 					/>
 				) : null}
@@ -920,14 +957,14 @@ export const useCommenting = (
 			<div
 				data-block={place}
 				{...(commenting ? { "data-quotable": place } : {})}
-				className="relative flex flex-col gap-3"
+				className={`${placed(place)} flex flex-col gap-3`}
 			>
 				{commenting ? (
 					<button
 						type="button"
 						{...{ [ASIDE]: "" }}
 						onClick={() => begin(whole)}
-						className={`sr-only focus:not-sr-only ${BLOCK_MOVE}`}
+						className={`${KEYBOARD} ${BLOCK_MOVE}`}
 					>
 						Comment on {name}
 					</button>
@@ -1075,5 +1112,25 @@ export function CommentingLayer({
 			{children}
 			{notes.sheet}
 		</ComposingContext>
+	);
+}
+
+/**
+ * What an update or a question says of its comments above its content, as a review does: the draft
+ * comments a new version couldn't hold, while it is the person's; Inline, how many are open; and once
+ * closed, the line that counts them, which opens them out (E40-0), or on a phone, which opens them in
+ * their sheet (`closedComments`), nothing here. Nothing at all while it has no comments.
+ */
+export function CommentsSaid({ notes }: { readonly notes: Commenting }) {
+	return (
+		<>
+			{notes.dropped === null ? null : <div className="pt-6 md:pt-7">{notes.dropped}</div>}
+			{notes.openLine === null ? null : (
+				<p className="pt-6 text-[15px] leading-[22px] text-kumo-subtle md:pt-7">{notes.openLine}</p>
+			)}
+			{notes.countsComments && notes.mode !== "phone" ? (
+				<div className="pt-6 md:pt-7">{notes.countLine}</div>
+			) : null}
+		</>
 	);
 }

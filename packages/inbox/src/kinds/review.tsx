@@ -26,10 +26,12 @@ import type { Keycaps } from "../dock.tsx";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { useMoves, useSharee } from "../people.tsx";
+import { FIELD_NAMES } from "../review/anchor.ts";
 import { CommentingLayer, dockAside, useCommenting } from "../review/commenting.tsx";
 import type { CommentsDockProps } from "../review/commenting.tsx";
 import { verdictOf } from "../review/draft.ts";
-import type { ReviewLayout } from "../review/notes.tsx";
+import { REVIEW_LAYOUT } from "../review/notes.tsx";
+import type { Layouts } from "../review/notes.tsx";
 import { useDraftedReply } from "../review/reply.ts";
 import { Thread } from "../thread.tsx";
 
@@ -100,7 +102,11 @@ export const useVerdicts = (
 ) => {
 	const reply = useDraftedReply<Approved | ChangesRequested>(
 		{ ask, draft, onReplied },
-		{ box, problem: (verdict) => verdictProblem(ask.prompt, ask.thread, verdict) },
+		{
+			box,
+			words: draft.draft.comment,
+			problem: (verdict) => verdictProblem(ask, ask.thread, verdict),
+		},
 	);
 
 	const { notes, comment } = reply;
@@ -116,10 +122,10 @@ export const useVerdicts = (
 		count: reply.count,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
-			reply.send({ ...verdictOf(draft.draft, "approved"), ...extra }),
-		requestChanges: () => reply.send(verdictOf(draft.draft, "changes_requested")),
-		askBack: reply.askBack,
-		dismiss: reply.dismiss,
+			void reply.send({ ...verdictOf(draft.draft, "approved"), ...extra }),
+		requestChanges: () => void reply.send(verdictOf(draft.draft, "changes_requested")),
+		askBack: () => void reply.askBack(),
+		dismiss: () => void reply.dismiss(),
 	};
 };
 
@@ -260,7 +266,7 @@ export function ReviewView({
 		<Commented
 			ask={ask}
 			onReplied={onReplied}
-			layoutFallback="side"
+			layout={REVIEW_LAYOUT}
 			dock={ReviewDock}
 			{...(closed === undefined ? {} : { closed })}
 		/>
@@ -295,7 +301,7 @@ export interface ClosedParts {
 export function Commented({
 	ask,
 	onReplied,
-	layoutFallback,
+	layout,
 	head,
 	plan,
 	asWritten,
@@ -304,8 +310,8 @@ export function Commented({
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
-	/** Where the comments sit until the person chooses: beside a review, inline on a plan. */
-	readonly layoutFallback: ReviewLayout;
+	/** How the comments are laid out: beside a review until the person chooses, inline on a plan. */
+	readonly layout: Layouts;
 	/** Under the title: a plan's file, and its Rendered | Raw switch. */
 	readonly head?: ReactNode;
 	/** Whether its markdown is a plan's, and the plan's title: drawn as `Prose`'s `plan` draws it. */
@@ -336,7 +342,7 @@ export function Commented({
 
 	const notes = useCommenting(ask, {
 		commenting: live && decide,
-		layoutFallback,
+		layout,
 		closed: closed !== undefined,
 	});
 
@@ -382,7 +388,7 @@ export function Commented({
 								? {}
 								: { actions: notes.layoutSwitch })}
 					/>
-					{notes.part({ block: "title" }, "the title", (hooks) => (
+					{notes.part({ block: "title" }, FIELD_NAMES.title, (hooks) => (
 						<QuotedLine
 							text={ask.prompt.title}
 							{...hooks}
@@ -395,7 +401,7 @@ export function Commented({
 					{head}
 					{ask.prompt.summary === undefined ? null : (
 						<div className="pt-3 md:pt-[18px]">
-							{notes.part({ block: "summary" }, "the summary", (hooks) => (
+							{notes.part({ block: "summary" }, FIELD_NAMES.summary, (hooks) => (
 								<Prose text={ask.prompt.summary ?? ""} className={BODY} {...hooks} />
 							))}
 						</div>

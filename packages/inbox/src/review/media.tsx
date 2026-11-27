@@ -154,13 +154,16 @@ export function Picture({
 	);
 }
 
-/** A video the agent uploaded, to play in place. `onTime` follows where it is, as it plays or moves. */
+/**
+ * A video the agent uploaded, to play in place. `onTime` follows where it is, as it plays or moves,
+ * and whether it has a moment of its own yet: once it has played, or been moved to one.
+ */
 export function Video({
 	block,
 	onTime,
 }: {
 	readonly block: VideoBlock;
-	readonly onTime?: (seconds: number) => void;
+	readonly onTime?: (seconds: number, begun: boolean) => void;
 }) {
 	const result = useUpload(block.uploadId);
 
@@ -183,7 +186,9 @@ export function Video({
 						? {}
 						: {
 								onTimeUpdate: (event: SyntheticEvent<HTMLVideoElement>) =>
-									onTime(event.currentTarget.currentTime),
+									onTime(event.currentTarget.currentTime, event.currentTarget.played.length > 0),
+								onSeeked: (event: SyntheticEvent<HTMLVideoElement>) =>
+									onTime(event.currentTarget.currentTime, true),
 							})}
 					className="block max-h-[70vh] w-full rounded-xl bg-(--loopback-figure,var(--color-kumo-recessed)) max-md:-mx-5 max-md:w-[calc(100%+40px)] max-md:max-w-none max-md:rounded-none"
 				/>

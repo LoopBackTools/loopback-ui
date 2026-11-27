@@ -18,9 +18,9 @@ import {
 	headHolds,
 	isNamed,
 	onProblem,
+	contentOf,
 	shownAt,
 	shownOn,
-	versionedOf,
 } from "./place.ts";
 import type { NotedAsk, On, Shown, Versioned } from "./place.ts";
 
@@ -133,30 +133,39 @@ export function verdictOf(
 	const said = draftedOf(draft);
 
 	if (outcome === "follow_up") {
-		const { comment, notes, replies } = said;
-		const asked: Types.Mutable<FollowUp> = { outcome };
-
-		if (comment !== undefined) {
-			asked.question = comment;
-		}
-
-		if (notes !== undefined || replies !== undefined) {
-			asked.version = draft.version;
-		}
-
-		if (notes !== undefined) {
-			asked.notes = notes;
-		}
-
-		if (replies !== undefined) {
-			asked.replies = replies;
-		}
-
-		return asked;
+		return askedOf(said, draft.comment);
 	}
 
 	return outcome === "approved" ? { outcome, ...said } : { outcome, ...said };
 }
+
+/**
+ * A question back carrying what is drafted (`draftedOf`), on any ask that takes comments: `question`,
+ * trimmed, as its question where it has words, its notes and its replies, and the version only with
+ * notes or replies, which are on it, as the contract has it.
+ */
+export const askedOf = ({ version, notes, replies }: Drafted, question: string): FollowUp => {
+	const words = question.trim();
+	const asked: Types.Mutable<FollowUp> = { outcome: "follow_up" };
+
+	if (words !== "") {
+		asked.question = words;
+	}
+
+	if (notes !== undefined || replies !== undefined) {
+		asked.version = version;
+	}
+
+	if (notes !== undefined) {
+		asked.notes = notes;
+	}
+
+	if (replies !== undefined) {
+		asked.replies = replies;
+	}
+
+	return asked;
+};
 
 /** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */
 const unchanged = (before: Block | undefined, now: Block): boolean =>
@@ -234,11 +243,7 @@ const heldAt = (
  * (the title, the summary) does while what it is on is there, one on the whole of it while it reads
  * as it did in `before` (`headHolds`).
  */
-const heldOn = (
-	note: DraftNote,
-	ask: Pick<Versioned, "prompt" | "thread">,
-	before?: Shown,
-): On | undefined => {
+const heldOn = (note: DraftNote, ask: Versioned, before?: Shown): On | undefined => {
 	const { on } = note;
 	const shown = shownOn(on);
 
@@ -246,7 +251,12 @@ const heldOn = (
 		return onProblem(ask, on) === null && headHolds(on, before, ask.prompt) ? on : undefined;
 	}
 
-	return heldAt(shown, shown.block, ask.prompt.content, before?.content);
+	return heldAt(
+		shown,
+		shown.block,
+		contentOf(ask.prompt),
+		before === undefined ? undefined : contentOf(before),
+	);
 };
 
 /**
@@ -454,9 +464,7 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	// The same draft while nothing it is made of changes: what is drawn from it is placed once for it.
 	const draft = useMemo((): ReviewDraft => {
 		const here = (part: ReviewDraft) =>
-			part.version === ask.version
-				? part
-				: keptOnVersion(part, versionedOf(ask), shownAt(ask, part.version));
+			part.version === ask.version ? part : keptOnVersion(part, ask, shownAt(ask, part.version));
 
 		const blocks = here(kept);
 

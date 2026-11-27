@@ -68,7 +68,7 @@ const AGENT_SAYS: Readonly<Record<"follow_up" | "changes_requested" | "cant_do",
 };
 
 /**
- * What the agent replies on a comment it leaves as it is, when it hands a review back with the first
+ * What the agent replies on a comment it leaves as it is, when it hands an ask back with the first
  * comment it owes a move on done and a reply on each of the others.
  */
 const AGENT_REPLIES = "I've left this one as it is for now. Say if you still want it changed.";
@@ -78,11 +78,11 @@ type NoteMove = NonNullable<Extract<Entry, { readonly author: "agent" }>["notes"
 
 /**
  * The agent's moves on the comments of `ask` it owes a move on, as the server has it make one on each
- * when it hands a review back: the first done, and a reply on each of the others. None on any other
- * ask, or where it owes none.
+ * when it hands back a review, an update or a question: the first done, and a reply on each of the
+ * others. None on an action, which takes no comments, or where it owes none.
  */
 const movesOn = (ask: Ask): ReadonlyArray<NoteMove> =>
-	ask.kind === "review"
+	ask.kind === "review" || ask.kind === "update" || ask.kind === "question"
 		? foldNotes(ask.thread).owed.map((id, index) =>
 				index === 0 ? { id, done: true } : { id, reply: AGENT_REPLIES },
 			)

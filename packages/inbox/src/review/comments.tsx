@@ -26,10 +26,10 @@ import {
 	isSaid,
 	onProblem,
 	placeOrder,
+	contentOf,
+	fieldWords,
 	shownAt,
-	shownOf,
 	shownOn,
-	versionedOf,
 } from "./place.ts";
 import type { NotedAsk, On } from "./place.ts";
 import { placeOf } from "./rounds.ts";
@@ -80,19 +80,17 @@ const wordsOf = (text: string): string => {
 	return words;
 };
 
-/** The markdown a comment's quote is of: a block's, a part's named by a word (the title's), or a message's. */
+/** The markdown a comment's quote is of: a block's, a field's (the title's, the body's), or a message's. */
 const wordsAt = (ask: NotedAsk, on: On): string | undefined => {
 	if (isSaid(on)) {
 		return saidAt(ask.thread, on.turn);
 	}
 
-	const shown = shownOf(ask);
-
 	if (!isNumber(on.block)) {
-		return shown[on.block];
+		return fieldWords(ask.prompt, on.block);
 	}
 
-	const block = blockAt(shown.content, on);
+	const block = blockAt(contentOf(ask.prompt), on);
 
 	return block?.type === "markdown" ? block.text : undefined;
 };
@@ -111,13 +109,13 @@ const sitsOn = (ask: NotedAsk, note: NoteNode): On | undefined => {
 	}
 
 	if (on === undefined || blockNumber(on) === undefined) {
-		return onProblem(versionedOf(ask), note.on) === null &&
-			headHolds(note.on, shownAt(ask, note.version), shownOf(ask))
+		return onProblem(ask, note.on) === null &&
+			headHolds(note.on, shownAt(ask, note.version), ask.prompt)
 			? note.on
 			: undefined;
 	}
 
-	const block = placeOf(on, shownOf(ask).content);
+	const block = placeOf(on, contentOf(ask.prompt));
 
 	return block === undefined ? undefined : block === on.block ? on : { ...on, block };
 };
@@ -605,29 +603,41 @@ export function CommentsSheet({
 	);
 }
 
-/** "2 comments", which opens them in their sheet: a phone's way to a review's comments, as ASS-0 has it. */
+/**
+ * "2 comments", which opens them in their sheet: a phone's way to a review's comments, as ASS-0 has it.
+ * `inline` draws it as the end of a line of the dock's words ("0 of 3 answered · 1 comment ›"): in
+ * their size, without its icon.
+ */
 export function CommentsButton({
 	count,
 	onClick,
+	inline = false,
 }: {
 	readonly count: number;
 	readonly onClick: () => void;
+	readonly inline?: boolean;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			className="flex h-9 items-center gap-2 text-[15px] leading-[22px] font-medium text-(--loopback-body,var(--text-color-kumo-default))"
+			className={
+				inline
+					? "-my-2 inline-flex items-center gap-1 py-2 align-middle font-medium text-(--loopback-body,var(--text-color-kumo-default))"
+					: "flex h-9 items-center gap-2 text-[15px] leading-[22px] font-medium text-(--loopback-body,var(--text-color-kumo-default))"
+			}
 		>
-			<svg aria-hidden width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
-				<path
-					d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12Z"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2"
-					strokeLinejoin="round"
-				/>
-			</svg>
+			{inline ? null : (
+				<svg aria-hidden width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
+					<path
+						d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12Z"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="2"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)}
 			{count === 1 ? "1 comment" : `${count} comments`}
 			<svg
 				aria-hidden

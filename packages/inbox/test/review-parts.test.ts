@@ -1,18 +1,18 @@
 import { foldNotes, headProblem } from "@loopbacktools/client";
-import type { ReviewAsk } from "@loopbacktools/client";
+import type { QuestionAsk, ReviewAsk, UpdateAsk } from "@loopbacktools/client";
 import { describe, expect, it } from "vitest";
 import { anchorWords } from "../src/review/anchor.ts";
 import { commentsOf } from "../src/review/comments.tsx";
 import { draftedOf, verdictOf } from "../src/review/draft.ts";
 import type { ReviewDraft } from "../src/review/draft.ts";
 import {
+	contentOf,
+	fieldWords,
 	headHolds,
 	isNamed,
 	onProblem,
 	placeOrder,
 	shownAt,
-	shownOf,
-	versionedOf,
 } from "../src/review/place.ts";
 import { bodyOf } from "../src/review/reply.ts";
 import { stamped } from "./host.tsx";
@@ -66,27 +66,60 @@ const draft = (parts: Partial<ReviewDraft> = {}): ReviewDraft => ({
 	...parts,
 });
 
+/** An update on its second version, its first kept by the agent's turn that replaced it. */
+const update: UpdateAsk = {
+	...review,
+	kind: "update",
+	prompt: { title: "Retries are live", body: "Capped at 30 seconds." },
+	thread: [
+		{
+			author: "agent",
+			at: now,
+			replaced: { kind: "update", version: 1, prompt: { title: "Retries are live" } },
+		},
+	],
+};
+
+/** A question, with its context. */
+const question: QuestionAsk = {
+	...review,
+	kind: "question",
+	version: 1,
+	prompt: { questions: [{ question: "Which host?" }], context: "Staging runs on Neon." },
+	thread: [],
+};
+
 describe("what an ask shows, as its comments read it", () => {
-	it("reads a review's prompt as it is, and an earlier version's from the turn that replaced it", () => {
-		expect(shownOf(review)).toBe(review.prompt);
+	it("reads what each version showed: now, or as the turn that replaced it kept it", () => {
 		expect(shownAt(review, 2)).toEqual(ROUND_2);
 		expect(shownAt(review, 1)).toEqual(ROUND_1);
 		expect(shownAt(review, 3)).toBeUndefined();
+		expect(shownAt(update, 1)).toEqual({ title: "Retries are live" });
+		expect(shownAt(question, 1)).toBe(question.prompt);
 	});
 
-	it("reads an ask as its version, what that shows, and its thread", () =>
-		expect(versionedOf(review)).toEqual({
-			version: 2,
-			prompt: ROUND_2,
-			thread: review.thread,
-		}));
+	it("reads each field's words, a prompt holding only its own kind's", () => {
+		expect(fieldWords(ROUND_1, "summary")).toBe("A queue, not a cron sweep.");
+		expect(fieldWords(update.prompt, "body")).toBe("Capped at 30 seconds.");
+		expect(fieldWords(update.prompt, "summary")).toBeUndefined();
+		expect(fieldWords(question.prompt, "context")).toBe("Staging runs on Neon.");
+		expect(fieldWords(question.prompt, "title")).toBeUndefined();
+	});
+
+	it("reads the blocks a review and an update show, and none for a question", () => {
+		expect(contentOf(ROUND_2)).toBe(ROUND_2.content);
+		expect(contentOf(update.prompt)).toEqual([]);
+		expect(contentOf(question.prompt)).toEqual([]);
+	});
 });
 
 describe("the parts a comment names by a word", () => {
-	it("knows the title and the summary, and no other word", () => {
+	it("knows every field an ask shows beside its blocks, and no other word", () => {
 		expect(isNamed("title")).toBe(true);
 		expect(isNamed("summary")).toBe(true);
-		expect(isNamed("body")).toBe(false);
+		expect(isNamed("body")).toBe(true);
+		expect(isNamed("context")).toBe(true);
+		expect(isNamed("message")).toBe(false);
 		expect(isNamed("toString")).toBe(false);
 		expect(isNamed(1)).toBe(false);
 		expect(isNamed(undefined)).toBe(false);
@@ -110,14 +143,23 @@ describe("the parts a comment names by a word", () => {
 		]);
 	});
 
+	it("puts an update's body after its title and before its blocks, and a question's context first", () => {
+		expect(
+			[{ block: 1 }, { block: "body" as const }, { block: "title" as const }].toSorted(
+				(a, b) => placeOrder(a) - placeOrder(b),
+			),
+		).toEqual([{ block: "title" }, { block: "body" }, { block: 1 }]);
+		expect(placeOrder({ block: "context" })).toBeLessThan(placeOrder({ turn: 1 }));
+	});
+
 	it("says why a comment can't be on a part as it stands", () => {
-		const shown = versionedOf(review);
+		const shown = review;
 
 		expect(onProblem(shown, { block: "title", quote: "on a queue" })).toBeNull();
 		expect(onProblem(shown, { block: "title", quote: "a cron sweep" })).not.toBeNull();
 		// Round 2 has no summary: the summary's own check says so, as it isn't a block.
 		expect(onProblem(shown, { block: "summary" })).toBe(
-			headProblem(ROUND_2, "summary", { block: "summary" }),
+			headProblem({ kind: "review", prompt: ROUND_2 }, "summary", { block: "summary" }),
 		);
 		expect(onProblem(shown, { block: "summary" })).not.toBeNull();
 		expect(onProblem(shown, { block: 1, quote: "capped at 30 seconds" })).toBeNull();
@@ -125,6 +167,15 @@ describe("the parts a comment names by a word", () => {
 		expect(onProblem(shown, { turn: 2, quote: "Capped" })).toBeNull();
 		// The person's own turn is no message of the agent's.
 		expect(onProblem(shown, { turn: 1 })).not.toBeNull();
+	});
+
+	it("checks an update's and a question's fields as theirs, and names the kind where a block is missing", () => {
+		expect(onProblem(update, { block: "body", quote: "30 seconds" })).toBeNull();
+		expect(onProblem(update, { block: "summary" })).toBe("This update has no summary.");
+		expect(onProblem(update, { block: 3 })).toBe("This update has no block 3.");
+		expect(onProblem(question, { block: "context", quote: "Neon" })).toBeNull();
+		expect(onProblem(question, { block: "title" })).toBe("This question has no title.");
+		expect(onProblem(question, { block: 1 })).toBe("This question has no block 1.");
 	});
 
 	it("holds a comment on the whole of one while it reads as it did, and on its words wherever", () => {
@@ -235,5 +286,32 @@ describe("a reply carrying the draft, as its body is written", () => {
 			"version",
 			"mode",
 		]);
+	});
+
+	it("keeps an update's read and a question's answers with the notes and replies they carry", () => {
+		const notes = [{ on: { block: "body" as const }, text: "Why?" }];
+		const replies = [{ note: "n1", resolved: true }];
+
+		expect(bodyOf({ outcome: "read", version: 2, comment: "Fine.", notes, replies })).toEqual({
+			outcome: "read",
+			version: 2,
+			comment: "Fine.",
+			notes,
+			replies,
+		});
+
+		expect(
+			bodyOf({
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "Host", selected: ["Neon"], text: "On Scale" }],
+				notes,
+			}),
+		).toEqual({
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Host", selected: ["Neon"], text: "On Scale" }],
+			notes,
+		});
 	});
 });

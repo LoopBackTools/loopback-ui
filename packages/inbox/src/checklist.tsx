@@ -233,7 +233,7 @@ const isProgress = (value: unknown): value is Progress =>
  * brighter, on a faint tint. Any other list item is as
  * markdown draws it.
  */
-function Item({
+export function ChecklistItem({
 	node,
 	children,
 }: {
@@ -286,5 +286,5 @@ function Item({
 
 /** Markdown's elements for live checklists: their items. */
 export const checklistComponents: Components = {
-	li: ({ node, children }) => <Item node={node}>{children}</Item>,
+	li: ({ node, children }) => <ChecklistItem node={node}>{children}</ChecklistItem>,
 };

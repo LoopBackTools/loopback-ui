@@ -19,7 +19,8 @@ const at = (
 	content: ReadonlyArray<Block>,
 	head: Partial<Pick<ReviewAsk["prompt"], "title" | "summary">> = {},
 	thread: ReviewAsk["thread"] = [],
-): Pick<ReviewAsk, "version" | "prompt" | "thread"> => ({
+): Pick<ReviewAsk, "kind" | "version" | "prompt" | "thread"> => ({
+	kind: "review",
 	version,
 	prompt: { title: "Retries", ...head, content },
 	thread,

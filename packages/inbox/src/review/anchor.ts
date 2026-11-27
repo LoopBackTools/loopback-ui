@@ -1,7 +1,7 @@
-import { diffFiles, LIMITS } from "@loopbacktools/client";
-import type { Block, Spot } from "@loopbacktools/client";
+import { diffFiles, isHeadField, LIMITS } from "@loopbacktools/client";
+import type { Block, HeadField, Spot } from "@loopbacktools/client";
 import { Match } from "effect";
-import { isElement, isNumber, isString } from "../guards.ts";
+import { isElement, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import type { PropertyValue } from "../hast.ts";
 import { splitPath } from "../path.ts";
@@ -331,6 +331,17 @@ export const timeLabel = (seconds: number): string => {
 };
 
 /**
+ * Each field of what an ask shows beside its blocks, as a person would name it: a comment on the whole
+ * of one says it is on it ("The title"), and its "Comment on …" button names it.
+ */
+export const FIELD_NAMES = {
+	title: "the title",
+	summary: "the summary",
+	body: "the update's words",
+	context: "the context",
+} as const satisfies Record<HeadField, string>;
+
+/**
  * A block as a person would name it: by its file or caption, or else by its place among the
  * review's parts ("part 3").
  */
@@ -382,8 +393,8 @@ export const anchorWords = (block: Block | undefined, on: On): string | undefine
 		return "The agent's answer";
 	}
 
-	if (!isNumber(on.block)) {
-		return `The ${on.block}`;
+	if (isHeadField(on.block)) {
+		return capital(FIELD_NAMES[on.block]);
 	}
 
 	if (on.lines !== undefined) {

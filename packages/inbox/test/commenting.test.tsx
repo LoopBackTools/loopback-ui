@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { QuotedLine } from "../src/content.tsx";
 import { CardHeader, Frame } from "../src/frame.tsx";
 import { CommentingLayer, useCommenting } from "../src/review/commenting.tsx";
+import { PLAN_LAYOUT, THREAD_LAYOUT } from "../src/review/notes.tsx";
 import { Thread } from "../src/thread.tsx";
 import { Host, READER, stamped } from "./host.tsx";
 
@@ -58,8 +59,7 @@ function Card({
 }) {
 	const notes = useCommenting(ask, {
 		commenting,
-		layoutFallback: "inline",
-		sideOnceCommented,
+		layout: sideOnceCommented ? THREAD_LAYOUT : PLAN_LAYOUT,
 		closed: false,
 	});
 
@@ -134,7 +134,7 @@ describe("Side and its switch, on an ask that waits for a comment", () => {
 	});
 
 	it("shows no switch and no column until the ask has a comment, though the person chose Side", async () => {
-		localStorage.setItem("loopback.review.layout", "side");
+		localStorage.setItem(THREAD_LAYOUT.key, "side");
 		show(fresh, { sideOnceCommented: true });
 
 		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
@@ -154,7 +154,7 @@ describe("Side and its switch, on an ask that waits for a comment", () => {
 	});
 
 	it("offers the switch once the person starts a comment, and Side as they chose it", async () => {
-		localStorage.setItem("loopback.review.layout", "side");
+		localStorage.setItem(THREAD_LAYOUT.key, "side");
 		show(fresh, { sideOnceCommented: true });
 
 		await userEvent.click(await screen.findByRole("button", { name: "Comment on the title" }));
@@ -168,6 +168,28 @@ describe("Side and its switch, on an ask that waits for a comment", () => {
 
 		expect(await screen.findByRole("heading", { name: "Retry failed webhooks" })).toBeVisible();
 		expect(layoutSwitch()).not.toBeNull();
+	});
+});
+
+describe("the keyboard's Comment on each part", () => {
+	// jsdom lays nothing out, so this is the rule a browser's layout follows: a button taken out of the
+	// flow is placed from its nearest positioned box, and one placed where it fell, below what the ask
+	// shows in view, would reach past the ask's own scroller and let the whole page scroll under it.
+	// Each is pinned to the corner of that box instead (checked in a browser: the page never scrolls).
+	it("pins each to its box's corner, on an ask that waits for a comment as on a review", async () => {
+		for (const sideOnceCommented of [true, false]) {
+			const { unmount } = show({ ...fresh, thread: [asked] }, { sideOnceCommented });
+
+			expect(
+				await screen.findByRole("button", { name: "Comment on the title" }),
+			).toBeInTheDocument();
+
+			for (const button of screen.getAllByRole("button", { name: /^Comment on / })) {
+				expect(button).toHaveClass("sr-only", "top-0", "left-0");
+			}
+
+			unmount();
+		}
 	});
 });
 
