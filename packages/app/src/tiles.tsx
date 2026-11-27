@@ -1,8 +1,44 @@
 import { initials } from "@loopbacktools/inbox";
 import { UserCircle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 
 const AVATAR_SIZE = { sm: "size-8", md: "size-9" } as const;
+
+/**
+ * A tile's face: the picture at `src` filling it, with `fallback` (the letter or initials) showing
+ * while the picture loads and for good if it fails. The picture is decorative: the name is beside it.
+ */
+function Face({
+	src,
+	fallback,
+}: {
+	readonly src: string | undefined;
+	readonly fallback: ReactNode;
+}) {
+	// Which address has loaded or failed, so a new address starts over rather than inheriting.
+	const [seen, setSeen] = useState<{ readonly src: string; readonly state: "loaded" | "failed" }>();
+	const state = seen !== undefined && seen.src === src ? seen.state : undefined;
+
+	if (src === undefined || state === "failed") {
+		return fallback;
+	}
+
+	return (
+		<>
+			{state === "loaded" ? null : fallback}
+			<img
+				alt=""
+				src={src}
+				onLoad={() => setSeen({ src, state: "loaded" })}
+				onError={() => setSeen({ src, state: "failed" })}
+				className={`absolute inset-0 size-full rounded-[inherit] object-cover ${
+					state === "loaded" ? "" : "opacity-0"
+				}`}
+			/>
+		</>
+	);
+}
 
 /**
  * A person, as a circle of their initials: filled for the person reading, plain for anyone else. A
@@ -12,22 +48,27 @@ export function Avatar({
 	name,
 	you = true,
 	size = "sm",
+	picture,
 }: {
 	readonly name: string | undefined;
 	/** Whether this is the person reading, who is drawn filled. */
 	readonly you?: boolean;
 	readonly size?: keyof typeof AVATAR_SIZE;
+	/** The address of their picture, where they have one. */
+	readonly picture?: string | undefined;
 }) {
-	return name === undefined ? (
-		<UserCircle size={size === "sm" ? 30 : 36} className="shrink-0" />
+	const figure = <UserCircle size={size === "sm" ? 30 : 36} className="shrink-0" />;
+
+	return name === undefined && picture === undefined ? (
+		figure
 	) : (
 		<span
 			aria-hidden
-			className={`flex ${AVATAR_SIZE[size]} shrink-0 items-center justify-center rounded-full text-[14px] font-semibold ${
+			className={`relative flex ${AVATAR_SIZE[size]} shrink-0 items-center justify-center rounded-full text-[14px] font-semibold ${
 				you ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
 			}`}
 		>
-			{initials(name)}
+			<Face src={picture} fallback={name === undefined ? figure : initials(name)} />
 		</span>
 	);
 }
@@ -39,25 +80,28 @@ const TILE_SIZE = {
 
 /**
  * A workspace's tile: the first letter of its name, filled for the one open, or on its own as the
- * mark of a page about it. Small in the switcher, large heading an invitation.
+ * mark of a page about it. A `picture` fills the tile, the letter showing while it loads and if it can't. Small in the switcher, large heading an invitation.
  */
 export function WorkspaceTile({
 	name,
 	current = true,
 	size = "sm",
+	picture,
 }: {
 	readonly name: string;
 	readonly current?: boolean;
 	readonly size?: keyof typeof TILE_SIZE;
+	/** The address of its picture, where it has one: drawn in place of the letter. */
+	readonly picture?: string | undefined;
 }) {
 	return (
 		<span
 			aria-hidden
-			className={`flex ${TILE_SIZE[size]} shrink-0 items-center justify-center font-bold ${
+			className={`relative flex ${TILE_SIZE[size]} shrink-0 items-center justify-center font-bold ${
 				current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
 			}`}
 		>
-			{name.trim().charAt(0).toUpperCase() || "?"}
+			<Face src={picture} fallback={name.trim().charAt(0).toUpperCase() || "?"} />
 		</span>
 	);
 }

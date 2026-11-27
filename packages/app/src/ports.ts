@@ -11,6 +11,8 @@ import type { ComponentType, ReactNode } from "react";
 export interface SignedIn {
 	/** How to show them, such as their name or email address, when the deployment knows. */
 	readonly name?: string;
+	/** The address of their picture, where they have one. */
+	readonly picture?: string;
 	/**
 	 * Signs them out, where there is something to sign out of. A `signOut` that rejects means they
 	 * are still signed in: the host shows them why, and the app keeps their drafts and stays put.
@@ -59,6 +61,8 @@ export interface Session {
 export interface WorkspaceSummary {
 	readonly id: string;
 	readonly name: string;
+	/** The address of its picture, where it has one. */
+	readonly picture?: string;
 	/** How many people are in it, where the deployment knows: shown in the workspace menu. */
 	readonly people?: number;
 	/**
