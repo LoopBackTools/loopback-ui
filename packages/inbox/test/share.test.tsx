@@ -933,6 +933,63 @@ describe("the Share control", () => {
 		expect(within(again).getByRole("menuitemradio", { name: "People 10" })).toBeChecked();
 	});
 
+	it("(a) names someone who joined after the page read its people, once it reads them again", async () => {
+		const withoutPriya = PEOPLE.filter((person) => person.id !== PRIYA.id);
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+
+		let reads = 0;
+
+		answers.set("GET /people", async () => {
+			reads += 1;
+
+			// The first read has no Priya; the second, held until the test lets it go, has her.
+			if (reads === 1) {
+				return Response.json({ people: withoutPriya });
+			}
+
+			await gate;
+
+			return Response.json({ people: PEOPLE });
+		});
+
+		showAsk(postgres({ workspace: false, groups: [], people: [PRIYA.id], canDecide: false }));
+
+		// While the second read is in flight, it names the one person, never "Share".
+		expect(await screen.findByRole("button", { name: "Shared with 1 person" })).toBeVisible();
+		expect(reads).toBe(2);
+		expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+		release();
+		expect(await screen.findByRole("button", { name: "Shared with Priya Shah" })).toBeVisible();
+		expect(reads).toBe(2);
+	});
+
+	it("(b) an id still missing after the second read triggers no more reads", async () => {
+		let reads = 0;
+
+		answers.set("GET /people", async () => {
+			reads += 1;
+
+			// A runaway re-read is stopped here, so it fails the count below instead of hanging.
+			if (reads > 20) {
+				await new Promise<never>(() => {
+					// Never answers.
+				});
+			}
+
+			return Response.json({ people: PEOPLE.filter((person) => person.id !== PRIYA.id) });
+		});
+
+		showAsk(postgres({ workspace: false, groups: [], people: [PRIYA.id], canDecide: false }));
+
+		// Gone for good: it settles on "Share" after one more read.
+		expect(await screen.findByRole("button", { name: "Share" })).toBeVisible();
+		await new Promise((resolve) => {
+			setTimeout(resolve, 300);
+		});
+		expect(reads).toBe(2);
+		expect(screen.getByRole("button", { name: "Share" })).toBeVisible();
+	});
+
 	it("opens afresh each time: on its tab, with empty searches", async () => {
 		const user = userEvent.setup();
 		showAsk(postgres());
