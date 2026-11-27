@@ -1,6 +1,7 @@
 import { AskList } from "../src/list.tsx";
 import { useTheirsOpen } from "../src/hooks.ts";
 import { RegistryProvider } from "@effect/atom-react";
+import { writableAudience } from "../src/share.tsx";
 import { make, permissionsOf, UNSHARED } from "@loopbacktools/client";
 import type { Audience, InboxState, LoopbackApi, Whoami } from "@loopbacktools/client";
 import { Effect } from "effect";
@@ -55,7 +56,7 @@ export const stamped = (
 		raisedBy: { id: owner },
 		audience,
 		permissions: permissionsOf(
-			{ owner, hook, audience: { ...audience, groups } },
+			{ owner, hook, audience: writableAudience(audience) },
 			{ id: reader, groups },
 		),
 	};

@@ -198,9 +198,10 @@ export const whoamiAtom = Atom.family((client: InboxClient) =>
 export const groupsAtom = Atom.family((client: InboxClient) => Atom.make(client.groups));
 
 /**
- * Everyone a client's workspace lists, once: none on a deployment whose gate names no one up front,
- * which therefore has no one to put in a group. One read for the Share control and the app's Groups
- * pages alike.
+ * Everyone a client's workspace lists: none on a deployment whose gate names no one up front, which
+ * therefore has no one to put in a group or share with. One read for the Share control and the app's
+ * Groups pages alike, read again as the Share menu opens and as it sends a share, so someone removed
+ * since is neither offered nor sent.
  */
 export const peopleAtom = Atom.family((client: InboxClient) => Atom.make(client.people));
 
