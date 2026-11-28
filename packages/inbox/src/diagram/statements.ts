@@ -32,6 +32,13 @@ export type StatementKind =
  * block it is in (a `divider` or `close` names the block it belongs to). A `position` statement is a
  * line under `positions:` in the front matter, and `position` is the box id that line is keyed by; it
  * declares nothing, since Mermaid does not read it.
+ *
+ * A block's `close` declares what its `open` declares (its group, or its box for a class or an
+ * entity), so that `statementsOf` finds the two together: a writer that rewrites a block prints its
+ * open and its close from one call, not one for each statement `statementsOf` returns. What is in a
+ * block is found by `parent`. A class's or entity's member lines and a note's text declare nothing
+ * (alone they mean nothing to Mermaid), so `partsAt` on one gives `[]`; the lines of a state or
+ * subgraph block declare their own boxes and arrows.
  */
 export interface Statement {
 	readonly from: number;
@@ -309,14 +316,15 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 	}
 
 	let rules: Rules | undefined;
+	let headed = false;
 	const stack: Array<number> = [];
 
 	// The statement text from `from` to `to`, and what kind of statement it is.
-	const statement = (from: number, to: number) => {
+	const statement = (from: number, to: number, active: Rules) => {
 		const text = source.slice(from, to);
 
-		if (rules === undefined) {
-			rules = rulesFor(family, text);
+		if (!headed) {
+			headed = true;
 			push(from, to, "header", null);
 
 			return;
@@ -325,13 +333,13 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 		const top = stack.at(-1);
 		const opener = top === undefined ? "" : textOf(statements[top]);
 
-		if (stack.length > 0 && rules.close(text, opener)) {
+		if (stack.length > 0 && active.close(text, opener)) {
 			stack.pop();
 			push(from, to, "close", top ?? null);
-		} else if (stack.length > 0 && rules.divider(text)) {
+		} else if (stack.length > 0 && active.divider(text)) {
 			push(from, to, "divider", top ?? null);
-		} else if (rules.open(text)) {
-			if (rules.flat && top !== undefined) {
+		} else if (active.open(text)) {
+			if (active.flat && top !== undefined) {
 				stack.pop();
 			}
 
@@ -386,7 +394,10 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 			continue;
 		}
 
-		// A statement, or several `;` apart; a quoted string may hold the lines between.
+		// A statement, or several `;` apart; a quoted string may hold the lines between. The first line's
+		// rules come from the diagram it names, so `graph TD; a --> b` is a header and a statement.
+		rules ??= rulesFor(family, source.slice(first, end));
+
 		let at = first;
 
 		for (;;) {
@@ -402,21 +413,21 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 
 				if (
 					character === '"' &&
-					rules?.quotes === true &&
+					rules.quotes &&
 					(quoted || source.indexOf('"', cursor + 1) !== -1)
 				) {
 					quoted = !quoted;
-				} else if (character === ";" && !quoted && rules?.semicolons === true) {
+				} else if (character === ";" && !quoted && rules.semicolons) {
 					break;
 				}
 
 				cursor += 1;
 			}
 
-			statement(at, trimEnd(source, at, cursor));
+			statement(at, trimEnd(source, at, cursor), rules);
 			at = skipSpace(source, cursor);
 
-			while (rules?.semicolons === true && source[at] === ";") {
+			while (rules.semicolons && source[at] === ";") {
 				at = skipSpace(source, at + 1);
 			}
 
@@ -444,6 +455,15 @@ interface CanvasFacts {
 	readonly boxes: ReadonlyArray<string>;
 	readonly groups: ReadonlyArray<string>;
 	readonly arrows: ReadonlyArray<Arrow>;
+	/** Boxes a note names, which a source may name nowhere else. */
+	readonly mentions?: ReadonlyArray<string>;
+	/** An architecture diagram's own lists, in source order. */
+	readonly ordered?: {
+		readonly services: ReadonlyArray<string>;
+		readonly junctions: ReadonlyArray<string>;
+		readonly groups: ReadonlyArray<string>;
+		readonly edges: ReadonlyArray<Arrow>;
+	};
 }
 
 /** What a sequence diagram's db holds: its columns, and the ends of each row, in source order. */
@@ -573,22 +593,32 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 				return undefined;
 			}
 
-			// `[*]` is a node of its own at each level: it is the same box everywhere.
+			// `[*]` is a node of its own at each level: it is the same box everywhere. A note is a group with
+			// a node in it, hung on the state it names.
 			const generated = new Set(
 				data.nodes
 					.filter((node) => node.shape === "stateStart" || node.shape === "stateEnd")
 					.map((node) => node.id),
 			);
 
-			const named = data.nodes.filter((node) => !generated.has(node.id));
+			const notes = new Set(
+				data.nodes
+					.filter((node) => node.shape === "note" || node.shape === "noteGroup")
+					.map((node) => node.id),
+			);
+
+			const named = data.nodes.filter((node) => !generated.has(node.id) && !notes.has(node.id));
 
 			return {
 				boxes: named.filter((node) => node.isGroup !== true).map((node) => node.id),
 				groups: named.filter((node) => node.isGroup === true).map((node) => node.id),
-				arrows: data.edges.map((edge): Arrow => [
-					generated.has(edge.start) ? "[*]" : edge.start,
-					generated.has(edge.end) ? "[*]" : edge.end,
-				]),
+				arrows: data.edges
+					.filter((edge) => !notes.has(edge.start) && !notes.has(edge.end))
+					.map((edge): Arrow => [
+						generated.has(edge.start) ? "[*]" : edge.start,
+						generated.has(edge.end) ? "[*]" : edge.end,
+					]),
+				mentions: data.edges.filter((edge) => notes.has(edge.end)).map((edge) => edge.start),
 			};
 		}
 
@@ -604,12 +634,20 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 			};
 		}
 
-		case "architecture":
+		case "architecture": {
+			const services = idsOf(db, "getServices");
+			const junctions = idsOf(db, "getJunctions");
+			const groups = idsOf(db, "getGroups");
+			const edges = pairsOf(db, "getEdges", "lhsId", "rhsId");
+
 			return {
-				boxes: [...idsOf(db, "getServices"), ...idsOf(db, "getJunctions")],
-				groups: idsOf(db, "getGroups"),
-				arrows: pairsOf(db, "getEdges", "lhsId", "rhsId"),
+				boxes: [...services, ...junctions],
+				groups,
+				arrows: edges,
+				ordered: { services, junctions, groups, edges },
 			};
+		}
+
 		case "c4":
 			return {
 				boxes: idsOf(db, "getC4ShapeArray", "alias"),
@@ -788,7 +826,7 @@ const attributeCanvas = async (
 	const headerText = header === undefined ? "" : textAt(source, header);
 	const skipped = SKIPPED.get(type) ?? /^$/;
 	const wholeGroups = new Set(whole.groups);
-	const close = /^(flowchart|swimlane)/.test(headerText) ? "end" : "}";
+	const close = /^(flowchart|graph|swimlane)/.test(headerText) ? "end" : "}";
 
 	// The text of the statement with its block, up to the close, for a block Mermaid wants filled.
 	const blockOf = (index: number): string => {
@@ -808,7 +846,7 @@ const attributeCanvas = async (
 	};
 
 	/** What Mermaid says one statement declares. */
-	const declared = async (index: number, previous: string): Promise<CanvasFacts | undefined> => {
+	const declared = async (index: number): Promise<CanvasFacts | undefined> => {
 		const each = statements[index];
 
 		if (each === undefined) {
@@ -821,15 +859,17 @@ const attributeCanvas = async (
 			return undefined;
 		}
 
-		// Inside a class's or an entity's braces, a line is a member: it has no meaning alone.
+		// Inside a class's or an entity's braces, a line is a member, and inside a note its text: neither
+		// has a meaning alone.
 		const parent = each.parent === null ? undefined : statements[each.parent];
 		const inside = parent === undefined ? "" : textAt(source, parent);
 
 		if (
 			parent !== undefined &&
-			(type === "classDiagram" || type === "er") &&
-			/\{$/.test(inside) &&
-			!/^namespace\b/.test(inside)
+			(((type === "classDiagram" || type === "er") &&
+				/\{$/.test(inside) &&
+				!/^namespace\b/.test(inside)) ||
+				/^note\b/.test(inside))
 		) {
 			return undefined;
 		}
@@ -843,34 +883,54 @@ const attributeCanvas = async (
 				return undefined;
 			}
 
-			const attempt = await factsFrom(`${headerText}\n${previous}${body}\n${close}`, "canvas");
+			const attempt = await factsFrom(`${headerText}\n${body}\n${close}`, "canvas");
 
 			if (attempt?.family === "canvas") {
 				return attempt.value;
 			}
 
-			// Mermaid refuses an empty block of some types: it is read with what is in it.
-			const filled = await factsFrom(`${headerText}\n${previous}${blockOf(index)}`, "canvas");
+			// Mermaid refuses an empty block of some types: it is read with what is in it, and the group is
+			// the one the open names (the outermost of a nested block is not the first Mermaid lists).
+			const filled = await factsFrom(`${headerText}\n${blockOf(index)}`, "canvas");
 
-			return filled?.family === "canvas"
-				? { boxes: [], groups: filled.value.groups.slice(0, 1), arrows: [] }
-				: undefined;
+			if (filled?.family !== "canvas") {
+				return undefined;
+			}
+
+			const named = /^\w+\(\s*([^,\s)]+)|^\S+\s+([^\s({[]+)/.exec(body);
+			const name = named?.[1] ?? named?.[2];
+
+			return {
+				boxes: [],
+				groups: filled.value.groups
+					.filter((id) => id === name)
+					.concat(filled.value.groups)
+					.slice(0, 1),
+				arrows: [],
+			};
 		}
 
-		const result = await factsFrom(`${headerText}\n${previous}${body}`, "canvas");
+		const result = await factsFrom(`${headerText}\n${body}`, "canvas");
 
 		return result?.family === "canvas" ? result.value : undefined;
 	};
 
-	// Architecture's statements refer to each other, so each is read with those before it.
-	const cumulative = type === "architecture";
-	let prefix = "";
-	let before: CanvasFacts = { boxes: [], groups: [], arrows: [] };
 	const counts = new Map<string, number>();
 	const boxes = new Set<string>();
 	const groups = new Set<string>();
 	const arrows: Array<Arrow> = [];
 	const result: Array<Statement> = [];
+
+	// What the header alone says: nothing, or the source has something on its first line the map
+	// does not attribute to a statement.
+	const headerFacts = await factsFrom(headerText, "canvas");
+
+	// A header Mermaid refuses alone (an empty diagram of some types) says nothing either.
+	const headerBare =
+		headerFacts?.family !== "canvas" ||
+		(headerFacts.value.boxes.length === 0 &&
+			headerFacts.value.groups.length === 0 &&
+			headerFacts.value.arrows.length === 0);
 
 	for (const [index, each] of statements.entries()) {
 		if (!declaring(each)) {
@@ -878,40 +938,7 @@ const attributeCanvas = async (
 			continue;
 		}
 
-		let facts = await declared(index, cumulative ? prefix : "");
-
-		if (cumulative && facts !== undefined) {
-			const text = textAt(source, each);
-
-			// What this statement adds to what the ones before it declared.
-			const total = await factsFrom(`${headerText}\n${prefix}${text}`, "canvas");
-
-			if (total?.family === "canvas") {
-				// The arrows it adds: those beyond the count of each pair the ones before it declared.
-				const left = new Map<string, number>();
-
-				for (const key of arrowKeys(before.arrows)) {
-					left.set(key, (left.get(key) ?? 0) + 1);
-				}
-
-				facts = {
-					boxes: total.value.boxes.filter((id) => !before.boxes.includes(id)),
-					groups: total.value.groups.filter((id) => !before.groups.includes(id)),
-					arrows: total.value.arrows.filter(([from, to]) => {
-						const key = JSON.stringify([from, to]);
-						const remaining = left.get(key) ?? 0;
-
-						left.set(key, remaining - 1);
-
-						return remaining <= 0;
-					}),
-				};
-				before = total.value;
-				prefix += `${text}\n`;
-			} else {
-				facts = undefined;
-			}
-		}
+		const facts = await declared(index);
 
 		const parts: Array<Part> = [];
 
@@ -958,9 +985,84 @@ const attributeCanvas = async (
 	return {
 		statements: result,
 		whole:
-			sameList(unique([...boxes]), unique(whole.boxes.filter((id) => !wholeGroups.has(id)))) &&
+			headerBare &&
+			sameList(
+				unique([...boxes]),
+				unique(
+					whole.boxes.filter(
+						(id) => !wholeGroups.has(id) && (boxes.has(id) || !whole.mentions?.includes(id)),
+					),
+				),
+			) &&
 			sameList(unique([...groups]), unique(whole.groups)) &&
 			sameList(arrowKeys(arrows), arrowKeys(whole.arrows)),
+	};
+};
+
+/**
+ * An architecture diagram's statements, by order: Mermaid refuses a service or an edge alone, since
+ * each names what an earlier statement declares, and keeps each kind in source order. The n-th
+ * `service` line is the n-th service the db reads, and so on.
+ */
+const attributeArchitecture = (
+	source: string,
+	statements: ReadonlyArray<Statement>,
+	ordered: NonNullable<CanvasFacts["ordered"]>,
+): Attributed => {
+	const next = { service: 0, junction: 0, group: 0, edge: 0 };
+	const counts = new Map<string, number>();
+
+	const result = statements.map((each): Statement => {
+		if (!declaring(each)) {
+			return each;
+		}
+
+		const body = textAt(source, each);
+		const word = /^(service|junction|group)\s/.exec(body)?.[1];
+
+		if (word === "service" || word === "junction") {
+			const id = (word === "service" ? ordered.services : ordered.junctions)[next[word]];
+
+			next[word] += 1;
+
+			return id === undefined ? each : withDeclares(each, [{ kind: "box", id }]);
+		}
+
+		if (word === "group") {
+			const id = ordered.groups[next.group];
+
+			next.group += 1;
+
+			return id === undefined ? each : withDeclares(each, [{ kind: "group", id }]);
+		}
+
+		if (!/^\S+\s*--|--\s*\S/.test(body) || /^(title|accTitle|accDescr)\b/.test(body)) {
+			return each;
+		}
+
+		const edge = ordered.edges[next.edge];
+
+		next.edge += 1;
+
+		if (edge === undefined) {
+			return each;
+		}
+
+		const key = JSON.stringify(edge);
+		const nth = counts.get(key) ?? 0;
+
+		counts.set(key, nth + 1);
+
+		return withDeclares(each, [{ kind: "arrow", from: edge[0], to: edge[1], nth }]);
+	});
+
+	return {
+		statements: result,
+		whole:
+			next.service === ordered.services.length &&
+			next.junction === ordered.junctions.length &&
+			next.group === ordered.groups.length &&
+			next.edge === ordered.edges.length,
 	};
 };
 
@@ -1145,7 +1247,12 @@ export const statementMap = async (source: string, type: string): Promise<Statem
 
 	switch (facts.family) {
 		case "canvas":
-			return { type, ...(await attributeCanvas(source, type, statements, facts.value)) };
+			return {
+				type,
+				...(facts.value.ordered === undefined
+					? await attributeCanvas(source, type, statements, facts.value)
+					: attributeArchitecture(source, statements, facts.value.ordered)),
+			};
 		case "sequence":
 			return { type, ...attributeSequence(source, statements, facts.value) };
 		case "gantt":

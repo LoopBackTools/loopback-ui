@@ -581,3 +581,100 @@ describe("partsAt and statementsOf", () => {
 		).toEqual(["a", "b"]);
 	});
 });
+
+describe("fix round 1", () => {
+	it("cuts statements on the header line like any other line (C1)", async () => {
+		const source = "graph TD; A-->B\n  C-->D\n";
+		const statements = cut(source, "canvas");
+
+		expect(statements.map((each) => source.slice(each.from, each.to))).toEqual([
+			"graph TD",
+			"A-->B",
+			"C-->D",
+		]);
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements)).toEqual([
+			[
+				"A-->B",
+				[
+					{ kind: "box", id: "A" },
+					{ kind: "box", id: "B" },
+					{ kind: "arrow", from: "A", to: "B", nth: 0 },
+				],
+			],
+			[
+				"C-->D",
+				[
+					{ kind: "box", id: "C" },
+					{ kind: "box", id: "D" },
+					{ kind: "arrow", from: "C", to: "D", nth: 0 },
+				],
+			],
+		]);
+		expect(map.statements[0]?.declares).toEqual([]);
+
+		const boxed = "flowchart LR; start\n  a --> b\n";
+		const boxedMap = await mapOf(boxed);
+
+		expect(statementsOf(boxedMap, { kind: "box", id: "start" }).map((each) => each.line)).toEqual([
+			1,
+		]);
+		expect(statementsOf(boxedMap, { kind: "box", id: "a" }).map((each) => each.line)).toEqual([2]);
+	});
+
+	it("takes a graph header's subgraphs as flowchart's own, nested (I1)", async () => {
+		const source =
+			"graph TD\n  subgraph outer\n    subgraph inner\n      a\n    end\n    b\n  end\n";
+
+		const map = await mapOf(source);
+
+		expect(declared(source, map.statements).map(([text, parts]) => [text, parts[0]])).toEqual([
+			["subgraph outer", { kind: "group", id: "outer" }],
+			["subgraph inner", { kind: "group", id: "inner" }],
+			["a", { kind: "box", id: "a" }],
+			["end", { kind: "group", id: "inner" }],
+			["b", { kind: "box", id: "b" }],
+			["end", { kind: "group", id: "outer" }],
+		]);
+		expect(map.whole).toBe(true);
+	});
+
+	it("accounts for a state diagram's notes, and reads no state in a note's text (I2)", async () => {
+		const source =
+			"stateDiagram-v2\n  s --> t\n  note right of s : waits\n  note left of t\n    T\n    Important\n  end note\n";
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements).map(([text]) => text)).toEqual(["s --> t"]);
+		expect(statementsOf(map, { kind: "box", id: "T" })).toEqual([]);
+		expect(statementsOf(map, { kind: "box", id: "Important" })).toEqual([]);
+	});
+
+	it("maps a 100-statement architecture diagram in the time of one parse each (I3)", async () => {
+		const lines = ["architecture-beta", "  group g(cloud)[G]"];
+
+		for (let index = 0; index < 50; index += 1) {
+			lines.push(`  service s${index}(server)[S${index}] in g`);
+		}
+
+		for (let index = 1; index < 50; index += 1) {
+			lines.push(`  s${index - 1}:R --> L:s${index}`);
+		}
+
+		const source = `${lines.join("\n")}\n`;
+		// Mermaid is loaded by the first call, which is not what is timed.
+		await statementMap("architecture-beta\n  service a(server)[A]\n", "architecture");
+
+		const started = performance.now();
+		const map = await statementMap(source, "architecture");
+		const took = performance.now() - started;
+
+		expect(map.whole).toBe(true);
+		expect(map.statements.filter((each) => each.declares.length > 0)).toHaveLength(100);
+		expect(took).toBeLessThan(150);
+	}, 30_000);
+});
