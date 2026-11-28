@@ -1,0 +1,1190 @@
+import { Option, Predicate, Schema } from "effect";
+import { parsed } from "./mermaid.ts";
+import { familyOf } from "./types.ts";
+import type { Family } from "./types.ts";
+
+/** What a statement declares: a box, an arrow, a row, a task, and the rest of what an editor shows. */
+export type Part =
+	| { readonly kind: "box"; readonly id: string }
+	| { readonly kind: "group"; readonly id: string }
+	| { readonly kind: "arrow"; readonly from: string; readonly to: string; readonly nth: number }
+	| { readonly kind: "column"; readonly id: string }
+	| { readonly kind: "row"; readonly nth: number }
+	| { readonly kind: "task"; readonly id: string }
+	| { readonly kind: "cell"; readonly row: number; readonly column: string };
+
+export type StatementKind =
+	| "header"
+	| "front-matter"
+	| "position"
+	| "comment"
+	| "directive"
+	| "blank"
+	| "open"
+	| "divider"
+	| "close"
+	| "statement";
+
+/**
+ * One statement of a source: `source.slice(from, to)` is its text, from its first character (its
+ * indent is left out) to its last (a trailing `;`, spaces and the line's end are left out). `line` and
+ * `endLine` count from 1, as Mermaid's errors do. `parent` is the index of the `open` statement of the
+ * block it is in (a `divider` or `close` names the block it belongs to). A `position` statement is a
+ * line under `positions:` in the front matter, and `position` is the box id that line is keyed by; it
+ * declares nothing, since Mermaid does not read it.
+ */
+export interface Statement {
+	readonly from: number;
+	readonly to: number;
+	readonly line: number;
+	readonly endLine: number;
+	readonly kind: StatementKind;
+	readonly parent: number | null;
+	readonly declares: ReadonlyArray<Part>;
+	readonly position?: string;
+}
+
+/** `whole`: what the statements declare, together, is what Mermaid's parse of the whole source gives. */
+export interface StatementMap {
+	readonly type: string;
+	readonly statements: ReadonlyArray<Statement>;
+	readonly whole: boolean;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The scanner: cuts, never parses Mermaid.
+// ---------------------------------------------------------------------------------------------
+
+/** What a family's scanner knows of the diagram it cuts. */
+interface Rules {
+	/** A `;` ends a statement. */
+	readonly semicolons: boolean;
+	/** A quoted string may run over lines, and holds a `;`. */
+	readonly quotes: boolean;
+	/** A statement that opens a block. */
+	readonly open: (text: string) => boolean;
+	/** A block that has no end: a new one ends the last (gantt's `section`). */
+	readonly flat: boolean;
+	/** A statement that divides a block (`else`, `and`, state's `--`). */
+	readonly divider: (text: string) => boolean;
+	/** A statement that closes the block `opener` opened. */
+	readonly close: (text: string, opener: string) => boolean;
+}
+
+const never = () => false;
+
+const NONE: Rules = {
+	semicolons: false,
+	quotes: false,
+	open: never,
+	flat: false,
+	divider: never,
+	close: never,
+};
+
+const BRACES: Rules = {
+	...NONE,
+	open: (text) => text.endsWith("{"),
+	close: (text) => text === "}",
+};
+
+const FLOWCHART: Rules = {
+	...NONE,
+	semicolons: true,
+	quotes: true,
+	open: (text) => /^subgraph(\s|$)/.test(text),
+	close: (text) => text === "end",
+};
+
+const CLASS: Rules = { ...BRACES, semicolons: true, quotes: true };
+
+const STATE: Rules = {
+	...BRACES,
+	semicolons: true,
+	quotes: true,
+	open: (text) => text.endsWith("{") || (/^note(\s|$)/.test(text) && !text.includes(":")),
+	divider: (text) => /^--+$/.test(text),
+	close: (text, opener) => (/^note(\s|$)/.test(opener) ? /^end\s+note$/.test(text) : text === "}"),
+};
+
+const BRACED_QUOTED: Rules = { ...BRACES, quotes: true };
+
+const SEQUENCE: Rules = {
+	...NONE,
+	semicolons: true,
+	open: (text) => /^(loop|alt|opt|par|par_over|critical|break|rect|box)(\s|$)/.test(text),
+	divider: (text) => /^(else|and|option)(\s|$)/.test(text),
+	close: (text) => text === "end",
+};
+
+const GANTT: Rules = { ...NONE, open: (text) => /^section(\s|$)/.test(text), flat: true };
+
+const CHART: Rules = { ...NONE, quotes: true };
+
+/** The word a diagram's header line begins with. */
+const headerWord = (text: string): string => /^[^\s;]*/.exec(text)?.[0] ?? "";
+
+/** The rules of the diagram a source's first statement names. */
+const rulesFor = (family: Family, header: string): Rules => {
+	const word = headerWord(header);
+
+	switch (family) {
+		case "sequence":
+			return SEQUENCE;
+		case "gantt":
+			return GANTT;
+		case "chart":
+			return CHART;
+		case "source":
+			return NONE;
+		case "canvas":
+			if (/^(flowchart|graph|swimlane)/.test(word)) {
+				return FLOWCHART;
+			}
+
+			if (/^classDiagram/.test(word)) {
+				return CLASS;
+			}
+
+			if (/^stateDiagram/.test(word)) {
+				return STATE;
+			}
+
+			if (/^(erDiagram|C4)/.test(word)) {
+				return BRACED_QUOTED;
+			}
+
+			return { ...NONE, quotes: true };
+	}
+};
+
+/** A line of the source: where its text starts, and where it ends (before its newline). */
+interface Line {
+	readonly start: number;
+	readonly end: number;
+}
+
+const linesOf = (source: string): Array<Line> => {
+	const lines: Array<Line> = [];
+	let start = 0;
+
+	for (;;) {
+		const newline = source.indexOf("\n", start);
+
+		if (newline === -1) {
+			lines.push({ start, end: source.length });
+
+			return lines;
+		}
+
+		lines.push({ start, end: newline });
+		start = newline + 1;
+	}
+};
+
+/** The first character of `text` that is not a space or tab, from `from`. */
+const skipSpace = (text: string, from: number): number => {
+	let at = from;
+
+	while (text[at] === " " || text[at] === "\t") {
+		at += 1;
+	}
+
+	return at;
+};
+
+/** `to`, moved back over the spaces, tabs and returns before it, no further back than `from`. */
+const trimEnd = (text: string, from: number, to: number): number => {
+	let at = to;
+
+	while (at > from && /[ \t\r]/.test(text.charAt(at - 1))) {
+		at -= 1;
+	}
+
+	return at;
+};
+
+/** A line under `positions:`, as `  stripe: [0, 170]` or `  "billing.retrier": [750, 170]`. */
+const POSITION = /^[ \t]+(?:"([^"]+)"|([A-Za-z0-9_-]+))[ \t]*:[ \t]*\[[^\]]*\][ \t]*$/;
+
+/**
+ * A source cut into statements, by lines and what the family's diagrams say of their blocks. It never
+ * parses Mermaid, so it declares nothing: `statementMap` says what each statement declares.
+ */
+export const cut = (source: string, family: Family): Array<Statement> => {
+	const lines = linesOf(source);
+
+	// The line an offset is on, counted from 1.
+	const lineAt = (offset: number): number => {
+		let low = 0;
+		let high = lines.length - 1;
+
+		while (low < high) {
+			const middle = Math.ceil((low + high) / 2);
+
+			if ((lines[middle]?.start ?? 0) <= offset) {
+				low = middle;
+			} else {
+				high = middle - 1;
+			}
+		}
+
+		return low + 1;
+	};
+
+	const statements: Array<Statement> = [];
+
+	const push = (
+		from: number,
+		to: number,
+		kind: StatementKind,
+		parent: number | null,
+		position?: string,
+	) => {
+		const added: Statement = {
+			from,
+			to,
+			line: lineAt(from),
+			endLine: lineAt(to),
+			kind,
+			parent,
+			declares: [],
+		};
+
+		statements.push(position === undefined ? added : { ...added, position });
+	};
+
+	let next = 0;
+
+	// The front matter: the lines of one statement run until a `positions` line, which is a statement
+	// of its own, so that two people moving different boxes never touch the same statement.
+	if (lines[0] !== undefined && source.slice(lines[0].start, lines[0].end).trim() === "---") {
+		const closing = lines.findIndex(
+			({ start, end }, index) => index > 0 && source.slice(start, end).trim() === "---",
+		);
+
+		if (closing !== -1) {
+			let runStart = 0;
+			let inPositions = false;
+
+			const flush = (upTo: number) => {
+				if (upTo >= runStart) {
+					const first = lines[runStart];
+					const last = lines[upTo];
+
+					if (first !== undefined && last !== undefined) {
+						push(first.start, trimEnd(source, first.start, last.end), "front-matter", null);
+					}
+				}
+			};
+
+			for (let index = 1; index < closing; index += 1) {
+				const { start, end } = lines[index] ?? { start: 0, end: 0 };
+				const text = source.slice(start, end);
+
+				if (/^positions[ \t]*:/.test(text)) {
+					inPositions = true;
+				} else if (/^\S/.test(text)) {
+					inPositions = false;
+				}
+
+				const match = inPositions ? POSITION.exec(text.trimEnd()) : null;
+
+				if (match !== null) {
+					flush(index - 1);
+					runStart = index + 1;
+					push(
+						skipSpace(source, start),
+						trimEnd(source, start, end),
+						"position",
+						null,
+						match[1] ?? match[2],
+					);
+				}
+			}
+
+			flush(closing);
+			next = closing + 1;
+		}
+	}
+
+	let rules: Rules | undefined;
+	const stack: Array<number> = [];
+
+	// The statement text from `from` to `to`, and what kind of statement it is.
+	const statement = (from: number, to: number) => {
+		const text = source.slice(from, to);
+
+		if (rules === undefined) {
+			rules = rulesFor(family, text);
+			push(from, to, "header", null);
+
+			return;
+		}
+
+		const top = stack.at(-1);
+		const opener = top === undefined ? "" : textOf(statements[top]);
+
+		if (stack.length > 0 && rules.close(text, opener)) {
+			stack.pop();
+			push(from, to, "close", top ?? null);
+		} else if (stack.length > 0 && rules.divider(text)) {
+			push(from, to, "divider", top ?? null);
+		} else if (rules.open(text)) {
+			if (rules.flat && top !== undefined) {
+				stack.pop();
+			}
+
+			const parent = stack.at(-1) ?? null;
+
+			stack.push(statements.length);
+			push(from, to, "open", parent);
+		} else {
+			push(from, to, "statement", top ?? null);
+		}
+	};
+
+	const textOf = (each: Statement | undefined): string =>
+		each === undefined ? "" : source.slice(each.from, each.to);
+
+	let pos = lines[next]?.start ?? source.length;
+
+	while (pos < source.length) {
+		const index = lineAt(pos) - 1;
+		const { start, end } = lines[index] ?? { start: pos, end: source.length };
+		const first = skipSpace(source, start);
+
+		// A line with nothing on it.
+		if (first >= end || source.slice(first, end).trim() === "") {
+			push(start, end, "blank", null);
+			pos = end + 1;
+
+			continue;
+		}
+
+		if (source.startsWith("%%{", first)) {
+			// A directive may run over lines, to the `}%%` that ends it.
+			const closing = source.indexOf("}%%", first);
+
+			const stop =
+				closing === -1
+					? end
+					: source.indexOf("\n", closing) === -1
+						? source.length
+						: source.indexOf("\n", closing);
+
+			push(first, trimEnd(source, first, stop), "directive", null);
+			pos = stop + 1;
+
+			continue;
+		}
+
+		if (source.startsWith("%%", first)) {
+			push(first, trimEnd(source, first, end), "comment", null);
+			pos = end + 1;
+
+			continue;
+		}
+
+		// A statement, or several `;` apart; a quoted string may hold the lines between.
+		let at = first;
+
+		for (;;) {
+			let cursor = at;
+			let quoted = false;
+
+			while (cursor < source.length) {
+				const character = source[cursor];
+
+				if (character === "\n" && !quoted) {
+					break;
+				}
+
+				if (
+					character === '"' &&
+					rules?.quotes === true &&
+					(quoted || source.indexOf('"', cursor + 1) !== -1)
+				) {
+					quoted = !quoted;
+				} else if (character === ";" && !quoted && rules?.semicolons === true) {
+					break;
+				}
+
+				cursor += 1;
+			}
+
+			statement(at, trimEnd(source, at, cursor));
+			at = skipSpace(source, cursor);
+
+			while (rules?.semicolons === true && source[at] === ";") {
+				at = skipSpace(source, at + 1);
+			}
+
+			if (at >= source.length || source[at] === "\n" || source[at] === "\r") {
+				break;
+			}
+		}
+
+		const newline = source.indexOf("\n", at);
+
+		pos = newline === -1 ? source.length : newline + 1;
+	}
+
+	return statements;
+};
+
+// ---------------------------------------------------------------------------------------------
+// What Mermaid's parse says: the facts read out of a db, copied before the next call.
+// ---------------------------------------------------------------------------------------------
+
+type Arrow = readonly [string, string];
+
+/** What a canvas diagram's db holds, by the names the source gives. */
+interface CanvasFacts {
+	readonly boxes: ReadonlyArray<string>;
+	readonly groups: ReadonlyArray<string>;
+	readonly arrows: ReadonlyArray<Arrow>;
+}
+
+/** What a sequence diagram's db holds: its columns, and the ends of each row, in source order. */
+interface SequenceFacts {
+	readonly columns: ReadonlyArray<string>;
+	readonly rows: ReadonlyArray<{
+		readonly from?: string | null | undefined;
+		readonly to?: string | null | undefined;
+	}>;
+}
+
+interface GanttFacts {
+	readonly tasks: ReadonlyArray<string>;
+}
+
+interface ChartFacts {
+	readonly rows: number;
+}
+
+type Facts =
+	| { readonly family: "canvas"; readonly value: CanvasFacts }
+	| { readonly family: "sequence"; readonly value: SequenceFacts }
+	| { readonly family: "gantt"; readonly value: GanttFacts }
+	| { readonly family: "chart"; readonly value: ChartFacts }
+	| { readonly family: "source" };
+
+/** A type's db: Mermaid keeps it to itself, so it is read through the methods it names. */
+interface Db {
+	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- Mermaid gives each diagram type's db its own class and no shared type; every answer read from one is decoded by a schema
+	readonly [method: string]: unknown;
+}
+
+const isDb = (value: unknown): value is Db => Predicate.isObject(value);
+
+/** What each db method answers that is read here, decoded at the boundary. */
+const Aliases = Schema.Array(Schema.Struct({ alias: Schema.String }));
+const Names = Schema.ReadonlyMap(Schema.String, Schema.Unknown);
+const Entities = Schema.ReadonlyMap(Schema.String, Schema.Struct({ id: Schema.String }));
+const Texts = Schema.Array(Schema.String);
+const Many = Schema.Array(Schema.Unknown);
+
+const StateData = Schema.Struct({
+	nodes: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			isGroup: Schema.optional(Schema.Boolean),
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the name of the field Mermaid's state db gives each node
+			shape: Schema.optional(Schema.NullOr(Schema.String)),
+		}),
+	),
+	edges: Schema.Array(Schema.Struct({ start: Schema.String, end: Schema.String })),
+});
+
+const Rows = Schema.Array(
+	Schema.Struct({
+		from: Schema.optional(Schema.NullOr(Schema.String)),
+		to: Schema.optional(Schema.NullOr(Schema.String)),
+	}),
+);
+
+/** What one of a db's methods answers, if it answers what the schema says. */
+const ask = <S extends Schema.Decoder<unknown>>(
+	db: Db,
+	method: string,
+	schema: S,
+	...args: ReadonlyArray<string>
+): S["Type"] | undefined => {
+	const found = db[method];
+
+	return Predicate.isFunction(found)
+		? Option.getOrUndefined(Schema.decodeUnknownOption(schema)(found.call(db, ...args)))
+		: undefined;
+};
+
+/** The names of what a db method answers as a map. */
+const keysOf = (db: Db, method: string): Array<string> => [
+	...(ask(db, method, Names)?.keys() ?? []),
+];
+
+/** The pairs a db method answers, by the two fields that name their ends. */
+const pairsOf = <A extends string, B extends string>(
+	db: Db,
+	method: string,
+	from: A,
+	to: B,
+	rename: (id: string) => string = (id) => id,
+): Array<Arrow> =>
+	(
+		ask(db, method, Schema.Array(Schema.Struct({ [from]: Schema.String, [to]: Schema.String }))) ??
+		[]
+	).map((each): Arrow => [rename(String(each[from])), rename(String(each[to]))]);
+
+/** The ids of what a db method answers as a list. */
+const idsOf = (db: Db, method: string, field = "id"): Array<string> =>
+	(ask(db, method, Schema.Array(Schema.Struct({ [field]: Schema.String }))) ?? []).map((each) =>
+		String(each[field]),
+	);
+
+/** The c4 boundaries inside the one named, and inside each of those: Mermaid keeps them as a tree. */
+const boundariesOf = (db: Db, parent: string): Array<string> =>
+	(ask(db, "getBoundaries", Aliases, parent) ?? []).flatMap((each) => [
+		each.alias,
+		...boundariesOf(db, each.alias),
+	]);
+
+/** The canvas types' facts, each from its own db. */
+const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
+	switch (type) {
+		case "flowchart-v2":
+		case "flowchart-elk":
+		case "swimlane":
+			return {
+				boxes: keysOf(db, "getVertices"),
+				groups: idsOf(db, "getSubGraphs"),
+				arrows: pairsOf(db, "getEdges", "start", "end"),
+			};
+		case "classDiagram":
+			return {
+				boxes: keysOf(db, "getClasses"),
+				groups: keysOf(db, "getNamespaces"),
+				arrows: pairsOf(db, "getRelations", "id1", "id2"),
+			};
+		case "stateDiagram": {
+			const data = ask(db, "getData", StateData);
+
+			if (data === undefined) {
+				return undefined;
+			}
+
+			// `[*]` is a node of its own at each level: it is the same box everywhere.
+			const generated = new Set(
+				data.nodes
+					.filter((node) => node.shape === "stateStart" || node.shape === "stateEnd")
+					.map((node) => node.id),
+			);
+
+			const named = data.nodes.filter((node) => !generated.has(node.id));
+
+			return {
+				boxes: named.filter((node) => node.isGroup !== true).map((node) => node.id),
+				groups: named.filter((node) => node.isGroup === true).map((node) => node.id),
+				arrows: data.edges.map((edge): Arrow => [
+					generated.has(edge.start) ? "[*]" : edge.start,
+					generated.has(edge.end) ? "[*]" : edge.end,
+				]),
+			};
+		}
+
+		case "er": {
+			// A relationship names its entities by the ids Mermaid made, not by name.
+			const entities = ask(db, "getEntities", Entities) ?? new Map<string, { id: string }>();
+			const names = new Map([...entities].map(([name, entity]) => [entity.id, name]));
+
+			return {
+				boxes: [...entities.keys()],
+				groups: [],
+				arrows: pairsOf(db, "getRelationships", "entityA", "entityB", (id) => names.get(id) ?? id),
+			};
+		}
+
+		case "architecture":
+			return {
+				boxes: [...idsOf(db, "getServices"), ...idsOf(db, "getJunctions")],
+				groups: idsOf(db, "getGroups"),
+				arrows: pairsOf(db, "getEdges", "lhsId", "rhsId"),
+			};
+		case "c4":
+			return {
+				boxes: idsOf(db, "getC4ShapeArray", "alias"),
+				groups: boundariesOf(db, "global"),
+				arrows: pairsOf(db, "getRels", "from", "to"),
+			};
+		default:
+			return undefined;
+	}
+};
+
+/** How many rows a chart type's db holds, and which of its statements are those rows. */
+interface ChartRows {
+	readonly row: RegExp;
+	readonly count: (db: Db) => number;
+}
+
+const CHARTS = new Map<string, ChartRows>([
+	["pie", { row: /^("[^"]*"|'[^']*')\s*:/, count: (db) => keysOf(db, "getSections").length }],
+	[
+		"xychart",
+		{
+			row: /^(bar|line)(\s|\[|$)/,
+			count: (db) => ask(db, "getXYChartData", Schema.Struct({ plots: Many }))?.plots.length ?? 0,
+		},
+	],
+	[
+		"quadrantChart",
+		{
+			row: /^(?!(x-axis|y-axis|quadrant-\d|title)\b)[^:]+:\s*\[/,
+			count: (db) =>
+				ask(db, "getQuadrantData", Schema.Struct({ points: Many }))?.points.length ?? 0,
+		},
+	],
+	["sankey", { row: /./, count: (db) => ask(db, "getLinks", Many)?.length ?? 0 }],
+	["radar", { row: /^curve\b/, count: (db) => ask(db, "getCurves", Many)?.length ?? 0 }],
+	[
+		"treemap",
+		{
+			row: /^(?!(classDef|title|accTitle|accDescr)\b)/,
+			count: (db) => ask(db, "getNodes", Many)?.length ?? 0,
+		},
+	],
+	[
+		"packet",
+		{
+			row: /^\+?\d+(-\d+)?\s*:/,
+			count: (db) =>
+				(ask(db, "getPacket", Schema.Array(Many)) ?? []).reduce(
+					(sum, each) => sum + each.length,
+					0,
+				),
+		},
+	],
+	[
+		"journey",
+		{
+			row: /^(?!(title|section|accTitle|accDescr)\b)[^:]+:\s*\d/,
+			count: (db) => ask(db, "getTasks", Many)?.length ?? 0,
+		},
+	],
+	["venn", { row: /^(set|union)\b/, count: (db) => ask(db, "getSubsetData", Many)?.length ?? 0 }],
+	[
+		"wardley",
+		{
+			row: /^(component|anchor)\b|->|\+[<>]/,
+			count: (db) => {
+				const data = ask(db, "getWardleyData", Schema.Struct({ nodes: Many, links: Many }));
+
+				return (data?.nodes.length ?? 0) + (data?.links.length ?? 0);
+			},
+		},
+	],
+]);
+
+/** What a parse says, copied out of its db at once. */
+const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
+	switch (family) {
+		case "canvas": {
+			const value = canvasFacts(type, db);
+
+			return value === undefined ? undefined : { family, value };
+		}
+
+		case "sequence":
+			return {
+				family,
+				value: {
+					columns: ask(db, "getActorKeys", Texts) ?? [],
+					rows: ask(db, "getMessages", Rows) ?? [],
+				},
+			};
+		case "gantt":
+			return { family, value: { tasks: idsOf(db, "getTasks") } };
+		case "chart":
+			return { family, value: { rows: CHARTS.get(type)?.count(db) ?? 0 } };
+		case "source":
+			return { family };
+	}
+};
+
+/** `factsOf`, as a call into Mermaid. A source Mermaid refuses has none. */
+const factsFrom = async (source: string, family: Family): Promise<Facts | undefined> => {
+	const result = await parsed(source, ({ type, db }) =>
+		isDb(db) ? factsOf(family, type, db) : undefined,
+	);
+
+	return result.ok ? result.value : undefined;
+};
+
+// ---------------------------------------------------------------------------------------------
+// The map.
+// ---------------------------------------------------------------------------------------------
+
+/** Statements no canvas diagram of that type takes a box or an arrow from. */
+const FLOWCHART_SKIPPED =
+	/^(classDef|class|style|linkStyle|click|direction|accTitle|accDescr|callback|href)(\s|:|$)/;
+
+const SKIPPED = new Map<string, RegExp>([
+	["flowchart-v2", FLOWCHART_SKIPPED],
+	["flowchart-elk", FLOWCHART_SKIPPED],
+	["swimlane", FLOWCHART_SKIPPED],
+	[
+		"classDiagram",
+		/^(classDef|style|click|link|callback|cssClass|direction|note|accTitle|accDescr|title)(\s|:|$)/,
+	],
+	["stateDiagram", /^(classDef|class|style|click|direction|note|accTitle|accDescr|title|--+$)/],
+	["er", /^(classDef|class|style|direction|accTitle|accDescr|title)(\s|:|$)/],
+	["architecture", /^(title|accTitle|accDescr)(\s|:|$)/],
+	["c4", /^(title|accTitle|accDescr|Update\w+|LAYOUT_\w+|SHOW_\w+|HIDE_\w+)(\s|\(|:|$)/],
+]);
+
+/** The statements of a diagram, each with what it declares, and whether those make up the whole parse. */
+interface Attributed {
+	readonly statements: Array<Statement>;
+	readonly whole: boolean;
+}
+
+/** The multiset of arrows, as sorted keys. */
+const arrowKeys = (arrows: ReadonlyArray<Arrow>): Array<string> =>
+	arrows.map(([from, to]) => JSON.stringify([from, to])).sort();
+
+const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+	a.length === b.length && a.every((each, index) => each === b[index]);
+
+const unique = (values: ReadonlyArray<string>): Array<string> => [...new Set(values)].sort();
+
+/** The text of every statement the source holds, whole: the front matter and comments included. */
+const textAt = (source: string, each: Statement): string => source.slice(each.from, each.to);
+
+const withDeclares = (each: Statement, declares: ReadonlyArray<Part>): Statement => ({
+	...each,
+	declares,
+});
+
+/** The statements that can declare, in order: everything but front matter, comments, blanks and the header. */
+const declaring = (each: Statement): boolean =>
+	each.kind !== "header" &&
+	each.kind !== "front-matter" &&
+	each.kind !== "position" &&
+	each.kind !== "comment" &&
+	each.kind !== "directive" &&
+	each.kind !== "blank";
+
+/**
+ * The canvas statements, each with the boxes, groups and arrows Mermaid's parse of it alone, under the
+ * diagram's header, declares; and whether those together are the whole parse's.
+ */
+const attributeCanvas = async (
+	source: string,
+	type: string,
+	statements: ReadonlyArray<Statement>,
+	whole: CanvasFacts,
+): Promise<Attributed> => {
+	const header = statements.find((each) => each.kind === "header");
+	const headerText = header === undefined ? "" : textAt(source, header);
+	const skipped = SKIPPED.get(type) ?? /^$/;
+	const wholeGroups = new Set(whole.groups);
+	const close = /^(flowchart|swimlane)/.test(headerText) ? "end" : "}";
+
+	// The text of the statement with its block, up to the close, for a block Mermaid wants filled.
+	const blockOf = (index: number): string => {
+		const open = statements[index];
+
+		if (open === undefined) {
+			return "";
+		}
+
+		const end = statements.findIndex(
+			(each, at) => at > index && each.kind === "close" && each.parent === index,
+		);
+
+		const last = end === -1 ? open : statements[end];
+
+		return source.slice(open.from, (last ?? open).to);
+	};
+
+	/** What Mermaid says one statement declares. */
+	const declared = async (index: number, previous: string): Promise<CanvasFacts | undefined> => {
+		const each = statements[index];
+
+		if (each === undefined) {
+			return undefined;
+		}
+
+		const body = textAt(source, each);
+
+		if (each.kind === "close" || (each.kind !== "open" && skipped.test(body))) {
+			return undefined;
+		}
+
+		// Inside a class's or an entity's braces, a line is a member: it has no meaning alone.
+		const parent = each.parent === null ? undefined : statements[each.parent];
+		const inside = parent === undefined ? "" : textAt(source, parent);
+
+		if (
+			parent !== undefined &&
+			(type === "classDiagram" || type === "er") &&
+			/\{$/.test(inside) &&
+			!/^namespace\b/.test(inside)
+		) {
+			return undefined;
+		}
+
+		if (each.kind === "divider") {
+			return undefined;
+		}
+
+		if (each.kind === "open") {
+			if (/^note\b/.test(body)) {
+				return undefined;
+			}
+
+			const attempt = await factsFrom(`${headerText}\n${previous}${body}\n${close}`, "canvas");
+
+			if (attempt?.family === "canvas") {
+				return attempt.value;
+			}
+
+			// Mermaid refuses an empty block of some types: it is read with what is in it.
+			const filled = await factsFrom(`${headerText}\n${previous}${blockOf(index)}`, "canvas");
+
+			return filled?.family === "canvas"
+				? { boxes: [], groups: filled.value.groups.slice(0, 1), arrows: [] }
+				: undefined;
+		}
+
+		const result = await factsFrom(`${headerText}\n${previous}${body}`, "canvas");
+
+		return result?.family === "canvas" ? result.value : undefined;
+	};
+
+	// Architecture's statements refer to each other, so each is read with those before it.
+	const cumulative = type === "architecture";
+	let prefix = "";
+	let before: CanvasFacts = { boxes: [], groups: [], arrows: [] };
+	const counts = new Map<string, number>();
+	const boxes = new Set<string>();
+	const groups = new Set<string>();
+	const arrows: Array<Arrow> = [];
+	const result: Array<Statement> = [];
+
+	for (const [index, each] of statements.entries()) {
+		if (!declaring(each)) {
+			result.push(each);
+			continue;
+		}
+
+		let facts = await declared(index, cumulative ? prefix : "");
+
+		if (cumulative && facts !== undefined) {
+			const text = textAt(source, each);
+
+			// What this statement adds to what the ones before it declared.
+			const total = await factsFrom(`${headerText}\n${prefix}${text}`, "canvas");
+
+			if (total?.family === "canvas") {
+				// The arrows it adds: those beyond the count of each pair the ones before it declared.
+				const left = new Map<string, number>();
+
+				for (const key of arrowKeys(before.arrows)) {
+					left.set(key, (left.get(key) ?? 0) + 1);
+				}
+
+				facts = {
+					boxes: total.value.boxes.filter((id) => !before.boxes.includes(id)),
+					groups: total.value.groups.filter((id) => !before.groups.includes(id)),
+					arrows: total.value.arrows.filter(([from, to]) => {
+						const key = JSON.stringify([from, to]);
+						const remaining = left.get(key) ?? 0;
+
+						left.set(key, remaining - 1);
+
+						return remaining <= 0;
+					}),
+				};
+				before = total.value;
+				prefix += `${text}\n`;
+			} else {
+				facts = undefined;
+			}
+		}
+
+		const parts: Array<Part> = [];
+
+		if (facts !== undefined) {
+			for (const id of facts.groups) {
+				parts.push({ kind: "group", id });
+				groups.add(id);
+			}
+
+			for (const id of facts.boxes) {
+				// A mention of a group, as in an arrow to a subgraph, declares nothing.
+				if (!wholeGroups.has(id)) {
+					parts.push({ kind: "box", id });
+					boxes.add(id);
+				}
+			}
+
+			for (const [from, to] of facts.arrows) {
+				const key = JSON.stringify([from, to]);
+				const nth = counts.get(key) ?? 0;
+
+				counts.set(key, nth + 1);
+				parts.push({ kind: "arrow", from, to, nth });
+				arrows.push([from, to]);
+			}
+		}
+
+		// A block's close declares what its open declares, so that the two are found together.
+		if (each.kind === "close" && each.parent !== null) {
+			const open = result[each.parent];
+
+			result.push(
+				withDeclares(
+					each,
+					(open?.declares ?? []).filter((part) => part.kind === "group" || part.kind === "box"),
+				),
+			);
+			continue;
+		}
+
+		result.push(withDeclares(each, parts));
+	}
+
+	return {
+		statements: result,
+		whole:
+			sameList(unique([...boxes]), unique(whole.boxes.filter((id) => !wholeGroups.has(id)))) &&
+			sameList(unique([...groups]), unique(whole.groups)) &&
+			sameList(arrowKeys(arrows), arrowKeys(whole.arrows)),
+	};
+};
+
+/** A sequence participant's id: `participant U as User`, `actor "Long name" as L`, `participant A@{ ... }`. */
+const columnOf = (statement: string): string | undefined => {
+	const match = /^(?:create\s+)?(?:participant|actor)\s+(.+?)(?:\s+as\s|\s*@\{|\s*$)/.exec(
+		statement,
+	);
+
+	const id = match?.[1]?.trim();
+
+	return id === undefined ? undefined : id.replace(/^"(.*)"$/, "$1");
+};
+
+/** A message that turns an activation on or off with `+` or `-` makes a row of its own, after its own. */
+const ACTIVATING = /(?:->>|-->>|->|-->|-x|--x|-\)|--\))[+-]/;
+
+/** The statements of a sequence diagram that are rows, by what Mermaid's db keeps of each. */
+const rowsIn = (source: string, statements: ReadonlyArray<Statement>): ReadonlyArray<number> => {
+	const counts = statements.map((each, index): number => {
+		if (!declaring(each)) {
+			return 0;
+		}
+
+		const body = textAt(source, each);
+
+		if (each.kind === "open" || each.kind === "close") {
+			const opener = each.kind === "open" ? each : statements[each.parent ?? -1];
+
+			return opener !== undefined && /^box(\s|$)/.test(textAt(source, opener)) ? 0 : 1;
+		}
+
+		if (each.kind === "divider") {
+			return 1;
+		}
+
+		if (
+			/^(participant|actor|create|destroy|title|accTitle|accDescr|link|links|properties|details)\b/.test(
+				body,
+			)
+		) {
+			return 0;
+		}
+
+		if (index === -1) {
+			return 0;
+		}
+
+		return ACTIVATING.test(body) ? 2 : 1;
+	});
+
+	return counts;
+};
+
+const attributeSequence = (
+	source: string,
+	statements: ReadonlyArray<Statement>,
+	whole: SequenceFacts,
+): Attributed => {
+	const counts = rowsIn(source, statements);
+	const columns = new Set<string>();
+	const implied = new Set<string>();
+	let nth = 0;
+
+	const result = statements.map((each, index): Statement => {
+		const rows = counts[index] ?? 0;
+
+		if (rows === 0) {
+			const id = declaring(each) ? columnOf(textAt(source, each)) : undefined;
+
+			if (id === undefined) {
+				return each;
+			}
+
+			columns.add(id);
+
+			return withDeclares(each, [{ kind: "column", id }]);
+		}
+
+		const parts: Array<Part> = [];
+
+		for (let extra = 0; extra < rows; extra += 1) {
+			const row = whole.rows[nth + extra];
+
+			parts.push({ kind: "row", nth: nth + extra });
+
+			for (const id of [row?.from, row?.to]) {
+				if (Predicate.isString(id)) {
+					implied.add(id);
+				}
+			}
+		}
+
+		nth += rows;
+
+		return withDeclares(each, parts);
+	});
+
+	return {
+		statements: result,
+		whole:
+			nth === whole.rows.length &&
+			[...columns].every((id) => whole.columns.includes(id)) &&
+			whole.columns.every((id) => columns.has(id) || implied.has(id)),
+	};
+};
+
+/** Statements a gantt chart's db holds no task for. */
+const GANTT_SETTING =
+	/^(title|dateFormat|axisFormat|tickInterval|todayMarker|excludes|includes|weekday|weekend|inclusiveEndDates|topAxis|section|click|accTitle|accDescr|displayMode|vert)(\s|:|$)/;
+
+const attributeGantt = (
+	source: string,
+	statements: ReadonlyArray<Statement>,
+	whole: GanttFacts,
+): Attributed => {
+	let nth = 0;
+
+	const result = statements.map((each): Statement => {
+		const body = textAt(source, each);
+
+		if (
+			!declaring(each) ||
+			each.kind !== "statement" ||
+			GANTT_SETTING.test(body) ||
+			!body.includes(":")
+		) {
+			return each;
+		}
+
+		const id = whole.tasks[nth];
+
+		nth += 1;
+
+		return id === undefined ? each : withDeclares(each, [{ kind: "task", id }]);
+	});
+
+	return { statements: result, whole: nth === whole.tasks.length };
+};
+
+const attributeChart = (
+	source: string,
+	type: string,
+	statements: ReadonlyArray<Statement>,
+	whole: ChartFacts,
+): Attributed => {
+	const row = CHARTS.get(type)?.row;
+	let nth = 0;
+
+	const result = statements.map((each): Statement => {
+		if (
+			row === undefined ||
+			!declaring(each) ||
+			each.kind !== "statement" ||
+			!row.test(textAt(source, each))
+		) {
+			return each;
+		}
+
+		nth += 1;
+
+		return withDeclares(each, [{ kind: "row", nth: nth - 1 }]);
+	});
+
+	return { statements: result, whole: row !== undefined && nth === whole.rows };
+};
+
+/**
+ * A diagram's source cut into statements (`cut`), and what each declares: for the canvas types, by
+ * Mermaid's own parse of the statement alone under the header (a statement in a block is read alone, and
+ * belongs to its block); for rows and tasks, by order. `whole` says that what they declare together is
+ * what the parse of the whole source gives: a source it is false for is edited as text only.
+ */
+export const statementMap = async (source: string, type: string): Promise<StatementMap> => {
+	const family = familyOf(type);
+	const statements = cut(source, family);
+	const facts = await factsFrom(source, family);
+
+	if (facts === undefined) {
+		return { type, statements, whole: false };
+	}
+
+	switch (facts.family) {
+		case "canvas":
+			return { type, ...(await attributeCanvas(source, type, statements, facts.value)) };
+		case "sequence":
+			return { type, ...attributeSequence(source, statements, facts.value) };
+		case "gantt":
+			return { type, ...attributeGantt(source, statements, facts.value) };
+		case "chart":
+			return { type, ...attributeChart(source, type, statements, facts.value) };
+		case "source":
+			return { type, statements, whole: true };
+	}
+};
+
+/** What the statement at `offset` declares. */
+export const partsAt = (map: StatementMap, offset: number): Array<Part> => {
+	const found = map.statements.find((each) => each.from <= offset && offset <= each.to);
+
+	return found === undefined ? [] : [...found.declares];
+};
+
+const samePart = (a: Part, b: Part): boolean => {
+	switch (a.kind) {
+		case "box":
+		case "group":
+		case "column":
+		case "task":
+			return b.kind === a.kind && b.id === a.id;
+		case "arrow":
+			return b.kind === "arrow" && b.from === a.from && b.to === a.to && b.nth === a.nth;
+		case "row":
+			return b.kind === "row" && b.nth === a.nth;
+		case "cell":
+			return b.kind === "cell" && b.row === a.row && b.column === a.column;
+	}
+};
+
+/** The statements that declare a part (a cell's, those of its row), in source order. */
+export const statementsOf = (map: StatementMap, part: Part): Array<Statement> => {
+	const wanted: Part = part.kind === "cell" ? { kind: "row", nth: part.row } : part;
+
+	return map.statements.filter((each) =>
+		each.declares.some((declared) => samePart(declared, wanted)),
+	);
+};
