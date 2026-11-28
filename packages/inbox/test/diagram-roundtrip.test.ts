@@ -269,9 +269,20 @@ const spliced = (source: string, statement: Statement, text: string): string =>
 	`${source.slice(0, statement.from)}${text}${source.slice(statement.to)}`;
 
 /** Each statement and each part it declares; a close declares what its open does, so it is left out. */
+/**
+ * A state's concurrent region (`Active/region-2`): its block's open and its dividers declare it, and
+ * no writer prints one, since a region is the lines between two dividers.
+ */
+const REGION = /\/region-\d+$/;
+
+/** Each part a statement declares, with the statement, but a state's regions. */
 const declared = (map: StatementMap) =>
 	map.statements.flatMap((statement) =>
-		statement.kind === "close" ? [] : statement.declares.map((part) => [statement, part] as const),
+		statement.kind === "close"
+			? []
+			: statement.declares.flatMap((part) =>
+					part.kind === "group" && REGION.test(part.id) ? [] : [[statement, part] as const],
+				),
 	);
 
 const boxOf = (model: CanvasModel, id: string): Box => {
@@ -316,10 +327,11 @@ const indexIn = (statement: Statement, from: string, to: string, nth: number): n
 const GENERATED = /^subGraph\d+$/;
 
 /** A group's id where the source gives one, else its name: ids Mermaid makes up compare by name. */
+/** A group as it compares: by name where Mermaid made its id up, and a state's region as its state. */
 const groupKey = (model: CanvasModel, id: string | undefined): string | undefined =>
 	id !== undefined && GENERATED.test(id)
 		? `named ${model.groups.find((group) => group.id === id)?.name ?? ""}`
-		: id;
+		: id?.replace(REGION, "");
 
 const keyedBox = (model: CanvasModel, box: Box | undefined) =>
 	box === undefined ? undefined : { ...box, group: groupKey(model, box.group) };
@@ -337,7 +349,11 @@ const ancestors = (model: CanvasModel, id: string | undefined): ReadonlyArray<Gr
 	while (at !== undefined) {
 		const group = groupOf(model, at);
 
-		found.unshift(group);
+		// A region is no block of its own: what is in it is in its state's block.
+		if (!REGION.test(group.id)) {
+			found.unshift(group);
+		}
+
 		at = group.parent;
 	}
 
@@ -375,12 +391,12 @@ const readUnder = (read: Read, body: string): Promise<CanvasModel> =>
  */
 const insideOf = (read: Read, group: Group): ReadonlyArray<string> => [
 	...read.model.boxes.flatMap((box) =>
-		box.group === group.id
+		box.group?.replace(REGION, "") === group.id
 			? [read.writer.mention(box.id) ?? read.writer.writeStatement({ kind: "box", box }, "")]
 			: [],
 	),
 	...read.model.groups.flatMap((each) =>
-		each.parent === group.id
+		!REGION.test(each.id) && each.parent?.replace(REGION, "") === group.id
 			? [
 					read.writer.writeStatement(
 						{ kind: "group", group: each, inside: insideOf(read, each) },
@@ -730,11 +746,6 @@ interface SpanEdit {
 	readonly becomes: string;
 	/** What the model holds no field for, which must still be in the source after the edit. */
 	readonly kept: ReadonlyArray<string>;
-	/**
-	 * A source the statement map can't account for in full: no statement declares a state's regions,
-	 * an edge's `@{}` reads alone as a box, and an architecture edge with a title as no edge.
-	 */
-	readonly partial?: true;
 }
 
 /** An edit of a box: `change` gives the box after it. */
@@ -929,7 +940,6 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 		edit: relabelArrow("a", "b", "retry"),
 		becomes: "a e1@-->|retry| b",
 		kept: ["e1@-->", "e1@{ animate: true }", "linkStyle 0 stroke:#f00"],
-		partial: true,
 	},
 	{
 		name: "flowchart: restroking an edge keeps its id and its label",
@@ -938,7 +948,6 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 		edit: restroke("a", "b", "dotted", "arrow_point"),
 		becomes: "a e1@-.->|go| b",
 		kept: ["e1@", "|go|"],
-		partial: true,
 	},
 	{
 		name: "flowchart: restroking an edge written round its text",
@@ -1123,7 +1132,6 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 		edit: renameBox("A", "Waiting (6)"),
 		becomes: 'state "Waiting (6)" as A',
 		kept: ["    --\n"],
-		partial: true,
 	},
 	{
 		name: "er: cardinalities written as words",
@@ -1161,7 +1169,6 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 		edit: relabelArrow("a", "b", "apply (6)"),
 		becomes: 'a:R -["apply (6)"]-> L:b',
 		kept: ["a:R -[", "]-> L:b"],
-		partial: true,
 	},
 	{
 		name: "architecture: an edge's sides and a group's edge",
@@ -1293,7 +1300,6 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 		edit: relabelArrow("a", "b", "retry, then give up"),
 		becomes: "a e1@-->|retry, then give up| b",
 		kept: ["e1@{ curve: linear }"],
-		partial: true,
 	},
 	{
 		name: "flowchart: a title-only subgraph renamed to one word keeps its id",
@@ -1493,7 +1499,7 @@ describe("an edit to a statement the source has changes only the span it edits",
 	it.each(SPAN_EDITS.map((each) => [each.name, each] as const))(
 		"%s",
 		async (_name, each) => {
-			const read = await readAll(each.source, each.partial !== true);
+			const read = await readAll(each.source);
 
 			const statement = read.map.statements.find(
 				(found) => textOf(each.source, found) === each.statement,

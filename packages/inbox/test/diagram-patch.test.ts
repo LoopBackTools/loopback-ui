@@ -1,0 +1,2252 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Change, DiagramPosition } from "@loopbacktools/client";
+import { Predicate } from "effect";
+import { describe, expect, it } from "vitest";
+import { read } from "../src/diagram/mermaid.ts";
+import { sameDiagram } from "../src/diagram/model.ts";
+import type {
+	Box,
+	CanvasModel,
+	ChartModel,
+	DiagramModel,
+	GanttModel,
+	SequenceModel,
+} from "../src/diagram/model.ts";
+import { applyChanges, inclusiveEndDates, newBoxId, patch } from "../src/diagram/patch.ts";
+import type { DiagramEdit } from "../src/diagram/patch.ts";
+import { statementMap } from "../src/diagram/statements.ts";
+import { edited } from "./diagram-edited.ts";
+import type { Before } from "./diagram-edited.ts";
+
+const corpus = (name: string): string =>
+	readFileSync(join(import.meta.dirname, "diagram-corpus", name), "utf8");
+
+const modelOf = async (source: string): Promise<DiagramModel> => {
+	const answer = await read(source);
+
+	if (!answer.ok) {
+		throw new Error(`Mermaid refused it, line ${answer.line}: ${answer.message}\n${source}`);
+	}
+
+	return answer.value;
+};
+
+const beforeOf = async (source: string): Promise<Before> => {
+	const model = await modelOf(source);
+	const map = await statementMap(source, "type" in model ? model.type : model.family);
+
+	expect(map.whole, source).toBe(true);
+
+	return { source, map, model };
+};
+
+/** The lines of the source a change rewrites or takes away, as they were: a line only added to is none. */
+const touchedLines = (source: string, changes: ReadonlyArray<Change>): Array<string> => {
+	const lines: Array<{ text: string; from: number; to: number }> = [];
+	let from = 0;
+
+	for (const text of source.split("\n")) {
+		lines.push({ text, from, to: from + text.length });
+		from += text.length + 1;
+	}
+
+	// A line is touched where a change takes away or rewrites any of its text, or the line itself.
+	const hit = (line: { readonly from: number; readonly to: number }) =>
+		changes.some((change) => {
+			if (change.from === change.to) {
+				return change.from > line.from && change.from < line.to;
+			}
+
+			const start = Math.max(change.from, line.from);
+			const end = Math.min(change.to, line.to + 1);
+
+			return start < end && (start < line.to || line.from === line.to);
+		});
+
+	return lines.flatMap((line) => (hit(line) ? [line.text.trim()] : []));
+};
+
+interface Checked {
+	readonly after: string;
+	readonly says: string;
+	readonly move: boolean;
+	readonly model: DiagramModel;
+	readonly touched: ReadonlyArray<string>;
+}
+
+/**
+ * An edit patched into a source and held to spec §4.5's rule 2: Mermaid's parse of the patched
+ * source is the editor's model after the edit (`edited`).
+ */
+const check = async (
+	source: string,
+	make: (model: DiagramModel) => DiagramEdit,
+	drawn?: ReadonlyMap<string, DiagramPosition>,
+): Promise<Checked> => {
+	const before = await beforeOf(source);
+	const edit = make(before.model);
+	const result = patch(source, before.map, edit, drawn);
+
+	if ("refused" in result) {
+		throw new Error(`Refused: ${result.refused}\n${source}`);
+	}
+
+	const after = applyChanges(source, result.changes);
+	const model = await modelOf(after);
+	const expected = edited(before, edit);
+
+	expect(
+		sameDiagram(model, expected),
+		`rule 2:\n${after}\nread ${JSON.stringify(model)}\nexpected ${JSON.stringify(expected)}`,
+	).toBe(true);
+	expect(result.says.length).toBeLessThanOrEqual(140);
+
+	return {
+		after,
+		says: result.says,
+		move: result.move,
+		model,
+		touched: touchedLines(source, result.changes),
+	};
+};
+
+const refusal = async (
+	source: string,
+	make: (model: DiagramModel) => DiagramEdit,
+): Promise<string> => {
+	const before = await beforeOf(source);
+	const result = patch(source, before.map, make(before.model));
+
+	return "refused" in result ? result.refused : "";
+};
+
+const canvas = (model: DiagramModel): CanvasModel => {
+	if (model.family !== "canvas") {
+		throw new Error(`A ${model.family} model.`);
+	}
+
+	return model;
+};
+
+const sequence = (model: DiagramModel): SequenceModel => {
+	if (model.family !== "sequence") {
+		throw new Error(`A ${model.family} model.`);
+	}
+
+	return model;
+};
+
+const gantt = (model: DiagramModel): GanttModel => {
+	if (model.family !== "gantt") {
+		throw new Error(`A ${model.family} model.`);
+	}
+
+	return model;
+};
+
+const chart = (model: DiagramModel): ChartModel => {
+	if (model.family !== "chart") {
+		throw new Error(`A ${model.family} model.`);
+	}
+
+	return model;
+};
+
+/** A box like one the model has, as an editor adds one: its outline, icon and kind, named anew. */
+const like = (
+	model: CanvasModel,
+	id: string,
+	name: string,
+	extra: Partial<Box> = {},
+): Omit<Box, "id"> => {
+	const found = model.boxes.find((box) => box.id === id);
+
+	if (found === undefined) {
+		throw new Error(`No box ${id}.`);
+	}
+
+	const { id: _id, group: _group, second: _second, ...rest } = found;
+
+	return { ...rest, lines: [], name, ...extra };
+};
+
+/** Every canvas row of spec §4.3, one case each, on one source a type. */
+interface CanvasCase {
+	readonly name: string;
+	readonly edit: (model: CanvasModel) => DiagramEdit;
+	/** The source's lines the edit rewrites or takes away, trimmed: every other line stays byte for byte. */
+	readonly touches: ReadonlyArray<string>;
+	/** What the patched source holds. */
+	readonly holds?: ReadonlyArray<string>;
+}
+
+const runCases = (source: string, cases: ReadonlyArray<CanvasCase>) => {
+	it.each(cases.map((each) => [each.name, each] as const))(
+		"%s",
+		async (_name, each) => {
+			const done = await check(source, (model) => each.edit(canvas(model)));
+
+			expect(done.touched).toEqual(each.touches);
+
+			for (const text of each.holds ?? []) {
+				expect(done.after).toContain(text);
+			}
+		},
+		30_000,
+	);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Board 1, the spec's golden.
+// ---------------------------------------------------------------------------------------------
+
+const BOARD_1 = [
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	'  retries["RETRIES<br>Queue · 2s → 64s"]',
+	'  retrier["retrier<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger",
+	"  webhooks -->|on failure| retries",
+	"  retries --> retrier",
+	"  retrier -.->|retry apply| ledger",
+	"  retrier -->|after 6 attempts| dead_letters",
+	"",
+].join("\n");
+
+/** Spec §5.4's golden: board 1 as the person left it, the 692 bytes the agent reads. */
+const BOARD_1_EDITED = [
+	"---",
+	"positions:",
+	"  stripe: [0, 170]",
+	"  webhooks: [250, 170]",
+	"  ledger: [500, 0]",
+	"  retries: [500, 170]",
+	"  retrier: [750, 170]",
+	"  dead_letters: [750, 350]",
+	"  alert_on_call: [500, 350]",
+	"---",
+	"flowchart LR",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	'  retries["RETRIES<br>Queue · 2s → 64s"]',
+	'  retrier["retrier<br>Worker"]',
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]',
+	'  alert_on_call["Alert on-call<br>Slack #billing-ops"]',
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger",
+	"  webhooks -->|on failure| retries",
+	"  retries --> retrier",
+	"  retrier -.->|retry apply| ledger",
+	"  retrier -->|after 6 attempts| dead_letters",
+	"  dead_letters --> alert_on_call",
+	"",
+].join("\n");
+
+const DRAWN_1 = new Map<string, DiagramPosition>([
+	["stripe", { x: 0, y: 170 }],
+	["webhooks", { x: 250, y: 170 }],
+	["ledger", { x: 500, y: 0 }],
+	["retries", { x: 500, y: 170 }],
+	["retrier", { x: 750, y: 170 }],
+	["dead_letters", { x: 750, y: 350 }],
+]);
+
+describe("board 1, edited as spec §5.4 shows", () => {
+	it("is the golden, byte for byte: a box added where it was dropped, then an arrow to it", async () => {
+		const first = await check(
+			BOARD_1,
+			(model) => ({
+				kind: "add-box",
+				model: canvas(model),
+				box: like(canvas(model), "stripe", "Alert on-call", { second: "Slack #billing-ops" }),
+				at: { x: 500, y: 350 },
+			}),
+			DRAWN_1,
+		);
+
+		expect(first.says).toBe("added box Alert on-call");
+		expect(first.move).toBe(false);
+
+		const second = await check(first.after, (model) => ({
+			kind: "connect",
+			model: canvas(model),
+			arrow: { from: "dead_letters", to: "alert_on_call", stroke: "normal", kind: "arrow_point" },
+		}));
+
+		expect(second.after).toBe(BOARD_1_EDITED);
+		expect(Buffer.byteLength(second.after)).toBe(692);
+		expect(second.touched).toEqual([]);
+	});
+
+	it('quotes a new box\'s label where Mermaid needs it: "Retry (6)"', async () => {
+		const done = await check(BOARD_1, (model) => ({
+			kind: "add-box",
+			model: canvas(model),
+			box: like(canvas(model), "stripe", "Retry (6)"),
+		}));
+
+		expect(done.after).toContain('  retry_6["Retry (6)"]\n');
+		expect(done.touched).toEqual([]);
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// New ids.
+// ---------------------------------------------------------------------------------------------
+
+describe("a new box's id", () => {
+	it("is its label as a slug, made unique: alert_on_call, then alert_on_call_2", async () => {
+		const add = (model: DiagramModel): DiagramEdit => ({
+			kind: "add-box",
+			model: canvas(model),
+			box: like(canvas(model), "stripe", "Alert on-call"),
+		});
+
+		const first = await check(BOARD_1, add);
+		const second = await check(first.after, add);
+
+		expect(
+			canvas(second.model)
+				.boxes.map((box) => box.id)
+				.slice(-2),
+		).toEqual(["alert_on_call", "alert_on_call_2"]);
+	});
+
+	it("takes no id a positions line from an earlier round gives", async () => {
+		const source = `---\npositions:\n  alert_on_call: [10, 10]\n---\n${BOARD_1}`;
+		const model = canvas(await modelOf(source));
+
+		expect(newBoxId(source, model, "Alert on-call")).toBe("alert_on_call_2");
+
+		const done = await check(source, (each) => ({
+			kind: "add-box",
+			model: canvas(each),
+			box: like(canvas(each), "stripe", "Alert on-call"),
+		}));
+
+		expect(canvas(done.model).boxes.some((box) => box.id === "alert_on_call_2")).toBe(true);
+	});
+
+	it("takes no id the type's grammar reads as a keyword: a box named End is end_2", async () => {
+		const done = await check(BOARD_1, (model) => ({
+			kind: "add-box",
+			model: canvas(model),
+			box: like(canvas(model), "stripe", "End"),
+		}));
+
+		expect(done.after).toContain('  end_2["End"]\n');
+		expect(newBoxId(BOARD_1, canvas(await modelOf(BOARD_1)), "subgraph")).toBe("subgraph_2");
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// The canvas types, every row of §4.3.
+// ---------------------------------------------------------------------------------------------
+
+const FLOW = [
+	"flowchart LR",
+	"  %% the agent's own comment",
+	'  stripe["Stripe<br>Outside"]',
+	'  webhooks["webhooks<br>Worker"]',
+	'  ledger[("LEDGER<br>D1 database")]',
+	"  subgraph billing [Billing Worker]",
+	'    retrier["retrier<br>Worker"]',
+	"    dead[DEAD]",
+	"  end",
+	"  stripe -->|POST| webhooks",
+	"  webhooks -->|apply| ledger & retrier",
+	"  retrier --> dead",
+	"  retrier -.->|retry| ledger --> audit",
+	"  classDef store fill:#1c1d22",
+	"  class ledger,dead store",
+	"  style stripe fill:#f96",
+	'  click webhooks "https://example.com"',
+	"  linkStyle 0 stroke:#0a0",
+	"  linkStyle 3,5 stroke:#f00",
+	"",
+].join("\n");
+
+describe("a flowchart", () => {
+	runCases(FLOW, [
+		{
+			name: "adds a box after the last box statement, at its indent",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "stripe", "Alert on-call", { second: "Slack #billing-ops" }),
+			}),
+			touches: [],
+			holds: [
+				'  ledger[("LEDGER<br>D1 database")]\n  alert_on_call["Alert on-call<br>Slack #billing-ops"]\n',
+			],
+		},
+		{
+			name: "adds a box in the group it is dropped in, in its block",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "dead", "Backoff", { group: "billing" }),
+			}),
+			touches: [],
+			holds: ['    dead[DEAD]\n    backoff["Backoff"]\n  end'],
+		},
+		{
+			name: "renames a box in the statement that gives its label, its second line kept",
+			edit: (model) => ({
+				kind: "rename-box",
+				model,
+				id: "ledger",
+				name: "BOOKS",
+				second: "D1 database",
+			}),
+			touches: ['ledger[("LEDGER<br>D1 database")]'],
+			holds: ['  ledger[("BOOKS<br>D1 database")]'],
+		},
+		{
+			name: "changes a box's second line",
+			edit: (model) => ({
+				kind: "rename-box",
+				model,
+				id: "webhooks",
+				name: "webhooks",
+				second: "Queue consumer",
+			}),
+			touches: ['webhooks["webhooks<br>Worker"]'],
+			holds: ['  webhooks["webhooks<br>Queue consumer"]'],
+		},
+		{
+			name: "gives a box no statement labels its label at its first mention",
+			edit: (model) => ({ kind: "rename-box", model, id: "audit", name: "Audit log" }),
+			touches: ["retrier -.->|retry| ledger --> audit"],
+			holds: ['  retrier -.->|retry| ledger --> audit["Audit log"]'],
+		},
+		{
+			name: "duplicates a box with a new id, after the last box statement",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "ledger" }),
+			touches: [],
+			holds: ['  ledger_2[("LEDGER<br>D1 database")]\n'],
+		},
+		{
+			name: "deletes a box from every statement: its arrows, a chain's links, an & list, its class and its linkStyle",
+			edit: (model) => ({ kind: "delete-box", model, id: "retrier" }),
+			touches: [
+				'retrier["retrier<br>Worker"]',
+				"webhooks -->|apply| ledger & retrier",
+				"retrier --> dead",
+				"retrier -.->|retry| ledger --> audit",
+				"linkStyle 3,5 stroke:#f00",
+			],
+			holds: [
+				"  webhooks -->|apply| ledger\n",
+				"  ledger --> audit\n",
+				"  linkStyle 2 stroke:#f00\n",
+			],
+		},
+		{
+			name: "deletes a box from its style and its class list, renumbering the linkStyle lines after its arrows",
+			edit: (model) => ({ kind: "delete-box", model, id: "stripe" }),
+			touches: [
+				'stripe["Stripe<br>Outside"]',
+				"stripe -->|POST| webhooks",
+				"style stripe fill:#f96",
+				"linkStyle 0 stroke:#0a0",
+				"linkStyle 3,5 stroke:#f00",
+			],
+			holds: ["  linkStyle 2,4 stroke:#f00\n"],
+		},
+		{
+			name: "deletes a box from a class list that keeps the others",
+			edit: (model) => ({ kind: "delete-box", model, id: "dead" }),
+			touches: [
+				"dead[DEAD]",
+				"retrier --> dead",
+				"class ledger,dead store",
+				"linkStyle 3,5 stroke:#f00",
+			],
+			holds: ["  class ledger store\n", "  linkStyle 4 stroke:#f00\n"],
+		},
+		{
+			name: "groups boxes in a new block after the last statement",
+			edit: (model) => ({ kind: "group", model, ids: ["stripe", "webhooks"], name: "Edge" }),
+			touches: [],
+			holds: [
+				"  linkStyle 3,5 stroke:#f00\n  subgraph edge [Edge]\n    stripe\n    webhooks\n  end\n",
+			],
+		},
+		{
+			name: "ungroups, the block's lines going and what was in it kept",
+			edit: (model) => ({ kind: "ungroup", model, id: "billing" }),
+			touches: ["subgraph billing [Billing Worker]", "end"],
+		},
+		{
+			name: "moves a box into a group: the block gains a line naming it",
+			edit: (model) => ({ kind: "regroup", model, id: "stripe", group: "billing" }),
+			touches: [],
+			holds: ["    dead[DEAD]\n    stripe\n  end"],
+		},
+		{
+			name: "moves a box out of a group: the block loses its line",
+			edit: (model) => ({ kind: "regroup", model, id: "dead" }),
+			touches: ["dead[DEAD]"],
+			holds: ["  end\n  dead[DEAD]\n"],
+		},
+		{
+			name: "connects two boxes after the last arrow",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: { from: "stripe", to: "ledger", stroke: "normal", kind: "arrow_point" },
+			}),
+			touches: [],
+			holds: ["  retrier -.->|retry| ledger --> audit\n  stripe --> ledger\n"],
+		},
+		{
+			name: "relabels an arrow in its statement",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "stripe", to: "webhooks", nth: 0 },
+				label: "POST /hook",
+			}),
+			touches: ["stripe -->|POST| webhooks"],
+			holds: ['  stripe -->|"POST /hook"| webhooks\n'],
+		},
+		{
+			name: "relabels an arrow of an & list, the list printed an arrow a line",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "webhooks", to: "ledger", nth: 0 },
+				label: "pays in",
+			}),
+			touches: ["webhooks -->|apply| ledger & retrier"],
+			holds: ["  webhooks -->|pays in| ledger\n  webhooks -->|apply| retrier\n"],
+		},
+		{
+			name: "takes an arrow's label away",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "stripe", to: "webhooks", nth: 0 },
+			}),
+			touches: ["stripe -->|POST| webhooks"],
+			holds: ["  stripe --> webhooks\n"],
+		},
+		{
+			name: "deletes an arrow, its linkStyle going and those after it renumbered",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "retrier", to: "dead", nth: 0 },
+			}),
+			touches: ["retrier --> dead", "linkStyle 3,5 stroke:#f00"],
+			holds: ["  linkStyle 4 stroke:#f00\n"],
+		},
+		{
+			name: "moves an arrow's end: it leaves its statement and joins its new ends last",
+			edit: (model) => ({
+				kind: "reconnect",
+				model,
+				arrow: { from: "stripe", to: "webhooks", nth: 0 },
+				from: "stripe",
+				to: "ledger",
+			}),
+			touches: [
+				"stripe -->|POST| webhooks",
+				"linkStyle 0 stroke:#0a0",
+				"linkStyle 3,5 stroke:#f00",
+			],
+			holds: ["  stripe -->|POST| ledger\n", "  linkStyle 2,4 stroke:#f00\n"],
+		},
+	]);
+
+	it("moves a box's line in positions only, and says so", async () => {
+		const source = `---\npositions:\n  stripe: [0, 170]\n  webhooks: [250, 170]\n---\n${FLOW}`;
+
+		const done = await check(source, (model) => ({
+			kind: "move-boxes",
+			model: canvas(model),
+			moved: new Map([["webhooks", { x: 260, y: 190 }]]),
+		}));
+
+		expect(done.touched).toEqual(["webhooks: [250, 170]"]);
+		expect(done.after).toContain("  webhooks: [260, 190]\n");
+		expect(done.move).toBe(true);
+		expect(done.says).toBe("moved box webhooks");
+	});
+
+	it("duplicates a box 24 down and right of where the original sits", async () => {
+		const source = `---\npositions:\n  stripe: [0, 170]\n---\n${FLOW}`;
+
+		const done = await check(source, (model) => ({
+			kind: "duplicate-box",
+			model: canvas(model),
+			id: "stripe",
+		}));
+
+		expect(done.after).toContain("  stripe: [0, 170]\n  stripe_2: [24, 194]\n---");
+	});
+});
+
+describe("a flowchart's subgraphs that give only a title (amendment 19)", () => {
+	it("keep their ids when a subgraph is added before two of them", async () => {
+		const source = [
+			"flowchart LR",
+			"  subgraph outer [Outer]",
+			"    a",
+			"    b",
+			"  end",
+			"  subgraph Billing Area",
+			"    c",
+			"  end",
+			"  subgraph subGraph2 [Payments]",
+			"    d",
+			"  end",
+			"",
+		].join("\n");
+
+		const before = canvas(await modelOf(source));
+
+		expect(before.groups.map((group) => group.id).sort()).toEqual([
+			"outer",
+			"subGraph1",
+			"subGraph2",
+		]);
+
+		const done = await check(source, (model) => ({
+			kind: "group",
+			model: canvas(model),
+			ids: ["a"],
+			name: "Inner",
+		}));
+
+		expect(
+			canvas(done.model)
+				.groups.map((group) => group.id)
+				.sort(),
+		).toEqual(["inner", "outer", "subGraph1", "subGraph2"]);
+		expect(done.touched).toEqual(["subgraph Billing Area"]);
+		expect(done.after).toContain('  subgraph subGraph1 ["Billing Area"]\n');
+	});
+
+	it("keep their ids when a subgraph before them is taken away", async () => {
+		const source = [
+			"flowchart LR",
+			"  subgraph first [First]",
+			"    a",
+			"  end",
+			"  subgraph Billing Area",
+			"    c",
+			"  end",
+			"  subgraph subGraph1 [Payments]",
+			"    d",
+			"  end",
+			"",
+		].join("\n");
+
+		// The written subGraph1 and the generated one collide: the source is one Mermaid reads with two
+		// groups of one id, so take a source without the collision.
+		const clean = source.replace("subGraph1 [Payments]", "payments [Payments]");
+
+		const done = await check(clean, (model) => ({
+			kind: "ungroup",
+			model: canvas(model),
+			id: "first",
+		}));
+
+		expect(done.after).toContain('  subgraph subGraph1 ["Billing Area"]\n');
+	});
+});
+
+const CLASS = [
+	"classDiagram",
+	'  class Webhook["Web hook"] {',
+	"    +String id",
+	"    +apply() bool",
+	"  }",
+	"  class Ledger",
+	"  Ledger : +post(amount) void",
+	"  Webhook --> Ledger : apply",
+	"  Webhook <|-- RetriedWebhook",
+	"  Retrier ..> Ledger",
+	"  namespace Billing {",
+	"    class Retrier",
+	"    class Refunder",
+	"  }",
+	"  style Ledger fill:#f96",
+	'  cssClass "Ledger,Webhook" hot',
+	'  note for Ledger "keeps every payment"',
+	"",
+].join("\n");
+
+describe("a class diagram", () => {
+	runCases(CLASS, [
+		{
+			name: "adds a class after the last class statement",
+			edit: (model) => ({ kind: "add-box", model, box: like(model, "Ledger", "Refund") }),
+			touches: [],
+			holds: ['  Ledger : +post(amount) void\n  class refund["Refund"]\n'],
+		},
+		{
+			name: "adds a class in a namespace",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "Ledger", "Backoff", { group: "Billing" }),
+			}),
+			touches: [],
+			holds: ['    class Refunder\n    class backoff["Backoff"]\n  }'],
+		},
+		{
+			name: "renames a class in its label",
+			edit: (model) => ({ kind: "rename-box", model, id: "Webhook", name: "Hook (6)" }),
+			touches: ['class Webhook["Web hook"] {'],
+			holds: ['  class Webhook["Hook (6)"] {'],
+		},
+		{
+			name: "gives a class only a relation names a statement of its own for its label",
+			edit: (model) => ({ kind: "rename-box", model, id: "RetriedWebhook", name: "Retried" }),
+			touches: [],
+			holds: ['class RetriedWebhook["Retried"]'],
+		},
+		{
+			name: "duplicates a class with its members",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "Webhook" }),
+			touches: [],
+			holds: ['  class web_hook["Web hook"] {\n    +String id\n    +apply() bool\n  }'],
+		},
+		{
+			name: "deletes a class from its relations, its member lines, its style, its css class and its note",
+			edit: (model) => ({ kind: "delete-box", model, id: "Ledger" }),
+			touches: [
+				"class Ledger",
+				"Ledger : +post(amount) void",
+				"Webhook --> Ledger : apply",
+				"Retrier ..> Ledger",
+				"style Ledger fill:#f96",
+				'cssClass "Ledger,Webhook" hot',
+				'note for Ledger "keeps every payment"',
+			],
+			holds: ['  cssClass "Webhook" hot\n'],
+		},
+		{
+			name: "groups classes in a new namespace after the last statement",
+			edit: (model) => ({ kind: "group", model, ids: ["Ledger", "RetriedWebhook"], name: "Books" }),
+			touches: [],
+			holds: ["  namespace Books {\n    class Ledger\n    class RetriedWebhook\n  }\n"],
+		},
+		{
+			name: "ungroups a namespace",
+			edit: (model) => ({ kind: "ungroup", model, id: "Billing" }),
+			touches: ["namespace Billing {", "}"],
+		},
+		{
+			name: "moves a class into a namespace",
+			edit: (model) => ({ kind: "regroup", model, id: "Ledger", group: "Billing" }),
+			touches: [],
+			holds: ["    class Refunder\n    class Ledger\n  }"],
+		},
+		{
+			name: "moves a class out of a namespace",
+			edit: (model) => ({ kind: "regroup", model, id: "Retrier" }),
+			touches: ["class Retrier"],
+			holds: ["  }\n  class Retrier\n"],
+		},
+		{
+			name: "connects two classes after the last relation",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: { from: "Retrier", to: "Webhook", label: "retries", stroke: "normal", kind: "-->" },
+			}),
+			touches: [],
+			holds: ["  Retrier ..> Ledger\n  Retrier --> Webhook : retries\n"],
+		},
+		{
+			name: "relabels a relation",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "Webhook", to: "Ledger", nth: 0 },
+				label: "posts",
+			}),
+			touches: ["Webhook --> Ledger : apply"],
+			holds: ["  Webhook --> Ledger : posts\n"],
+		},
+		{
+			name: "deletes a relation",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "Webhook", to: "Ledger", nth: 0 },
+			}),
+			touches: ["Webhook --> Ledger : apply"],
+		},
+		{
+			name: "edits a class's members in its block",
+			edit: (model) => ({
+				kind: "edit-lines",
+				model,
+				id: "Webhook",
+				lines: ["+String id", "+int tries", "+apply() bool"],
+			}),
+			touches: ['class Webhook["Web hook"] {', "+String id", "+apply() bool", "}"],
+			holds: [
+				'  class Webhook["Web hook"] {\n    +String id\n    +int tries\n    +apply() bool\n  }',
+			],
+		},
+		{
+			name: "edits members written as lines of their own, in a block in their place",
+			edit: (model) => ({
+				kind: "edit-lines",
+				model,
+				id: "Ledger",
+				lines: ["+post(amount) void", "+void(id) void"],
+			}),
+			touches: ["class Ledger", "Ledger : +post(amount) void"],
+			holds: ["  class Ledger {\n    +post(amount) void\n    +void(id) void\n  }"],
+		},
+	]);
+});
+
+const STATE = [
+	"stateDiagram-v2",
+	"  [*] --> Received",
+	'  state "Waiting for retry" as Waiting',
+	"  Received --> Applied : apply",
+	"  Received --> Waiting : on failure",
+	"  state Retrying {",
+	"    [*] --> Attempt",
+	"    Attempt --> Backoff",
+	"  }",
+	"  Waiting --> Retrying",
+	"  Retrying --> DeadLetter : after 6 attempts",
+	"  Applied --> [*]",
+	"  Received : signed",
+	"  note right of Applied : done",
+	"  class DeadLetter bad",
+	"  classDef bad fill:#f00",
+	"",
+].join("\n");
+
+describe("a state diagram", () => {
+	runCases(STATE, [
+		{
+			name: "adds a state after the last state statement",
+			edit: (model) => ({ kind: "add-box", model, box: like(model, "Waiting", "Paused (6)") }),
+			touches: [],
+			holds: ['  Received : signed\n  state "Paused (6)" as paused_6\n'],
+		},
+		{
+			name: "adds a state in a composite state",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "Waiting", "Giving up", { group: "Retrying" }),
+			}),
+			touches: [],
+			holds: ['    Attempt --> Backoff\n    state "Giving up" as giving_up\n  }'],
+		},
+		{
+			name: 'renames a state in its `state "…" as`',
+			edit: (model) => ({ kind: "rename-box", model, id: "Waiting", name: "Held" }),
+			touches: ['state "Waiting for retry" as Waiting'],
+			holds: ['  state "Held" as Waiting\n'],
+		},
+		{
+			name: "gives a state only transitions name a statement of its own",
+			edit: (model) => ({ kind: "rename-box", model, id: "Applied", name: "Applied once" }),
+			touches: [],
+			holds: ['state "Applied once" as Applied'],
+		},
+		{
+			name: "duplicates a state with its descriptions",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "Waiting" }),
+			touches: [],
+			holds: ['state "Waiting for retry" as waiting_for_retry'],
+		},
+		{
+			name: "deletes a state from its transitions and its note",
+			edit: (model) => ({ kind: "delete-box", model, id: "Applied" }),
+			touches: ["Received --> Applied : apply", "Applied --> [*]", "note right of Applied : done"],
+		},
+		{
+			name: "deletes a state from its class line",
+			edit: (model) => ({ kind: "delete-box", model, id: "DeadLetter" }),
+			touches: ["Retrying --> DeadLetter : after 6 attempts", "class DeadLetter bad"],
+		},
+		{
+			name: "groups states in a new composite state",
+			edit: (model) => ({ kind: "group", model, ids: ["Applied", "DeadLetter"], name: "Done" }),
+			touches: [],
+			holds: ['  state "Done" as done {\n    Applied\n    DeadLetter\n  }\n'],
+		},
+		{
+			name: "moves a state into a composite state",
+			edit: (model) => ({ kind: "regroup", model, id: "DeadLetter", group: "Retrying" }),
+			touches: [],
+			holds: ["    Attempt --> Backoff\n    DeadLetter\n  }"],
+		},
+		{
+			name: "moves a state out of a composite state, with the transition that names it there",
+			edit: (model) => ({ kind: "regroup", model, id: "Backoff" }),
+			touches: ["Attempt --> Backoff"],
+			holds: ["  }\n  Attempt --> Backoff\n"],
+		},
+		{
+			name: "connects two states after the last transition",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: { from: "DeadLetter", to: "[*]", stroke: "normal", kind: "transition" },
+			}),
+			touches: [],
+			holds: ["  Applied --> [*]\n  DeadLetter --> [*]\n"],
+		},
+		{
+			name: "relabels a transition",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "Received", to: "Applied", nth: 0 },
+				label: "apply #1; once",
+			}),
+			touches: ["Received --> Applied : apply"],
+		},
+		{
+			name: "deletes a transition",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "Waiting", to: "Retrying", nth: 0 },
+			}),
+			touches: ["Waiting --> Retrying"],
+		},
+		{
+			name: "edits a state's further descriptions",
+			edit: (model) => ({
+				kind: "edit-lines",
+				model,
+				id: "Received",
+				lines: ["checked", "retried"],
+			}),
+			touches: [],
+			holds: ["  Received : signed\n  Received : checked\n  Received : retried\n"],
+		},
+	]);
+
+	it("keeps a composite state that transitions name, refusing to ungroup it", async () => {
+		expect(
+			await refusal(STATE, (model) => ({ kind: "ungroup", model: canvas(model), id: "Retrying" })),
+		).toMatch(/keeps its frame/);
+	});
+
+	it("ungroups a composite state no transition names", async () => {
+		const source =
+			"stateDiagram-v2\n  state Retrying {\n    Attempt --> Backoff\n  }\n  Received --> Attempt\n";
+
+		const done = await check(source, (model) => ({
+			kind: "ungroup",
+			model: canvas(model),
+			id: "Retrying",
+		}));
+
+		expect(done.touched).toEqual(["state Retrying {", "}"]);
+	});
+});
+
+const ER = [
+	"erDiagram",
+	"  CUSTOMER ||--o{ ORDER : places",
+	"  ORDER ||--|{ LINE_ITEM : contains",
+	"  CUSTOMER {",
+	"    string name",
+	"    string email PK",
+	"  }",
+	'  ORDER["Order"]',
+	"  style ORDER fill:#f96",
+	"",
+].join("\n");
+
+describe("an er diagram", () => {
+	runCases(ER, [
+		{
+			name: "adds an entity after the last entity statement",
+			edit: (model) => ({ kind: "add-box", model, box: like(model, "ORDER", "Refund") }),
+			touches: [],
+			holds: ['  ORDER["Order"]\n  refund["Refund"]\n'],
+		},
+		{
+			name: "renames an entity in its block's statement, an alias added",
+			edit: (model) => ({ kind: "rename-box", model, id: "CUSTOMER", name: "Customer (6)" }),
+			touches: ["CUSTOMER {"],
+			holds: ['  CUSTOMER["Customer (6)"] {\n'],
+		},
+		{
+			name: "gives an entity only relationships name a statement of its own",
+			edit: (model) => ({ kind: "rename-box", model, id: "LINE_ITEM", name: "Line item" }),
+			touches: [],
+			holds: ['LINE_ITEM["Line item"]'],
+		},
+		{
+			name: "duplicates an entity with its attributes",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "CUSTOMER" }),
+			touches: [],
+			holds: ['  customer["CUSTOMER"] {\n    string name\n    string email PK\n  }'],
+		},
+		{
+			name: "deletes an entity from its relationships, its alias and its style",
+			edit: (model) => ({ kind: "delete-box", model, id: "ORDER" }),
+			touches: [
+				"CUSTOMER ||--o{ ORDER : places",
+				"ORDER ||--|{ LINE_ITEM : contains",
+				'ORDER["Order"]',
+				"style ORDER fill:#f96",
+			],
+		},
+		{
+			name: "connects two entities after the last relationship",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: {
+					from: "CUSTOMER",
+					to: "LINE_ITEM",
+					label: "reviews",
+					stroke: "normal",
+					kind: "||--o{",
+				},
+			}),
+			touches: [],
+			holds: ['  ORDER ||--|{ LINE_ITEM : contains\n  CUSTOMER ||--o{ LINE_ITEM : "reviews"\n'],
+		},
+		{
+			name: "relabels a relationship",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "CUSTOMER", to: "ORDER", nth: 0 },
+				label: "to",
+			}),
+			touches: ["CUSTOMER ||--o{ ORDER : places"],
+			holds: ['  CUSTOMER ||--o{ ORDER : "to"\n'],
+		},
+		{
+			name: "deletes a relationship, an entity it alone named kept",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "ORDER", to: "LINE_ITEM", nth: 0 },
+			}),
+			touches: ["ORDER ||--|{ LINE_ITEM : contains"],
+			holds: ["  LINE_ITEM\n"],
+		},
+		{
+			name: "edits an entity's attributes in its block",
+			edit: (model) => ({
+				kind: "edit-lines",
+				model,
+				id: "CUSTOMER",
+				lines: ["string name", "string email PK", 'int age "in years"'],
+			}),
+			touches: ["CUSTOMER {", "string name", "string email PK", "}"],
+			holds: ['    int age "in years"\n'],
+		},
+	]);
+
+	it("refuses a group: er has none", async () => {
+		expect(
+			await refusal(ER, (model) => ({
+				kind: "group",
+				model: canvas(model),
+				ids: ["ORDER"],
+				name: "Sales",
+			})),
+		).toMatch(/no groups/);
+	});
+});
+
+const ARCHITECTURE = [
+	"architecture-beta",
+	"  group api(cloud)[Billing]",
+	"  service webhooks(server)[webhooks] in api",
+	"  service ledger(database)[LEDGER] in api",
+	"  service stripe(internet)[Stripe]",
+	"  junction hub in api",
+	"  stripe:R --> L:webhooks",
+	"  webhooks:R -[apply]-> L:ledger",
+	"  webhooks:B --> T:hub",
+	"",
+].join("\n");
+
+describe("an architecture diagram", () => {
+	runCases(ARCHITECTURE, [
+		{
+			name: "adds a service in a group after the last service",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "ledger", "Queue", { group: "api" }),
+			}),
+			touches: [],
+			holds: ["  junction hub in api\n  service queue(database)[Queue] in api\n"],
+		},
+		{
+			name: "renames a service",
+			edit: (model) => ({ kind: "rename-box", model, id: "ledger", name: "BOOKS" }),
+			touches: ["service ledger(database)[LEDGER] in api"],
+			holds: ["  service ledger(database)[BOOKS] in api\n"],
+		},
+		{
+			name: "duplicates a service",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "stripe" }),
+			touches: [],
+			holds: ["  service stripe_2(internet)[Stripe]\n"],
+		},
+		{
+			name: "deletes a service and its edges",
+			edit: (model) => ({ kind: "delete-box", model, id: "webhooks" }),
+			touches: [
+				"service webhooks(server)[webhooks] in api",
+				"stripe:R --> L:webhooks",
+				"webhooks:R -[apply]-> L:ledger",
+				"webhooks:B --> T:hub",
+			],
+		},
+		{
+			name: "groups a service in a new group",
+			edit: (model) => ({ kind: "group", model, ids: ["stripe"], name: "Outside" }),
+			touches: ["service stripe(internet)[Stripe]"],
+			holds: [
+				"  group api(cloud)[Billing]\n  group outside[Outside]\n",
+				"  service stripe(internet)[Stripe] in outside\n",
+			],
+		},
+		{
+			name: "ungroups, its services and junctions taken out of it",
+			edit: (model) => ({ kind: "ungroup", model, id: "api" }),
+			touches: [
+				"group api(cloud)[Billing]",
+				"service webhooks(server)[webhooks] in api",
+				"service ledger(database)[LEDGER] in api",
+				"junction hub in api",
+			],
+		},
+		{
+			name: "moves a service into a group",
+			edit: (model) => ({ kind: "regroup", model, id: "stripe", group: "api" }),
+			touches: ["service stripe(internet)[Stripe]"],
+			holds: ["  service stripe(internet)[Stripe] in api\n"],
+		},
+		{
+			name: "moves a service out of a group",
+			edit: (model) => ({ kind: "regroup", model, id: "ledger" }),
+			touches: ["service ledger(database)[LEDGER] in api"],
+			holds: ["  service ledger(database)[LEDGER]\n"],
+		},
+		{
+			name: "connects two services after the last edge",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: {
+					from: "stripe",
+					to: "ledger",
+					stroke: "normal",
+					kind: "-->",
+					sides: { from: "B", to: "T" },
+				},
+			}),
+			touches: [],
+			holds: ["  webhooks:B --> T:hub\n  stripe:B --> T:ledger\n"],
+		},
+		{
+			name: "relabels an edge with a title",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "webhooks", to: "ledger", nth: 0 },
+				label: "posts",
+			}),
+			touches: ["webhooks:R -[apply]-> L:ledger"],
+			holds: ["  webhooks:R -[posts]-> L:ledger\n"],
+		},
+		{
+			name: "deletes an edge",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "webhooks", to: "hub", nth: 0 },
+			}),
+			touches: ["webhooks:B --> T:hub"],
+		},
+	]);
+});
+
+const C4 = [
+	"C4Container",
+	"  title Billing",
+	'  Person(customer, "Customer", "Pays")',
+	'  System_Boundary(billing, "Billing") {',
+	'    Container(api, "API", "Hono", "Takes payments")',
+	'    Boundary(storage, "Storage") {',
+	'      ContainerDb(ledger, "LEDGER", "D1", "Keeps every payment")',
+	"    }",
+	"  }",
+	'  System_Ext(stripe, "Stripe", "Payments")',
+	'  Rel(customer, api, "Uses", "HTTPS")',
+	'  BiRel(stripe, api, "POSTs webhooks")',
+	'  Rel(api, ledger, "Applies")',
+	'  UpdateElementStyle(stripe, $bgColor="grey")',
+	'  UpdateRelStyle(stripe, api, $textColor="red")',
+	"",
+].join("\n");
+
+describe("a c4 diagram", () => {
+	runCases(C4, [
+		{
+			name: "adds an element in its boundary",
+			edit: (model) => ({
+				kind: "add-box",
+				model,
+				box: like(model, "api", "Queue", { lines: ["SQS"] }),
+			}),
+			touches: [],
+			holds: ['  System_Ext(stripe, "Stripe", "Payments")\n  Container(queue, "Queue", "SQS")\n'],
+		},
+		{
+			name: "renames an element and its description",
+			edit: (model) => ({
+				kind: "rename-box",
+				model,
+				id: "api",
+				name: "API (6)",
+				second: "Takes every payment",
+			}),
+			touches: ['Container(api, "API", "Hono", "Takes payments")'],
+			holds: ['    Container(api, "API (6)", "Hono", "Takes every payment")\n'],
+		},
+		{
+			name: "duplicates an element in its boundary",
+			edit: (model) => ({ kind: "duplicate-box", model, id: "ledger" }),
+			touches: [],
+			holds: ['      ContainerDb(ledger_2, "LEDGER", "D1", "Keeps every payment")\n'],
+		},
+		{
+			name: "deletes an element from its relations and its styles",
+			edit: (model) => ({ kind: "delete-box", model, id: "stripe" }),
+			touches: [
+				'System_Ext(stripe, "Stripe", "Payments")',
+				'BiRel(stripe, api, "POSTs webhooks")',
+				'UpdateElementStyle(stripe, $bgColor="grey")',
+				'UpdateRelStyle(stripe, api, $textColor="red")',
+			],
+		},
+		{
+			name: "groups an element in a new boundary, its statement moved into it",
+			edit: (model) => ({ kind: "group", model, ids: ["customer"], name: "People" }),
+			touches: ['Person(customer, "Customer", "Pays")'],
+			holds: ['  Boundary(people, "People") {\n    Person(customer, "Customer", "Pays")\n  }\n'],
+		},
+		{
+			name: "ungroups a boundary",
+			edit: (model) => ({ kind: "ungroup", model, id: "storage" }),
+			touches: ['Boundary(storage, "Storage") {', "}"],
+		},
+		{
+			name: "moves an element out of its boundary",
+			edit: (model) => ({ kind: "regroup", model, id: "api" }),
+			touches: ['Container(api, "API", "Hono", "Takes payments")'],
+			holds: ['  }\n  Container(api, "API", "Hono", "Takes payments")\n'],
+		},
+		{
+			name: "moves an element into a boundary",
+			edit: (model) => ({ kind: "regroup", model, id: "customer", group: "billing" }),
+			touches: ['Person(customer, "Customer", "Pays")'],
+			holds: ['    }\n    Person(customer, "Customer", "Pays")\n  }'],
+		},
+		{
+			name: "connects two elements after the last relation",
+			edit: (model) => ({
+				kind: "connect",
+				model,
+				arrow: { from: "customer", to: "ledger", label: "Reads", stroke: "normal", kind: "rel" },
+			}),
+			touches: [],
+			holds: ['  Rel(api, ledger, "Applies")\n  Rel(customer, ledger, "Reads")\n'],
+		},
+		{
+			name: "relabels a relation",
+			edit: (model) => ({
+				kind: "relabel-arrow",
+				model,
+				arrow: { from: "api", to: "ledger", nth: 0 },
+				label: "Writes",
+			}),
+			touches: ['Rel(api, ledger, "Applies")'],
+			holds: ['  Rel(api, ledger, "Writes")\n'],
+		},
+		{
+			name: "deletes a relation, and its style with it",
+			edit: (model) => ({
+				kind: "delete-arrow",
+				model,
+				arrow: { from: "stripe", to: "api", nth: 0 },
+			}),
+			touches: [
+				'BiRel(stripe, api, "POSTs webhooks")',
+				'UpdateRelStyle(stripe, api, $textColor="red")',
+			],
+		},
+		{
+			name: "edits an element's technology",
+			edit: (model) => ({ kind: "edit-lines", model, id: "api", lines: ["Hono on Workers"] }),
+			touches: ['Container(api, "API", "Hono", "Takes payments")'],
+			holds: ['    Container(api, "API", "Hono on Workers", "Takes payments")\n'],
+		},
+	]);
+});
+
+describe("flowchart-elk and swimlane", () => {
+	describe("flowchart-elk", () => {
+		runCases(corpus("flowchart-elk.mmd"), [
+			{
+				name: "adds a box",
+				edit: (model) => ({ kind: "add-box", model, box: like(model, "c", "Retry later") }),
+				touches: [],
+			},
+			{
+				name: "renames a box",
+				edit: (model) => ({ kind: "rename-box", model, id: "d", name: "Dead (6)" }),
+				touches: ["b -->|no| d[Dead letters]"],
+			},
+			{
+				name: "deletes a box",
+				edit: (model) => ({ kind: "delete-box", model, id: "c" }),
+				touches: ["b -->|yes| c[Queue]"],
+			},
+			{
+				name: "groups boxes",
+				edit: (model) => ({ kind: "group", model, ids: ["c", "d"], name: "Ends" }),
+				touches: [],
+			},
+			{
+				name: "connects",
+				edit: (model) => ({
+					kind: "connect",
+					model,
+					arrow: { from: "c", to: "a", stroke: "dotted", kind: "arrow_point" },
+				}),
+				touches: [],
+			},
+		]);
+	});
+
+	describe("swimlane", () => {
+		runCases(corpus("swimlane.mmd"), [
+			{
+				name: "adds a box in a lane",
+				edit: (model) => ({
+					kind: "add-box",
+					model,
+					box: like(model, "a", "Sign it", { group: "Stripe" }),
+				}),
+				touches: [],
+			},
+			{
+				name: "moves a box to another lane",
+				edit: (model) => ({ kind: "regroup", model, id: "a", group: "Billing" }),
+				touches: ["a[Send webhook]"],
+			},
+			{
+				name: "relabels an arrow",
+				edit: (model) => ({
+					kind: "relabel-arrow",
+					model,
+					arrow: { from: "b", to: "c", nth: 0 },
+					label: "fails",
+				}),
+				touches: ["b[Apply] --> c[Retry]"],
+			},
+			{
+				name: "deletes an arrow",
+				edit: (model) => ({ kind: "delete-arrow", model, arrow: { from: "a", to: "b", nth: 0 } }),
+				touches: ["a --> b"],
+			},
+		]);
+	});
+});
+
+describe("patches the writers leave (amendments 12 and 18)", () => {
+	it("refuses to duplicate a lollipop's interface, which only its relation declares, saying so", async () => {
+		const source = "classDiagram\n  class Port\n  Port --() IPay\n";
+
+		expect(
+			await refusal(source, (model) => ({
+				kind: "duplicate-box",
+				model: canvas(model),
+				id: "IPay",
+			})),
+		).toMatch(/lollipop/);
+	});
+
+	it("deletes a lollipop's interface with its relation, the class kept", async () => {
+		const source = "classDiagram\n  Port --() IPay\n  Port --> Ledger\n";
+
+		const done = await check(source, (model) => ({
+			kind: "delete-box",
+			model: canvas(model),
+			id: "IPay",
+		}));
+
+		expect(done.touched).toEqual(["Port --() IPay"]);
+	});
+
+	it("refuses to leave a namespace or a boundary empty, which Mermaid refuses", async () => {
+		expect(
+			await refusal("classDiagram\n  namespace A {\n    class X\n  }\n  class Y\n", (model) => ({
+				kind: "regroup",
+				model: canvas(model),
+				id: "X",
+			})),
+		).toMatch(/empty/);
+	});
+
+	it("moves a class with its block from one namespace to another", async () => {
+		const source =
+			"classDiagram\n  namespace A {\n    class X {\n      +int n\n    }\n    class W\n  }\n  namespace B {\n    class Y\n  }\n";
+
+		const done = await check(source, (model) => ({
+			kind: "regroup",
+			model: canvas(model),
+			id: "X",
+			group: "B",
+		}));
+
+		expect(done.after).toContain("    class Y\n    class X {\n      +int n\n    }\n  }");
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// Sequence.
+// ---------------------------------------------------------------------------------------------
+
+describe("a sequence diagram", () => {
+	const AGENT = corpus("agent-sequence.mmd");
+	const PLAIN = corpus("sequence.mmd");
+
+	it("moves a row into a block", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "move-row",
+			model: sequence(model),
+			from: 0,
+			to: 2,
+		}));
+
+		expect(done.after).toContain("  alt failed\n    S->>W: POST /webhook\n    W-)S: 500\n  end");
+		expect(done.touched).toEqual(["S->>W: POST /webhook"]);
+		expect(done.says).toBe("moved row 1 to row 3");
+	});
+
+	it("moves a row out of a block", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "move-row",
+			model: sequence(model),
+			from: 3,
+			to: 5,
+		}));
+
+		expect(done.after).toContain(
+			"  Note over W,L: retried with backoff\n  W-)S: 500\n  L-->>W: ok",
+		);
+	});
+
+	it("reorders the participants, their lines before the first row", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "order-columns",
+			model: sequence(model),
+			order: ["L", "S", "W"],
+		}));
+
+		expect(done.after).toContain(
+			"  participant L as LEDGER\n  participant S as Stripe\n  participant W as webhooks\n  S->>W",
+		);
+	});
+
+	it("reorders participants only messages imply, each given a line", async () => {
+		const source = "sequenceDiagram\n  A->>B: hi\n  B->>C: there\n";
+
+		const done = await check(source, (model) => ({
+			kind: "order-columns",
+			model: sequence(model),
+			order: ["C", "B", "A"],
+		}));
+
+		expect(done.after).toBe(
+			"sequenceDiagram\n  participant C\n  participant B\n  participant A\n  A->>B: hi\n  B->>C: there\n",
+		);
+	});
+
+	it("changes a message's from and to", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "retarget",
+			model: sequence(model),
+			row: 1,
+			from: "L",
+			to: "S",
+		}));
+
+		expect(done.touched).toEqual(["W->>L: apply"]);
+		expect(done.after).toContain("  L->>S: apply\n");
+	});
+
+	it("edits a row's text", async () => {
+		const done = await check(AGENT, (model) => ({
+			kind: "edit-row",
+			model: sequence(model),
+			row: 1,
+			text: "POST /pay; #2",
+		}));
+
+		expect(done.touched).toEqual(["B->>W: POST /pay"]);
+	});
+
+	it("adds a message and a note", async () => {
+		await check(PLAIN, (model) => ({
+			kind: "add-message",
+			model: sequence(model),
+			at: 2,
+			message: { from: "W", to: "S", text: "202", arrow: "-->>" },
+		}));
+		await check(PLAIN, (model) => ({
+			kind: "add-note",
+			model: sequence(model),
+			at: 0,
+			note: { over: ["S"], placement: "left of", text: "Stripe sends" },
+		}));
+	});
+
+	it("adds a participant, last, and renames one", async () => {
+		const added = await check(PLAIN, (model) => ({
+			kind: "add-participant",
+			model: sequence(model),
+			name: "Dead letters",
+		}));
+
+		expect(added.after.endsWith("  participant dead_letters as Dead letters\n")).toBe(true);
+
+		const renamed = await check(PLAIN, (model) => ({
+			kind: "rename-participant",
+			model: sequence(model),
+			id: "W",
+			alias: "webhooks (6)",
+		}));
+
+		expect(renamed.touched).toEqual(["participant W as webhooks"]);
+	});
+
+	it("renames a participant only its rows name after the first of them, so the order stays", async () => {
+		const source = "sequenceDiagram\n  A->>B: hi\n  B->>A: there\n";
+
+		const done = await check(source, (model) => ({
+			kind: "rename-participant",
+			model: sequence(model),
+			id: "B",
+			alias: "Bob",
+		}));
+
+		expect(done.after).toBe(
+			"sequenceDiagram\n  A->>B: hi\n  participant B as Bob\n  B->>A: there\n",
+		);
+	});
+
+	it("duplicates and deletes a row", async () => {
+		const duplicated = await check(AGENT, (model) => ({
+			kind: "duplicate-row",
+			model: sequence(model),
+			row: 0,
+		}));
+
+		expect(duplicated.after).toContain("  U->>B: Pay\n  U->>B: Pay\n");
+
+		const deleted = await check(AGENT, (model) => ({
+			kind: "delete-row",
+			model: sequence(model),
+			row: 2,
+		}));
+
+		expect(deleted.touched).toEqual(["Note right of W: validates the signature"]);
+	});
+
+	it("deletes a block's lines, what was in it kept", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "delete-row",
+			model: sequence(model),
+			row: 2,
+		}));
+
+		expect(done.touched).toEqual(["alt failed", "end"]);
+	});
+
+	it("deletes a participant with every row that names it", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "delete-participant",
+			model: sequence(model),
+			id: "L",
+		}));
+
+		expect(done.touched).toEqual([
+			"participant L as LEDGER",
+			"W->>L: apply",
+			"Note over W,L: retried with backoff",
+			"L-->>W: ok",
+		]);
+	});
+
+	it("refuses to move a block's own lines alone", async () => {
+		expect(
+			await refusal(PLAIN, (model) => ({
+				kind: "move-row",
+				model: sequence(model),
+				from: 2,
+				to: 0,
+			})),
+		).toMatch(/message or a note/);
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// Gantt.
+// ---------------------------------------------------------------------------------------------
+
+describe("a gantt chart", () => {
+	const PLAIN = corpus("gantt.mmd");
+	const AGENT = corpus("agent-gantt.mmd");
+
+	it("drags a bar: its start as a date, its length kept, what follows it moved on", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "move-start",
+			model: gantt(model),
+			id: "s1",
+			start: "2026-12-03",
+		}));
+
+		expect(done.touched).toEqual(["Contract :s1, 2026-12-01, 2d"]);
+		expect(done.after).toContain("  Contract :s1, 2026-12-03, 2d\n");
+		expect(done.says).toBe("moved bar Contract");
+		expect(gantt(done.model).sections[1]?.tasks[1]).toMatchObject({
+			id: "u2",
+			start: "2026-12-08",
+			end: "2026-12-10",
+		});
+	});
+
+	it("drags a bar that starts after another: it gains a date", async () => {
+		const done = await check(AGENT, (model) => ({
+			kind: "move-start",
+			model: gantt(model),
+			id: "u1",
+			start: "2026-12-14",
+		}));
+
+		expect(done.after).toContain("  Canvas read only    :u1, 2026-12-14, 2d\n");
+	});
+
+	it("drags an end, as a length where the task has one, over the days it doesn't exclude", async () => {
+		const done = await check(AGENT, (model) => ({
+			kind: "move-end",
+			model: gantt(model),
+			id: "s1",
+			end: "2026-12-08",
+		}));
+
+		expect(done.after).toContain("  Contract            :done, s1, 2026-12-01, 5d\n");
+	});
+
+	it("drags an end given as a date", async () => {
+		const source =
+			"gantt\n  dateFormat YYYY-MM-DD\n  section A\n  One :a1, 2026-12-01, 2026-12-04\n";
+
+		const done = await check(source, (model) => ({
+			kind: "move-end",
+			model: gantt(model),
+			id: "a1",
+			end: "2026-12-06",
+		}));
+
+		expect(done.after).toContain("  One :a1, 2026-12-01, 2026-12-06\n");
+	});
+
+	it("moves a task to another section", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "move-task",
+			model: gantt(model),
+			id: "u2",
+			section: 0,
+			at: 1,
+		}));
+
+		expect(done.after).toContain("  Contract :s1, 2026-12-01, 2d\n  Editing :u2, after u1, 2d\n");
+		expect(done.says).toBe("moved Editing to Server");
+	});
+
+	it("renames a task and a section", async () => {
+		const task = await check(PLAIN, (model) => ({
+			kind: "rename-task",
+			model: gantt(model),
+			id: "s1",
+			name: "Contract #1; first",
+		}));
+
+		expect(task.touched).toEqual(["Contract :s1, 2026-12-01, 2d"]);
+
+		const section = await check(PLAIN, (model) => ({
+			kind: "rename-section",
+			model: gantt(model),
+			section: 1,
+			name: "Inbox",
+		}));
+
+		expect(section.touched).toEqual(["section UI"]);
+	});
+
+	it("adds a task: New task :t5, its date, 1d", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "add-task",
+			model: gantt(model),
+			section: 1,
+			name: "New task",
+			start: "2026-12-09",
+			duration: "1d",
+		}));
+
+		expect(done.after).toContain("  Editing :u2, after u1, 2d\n  New task :t5, 2026-12-09, 1d\n");
+		expect(done.touched).toEqual([]);
+	});
+
+	it("duplicates and deletes a task", async () => {
+		const duplicated = await check(PLAIN, (model) => ({
+			kind: "duplicate-task",
+			model: gantt(model),
+			id: "u2",
+		}));
+
+		expect(duplicated.after).toContain("  Editing :t5, after u1, 2d\n");
+
+		const deleted = await check(PLAIN, (model) => ({
+			kind: "delete-task",
+			model: gantt(model),
+			id: "u2",
+		}));
+
+		expect(deleted.touched).toEqual(["Editing :u2, after u1, 2d"]);
+	});
+
+	it("refuses to delete a task another starts after", async () => {
+		expect(
+			await refusal(PLAIN, (model) => ({ kind: "delete-task", model: gantt(model), id: "s1" })),
+		).toMatch(/starts after/);
+	});
+
+	it("reads inclusiveEndDates from the source, in any case, and writes an end date the day before Mermaid's", async () => {
+		expect(inclusiveEndDates("gantt\n  InclusiveEndDates\n")).toBe(true);
+		expect(inclusiveEndDates("gantt\n  inclusiveEndDates\n")).toBe(true);
+		expect(inclusiveEndDates("gantt\n  title inclusiveEndDates\n")).toBe(false);
+
+		const source =
+			"gantt\n  dateFormat YYYY-MM-DD\n  INCLUSIVEENDDATES\n  section A\n  One :a1, 2026-12-01, 2026-12-04\n";
+
+		const done = await check(source, (model) => ({
+			kind: "move-start",
+			model: gantt(model),
+			id: "a1",
+			start: "2026-12-02",
+		}));
+
+		expect(done.after).toContain("  One :a1, 2026-12-02, 2026-12-05\n");
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// Charts.
+// ---------------------------------------------------------------------------------------------
+
+/** A number, a label, a row added and one taken away, on each chart type's corpus source. */
+const CHARTS: ReadonlyArray<readonly [string, string, ChartModel["rows"][number]]> = [
+	["pie", "pie.mmd", { label: "Lost (6)", values: [2] }],
+	["xychart", "xychart.mmd", { label: "", values: ["bar", 5, 6, 7] }],
+	["quadrantChart", "quadrantChart.mmd", { label: 'Fix "it" #7; now', values: [0.7, 0.8] }],
+	["sankey", "sankey.mmd", { label: "Dead letters", values: ["Archive", 3] }],
+	["radar", "radar.mmd", { label: "Plan C", values: [2, 2, 2] }],
+	["treemap", "treemap.mmd", { label: "Other / Guides", values: [5] }],
+	["packet", "packet.mmd", { label: "Ack", values: [64, 95] }],
+	["journey", "journey.mmd", { label: "Retry", values: [2, "Stripe", "Checkout"] }],
+	["venn", "venn.mmd", { label: "C", values: [4, "Alerts"] }],
+	["wardley", "wardley.mmd", { label: "Retrier", values: [0.5, 0.6] }],
+];
+
+describe("a chart", () => {
+	it.each(CHARTS)(
+		"%s: changes a number and a label, adds a row and takes one away",
+		async (type, file, row) => {
+			const source = corpus(file);
+			const model = chart(await modelOf(source));
+			const last = model.rows.length - 1;
+			// A packet's fields run on from one another: its last field's last bit is the one free to change.
+			const at = type === "packet" ? last : 0;
+
+			const number =
+				type === "packet"
+					? 1
+					: (model.rows[0]?.values.findIndex((value) => Predicate.isNumber(value)) ?? -1);
+
+			const changed = await check(source, (each) => ({
+				kind: "set-cell",
+				model: chart(each),
+				row: at,
+				column: number,
+				value: type === "wardley" || type === "quadrantChart" ? 0.25 : type === "packet" ? 70 : 9,
+			}));
+
+			expect(changed.touched).toHaveLength(1);
+
+			if (type !== "venn" && type !== "sankey") {
+				const relabelled = await check(source, (each) => ({
+					kind: "set-cell",
+					model: chart(each),
+					row: 0,
+					column: "label",
+					value: type === "treemap" ? "Billing / Hooks" : "Renamed (6)",
+				}));
+
+				expect(relabelled.touched).toHaveLength(1);
+			}
+
+			const added = await check(source, (each) => ({ kind: "add-row", model: chart(each), row }));
+
+			expect(added.touched).toEqual([]);
+
+			// A packet's fields and a venn's overlaps hang on the rows before them: the last row is free to go.
+			const deleted = await check(source, (each) => ({
+				kind: "delete-row",
+				model: chart(each),
+				row: type === "packet" || type === "venn" ? last : 0,
+			}));
+
+			expect(deleted.touched).toHaveLength(1);
+		},
+		30_000,
+	);
+
+	it("changes an xychart's range on its y axis, and gives it one where it has none", async () => {
+		const done = await check(corpus("xychart.mmd"), (model) => ({
+			kind: "set-range",
+			model: chart(model),
+			min: 0,
+			max: 60,
+		}));
+
+		expect(done.touched).toEqual(['y-axis "Retries" 0 --> 100']);
+		expect(done.after).toContain('  y-axis "Retries" 0 --> 60\n');
+
+		const bare = "xychart\n  x-axis [a, b]\n  bar [1, 2]\n";
+
+		const given = await check(bare, (model) => ({
+			kind: "set-range",
+			model: chart(model),
+			min: 0,
+			max: 10,
+		}));
+
+		expect(given.after).toBe("xychart\n  x-axis [a, b]\n  y-axis 0 --> 10\n  bar [1, 2]\n");
+	});
+
+	it("says what changed, plainly: changed Apr for retries", async () => {
+		const source = "xychart\n  x-axis [Mar, Apr]\n  y-axis 0 --> 100\n  bar retries [1, 2]\n";
+
+		const done = await check(source, (model) => ({
+			kind: "set-cell",
+			model: chart(model),
+			row: 0,
+			column: 2,
+			value: 5,
+		}));
+
+		expect(done.says).toBe("changed Apr for retries");
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// What the model doesn't hold, kept byte for byte by a patch to its statement (task-U2-report.md's list).
+// ---------------------------------------------------------------------------------------------
+
+interface Kept {
+	readonly name: string;
+	readonly source: string;
+	readonly edit: (model: DiagramModel) => DiagramEdit;
+	/** The text the patched source still holds as written. */
+	readonly kept: ReadonlyArray<string>;
+}
+
+/** A box renamed, its second line kept. */
+const renameFirst =
+	(id: string, name: string) =>
+	(model: DiagramModel): DiagramEdit => {
+		const second = canvas(model).boxes.find((box) => box.id === id)?.second;
+
+		return second === undefined
+			? { kind: "rename-box", model: canvas(model), id, name }
+			: { kind: "rename-box", model: canvas(model), id, name, second };
+	};
+
+const relabel =
+	(from: string, to: string, label: string) =>
+	(model: DiagramModel): DiagramEdit => ({
+		kind: "relabel-arrow",
+		model: canvas(model),
+		arrow: { from, to, nth: 0 },
+		label,
+	});
+
+const KEPT: ReadonlyArray<Kept> = [
+	{
+		name: "every family: title, accTitle and accDescr",
+		source:
+			'pie title Retries\n  accTitle: Retries\n  accDescr: By outcome\n  "A" : 1\n  "B" : 2\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 3 }),
+		kept: ["pie title Retries", "accTitle: Retries", "accDescr: By outcome"],
+	},
+	{
+		name: "every family: comments, a directive and front matter",
+		source:
+			'---\ntitle: Board\nconfig:\n  theme: dark\ndisplayMode: compact\n---\n%%{init: {"flowchart": {"curve": "linear"}}}%%\nflowchart LR\n  %% why\n  a[A] --> b[B]\n',
+		edit: renameFirst("a", "Start"),
+		kept: [
+			"title: Board",
+			"config:\n  theme: dark",
+			"displayMode: compact",
+			'%%{init: {"flowchart": {"curve": "linear"}}}%%',
+			"%% why",
+		],
+	},
+	{
+		name: "canvas: classDef, class, style, :::name and click",
+		source:
+			'flowchart LR\n  a[A]:::hot --> b[B]\n  classDef hot fill:#f96\n  class b hot\n  style a stroke:#333\n  click a "https://x.test" "tip"\n',
+		edit: renameFirst("a", "Start"),
+		kept: [
+			":::hot",
+			"classDef hot fill:#f96",
+			"class b hot",
+			"style a stroke:#333",
+			'click a "https://x.test" "tip"',
+		],
+	},
+	{
+		name: "flowchart: an edge's length",
+		source: "flowchart LR\n  a --->|go| b\n",
+		edit: relabel("a", "b", "stop"),
+		kept: ["--->"],
+	},
+	{
+		name: "flowchart: an edge's id and its @{ animate }",
+		source: "flowchart LR\n  a e1@-->|go| b\n  e1@{ animate: true }\n",
+		edit: relabel("a", "b", "stop"),
+		kept: ["e1@-->", "e1@{ animate: true }"],
+	},
+	{
+		name: "flowchart: an edge's @{ curve }",
+		source: "flowchart LR\n  a e1@--> b\n  e1@{ curve: linear }\n",
+		edit: relabel("a", "b", "stop"),
+		kept: ["e1@{ curve: linear }"],
+	},
+	{
+		name: "flowchart: linkStyle",
+		source: "flowchart LR\n  a --> b\n  b --> c\n  linkStyle 1 stroke:#f00\n",
+		edit: relabel("a", "b", "go"),
+		kept: ["linkStyle 1 stroke:#f00"],
+	},
+	{
+		name: "flowchart: a box's pos, w, h and constraint",
+		source: 'flowchart LR\n  a@{ shape: rect, label: "A", w: 80, h: 40, constraint: on }\n',
+		edit: renameFirst("a", "Start"),
+		kept: ["w: 80", "h: 40", "constraint: on"],
+	},
+	{
+		name: "flowchart: a markdown label",
+		source: 'flowchart LR\n  a["`**A**`"] --> b\n',
+		edit: relabel("a", "b", "go"),
+		kept: ['a["`**A**`"]'],
+	},
+	{
+		name: "flowchart: a subgraph's direction",
+		source: "flowchart LR\n  subgraph s [S]\n    direction TB\n    a\n  end\n",
+		edit: (model) => ({
+			kind: "add-box",
+			model: canvas(model),
+			box: like(canvas(model), "a", "B", { group: "s" }),
+		}),
+		kept: ["direction TB"],
+	},
+	{
+		name: "class: generics",
+		source: "classDiagram\n  class Gen~T~\n  Gen~T~ --> Other\n",
+		edit: relabel("Gen", "Other", "makes"),
+		kept: ["class Gen~T~", "Gen~T~ --> Other"],
+	},
+	{
+		name: "class: notes and annotations after the first",
+		source:
+			'classDiagram\n  class A {\n    <<interface>>\n    <<service>>\n  }\n  A --> B\n  note for A "why"\n  note "all"\n',
+		edit: relabel("A", "B", "uses"),
+		kept: ["<<service>>", 'note for A "why"', 'note "all"'],
+	},
+	{
+		name: "class: a lollipop",
+		source: "classDiagram\n  class Port\n  Port --() IPay\n  Port --> Ledger\n",
+		edit: relabel("Port", "Ledger", "posts"),
+		kept: ["Port --() IPay"],
+	},
+	{
+		name: "class: the order of members against methods",
+		source: "classDiagram\n  class A {\n    +run() void\n    +int n\n  }\n  A --> B\n",
+		edit: relabel("A", "B", "uses"),
+		kept: ["    +run() void\n    +int n"],
+	},
+	{
+		name: "state: notes and a composite's direction",
+		source:
+			"stateDiagram-v2\n  state P {\n    direction LR\n    a --> b\n  }\n  note right of P : why\n  P --> c\n",
+		edit: relabel("P", "c", "done"),
+		kept: ["direction LR", "note right of P : why"],
+	},
+	{
+		name: "architecture: a group's icon",
+		source: "architecture-beta\n  group api(cloud)[API]\n  service a(server)[A] in api\n",
+		edit: renameFirst("a", "Alpha"),
+		kept: ["group api(cloud)[API]"],
+	},
+	{
+		name: "c4: the diagram's type, a boundary's type and a $tags",
+		source: 'C4Container\n  Enterprise_Boundary(b, "B", $tags="x") {\n    Person(a, "A")\n  }\n',
+		edit: renameFirst("a", "Alpha"),
+		kept: ["C4Container", 'Enterprise_Boundary(b, "B", $tags="x") {'],
+	},
+	{
+		name: "c4: a deployment node's type and description",
+		source:
+			'C4Deployment\n  Deployment_Node(n, "Node", "Ubuntu", "Runs it") {\n    Container(a, "A", "Go")\n  }\n',
+		edit: renameFirst("a", "Alpha"),
+		kept: ['Deployment_Node(n, "Node", "Ubuntu", "Runs it") {'],
+	},
+	{
+		name: "c4: an element's $sprite, $tags and $link, and its styles",
+		source:
+			'C4Context\n  Person(a, "A", "D", $sprite="p", $tags="t", $link="l")\n  System(b, "B")\n  Rel(a, b, "Uses", "HTTPS", $tags="r")\n  UpdateElementStyle(a, $bgColor="grey")\n  UpdateRelStyle(a, b, $textColor="red")\n  UpdateLayoutConfig($c4ShapeInRow="3")\n',
+		edit: renameFirst("a", "Alpha"),
+		kept: [
+			'$sprite="p", $tags="t", $link="l"',
+			'Rel(a, b, "Uses", "HTTPS", $tags="r")',
+			'UpdateElementStyle(a, $bgColor="grey")',
+			'UpdateRelStyle(a, b, $textColor="red")',
+			'UpdateLayoutConfig($c4ShapeInRow="3")',
+		],
+	},
+	{
+		name: "c4: a relation's technology and description, and RelIndex",
+		source:
+			'C4Context\n  Person(a, "A")\n  System(b, "B")\n  RelIndex(1, a, b, "Uses", "HTTPS", "Every day")\n',
+		edit: relabel("a", "b", "Reads"),
+		kept: ["RelIndex(1, a, b,", '"HTTPS", "Every day")'],
+	},
+	{
+		name: "sequence: autonumber, activations, create and destroy",
+		source:
+			"sequenceDiagram\n  autonumber 10 5\n  A->>+B: hi\n  activate A\n  create participant C\n  B->>C: make\n  destroy C\n  B->>C: end\n  deactivate A\n  B-->>-A: done\n",
+		edit: (model) => ({ kind: "edit-row", model: sequence(model), row: 0, text: "hello" }),
+		kept: [
+			"autonumber 10 5",
+			"A->>+B: hello",
+			"activate A",
+			"create participant C",
+			"destroy C",
+			"deactivate A",
+			"B-->>-A: done",
+		],
+	},
+	{
+		name: "sequence: a box's colour, a participant's links and :wrap:",
+		source:
+			'sequenceDiagram\n  box rgb(1, 2, 3) Clients\n    participant A\n  end\n  participant B\n  link A: Home @ https://x.test\n  links B: {"Docs": "https://y.test"}\n  A->>B: wrap:a long line\n  B->>A: nowrap:back\n',
+		edit: (model) => ({ kind: "edit-row", model: sequence(model), row: 0, text: "short" }),
+		kept: [
+			"box rgb(1, 2, 3) Clients",
+			"link A: Home @ https://x.test",
+			'links B: {"Docs": "https://y.test"}',
+			"A->>B: wrap:short",
+			"B->>A: nowrap:back",
+		],
+	},
+	{
+		name: "sequence: details on a participant",
+		source:
+			'sequenceDiagram\n  participant A as Alice\n  properties A: {"class": "x"}\n  A->>A: hi\n',
+		edit: (model) => ({
+			kind: "rename-participant",
+			model: sequence(model),
+			id: "A",
+			alias: "Ann",
+		}),
+		kept: ['properties A: {"class": "x"}'],
+	},
+	{
+		name: "gantt: until, includes, weekday, tickInterval, todayMarker, weekend and click",
+		source:
+			'gantt\n  dateFormat YYYY-MM-DD\n  excludes weekends\n  includes 2026-12-05\n  weekday monday\n  weekend friday\n  tickInterval 1day\n  todayMarker off\n  section S\n  One :a1, 2026-12-01, 2d\n  Two :a2, after a1, until a1\n  click a1 href "https://x.test"\n',
+		edit: (model) => ({ kind: "rename-task", model: gantt(model), id: "a1", name: "First" }),
+		kept: [
+			"includes 2026-12-05",
+			"weekday monday",
+			"weekend friday",
+			"tickInterval 1day",
+			"todayMarker off",
+			"until a1",
+			'click a1 href "https://x.test"',
+		],
+	},
+	{
+		name: "gantt: inclusiveEndDates",
+		source:
+			"gantt\n  dateFormat YYYY-MM-DD\n  inclusiveEndDates\n  section S\n  One :a1, 2026-12-01, 2026-12-03\n",
+		edit: (model) => ({ kind: "rename-task", model: gantt(model), id: "a1", name: "First" }),
+		kept: ["inclusiveEndDates", "2026-12-03"],
+	},
+	{
+		name: "pie: showData",
+		source: corpus("agent-pie.mmd"),
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 80 }),
+		kept: ["pie showData"],
+	},
+	{
+		name: "xychart: horizontal, axis titles and the range given",
+		source: 'xychart horizontal\n  x-axis "Day" [a, b]\n  y-axis "Count" 0 --> 10\n  bar [1, 2]\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 1, value: 3 }),
+		kept: ["xychart horizontal", 'x-axis "Day" [a, b]', 'y-axis "Count" 0 --> 10'],
+	},
+	{
+		name: "quadrant: its axes and quadrants, and a point's class and styles",
+		source:
+			"quadrantChart\n  x-axis Low --> High\n  y-axis Few --> Many\n  quadrant-1 Grow\n  Point A:::hot: [0.3, 0.6] radius: 10, color: #ff0000\n  Point B: [0.4, 0.2]\n  classDef hot color:#f00\n",
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 0.35 }),
+		kept: [
+			"x-axis Low --> High",
+			"quadrant-1 Grow",
+			":::hot",
+			"radius: 10, color: #ff0000",
+			"classDef hot color:#f00",
+		],
+	},
+	{
+		name: "radar: axis and curve ids, and its options",
+		source:
+			'radar-beta\n  axis a["Speed"], b["Cost"], c["Safety"]\n  curve x["Plan A"]{1, 2, 3}\n  max 5\n  ticks 5\n  showLegend true\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 4 }),
+		kept: [
+			'axis a["Speed"], b["Cost"], c["Safety"]',
+			'curve x["Plan A"]',
+			"max 5",
+			"ticks 5",
+			"showLegend true",
+		],
+	},
+	{
+		name: "treemap: a leaf's class",
+		source:
+			'treemap-beta\n"Billing"\n    "Webhooks": 30:::hot\n    "Ledger": 50\nclassDef hot fill:#f96\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 31 }),
+		kept: [":::hot", "classDef hot fill:#f96"],
+	},
+	{
+		name: "journey: a section with no tasks",
+		source: "journey\n  section Empty\n  section Checkout\n    Pay: 3: Me\n",
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 0, column: 0, value: 4 }),
+		kept: ["section Empty"],
+	},
+	{
+		name: "venn: text items and style lines",
+		source: 'venn-beta\n  set A["Hooks"]: 10\n    text "x"\n  set B: 6\n  style A fill:#f96\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 1, column: 0, value: 7 }),
+		kept: ['    text "x"', "style A fill:#f96"],
+	},
+	{
+		name: "wardley: anchors, pipelines, links, notes and the rest",
+		source:
+			'wardley-beta\n  title Billing\n  anchor User [0.95, 0.9]\n  component Ledger [0.4, 0.8] label [10, 5] inertia\n  component Hook [0.6, 0.3] (build)\n  pipeline Ledger {\n    component Book [0.5]\n  }\n  User -> Ledger\n  note "why" [0.3, 0.3]\n  evolve Hook 0.9\n',
+		edit: (model) => ({ kind: "set-cell", model: chart(model), row: 1, column: 0, value: 0.65 }),
+		kept: [
+			"anchor User [0.95, 0.9]",
+			"label [10, 5] inertia",
+			"(build)",
+			"pipeline Ledger {\n    component Book [0.5]\n  }",
+			"User -> Ledger",
+			'note "why" [0.3, 0.3]',
+			"evolve Hook 0.9",
+		],
+	},
+	{
+		name: "positions from an earlier round",
+		source: corpus("agent-positions.mmd"),
+		edit: renameFirst("ledger", "BOOKS"),
+		kept: ["  stripe: [0, 170]\n  webhooks: [250, 170]\n  ledger: [500, 90]\n"],
+	},
+	{
+		name: "a style line ending in an entity's `;` (amendment 6)",
+		source: "flowchart LR\n  a[A] --> b[B]\n  style a fill:#f96;\n  style b color:#fff\n",
+		edit: renameFirst("a", "Start"),
+		kept: ["  style a fill:#f96;\n"],
+	},
+];
+
+describe("what the model doesn't hold, kept by a patch to its statement", () => {
+	it.each(KEPT.map((each) => [each.name, each] as const))(
+		"%s",
+		async (_name, each) => {
+			const done = await check(each.source, each.edit);
+
+			for (const text of each.kept) {
+				expect(done.after, text).toContain(text);
+			}
+		},
+		30_000,
+	);
+});
+
+describe("what can't be patched", () => {
+	it("is refused for a source the map can't account for, which is edited as text", async () => {
+		const source = "flowchart LR\n  a --> b\n  style z fill:#f00\n";
+		const model = canvas(await modelOf(source));
+		const map = await statementMap(source, "flowchart-v2");
+
+		expect(map.whole).toBe(false);
+		expect(patch(source, map, { kind: "rename-box", model, id: "a", name: "A" })).toEqual({
+			refused: "Edit this diagram in its source: the drawing can't tell which line says what.",
+		});
+	});
+
+	it("is refused, naming why, where a writer can't print the edit", async () => {
+		expect(
+			await refusal(BOARD_1, (model) => ({
+				kind: "rename-box",
+				model: canvas(model),
+				id: "stripe",
+				name: "two\nlines",
+			})),
+		).toMatch(/line break/);
+	});
+});

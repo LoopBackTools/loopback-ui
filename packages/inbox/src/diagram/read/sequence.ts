@@ -192,7 +192,10 @@ export const readSequence = (db: Db): SequenceModel => {
 				throw new Error(`Mermaid named the participant ${id} and kept nothing of it.`);
 			}
 
-			const column: Types.Mutable<SequenceModel["columns"][number]> = { id, kind: actor.type };
+			const column: Types.Mutable<SequenceModel["columns"][number]> = {
+				id,
+				kind: decoded(actor.type),
+			};
 
 			if (
 				actor.description !== undefined &&

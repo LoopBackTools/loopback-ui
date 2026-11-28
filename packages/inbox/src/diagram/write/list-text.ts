@@ -4,25 +4,10 @@ import { entities, quotedLabel, READ_AS_ENTITY, Unwritable } from "./text.ts";
 /** The helpers only the list families (sequence, gantt, charts) need; the rest are in `text.ts`. */
 
 /**
- * A label in double quotes, in a chart of `type`, as `quotedLabel` prints it. A quadrant chart
- * can't take a double quote or a `#word;`: its points are read from the statements' own text,
- * which names the point as written, so the entity would not be the name.
+ * A label in double quotes, in a chart of `type`, as `quotedLabel` prints it: a quadrant chart's
+ * point too, whose reader reads the name as Mermaid reads its entities.
  */
-export const quoted = (label: string, type: string): string => {
-	if (type === "quadrantChart" && !/[\r\n]/.test(label)) {
-		const bad = label.includes('"') ? '"' : READ_AS_ENTITY.exec(label)?.[0];
-
-		if (bad !== undefined) {
-			throw new Unwritable(
-				`A quadrantChart point's name can't hold ${bad === '"' ? "a double quote" : `the text ${bad}`} (${JSON.stringify(label)}): Mermaid's reader of the point takes the name as written, not as an entity.`,
-			);
-		}
-
-		return `"${label}"`;
-	}
-
-	return quotedLabel(label, type);
-};
+export const quoted = (label: string, type: string): string => quotedLabel(label, type);
 
 /** A task's or a journey step's name, or a journey's people: as other text, and a colon (which ends it) as `#58;`. */
 export const nameEntities = (name: string): string => entities(name).replaceAll(":", "#58;");

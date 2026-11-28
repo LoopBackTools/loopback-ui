@@ -1,0 +1,13 @@
+stateDiagram-v2
+  %% Each webhook is checked two ways at once
+  [*] --> Received
+  Received --> Checking : verify
+  state Checking {
+    [*] --> Signature
+    Signature --> Signed : valid
+    --
+    [*] --> Dedupe
+    Dedupe --> Unique : new event
+  }
+  Checking --> Applied
+  Applied --> [*]

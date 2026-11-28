@@ -1,21 +1,19 @@
+import type { Target } from "@loopbacktools/client";
 import { Option, Predicate, Schema } from "effect";
 import { parsed } from "./mermaid.ts";
 import { isDb } from "./read/db.ts";
 import type { Db } from "./read/db.ts";
 import { UNLISTED } from "./read/sequence.ts";
-import { treemapLeaves } from "./read/charts.ts";
+import { treemapLeaves, treemapNodes } from "./read/charts.ts";
 import { familyOf } from "./types.ts";
 import type { Family } from "./types.ts";
 
-/** What a statement declares: a box, an arrow, a row, a task, and the rest of what an editor shows. */
-export type Part =
-	| { readonly kind: "box"; readonly id: string }
-	| { readonly kind: "group"; readonly id: string }
-	| { readonly kind: "arrow"; readonly from: string; readonly to: string; readonly nth: number }
-	| { readonly kind: "column"; readonly id: string }
-	| { readonly kind: "row"; readonly nth: number }
-	| { readonly kind: "task"; readonly id: string }
-	| { readonly kind: "cell"; readonly row: number; readonly column: string };
+/**
+ * What a statement declares: a box, an arrow, a row, a task, and the rest of what an editor shows.
+ * It is what the room's pointers and selections name (`Target`), but a run of lines, which no
+ * statement declares.
+ */
+export type Part = Exclude<Target, { readonly kind: "lines" }>;
 
 export type StatementKind =
 	| "header"
@@ -55,11 +53,17 @@ export interface Statement {
 	readonly position?: string;
 }
 
-/** `whole`: what the statements declare, together, is what Mermaid's parse of the whole source gives. */
+/**
+ * `whole`: what the statements declare, together, is what Mermaid's parse of the whole source gives.
+ * `refused`: Mermaid refused the source, in its parse or after it (a gantt's date it can't read), as
+ * `read` answers it: the line it names, where it names one, and its message. A refused map is never
+ * whole.
+ */
 export interface StatementMap {
 	readonly type: string;
 	readonly statements: ReadonlyArray<Statement>;
 	readonly whole: boolean;
+	readonly refused?: { readonly line: number | null; readonly message: string };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -422,7 +426,13 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 						(!/\w/.test(source.charAt(cursor - 1)) && source.indexOf('"', cursor + 1) !== -1))
 				) {
 					quoted = !quoted;
-				} else if (character === ";" && !quoted && rules.semicolons) {
+				} else if (
+					character === ";" &&
+					!quoted &&
+					rules.semicolons &&
+					// The `;` of an entity (`#35;`), which Mermaid reads before it reads a line, ends nothing.
+					!/#\w+$/.test(source.slice(start, cursor))
+				) {
 					break;
 				}
 
@@ -460,6 +470,8 @@ interface CanvasFacts {
 	readonly boxes: ReadonlyArray<string>;
 	readonly groups: ReadonlyArray<string>;
 	readonly arrows: ReadonlyArray<Arrow>;
+	/** A flowchart's edge ids (`e1@-->`): a statement giving one its properties (`e1@{ … }`) is no box. */
+	readonly edges?: ReadonlyArray<string>;
 	/** Boxes a note names, which a source may name nowhere else. */
 	readonly mentions?: ReadonlyArray<string>;
 	/** An architecture diagram's own lists, in source order. */
@@ -491,6 +503,8 @@ interface GanttFacts {
 
 interface ChartFacts {
 	readonly rows: number;
+	/** A treemap's nodes in source order, each true where the model makes it a row (a leaf). */
+	readonly leaves?: ReadonlyArray<boolean>;
 }
 
 type Facts =
@@ -512,6 +526,7 @@ const StateData = Schema.Struct({
 		Schema.Struct({
 			id: Schema.String,
 			isGroup: Schema.optional(Schema.Boolean),
+			parentId: Schema.optional(Schema.NullOr(Schema.String)),
 			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the name of the field Mermaid's state db gives each node
 			shape: Schema.optional(Schema.NullOr(Schema.String)),
 		}),
@@ -584,6 +599,29 @@ const boundariesOf = (db: Db, parent: string): Array<string> =>
 		...boundariesOf(db, each.alias),
 	]);
 
+/**
+ * A state diagram's concurrent regions, by Mermaid's id for each, named as the model names them: by
+ * their place in their state, counting from 1 in source order (`Active/region-2`), since Mermaid
+ * names one of them at random.
+ */
+const regionsOf = (nodes: (typeof StateData)["Type"]["nodes"]): ReadonlyMap<string, string> => {
+	const counted = new Map<string, number>();
+
+	return new Map(
+		nodes.flatMap((node) => {
+			if (node.isGroup !== true || node.shape !== "divider" || !Predicate.isString(node.parentId)) {
+				return [];
+			}
+
+			const place = (counted.get(node.parentId) ?? 0) + 1;
+
+			counted.set(node.parentId, place);
+
+			return [[node.id, `${node.parentId}/region-${place}`] as const];
+		}),
+	);
+};
+
 /** The canvas types' facts, each from its own db. */
 const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 	switch (type) {
@@ -594,6 +632,7 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 				boxes: keysOf(db, "getVertices"),
 				groups: idsOf(db, "getSubGraphs"),
 				arrows: pairsOf(db, "getEdges", "start", "end"),
+				edges: idsOf(db, "getEdges"),
 			};
 		case "classDiagram": {
 			const found = keysOf(db, "getClasses");
@@ -636,10 +675,13 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 			);
 
 			const named = data.nodes.filter((node) => !generated.has(node.id) && !notes.has(node.id));
+			const regions = regionsOf(data.nodes);
 
 			return {
 				boxes: named.filter((node) => node.isGroup !== true).map((node) => node.id),
-				groups: named.filter((node) => node.isGroup === true).map((node) => node.id),
+				groups: named
+					.filter((node) => node.isGroup === true)
+					.map((node) => regions.get(node.id) ?? node.id),
 				arrows: data.edges
 					.filter((edge) => !notes.has(edge.start) && !notes.has(edge.end))
 					.map((edge): Arrow => [
@@ -687,10 +729,16 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 	}
 };
 
-/** How many rows a chart type's db holds, and which of its statements are those rows. */
+/**
+ * How many rows a chart type's db holds, and which of its statements are those rows: those `row`
+ * matches, outside an `inside` block. Where `nodes` is given, `row` matches every statement that is
+ * one of the db's nodes, and `nodes` says, in order, which of those nodes are rows.
+ */
 interface ChartRows {
 	readonly row: RegExp;
 	readonly count: (db: Db) => number;
+	readonly nodes?: (db: Db) => ReadonlyArray<boolean>;
+	readonly inside?: { readonly open: RegExp; readonly close: RegExp };
 }
 
 const CHARTS = new Map<string, ChartRows>([
@@ -705,7 +753,8 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"quadrantChart",
 		{
-			row: /^(?!(x-axis|y-axis|quadrant-\d|title)\b)[^:]+:\s*\[/,
+			// A point may have a class before its colon (`Point A:::hot: [0.3, 0.6]`).
+			row: /^(?!(x-axis|y-axis|quadrant-\d|title)\b)[^:]+(?::::\s*[\w-]+\s*)?:\s*\[/,
 			count: (db) =>
 				ask(db, "getQuadrantData", Schema.Struct({ points: Many }))?.points.length ?? 0,
 		},
@@ -715,9 +764,11 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"treemap",
 		{
-			// A row is a leaf, a line with a value; a section's line has none. The count is the model's own.
-			row: /^(?!(classDef|title|accTitle|accDescr)\b).*:\s*\d/,
+			// Every other line is a node of Mermaid's tree, in order; which nodes are rows is the model's
+			// own rule (a leaf), not how the line looks.
+			row: /^(?!(classDef|title|accTitle|accDescr)\b)/,
 			count: (db) => treemapLeaves(db),
+			nodes: (db) => treemapNodes(db),
 		},
 	],
 	[
@@ -742,8 +793,9 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"wardley",
 		{
-			// A row is a component; a link or an anchor is not.
+			// A row is a component; a link or an anchor is not, nor is a pipeline's component.
 			row: /^component\b/,
+			inside: { open: /^pipeline\b.*\{$/, close: /^\}$/ },
 			count: (db) =>
 				(
 					ask(
@@ -782,8 +834,16 @@ const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
 
 		case "gantt":
 			return { family, value: { tasks: idsOf(db, "getTasks") } };
-		case "chart":
-			return { family, value: { rows: CHARTS.get(type)?.count(db) ?? 0 } };
+		case "chart": {
+			const rows = CHARTS.get(type);
+			const leaves = rows?.nodes?.(db);
+
+			return {
+				family,
+				value: { rows: rows?.count(db) ?? 0, ...(leaves === undefined ? undefined : { leaves }) },
+			};
+		}
+
 		case "source":
 			return { family };
 	}
@@ -792,22 +852,50 @@ const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
 /** The call into Mermaid that parses a source (`parsed`); a test gives its own to count the parses. */
 export type Parse = typeof parsed;
 
-/** `factsOf`, as a call into Mermaid. A source Mermaid refuses has none. */
+/** What a parse says: its facts, or Mermaid's refusal, with the line it names where it names one. */
+type Read =
+	| { readonly ok: true; readonly facts: Facts | undefined }
+	| { readonly ok: false; readonly line: number | null; readonly message: string };
+
+/**
+ * `factsOf`, as a call into Mermaid. A source Mermaid refuses, in its parse or in a db method that
+ * fails after it (a gantt's `getTasks` on a date it can't read), is refused, as `read` answers.
+ */
+const readFacts = async (source: string, family: Family, parse: Parse): Promise<Read> => {
+	try {
+		const result = await parse(source, ({ type, db }) =>
+			isDb(db) ? factsOf(family, type, db) : undefined,
+		);
+
+		return result.ok
+			? { ok: true, facts: result.value }
+			: { ok: false, line: result.line, message: result.message };
+	} catch (error) {
+		return {
+			ok: false,
+			line: null,
+			message: Predicate.isError(error) ? error.message : "Mermaid refused the source.",
+		};
+	}
+};
+
+/** The facts of a source Mermaid takes; none for one it refuses. */
 const factsFrom = async (
 	source: string,
 	family: Family,
 	parse: Parse,
 ): Promise<Facts | undefined> => {
-	const result = await parse(source, ({ type, db }) =>
-		isDb(db) ? factsOf(family, type, db) : undefined,
-	);
+	const result = await readFacts(source, family, parse);
 
-	return result.ok ? result.value : undefined;
+	return result.ok ? result.facts : undefined;
 };
 
 // ---------------------------------------------------------------------------------------------
 // The map.
 // ---------------------------------------------------------------------------------------------
+
+/** Mermaid's id for a flowchart subgraph that gives only a title. */
+const GENERATED_SUBGRAPH = /^subGraph\d+$/;
 
 /** Statements no canvas diagram of that type takes a box or an arrow from. */
 const FLOWCHART_SKIPPED =
@@ -968,6 +1056,37 @@ const attributeCanvas = async (
 	const groups = new Set<string>();
 	const arrows: Array<Arrow> = [];
 	const result: Array<Statement> = [];
+	const wholeBoxes = new Set(whole.boxes);
+	const edges = new Set(whole.edges ?? []);
+
+	// A flowchart subgraph that gives only a title takes the id Mermaid numbers it by: its place
+	// among every subgraph, in the order their blocks end. Alone, each would be the first.
+	const ends = statements.flatMap((each) =>
+		each.kind === "close" && each.parent !== null ? [each.parent] : [],
+	);
+
+	const generated = (index: number, id: string): string => {
+		const open = statements[index];
+
+		return open !== undefined &&
+			/^(flowchart|swimlane)/.test(type) &&
+			GENERATED_SUBGRAPH.test(id) &&
+			!new RegExp(String.raw`^subgraph\s+${id}(\s|\[|$)`).test(textAt(source, open))
+			? `subGraph${ends.indexOf(index)}`
+			: id;
+	};
+
+	// A state's concurrent regions: a block's open declares its first, where it has dividers, and
+	// each divider the next, named as the model names them (`Active/region-2`).
+	const divided = new Set(
+		type === "stateDiagram"
+			? statements.flatMap((each) =>
+					each.kind === "divider" && each.parent !== null ? [each.parent] : [],
+				)
+			: [],
+	);
+
+	const regions = new Map<number, number>();
 
 	for (const [index, each] of statements.entries()) {
 		if (!declaring(each)) {
@@ -979,15 +1098,37 @@ const attributeCanvas = async (
 
 		const parts: Array<Part> = [];
 
-		if (facts !== undefined) {
-			for (const id of facts.groups) {
+		if (each.kind === "divider" && each.parent !== null && divided.has(each.parent)) {
+			const state = result[each.parent]?.declares.find((part) => part.kind === "group");
+			const place = (regions.get(each.parent) ?? 1) + 1;
+
+			regions.set(each.parent, place);
+
+			if (state !== undefined) {
+				const id = `${state.id}/region-${place}`;
+
 				parts.push({ kind: "group", id });
 				groups.add(id);
 			}
+		}
+
+		if (facts !== undefined) {
+			for (const found of facts.groups) {
+				const id = each.kind === "open" ? generated(index, found) : found;
+
+				parts.push({ kind: "group", id });
+				groups.add(id);
+
+				if (each.kind === "open" && divided.has(index) && parts.length === 1) {
+					parts.push({ kind: "group", id: `${id}/region-1` });
+					groups.add(`${id}/region-1`);
+				}
+			}
 
 			for (const id of facts.boxes) {
-				// A mention of a group, as in an arrow to a subgraph, declares nothing.
-				if (!wholeGroups.has(id)) {
+				// A mention of a group, as in an arrow to a subgraph, declares nothing; nor does an edge's
+				// own `e1@{ … }`, which alone reads as a box.
+				if (!wholeGroups.has(id) && (wholeBoxes.has(id) || !edges.has(id))) {
 					parts.push({ kind: "box", id });
 					boxes.add(id);
 				}
@@ -1036,6 +1177,13 @@ const attributeCanvas = async (
 };
 
 /**
+ * An architecture edge, `from{group}:R <-[title]-> L:to{group}`: its ends, either side of its line,
+ * which may have a title in brackets, plain or quoted.
+ */
+const ARCHITECTURE_EDGE =
+	/^([\w-]+)(?:\{group\})?\s*:\s*[LRTB]\s*<?-(?:\[(?:"[^"]*"|[^\]]*)\])?->?\s*[LRTB]\s*:\s*([\w-]+)(?:\{group\})?\s*$/;
+
+/**
  * An architecture diagram's statements, by order: Mermaid refuses a service or an edge alone, since
  * each names what an earlier statement declares, and keeps each kind in source order. The n-th
  * `service` line is the n-th service the db reads, and so on.
@@ -1082,16 +1230,17 @@ const attributeArchitecture = (
 			return withDeclares(each, [{ kind: word === "group" ? "group" : "box", id }]);
 		}
 
-		if (!/^\S+\s*--|--\s*\S/.test(body) || /^(title|accTitle|accDescr)\b/.test(body)) {
+		const ends = ARCHITECTURE_EDGE.exec(body);
+
+		if (ends === null) {
 			return each;
 		}
 
 		const edge = ordered.edges[next.edge];
-		const ends = /^([^\s:{]+)(?:\{group\})?:[LRTB]\s+\S.*?\s+[LRTB]:([^\s{]+)/.exec(body);
 
 		next.edge += 1;
 
-		if (edge === undefined || ends?.[1] !== edge[0] || ends[2] !== edge[1]) {
+		if (edge === undefined || ends[1] !== edge[0] || ends[2] !== edge[1]) {
 			agreed = false;
 
 			return each;
@@ -1260,17 +1409,41 @@ const attributeChart = (
 	statements: ReadonlyArray<Statement>,
 	whole: ChartFacts,
 ): Attributed => {
-	const row = CHARTS.get(type)?.row;
+	const rules = CHARTS.get(type);
 	let nth = 0;
+	let node = 0;
+	let depth = 0;
 
 	const result = statements.map((each): Statement => {
-		if (
-			row === undefined ||
-			!declaring(each) ||
-			each.kind !== "statement" ||
-			!row.test(textAt(source, each))
-		) {
+		const text = textAt(source, each);
+
+		if (rules === undefined || !declaring(each) || each.kind !== "statement") {
 			return each;
+		}
+
+		if (rules.inside?.open.test(text) === true) {
+			depth += 1;
+
+			return each;
+		}
+
+		if (depth > 0) {
+			depth -= rules.inside?.close.test(text) === true ? 1 : 0;
+
+			return each;
+		}
+
+		if (!rules.row.test(text)) {
+			return each;
+		}
+
+		// A node of the db's own, a row only where the model makes it one.
+		if (whole.leaves !== undefined) {
+			node += 1;
+
+			if (whole.leaves[node - 1] !== true) {
+				return each;
+			}
 		}
 
 		nth += 1;
@@ -1278,7 +1451,13 @@ const attributeChart = (
 		return withDeclares(each, [{ kind: "row", nth: nth - 1 }]);
 	});
 
-	return { statements: result, whole: row !== undefined && nth === whole.rows };
+	return {
+		statements: result,
+		whole:
+			rules !== undefined &&
+			nth === whole.rows &&
+			(whole.leaves === undefined || node === whole.leaves.length),
+	};
 };
 
 /**
@@ -1294,7 +1473,18 @@ export const statementMap = async (
 ): Promise<StatementMap> => {
 	const family = familyOf(type);
 	const statements = cut(source, family);
-	const facts = await factsFrom(source, family, parse);
+	const result = await readFacts(source, family, parse);
+
+	if (!result.ok) {
+		return {
+			type,
+			statements,
+			whole: false,
+			refused: { line: result.line, message: result.message },
+		};
+	}
+
+	const { facts } = result;
 
 	if (facts === undefined) {
 		return { type, statements, whole: false };

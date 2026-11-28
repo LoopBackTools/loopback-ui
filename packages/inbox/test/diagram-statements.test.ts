@@ -897,3 +897,244 @@ describe("the map joined to the model", () => {
 		expect(map.whole).toBe(true);
 	});
 });
+
+/** What each statement of a map declares, by its text: every statement, declaring or not. */
+const texts = (source: string, statements: ReadonlyArray<Statement>) =>
+	statements.map((each) => [source.slice(each.from, each.to), each.declares] as const);
+
+describe("the map as the model counts it (U6)", () => {
+	it("answers a diagram Mermaid parses and then refuses as refused, with Mermaid's message", async () => {
+		const map = await statementMap("gantt\n  dateFormat YYYY-MM-DD\n  T :t2, 1d\n", "gantt");
+
+		expect(map.whole).toBe(false);
+		expect(map.refused).toEqual({ line: null, message: "Invalid date:t2" });
+	});
+
+	it("answers a source Mermaid refuses as refused, with the line it names", async () => {
+		const map = await statementMap("flowchart LR\n  a -->|x b\n", "flowchart-v2");
+
+		expect(map.whole).toBe(false);
+		expect(map.refused?.line).toBe(2);
+		expect(map.refused?.message).toMatch(/^Parse error/);
+	});
+
+	it("gives a map Mermaid takes no refusal", async () => {
+		expect((await mapOf("flowchart LR\n  a --> b\n")).refused).toBeUndefined();
+	});
+
+	it("counts a treemap's rows as the model's leaves, so a section named with a colon and a digit is none", async () => {
+		const source = 'treemap-beta\n"Ratio: 5x"\n    "A": 3\n"B": 2\n';
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		expect(modelled.ok && modelled.value.family === "chart" ? modelled.value.rows : []).toEqual([
+			{ label: "Ratio: 5x / A", values: [3] },
+			{ label: "B", values: [2] },
+		]);
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements)).toEqual([
+			['"A": 3', [{ kind: "row", nth: 0 }]],
+			['"B": 2', [{ kind: "row", nth: 1 }]],
+		]);
+	});
+
+	it("counts a treemap section line that gives a value as Mermaid reads it, the map and the model agreeing", async () => {
+		const source = 'treemap-beta\n"Billing": 10\n    "Webhooks": 30\n"Other"\n    "Docs": 20\n';
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		// Mermaid makes a node with a value a leaf, and the lines under it its siblings.
+		expect(modelled.ok && modelled.value.family === "chart" ? modelled.value.rows : []).toEqual([
+			{ label: "Billing", values: [10] },
+			{ label: "Webhooks", values: [30] },
+			{ label: "Other / Docs", values: [20] },
+		]);
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements)).toEqual([
+			['"Billing": 10', [{ kind: "row", nth: 0 }]],
+			['"Webhooks": 30', [{ kind: "row", nth: 1 }]],
+			['"Docs": 20', [{ kind: "row", nth: 2 }]],
+		]);
+	});
+
+	it("cuts a quote glued to a word as Mermaid reads it, as no string: a `;` after it ends the statement", async () => {
+		for (const source of ['flowchart LR\n  A"x;y" --> b\n', 'flowchart LR\n  A"x\n  y" --> b\n']) {
+			const modelled = await read(source);
+			const map = await mapOf(source);
+
+			// Mermaid reads `A"x` and `y"` as two boxes: the quote opens no string.
+			expect(
+				modelled.ok && modelled.value.family === "canvas"
+					? modelled.value.boxes.map((box) => box.id)
+					: [],
+			).toEqual(['A"x', 'y"', "b"]);
+			expect(cuts(source, "canvas")).toEqual([
+				"header:flowchart LR",
+				'statement:A"x',
+				'statement:y" --> b',
+			]);
+			expect(map.whole).toBe(true);
+		}
+	});
+
+	it("counts a quadrant point with a class as a row", async () => {
+		const source =
+			"quadrantChart\n  Point A:::hot: [0.3, 0.6]\n  Point B: [0.4, 0.2]\n  classDef hot color:#f00\n";
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements)).toEqual([
+			["Point A:::hot: [0.3, 0.6]", [{ kind: "row", nth: 0 }]],
+			["Point B: [0.4, 0.2]", [{ kind: "row", nth: 1 }]],
+		]);
+	});
+
+	it("declares a state's concurrent regions by its dividers, named as the model names them", async () => {
+		const source =
+			"stateDiagram-v2\n  state Active {\n    [*] --> A\n    --\n    [*] --> B\n    --\n    C\n  }\n";
+
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		expect(
+			modelled.ok && modelled.value.family === "canvas"
+				? modelled.value.groups.map((group) => group.id).sort()
+				: [],
+		).toEqual(["Active", "Active/region-1", "Active/region-2", "Active/region-3"]);
+		expect(map.whole).toBe(true);
+		expect(texts(source, map.statements).filter(([text]) => /^(state |--|\})/.test(text))).toEqual([
+			[
+				"state Active {",
+				[
+					{ kind: "group", id: "Active" },
+					{ kind: "group", id: "Active/region-1" },
+				],
+			],
+			["--", [{ kind: "group", id: "Active/region-2" }]],
+			["--", [{ kind: "group", id: "Active/region-3" }]],
+			[
+				"}",
+				[
+					{ kind: "group", id: "Active" },
+					{ kind: "group", id: "Active/region-1" },
+				],
+			],
+		]);
+	});
+
+	it("counts a wardley map's rows as its components, not a pipeline's", async () => {
+		const source =
+			"wardley-beta\n  component A [0.9, 0.5]\n  pipeline A {\n    component B [0.4]\n  }\n  component C [0.2, 0.3]\n";
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements)).toEqual([
+			["component A [0.9, 0.5]", [{ kind: "row", nth: 0 }]],
+			["component C [0.2, 0.3]", [{ kind: "row", nth: 1 }]],
+		]);
+	});
+
+	it("attributes an architecture edge with a title, and the edges after it, in order", async () => {
+		const source =
+			'architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  service c(server)[C]\n  a:R -[apply]-> L:b\n  b:R --> L:c\n  c{group}:B <-["x y"]- T:a\n';
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements).slice(3)).toEqual([
+			["a:R -[apply]-> L:b", [{ kind: "arrow", from: "a", to: "b", nth: 0 }]],
+			["b:R --> L:c", [{ kind: "arrow", from: "b", to: "c", nth: 0 }]],
+			['c{group}:B <-["x y"]- T:a', [{ kind: "arrow", from: "c", to: "a", nth: 0 }]],
+		]);
+	});
+
+	it("reads an edge's own properties as no box", async () => {
+		const source = "flowchart LR\n  a e1@--> b\n  e1@{ animate: true }\n";
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(texts(source, map.statements).slice(1)).toEqual([
+			[
+				"a e1@--> b",
+				[
+					{ kind: "box", id: "a" },
+					{ kind: "box", id: "b" },
+					{ kind: "arrow", from: "a", to: "b", nth: 0 },
+				],
+			],
+			["e1@{ animate: true }", []],
+		]);
+	});
+});
+
+describe("subgraphs that give only a title (U6)", () => {
+	it("names each by its place among every subgraph, in the order their blocks end, as Mermaid does", async () => {
+		const source =
+			"flowchart LR\n  subgraph Outer Area\n    subgraph Inner Area\n      a\n    end\n  end\n  subgraph Third Area\n    b\n  end\n";
+
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		expect(
+			modelled.ok && modelled.value.family === "canvas"
+				? modelled.value.groups.map((group) => `${group.id}: ${group.name}`).sort()
+				: [],
+		).toEqual(["subGraph0: Inner Area", "subGraph1: Outer Area", "subGraph2: Third Area"]);
+		expect(map.whole).toBe(true);
+		expect(
+			map.statements.flatMap((each) =>
+				each.kind === "open" ? [[source.slice(each.from, each.to), each.declares]] : [],
+			),
+		).toEqual([
+			["subgraph Outer Area", [{ kind: "group", id: "subGraph1" }]],
+			["subgraph Inner Area", [{ kind: "group", id: "subGraph0" }]],
+			["subgraph Third Area", [{ kind: "group", id: "subGraph2" }]],
+		]);
+	});
+
+	it("keeps a subgraph id the source writes out, even one in Mermaid's own form", async () => {
+		const source =
+			"flowchart LR\n  subgraph Billing Area\n    a\n  end\n  subgraph subGraph5 [Payments]\n    b\n  end\n";
+
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		expect(
+			modelled.ok && modelled.value.family === "canvas"
+				? modelled.value.groups.map((group) => group.id).sort()
+				: [],
+		).toEqual(["subGraph0", "subGraph5"]);
+		expect(map.whole).toBe(true);
+		expect(map.statements.flatMap((each) => (each.kind === "open" ? each.declares : []))).toEqual([
+			{ kind: "group", id: "subGraph0" },
+			{ kind: "group", id: "subGraph5" },
+		]);
+	});
+});
+
+describe("an entity's `;` (U6)", () => {
+	it("ends no statement: Mermaid reads `#35;` and `#59;` as entities before it reads a line", async () => {
+		for (const [source, family, statements] of [
+			[
+				"flowchart LR\n  a -->|x #35;1#59; y| b\n",
+				"canvas",
+				["flowchart LR", "a -->|x #35;1#59; y| b"],
+			],
+			[
+				"sequenceDiagram\n  A->>B: Slack #35;billing-ops\n  B->>A: ok\n",
+				"sequence",
+				["sequenceDiagram", "A->>B: Slack #35;billing-ops", "B->>A: ok"],
+			],
+			[
+				"stateDiagram-v2\n  a --> b : Issue #35;42#59; open\n  b --> c\n",
+				"canvas",
+				["stateDiagram-v2", "a --> b : Issue #35;42#59; open", "b --> c"],
+			],
+		] as const) {
+			expect(cuts(source, family).map((each) => each.replace(/^\w+:/, ""))).toEqual(statements);
+			expect((await mapOf(source)).whole, source).toBe(true);
+		}
+	});
+});

@@ -160,13 +160,17 @@ const Tree: Schema.Codec<Tree> = Schema.Struct({
 	children: Maybe(Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))),
 });
 
+/** Whether a treemap node is a row: a leaf, a node with a value and nothing under it. */
+const leaf = (node: Tree): boolean =>
+	(node.children ?? []).length === 0 && node.value !== undefined && node.value !== null;
+
 /** Each leaf under a treemap node, named by the path to it from the top. */
 const leavesOf = (node: Tree, path: ReadonlyArray<string>): Array<Row> => {
 	const children = node.children ?? [];
 	const value = node.value;
 
 	if (children.length === 0) {
-		return value === undefined || value === null
+		return !leaf(node) || value === undefined || value === null
 			? []
 			: [{ label: path.join(" / "), values: [value] }];
 	}
@@ -174,12 +178,22 @@ const leavesOf = (node: Tree, path: ReadonlyArray<string>): Array<Row> => {
 	return children.flatMap((child) => leavesOf(child, [...path, decoded(child.name)]));
 };
 
+/** Every node under a treemap node, depth first as the source gives them, each with whether it is a row. */
+const nodesOf = (node: Tree): Array<boolean> =>
+	(node.children ?? []).flatMap((child) => [leaf(child), ...nodesOf(child)]);
+
 /** treemap: a row for each leaf, named by its path (`Billing / Webhooks`). Mermaid's root has no name. */
 const treemap = (db: Db): ChartModel =>
 	chartOf("treemap", ["value"], leavesOf(ask(db, "getRoot", Tree), []));
 
 /** How many rows a treemap has: the leaves, counted as `treemap` counts them. */
 export const treemapLeaves = (db: Db): number => leavesOf(ask(db, "getRoot", Tree), []).length;
+
+/**
+ * A treemap's nodes in source order (Mermaid's root, which no line gives, left out), each true where
+ * `treemap` makes it a row: the statement map joins them to the source's lines by order.
+ */
+export const treemapNodes = (db: Db): Array<boolean> => nodesOf(ask(db, "getRoot", Tree));
 
 const Block = Schema.Struct({
 	start: Schema.Number,

@@ -295,6 +295,10 @@ const RENDERERS = new Map([
 	["wardley", "src/diagrams/wardley/wardleyRenderer.ts"],
 ]);
 
+/** Whether a renderer's code calls a method: `.method(`, the method's whole name, not a part of a longer one. */
+const calls = (code: string, method: string): boolean =>
+	new RegExp(String.raw`\.${method}\s*\(`).test(code);
+
 describe("the db methods Mermaid's drawing calls", () => {
 	const code = mermaidCode();
 
@@ -318,11 +322,21 @@ describe("the db methods Mermaid's drawing calls", () => {
 	});
 
 	it.each([...DRAWN])("are each called by Mermaid's drawing of %s", (type, methods) => {
-		expect([...methods].filter((method) => !drawing(type).includes(`.${method}(`))).toEqual([]);
+		expect([...methods].filter((method) => !calls(drawing(type), method))).toEqual([]);
 	});
 
 	it("leave out er's getEntities, which only the reader calls", () => {
-		expect(drawing("er").includes(".getEntities(")).toBe(false);
+		expect(calls(drawing("er"), "getEntities")).toBe(false);
+	});
+
+	it("are none for sankey, whose drawing calls none of the db methods its reader calls", () => {
+		expect([...(DRAWN.get("sankey") ?? ["missing"])]).toEqual([]);
+		expect(calls(drawing("sankey"), "getLinks")).toBe(false);
+	});
+
+	it("match a method's whole name only", () => {
+		expect(calls("db.getDataSet(x)", "getData")).toBe(false);
+		expect(calls("db.getData ()", "getData")).toBe(true);
 	});
 });
 

@@ -135,9 +135,10 @@ const locate = (type: string, source: string): Located | null => {
 		}
 
 		case "xychart": {
-			const found = /^\s*(?<kind>bar|line)(?:\s*(?<label>"[^"]*"))?\s*\[(?<list>[^\]]*)\]/d.exec(
-				source,
-			);
+			const found =
+				/^\s*(?<kind>bar|line)(?:\s*(?<label>"[^"]*"|[^\s"[]+))?\s*\[(?<list>[^\]]*)\]/d.exec(
+					source,
+				);
 
 			const list = found?.indices?.groups?.["list"];
 			const kind = found?.indices?.groups?.["kind"];

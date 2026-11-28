@@ -737,18 +737,29 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 		expect(after.rows).toEqual([...before.rows, row]);
 	});
 
-	it("refuses a quadrant point's name with a double quote, naming the type, and a label with a line break", () => {
-		expect(() =>
-			writeChart(
+	it("writes a quadrant point's name with a double quote or an entity as the other types do, and refuses a label with a line break", async () => {
+		const base = source("quadrantChart.mmd");
+
+		for (const [label, written] of [
+			['say "hi"', '  "say #34;hi#34;": [0.1, 0.2]'],
+			["Fix #7; now", '  "Fix #35;7; now": [0.1, 0.2]'],
+		] as const) {
+			const line = writeChart(
 				{
 					kind: "row",
 					type: "quadrantChart",
 					columns: ["x", "y"],
-					row: { label: 'say "hi"', values: [0.1, 0.2] },
+					row: { label, values: [0.1, 0.2] },
 				},
-				"",
-			),
-		).toThrow(/quadrantChart point's name can't hold a double quote/);
+				"  ",
+			);
+
+			expect(line).toBe(written);
+			expect((await chartOf(appended(base, [line]))).rows.at(-1)).toEqual({
+				label,
+				values: [0.1, 0.2],
+			});
+		}
 
 		expect(() =>
 			writeChart(
@@ -1567,18 +1578,6 @@ describe("review fixes: I3 a label that holds #word;", () => {
 			writeChart(
 				{
 					kind: "row",
-					type: "quadrantChart",
-					columns: ["x", "y"],
-					row: { label: "Fix #7; now", values: [0.1, 0.2] },
-				},
-				"",
-			),
-		).toThrow(/quadrantChart.*#7;/);
-
-		expect(() =>
-			writeChart(
-				{
-					kind: "row",
 					type: "sankey",
 					columns: ["to", "value"],
 					row: { label: "Fix #7; now", values: ["B", 1] },
@@ -2068,6 +2067,12 @@ describe("round 2: N2 to N6, N8", () => {
 
 		expect(line).toBe(String.raw`  participant A@{ "type": "we\"ird" }`);
 		expect((await sequenceOf(`sequenceDiagram\n${line}\n`)).columns[0]?.kind).toBe('we"ird');
+
+		// Mermaid reads an entity in a kind as it reads one in any text, and the model holds its character.
+		const entity = writeSequence({ kind: "column", column: { id: "A", kind: "q#1; or;" } }, "  ");
+
+		expect(entity).toBe('  participant A@{ "type": "q#35;1#59; or#59;" }');
+		expect((await sequenceOf(`sequenceDiagram\n${entity}\n`)).columns[0]?.kind).toBe("q#1; or;");
 
 		const edited = editSequence(
 			'  participant A@{ "type": "queue" }',
