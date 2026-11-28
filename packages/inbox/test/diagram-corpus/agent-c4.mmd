@@ -1,0 +1,13 @@
+C4Container
+  title Billing
+  Person(customer, "Customer", "Pays")
+  System_Boundary(billing, "Billing") {
+    Container(api, "API", "Hono", "Takes payments")
+    Boundary(storage, "Storage") {
+      ContainerDb(ledger, "LEDGER", "D1", "Keeps every payment")
+    }
+  }
+  System_Ext(stripe, "Stripe", "Payments")
+  Rel(customer, api, "Uses", "HTTPS")
+  BiRel(stripe, api, "POSTs webhooks")
+  Rel(api, ledger, "Applies")

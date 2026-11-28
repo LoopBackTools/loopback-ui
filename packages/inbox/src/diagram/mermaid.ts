@@ -1,5 +1,12 @@
 import { Option, Predicate, Schema } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
+import type { DiagramModel } from "./model.ts";
+import { readCanvas } from "./read/canvas.ts";
+import { readChart } from "./read/charts.ts";
+import { isDb } from "./read/db.ts";
+import { readGantt } from "./read/gantt.ts";
+import { readSequence } from "./read/sequence.ts";
+import { familyOf } from "./types.ts";
 
 /** The font every diagram is set in: the page's sans, as all its text is. */
 const FONT = "system-ui, sans-serif";
@@ -275,3 +282,35 @@ export const parsed = <A>(source: string, copy: (diagram: Diagram) => A): Promis
 
 		return { ok: true, type, value: copy({ type, db }) };
 	});
+
+/** The model of a parsed diagram, by its family, copied out of its db. */
+const modelOf = (diagram: Diagram, source: string): DiagramModel => {
+	const family = familyOf(diagram.type);
+	const { type, db } = diagram;
+
+	if (family === "source") {
+		return { family, type };
+	}
+
+	if (!isDb(db)) {
+		throw new Error(`Mermaid parsed a ${type} diagram with no db.`);
+	}
+
+	switch (family) {
+		case "canvas":
+			return readCanvas(type, db);
+		case "sequence":
+			return readSequence(db);
+		case "gantt":
+			return readGantt(db);
+		case "chart":
+			return readChart(type, db, source);
+	}
+};
+
+/**
+ * A source's model, as Mermaid's own parse read it (`model.ts`), read inside the parse's turn of
+ * the queue: some types keep one db for every diagram, which the next parse empties.
+ */
+export const read = (source: string): Promise<Parsed<DiagramModel>> =>
+	parsed(source, (diagram) => modelOf(diagram, source));
