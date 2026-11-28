@@ -131,6 +131,8 @@ The parts the app's own pages are drawn with, for a deployment's pages to look a
   `null` too; a page given none ends at its description.
 - `Notice`: something the deployment asks of the person while they work, as a slim card: what its
   `Banner` draws.
+- `Failed` and `Done`: what a change was refused with, under its field or above the buttons that
+  would try again, which assistive technology says as it shows; and that it went through: "Saved."
 
 The top of the list holds the wordmark and notifications, and under them the workspace switcher,
 where there is more than one workspace, a way to make one, or items of the deployment's own. Its
@@ -147,6 +149,51 @@ comes up over the view the person is on, gives way to an ask they open from then
 the inbox with no ask open, until it is `undefined`. A page comes before it. The ask under it is kept as
 the person left it. `useWalled` gives the inbox its `walled` (the inbox's `Walled`): a paused ask's moves
 give way to its line, and Subscribe where it offers one.
+
+## The person's account
+
+`AccountPage` is the person's account as every deployment draws it, so hosted's and self-host's are
+one page: "Your account", who is signed in where the person has an email address, and "You", with
+their picture, name and email address in that order. What the deployment lets them change, it says
+with a port, and a row with no port is drawn as it is: no `picture`, no Picture row; no `rename`, the
+name with no Save; no `changeEmail`, the address with no Change. Each port resolves once its change
+has gone through, or rejects with an `Error` whose message the page says as it is ("That did not go
+through." for anything else; a picture's refusal is the control's to say). While one change is
+under way, every row's buttons wait. After a change of picture the page calls `reread`, so it and
+the account menu draw the new one. `about` says who sees their name and picture, hosted's words
+where it isn't given. The deployment's own sections go after "You" as children, and `footer` goes
+at the page's foot. Until `person` is known, a loader stands in for the sections.
+
+Hosted's, with everything to change and its own sections after:
+
+```tsx
+<AccountPage
+	person={user && { name: user.name, email: user.email, picture }}
+	picture={{ upload, remove }}
+	rename={(name) => updateName(name)}
+	changeEmail={async (to) => {
+		await startChange(to);
+		return `Approve the change from the email we sent to ${user.email}. Then confirm ${to} from the email it gets.`;
+	}}
+	nameMax={NAME_MAX}
+	reread={() => session.refetch()}
+	footer={<LegalLinks />}
+>
+	<Passkeys />
+	<Agents />
+</AccountPage>
+```
+
+Self-host's, where a picture is the one thing to change:
+
+```tsx
+<AccountPage
+	person={me && { name: me.name, picture: me.picture }}
+	picture={{ upload, remove }}
+	reread={readMeAgain}
+	about="Your name and picture show on what you answer, and to everyone who uses this Loopback."
+/>
+```
 
 ## A workspace's groups
 

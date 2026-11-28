@@ -27,7 +27,8 @@ export function Page({
 	readonly back: { readonly to: string; readonly label: string };
 	/** The page's heading; none where what goes under it heads itself. */
 	readonly title?: string;
-	readonly description?: string;
+	/** What the page is for, under its heading: nothing where it is `undefined`. */
+	readonly description?: string | undefined;
 	/**
 	 * What goes under the heading. Whatever is passed is drawn, `null` too; a page given none at all,
 	 * as one whose description says everything, ends at its description.
