@@ -173,6 +173,12 @@
  * wider than it; the head on a faint fill, each row under a hairline, no lines between columns. A
  * column the agent aligned right, as numbers are (GFM's `---:`, drawn as an inline text-align), is
  * 120px wide and its figures in the strong colour. On a phone, as CL3-0 sets it, smaller and closer.
+ *
+ * A cell breaks a word only where that word alone is wider than the cell as laid out, never to make
+ * its column narrower than its longest word: wrapping `anywhere`, as the rest of markdown does,
+ * counts a break between any two letters in the table's narrowest width, and squeezes its short
+ * columns to a letter a line beside a long one. The table is as wide as its box, or wider where its
+ * words need it, and then scrolls in it.
  */
 .loopback-markdown .loopback-table {
 	overflow-x: auto;
@@ -188,6 +194,7 @@
 	padding: 11px 14px;
 	text-align: left;
 	vertical-align: top;
+	overflow-wrap: break-word;
 }
 .loopback-markdown th {
 	background-color: var(--loopback-table-head, #ffffff08);
