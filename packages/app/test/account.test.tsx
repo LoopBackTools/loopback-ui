@@ -173,6 +173,24 @@ describe("hosted's account page, every port given", () => {
 		expect(screen.queryByText("Saved.")).toBeNull();
 	});
 
+	it("says what a refused email change was refused with, or that it didn't go through, and never what to do next", async () => {
+		const port = ports();
+		port.changeEmail.mockRejectedValueOnce(new Error("That address is someone else's."));
+		port.changeEmail.mockRejectedValueOnce({});
+		draw({ person: ADA, ...port });
+
+		await userEvent.click(screen.getByRole("button", { name: "Change" }));
+		await userEvent.type(screen.getByLabelText("Email"), "ada@lovelace.dev");
+		await userEvent.click(screen.getByRole("button", { name: "Send link" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("That address is someone else's.");
+
+		await userEvent.click(screen.getByRole("button", { name: "Send link" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("That did not go through.");
+		expect(port.changeEmail).toHaveBeenCalledTimes(2);
+		expect(screen.queryByText(/Approve the change/)).toBeNull();
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@lovelace.dev");
+	});
+
 	it("reads the person again once a picture has gone through, so the page and the menu draw it", async () => {
 		const port = ports();
 		const uploading = Promise.withResolvers<void>();
@@ -220,6 +238,14 @@ describe("self-host's account page, a picture its one change", () => {
 });
 
 describe("before and without a picture", () => {
+	it("draws no Email row, and no Change, for a person with no email, even with a port to change it", () => {
+		draw({ person: { name: "Ada Lovelace" }, ...ports() });
+
+		expect(rowsOf(you())).toStrictEqual(["Picture", "Name"]);
+		expect(screen.queryByLabelText("Email")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+	});
+
 	it("draws no Picture row with no picture port", () => {
 		const { rename } = ports();
 		draw({ person: ADA, rename });

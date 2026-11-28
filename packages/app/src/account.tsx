@@ -20,8 +20,11 @@ const refusal = (cause: unknown): string =>
 interface Person {
 	readonly name: string;
 	/** Their email address: none where the deployment keeps none, as self-host doesn't. */
-	readonly email?: string | undefined;
-	/** The address of their picture, where they have one. */
+	readonly email?: string;
+	/**
+	 * The address of their picture, where they have one. `undefined` is the same as leaving it out,
+	 * so a deployment can pass the address it worked out, whatever it came to.
+	 */
 	readonly picture?: string | undefined;
 }
 
@@ -30,7 +33,7 @@ interface Ports {
 	/**
 	 * Uploads and removes their picture, each resolving once the change has gone through. Without it,
 	 * there's no Picture row: hosted leaves it out for someone in no workspace, which has no place to
-	 * keep one.
+	 * keep one. `undefined` is the same as leaving it out, so a deployment can pass what it worked out.
 	 */
 	readonly picture?:
 		| { readonly upload: (file: File) => Promise<void>; readonly remove: () => Promise<void> }

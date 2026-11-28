@@ -164,25 +164,29 @@ the account menu draw the new one. `about` says who sees their name and picture,
 where it isn't given. The deployment's own sections go after "You" as children, and `footer` goes
 at the page's foot. Until `person` is known, a loader stands in for the sections.
 
-Hosted's, with everything to change and its own sections after:
+Hosted's, with everything to change and its own sections after, once the session has the person:
 
 ```tsx
 <AccountPage
-	person={user && { name: user.name, email: user.email, picture }}
-	picture={{ upload, remove }}
-	rename={(name) => updateName(name)}
+	person={{ name: user.name, email: user.email, picture }}
+	picture={workspace === undefined ? undefined : { upload, remove }}
+	rename={rename}
 	changeEmail={async (to) => {
 		await startChange(to);
 		return `Approve the change from the email we sent to ${user.email}. Then confirm ${to} from the email it gets.`;
 	}}
 	nameMax={NAME_MAX}
-	reread={() => session.refetch()}
+	reread={async () => {
+		await session.refetch();
+	}}
 	footer={<LegalLinks />}
 >
 	<Passkeys />
 	<Agents />
 </AccountPage>
 ```
+
+Before then it draws `<AccountPage person={undefined} footer={<LegalLinks />} />`, the loader and the footer.
 
 Self-host's, where a picture is the one thing to change:
 
