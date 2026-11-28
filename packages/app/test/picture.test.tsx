@@ -362,6 +362,7 @@ describe("the picture control's layout, as the boards draw it", () => {
 
 		// At a desk: one row, the tile and the column centred on each other (boards 1 and 3).
 		expect(row).toHaveClass("sm:flex", "items-center");
+		expect(row.className).not.toMatch(/sm:items-(?!center)/);
 		expect(tile.className).not.toMatch(/(^|\s)(sm:)?self-/);
 		expect(column).toHaveClass("sm:flex", "sm:flex-col");
 		expect(column).toContainElement(screen.getByRole("button", { name: "Change picture" }));
