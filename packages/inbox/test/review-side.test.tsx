@@ -249,6 +249,9 @@ const space = (open: Array<Ask>): InboxClient => {
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
+		room: () => {
+			throw new Error("Not in this test.");
+		},
 		events: Stream.empty,
 		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),

@@ -85,6 +85,9 @@ const clientWith = (
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.succeed(agentSignIn),
+		room: () => {
+			throw new Error("Not in this test.");
+		},
 		events: Stream.empty,
 		inbox: paused.pipe(
 			Stream.map((now) => ({ ...state, paused: now })),

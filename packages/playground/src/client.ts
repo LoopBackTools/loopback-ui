@@ -19,6 +19,7 @@ import type {
 	List,
 	Position,
 	ReplyBody,
+	RoomState,
 } from "@loopbacktools/client";
 import { askPosition } from "@loopbacktools/contract";
 import { needsMe } from "@loopbacktools/inbox";
@@ -587,6 +588,25 @@ export const playgroundClient = (
 			});
 		},
 		agentSignIn: Effect.succeed("token"),
+		// The playground holds no rooms: a thread's room refuses it at once, as one the person can't join.
+		room: () => {
+			const refused: RoomState = {
+				status: "ended",
+				reason: "refused",
+				error: new ApiError({ status: 404, ...problem("not_found", "No room in the playground.") }),
+			};
+
+			return {
+				client: () => undefined,
+				you: () => undefined,
+				peers: () => [],
+				state: () => refused,
+				on: () => () => undefined,
+				onState: () => () => undefined,
+				send: () => undefined,
+				close: () => undefined,
+			};
+		},
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),

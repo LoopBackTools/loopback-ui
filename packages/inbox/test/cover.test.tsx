@@ -64,6 +64,9 @@ const space = (open: ReadonlyArray<Ask>, paused: InboxState["paused"] = new Map(
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
+		room: () => {
+			throw new Error("Not in this test.");
+		},
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(inbox),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),

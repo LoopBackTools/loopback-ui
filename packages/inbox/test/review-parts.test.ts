@@ -275,6 +275,21 @@ describe("a reply carrying the draft, as its body is written", () => {
 		expect(bodyOf(verdict)).toEqual(verdict);
 	});
 
+	it("keeps a reply's edited diagrams in a list of their own", () => {
+		const diagrams = [{ block: 2, source: "flowchart LR\n  a --> b\n" }];
+
+		for (const reply of [
+			{ outcome: "approved", version: 2, diagrams },
+			{ outcome: "changes_requested", version: 2, diagrams },
+			{ outcome: "follow_up", question: "Why 30?", diagrams },
+		] as const) {
+			const body = bodyOf(reply);
+
+			expect(body).toEqual(reply);
+			expect("diagrams" in body && body.diagrams).not.toBe(diagrams);
+		}
+	});
+
 	it("adds no notes or replies to a reply that has none", () => {
 		expect(bodyOf({ outcome: "follow_up", question: "Why 30?" })).toEqual({
 			outcome: "follow_up",
