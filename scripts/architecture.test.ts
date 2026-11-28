@@ -47,6 +47,7 @@ const ALLOWED = {
  * for where a plan's link destinations and character references are, and
  * micromark-util-decode-string decodes a reference as remark-parse does. stemmer is the Porter
  * stemmer FTS5's porter tokenizer stems by, so search bolds the words the server's index matched.
+ * lowlight reads code by highlight.js's grammars, for the colours the inbox lays over it.
  */
 const SHARED = new Set([
 	"react",
@@ -69,6 +70,7 @@ const SHARED = new Set([
 	"micromark",
 	"micromark-util-decode-string",
 	"stemmer",
+	"lowlight",
 ]);
 
 const OURS = "@loopbacktools/";

@@ -30,6 +30,8 @@ import { useWide } from "../hooks.ts";
 import { AgentWords, useMoves, useSharee } from "../people.tsx";
 import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
+import { useColouredWhole } from "../review/paint.ts";
+import { languageOfPath } from "../review/syntax.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -84,15 +86,21 @@ const LABEL = "text-[15px] leading-[22px] font-semibold text-kumo-subtle";
  * What a call runs or fetches, or input shown whole, in a box on the figure's ground, as DG8-0 boxes
  * the command: 17/26 on a wide screen, with the command's prompt beside it, and 16/24 on a phone,
  * with none (DV1-0). Its lines are kept, a line too long for the box wraps, and each character that
- * draws nothing shows as its code point (`Characters`).
+ * draws nothing shows as its code point (`Characters`). A command is in a shell's colours.
  */
 function Boxed({
 	prompt = false,
+	language,
 	children,
 }: {
 	readonly prompt?: boolean;
+	/** The language it is in: a shell's, for a command. */
+	readonly language?: string;
 	readonly children: string;
 }) {
+	const words = useRef<HTMLElement>(null);
+	useColouredWhole(words, children, language);
+
 	return (
 		<div className="flex items-start gap-2.5 rounded-[10px] border border-(--loopback-field-edge,#ffffff1a) bg-(--loopback-figure,#0f1013) px-3.5 py-3 md:gap-3 md:px-4 md:py-3.5">
 			{prompt ? (
@@ -112,7 +120,10 @@ function Boxed({
 					</svg>
 				</span>
 			) : null}
-			<code className="loopback-code min-w-0 flex-1 text-[16px] leading-6 font-medium whitespace-pre-wrap text-kumo-strong md:text-[17px] md:leading-[26px]">
+			<code
+				ref={words}
+				className="loopback-code min-w-0 flex-1 text-[16px] leading-6 font-medium whitespace-pre-wrap text-kumo-strong md:text-[17px] md:leading-[26px]"
+			>
 				<Characters words={children} />
 			</code>
 		</div>
@@ -294,7 +305,9 @@ export function ToolCall({
 			) : null}
 			{command === undefined ? null : (
 				<Part label="Command">
-					<Boxed prompt>{command}</Boxed>
+					<Boxed prompt language="bash">
+						{command}
+					</Boxed>
 				</Part>
 			)}
 			{why === undefined ? null : (
@@ -310,7 +323,7 @@ export function ToolCall({
 				</Part>
 			) : content === undefined ? null : (
 				<Part label="Content" beside={path}>
-					<CodeLines code={content} wrap />
+					<CodeLines code={content} language={languageOfPath(file)} wrap />
 				</Part>
 			)}
 			{path === undefined || edit || content !== undefined ? null : (

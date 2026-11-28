@@ -49,6 +49,7 @@
 	"dependencies": {
 		"@phosphor-icons/react": "catalog:",
 		"@viz-js/viz": "catalog:",
+		"lowlight": "catalog:",
 		"mermaid": "catalog:",
 		"micromark": "catalog:",
 		"micromark-util-decode-string": "catalog:",

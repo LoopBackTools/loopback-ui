@@ -9,7 +9,7 @@ import { checking, ChecklistItem, checklistComponents } from "./checklist.tsx";
 import { DiffBlock } from "./diff-view.tsx";
 import type { LinePicks } from "./diff-view.tsx";
 import { isNumber, isString } from "./guards.ts";
-import { elementOf, wordsOf } from "./hast.ts";
+import { classesOf, elementOf, isTag, wordsOf } from "./hast.ts";
 import type { HastElement, HastNode, HastRoot } from "./hast.ts";
 import { planMarkdown } from "./hidden.ts";
 import { Marked, markingWords, useHits } from "./hits.tsx";
@@ -18,11 +18,28 @@ import type { Mark } from "./review/anchor.ts";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
+import { useColouredWhole } from "./review/paint.ts";
+import { languageOfPath } from "./review/syntax.ts";
 import { Characters, markingUnseen } from "./unseen.tsx";
 
 /** The code a fenced block holds, without the line break the fence ends it with. */
 const fencedOf = (node: HastElement | undefined): string =>
 	(elementOf(node)?.children ?? []).map(wordsOf).join("").replace(/\n$/, "");
+
+/**
+ * The language a fenced block names: its info string's first word, which markdown gives its code as
+ * a class (`language-ts`). None for a fence that names none.
+ */
+const fenceLanguage = (node: HastElement | undefined): string | undefined => {
+	const code = elementOf(node)?.children.find((child) => isTag(child, "code"));
+
+	const named =
+		code?.type === "element"
+			? classesOf(code).find((name) => name.startsWith("language-"))
+			: undefined;
+
+	return named?.slice("language-".length);
+};
 
 /** The sources a markdown image may keep: `blob:` and `data:` hold their bytes in the page, so drawing one never fetches anything. */
 const UPLOADED = /^(?:blob|data):/i;
@@ -48,9 +65,9 @@ const markdownComponents: Components = {
 		) : (
 			<Characters words={alt ?? ""} />
 		),
-	// A fenced block, with or without a language, on one line or several. Code in a sentence stays in
-	// it: only a fence is drawn inside a `pre`.
-	pre: ({ node }) => <PlainCode code={fencedOf(node)} />,
+	// A fenced block, with or without a language, on one line or several, in the colours of the
+	// language it names. Code in a sentence stays in it: only a fence is drawn inside a `pre`.
+	pre: ({ node }) => <PlainCode code={fencedOf(node)} language={fenceLanguage(node)} />,
 	// A table in a box of its own, as CBS-0 boxes one, which scrolls sideways where the table is wider
 	// than the card.
 	table: ({ children }) => (
@@ -142,7 +159,7 @@ function NotesUnder({
  */
 const planComponents: Components = {
 	...markdownComponents,
-	pre: ({ node }) => <PlainCode code={fencedOf(node)} wrap />,
+	pre: ({ node }) => <PlainCode code={fencedOf(node)} language={fenceLanguage(node)} wrap />,
 };
 
 /**
@@ -300,6 +317,28 @@ const COPYABLE =
 	"flex flex-col items-start gap-2.5 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-3.5 py-3 md:flex-row md:gap-3 md:pr-3 md:pl-4";
 
 /**
+ * A command among an action's steps, as BOQ-0 draws one: with Copy, which copies it as it came, each
+ * character of it that draws nothing as its code point, in the colours of the language its fence
+ * names.
+ */
+function Command({ node }: { readonly node: HastElement | undefined }) {
+	const command = fencedOf(node);
+	const words = useRef<HTMLElement>(null);
+	useColouredWhole(words, command, fenceLanguage(node));
+
+	return (
+		<figure aria-label="Command" className={`${COPYABLE} md:items-center`}>
+			<pre className="loopback-code min-w-0 flex-1 text-[15px] leading-[22px] font-medium whitespace-pre-wrap text-kumo-default md:text-[16px] md:leading-6">
+				<code ref={words}>
+					<Characters words={command} />
+				</code>
+			</pre>
+			<CopyButton text={command} />
+		</figure>
+	);
+}
+
+/**
  * A quote as a message to pass on, as C3K-0 draws one: its words in the box, with Copy, which copies
  * them as they came, each paragraph apart.
  */
@@ -328,29 +367,15 @@ function MessageQuote({
 
 /**
  * An action's steps, as BOQ-0 sets them: each list item a step under a rule, with a box to tick in
- * place of its number, its words muted once ticked; a fenced block a command, each character of it
- * that draws nothing as its code point, and a quote a message to pass on, each with Copy, which
- * copies it as it came.
+ * place of its number, its words muted once ticked; a fenced block a command (`Command`), and a quote
+ * a message to pass on, each with Copy, which copies it as it came.
  */
 const stepComponents: Components = {
 	...markdownComponents,
 	ol: ({ children }) => <ol className="loopback-steps">{children}</ol>,
 	ul: ({ children }) => <ul className="loopback-steps">{children}</ul>,
 	li: ({ node, children }) => <Step node={node}>{children}</Step>,
-	pre: ({ node }) => {
-		const command = fencedOf(node);
-
-		return (
-			<figure aria-label="Command" className={`${COPYABLE} md:items-center`}>
-				<pre className="loopback-code min-w-0 flex-1 text-[15px] leading-[22px] font-medium whitespace-pre-wrap text-kumo-default md:text-[16px] md:leading-6">
-					<code>
-						<Characters words={command} />
-					</code>
-				</pre>
-				<CopyButton text={command} />
-			</figure>
-		);
-	},
+	pre: ({ node }) => <Command node={node} />,
 	blockquote: ({ node, children }) => <MessageQuote node={node}>{children}</MessageQuote>,
 };
 
@@ -779,7 +804,10 @@ export interface BlockHooks extends LinePicks {
 	readonly under?: (keys: ReadonlyArray<string>, placed: boolean) => ReactNode;
 }
 
-/** Code from a file: named by the file, numbered from where it starts in it, with a Copy button. */
+/**
+ * Code from a file: named by the file, numbered from where it starts in it, with a Copy button, in
+ * the colours of the language the block names, or else its file's extension does.
+ */
 function CodeBlock({
 	block,
 	onLine,
@@ -810,6 +838,7 @@ function CodeBlock({
 			</div>
 			<CodeLines
 				code={block.code}
+				language={block.language ?? languageOfPath(block.filename)}
 				{...(block.startLine === undefined ? {} : { startLine: block.startLine })}
 				{...pick}
 				{...marks}

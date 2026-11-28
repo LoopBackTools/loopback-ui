@@ -98,6 +98,43 @@
 }
 
 /*
+ * Code in colour, as the palette board draws it: keywords violet, types and classes gold, strings
+ * green, functions and built-ins teal, numbers blue, comments grey, names and keys a pale blue, and a
+ * diff fence's added and removed lines in a diff's green and red; punctuation and the rest in the
+ * code's own grey. Each colour is a highlight of the page (`review/paint.ts`), laid over the words it
+ * colours, so a line's elements and words are those of plain code, which selecting and commenting
+ * read. Dark only: the light theme draws code plain. The colours are the host's (`--loopback-code-*`),
+ * falling back to the board's.
+ */
+:root[data-mode="dark"] ::highlight(loopback-code-keyword) {
+	color: var(--loopback-code-keyword, #b8a6ff);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-type) {
+	color: var(--loopback-code-type, #e0cf9a);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-string) {
+	color: var(--loopback-code-string, #8fd3a6);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-function) {
+	color: var(--loopback-code-function, #7fd4dc);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-number) {
+	color: var(--loopback-code-number, #8ab4f8);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-comment) {
+	color: var(--loopback-code-comment, #8e8e96);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-variable) {
+	color: var(--loopback-code-variable, #c8d3e6);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-added) {
+	color: var(--loopback-diff-added-sign, #7ee29a);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-removed) {
+	color: var(--loopback-diff-removed-sign, #f0857c);
+}
+
+/*
  * Markdown an agent wrote: quiet, readable prose, set as A48-0 sets a plan. Paragraphs, headings and
  * list items 16px apart; a heading at 20/28 a little further from what it follows; bold in the
  * strong colour; list numbers in the label's grey, with the text 40px in.

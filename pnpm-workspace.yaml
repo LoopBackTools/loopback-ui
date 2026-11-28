@@ -132,6 +132,7 @@ catalog:
   react-markdown: 10.1.0
   mermaid: 12.3.0
   "@viz-js/viz": 3.31.0
+  lowlight: 3.3.0
   react-router: 8.3.0
   remark-gfm: 4.0.1
   unified: 11.0.5

@@ -45,7 +45,10 @@
  * on an answered question, and on a resolved comment.
  *
  * A review's code sits in a quiet box (`--loopback-lines*`), its numbers and code in greys
- * (`--loopback-line-*`), and the lines a comment is on marked in white. Its Copy button is
+ * (`--loopback-line-*`), and the lines a comment is on marked in white. Code in a language the inbox
+ * knows is coloured over its greys, in the dark theme alone, as the palette board colours it
+ * (`--loopback-code-*`): keywords, types, strings, functions, numbers, comments and names, each 4.5:1
+ * or better on every ground code is drawn on. Its Copy button is
  * `--loopback-button` with `--loopback-copy-edge`. A diff's box is opaque (`--loopback-diff`, the
  * card with the box's tint over it), so its numbers can stay put as its code scrolls; its lines are
  * tinted green and red (`--loopback-diff-added*`, `--loopback-diff-removed*`). A diagram, as a chart,
@@ -380,6 +383,14 @@
 	--loopback-diff-added-sign: #7ee29a;
 	--loopback-diff-removed: #f8514914;
 	--loopback-diff-removed-sign: #f0857c;
+
+	--loopback-code-keyword: #b8a6ff;
+	--loopback-code-type: #e0cf9a;
+	--loopback-code-string: #8fd3a6;
+	--loopback-code-function: #7fd4dc;
+	--loopback-code-number: #8ab4f8;
+	--loopback-code-comment: #8e8e96;
+	--loopback-code-variable: #c8d3e6;
 }
 
 /*

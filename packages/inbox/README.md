@@ -156,7 +156,11 @@ warning and hidden lines, and the menu of modes beside its Approve, a closed ask
 Archived chip, its Archive button and its content as it closed, Snooze, its menu and its phone
 sheet, and search, its field, filters and the words it found, take their colours
 from `--loopback-*` custom properties, falling back to Kumo's or to the boards' own values;
-`@loopbacktools/app/styles.css` sets them all, in both modes.
+`@loopbacktools/app/styles.css` sets them all, in both modes. Code in a language the inbox knows
+(the one a code block or a fence names, or its file's extension says) is coloured in the dark theme
+alone, from `--loopback-code-*`, which the app's stylesheet sets for it. The colours are laid over
+the code as highlights of the page (the CSS Custom Highlight API, which needs no change to your
+content security policy), so a browser without the API draws code plain.
 
 ## Around it
 
