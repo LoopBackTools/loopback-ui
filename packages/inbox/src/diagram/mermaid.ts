@@ -268,6 +268,23 @@ const Refusal = Schema.Struct({
  * copied out before the next call can change it. A source Mermaid refuses answers `ok: false`, with
  * the line it names. A `copy` that throws fails the call.
  */
+/** Mermaid's refusal of a source, as `Parsed` answers it: the line it names, and its message. */
+const refusalOf = (cause: unknown): Parsed<never> => {
+	const refusal = Schema.decodeUnknownOption(Refusal)(cause);
+
+	return {
+		ok: false,
+		line: Option.match(refusal, {
+			onNone: () => null,
+			onSome: ({ hash }) => hash?.loc.first_line ?? null,
+		}),
+		message: Option.match(refusal, {
+			onNone: () => "Mermaid refused the source.",
+			onSome: ({ message }) => message,
+		}),
+	};
+};
+
 export const parsed = <A>(source: string, copy: (diagram: Diagram) => A): Promise<Parsed<A>> =>
 	queued(async (loaded): Promise<Parsed<A>> => {
 		let diagram: Diagram;
@@ -275,19 +292,7 @@ export const parsed = <A>(source: string, copy: (diagram: Diagram) => A): Promis
 		try {
 			diagram = await loaded.mermaidAPI.getDiagramFromText(source);
 		} catch (error) {
-			const refusal = Schema.decodeUnknownOption(Refusal)(error);
-
-			return {
-				ok: false,
-				line: Option.match(refusal, {
-					onNone: () => null,
-					onSome: ({ hash }) => hash?.loc.first_line ?? null,
-				}),
-				message: Option.match(refusal, {
-					onNone: () => "Mermaid refused the source.",
-					onSome: ({ message }) => message,
-				}),
-			};
+			return refusalOf(error);
 		}
 
 		const { type, db } = diagram;
@@ -321,29 +326,40 @@ const familyModelOf = (diagram: Diagram, source: string): DiagramModel => {
 };
 
 /**
- * A parsed diagram's model, or where its reader can't model it, its source alone: Mermaid parsed
- * it, so it is drawn, and edited in the source panel. A reader fails only on what it won't guess at
- * (a gantt's `vert` marker, a quadrant point its statement names otherwise than Mermaid does), on a
- * Mermaid that changed, or on a bug of its own. So the failure is reported, as the inbox reports
- * what it catches, and the corpus tests fail on it: each corpus source reads into its own family.
+ * A parsed diagram's model. Where one of Mermaid's own db methods fails (`Refused`, a gantt's dates
+ * among them), Mermaid has refused the diagram after all: its drawing fails the same way, so the
+ * answer is Mermaid's refusal, with its message, as a parse error's is. Where the reader can't
+ * model it, the model is its source alone: Mermaid parsed it, so it is drawn, and edited in the
+ * source panel. A reader fails only on what it won't guess at (a gantt's `vert` marker, a quadrant
+ * point its statement names otherwise than Mermaid does), on a Mermaid that changed, or on a bug of
+ * its own. So that failure is reported, as the inbox reports what it catches, and the corpus tests
+ * fail on it: each corpus source reads into its own family.
  */
-const modelOf = (diagram: Diagram, source: string): DiagramModel => {
+const modelOf = (diagram: Diagram, source: string): Parsed<DiagramModel> => {
 	try {
-		return familyModelOf(diagram, source);
+		return { ok: true, type: diagram.type, value: familyModelOf(diagram, source) };
 	} catch (error) {
+		if (Predicate.isTagged(error, "Refused")) {
+			return refusalOf(Predicate.hasProperty(error, "cause") ? error.cause : error);
+		}
+
 		// oxlint-disable-next-line no-console -- the inbox has no log helper, and the error goes as is
 		console.error(
 			`A ${diagram.type} diagram could not be read for its editor, so it is edited as its source:`,
 			error,
 		);
 
-		return { family: "source", type: diagram.type };
+		return { ok: true, type: diagram.type, value: { family: "source", type: diagram.type } };
 	}
 };
 
 /**
  * A source's model, as Mermaid's own parse read it (`model.ts`), read inside the parse's turn of
- * the queue: some types keep one db for every diagram, which the next parse empties.
+ * the queue: some types keep one db for every diagram, which the next parse empties. A source
+ * Mermaid refuses, in its parse or after it, answers `ok: false`.
  */
-export const read = (source: string): Promise<Parsed<DiagramModel>> =>
-	parsed(source, (diagram) => modelOf(diagram, source));
+export const read = async (source: string): Promise<Parsed<DiagramModel>> => {
+	const answer = await parsed(source, (diagram) => modelOf(diagram, source));
+
+	return answer.ok ? answer.value : answer;
+};

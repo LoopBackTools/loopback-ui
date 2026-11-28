@@ -1,8 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { read } from "../src/diagram/mermaid.ts";
+import { read, render } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
+import { readCanvas } from "../src/diagram/read/canvas.ts";
+import { readChart } from "../src/diagram/read/charts.ts";
+import { readGantt } from "../src/diagram/read/gantt.ts";
 import { readSequence } from "../src/diagram/read/sequence.ts";
 import type {
 	Box,
@@ -131,6 +135,21 @@ describe("reading the corpus", () => {
 		}
 	});
 
+	it("answers a diagram Mermaid parses and then rejects as refused, with Mermaid's message", async () => {
+		// Mermaid parses this gantt, and fails it when it works out its dates (`t2` is no date), as its
+		// drawing does.
+		const text = "gantt\n  dateFormat YYYY-MM-DD\n  T :t2, 1d";
+		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(render(text)).rejects.toThrow("Invalid date:t2");
+			expect(await read(text)).toEqual({ ok: false, line: null, message: "Invalid date:t2" });
+			expect(reported).not.toHaveBeenCalled();
+		} finally {
+			reported.mockRestore();
+		}
+	});
+
 	it("reports nothing for a diagram its reader models", async () => {
 		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -141,6 +160,61 @@ describe("reading the corpus", () => {
 		} finally {
 			reported.mockRestore();
 		}
+	});
+});
+
+/** What a call threw, or nothing. */
+const thrown = (run: () => void): Error | undefined => {
+	try {
+		run();
+	} catch (error) {
+		return error instanceof Error ? error : new Error(String(error));
+	}
+
+	return undefined;
+};
+
+/** A method of Mermaid's db that fails, as a gantt's `getTasks` does on a date it can't read. */
+const failing = () => {
+	throw new Error("Invalid date:t2");
+};
+
+describe("a db method that fails after Mermaid's parse", () => {
+	it.each([
+		[
+			"canvas",
+			() =>
+				readCanvas("flowchart-v2", {
+					getDirection: () => "LR",
+					getData: failing,
+					getEdges: () => [],
+				}),
+		],
+		["sequence", () => readSequence({ getActors: failing })],
+		[
+			"gantt",
+			() =>
+				readGantt({
+					getSections: () => [],
+					getAxisFormat: () => "",
+					getDateFormat: () => "YYYY-MM-DD",
+					getExcludes: () => [],
+					getTasks: failing,
+				}),
+		],
+		["chart", () => readChart("pie", { getSections: failing }, "")],
+	])("is Mermaid's refusal of a %s diagram, its message kept", (_family, run) => {
+		const error = thrown(run);
+
+		expect(Predicate.isTagged(error, "Refused")).toBe(true);
+		expect(error?.message).toBe("Invalid date:t2");
+	});
+
+	it("is not a reader's own failure, which an answer it can't decode is", () => {
+		const error = thrown(() => readChart("pie", { getSections: () => 42 }, ""));
+
+		expect(error).toBeInstanceOf(Error);
+		expect(Predicate.isTagged(error, "Refused")).toBe(false);
 	});
 });
 
