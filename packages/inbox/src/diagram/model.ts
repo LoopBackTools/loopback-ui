@@ -4,8 +4,10 @@
  * whenever it is read, and the writers and patches that come later print from it.
  *
  * Every id is the name the source gives a thing: a box's or a group's id as written, an er entity
- * by its name, a state diagram's start and end by `[*]`, a class lollipop's interface by its name
- * (one box for each name). Where Mermaid makes up an id the source never gives (a flowchart
+ * by its name, a state diagram's start and end by `[*]`, a class lollipop's interface by its name.
+ * One name is one box: lollipops that share a name are one box, and a lollipop named as a class is
+ * that class's box, its members kept (Mermaid draws a circle for each lollipop; the model follows
+ * the source's names). Where Mermaid makes up an id the source never gives (a flowchart
  * subgraph that has only a title, a gantt task with no id), the model keeps Mermaid's, and
  * `sameDiagram` compares it by the name the source gives instead. A state's concurrent region,
  * which Mermaid names at random, is named by its place in its state (`Active/region-1`).

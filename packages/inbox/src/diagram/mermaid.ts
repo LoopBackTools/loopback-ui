@@ -323,14 +323,20 @@ const familyModelOf = (diagram: Diagram, source: string): DiagramModel => {
 /**
  * A parsed diagram's model, or where its reader can't model it, its source alone: Mermaid parsed
  * it, so it is drawn, and edited in the source panel. A reader fails only on what it won't guess at
- * (a gantt's `vert` marker, a quadrant point its statement names otherwise than Mermaid does) or
- * on a Mermaid that changed, which the corpus tests catch: each corpus source reads into its own
- * family.
+ * (a gantt's `vert` marker, a quadrant point its statement names otherwise than Mermaid does), on a
+ * Mermaid that changed, or on a bug of its own. So the failure is reported, as the inbox reports
+ * what it catches, and the corpus tests fail on it: each corpus source reads into its own family.
  */
 const modelOf = (diagram: Diagram, source: string): DiagramModel => {
 	try {
 		return familyModelOf(diagram, source);
-	} catch {
+	} catch (error) {
+		// oxlint-disable-next-line no-console -- the inbox has no log helper, and the error goes as is
+		console.error(
+			`A ${diagram.type} diagram could not be read for its editor, so it is edited as its source:`,
+			error,
+		);
+
 		return { family: "source", type: diagram.type };
 	}
 };

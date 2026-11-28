@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { read } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
 import { readSequence } from "../src/diagram/read/sequence.ts";
@@ -111,14 +111,36 @@ describe("reading the corpus", () => {
 		expect(await read("flowchart LR\n  a -->|x b")).toMatchObject({ ok: false, line: 2 });
 	});
 
-	it("reads a diagram Mermaid draws but its reader can't model as its source alone", async () => {
-		// Mermaid draws this point as "a", where its statement names it "a<b": which one an edit
-		// means can't be told, so the chart is edited as its source.
-		expect(await read('quadrantChart\n  "a<b": [0.3, 0.6]')).toEqual({
-			ok: true,
-			type: "quadrantChart",
-			value: { family: "source", type: "quadrantChart" },
-		});
+	it("reads a diagram Mermaid draws but its reader can't model as its source alone, and reports why once", async () => {
+		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			// Mermaid draws this point as "a", where its statement names it "a<b": which one an edit
+			// means can't be told, so the chart is edited as its source.
+			expect(await read('quadrantChart\n  "a<b": [0.3, 0.6]')).toEqual({
+				ok: true,
+				type: "quadrantChart",
+				value: { family: "source", type: "quadrantChart" },
+			});
+
+			expect(reported.mock.calls).toEqual([
+				[expect.stringContaining("quadrantChart"), expect.any(Error)],
+			]);
+		} finally {
+			reported.mockRestore();
+		}
+	});
+
+	it("reports nothing for a diagram its reader models", async () => {
+		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await read(source("board-1.mmd"));
+
+			expect(reported).not.toHaveBeenCalled();
+		} finally {
+			reported.mockRestore();
+		}
 	});
 });
 
@@ -310,6 +332,17 @@ describe("a canvas", () => {
 			},
 			{ from: "Port", to: "Sink", nth: 0, stroke: "normal", kind: "--()" },
 		]);
+	});
+
+	it("reads a lollipop and a class of one name as one box, the class's, its members kept", async () => {
+		// The model's ids are the source's names: the source names one thing `I`, so it is one box.
+		const model = await canvas("classDiagram\n  class I {\n    +pay() bool\n  }\n  A --() I");
+
+		expect(model.boxes.filter((box) => box.id === "I")).toEqual([
+			drawn({ id: "I", name: "I", lines: ["+pay() bool"], outline: "classBox" }),
+		]);
+
+		expect(model.arrows).toEqual([{ from: "A", to: "I", nth: 0, stroke: "normal", kind: "--()" }]);
 	});
 
 	it("reads a lollipop interface two classes share as one box, and one named as a class as that class", async () => {
@@ -704,6 +737,27 @@ describe("a sequence diagram", () => {
 	});
 });
 
+/** Each task's id, start and end, the chart read in a time zone of its own. */
+const datesIn = async (zone: string, text: string) => {
+	const was = process.env["TZ"];
+
+	process.env["TZ"] = zone;
+
+	try {
+		const model = await gantt(text);
+
+		return model.sections.flatMap((section) =>
+			section.tasks.map((task) => [task.id, task.start, task.end]),
+		);
+	} finally {
+		if (was === undefined) {
+			delete process.env["TZ"];
+		} else {
+			process.env["TZ"] = was;
+		}
+	}
+};
+
 describe("a gantt chart", () => {
 	it("reads each task's dates as Mermaid computed them, what it starts after and its length", async () => {
 		const model = await gantt(source("gantt.mmd"));
@@ -791,34 +845,52 @@ describe("a gantt chart", () => {
 
 	it("reads a date-only chart's dates as dates, in a zone whose clocks go forward at midnight", async () => {
 		// Santiago's clocks went from 00:00 to 01:00 on 2026-09-06: Mermaid's day starts at 01:00 there.
-		const zone = process.env["TZ"];
-
-		process.env["TZ"] = "America/Santiago";
-
-		try {
-			const model = await gantt(
+		expect(
+			await datesIn(
+				"America/Santiago",
 				"gantt\n  dateFormat YYYY-MM-DD\n  c1 :c1, 2026-09-06, 2d\n  c2 :c2, after c1, 1d",
-			);
+			),
+		).toEqual([
+			["c1", "2026-09-06", "2026-09-08"],
+			["c2", "2026-09-08", "2026-09-09"],
+		]);
+	});
 
-			expect(model.sections[0]?.tasks.map((task) => [task.id, task.start, task.end])).toEqual([
-				["c1", "2026-09-06", "2026-09-08"],
-				["c2", "2026-09-08", "2026-09-09"],
-			]);
-		} finally {
-			if (zone === undefined) {
-				delete process.env["TZ"];
-			} else {
-				process.env["TZ"] = zone;
-			}
-		}
+	it("reads a date-only chart's dates as dates in Cairo, whose clocks go forward at midnight too", async () => {
+		// Cairo's went forward at midnight on 2026-04-24.
+		expect(
+			await datesIn("Africa/Cairo", "gantt\n  dateFormat YYYY-MM-DD\n  e1 :e1, 2026-04-24, 1d"),
+		).toEqual([["e1", "2026-04-24", "2026-04-25"]]);
+	});
+
+	it("reads a timed chart's times as Mermaid computed them, where the clocks go forward at midnight", async () => {
+		// The chart writes times, so the model gives them: a midnight Santiago skipped is 01:00 there,
+		// as Mermaid computes it, and a time after it is the time written.
+		expect(
+			await datesIn(
+				"America/Santiago",
+				"gantt\n  dateFormat YYYY-MM-DD HH:mm\n  c1 :c1, 2026-09-06 00:00, 2d\n  c2 :c2, 2026-09-07 10:00, 2h",
+			),
+		).toEqual([
+			["c1", "2026-09-06T01:00", "2026-09-08T01:00"],
+			["c2", "2026-09-07T10:00", "2026-09-07T12:00"],
+		]);
 	});
 
 	it("reads a gantt with a vert marker as its source alone, since the model has no place for one", async () => {
-		expect(
-			await modelOf(
-				"gantt\n  dateFormat YYYY-MM-DD\n  Cutover :vert, v1, 2026-12-03, 0d\n  Work :w1, 2026-12-01, 3d",
-			),
-		).toEqual({ family: "source", type: "gantt" });
+		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			expect(
+				await modelOf(
+					"gantt\n  dateFormat YYYY-MM-DD\n  Cutover :vert, v1, 2026-12-03, 0d\n  Work :w1, 2026-12-01, 3d",
+				),
+			).toEqual({ family: "source", type: "gantt" });
+
+			expect(reported).toHaveBeenCalledTimes(1);
+		} finally {
+			reported.mockRestore();
+		}
 	});
 
 	it("reads two sections of one name in a row as Mermaid keeps them, every task in the first", async () => {
