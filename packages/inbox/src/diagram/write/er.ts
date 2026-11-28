@@ -42,13 +42,20 @@ const inString = (text: string): string =>
 
 const quoted = (text: string): string => `"${inString(text)}"`;
 
-/** An attribute as a line of an entity's block. */
+/**
+ * An attribute as a line of an entity's block: its type, name and keys as they are, and its comment
+ * in quotes as an er string's text is written, since the model holds it as Mermaid decodes it.
+ */
 const attributeLine = (line: string): string => {
 	if (/[\r\n]/.test(line)) {
 		throw new Unwritable(`An ${TYPE} attribute can't hold a line break (${JSON.stringify(line)}).`);
 	}
 
-	return line;
+	const commented = /^(?<head>[^"]*?)"(?<comment>.*)"$/s.exec(line);
+
+	return commented === null
+		? line
+		: `${commented.groups?.["head"] ?? ""}${quoted(commented.groups?.["comment"] ?? "")}`;
 };
 
 /**

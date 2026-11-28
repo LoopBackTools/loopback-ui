@@ -604,17 +604,23 @@ const yamlQuoted = (label: string): string => quoted(label).replaceAll("\\", "#9
 /** Text for inside a markdown string's backticks, where a backtick of its own would end it: as `#96;`. */
 const markdownText = (text: string): string => insideQuotes(text, TYPE).replaceAll("`", "#96;");
 
-/** A label written into a span that held one: inside its quotes (or backticks) as it was, or plain, or quoted. */
+/**
+ * A label written into a span that held one: inside its quotes (or backticks) as it was, or plain,
+ * or quoted. An `@{ label }` is YAML, which reads plain text as other values (`null`, `123`, `true`)
+ * and treats a single-quoted string's escapes as its own: there the label is always in double quotes.
+ */
 const labelInto = (label: LabelAt, text: string): string => {
-	const put = label.markdown
+	if (label.yaml === true) {
+		return label.quoted ? labelText(text).replaceAll("\\", "#92;") : yamlQuoted(text);
+	}
+
+	return label.markdown
 		? markdownText(text)
 		: label.quoted
 			? labelText(text)
 			: plain(text)
 				? text
 				: quoted(text);
-
-	return label.yaml === true ? put.replaceAll("\\", "#92;") : put;
 };
 
 /**
@@ -628,37 +634,38 @@ const relabelled = (text: string, label: LabelAt, box: Box): string => {
 	const [name = "", ...rest] = decodedSource(label.written).split(BREAK);
 	const second = rest.length === 0 ? undefined : rest.join("<br>");
 
+	// A part of a quoted label as its span writes it: in a markdown string's backticks, at the
+	// label's start (where a backtick would open one), or after it; and in an `@{}`, a backslash as
+	// YAML doesn't read it.
+	const piece = (part: string, leading: boolean): string => {
+		const put = label.markdown
+			? markdownText(part)
+			: leading
+				? labelText(part)
+				: insideQuotes(part, TYPE);
+
+		return label.yaml === true ? put.replaceAll("\\", "#92;") : put;
+	};
+
 	if (label.quoted && broken !== null) {
 		const split = label.span.from + broken.index;
 		const after = split + broken[0].length;
 
 		if (box.second !== undefined && second === box.second) {
-			return splice(text, [
-				{
-					from: label.span.from,
-					to: split,
-					text: label.markdown ? markdownText(box.name) : labelText(box.name),
-				},
-			]);
+			return splice(text, [{ from: label.span.from, to: split, text: piece(box.name, true) }]);
 		}
 
 		if (name === box.name) {
 			return box.second === undefined
 				? splice(text, [{ from: split, to: label.span.to, text: "" }])
-				: splice(text, [
-						{
-							from: after,
-							to: label.span.to,
-							text: label.markdown ? markdownText(box.second) : insideQuotes(box.second, TYPE),
-						},
-					]);
+				: splice(text, [{ from: after, to: label.span.to, text: piece(box.second, false) }]);
 		}
 	}
 
 	if (label.quoted && broken === null && name === box.name && box.second !== undefined) {
 		const end = label.span.to;
 
-		return splice(text, [{ from: end, to: end, text: `<br>${insideQuotes(box.second, TYPE)}` }]);
+		return splice(text, [{ from: end, to: end, text: `<br>${piece(box.second, false)}` }]);
 	}
 
 	return splice(text, [{ ...label.span, text: labelInto(label, labelOf(box)) }]);

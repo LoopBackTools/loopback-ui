@@ -240,6 +240,12 @@ const editArrow = (text: string, before: Arrow, after: Arrow, index: number): st
 		return null;
 	}
 
+	if (after.sides === undefined) {
+		throw new Unwritable(
+			`An ${TYPE} edge from ${after.from} to ${after.to} needs the sides it joins: Mermaid reads no edge without them.`,
+		);
+	}
+
 	const left = spanOf(found, "left");
 
 	if (left === null) {

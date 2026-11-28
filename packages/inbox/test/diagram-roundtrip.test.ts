@@ -102,6 +102,8 @@ const EVERY: ReadonlyArray<readonly [string, string]> = [
 			"    +String id$",
 			"    +apply(int n)* bool",
 			"    -int retries",
+			"    +issue #35;42#59; open",
+			"    #count#59;",
 			"  }",
 			"  class Gen~T~",
 			'  Webhook "1" ..> "*" Gen : feeds',
@@ -150,6 +152,7 @@ const EVERY: ReadonlyArray<readonly [string, string]> = [
 			"  }",
 			"  ORDER {",
 			"    string id PK",
+			'    string note "see #35;42; now"',
 			"  }",
 			"  p ||--o{ ORDER : places",
 			'  p |o--|| ADDRESS : "lives at"',
@@ -747,7 +750,7 @@ const rebox =
 		};
 	};
 
-/** A box renamed, its second line set (or kept, where none is given). */
+/** A box renamed, its second line set to `second`, or taken away where none is given. */
 const renameBox = (id: string, name: string, second?: string): SpanEdit["edit"] =>
 	rebox(id, (box) => {
 		const { second: _left, ...rest } = box;
@@ -1527,6 +1530,7 @@ describe("an edit to a statement the source has changes only the span it edits",
  * and backticks (which make a markdown string).
  */
 const LABELS = [
+	"Slack #billing-ops",
 	"Retry (6); give up",
 	"Issue #42; still open",
 	'Say "hi" twice',
@@ -1536,6 +1540,9 @@ const LABELS = [
 	"a | b [c] {d}",
 	"`retry`",
 ];
+
+/** The types whose boxes have a second line: a flowchart's after its label's line break, a c4 element's description. */
+const SECOND_LINES = new Set(["flowchart-v2", "flowchart-elk", "swimlane", "c4"]);
 
 /** A change a person made, and the model Mermaid should read once it is written. */
 interface LabelEdit {
@@ -1593,9 +1600,13 @@ describe("every label edit over the corpus reads back as the edit", () => {
 					continue;
 				}
 
-				for (const name of LABELS) {
-					const after: Box = { ...box, name };
+				// A flowchart's and a c4 element's boxes have a second line too: each label goes there as
+				// well, the name kept, so only the second line's span changes.
+				const seconds = SECOND_LINES.has(read.model.type)
+					? LABELS.map((second): Box => ({ ...box, second }))
+					: [];
 
+				for (const after of [...LABELS.map((name): Box => ({ ...box, name })), ...seconds]) {
 					await expectRead(at, {
 						was: { kind: "box", box },
 						now: { kind: "box", box: after },
@@ -1857,5 +1868,56 @@ describe("what Mermaid can't read back is refused, by name", () => {
 		const back = await canvasOf(`flowchart LR\n  subgraph first [First]\n    b\n  end\n${written}`);
 
 		expect(back.groups).toContainEqual(group);
+	});
+});
+
+/** Text that Mermaid's YAML reads as no string, or as another kind of value, unless it is in double quotes. */
+const SCALARS = ["null", "Null", "true", "123", "1e3", "0x1F", "1.5", "007"];
+
+describe("a box's @{ label }, which Mermaid reads as YAML", () => {
+	it.each(
+		SCALARS.flatMap((name) => [
+			[name, "a@{ shape: rect, label: Foo }"],
+			[name, "a@{ shape: rect, label: 'Foo' }"],
+		]),
+	)(
+		"renamed %s from %s, is written in double quotes and reads back as that text",
+		async (name, statement) => {
+			const before = await canvasOf(`flowchart LR\n  ${statement}`);
+			const box = boxOf(before, "a");
+			const after: Box = { ...box, name };
+
+			const text = flowWriter.editStatement(
+				statement,
+				{ kind: "box", box },
+				{ kind: "box", box: after },
+			);
+
+			expect(text).toBe(`a@{ shape: rect, label: "${name}" }`);
+
+			const back = await read(`flowchart LR\n  ${text ?? ""}`);
+
+			expect(back.ok && back.value.family === "canvas" ? back.value.boxes : back).toEqual([after]);
+		},
+	);
+});
+
+describe("an architecture edge's sides", () => {
+	it("refuses to take its sides away: Mermaid reads no edge without them", async () => {
+		const source =
+			"architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b";
+
+		const model = await canvasOf(source);
+		const arrow = arrowOf(model, "a", "b", 0);
+		const { sides: _left, ...sideless } = arrow;
+
+		expect((await read(source.replace("a:R --> L:b", "a --> b"))).ok).toBe(false);
+		expect(() =>
+			architectureWriter.editStatement(
+				"a:R --> L:b",
+				{ kind: "arrow", arrow },
+				{ kind: "arrow", arrow: sideless },
+			),
+		).toThrow(Unwritable);
 	});
 });

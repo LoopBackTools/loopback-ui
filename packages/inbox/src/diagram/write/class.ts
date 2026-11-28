@@ -37,13 +37,16 @@ const idOf = (id: string): string => (/^\w+$/.test(id) ? writableId(id, TYPE) : 
 /** A relation's label: Mermaid reads it to the line's end, quotes and all, and refuses a `:` in it. */
 const relationLabel = (label: string): string => lineText(label, TYPE).replaceAll(":", "#58;");
 
-/** A member as a line of a class's block: a `;` and an entity's `#` as entities, which Mermaid reads back. */
+/**
+ * A member as a line of a class's block: a `;` and an entity's `#` as entities, which Mermaid reads
+ * back, in one pass, so the `;` of a `#35;` just written stays as it is.
+ */
 const memberLine = (line: string): string => {
 	if (/[\r\n]/.test(line)) {
 		throw new Unwritable(`A ${TYPE} member can't hold a line break (${JSON.stringify(line)}).`);
 	}
 
-	return line.replaceAll(/#(?=\w+;)/g, "#35;").replaceAll(";", "#59;");
+	return line.replaceAll(/#(?=\w+;)|;/g, (found) => (found === ";" ? "#59;" : "#35;"));
 };
 
 const writeBox = (box: Box, indent: string): string => {
