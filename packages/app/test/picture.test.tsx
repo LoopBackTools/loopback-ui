@@ -1,3 +1,4 @@
+import { PICTURE_TYPES } from "@loopbacktools/client";
 import { buttonTone } from "@loopbacktools/inbox";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -12,8 +13,8 @@ import { PictureControl } from "../src/index.ts";
 afterEach(cleanup);
 
 /** The line under the buttons, at a desk and on a phone, in the boards' words. */
-const HINT = "JPEG, PNG, WebP, GIF or HEIC, up to 10 MB.";
-const PHONE_HINT = "Take a photo or choose one: JPEG, PNG, WebP, GIF or HEIC, up to 10 MB.";
+const HINT = "JPEG, PNG, WebP, GIF, HEIC or AVIF, up to 10 MB.";
+const PHONE_HINT = "Take a photo or choose one: JPEG, PNG, WebP, GIF, HEIC or AVIF, up to 10 MB.";
 
 /** The edge's refusal of a 14 MB photo, as it words it. */
 const TOO_LARGE = "That photo is 14 MB. Pictures can be up to 10 MB.";
@@ -61,6 +62,18 @@ const besideFace = (face: Element) => {
 };
 
 describe("a workspace's picture control, with no picture", () => {
+	it("names each type the core takes, in the core's order, so the hint and the core's list can't differ", () => {
+		render(<PictureControl kind="workspace" name="Acme" {...host()} />);
+
+		const hint = screen.getByText(HINT).textContent ?? "";
+		const names = PICTURE_TYPES.map(({ name }) => name);
+		const order = names.map((name) => hint.indexOf(name));
+
+		expect(names.length).toBeGreaterThan(0);
+		expect(order.every((at) => at >= 0)).toBe(true);
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+	});
+
 	it("draws the letter at 72px, Upload picture, and what a picture may be at a desk and on a phone", () => {
 		const { upload, remove } = host();
 

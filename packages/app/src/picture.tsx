@@ -1,11 +1,12 @@
+import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES } from "@loopbacktools/client";
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Action } from "./controls.tsx";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
 
 /** What a picture may be, under the buttons: at a desk, and on a phone. */
-const HINT = "JPEG, PNG, WebP, GIF or HEIC, up to 10 MB.";
-const HINT_PHONE = "Take a photo or choose one: JPEG, PNG, WebP, GIF or HEIC, up to 10 MB.";
+const HINT = `${PICTURE_TYPE_NAMES}, up to ${PICTURE_LIMIT_WORDS}.`;
+const HINT_PHONE = `Take a photo or choose one: ${HINT}`;
 
 /** What the control says where a refusal has no words of its own. */
 const UNSAID = {

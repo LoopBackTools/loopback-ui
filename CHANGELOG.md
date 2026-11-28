@@ -2,6 +2,7 @@
 
 ## Unreleased (0.8.0-dev.0)
 
+- The picture control's hint names AVIF too, the sixth type the core takes: it reads the list and the 10 MB limit from `@loopbacktools/client` (`PICTURE_TYPE_NAMES`, `PICTURE_LIMIT_WORDS`) instead of keeping its own copy.
 - Peer ranges: `@cloudflare/kumo` `^2.15.0`, `effect` and `@effect/atom-react` `^4.1.4`, `react` and `react-dom` `^19.2.0`, and `@loopbacktools/client` the vendored server version (see below). The app also takes `react-router` `^8.3.0` and `@loopbacktools/inbox` as peers.
 - Built and tested against the server build vendored in `vendor/` (loopback-server `store` at 4f563ae, packed unreleased as 0.8.0-dev.0.r4.g4f563ae while revision 4 is open).
 - The inbox sits on a canvas: floating list and ask cards, a resizable list that folds to a rail, the reply docked over the ask, and reviews' diffs drawn file by file.
