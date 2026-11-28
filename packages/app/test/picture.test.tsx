@@ -42,6 +42,24 @@ const fileInput = (container: HTMLElement) => {
 	return input;
 };
 
+/**
+ * The row the face stands in, and the one other part of it: the column of the buttons and the line
+ * under them. The picker, hidden, takes no part.
+ */
+const besideFace = (face: Element) => {
+	const row = face.parentElement;
+
+	if (row === null) {
+		throw new Error("The face stands alone.");
+	}
+
+	const others = [...row.children].filter((part) => part !== face && part.tagName !== "INPUT");
+
+	expect(others).toHaveLength(1);
+
+	return { row, column: others[0] };
+};
+
 describe("a workspace's picture control, with no picture", () => {
 	it("draws the letter at 72px, Upload picture, and what a picture may be at a desk and on a phone", () => {
 		const { upload, remove } = host();
@@ -304,6 +322,84 @@ describe("a workspace's picture control, with a picture", () => {
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		expect(opened).not.toHaveBeenCalled();
 		expect(remove).not.toHaveBeenCalled();
+	});
+});
+
+describe("the picture control's layout, as the boards draw it", () => {
+	it("centres a workspace's tile on its buttons and the line under them at a desk, and on its buttons on a phone", () => {
+		const { upload, remove } = host();
+
+		const { container } = render(
+			<PictureControl
+				kind="workspace"
+				name="Acme"
+				picture={PICTURE}
+				upload={upload}
+				remove={remove}
+			/>,
+		);
+
+		const tile = container.querySelector<HTMLElement>(String.raw`.size-\[72px\]`);
+
+		if (tile === null) {
+			throw new Error("The control draws no 72px tile.");
+		}
+
+		const { row, column } = besideFace(tile);
+
+		// At a desk: one row, the tile and the column centred on each other (boards 1 and 3).
+		expect(row).toHaveClass("sm:flex", "items-center");
+		expect(tile.className).not.toMatch(/(^|\s)(sm:)?self-/);
+		expect(column).toHaveClass("sm:flex", "sm:flex-col");
+		expect(column).toContainElement(screen.getByRole("button", { name: "Change picture" }));
+		expect(column).toContainElement(screen.getByRole("button", { name: "Remove" }));
+		expect(column).toContainElement(screen.getByText(HINT));
+
+		// On a phone the column gives way, so the buttons sit centred beside the tile and the line
+		// runs under both (board 6).
+		expect(row).toHaveClass("grid", "grid-cols-[auto_minmax(0,1fr)]");
+		expect(column).toHaveClass("contents");
+		expect(screen.getByText(HINT).closest("p")?.parentElement).toHaveClass("col-span-2");
+
+		// 20px from the tile to its buttons at a desk, 16px on a phone.
+		expect(row).toHaveClass("gap-x-4", "sm:gap-x-5");
+	});
+
+	it("centres a person's circle on their buttons and the line under them at a desk, 16px from the buttons", () => {
+		const { upload, remove } = host();
+
+		render(<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />);
+
+		const circle = screen.getByText("SR");
+		const { row, column } = besideFace(circle);
+
+		// Board 5: the circle level with the middle of the button and the line, not their top.
+		expect(row).toHaveClass("sm:flex", "items-center");
+		expect(circle.className).not.toMatch(/(^|\s)(sm:)?self-/);
+		expect(column).toHaveClass("contents", "sm:flex", "sm:flex-col");
+		expect(column).toContainElement(screen.getByRole("button", { name: "Upload picture" }));
+		expect(column).toContainElement(screen.getByText(HINT));
+
+		// 16px from the circle to its buttons, at a desk and on a phone alike.
+		expect(row).toHaveClass("gap-x-4");
+		expect(row).not.toHaveClass("sm:gap-x-5");
+	});
+
+	it("keeps a refusal where the line was, in the column beside the face", async () => {
+		const user = userEvent.setup();
+		const { upload, remove } = host();
+		upload.mockRejectedValueOnce(new Error(TOO_LARGE));
+
+		const { container } = render(
+			<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />,
+		);
+
+		await user.upload(fileInput(container), png());
+
+		const said = await screen.findByRole("alert");
+		const { column } = besideFace(screen.getByText("SR"));
+		expect(column).toContainElement(said);
+		expect(said.parentElement).toHaveClass("col-span-2");
 	});
 });
 

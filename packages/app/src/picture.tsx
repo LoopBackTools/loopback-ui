@@ -26,13 +26,20 @@ type Whose =
 	| { readonly kind: "person"; readonly name: string | undefined };
 
 /**
+ * How far the buttons stand from each face, as the boards draw them: 20px from a workspace's tile at
+ * a desk (boards 1 and 3) and 16px on a phone (board 6), 16px from a person's circle at both (board 5).
+ */
+const BESIDE = { workspace: "gap-x-4 sm:gap-x-5", person: "gap-x-4" } as const;
+
+/**
  * Changing a workspace's or a person's picture (boards 1, 3, 5 and 6): its face as everyone sees it,
  * at the size that heads the workspace's settings or the person's account, Upload picture while it
  * has none, else Change picture and Remove, and under them what a picture may be, or in its place
  * what the last change of it was refused with. The buttons open the system's picker, which on a
  * phone offers the camera too, so the line says so there: below 640px, Tailwind's `sm`, where the
- * app's pages change for a phone. The line goes under the face and the buttons alike there, and under
- * the buttons alone at a desk. There's no cropper.
+ * app's pages change for a phone. At a desk the line goes under the buttons, and the face stands
+ * beside the two, centred on them together. On a phone the face is centred on the buttons alone, and
+ * the line goes under both. There's no cropper.
  *
  * It is the control alone: the host heads it, with a workspace's `Section` or a person's row, and
  * makes each change through its own routes, as `upload` and `remove`. Each resolves once the change
@@ -83,49 +90,54 @@ export function PictureControl(
 	};
 
 	return (
-		<div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-3 sm:gap-y-2">
-			<div className="sm:row-span-2 sm:self-start">
-				{props.kind === "workspace" ? (
-					<WorkspaceTile name={props.name} size="xl" picture={picture} />
-				) : (
-					<Avatar name={props.name} size="lg" picture={picture} />
-				)}
-			</div>
-			<div className="flex flex-wrap items-center gap-2">
-				<Action
-					tone="secondary"
-					size="md"
-					loading={busy === "upload"}
-					disabled={disabled || busy !== null}
-					onClick={() => picker.current?.click()}
-				>
-					{picture === undefined ? "Upload picture" : "Change picture"}
-				</Action>
-				{picture === undefined ? null : (
+		// One row at a desk: the face, and the buttons with the line under them as one column, centred
+		// on each other. On a phone the column gives way to the grid's two rows: the face centred on
+		// the buttons, and the line across both.
+		<div
+			className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-y-3 sm:flex ${BESIDE[props.kind]}`}
+		>
+			{props.kind === "workspace" ? (
+				<WorkspaceTile name={props.name} size="xl" picture={picture} />
+			) : (
+				<Avatar name={props.name} size="lg" picture={picture} />
+			)}
+			<div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					<Action
-						tone="ghost"
+						tone="secondary"
 						size="md"
-						loading={busy === "remove"}
+						loading={busy === "upload"}
 						disabled={disabled || busy !== null}
-						onClick={() => void change("remove", remove)}
+						onClick={() => picker.current?.click()}
 					>
-						Remove
+						{picture === undefined ? "Upload picture" : "Change picture"}
 					</Action>
-				)}
+					{picture === undefined ? null : (
+						<Action
+							tone="ghost"
+							size="md"
+							loading={busy === "remove"}
+							disabled={disabled || busy !== null}
+							onClick={() => void change("remove", remove)}
+						>
+							Remove
+						</Action>
+					)}
+				</div>
+				<div className="col-span-2">
+					{refused === undefined ? (
+						<p className="text-[15px] leading-[22px] text-kumo-subtle">
+							<span className="max-sm:hidden">{HINT}</span>
+							<span className="sm:hidden">{HINT_PHONE}</span>
+						</p>
+					) : (
+						<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
+							{refused}
+						</p>
+					)}
+				</div>
 			</div>
-			<div className="col-span-2 sm:col-span-1 sm:col-start-2">
-				{refused === undefined ? (
-					<p className="text-[15px] leading-[22px] text-kumo-subtle">
-						<span className="max-sm:hidden">{HINT}</span>
-						<span className="sm:hidden">{HINT_PHONE}</span>
-					</p>
-				) : (
-					<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
-						{refused}
-					</p>
-				)}
-			</div>
-			{/* Hidden, so it takes no place in the grid: the buttons open it. */}
+			{/* Hidden, so it takes no place in the row: the buttons open it. */}
 			<input ref={picker} type="file" accept="image/*" hidden onChange={chosen} />
 		</div>
 	);
