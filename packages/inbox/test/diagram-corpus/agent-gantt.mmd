@@ -1,0 +1,14 @@
+gantt
+  title Release plan
+  dateFormat YYYY-MM-DD
+  excludes weekends
+  section Server
+  Contract            :done, s1, 2026-12-01, 2d
+  Server and agent    :active, s2, after s1, 3d
+  Migration           :crit, s3, after s2, 2d
+  section UI
+  Canvas read only    :u1, after s2, 2d
+  Editing             :crit, active, u2, after u1, 3d
+  Polish              :u3, after u2, 1d
+  section Launch
+  Release             :milestone, m1, after u3, 0d

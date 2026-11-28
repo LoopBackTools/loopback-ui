@@ -1,0 +1,13 @@
+flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters

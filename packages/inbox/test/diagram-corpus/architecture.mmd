@@ -1,0 +1,9 @@
+architecture-beta
+  group api(cloud)[Billing]
+  service webhooks(server)[webhooks] in api
+  service ledger(database)[LEDGER] in api
+  service dead(disk)[DEAD_LETTERS] in api
+  service stripe(internet)[Stripe]
+  stripe:R --> L:webhooks
+  webhooks:R --> L:ledger
+  webhooks:B --> T:dead

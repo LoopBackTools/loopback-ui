@@ -1,0 +1,20 @@
+flowchart LR
+  subgraph platform [Platform]
+    direction TB
+    subgraph edge [Edge]
+      gateway[Gateway]
+      cdn[CDN]
+    end
+    subgraph core [Core]
+      subgraph billing [Billing]
+        webhooks[webhooks]
+        retrier[retrier]
+      end
+      ledger[(LEDGER)]
+    end
+  end
+  user[User]
+  user --> cdn --> gateway
+  gateway --> webhooks
+  webhooks --> ledger
+  retrier --> ledger

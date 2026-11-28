@@ -1,0 +1,7 @@
+C4Context
+  title Billing
+  Person(customer, "Customer", "Pays")
+  System(billing, "Billing API", "Takes payments")
+  System_Ext(stripe, "Stripe", "Payments")
+  Rel(customer, billing, "Uses")
+  Rel(stripe, billing, "POSTs webhooks")

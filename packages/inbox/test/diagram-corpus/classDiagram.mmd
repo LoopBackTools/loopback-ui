@@ -1,0 +1,11 @@
+classDiagram
+  class Webhook {
+    +String id
+    +apply() bool
+  }
+  class Ledger
+  Webhook --> Ledger : apply
+  Webhook <|-- RetriedWebhook
+  namespace Billing {
+    class Retrier
+  }

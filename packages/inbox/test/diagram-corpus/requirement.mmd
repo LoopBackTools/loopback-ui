@@ -1,0 +1,11 @@
+requirementDiagram
+  requirement retries {
+    id: 1
+    text: Retry failed webhooks.
+    risk: medium
+    verifymethod: test
+  }
+  element retrier {
+    type: worker
+  }
+  retrier - satisfies -> retries

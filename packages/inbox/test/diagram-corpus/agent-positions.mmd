@@ -1,0 +1,17 @@
+---
+positions:
+  stripe: [0, 170]
+  webhooks: [250, 170]
+  ledger: [500, 90]
+  "billing.retrier": [750, 170]
+---
+flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  subgraph billing [Billing]
+    retrier["retrier<br>Worker"]
+  end
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  retrier -.->|retry apply| ledger

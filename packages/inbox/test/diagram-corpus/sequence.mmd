@@ -1,0 +1,11 @@
+sequenceDiagram
+  participant S as Stripe
+  participant W as webhooks
+  participant L as LEDGER
+  S->>W: POST /webhook
+  W->>L: apply
+  alt failed
+    W-)S: 500
+  end
+  Note over W,L: retried with backoff
+  L-->>W: ok

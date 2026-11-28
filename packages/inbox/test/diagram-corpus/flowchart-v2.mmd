@@ -1,0 +1,20 @@
+flowchart LR
+  %% the agent's own comment
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  subgraph billing [Billing Worker]
+    webhooks
+    retrier
+  end
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters
+  classDef store fill:#1c1d22
+  class ledger,dead_letters store

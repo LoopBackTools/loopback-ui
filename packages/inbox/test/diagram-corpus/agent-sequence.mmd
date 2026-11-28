@@ -1,0 +1,26 @@
+sequenceDiagram
+  %% Checkout and retry
+  autonumber
+  box Purple Clients
+    participant U as User
+    participant B as Browser
+  end
+  box Server side
+    participant W as webhooks
+    participant L as LEDGER
+  end
+  U->>B: Pay
+  B->>W: POST /pay
+  Note right of W: validates the signature
+  alt apply succeeds
+    W->>L: apply
+    L-->>W: ok
+  else apply fails
+    W-->>B: 500
+    loop every 2s up to 6 times
+      W->>L: retry apply
+    end
+  end
+  Note over U,B: the user sees the result
+  W-->>B: 200
+  B-->>U: Done

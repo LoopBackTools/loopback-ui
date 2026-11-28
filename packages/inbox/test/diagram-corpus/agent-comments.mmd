@@ -1,0 +1,12 @@
+flowchart TD
+  %% Entry points
+  client[Client]
+  api[API]
+  %% Wiring between statements
+  client --> api
+  %% Storage
+  db[(Database)]
+  api --> db
+  %% A trailing note about the cache
+  cache[Cache]
+  api -.-> cache

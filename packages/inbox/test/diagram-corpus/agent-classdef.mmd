@@ -1,0 +1,13 @@
+flowchart LR
+  a[Ingest]
+  b[Queue]
+  c[(Store)]
+  d[Alert]
+  a --> b
+  b --> c
+  b --> d
+  classDef hot fill:#f96,stroke:#333,stroke-width:2px
+  classDef cold fill:#9cf,stroke:#333
+  class a,b hot
+  class c cold
+  class d hot

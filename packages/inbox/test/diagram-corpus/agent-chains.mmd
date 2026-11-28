@@ -1,0 +1,4 @@
+flowchart LR
+  a[Receive] --> b[Validate] --> c[Apply] --> d[(Ledger)]
+  b -->|invalid| e[Reject] --> f[Notify]
+  c -.-> g[Audit] -.-> d

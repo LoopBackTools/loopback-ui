@@ -1,0 +1,4 @@
+flowchart-elk TD
+  a[Start] --> b{Retry?}
+  b -->|yes| c[Queue]
+  b -->|no| d[Dead letters]

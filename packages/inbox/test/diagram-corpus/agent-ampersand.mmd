@@ -1,0 +1,4 @@
+flowchart TD
+  a[Web] & b[Mobile] --> gateway[Gateway]
+  gateway --> auth[Auth] & billing[Billing] & search[Search]
+  auth & billing --> db[(Users)]

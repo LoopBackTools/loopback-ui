@@ -1,0 +1,10 @@
+stateDiagram-v2
+  [*] --> Received
+  Received --> Applied : apply
+  Received --> Retrying : on failure
+  state Retrying {
+    [*] --> Waiting
+    Waiting --> Attempt
+  }
+  Retrying --> DeadLetter : after 6 attempts
+  Applied --> [*]
