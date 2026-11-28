@@ -89,6 +89,15 @@ export const csv = (field: string, type: string): string => {
 		);
 	}
 
+	// Mermaid's sankey lexer takes the characters 0x20 to 0x7E, and a line break only inside quotes.
+	const bad = /[^ -~\r\n]/u.exec(field)?.[0];
+
+	if (bad !== undefined) {
+		throw new Unwritable(
+			`A ${type} name can't hold the character U+${bad.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")} (${JSON.stringify(field)}): its lexer takes only the characters from space to tilde.`,
+		);
+	}
+
 	return /[",\r\n]|^\s|\s$/.test(field) ? `"${field.replaceAll('"', '""')}"` : field;
 };
 
@@ -98,9 +107,17 @@ export const digits = (value: number | string, type: string): string => {
 		throw new Unwritable(`A ${type} value must be a number, not ${JSON.stringify(value)}.`);
 	}
 
-	return String(value).includes("e")
+	const printed = String(value).includes("e")
 		? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 })
 		: String(value);
+
+	if (Number(printed) !== value) {
+		throw new Unwritable(
+			`A ${type} value of ${String(value)} can't be printed without an exponent and keep its digits.`,
+		);
+	}
+
+	return printed;
 };
 
 /** Where a text edit replaces text: the offsets in the statement. */
@@ -141,7 +158,11 @@ export const spanOf = (found: RegExpExecArray, group: string): Span | null => {
 };
 
 /**
- * The end of the text of a statement that goes to the end of the line: before its trailing `#`
- * comment, if it has one (a `#` that is not an entity `#59;`), and before the padding.
+ * The text of a statement that goes to the end of the line, up to its trailing `#` comment if it
+ * has one. A `#` that starts an entity (`#59;`) is text, and no comment: Mermaid decodes entities
+ * before its lexers read a line. Use it with `TEXT_TAIL`.
  */
 export const TEXT_BODY = String.raw`(?:#\w+;|[^#])*?`;
+
+/** What follows `TEXT_BODY`: the padding, and a trailing `#` comment that isn't an entity. */
+export const TEXT_TAIL = String.raw`\s*(?:#(?!\w+;).*)?$`;

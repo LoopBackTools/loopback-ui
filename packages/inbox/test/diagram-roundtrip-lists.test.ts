@@ -524,7 +524,10 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 		];
 
 		const lines = tasks.map((each) =>
-			writeGantt({ kind: "task", task: each, dateFormat: "YYYY-MM-DD" }, "  "),
+			writeGantt(
+				{ kind: "task", task: each, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false },
+				"  ",
+			),
 		);
 
 		expect(await readBack(appended(base, lines), tasks)).toEqual(tasks);
@@ -542,7 +545,10 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 		const after = await ganttOf(
 			appended(base, [
 				writeGantt({ kind: "section", name: "Later; maybe" }, "  "),
-				writeGantt({ kind: "task", task: each, dateFormat: "YYYY-MM-DD" }, "  "),
+				writeGantt(
+					{ kind: "task", task: each, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false },
+					"  ",
+				),
 			]),
 		);
 
@@ -568,7 +574,11 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 	] as const) {
 		it(`prints its dates in the source's dateFormat ${format}`, async () => {
 			const each = task({ id: "f1", name: "Formatted", start, end });
-			const line = writeGantt({ kind: "task", task: each, dateFormat: format }, "  ");
+
+			const line = writeGantt(
+				{ kind: "task", task: each, dateFormat: format, inclusiveEndDates: false },
+				"  ",
+			);
 
 			expect(line).toBe(`  Formatted :f1, ${startText}, ${endText}`);
 
@@ -587,15 +597,20 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 			duration: "2d",
 		});
 
-		expect(writeGantt({ kind: "task", task: each, dateFormat: "YYYY-MM-DD" }, "")).toBe(
-			"Two days :d1, 2026-12-10, 2d",
-		);
+		expect(
+			writeGantt(
+				{ kind: "task", task: each, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false },
+				"",
+			),
+		).toBe("Two days :d1, 2026-12-10, 2d");
 	});
 
 	it("refuses a date in a format it can't print", () => {
 		const each = task({ id: "x", name: "X", start: "2026-12-10", end: "2026-12-11" });
 
-		expect(() => writeGantt({ kind: "task", task: each, dateFormat: "X" }, "")).toThrow(Unwritable);
+		expect(() =>
+			writeGantt({ kind: "task", task: each, dateFormat: "X", inclusiveEndDates: false }, ""),
+		).toThrow(Unwritable);
 	});
 
 	it("keeps a colon and a double quote in a task's name", async () => {
@@ -607,7 +622,11 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 			duration: "2d",
 		});
 
-		const line = writeGantt({ kind: "task", task: each, dateFormat: "YYYY-MM-DD" }, "  ");
+		const line = writeGantt(
+			{ kind: "task", task: each, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false },
+			"  ",
+		);
+
 		const model = await ganttOf(`gantt\n  dateFormat YYYY-MM-DD\n${line}\n`);
 
 		expect(tasksOf(model).map((found) => ({ ...found, name: decoded(found.name) }))).toEqual([
@@ -1018,8 +1037,8 @@ describe("rule 3: an edit changes only the span it edits", () => {
 
 		const next = editTaskStatement(
 			GANTT.slice(at.from, at.to),
-			{ kind: "task", task: was, dateFormat: model.dateFormat },
-			{ kind: "task", task: now, dateFormat: model.dateFormat },
+			{ kind: "task", task: was, dateFormat: model.dateFormat, inclusiveEndDates: false },
+			{ kind: "task", task: now, dateFormat: model.dateFormat, inclusiveEndDates: false },
 		);
 
 		if (next === null) {
@@ -1388,8 +1407,8 @@ const lineEdit = async (
 
 	const next = editTaskStatement(
 		line,
-		{ kind: "task", task: was, dateFormat: model.dateFormat },
-		{ kind: "task", task: now, dateFormat: model.dateFormat },
+		{ kind: "task", task: was, dateFormat: model.dateFormat, inclusiveEndDates: false },
+		{ kind: "task", task: now, dateFormat: model.dateFormat, inclusiveEndDates: false },
 	);
 
 	return { next, now, reread: async () => tasksOf(await ganttOf(`${head}${next}\n`))[index] };
@@ -1729,12 +1748,20 @@ describe("review fixes: I7 each refusal names the type and what it can't print",
 		const task = { id: "a", name: "A", start: "2026-12-01", end: "2026-12-02", tags: [] };
 
 		expect(() =>
-			writeGantt({ kind: "task", task: { ...task, start: "soon" }, dateFormat: "YYYY-MM-DD" }, ""),
+			writeGantt(
+				{
+					kind: "task",
+					task: { ...task, start: "soon" },
+					dateFormat: "YYYY-MM-DD",
+					inclusiveEndDates: false,
+				},
+				"",
+			),
 		).toThrow(/gantt date.*soon/);
 
-		expect(() => writeGantt({ kind: "task", task, dateFormat: "X" }, "")).toThrow(
-			/gantt date.*dateFormat X.*token X/,
-		);
+		expect(() =>
+			writeGantt({ kind: "task", task, dateFormat: "X", inclusiveEndDates: false }, ""),
+		).toThrow(/gantt date.*dateFormat X.*token X/);
 
 		expect(() =>
 			writeSequence({ kind: "message", from: "A", to: "B", text: "", arrow: "->>" }, ""),
@@ -1777,7 +1804,7 @@ describe("review fixes: minors", () => {
 			tags: [],
 		};
 
-		const was = { kind: "task" as const, task, dateFormat: "YYYY-MM-DD" };
+		const was = { kind: "task" as const, task, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false };
 
 		expect(
 			editTaskStatement("  A :a1, 2026-12-01, 2d", was, {
@@ -1801,7 +1828,7 @@ describe("review fixes: minors", () => {
 			tags: [],
 		};
 
-		const was = { kind: "task" as const, task, dateFormat: "X" };
+		const was = { kind: "task" as const, task, dateFormat: "X", inclusiveEndDates: false };
 
 		expect(
 			editTaskStatement("  A :a1, 1764547200, 2d", was, { ...was, task: { ...task, name: "B" } }),
@@ -1811,9 +1838,9 @@ describe("review fixes: minors", () => {
 	it("refuses an empty name for a gantt task or section and a journey step", () => {
 		const task = { id: "a1", name: " ", start: "2026-12-01", end: "2026-12-03", tags: [] };
 
-		expect(() => writeGantt({ kind: "task", task, dateFormat: "YYYY-MM-DD" }, "")).toThrow(
-			/gantt task needs a name/,
-		);
+		expect(() =>
+			writeGantt({ kind: "task", task, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false }, ""),
+		).toThrow(/gantt task needs a name/);
 		expect(() => writeGantt({ kind: "section", name: "" }, "")).toThrow(
 			/gantt section needs a name/,
 		);
@@ -1943,4 +1970,352 @@ describe("rule 1: an edit that changes nothing returns the statement as it was",
 			expect(checked).toBeGreaterThan(0);
 		});
 	}
+});
+
+const messageOf = (text: string) =>
+	({ kind: "message", from: "A", to: "B", text, arrow: "->>" }) as const;
+
+describe("round 2: N1 a text that holds an entity is edited whole", () => {
+	it("edits a message, a note, a block and an alias that the writers printed with an entity", async () => {
+		expect(editSequence("  A->>B: x#59;y", messageOf("x;y"), messageOf("z"))).toBe("  A->>B: z");
+		expect(editSequence("  A->>B: x#34;y # c", messageOf('x"y'), messageOf("z"))).toBe(
+			"  A->>B: z # c",
+		);
+
+		expect(
+			editSequence(
+				"  Note over A: x#35;y",
+				{ kind: "note", over: ["A"], placement: "over", text: "x#y" },
+				{ kind: "note", over: ["A"], placement: "over", text: "z" },
+			),
+		).toBe("  Note over A: z");
+
+		expect(
+			editSequence(
+				"  alt a#59;b",
+				{ kind: "open", block: "alt", text: "a;b" },
+				{ kind: "open", block: "alt", text: "c" },
+			),
+		).toBe("  alt c");
+
+		expect(
+			editSequence(
+				"  participant A as X#59;Y",
+				{ kind: "column", column: { id: "A", kind: "participant", alias: "X;Y" } },
+				{ kind: "column", column: { id: "A", kind: "participant", alias: "Z" } },
+			),
+		).toBe("  participant A as Z");
+	});
+
+	it("edits a journey's people that the writer printed with an entity, read back by Mermaid", async () => {
+		const text = "journey\n  section S\n    Step: 3: Ops#58; lead\n";
+		const model = await chartOf(text);
+		const row = model.rows[0];
+
+		if (row === undefined) {
+			throw new Error("No row.");
+		}
+
+		const next = editChart(
+			"    Step: 3: Ops#58; lead",
+			{ kind: "row", type: "journey", columns: model.columns, row },
+			{
+				kind: "row",
+				type: "journey",
+				columns: model.columns,
+				row: { ...row, values: [3, "Dev", "S"] },
+			},
+		);
+
+		expect(next).toBe("    Step: 3: Dev");
+		expect((await chartOf(`journey\n  section S\n${next}\n`)).rows[0]?.values[1]).toBe("Dev");
+	});
+});
+
+describe("round 2: N2 to N6, N8", () => {
+	it("refuses to edit the alias of a spaced id that holds ' as '", () => {
+		const column = { id: "Pay Service as Pay", kind: "participant" };
+
+		expect(() =>
+			editSequence(
+				"  participant Pay Service as Pay",
+				{ kind: "column", column },
+				{ kind: "column", column: { ...column, alias: "X" } },
+			),
+		).toThrow(/Pay Service as Pay.*alias can't be edited/);
+	});
+
+	it("edits the type of a participant that gets its kind from @{}", async () => {
+		const was = { kind: "column" as const, column: { id: "A", kind: "actor" } };
+
+		const next = editSequence('  participant A@{ "type": "actor" }', was, {
+			kind: "column",
+			column: { id: "A", kind: "participant" },
+		});
+
+		expect(next).toBe('  participant A@{ "type": "participant" }');
+		expect((await sequenceOf(`sequenceDiagram\n${next}\n`)).columns[0]?.kind).toBe("participant");
+
+		const db = editSequence(
+			'  actor A@{ "type": "database" }',
+			{ kind: "column", column: { id: "A", kind: "database" } },
+			{ kind: "column", column: { id: "A", kind: "queue" } },
+		);
+
+		expect((await sequenceOf(`sequenceDiagram\n${db}\n`)).columns[0]?.kind).toBe("queue");
+	});
+
+	it("returns the text for a change this statement doesn't print, and null only for 'can't edit'", () => {
+		const row = { label: "S", values: ["bar", 1, 2] };
+
+		expect(
+			editChart(
+				"  bar [1, 2]",
+				{ kind: "row", type: "xychart", columns: ["type", "a", "b"], row },
+				{ kind: "row", type: "xychart", columns: ["type", "x", "b"], row },
+			),
+		).toBe("  bar [1, 2]");
+
+		const task = {
+			id: "a1",
+			name: "A",
+			start: "2026-12-01",
+			end: "2026-12-03",
+			duration: "2d",
+			tags: [],
+		};
+
+		const was = { kind: "task" as const, task, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false };
+
+		expect(
+			editTaskStatement("  A :a1, 2026-12-01, 2d", was, { ...was, dateFormat: "DD/MM/YYYY" }),
+		).toBe("  A :a1, 2026-12-01, 2d");
+
+		expect(
+			editTaskStatement("  A :a1, 2026-12-01, 2d", was, { ...was, task: { ...task, id: "b" } }),
+		).toBeNull();
+	});
+
+	it("refuses a sankey name outside its lexer's characters, naming the character", () => {
+		for (const [name, code] of [
+			["Café", "U+00E9"],
+			["a\tb", "U+0009"],
+		] as const) {
+			expect(() =>
+				writeChart(
+					{
+						kind: "row",
+						type: "sankey",
+						columns: ["to", "value"],
+						row: { label: name, values: ["B", 1] },
+					},
+					"",
+				),
+			).toThrow(
+				new RegExp(`sankey name can't hold the character ${code.replace("+", String.raw`\+`)}`),
+			);
+		}
+	});
+
+	it("refuses a number it can't print with its digits, and names the family on a divider", () => {
+		expect(() =>
+			writeChart(
+				{ kind: "row", type: "pie", columns: ["value"], row: { label: "a", values: [1e-21] } },
+				"",
+			),
+		).toThrow(/pie value of 1e-21/);
+
+		expect(() => writeSequence({ kind: "divider", block: "loop", text: "x" }, "")).toThrow(
+			/sequence loop block has no divider/,
+		);
+	});
+});
+
+const around = async (
+	text: string,
+	type: string,
+	part: Part,
+	make: (line: string) => string | null,
+) => {
+	const map = await statementMap(text, type);
+	const statement = statementsOf(map, part)[0];
+
+	if (statement === undefined) {
+		throw new Error("No statement.");
+	}
+
+	const at = placed(text, statement);
+	const next = make(text.slice(at.from, at.to));
+
+	if (next === null) {
+		throw new Error("No edit.");
+	}
+
+	const made = text.slice(0, at.from) + next + text.slice(at.to);
+	const lines = text.split("\n");
+
+	expect(made.split("\n").filter((line, index) => line !== lines[index])).toEqual([next]);
+
+	return made;
+};
+
+describe("round 2: N7 lines every family keeps that no model holds", () => {
+	it("sequence: accTitle, accDescr, a comment, an init directive and a front matter title", async () => {
+		const text = [
+			"---",
+			"title: My plan",
+			"---",
+			"sequenceDiagram",
+			"  accTitle: A title",
+			"  accDescr: A description",
+			"  %% a comment",
+			'  %%{init: {"theme": "dark"}}%%',
+			"  participant A",
+			"  participant B",
+			"  A->>B: hi",
+			"",
+		].join("\n");
+
+		const model = await sequenceOf(text);
+		const row = model.rows[0];
+
+		if (row?.kind !== "message") {
+			throw new Error("No message.");
+		}
+
+		const made = await around(text, "sequence", { kind: "row", nth: 0 }, (line) =>
+			editSequence(line, row, { ...row, text: "hello" }),
+		);
+
+		for (const kept of [
+			"title: My plan",
+			"accTitle: A title",
+			"accDescr: A description",
+			"%% a comment",
+			"%%{init",
+		]) {
+			expect(made).toContain(kept);
+		}
+
+		expect((await sequenceOf(made)).rows[0]).toEqual({ ...row, text: "hello" });
+	});
+
+	it("gantt: the same, and two sections of one name in a row", async () => {
+		const text = [
+			"---",
+			"title: Plan",
+			"---",
+			"gantt",
+			"  dateFormat YYYY-MM-DD",
+			"  accTitle: A title",
+			"  accDescr: A description",
+			"  %% a comment",
+			'  %%{init: {"theme": "dark"}}%%',
+			"  section Server",
+			"  section Server",
+			"  A :a1, 2026-12-01, 2d",
+			"  B :b1, 2026-12-04, 2d",
+			"",
+		].join("\n");
+
+		const model = await ganttOf(text);
+		const task = tasksOf(model)[0];
+
+		if (task === undefined) {
+			throw new Error("No task.");
+		}
+
+		const made = await around(text, "gantt", { kind: "task", id: "a1" }, (line) =>
+			editTaskStatement(
+				line,
+				{ kind: "task", task, dateFormat: "YYYY-MM-DD", inclusiveEndDates: false },
+				{
+					kind: "task",
+					task: { ...task, name: "Alpha" },
+					dateFormat: "YYYY-MM-DD",
+					inclusiveEndDates: false,
+				},
+			),
+		);
+
+		expect(made.match(/section Server/g)).toHaveLength(2);
+		expect(tasksOf(await ganttOf(made)).map((each) => each.name)).toEqual(["Alpha", "B"]);
+
+		for (const kept of [
+			"title: Plan",
+			"accTitle: A title",
+			"accDescr: A description",
+			"%% a comment",
+			"%%{init",
+		]) {
+			expect(made).toContain(kept);
+		}
+	});
+
+	it("charts: the same, in a pie and an xychart", async () => {
+		const pie = [
+			"---",
+			"title: Outcomes",
+			"---",
+			"pie",
+			"  accTitle: A title",
+			"  accDescr: A description",
+			"  %% a comment",
+			'  %%{init: {"theme": "dark"}}%%',
+			'  "A" : 1',
+			'  "B" : 2',
+			"",
+		].join("\n");
+
+		const model = await chartOf(pie);
+		const row = model.rows[0];
+
+		if (row === undefined) {
+			throw new Error("No row.");
+		}
+
+		const made = await around(pie, "pie", { kind: "row", nth: 0 }, (line) =>
+			editChart(
+				line,
+				{ kind: "row", type: "pie", columns: model.columns, row },
+				{ kind: "row", type: "pie", columns: model.columns, row: { ...row, values: [5] } },
+			),
+		);
+
+		for (const kept of [
+			"title: Outcomes",
+			"accTitle: A title",
+			"accDescr: A description",
+			"%% a comment",
+			"%%{init",
+		]) {
+			expect(made).toContain(kept);
+		}
+
+		expect((await chartOf(made)).rows.map((each) => each.values[0])).toEqual([5, 2]);
+
+		const xy = "xychart-beta\n  accTitle: A title\n  %% a comment\n  x-axis [a, b]\n  bar [1, 2]\n";
+		const xyModel = await chartOf(xy);
+		const series = xyModel.rows[0];
+
+		if (series === undefined) {
+			throw new Error("No series.");
+		}
+
+		const xyMade = await around(xy, "xychart", { kind: "row", nth: 0 }, (line) =>
+			editChart(
+				line,
+				{ kind: "row", type: "xychart", columns: xyModel.columns, row: series },
+				{
+					kind: "row",
+					type: "xychart",
+					columns: xyModel.columns,
+					row: { ...series, values: ["bar", 1, 9] },
+				},
+			),
+		);
+
+		expect(xyMade).toContain("accTitle: A title");
+		expect(xyMade).toContain("%% a comment");
+	});
 });

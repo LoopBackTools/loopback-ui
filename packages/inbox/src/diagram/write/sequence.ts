@@ -1,5 +1,5 @@
 import type { SequenceModel, SequenceRow } from "../model.ts";
-import { entities, spanOf, splice, TEXT_BODY, Unwritable } from "./list-text.ts";
+import { entities, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./list-text.ts";
 import type { Span } from "./list-text.ts";
 
 export type SequenceColumn = SequenceModel["columns"][number];
@@ -67,7 +67,7 @@ export const writeStatement = (declared: SequenceDeclared, indent: string): stri
 			const keyword = DIVIDERS.get(declared.block);
 
 			if (keyword === undefined) {
-				throw new Unwritable(`A ${declared.block} block has no divider.`);
+				throw new Unwritable(`A sequence ${declared.block} block has no divider.`);
 			}
 
 			return `${indent}${withText(keyword, declared.text)}`;
@@ -91,7 +91,8 @@ const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, Strin
 /**
  * An edit to a sequence statement, changing only the spans it edits (a message's text, ends and
  * arrow, a note's text and place, a block's text, a participant's alias) and keeping the rest of the
- * statement as it is: `+` and `-` activations, `create`, a participant's `@{}` type. Null where the
+ * statement as it is: `+` and `-` activations, `create`, a participant's `@{}` type. The text as it
+ * was means nothing this statement prints changed. Null means "can't edit": where the
  * statement doesn't have the shape the declaration says.
  */
 export const editStatement = (
@@ -99,17 +100,13 @@ export const editStatement = (
 	was: SequenceDeclared,
 	now: SequenceDeclared,
 ): string | null => {
-	if (JSON.stringify(was) === JSON.stringify(now)) {
-		return text;
-	}
-
 	if (was.kind !== now.kind) {
 		return null;
 	}
 
 	if (was.kind === "message" && now.kind === "message") {
 		const found = new RegExp(
-			String.raw`^\s*(?<from>${escaped(was.from)})\s*(?<arrow>${escaped(was.arrow)})(?:[+-])?\s*(?<to>${escaped(was.to)})(?:\s*:\s*(?<text>${TEXT_BODY}))?\s*(?:#.*)?$`,
+			String.raw`^\s*(?<from>${escaped(was.from)})\s*(?<arrow>${escaped(was.arrow)})(?:[+-])?\s*(?<to>${escaped(was.to)})(?:\s*:\s*(?<text>${TEXT_BODY}))?${TEXT_TAIL}`,
 			"d",
 		).exec(text);
 
@@ -148,7 +145,7 @@ export const editStatement = (
 
 	if (was.kind === "note" && now.kind === "note") {
 		const found = new RegExp(
-			String.raw`^\s*note\s+(?<place>(?:left of|right of|over)\s+[^:]*?)\s*:\s*(?<text>${TEXT_BODY})\s*(?:#.*)?$`,
+			String.raw`^\s*note\s+(?<place>(?:left of|right of|over)\s+[^:]*?)\s*:\s*(?<text>${TEXT_BODY})${TEXT_TAIL}`,
 			"di",
 		).exec(text);
 
@@ -171,7 +168,7 @@ export const editStatement = (
 
 	if ((was.kind === "open" || was.kind === "divider") && now.kind === was.kind) {
 		const found = new RegExp(
-			String.raw`^\s*(?<keyword>[a-z_]+)(?<gap>\s+)?(?<text>${TEXT_BODY})\s*(?:#.*)?$`,
+			String.raw`^\s*(?<keyword>[a-z_]+)(?<gap>\s+)?(?<text>${TEXT_BODY})${TEXT_TAIL}`,
 			"d",
 		).exec(text);
 
@@ -181,6 +178,10 @@ export const editStatement = (
 		// A block's name is its keyword: renaming it is no span of its text.
 		if (keyword === null || words === null || was.block !== now.block) {
 			return null;
+		}
+
+		if (was.text === now.text) {
+			return text;
 		}
 
 		if (now.text === "") {
@@ -203,7 +204,7 @@ export const editStatement = (
 
 	if (was.kind === "column" && now.kind === "column") {
 		const found = new RegExp(
-			String.raw`^\s*(?:create\s+)?(?<keyword>participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>${TEXT_BODY}))?\s*(?:#.*)?$`,
+			String.raw`^\s*(?:create\s+)?(?<keyword>participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>${TEXT_BODY}))?${TEXT_TAIL}`,
 			"d",
 		).exec(text);
 
@@ -215,13 +216,28 @@ export const editStatement = (
 
 		if (was.column.kind !== now.column.kind) {
 			const keyword = spanOf(found, "keyword");
+			const config = spanOf(found, "config");
 
-			// Only `participant` and `actor` are a keyword's own; another kind is a `@{}` type.
-			if (keyword === null || !KEYWORDS.has(now.column.kind) || !KEYWORDS.has(was.column.kind)) {
+			if (config !== null) {
+				// A kind that a `@{ "type": ... }` gives is edited there, not in the keyword.
+				const type = /"type"\s*:\s*"(?<kind>[^"]*)"/d.exec(text.slice(config.from, config.to));
+				const hit = type?.indices?.groups?.["kind"];
+
+				if (hit === undefined) {
+					return null;
+				}
+
+				edits.push({ from: config.from + hit[0], to: config.from + hit[1], text: now.column.kind });
+			} else if (
+				keyword === null ||
+				!KEYWORDS.has(now.column.kind) ||
+				!KEYWORDS.has(was.column.kind)
+			) {
+				// Only `participant` and `actor` are a keyword's own; another kind is a `@{}` type.
 				return null;
+			} else {
+				edits.push({ ...keyword, text: now.column.kind });
 			}
-
-			edits.push({ ...keyword, text: now.column.kind });
 		}
 
 		if (was.column.alias !== now.column.alias) {
@@ -230,6 +246,13 @@ export const editStatement = (
 			const config = spanOf(found, "config");
 			const id = spanOf(found, "id");
 			const edit = now.column.alias === undefined ? null : entities(now.column.alias);
+
+			// Mermaid reads `participant Pay Service as Pay` as one id: an alias edit would rename it.
+			if (id !== null && text.slice(id.from, id.to) !== was.column.id) {
+				throw new Unwritable(
+					`A sequence participant's id (${JSON.stringify(was.column.id)}) holds " as ", so its alias can't be edited: the line is read as the id, and the edit would rename it.`,
+				);
+			}
 
 			if (alias !== null && as !== null) {
 				const kept = wrapped(text, alias);
@@ -254,7 +277,7 @@ export const editStatement = (
 			}
 		}
 
-		return edits.length === 0 ? null : splice(text, edits);
+		return splice(text, edits);
 	}
 
 	return null;

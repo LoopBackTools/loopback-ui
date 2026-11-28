@@ -7,6 +7,7 @@ import {
 	spanOf,
 	splice,
 	TEXT_BODY,
+	TEXT_TAIL,
 	Unwritable,
 } from "./list-text.ts";
 import type { Span } from "./list-text.ts";
@@ -247,7 +248,7 @@ const locate = (type: string, source: string): Located | null => {
 
 		case "journey": {
 			const found = new RegExp(
-				String.raw`^\s*(?<label>[^:]+?)\s*:\s*(?<score>\d+)\s*:(?<people>${TEXT_BODY})\s*(?:#.*)?$`,
+				String.raw`^\s*(?<label>[^:]+?)\s*:\s*(?<score>\d+)\s*:(?<people>${TEXT_BODY})${TEXT_TAIL}`,
 				"d",
 			).exec(source);
 
@@ -410,7 +411,8 @@ const labelText = (type: string, label: string, fresh: boolean | undefined): str
 /**
  * An edit to a chart row's statement, changing only the spans it edits (the label, a value) and
  * keeping the rest as it is: a quadrant point's class and styles, a wardley component's offsets, a
- * treemap leaf's indent. Null where the statement doesn't have the shape, or an edit has no span
+ * treemap leaf's indent. The text as it was means nothing this statement prints changed (only the
+ * chart's `columns`, say). Null means "can't edit": the statement doesn't have the shape, or an edit has no span
  * in it (a journey task's section is another statement).
  */
 export const editStatement = (
@@ -418,10 +420,6 @@ export const editStatement = (
 	was: ChartDeclared,
 	now: ChartDeclared,
 ): string | null => {
-	if (JSON.stringify(was) === JSON.stringify(now)) {
-		return source;
-	}
-
 	if (was.type !== now.type) {
 		return null;
 	}
@@ -469,7 +467,7 @@ export const editStatement = (
 			edits.push({ ...firstSpan, text: first === last ? first : `${first}-${last}` });
 		}
 
-		return edits.length === 0 ? null : splice(source, edits);
+		return splice(source, edits);
 	}
 
 	for (const [index, value] of now.row.values.entries()) {
@@ -498,7 +496,7 @@ export const editStatement = (
 		edits.push({ ...span, text: gap + valueText(now, index, value) });
 	}
 
-	return edits.length === 0 ? null : splice(source, edits);
+	return splice(source, edits);
 };
 
 const valueText = (declared: ChartDeclared, index: number, value: number | string): string => {

@@ -12,7 +12,7 @@ export type GanttDeclared =
 			readonly kind: "task";
 			readonly task: GanttTask;
 			readonly dateFormat: string;
-			readonly inclusiveEndDates?: boolean;
+			readonly inclusiveEndDates: boolean;
 	  };
 
 const MONTHS = [
@@ -142,8 +142,7 @@ const startOf = ({ task, dateFormat }: TaskDeclared): string =>
 	task.startsAfter === undefined ? formatted(task.start, dateFormat) : `after ${task.startsAfter}`;
 
 const endOf = ({ task, dateFormat, inclusiveEndDates }: TaskDeclared): string =>
-	task.duration ??
-	formatted(inclusiveEndDates === true ? dayBefore(task.end) : task.end, dateFormat);
+	task.duration ?? formatted(inclusiveEndDates ? dayBefore(task.end) : task.end, dateFormat);
 
 const named = (name: string, what: string): string => {
 	if (name.trim() === "") {
@@ -175,17 +174,14 @@ const TAGS = new Set(["done", "active", "crit", "milestone"]);
  * An edit to a task's statement, changing only the spans it edits (its name, its start, its end or
  * duration) and keeping the rest as it is: the tags, the id, the padding. A start and an end that
  * both change in a task that gave only an end are one edit. Null where the statement doesn't have
- * the shape, or the edit is of what it has no span for (a task's id or tags).
+ * the shape, or the edit is of what it has no span for (a task's id or tags). The text as it was
+ * means nothing this statement prints changed (the dateFormat, say): not "can't edit".
  */
 export const editStatement = (
 	text: string,
 	was: GanttDeclared,
 	now: GanttDeclared,
 ): string | null => {
-	if (JSON.stringify(was) === JSON.stringify(now)) {
-		return text;
-	}
-
 	if (was.kind === "section" && now.kind === "section") {
 		const found = /^(\s*section\s+)(.*?)\s*$/u.exec(text);
 
@@ -272,5 +268,5 @@ export const editStatement = (
 		}
 	}
 
-	return edits.length === 0 ? null : splice(text, edits);
+	return splice(text, edits);
 };
