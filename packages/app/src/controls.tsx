@@ -57,18 +57,22 @@ export function Action({
 	disabled = false,
 	type = "button",
 	onClick,
+	"aria-describedby": describedBy,
 	children,
 }: ActionLook & {
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
 	readonly type?: "button" | "submit";
 	readonly onClick?: () => void;
+	/** The id of what describes the button, as what a picture may be describes Upload picture. */
+	readonly "aria-describedby"?: string;
 }) {
 	return (
 		<button
 			type={type === "submit" ? "submit" : "button"}
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
+			aria-describedby={describedBy}
 			onClick={onClick}
 			className={actionClass(tone, size, wide, className)}
 		>

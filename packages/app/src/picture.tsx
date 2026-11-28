@@ -1,5 +1,5 @@
 import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES } from "@loopbacktools/client";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Action } from "./controls.tsx";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
@@ -64,6 +64,8 @@ export function PictureControl(
 ) {
 	const { picture, upload, remove, disabled = false } = props;
 	const picker = useRef<HTMLInputElement>(null);
+	// The line under the buttons, what a picture may be or why it was refused, which they are described by.
+	const line = useId();
 	const [busy, setBusy] = useState<keyof typeof UNSAID | null>(null);
 	const [refused, setRefused] = useState<string>();
 
@@ -107,6 +109,7 @@ export function PictureControl(
 					<Action
 						tone="secondary"
 						size="md"
+						aria-describedby={line}
 						loading={busy === "upload"}
 						disabled={disabled || busy !== null}
 						onClick={() => picker.current?.click()}
@@ -117,6 +120,7 @@ export function PictureControl(
 						<Action
 							tone="ghost"
 							size="md"
+							aria-describedby={line}
 							loading={busy === "remove"}
 							disabled={disabled || busy !== null}
 							onClick={() => void change("remove", remove)}
@@ -127,12 +131,12 @@ export function PictureControl(
 				</div>
 				<div className="col-span-2">
 					{refused === undefined ? (
-						<p className="text-[15px] leading-[22px] text-kumo-subtle">
+						<p id={line} className="text-[15px] leading-[22px] text-kumo-subtle">
 							<span className="max-sm:hidden">{HINT}</span>
 							<span className="sm:hidden">{HINT_PHONE}</span>
 						</p>
 					) : (
-						<p role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
+						<p id={line} role="alert" className="text-[15px] leading-[22px] text-kumo-danger">
 							{refused}
 						</p>
 					)}

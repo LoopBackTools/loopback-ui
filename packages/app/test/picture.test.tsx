@@ -1,6 +1,6 @@
 import { PICTURE_TYPES } from "@loopbacktools/client";
 import { buttonTone } from "@loopbacktools/inbox";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PictureControl } from "../src/index.ts";
@@ -471,5 +471,101 @@ describe("a person's picture control", () => {
 		const figure = container.querySelector("svg");
 		expect(figure).toHaveAttribute("width", "56");
 		expect(screen.getByRole("button", { name: "Upload picture" })).toBeInTheDocument();
+	});
+});
+
+describe("a picture control's edges", () => {
+	it("does nothing where the picker closes with no file chosen", () => {
+		const { upload, remove } = host();
+
+		const { container } = render(
+			<PictureControl kind="workspace" name="Acme" upload={upload} remove={remove} />,
+		);
+
+		fireEvent.change(fileInput(container), { target: { files: [] } });
+
+		expect(upload).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Upload picture" })).not.toHaveAttribute("aria-busy");
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.getByText(HINT)).toBeInTheDocument();
+	});
+
+	it.each([
+		["a string", "nope"],
+		["undefined", undefined],
+		["a plain object with a message", { message: "x" }],
+		["an Error with no message", new Error("")],
+	])("says its own words where an upload is refused with %s", async (_what, cause) => {
+		const user = userEvent.setup();
+		const { upload, remove } = host();
+		upload.mockRejectedValueOnce(cause);
+
+		const { container } = render(
+			<PictureControl kind="workspace" name="Acme" upload={upload} remove={remove} />,
+		);
+
+		await user.upload(fileInput(container), png());
+
+		expect((await screen.findByRole("alert")).textContent).toBe("The picture was not uploaded.");
+	});
+
+	it.each([
+		["a string", "nope"],
+		["undefined", undefined],
+		["a plain object with a message", { message: "x" }],
+		["an Error with no message", new Error("")],
+	])("says its own words where a removal is refused with %s", async (_what, cause) => {
+		const user = userEvent.setup();
+		const { upload, remove } = host();
+		remove.mockRejectedValueOnce(cause);
+
+		render(
+			<PictureControl
+				kind="workspace"
+				name="Acme"
+				picture={PICTURE}
+				upload={upload}
+				remove={remove}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Remove" }));
+
+		expect((await screen.findByRole("alert")).textContent).toBe("The picture was not removed.");
+	});
+
+	it("describes each button by what a picture may be, and by the refusal in its place", async () => {
+		const user = userEvent.setup();
+		const { upload, remove } = host();
+		upload.mockRejectedValueOnce(new Error(TOO_LARGE));
+
+		const { container } = render(
+			<PictureControl kind="person" name="Ada" picture={PICTURE} upload={upload} remove={remove} />,
+		);
+
+		const changing = screen.getByRole("button", { name: "Change picture" });
+		const removing = screen.getByRole("button", { name: "Remove" });
+
+		// Both spans of the line are in the page here, as no stylesheet hides either.
+		for (const button of [changing, removing]) {
+			expect(button).toHaveAccessibleDescription(`${HINT}${PHONE_HINT}`);
+		}
+
+		await user.upload(fileInput(container), png());
+		await screen.findByRole("alert");
+
+		for (const button of [changing, removing]) {
+			expect(button).toHaveAccessibleDescription(TOO_LARGE);
+		}
+	});
+
+	it("describes Upload picture by what a picture may be", () => {
+		const { upload, remove } = host();
+
+		render(<PictureControl kind="workspace" name="Acme" upload={upload} remove={remove} />);
+
+		expect(screen.getByRole("button", { name: "Upload picture" })).toHaveAccessibleDescription(
+			`${HINT}${PHONE_HINT}`,
+		);
 	});
 });
