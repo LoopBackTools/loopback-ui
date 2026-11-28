@@ -297,15 +297,36 @@ const trimmed = (source: string, span: Span): Span => {
 	return { from: span.from + lead, to: span.from + body.trimEnd().length };
 };
 
-/** Each comma separated item between two offsets, as the span of its own text. */
-const commas = (source: string, from: number, to: number): Array<Span> =>
-	[...source.slice(from, to).matchAll(/[^,]+/g)].flatMap((each) => {
-		const body = each[0].trim();
-		const lead = /^\s*/.exec(each[0])?.[0].length ?? 0;
-		const start = from + each.index + lead;
+/**
+ * Each comma separated item between two offsets, as the span of its number. An item may go on
+ * with a label in quotes (an xychart point's `10 "early, low"`), which may hold a comma and is no
+ * part of the number.
+ */
+const commas = (source: string, from: number, to: number): Array<Span> => {
+	const spans: Array<Span> = [];
+	let index = from;
 
-		return body === "" ? [] : [{ from: start, to: start + body.length }];
-	});
+	while (index < to) {
+		const number = /^\s*(-?[\d.]+)/d.exec(source.slice(index, to));
+		const hit = number?.indices?.[1];
+
+		if (hit !== undefined) {
+			spans.push({ from: index + hit[0], to: index + hit[1] });
+		}
+
+		// To the comma that ends the item, skipping quoted text.
+		let quote = false;
+
+		while (index < to && (quote || source[index] !== ",")) {
+			quote = source[index] === '"' ? !quote : quote;
+			index += 1;
+		}
+
+		index += 1;
+	}
+
+	return spans;
+};
 
 /** The fields of a comma separated line, quoted ones with their quotes, each as its span. */
 const csvFields = (source: string): Array<Span | null> => {

@@ -710,6 +710,20 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 		});
 	}
 
+	it("journey: a new step after an empty section lands in it", async () => {
+		const base = "journey\n  section Full\n    Step: 3: Me\n  section Empty\n";
+		const before = await chartOf(base);
+		const row = { label: "Later", values: [4, "Me, You", "Empty"] };
+
+		const after = await chartOf(
+			appended(base, [
+				writeChart({ kind: "row", type: "journey", columns: before.columns, row }, "    "),
+			]),
+		);
+
+		expect(after.rows).toEqual([...before.rows, row]);
+	});
+
 	it("refuses a quadrant point's name with a double quote, naming the type, and a label with a line break", () => {
 		expect(() =>
 			writeChart(
@@ -1105,6 +1119,14 @@ describe("rule 3: an edit changes only the span it edits", () => {
 			keeps: "xychart-beta horizontal",
 		},
 		{
+			name: "xychart: a value, keeping each point's label (a label may hold a comma)",
+			text: 'xychart-beta\n  x-axis [mon, tue, wed]\n  line "Retries" [10 "low, early", 20 "mid", 30]\n',
+			nth: 0,
+			change: (row) => ({ ...row, values: ["line", 15, 25, 30] }),
+			next: '  line "Retries" [15 "low, early", 25 "mid", 30]',
+			keeps: "x-axis [mon, tue, wed]",
+		},
+		{
 			name: "xychart: a series given a title",
 			text: "xychart-beta horizontal\n  x-axis [mon, tue]\n  bar [1, 2]\n",
 			nth: 0,
@@ -1176,6 +1198,14 @@ describe("rule 3: an edit changes only the span it edits", () => {
 			change: (row) => ({ ...row, label: 'Say "hi"' }),
 			next: '  "Say #34;hi#34;" : 86',
 			keeps: "pie showData",
+		},
+		{
+			name: "journey: a score, after an empty section",
+			text: "journey\n  section Empty\n  section Full\n    Step: 3: Me\n  section Last\n",
+			nth: 0,
+			change: (row) => ({ ...row, values: [5, "Me", "Full"] }),
+			next: "    Step: 5: Me",
+			keeps: "section Empty",
 		},
 		{
 			name: "journey: a step named with a colon, as an entity",
