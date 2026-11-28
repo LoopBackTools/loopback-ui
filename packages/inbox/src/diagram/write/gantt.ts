@@ -1,10 +1,19 @@
 import type { GanttTask } from "../model.ts";
-import { entities, nameEntities, Unwritable, splice } from "./list-text.ts";
+import { nameEntities, splice, Unwritable } from "./list-text.ts";
 
-/** What a gantt statement declares: a section's heading, or a task, with the `dateFormat` its dates are printed in. */
+/**
+ * What a gantt statement declares: a section's heading, or a task, with the `dateFormat` its dates
+ * are printed in, and whether the source has `inclusiveEndDates` (the model holds Mermaid's end,
+ * which is then a day after the end date the source gives).
+ */
 export type GanttDeclared =
 	| { readonly kind: "section"; readonly name: string }
-	| { readonly kind: "task"; readonly task: GanttTask; readonly dateFormat: string };
+	| {
+			readonly kind: "task";
+			readonly task: GanttTask;
+			readonly dateFormat: string;
+			readonly inclusiveEndDates?: boolean;
+	  };
 
 const MONTHS = [
 	"January",
@@ -29,11 +38,13 @@ const at = (value: number | undefined) => value ?? 0;
 const two = (value: number) => String(value).padStart(2, "0");
 
 /** A date of the model (`2026-12-03`, `2026-12-03T10:30`) in a `dateFormat`, the tokens Mermaid's dates read (dayjs's). */
-export const formatted = (iso: string, format: string): string => {
+const formatted = (iso: string, format: string): string => {
 	const found = ISO.exec(iso);
 
 	if (found === null) {
-		throw new Unwritable(`${iso} is not a date the model holds.`);
+		throw new Unwritable(
+			`A gantt date must be like 2026-12-03 or 2026-12-03T10:30, not ${JSON.stringify(iso)}.`,
+		);
 	}
 
 	const [year, month, day, hour, minute, second, millisecond] = found
@@ -42,8 +53,12 @@ export const formatted = (iso: string, format: string): string => {
 
 	const left = format.replaceAll(TOKEN, "").replaceAll(/[\s\-./:,]/g, "");
 
-	if (/[A-Za-z]/.test(left)) {
-		throw new Unwritable(`A date can't be printed in the format ${format}.`);
+	const letters = [...new Set(left.match(/[A-Za-z]+/g))].join(", ");
+
+	if (letters !== "") {
+		throw new Unwritable(
+			`A gantt date can't be printed in the dateFormat ${format}: the token ${letters} is one the writer doesn't print.`,
+		);
 	}
 
 	const hours12 = at(hour) % 12 === 0 ? 12 : at(hour) % 12;
@@ -94,11 +109,49 @@ export const formatted = (iso: string, format: string): string => {
 	});
 };
 
-const startOf = (task: GanttTask, format: string): string =>
-	task.startsAfter === undefined ? formatted(task.start, format) : `after ${task.startsAfter}`;
+/** A model date a day earlier: a source with `inclusiveEndDates` gives the last day, and Mermaid's end is the day after. */
+const padded = (value: number, width = 2) => String(value).padStart(width, "0");
 
-const endOf = (task: GanttTask, format: string): string =>
-	task.duration ?? formatted(task.end, format);
+const dayBefore = (iso: string): string => {
+	const found = ISO.exec(iso);
+
+	if (found === null) {
+		return iso;
+	}
+
+	const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0, millisecond = 0] = found
+		.slice(1)
+		.map((part) => (part === undefined ? undefined : Number(part)));
+
+	const date = new Date(Date.UTC(year, month - 1, day - 1, hour, minute, second, millisecond));
+	const days = `${date.getUTCFullYear()}-${padded(date.getUTCMonth() + 1)}-${padded(date.getUTCDate())}`;
+	const time = `${padded(date.getUTCHours())}:${padded(date.getUTCMinutes())}`;
+	const seconds = date.getUTCSeconds();
+	const millis = date.getUTCMilliseconds();
+
+	if (time === "00:00" && seconds === 0 && millis === 0) {
+		return days;
+	}
+
+	return `${days}T${time}${seconds === 0 && millis === 0 ? "" : `:${padded(seconds)}`}${millis === 0 ? "" : `.${padded(millis, 3)}`}`;
+};
+
+type TaskDeclared = Extract<GanttDeclared, { readonly kind: "task" }>;
+
+const startOf = ({ task, dateFormat }: TaskDeclared): string =>
+	task.startsAfter === undefined ? formatted(task.start, dateFormat) : `after ${task.startsAfter}`;
+
+const endOf = ({ task, dateFormat, inclusiveEndDates }: TaskDeclared): string =>
+	task.duration ??
+	formatted(inclusiveEndDates === true ? dayBefore(task.end) : task.end, dateFormat);
+
+const named = (name: string, what: string): string => {
+	if (name.trim() === "") {
+		throw new Unwritable(`A gantt ${what} needs a name: Mermaid refuses an empty one.`);
+	}
+
+	return nameEntities(name);
+};
 
 /**
  * One statement for what it declares: a section heading, or a task as
@@ -108,41 +161,46 @@ const endOf = (task: GanttTask, format: string): string =>
  */
 export const writeStatement = (declared: GanttDeclared, indent: string): string => {
 	if (declared.kind === "section") {
-		return `${indent}section ${entities(declared.name)}`;
+		return `${indent}section ${named(declared.name, "section")}`;
 	}
 
-	const { task, dateFormat } = declared;
+	const fields = [...declared.task.tags, declared.task.id, startOf(declared), endOf(declared)];
 
-	const fields = [...task.tags, task.id, startOf(task, dateFormat), endOf(task, dateFormat)];
-
-	return `${indent}${nameEntities(task.name)} :${fields.join(", ")}`;
+	return `${indent}${named(declared.task.name, "task")} :${fields.join(", ")}`;
 };
 
 const TAGS = new Set(["done", "active", "crit", "milestone"]);
 
 /**
  * An edit to a task's statement, changing only the spans it edits (its name, its start, its end or
- * duration) and keeping the rest as it is: the tags, the id, the padding. Null where the statement
- * doesn't have the shape, or the edit asks for what it has no place for.
+ * duration) and keeping the rest as it is: the tags, the id, the padding. A start and an end that
+ * both change in a task that gave only an end are one edit. Null where the statement doesn't have
+ * the shape, or the edit is of what it has no span for (a task's id or tags).
  */
 export const editStatement = (
 	text: string,
 	was: GanttDeclared,
 	now: GanttDeclared,
 ): string | null => {
+	if (JSON.stringify(was) === JSON.stringify(now)) {
+		return text;
+	}
+
 	if (was.kind === "section" && now.kind === "section") {
 		const found = /^(\s*section\s+)(.*?)\s*$/u.exec(text);
 
 		return found === null || found[1] === undefined
 			? null
-			: was.name === now.name
-				? text
-				: splice(text, [
-						{ from: found[1].length, to: text.trimEnd().length, text: entities(now.name) },
-					]);
+			: splice(text, [
+					{ from: found[1].length, to: text.trimEnd().length, text: named(now.name, "section") },
+				]);
 	}
 
 	if (was.kind !== "task" || now.kind !== "task") {
+		return null;
+	}
+
+	if (was.task.id !== now.task.id || was.task.tags.join() !== now.task.tags.join()) {
 		return null;
 	}
 
@@ -158,7 +216,11 @@ export const editStatement = (
 		const head = /^\s*/.exec(text)?.[0].length ?? 0;
 		const name = text.slice(head, colon);
 
-		edits.push({ from: head, to: head + name.trimEnd().length, text: nameEntities(now.task.name) });
+		edits.push({
+			from: head,
+			to: head + name.trimEnd().length,
+			text: named(now.task.name, "task"),
+		});
 	}
 
 	// The fields after the colon, each with the span of its own text.
@@ -178,37 +240,37 @@ export const editStatement = (
 	});
 
 	const rest = fields.filter((field) => !TAGS.has(field.body));
-	const start = rest.length >= 2 ? rest.at(-2) : undefined;
+
+	const startChanged =
+		was.task.start !== now.task.start || was.task.startsAfter !== now.task.startsAfter;
+
+	const endChanged = was.task.end !== now.task.end || was.task.duration !== now.task.duration;
 	const end = rest.at(-1);
+	const start = rest.length >= 2 ? rest.at(-2) : undefined;
 
-	if (start !== undefined || end !== undefined) {
-		const before = {
-			start: startOf(was.task, was.dateFormat),
-			end: endOf(was.task, was.dateFormat),
-		};
+	if ((startChanged || endChanged) && end === undefined) {
+		return null;
+	}
 
-		const after = {
-			start: startOf(now.task, now.dateFormat),
-			end: endOf(now.task, now.dateFormat),
-		};
+	// A model end that moved with its start, under a duration, is no edit of the end's text.
+	const endText = endChanged ? endOf(now) : undefined;
 
-		if (before.start !== after.start) {
-			if (start === undefined || end === undefined) {
-				// A task with only an end gains a start before it.
-				if (end === undefined) {
-					return null;
-				}
-
-				edits.push({ from: end.from, to: end.from, text: `${after.start}, ` });
-			} else {
-				edits.push({ from: start.from, to: start.to, text: after.start });
-			}
+	if (end !== undefined && start === undefined && startChanged) {
+		// A task that gave only an end gains its start before it: one edit of that field.
+		edits.push({
+			from: end.from,
+			to: end.to,
+			text: `${startOf(now)}, ${endText ?? end.body}`,
+		});
+	} else {
+		if (startChanged && start !== undefined) {
+			edits.push({ from: start.from, to: start.to, text: startOf(now) });
 		}
 
-		if (before.end !== after.end && end !== undefined) {
-			edits.push({ from: end.from, to: end.to, text: after.end });
+		if (endText !== undefined && end !== undefined && endText !== end.body) {
+			edits.push({ from: end.from, to: end.to, text: endText });
 		}
 	}
 
-	return splice(text, edits);
+	return edits.length === 0 ? null : splice(text, edits);
 };

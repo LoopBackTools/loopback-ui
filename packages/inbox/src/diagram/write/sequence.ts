@@ -1,5 +1,6 @@
 import type { SequenceModel, SequenceRow } from "../model.ts";
-import { entities, Unwritable, spanOf, splice } from "./list-text.ts";
+import { entities, spanOf, splice, TEXT_BODY, Unwritable } from "./list-text.ts";
+import type { Span } from "./list-text.ts";
 
 export type SequenceColumn = SequenceModel["columns"][number];
 
@@ -20,13 +21,22 @@ const KEYWORDS = new Set(["participant", "actor"]);
 
 const required = (text: string, what: string): string => {
 	if (text === "") {
-		throw new Unwritable(`A ${what} needs text: Mermaid refuses a line that has none.`);
+		throw new Unwritable(
+			`A sequence ${what} needs text: Mermaid refuses a line that has none (an empty text).`,
+		);
 	}
 
 	return entities(text);
 };
 
 const column = (each: SequenceColumn): string => {
+	// Mermaid reads `participant Pay Service as Pay` as one id, and refuses a type after a spaced id.
+	if (/\s/.test(each.id) && (each.alias !== undefined || !KEYWORDS.has(each.kind))) {
+		throw new Unwritable(
+			`A sequence participant whose id has a space (${JSON.stringify(each.id)}) can't take ${each.alias === undefined ? `the type ${each.kind}` : "an alias"}: Mermaid reads the whole line as the id.`,
+		);
+	}
+
 	const alias = each.alias === undefined ? "" : ` as ${entities(each.alias)}`;
 
 	return KEYWORDS.has(each.kind)
@@ -68,11 +78,13 @@ export const writeStatement = (declared: SequenceDeclared, indent: string): stri
 	}
 };
 
-/** The `wrap:` or `nowrap:` a text starts with, which Mermaid reads out of the text, so the model's text has none. */
-const wrapped = (
-	statement: string,
-	words: { readonly from: number; readonly to: number },
-): string => /^(?:no)?wrap:\s*/i.exec(statement.slice(words.from, words.to))?.[0] ?? "";
+/**
+ * The `wrap:` or `nowrap:` a text starts with (Mermaid reads it out of the text of a message, a
+ * note, a block, a divider and an alias, so the model's text has none), matched as Mermaid does:
+ * exactly, with an optional colon before it.
+ */
+const wrapped = (statement: string, words: Span): string =>
+	/^:?(?:no)?wrap:\s*/.exec(statement.slice(words.from, words.to))?.[0] ?? "";
 
 const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, String.raw`\$&`);
 
@@ -87,13 +99,17 @@ export const editStatement = (
 	was: SequenceDeclared,
 	now: SequenceDeclared,
 ): string | null => {
+	if (JSON.stringify(was) === JSON.stringify(now)) {
+		return text;
+	}
+
 	if (was.kind !== now.kind) {
 		return null;
 	}
 
 	if (was.kind === "message" && now.kind === "message") {
 		const found = new RegExp(
-			String.raw`^\s*(?<from>${escaped(was.from)})\s*(?<arrow>${escaped(was.arrow)})(?:[+-])?\s*(?<to>${escaped(was.to)})(?:\s*:\s*(?<text>.*?))?\s*$`,
+			String.raw`^\s*(?<from>${escaped(was.from)})\s*(?<arrow>${escaped(was.arrow)})(?:[+-])?\s*(?<to>${escaped(was.to)})(?:\s*:\s*(?<text>${TEXT_BODY}))?\s*(?:#.*)?$`,
 			"d",
 		).exec(text);
 
@@ -131,10 +147,10 @@ export const editStatement = (
 	}
 
 	if (was.kind === "note" && now.kind === "note") {
-		const found =
-			/^\s*note\s+(?<place>(?:left of|right of|over)\s+[^:]*?)\s*:\s*(?<text>.*?)\s*$/diu.exec(
-				text,
-			);
+		const found = new RegExp(
+			String.raw`^\s*note\s+(?<place>(?:left of|right of|over)\s+[^:]*?)\s*:\s*(?<text>${TEXT_BODY})\s*(?:#.*)?$`,
+			"di",
+		).exec(text);
 
 		const place = found === null ? null : spanOf(found, "place");
 		const words = found === null ? null : spanOf(found, "text");
@@ -154,23 +170,31 @@ export const editStatement = (
 	}
 
 	if ((was.kind === "open" || was.kind === "divider") && now.kind === was.kind) {
-		const found = /^\s*(?<keyword>[a-z_]+)(?<rest>\s.*?)?\s*$/dsu.exec(text);
+		const found = new RegExp(
+			String.raw`^\s*(?<keyword>[a-z_]+)(?<gap>\s+)?(?<text>${TEXT_BODY})\s*(?:#.*)?$`,
+			"d",
+		).exec(text);
 
-		if (found === null || was.text === now.text) {
-			return found === null ? null : text;
+		const keyword = found === null ? null : spanOf(found, "keyword");
+		const words = found === null ? null : spanOf(found, "text");
+
+		// A block's name is its keyword: renaming it is no span of its text.
+		if (keyword === null || words === null || was.block !== now.block) {
+			return null;
 		}
 
-		const keyword = spanOf(found, "keyword");
+		if (now.text === "") {
+			return splice(text, [{ from: keyword.to, to: words.to, text: "" }]);
+		}
 
-		return keyword === null
-			? null
-			: splice(text, [
-					{
-						from: keyword.to,
-						to: text.trimEnd().length,
-						text: now.text === "" ? "" : ` ${entities(now.text)}`,
-					},
-				]);
+		const kept = wrapped(text, words);
+
+		return splice(
+			text,
+			words.from === words.to
+				? [{ from: words.from, to: words.to, text: ` ${kept}${entities(now.text)}` }]
+				: [{ ...words, text: kept + entities(now.text) }],
+		);
 	}
 
 	if (was.kind === "close") {
@@ -178,34 +202,59 @@ export const editStatement = (
 	}
 
 	if (was.kind === "column" && now.kind === "column") {
-		const found =
-			/^\s*(?:create\s+)?(?:participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>.*?))?\s*$/dsu.exec(
-				text,
-			);
+		const found = new RegExp(
+			String.raw`^\s*(?:create\s+)?(?<keyword>participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>${TEXT_BODY}))?\s*(?:#.*)?$`,
+			"d",
+		).exec(text);
 
-		if (found === null || was.column.alias === now.column.alias) {
-			return found === null ? null : text;
+		if (found === null || was.column.id !== now.column.id) {
+			return null;
 		}
 
-		const alias = spanOf(found, "alias");
-		const config = spanOf(found, "config");
-		const id = spanOf(found, "id");
-		const edit = now.column.alias === undefined ? null : entities(now.column.alias);
+		const edits: Array<Span & { text: string }> = [];
 
-		if (alias !== null) {
-			// An alias the edit takes away goes with its ` as `.
+		if (was.column.kind !== now.column.kind) {
+			const keyword = spanOf(found, "keyword");
+
+			// Only `participant` and `actor` are a keyword's own; another kind is a `@{}` type.
+			if (keyword === null || !KEYWORDS.has(now.column.kind) || !KEYWORDS.has(was.column.kind)) {
+				return null;
+			}
+
+			edits.push({ ...keyword, text: now.column.kind });
+		}
+
+		if (was.column.alias !== now.column.alias) {
+			const alias = spanOf(found, "alias");
 			const as = spanOf(found, "as");
+			const config = spanOf(found, "config");
+			const id = spanOf(found, "id");
+			const edit = now.column.alias === undefined ? null : entities(now.column.alias);
 
-			return edit === null && as !== null
-				? splice(text, [{ from: as.from, to: as.to, text: "" }])
-				: splice(text, [{ ...alias, text: edit ?? "" }]);
+			if (alias !== null && as !== null) {
+				const kept = wrapped(text, alias);
+
+				edits.push(
+					edit === null ? { from: as.from, to: as.to, text: "" } : { ...alias, text: kept + edit },
+				);
+			} else {
+				const at = (config ?? id)?.to;
+
+				if (at === undefined || edit === null) {
+					return null;
+				}
+
+				if (id !== null && /\s/.test(text.slice(id.from, id.to))) {
+					throw new Unwritable(
+						`A sequence participant whose id has a space (${JSON.stringify(text.slice(id.from, id.to))}) can't take an alias: Mermaid reads the whole line as the id.`,
+					);
+				}
+
+				edits.push({ from: at, to: at, text: ` as ${edit}` });
+			}
 		}
 
-		const at = (config ?? id)?.to;
-
-		return at === undefined || edit === null
-			? null
-			: splice(text, [{ from: at, to: at, text: ` as ${edit}` }]);
+		return edits.length === 0 ? null : splice(text, edits);
 	}
 
 	return null;

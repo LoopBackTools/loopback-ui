@@ -1,5 +1,14 @@
 import type { ChartModel } from "../model.ts";
-import { csv, digits, entities, nameEntities, quoted, Unwritable, splice } from "./list-text.ts";
+import {
+	csv,
+	digits,
+	nameEntities,
+	quoted,
+	spanOf,
+	splice,
+	TEXT_BODY,
+	Unwritable,
+} from "./list-text.ts";
 import type { Span } from "./list-text.ts";
 
 export type ChartRow = ChartModel["rows"][number];
@@ -20,12 +29,10 @@ const slug = (label: string): string => {
 
 /** Wardley's numbers need their point: `1.0`, not `1`. */
 const point = (value: number | string): string => {
-	const printed = digits(value);
+	const printed = digits(value, "wardley");
 
 	return printed.includes(".") ? printed : `${printed}.0`;
 };
-
-const values = (declared: ChartDeclared): ReadonlyArray<number | string> => declared.row.values;
 
 const at = (declared: ChartDeclared, index: number): number | string => {
 	const value = declared.row.values[index];
@@ -44,52 +51,60 @@ const leafName = (label: string): string => label.split(" / ").at(-1) ?? label;
 
 const row = (declared: ChartDeclared): string => {
 	const { label } = declared.row;
+	const { type } = declared;
+	const number = (index: number) => digits(at(declared, index), type);
 
-	switch (declared.type) {
+	switch (type) {
 		case "pie":
-			return `${quoted(label)} : ${digits(at(declared, 0))}`;
+			return `${quoted(label, type)} : ${number(0)}`;
 		case "xychart": {
-			const [kind, ...series] = values(declared);
+			const [kind, ...series] = declared.row.values;
 
 			if (kind !== "bar" && kind !== "line") {
-				throw new Unwritable(`A series is a bar or a line, not ${JSON.stringify(kind)}.`);
+				throw new Unwritable(
+					`An xychart series is a bar or a line, not ${JSON.stringify(kind)}: the row's first value names which.`,
+				);
 			}
 
-			return `${kind}${label === "" ? "" : ` ${quoted(label)}`} [${series.map(digits).join(", ")}]`;
+			return `${kind}${label === "" ? "" : ` ${quoted(label, type)}`} [${series.map((value) => digits(value, type)).join(", ")}]`;
 		}
 
 		case "quadrantChart":
-			return `${quoted(label, "quadrantChart")}: [${digits(at(declared, 0))}, ${digits(at(declared, 1))}]`;
+			return `${quoted(label, type)}: [${number(0)}, ${number(1)}]`;
 		case "sankey":
-			return `${csv(label)},${csv(text(declared, 0))},${digits(at(declared, 1))}`;
+			return `${csv(label, type)},${csv(text(declared, 0), type)},${number(1)}`;
 		case "radar":
-			return `curve ${slug(label)}[${quoted(label)}]{${values(declared).map(digits).join(", ")}}`;
+			return `curve ${slug(label)}[${quoted(label, type)}]{${declared.row.values.map((value) => digits(value, type)).join(", ")}}`;
 		case "treemap":
-			return `${quoted(leafName(label))}: ${digits(at(declared, 0))}`;
+			return `${quoted(leafName(label), type)}: ${number(0)}`;
 		case "packet": {
-			const first = digits(at(declared, 0));
-			const last = digits(at(declared, 1));
+			const first = number(0);
+			const last = number(1);
 
-			return `${first === last ? first : `${first}-${last}`}: ${quoted(label)}`;
+			return `${first === last ? first : `${first}-${last}`}: ${quoted(label, type)}`;
 		}
 
 		case "journey": {
+			if (label.trim() === "") {
+				throw new Unwritable("A journey step needs a name: Mermaid refuses an empty one.");
+			}
+
 			const people = text(declared, 1);
 
-			return `${nameEntities(label)}: ${digits(at(declared, 0))}:${people === "" ? "" : ` ${entities(people)}`}`;
+			return `${nameEntities(label)}: ${number(0)}:${people === "" ? "" : ` ${nameEntities(people)}`}`;
 		}
 
 		case "venn": {
 			const sets = label.split(",");
 			const name = text(declared, 1);
 
-			return `${sets.length === 1 ? "set" : "union"} ${label}${name === "" ? "" : `[${quoted(name)}]`}: ${digits(at(declared, 0))}`;
+			return `${sets.length === 1 ? "set" : "union"} ${label}${name === "" ? "" : `[${quoted(name, type)}]`}: ${number(0)}`;
 		}
 
 		case "wardley":
-			return `component ${quoted(label)} [${point(at(declared, 0))}, ${point(at(declared, 1))}]`;
+			return `component ${quoted(label, type)} [${point(at(declared, 0))}, ${point(at(declared, 1))}]`;
 		default:
-			throw new Unwritable(`No row to write for the chart type ${declared.type}.`);
+			throw new Unwritable(`No row to write for the chart type ${type}.`);
 	}
 };
 
@@ -111,11 +126,7 @@ interface Located {
 }
 
 const spansOf = (found: RegExpExecArray, ...names: Array<string>): Array<Span | null> =>
-	names.map((name) => {
-		const hit = found.indices?.groups?.[name];
-
-		return hit === undefined ? null : { from: hit[0], to: hit[1] };
-	});
+	names.map((name) => spanOf(found, name));
 
 const locate = (type: string, source: string): Located | null => {
 	switch (type) {
@@ -235,9 +246,10 @@ const locate = (type: string, source: string): Located | null => {
 		}
 
 		case "journey": {
-			const found = /^\s*(?<label>[^:]+?)\s*:\s*(?<score>\d+)\s*:(?<people>[^\n]*?)\s*$/d.exec(
-				source,
-			);
+			const found = new RegExp(
+				String.raw`^\s*(?<label>[^:]+?)\s*:\s*(?<score>\d+)\s*:(?<people>${TEXT_BODY})\s*(?:#.*)?$`,
+				"d",
+			).exec(source);
 
 			if (found === null) {
 				return null;
@@ -374,12 +386,16 @@ const labelText = (type: string, label: string, fresh: boolean | undefined): str
 	const body = (() => {
 		switch (type) {
 			case "treemap":
-				return quoted(leafName(label));
+				return quoted(leafName(label), type);
 			case "radar":
-				return `[${quoted(label)}]`;
+				return `[${quoted(label, type)}]`;
 			case "sankey":
-				return csv(label);
+				return csv(label, type);
 			case "journey":
+				if (label.trim() === "") {
+					throw new Unwritable("A journey step needs a name: Mermaid refuses an empty one.");
+				}
+
 				return nameEntities(label);
 			case "venn":
 				return label;
@@ -402,6 +418,10 @@ export const editStatement = (
 	was: ChartDeclared,
 	now: ChartDeclared,
 ): string | null => {
+	if (JSON.stringify(was) === JSON.stringify(now)) {
+		return source;
+	}
+
 	if (was.type !== now.type) {
 		return null;
 	}
@@ -430,6 +450,28 @@ export const editStatement = (
 		edits.push({ ...found.label, text: labelText(now.type, now.row.label, found.label.fresh) });
 	}
 
+	const [firstSpan, lastSpan] = found.values;
+
+	if (
+		now.type === "packet" &&
+		firstSpan !== null &&
+		firstSpan !== undefined &&
+		lastSpan !== null &&
+		lastSpan !== undefined &&
+		firstSpan.from === lastSpan.from &&
+		firstSpan.to === lastSpan.to
+	) {
+		// A single-bit field has one number for both its bits: one edit, `first` or `first-last`.
+		if (now.row.values[0] !== was.row.values[0] || now.row.values[1] !== was.row.values[1]) {
+			const first = digits(now.row.values[0] ?? "", now.type);
+			const last = digits(now.row.values[1] ?? "", now.type);
+
+			edits.push({ ...firstSpan, text: first === last ? first : `${first}-${last}` });
+		}
+
+		return edits.length === 0 ? null : splice(source, edits);
+	}
+
 	for (const [index, value] of now.row.values.entries()) {
 		if (was.row.values[index] === value) {
 			continue;
@@ -443,7 +485,7 @@ export const editStatement = (
 				const sets = found.label;
 
 				if (sets !== null) {
-					edits.push({ from: sets.to, to: sets.to, text: `[${quoted(String(value))}]` });
+					edits.push({ from: sets.to, to: sets.to, text: `[${quoted(String(value), now.type)}]` });
 					continue;
 				}
 			}
@@ -456,22 +498,28 @@ export const editStatement = (
 		edits.push({ ...span, text: gap + valueText(now, index, value) });
 	}
 
-	return splice(source, edits);
+	return edits.length === 0 ? null : splice(source, edits);
 };
 
 const valueText = (declared: ChartDeclared, index: number, value: number | string): string => {
-	switch (declared.type) {
+	const { type } = declared;
+
+	switch (type) {
 		case "xychart":
-			return index === 0 ? String(value) : digits(value);
+			return index === 0 ? String(value) : digits(value, type);
 		case "sankey":
-			return index === 0 ? csv(String(value)) : digits(value);
+			return index === 0 ? csv(String(value), type) : digits(value, type);
 		case "journey":
-			return index === 1 ? entities(String(value)) : digits(value);
+			return index === 1 ? nameEntities(String(value)) : digits(value, type);
 		case "venn":
-			return index === 1 ? (value === "" ? "" : `[${quoted(String(value))}]`) : digits(value);
+			return index === 1
+				? value === ""
+					? ""
+					: `[${quoted(String(value), type)}]`
+				: digits(value, type);
 		case "wardley":
 			return point(value);
 		default:
-			return digits(value);
+			return digits(value, type);
 	}
 };

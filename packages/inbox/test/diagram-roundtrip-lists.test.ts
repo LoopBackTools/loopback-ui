@@ -24,7 +24,7 @@ import {
 	writeStatement as writeGantt,
 } from "../src/diagram/write/gantt.ts";
 import type { GanttDeclared } from "../src/diagram/write/gantt.ts";
-import { decoded, Unwritable } from "../src/diagram/write/list-text.ts";
+import { decoded, splice, Unwritable } from "../src/diagram/write/list-text.ts";
 import {
 	editStatement as editSequence,
 	writeStatement as writeSequence,
@@ -112,7 +112,7 @@ const sequenceDeclared = (model: SequenceModel, part: Part): SequenceDeclared | 
 	return column === undefined ? undefined : { kind: "column", column };
 };
 
-const declaredOf = (model: DiagramModel, part: Part): ReadonlyArray<Listed> => {
+const declaredOf = (model: DiagramModel, part: Part, text = ""): ReadonlyArray<Listed> => {
 	if (model.family === "sequence") {
 		const declared = sequenceDeclared(model, part);
 
@@ -124,7 +124,17 @@ const declaredOf = (model: DiagramModel, part: Part): ReadonlyArray<Listed> => {
 
 		return task === undefined
 			? []
-			: [{ family: "gantt", declared: { kind: "task", task, dateFormat: model.dateFormat } }];
+			: [
+					{
+						family: "gantt",
+						declared: {
+							kind: "task",
+							task,
+							dateFormat: model.dateFormat,
+							inclusiveEndDates: /^\s*inclusiveEndDates\b/m.test(text),
+						},
+					},
+				];
 	}
 
 	if (model.family === "chart" && part.kind === "row") {
@@ -223,7 +233,7 @@ describe("rule 3: a statement's writer, put in its source in place of the statem
 
 			// From the last statement back, so earlier offsets stay true.
 			for (const statement of [...map.statements].reverse()) {
-				const declared = statement.declares.flatMap((part) => declaredOf(model, part));
+				const declared = statement.declares.flatMap((part) => declaredOf(model, part, text));
 
 				if (declared.length === 0) {
 					continue;
@@ -971,12 +981,18 @@ describe("rule 3: an edit changes only the span it edits", () => {
 	});
 
 	const GANTT = [
+		"---",
+		"displayMode: compact",
+		"---",
 		"gantt",
 		"  dateFormat YYYY-MM-DD",
 		"  excludes weekends",
 		"  includes 2026-12-05",
 		"  todayMarker off",
 		"  tickInterval 1week",
+		"  weekday monday",
+		"  weekend friday",
+		"  click s1 call cb(x)",
 		'  click s1 href "https://example.com"',
 		"  section Server",
 		"  Contract            :done, s1, 2026-12-04, 2d",
@@ -1169,11 +1185,44 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		},
 		{
 			name: "radar: a value and a label",
-			text: 'radar-beta\n  axis a["Speed"], b["Cost"]\n  curve x["Plan A"]{1, 2}\n  curve y["Plan B"]{3, 2}\n  max 10\n  ticks 5\n  showLegend false\n',
+			text: 'radar-beta\n  axis a["Speed"], b["Cost"]\n  curve x["Plan A"]{1, 2}\n  curve y["Plan B"]{3, 2}\n  max 10\n  min 0\n  ticks 5\n  graticule polygon\n  showLegend false\n',
 			nth: 1,
 			change: () => ({ label: "Plan Z", values: [3, 5] }),
 			next: '  curve y["Plan Z"]{3, 5}',
 			keeps: "ticks 5",
+		},
+		{
+			name: "xychart: a value on a numeric x axis",
+			text: "xychart-beta\n  x-axis 1 --> 3\n  line [5, 6, 7]\n",
+			nth: 0,
+			change: (row) => ({ ...row, values: ["line", 5, 9, 7] }),
+			next: "  line [5, 9, 7]",
+			keeps: "x-axis 1 --> 3",
+		},
+		{
+			name: "quadrantChart: y, keeping a point's colour and strokes",
+			text: "quadrantChart\n  Pt: [0.3, 0.6] radius: 12, color: #ff3300, stroke-color: #10f0f0, stroke-width: 5px\n",
+			nth: 0,
+			change: (row) => ({ ...row, values: [0.3, 0.7] }),
+			next: "  Pt: [0.3, 0.7] radius: 12, color: #ff3300, stroke-color: #10f0f0, stroke-width: 5px",
+			keeps: "quadrantChart",
+		},
+		{
+			name: "packet: a label, with bitsPerRow in the front matter",
+			text: '---\nconfig:\n  packet:\n    bitsPerRow: 16\n---\npacket\n  0-15: "a"\n  16-31: "b"\n',
+			nth: 1,
+			change: (row) => ({ ...row, label: "bee" }),
+			next: '  16-31: "bee"',
+			keeps: "bitsPerRow: 16",
+		},
+		{
+			name: "wardley: a position, keeping size, stages, a pipeline, accelerators and annotations",
+			text: 'wardley-beta\n  size [1000, 500]\n  evolution Genesis->Custom->Product->Commodity\n  component A [0.5, 0.5]\n  pipeline A {\n    component B [0.4]\n  }\n  component C [0.3, 0.6]\n  accelerator C [0.3, 0.5]\n  deaccelerator C [0.3, 0.4]\n  annotations [0.1, 0.1]\n  annotation 1,[0.2, 0.2] "x"\n',
+			nth: 1,
+			line: 8,
+			change: (row) => ({ ...row, values: [0.35, 0.6] }),
+			next: "  component C [0.35, 0.6]",
+			keeps: "deaccelerator C [0.3, 0.4]",
 		},
 		{
 			name: "treemap: a leaf's value, keeping its class",
@@ -1315,6 +1364,583 @@ describe("rule 3: an edit changes only the span it edits", () => {
 			expect(after.rows.map((row) => ({ ...row, label: decoded(row.label) }))).toEqual(
 				model.rows.map((row, index) => (index === each.nth ? now : row)),
 			);
+		});
+	}
+});
+
+/** A line of a source, with the model's own part for it and a change to make; the edit's text. */
+const gantt0 = "gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A :a1, 2026-12-01, 2d\n";
+
+const lineEdit = async (
+	head: string,
+	line: string,
+	index: number,
+	change: (was: GanttTask) => GanttTask,
+) => {
+	const model = await ganttOf(`${head}${line}\n`);
+	const was = tasksOf(model)[index];
+
+	if (was === undefined) {
+		throw new Error("No such task.");
+	}
+
+	const now = change(was);
+
+	const next = editTaskStatement(
+		line,
+		{ kind: "task", task: was, dateFormat: model.dateFormat },
+		{ kind: "task", task: now, dateFormat: model.dateFormat },
+	);
+
+	return { next, now, reread: async () => tasksOf(await ganttOf(`${head}${next}\n`))[index] };
+};
+
+describe("review fixes: I1 two edits on one span", () => {
+	it("widens and moves a packet field given by one bit as one edit", async () => {
+		const text = 'packet\n  0-15: "a"\n  16: "f"\n';
+		const model = await chartOf(text);
+		const was = model.rows[1];
+
+		if (was === undefined) {
+			throw new Error("No row.");
+		}
+
+		const wide = editChart(
+			'  16: "f"',
+			{ kind: "row", type: "packet", columns: model.columns, row: was },
+			{ kind: "row", type: "packet", columns: model.columns, row: { ...was, values: [16, 17] } },
+		);
+
+		expect(wide).toBe('  16-17: "f"');
+		expect((await chartOf(`packet\n  0-15: "a"\n${wide}\n`)).rows[1]?.values).toEqual([16, 17]);
+
+		const moved = editChart(
+			'  9: "f"',
+			{ kind: "row", type: "packet", columns: model.columns, row: { label: "f", values: [9, 9] } },
+			{
+				kind: "row",
+				type: "packet",
+				columns: model.columns,
+				row: { label: "f", values: [10, 10] },
+			},
+		);
+
+		expect(moved).toBe('  10: "f"');
+	});
+
+	it("drags a task that gave only an end date, so it gains a start and a new end in one edit", async () => {
+		const dragged = await lineEdit(gantt0, "  Next :2026-12-10", 1, (was) => {
+			const { startsAfter: _, ...rest } = was;
+
+			return { ...rest, start: "2026-12-05", end: "2026-12-12" };
+		});
+
+		expect(dragged.next).toBe("  Next :2026-12-05, 2026-12-12");
+		expect(await dragged.reread()).toMatchObject({ start: "2026-12-05", end: "2026-12-12" });
+	});
+
+	it("gives a task that gave only a length a start, and a new length, in one edit", async () => {
+		const given = await lineEdit(gantt0, "  Next :2d", 1, (was) => {
+			const { startsAfter: _, ...rest } = was;
+
+			return { ...rest, start: "2026-12-05", end: "2026-12-09", duration: "4d" };
+		});
+
+		expect(given.next).toBe("  Next :2026-12-05, 4d");
+		expect(await given.reread()).toMatchObject({ start: "2026-12-05", duration: "4d" });
+	});
+
+	it("refuses two edits that overlap, as a splice", () => {
+		expect(() =>
+			splice("abcdef", [
+				{ from: 1, to: 4, text: "x" },
+				{ from: 3, to: 5, text: "y" },
+			]),
+		).toThrow(/overlap/);
+	});
+});
+
+describe("review fixes: I2 inclusiveEndDates", () => {
+	const text =
+		"gantt\n  dateFormat YYYY-MM-DD\n  inclusiveEndDates\n  Build :a1, 2026-12-01, 2026-12-05\n";
+
+	it("writes an end date the source's way, a day before Mermaid's end", async () => {
+		const model = await ganttOf(text);
+		const task = tasksOf(model)[0];
+
+		expect(task?.end).toBe("2026-12-06");
+
+		if (task === undefined) {
+			throw new Error("No task.");
+		}
+
+		const declared = {
+			kind: "task" as const,
+			task,
+			dateFormat: "YYYY-MM-DD",
+			inclusiveEndDates: true,
+		};
+
+		expect(writeGantt(declared, "  ")).toBe("  Build :a1, 2026-12-01, 2026-12-05");
+
+		const dragged = editTaskStatement("  Build :a1, 2026-12-01, 2026-12-05", declared, {
+			...declared,
+			task: { ...task, end: "2026-12-08" },
+		});
+
+		expect(dragged).toBe("  Build :a1, 2026-12-01, 2026-12-07");
+
+		expect(
+			tasksOf(await ganttOf(text.replace("  Build :a1, 2026-12-01, 2026-12-05", dragged ?? "")))[0]
+				?.end,
+		).toBe("2026-12-08");
+	});
+
+	it("is read back as the same diagram when each statement is printed again", async () => {
+		const model = await ganttOf(text);
+		const map = await statementMap(text, "gantt");
+		const statement = map.statements.find((each) => each.declares.length > 0);
+		const task = tasksOf(model)[0];
+
+		if (statement === undefined || task === undefined) {
+			throw new Error("No task.");
+		}
+
+		const made = replaced(text, statement, (_, indent) =>
+			writeGantt({ kind: "task", task, dateFormat: "YYYY-MM-DD", inclusiveEndDates: true }, indent),
+		);
+
+		expect(sameDiagram(await modelOf(made), model)).toBe(true);
+	});
+});
+
+describe("review fixes: I3 a label that holds #word;", () => {
+	const labels = [
+		["pie", "pie.mmd", "Ticket #42; done", [3]],
+		["xychart", "xychart.mmd", "Ticket #42; done", ["bar", 1, 2, 3]],
+		["radar", "radar.mmd", "Ticket #42; done", [1, 2, 3]],
+		["treemap", "treemap.mmd", "Other / Fix #7; now", [3]],
+		["packet", "packet.mmd", "Ticket #42; done", [64, 70]],
+		["wardley", "wardley.mmd", "Ticket #42; done", [0.5, 0.5]],
+	] as const;
+
+	for (const [type, file, label, values] of labels) {
+		it(`${type}: reads back as given, and a named entity too`, async () => {
+			const before = await chartOf(source(file));
+			const row = { label, values: [...values] };
+
+			const after = await chartOf(
+				appended(source(file), [
+					writeChart(
+						{ kind: "row", type, columns: before.columns, row },
+						type === "treemap" ? "    " : "  ",
+					),
+				]),
+			);
+
+			expect(decoded(after.rows.at(-1)?.label ?? "")).toBe(label);
+		});
+	}
+
+	it("decodes a named entity in a source's label", async () => {
+		const model = await chartOf('pie\n  "Say #quot;hi#quot;" : 1\n');
+
+		expect(model.rows.map((row) => decoded(row.label))).toEqual(['Say "hi"']);
+	});
+
+	it("refuses it where an entity can't be told from the text, naming the type and the text", () => {
+		expect(() =>
+			writeChart(
+				{
+					kind: "row",
+					type: "quadrantChart",
+					columns: ["x", "y"],
+					row: { label: "Fix #7; now", values: [0.1, 0.2] },
+				},
+				"",
+			),
+		).toThrow(/quadrantChart.*#7;/);
+
+		expect(() =>
+			writeChart(
+				{
+					kind: "row",
+					type: "sankey",
+					columns: ["to", "value"],
+					row: { label: "Fix #7; now", values: ["B", 1] },
+				},
+				"",
+			),
+		).toThrow(/sankey.*#7;/);
+	});
+});
+
+describe("review fixes: I4 a journey person with a colon", () => {
+	it("keeps it in a new step and in an edit", async () => {
+		const base = "journey\n  section S\n    Step: 3: Me\n";
+		const before = await chartOf(base);
+		const row = { label: "Next", values: [2, "Ops: lead", "S"] };
+
+		const after = await chartOf(
+			appended(base, [
+				writeChart({ kind: "row", type: "journey", columns: before.columns, row }, "    "),
+			]),
+		);
+
+		expect(after.rows.map((each) => decoded(String(each.values[1])))).toEqual(["Me", "Ops: lead"]);
+
+		const next = editChart(
+			"    Step: 3: Me",
+			{ kind: "row", type: "journey", columns: before.columns, row: before.rows[0] ?? row },
+			{
+				kind: "row",
+				type: "journey",
+				columns: before.columns,
+				row: { label: "Step", values: [3, "Ops: lead", "S"] },
+			},
+		);
+
+		expect(next).toBe("    Step: 3: Ops#58; lead");
+	});
+});
+
+describe("review fixes: I5 wrap: outside messages", () => {
+	const SOURCE = [
+		"sequenceDiagram",
+		"  participant A as wrap: Long",
+		"  alt wrap: a long condition",
+		"  A->>A: x",
+		"  else wrap: other",
+		"  A->>A: y",
+		"  end",
+		"  A->>A: WRAP: x",
+		"",
+	].join("\n");
+
+	const run = async (
+		find: (model: SequenceModel) => Part,
+		change: (was: SequenceDeclared) => SequenceDeclared,
+	) => {
+		const model = await sequenceOf(SOURCE);
+		const map = await statementMap(SOURCE, "sequence");
+		const part = find(model);
+		const statement = statementsOf(map, part)[0];
+		const was = sequenceDeclared(model, part);
+
+		if (statement === undefined || was === undefined) {
+			throw new Error("No part.");
+		}
+
+		const at = placed(SOURCE, statement);
+		const next = editSequence(SOURCE.slice(at.from, at.to), was, change(was));
+
+		return { next, made: SOURCE.slice(0, at.from) + (next ?? "") + SOURCE.slice(at.to) };
+	};
+
+	it("keeps it on a block, a divider and an alias", async () => {
+		const open = await run(
+			(model) => ({ kind: "row", nth: model.rows.findIndex((row) => row.kind === "open") }),
+			(was) => ({ ...asOpen(was), text: "short" }),
+		);
+
+		expect(open.next).toBe("  alt wrap: short");
+
+		const divider = await run(
+			(model) => ({ kind: "row", nth: model.rows.findIndex((row) => row.kind === "divider") }),
+			(was) => ({ ...asDivider(was), text: "another" }),
+		);
+
+		expect(divider.next).toBe("  else wrap: another");
+
+		const alias = await run(
+			() => ({ kind: "column", id: "A" }),
+			(was) => ({ kind: "column", column: { ...asColumn(was), alias: "Longer" } }),
+		);
+
+		expect(alias.next).toBe("  participant A as wrap: Longer");
+		expect((await sequenceOf(alias.made)).columns[0]?.alias).toBe("Longer");
+	});
+
+	it("matches Mermaid's prefix exactly: WRAP: is text", async () => {
+		const upper = await run(
+			(model) => ({
+				kind: "row",
+				nth: model.rows.findIndex((row) => row.kind === "message" && row.text === "WRAP: x"),
+			}),
+			(was) => ({ ...asMessage(was), text: "plain" }),
+		);
+
+		expect(upper.next).toBe("  A->>A: plain");
+		expect(
+			plain((await sequenceOf(upper.made)).rows).some(
+				(row) => row.kind === "message" && row.text === "plain",
+			),
+		).toBe(true);
+	});
+});
+
+describe("review fixes: I6 a participant id with a space", () => {
+	it("prints a spaced id with no alias, refuses one with an alias or a type", async () => {
+		const column = { id: "Pay Service", kind: "participant" };
+
+		expect(
+			(await sequenceOf(`sequenceDiagram\n${writeSequence({ kind: "column", column }, "  ")}\n`))
+				.columns,
+		).toEqual([column]);
+
+		expect(() =>
+			writeSequence({ kind: "column", column: { ...column, alias: "Pay" } }, "  "),
+		).toThrow(/sequence participant.*Pay Service.*alias/);
+
+		expect(() =>
+			writeSequence({ kind: "column", column: { ...column, kind: "database" } }, "  "),
+		).toThrow(/Pay Service.*database/);
+
+		expect(() =>
+			editSequence(
+				"  participant Pay Service",
+				{ kind: "column", column },
+				{ kind: "column", column: { ...column, alias: "Pay" } },
+			),
+		).toThrow(/Pay Service/);
+	});
+});
+
+const pie = (row: Row) => () =>
+	writeChart({ kind: "row", type: "pie", columns: ["value"], row }, "");
+
+describe("review fixes: I7 each refusal names the type and what it can't print", () => {
+	it("names them", () => {
+		expect(pie({ label: "a\nb", values: [1] })).toThrow(/pie label.*line break/);
+		expect(pie({ label: "a", values: ["x"] })).toThrow(/pie value must be a number/);
+
+		expect(() =>
+			writeChart(
+				{
+					kind: "row",
+					type: "xychart",
+					columns: ["type"],
+					row: { label: "s", values: ["dot", 1] },
+				},
+				"",
+			),
+		).toThrow(/xychart series/);
+
+		const task = { id: "a", name: "A", start: "2026-12-01", end: "2026-12-02", tags: [] };
+
+		expect(() =>
+			writeGantt({ kind: "task", task: { ...task, start: "soon" }, dateFormat: "YYYY-MM-DD" }, ""),
+		).toThrow(/gantt date.*soon/);
+
+		expect(() => writeGantt({ kind: "task", task, dateFormat: "X" }, "")).toThrow(
+			/gantt date.*dateFormat X.*token X/,
+		);
+
+		expect(() =>
+			writeSequence({ kind: "message", from: "A", to: "B", text: "", arrow: "->>" }, ""),
+		).toThrow(/sequence message/);
+	});
+});
+
+describe("review fixes: minors", () => {
+	it("returns null for an edit of a kind, an id or tags it has no span for, and the text for no change", async () => {
+		const column = { id: "A", kind: "participant" };
+
+		expect(
+			editSequence(
+				"  participant A",
+				{ kind: "column", column },
+				{ kind: "column", column: { ...column, kind: "database" } },
+			),
+		).toBeNull();
+		expect(
+			editSequence(
+				"  participant A",
+				{ kind: "column", column },
+				{ kind: "column", column: { ...column, kind: "actor" } },
+			),
+		).toBe("  actor A");
+		expect(
+			editSequence(
+				"  participant A",
+				{ kind: "column", column },
+				{ kind: "column", column: { ...column, id: "B" } },
+			),
+		).toBeNull();
+
+		const task = {
+			id: "a1",
+			name: "A",
+			start: "2026-12-01",
+			end: "2026-12-03",
+			duration: "2d",
+			tags: [],
+		};
+
+		const was = { kind: "task" as const, task, dateFormat: "YYYY-MM-DD" };
+
+		expect(
+			editTaskStatement("  A :a1, 2026-12-01, 2d", was, {
+				...was,
+				task: { ...task, tags: ["done"] },
+			}),
+		).toBeNull();
+		expect(
+			editTaskStatement("  A :a1, 2026-12-01, 2d", was, { ...was, task: { ...task, id: "a2" } }),
+		).toBeNull();
+		expect(editTaskStatement("  A :a1, 2026-12-01, 2d", was, was)).toBe("  A :a1, 2026-12-01, 2d");
+	});
+
+	it("renames a task under a dateFormat the writer can't print", () => {
+		const task = {
+			id: "a1",
+			name: "A",
+			start: "2026-12-01",
+			end: "2026-12-03",
+			duration: "2d",
+			tags: [],
+		};
+
+		const was = { kind: "task" as const, task, dateFormat: "X" };
+
+		expect(
+			editTaskStatement("  A :a1, 1764547200, 2d", was, { ...was, task: { ...task, name: "B" } }),
+		).toBe("  B :a1, 1764547200, 2d");
+	});
+
+	it("refuses an empty name for a gantt task or section and a journey step", () => {
+		const task = { id: "a1", name: " ", start: "2026-12-01", end: "2026-12-03", tags: [] };
+
+		expect(() => writeGantt({ kind: "task", task, dateFormat: "YYYY-MM-DD" }, "")).toThrow(
+			/gantt task needs a name/,
+		);
+		expect(() => writeGantt({ kind: "section", name: "" }, "")).toThrow(
+			/gantt section needs a name/,
+		);
+
+		expect(() =>
+			writeChart(
+				{
+					kind: "row",
+					type: "journey",
+					columns: ["score"],
+					row: { label: "", values: [3, "Me", "S"] },
+				},
+				"",
+			),
+		).toThrow(/journey step needs a name/);
+	});
+
+	it("prints a small number without an exponent", async () => {
+		const pie = await chartOf('pie\n  "A" : 1\n');
+
+		const line = writeChart(
+			{ kind: "row", type: "pie", columns: ["value"], row: { label: "B", values: [0.0000005] } },
+			"  ",
+		);
+
+		expect(line).toBe('  "B" : 0.0000005');
+		expect((await chartOf(`pie\n  "A" : 1\n${line}\n`)).rows.at(-1)?.values).toEqual([0.0000005]);
+		expect(pie.rows).toHaveLength(1);
+	});
+
+	it("keeps a trailing # comment when a text is edited", async () => {
+		const message = editSequence(
+			"  A->>B: hi # note, more",
+			{ kind: "message", from: "A", to: "B", text: "hi", arrow: "->>" },
+			{ kind: "message", from: "A", to: "B", text: "hello", arrow: "->>" },
+		);
+
+		expect(message).toBe("  A->>B: hello # note, more");
+
+		const note = editSequence(
+			"  Note over A: hi # c",
+			{ kind: "note", over: ["A"], placement: "over", text: "hi" },
+			{ kind: "note", over: ["A"], placement: "over", text: "yo" },
+		);
+
+		expect(note).toBe("  Note over A: yo # c");
+
+		const block = editSequence(
+			"  alt ok # c",
+			{ kind: "open", block: "alt", text: "ok" },
+			{ kind: "open", block: "alt", text: "bad" },
+		);
+
+		expect(block).toBe("  alt bad # c");
+
+		const step = await chartOf("journey\n  section S\n    Step: 3: Me # c\n");
+
+		expect(
+			editChart(
+				"    Step: 3: Me # c",
+				{
+					kind: "row",
+					type: "journey",
+					columns: step.columns,
+					row: step.rows[0] ?? { label: "", values: [] },
+				},
+				{
+					kind: "row",
+					type: "journey",
+					columns: step.columns,
+					row: { label: "Step", values: [3, "You", "S"] },
+				},
+			),
+		).toBe("    Step: 3: You # c");
+	});
+
+	it("reads a block's edited text back through Mermaid", async () => {
+		const text = "sequenceDiagram\n  participant A\n  alt ok\n  A->>A: x\n  end\n";
+		const model = await sequenceOf(text);
+		const row = model.rows[0];
+
+		if (row?.kind !== "open") {
+			throw new Error("Not a block.");
+		}
+
+		const next = editSequence("  alt ok", row, { ...row, text: "fine; really" });
+		const after = await sequenceOf(text.replace("  alt ok", next ?? ""));
+
+		expect(plain(after.rows)[0]).toEqual({ ...row, text: "fine; really" });
+	});
+});
+
+const editedAsIs = (listed: Listed, line: string): string | null => {
+	switch (listed.family) {
+		case "sequence":
+			return editSequence(line, listed.declared, listed.declared);
+		case "gantt":
+			return editTaskStatement(line, listed.declared, listed.declared);
+		case "chart":
+			return editChart(line, listed.declared, listed.declared);
+	}
+};
+
+describe("rule 1: an edit that changes nothing returns the statement as it was", () => {
+	for (const { name, text, model } of lists) {
+		it(`${name}`, async () => {
+			const map = await statementMap(text, typeOf(model));
+			let checked = 0;
+
+			for (const statement of map.statements) {
+				const listed = statement.declares.flatMap((part) => declaredOf(model, part, text));
+				const [only] = listed;
+
+				if (listed.length !== 1 || only === undefined) {
+					continue;
+				}
+
+				const at = placed(text, statement);
+				const line = text.slice(at.from, at.to);
+
+				const same = editedAsIs(only, line);
+
+				expect(same).toBe(line);
+				checked += 1;
+			}
+
+			expect(checked).toBeGreaterThan(0);
 		});
 	}
 });
