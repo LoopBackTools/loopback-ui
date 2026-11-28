@@ -473,6 +473,11 @@ interface SequenceFacts {
 		readonly from?: string | null | undefined;
 		readonly to?: string | null | undefined;
 	}>;
+	/** What the db lists that is no row (activations, `autonumber`), which can still name a column. */
+	readonly unlisted: ReadonlyArray<{
+		readonly from?: string | null | undefined;
+		readonly to?: string | null | undefined;
+	}>;
 }
 
 interface GanttFacts {
@@ -498,6 +503,13 @@ interface Db {
 
 const isDb = (value: unknown): value is Db => Predicate.isObject(value);
 
+/**
+ * What a sequence db lists that is no row of its own, by Mermaid's line type: activations (`activate`,
+ * and those a `+` or `-` on a message adds), `autonumber`, and the ends of a message's central
+ * connection. Rows are the rest, as `read/sequence.ts` counts them.
+ */
+const UNLISTED = new Set([17, 18, 26, 59, 60]);
+
 /** What each db method answers that is read here, decoded at the boundary. */
 const Aliases = Schema.Array(Schema.Struct({ alias: Schema.String }));
 const Names = Schema.ReadonlyMap(Schema.String, Schema.Unknown);
@@ -517,8 +529,21 @@ const StateData = Schema.Struct({
 	edges: Schema.Array(Schema.Struct({ start: Schema.String, end: Schema.String })),
 });
 
+const ClassData = Schema.Struct({
+	nodes: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			label: Schema.optional(Schema.NullOr(Schema.String)),
+			isGroup: Schema.optional(Schema.Boolean),
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the name of the field Mermaid's class db gives each node
+			shape: Schema.optional(Schema.NullOr(Schema.String)),
+		}),
+	),
+});
+
 const Rows = Schema.Array(
 	Schema.Struct({
+		type: Schema.Number,
 		from: Schema.optional(Schema.NullOr(Schema.String)),
 		to: Schema.optional(Schema.NullOr(Schema.String)),
 	}),
@@ -580,12 +605,25 @@ const canvasFacts = (type: string, db: Db): CanvasFacts | undefined => {
 				groups: idsOf(db, "getSubGraphs"),
 				arrows: pairsOf(db, "getEdges", "start", "end"),
 			};
-		case "classDiagram":
+		case "classDiagram": {
+			const found = keysOf(db, "getClasses");
+
+			// A lollipop's interface (`A --() I`) is a node Mermaid numbers (`interface0`): the source names it.
+			const interfaces = new Map(
+				(ask(db, "getData", ClassData)?.nodes ?? []).flatMap((node) =>
+					node.isGroup !== true && node.shape !== "note" && !found.includes(node.id)
+						? [[node.id, node.label ?? node.id] as const]
+						: [],
+				),
+			);
+
 			return {
-				boxes: keysOf(db, "getClasses"),
+				boxes: [...found, ...interfaces.values()],
 				groups: keysOf(db, "getNamespaces"),
-				arrows: pairsOf(db, "getRelations", "id1", "id2"),
+				arrows: pairsOf(db, "getRelations", "id1", "id2", (id) => interfaces.get(id) ?? id),
 			};
+		}
+
 		case "stateDiagram": {
 			const data = ask(db, "getData", StateData);
 
@@ -687,8 +725,16 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"treemap",
 		{
-			row: /^(?!(classDef|title|accTitle|accDescr)\b)/,
-			count: (db) => ask(db, "getNodes", Many)?.length ?? 0,
+			// A row is a leaf, a line with a value; a section's line has none.
+			row: /^(?!(classDef|title|accTitle|accDescr)\b).*:\s*\d/,
+			count: (db) =>
+				(
+					ask(
+						db,
+						"getNodes",
+						Schema.Array(Schema.Struct({ value: Schema.optional(Schema.Number) })),
+					) ?? []
+				).filter((node) => node.value !== undefined).length,
 		},
 	],
 	[
@@ -713,12 +759,18 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"wardley",
 		{
-			row: /^(component|anchor)\b|->|\+[<>]/,
-			count: (db) => {
-				const data = ask(db, "getWardleyData", Schema.Struct({ nodes: Many, links: Many }));
-
-				return (data?.nodes.length ?? 0) + (data?.links.length ?? 0);
-			},
+			// A row is a component; a link or an anchor is not.
+			row: /^component\b/,
+			count: (db) =>
+				(
+					ask(
+						db,
+						"getWardleyData",
+						Schema.Struct({
+							nodes: Schema.Array(Schema.Struct({ className: Schema.optional(Schema.String) })),
+						}),
+					)?.nodes ?? []
+				).filter((node) => node.className === "component").length,
 		},
 	],
 ]);
@@ -732,14 +784,19 @@ const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
 			return value === undefined ? undefined : { family, value };
 		}
 
-		case "sequence":
+		case "sequence": {
+			const messages = ask(db, "getMessages", Rows) ?? [];
+
 			return {
 				family,
 				value: {
 					columns: ask(db, "getActorKeys", Texts) ?? [],
-					rows: ask(db, "getMessages", Rows) ?? [],
+					rows: messages.filter((each) => !UNLISTED.has(each.type)),
+					unlisted: messages.filter((each) => UNLISTED.has(each.type)),
 				},
 			};
+		}
+
 		case "gantt":
 			return { family, value: { tasks: idsOf(db, "getTasks") } };
 		case "chart":
@@ -1077,12 +1134,9 @@ const columnOf = (statement: string): string | undefined => {
 	return id === undefined ? undefined : id.replace(/^"(.*)"$/, "$1");
 };
 
-/** A message that turns an activation on or off with `+` or `-` makes a row of its own, after its own. */
-const ACTIVATING = /(?:->>|-->>|->|-->|-x|--x|-\)|--\))[+-]/;
-
 /** The statements of a sequence diagram that are rows, by what Mermaid's db keeps of each. */
 const rowsIn = (source: string, statements: ReadonlyArray<Statement>): ReadonlyArray<number> => {
-	const counts = statements.map((each, index): number => {
+	const counts = statements.map((each): number => {
 		if (!declaring(each)) {
 			return 0;
 		}
@@ -1100,18 +1154,14 @@ const rowsIn = (source: string, statements: ReadonlyArray<Statement>): ReadonlyA
 		}
 
 		if (
-			/^(participant|actor|create|destroy|title|accTitle|accDescr|link|links|properties|details)\b/.test(
+			/^(participant|actor|create|destroy|title|accTitle|accDescr|link|links|properties|details|autonumber|activate|deactivate)\b/.test(
 				body,
 			)
 		) {
 			return 0;
 		}
 
-		if (index === -1) {
-			return 0;
-		}
-
-		return ACTIVATING.test(body) ? 2 : 1;
+		return 1;
 	});
 
 	return counts;
@@ -1160,6 +1210,14 @@ const attributeSequence = (
 
 		return withDeclares(each, parts);
 	});
+
+	for (const each of whole.unlisted) {
+		for (const id of [each.from, each.to]) {
+			if (Predicate.isString(id)) {
+				implied.add(id);
+			}
+		}
+	}
 
 	return {
 		statements: result,

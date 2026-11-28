@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { cut, partsAt, statementMap, statementsOf } from "../src/diagram/statements.ts";
 import type { Part, Statement } from "../src/diagram/statements.ts";
 import { familyOf } from "../src/diagram/types.ts";
-import { parsed } from "../src/diagram/mermaid.ts";
+import { parsed, read } from "../src/diagram/mermaid.ts";
 
 const corpus = join(import.meta.dirname, "diagram-corpus");
 
@@ -422,26 +422,19 @@ describe("what a statement declares in a canvas diagram", () => {
 describe("what a statement declares in the list types", () => {
 	it("gives a sequence diagram's rows and columns, by order", async () => {
 		const source =
-			"sequenceDiagram\n  autonumber\n  participant U as User\n  U->>+W: hi\n  alt ok\n    W-->>U: yes\n  else no\n    Note right of W: hm\n  end\n  W->>V: x\n";
+			"sequenceDiagram\n  autonumber\n  participant U as User\n  U->>+W: hi\n  activate U\n  alt ok\n    W-->>U: yes\n  else no\n    Note right of W: hm\n  end\n  W->>V: x\n";
 
 		const map = await mapOf(source);
 
 		expect(declared(source, map.statements)).toEqual([
-			["autonumber", [{ kind: "row", nth: 0 }]],
 			["participant U as User", [{ kind: "column", id: "U" }]],
-			[
-				"U->>+W: hi",
-				[
-					{ kind: "row", nth: 1 },
-					{ kind: "row", nth: 2 },
-				],
-			],
-			["alt ok", [{ kind: "row", nth: 3 }]],
-			["W-->>U: yes", [{ kind: "row", nth: 4 }]],
-			["else no", [{ kind: "row", nth: 5 }]],
-			["Note right of W: hm", [{ kind: "row", nth: 6 }]],
-			["end", [{ kind: "row", nth: 7 }]],
-			["W->>V: x", [{ kind: "row", nth: 8 }]],
+			["U->>+W: hi", [{ kind: "row", nth: 0 }]],
+			["alt ok", [{ kind: "row", nth: 1 }]],
+			["W-->>U: yes", [{ kind: "row", nth: 2 }]],
+			["else no", [{ kind: "row", nth: 3 }]],
+			["Note right of W: hm", [{ kind: "row", nth: 4 }]],
+			["end", [{ kind: "row", nth: 5 }]],
+			["W->>V: x", [{ kind: "row", nth: 6 }]],
 		]);
 		expect(map.whole).toBe(true);
 	});
@@ -677,4 +670,99 @@ describe("fix round 1", () => {
 		expect(map.statements.filter((each) => each.declares.length > 0)).toHaveLength(100);
 		expect(took).toBeLessThan(150);
 	}, 30_000);
+});
+
+describe("the map joined to the model", () => {
+	it.each(files)(
+		"holds what the model holds, in %s",
+		async (name) => {
+			const source = readFileSync(join(corpus, name), "utf8");
+			const modelled = await read(source);
+
+			expect(modelled.ok).toBe(true);
+
+			if (!modelled.ok) {
+				return;
+			}
+
+			const model = modelled.value;
+			const map = await statementMap(source, modelled.type);
+			const parts = map.statements.flatMap((each) => each.declares);
+			const rows = parts.flatMap((part) => (part.kind === "row" ? [part.nth] : []));
+
+			expect(map.whole).toBe(true);
+
+			if (model.family === "sequence" || model.family === "chart") {
+				// Rows are joined to statements by order: the same count, and the n-th is the n-th.
+				expect(rows).toEqual(model.rows.map((_row, index) => index));
+			} else {
+				expect(rows).toEqual([]);
+			}
+
+			if (model.family === "canvas") {
+				const boxes = new Set(model.boxes.map((box) => box.id));
+				const groups = new Set(model.groups.map((group) => group.id));
+
+				const arrows = new Set(
+					model.arrows.map((arrow) => `${arrow.from}>${arrow.to}#${arrow.nth}`),
+				);
+
+				for (const part of parts) {
+					if (part.kind === "box") {
+						expect(boxes.has(part.id), `box ${part.id}`).toBe(true);
+					} else if (part.kind === "group") {
+						expect(groups.has(part.id), `group ${part.id}`).toBe(true);
+					} else if (part.kind === "arrow") {
+						expect(
+							arrows.has(`${part.from}>${part.to}#${part.nth}`),
+							`arrow ${part.from} ${part.to}`,
+						).toBe(true);
+					}
+				}
+			}
+
+			if (model.family === "sequence") {
+				const columns = new Set(model.columns.map((column) => column.id));
+
+				for (const part of parts) {
+					if (part.kind === "column") {
+						expect(columns.has(part.id), `column ${part.id}`).toBe(true);
+					}
+				}
+			}
+
+			if (model.family === "gantt") {
+				const tasks = new Set(
+					model.sections.flatMap((section) => section.tasks.map((task) => task.id)),
+				);
+
+				const declared = parts.flatMap((part) => (part.kind === "task" ? [part.id] : []));
+
+				expect(declared).toEqual([...tasks]);
+			}
+		},
+		60_000,
+	);
+
+	it("names a class lollipop's interface as the source does, as the model does", async () => {
+		const source = "classDiagram\n  class Port\n  Port --() I\n";
+		const modelled = await read(source);
+		const map = await mapOf(source);
+
+		expect(
+			modelled.ok && modelled.value.family === "canvas" ? modelled.value.arrows[0] : undefined,
+		).toMatchObject({
+			from: "Port",
+			to: "I",
+		});
+		expect(declared(source, map.statements)[1]).toEqual([
+			"Port --() I",
+			[
+				{ kind: "box", id: "Port" },
+				{ kind: "box", id: "I" },
+				{ kind: "arrow", from: "Port", to: "I", nth: 0 },
+			],
+		]);
+		expect(map.whole).toBe(true);
+	});
 });
