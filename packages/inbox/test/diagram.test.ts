@@ -1,15 +1,8 @@
 /// <reference types="node" />
 import nodeConsole from "node:console";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	cleanSvg,
-	cleanSvgElement,
-	inertCss,
-	MERMAID,
-	mermaidConfig,
-	mountSvg,
-	nodeIdOf,
-} from "../src/review/diagram.tsx";
+import { MERMAID, mermaidConfig } from "../src/diagram/mermaid.ts";
+import { cleanSvg, cleanSvgElement, inertCss, mountSvg, nodeIdOf } from "../src/review/diagram.tsx";
 
 afterEach(() => document.body.replaceChildren());
 

@@ -1,11 +1,10 @@
 import type { DiagramBlock } from "@loopbacktools/client";
-import { Match, Predicate } from "effect";
-import type { Mermaid, MermaidConfig } from "mermaid";
+import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { render } from "../diagram/mermaid.ts";
 import { isElement } from "../guards.ts";
 import { CodeLines } from "./code.tsx";
-import { FONT } from "./dot.ts";
 import type { DotAnswer, DotAsked } from "./dot.ts";
 import { Caption } from "./media.tsx";
 
@@ -551,202 +550,6 @@ export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | 
 };
 
 /**
- * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than
- * HTML in a `foreignObject` (which `cleanSvg` takes out), flat, and in the inbox's greys
- * (`mermaidConfig` adds every diagram type at its natural size). `secure` holds all of that against
- * an agent's `%%{init}%%` or front matter: Mermaid drops those keys from a directive, at any depth,
- * so no source can set the theme's CSS, the colours, HTML labels or a diagram shrunk to fit;
- * `mermaidConfig` adds every font, size and weight. (A source's own `classDef` and `style` still
- * style its nodes; `legible` keeps its words 14px, or shows its source.)
- *
- * What Mermaid fetches while it lays a diagram out is not stopped here. It draws in the page before
- * `cleanSvg` sees the result, and a source can name a picture or a stylesheet in ways no rewriting of
- * the source can find them all: a shape's `img`, a sequence participant's icon, a `classDef`'s CSS.
- * The deployment's Content-Security-Policy stops those fetches, as it stops a markdown image's.
- */
-export const MERMAID: MermaidConfig = {
-	startOnLoad: false,
-	securityLevel: "strict",
-	secure: [
-		"secure",
-		"securityLevel",
-		"startOnLoad",
-		"maxTextSize",
-		"suppressErrorRendering",
-		"maxEdges",
-		"theme",
-		"themeVariables",
-		"themeCSS",
-		"fontFamily",
-		"altFontFamily",
-		"fontSize",
-		"htmlLabels",
-		"look",
-		"darkMode",
-		"useMaxWidth",
-	],
-	suppressErrorRendering: true,
-	htmlLabels: false,
-	look: "classic",
-	theme: "base",
-	fontFamily: FONT,
-	themeVariables: {
-		darkMode: true,
-		background: "#0f1013",
-		fontFamily: FONT,
-		fontSize: "15px",
-		primaryColor: "#1c1d22",
-		primaryTextColor: "#f5f5f5",
-		primaryBorderColor: "#6b6b72",
-		secondaryColor: "#1c1d22",
-		tertiaryColor: "#1c1d22",
-		lineColor: "#8b8b93",
-		textColor: "#d4d4d8",
-		edgeLabelBackground: "#0f1013",
-		// A chart in CBS-0's colours: its words in the meta greys, its axes hairlines, and its series a
-		// grey, then the board's amber, then greys. Mermaid's own palette is peach and salmon, and orange
-		// means only that an agent is waiting.
-		xyChart: {
-			backgroundColor: "#0f1013",
-			titleColor: "#e4e4e7",
-			xAxisTitleColor: "#8b8b93",
-			xAxisLabelColor: "#8b8b93",
-			xAxisTickColor: "#ffffff1f",
-			xAxisLineColor: "#ffffff1f",
-			yAxisTitleColor: "#8b8b93",
-			yAxisLabelColor: "#8b8b93",
-			yAxisTickColor: "#ffffff1f",
-			yAxisLineColor: "#ffffff1f",
-			plotColorPalette: "#c4c4c8, #f2b65a, #8b8b93, #e4e4e7, #6b6b72",
-		},
-	},
-	// A chart as wide as a card's diagram box (880, less its edges and 24px sides), and as short as
-	// CBS-0's, its title at the board's 15px.
-	xyChart: { width: 830, height: 220, titleFontSize: 15 },
-};
-
-/** Every key in a Mermaid config, at any depth, that names a font, a size or a weight. */
-export const fontKeys = (config: MermaidConfig): ReadonlyArray<string> => {
-	const found = new Set<string>();
-
-	// The entries of a section of the config, or of a list in it: each a key, and a value of any kind.
-	const walk = (entries: ReadonlyArray<readonly [string, unknown]>) => {
-		for (const [key, inner] of entries) {
-			if (/font|size|weight/i.test(key)) {
-				found.add(key);
-			}
-
-			if (Predicate.isObjectOrArray(inner)) {
-				walk(Object.entries(inner));
-			}
-		}
-	};
-
-	// Whatever Mermaid gives at run time: only an object or an array has entries to walk.
-	if (Predicate.isObjectOrArray(config)) {
-		walk(Object.entries(config));
-	}
-
-	return [...found];
-};
-
-/**
- * The width a gantt chart is laid out at. Mermaid otherwise lays one out as wide as the page it is
- * drawn in, a phone's 390px or a monitor's 2,560; 1,200 is what it uses when it has no page to
- * measure.
- */
-const GANTT_WIDTH = 1200;
-
-/** Sections of a Mermaid config, by name, as `naturalSize` sets them. */
-interface Sections {
-	readonly [name: string]: Sections | boolean | number;
-}
-
-/** Whether a value in `Sections` is a section of its own, the only kind of object it holds. */
-const isSection = (value: Sections[string] | undefined): value is Sections =>
-	Predicate.isObject(value);
-
-/**
- * Every diagram type at its natural size, never shrunk to fit the box it is drawn in:
- * `useMaxWidth: false` in every section of Mermaid's config whose defaults name it, at any depth
- * (`c4.flowchart` too), this Mermaid or a later one, and in the two sections Mermaid reads it from
- * without naming it, `railroad` and `wardley-beta`. A gantt chart is laid out at `GANTT_WIDTH`.
- * Each word of a drawing is then drawn at the size its source set, a unit a pixel, until `legible`
- * sizes it.
- */
-const naturalSize = (defaults: MermaidConfig): Sections => {
-	// The entries of a section of the config, each a key and a value of any kind: what is set in it,
-	// or nothing where it names no `useMaxWidth`.
-	const walk = (entries: ReadonlyArray<readonly [string, unknown]>): Sections | undefined => {
-		const found: Record<string, Sections | false> = {};
-
-		for (const [key, inner] of entries) {
-			const within =
-				key === "useMaxWidth"
-					? false
-					: Predicate.isObject(inner)
-						? walk(Object.entries(inner))
-						: undefined;
-
-			if (within !== undefined) {
-				found[key] = within;
-			}
-		}
-
-		return Object.keys(found).length === 0 ? undefined : found;
-	};
-
-	// Whatever Mermaid gives at run time: only an object, not a list, is a section.
-	const sections =
-		(Predicate.isObject(defaults) ? walk(Object.entries(defaults)) : undefined) ?? {};
-
-	return {
-		...sections,
-		railroad: { useMaxWidth: false },
-		"wardley-beta": { useMaxWidth: false },
-		gantt: {
-			...(isSection(sections.gantt) ? sections.gantt : undefined),
-			useMaxWidth: false,
-			useWidth: GANTT_WIDTH,
-		},
-	};
-};
-
-/**
- * `MERMAID` with every diagram type at its natural size (`naturalSize`), and every font, size and
- * weight Mermaid's own defaults name added to `secure`, so no directive or front matter sets one, in
- * any diagram type, this Mermaid or a later one (`sequence.messageFontSize`,
- * `quadrantChart.xAxisLabelFontSize` and the rest).
- */
-export const mermaidConfig = (defaults: MermaidConfig): MermaidConfig => {
-	const natural = naturalSize(defaults);
-
-	return {
-		...MERMAID,
-		...natural,
-		xyChart: {
-			...MERMAID.xyChart,
-			...(isSection(natural["xyChart"]) ? natural["xyChart"] : undefined),
-		},
-		secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
-	};
-};
-
-/** Mermaid, loaded the first time a diagram needs it, so the inbox carries it only once one shows. */
-let mermaid: Promise<Mermaid> | undefined;
-let drawn = 0;
-
-const loadMermaid = () => {
-	mermaid ??= import("mermaid").then(({ default: loaded }) => {
-		loaded.initialize(mermaidConfig(loaded.mermaidAPI.defaultConfig));
-
-		return loaded;
-	});
-
-	return mermaid;
-};
-
-/**
  * How long Graphviz may take over a dot source, once it has loaded, before its source shows instead:
  * dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a minute or
  * more.
@@ -810,10 +613,7 @@ const layOutDot = (source: string): Promise<string> =>
 const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
 	// Mermaid lays the source out in the page, as the agent wrote it, and fetches what it names on the
 	// way: the deployment's Content-Security-Policy stops that, not `cleanSvg` (see `MERMAID`).
-	const svg =
-		syntax === "mermaid"
-			? (await (await loadMermaid()).render(`loopback-diagram-${(drawn += 1)}`, source)).svg
-			: await layOutDot(source);
+	const svg = syntax === "mermaid" ? await render(source) : await layOutDot(source);
 
 	const cleaned = cleanSvgElement(svg);
 
