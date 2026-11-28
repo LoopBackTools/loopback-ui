@@ -198,11 +198,23 @@ let mermaid: Promise<Mermaid> | undefined;
 let drawn = 0;
 
 export const loadMermaid = (): Promise<Mermaid> => {
-	mermaid ??= import("mermaid").then(({ default: loaded }) => {
-		loaded.initialize(mermaidConfig(loaded.mermaidAPI.defaultConfig));
+	if (mermaid === undefined) {
+		const attempt = import("mermaid").then(({ default: loaded }) => {
+			loaded.initialize(mermaidConfig(loaded.mermaidAPI.defaultConfig));
 
-		return loaded;
-	});
+			return loaded;
+		});
+
+		mermaid = attempt;
+
+		// A failed load (a dropped chunk, a deploy mid-session) is forgotten, so the next call tries
+		// again; a call already waiting on it still gets the failure.
+		attempt.catch(() => {
+			if (mermaid === attempt) {
+				mermaid = undefined;
+			}
+		});
+	}
 
 	return mermaid;
 };
