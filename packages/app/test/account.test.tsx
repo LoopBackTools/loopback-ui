@@ -245,6 +245,17 @@ describe("self-host's account page, a picture its one change", () => {
 		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 	});
 
+	it("lines the Picture label up with the face by alignment at a desk, with no hand-tuned padding (R13)", () => {
+		draw({ person: ADA, ...ports() });
+
+		const label = screen.getByRole("group", { name: "Picture" }).querySelector("span");
+		const classes = (label?.className ?? "").split(/\s+/);
+
+		expect(classes).toContain("md:self-center");
+		expect(classes).toContain("w-full");
+		expect(classes.filter((name) => /^(md:)?p[tby]?-/.test(name))).toStrictEqual([]);
+	});
+
 	it("draws a name and an email it can't change, with no Save or Change, where no port changes them", () => {
 		draw({ person: ADA });
 

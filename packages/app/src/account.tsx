@@ -319,7 +319,7 @@ function PictureRow({
 		<div role="group" aria-labelledby={label} className="flex flex-wrap items-start gap-2.5">
 			<span
 				id={label}
-				className="w-full shrink-0 text-[15px] leading-[22px] font-semibold text-kumo-default md:w-[72px] md:pt-[17px]"
+				className="w-full shrink-0 text-[15px] leading-[22px] font-semibold text-kumo-default md:w-[72px] md:self-center"
 			>
 				Picture
 			</span>
