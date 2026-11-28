@@ -70,6 +70,13 @@ export const pathShown = (file: string, cwd: string): string => {
 	return `${folder}/${file.slice(base.length + 1)}`;
 };
 
+/** A title longer than this many characters runs past two lines at a headline's size. */
+const LONG_TITLE = 80;
+
+/** A long command as the title: at a size a command reads at, its first three lines, whole in Command below. */
+const COMMAND_TITLE =
+	"line-clamp-3 text-[19px] leading-[27px] font-semibold tracking-[-0.01em] text-kumo-strong md:text-[22px] md:leading-[31px]";
+
 /** A part's name over it, as DG8-0 labels Command, "Why, in Claude Code's words" and Other input. */
 const LABEL = "text-[15px] leading-[22px] font-semibold text-kumo-subtle";
 
@@ -352,7 +359,7 @@ export function PermissionHead({
 		<header className="flex flex-col">
 			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
 			<h1
-				className={`${ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
+				className={`${question.length > LONG_TITLE ? COMMAND_TITLE : ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
 			>
 				<Marked text={question} />
 			</h1>
