@@ -101,7 +101,8 @@
  * Code in colour, as the palette board draws it: keywords violet, types and classes gold, strings
  * green, functions and built-ins teal, numbers blue, comments grey, names and keys a pale blue, and a
  * diff fence's added and removed lines in a diff's green and red; punctuation and the rest in the
- * code's own grey. Each colour is a highlight of the page (`review/paint.ts`), laid over the words it
+ * code's own grey. A line a comment is on keeps its colours, a comment in it in a lighter grey that
+ * holds 4.5:1 on the noted line's tint. Each colour is a highlight of the page (`review/paint.ts`), laid over the words it
  * colours, so a line's elements and words are those of plain code, which selecting and commenting
  * read. Dark only: the light theme draws code plain. The colours are the host's (`--loopback-code-*`),
  * falling back to the board's.
@@ -123,6 +124,9 @@
 }
 :root[data-mode="dark"] ::highlight(loopback-code-comment) {
 	color: var(--loopback-code-comment, #8e8e96);
+}
+:root[data-mode="dark"] ::highlight(loopback-code-comment-noted) {
+	color: var(--loopback-code-comment-noted, #98989f);
 }
 :root[data-mode="dark"] ::highlight(loopback-code-variable) {
 	color: var(--loopback-code-variable, #c8d3e6);

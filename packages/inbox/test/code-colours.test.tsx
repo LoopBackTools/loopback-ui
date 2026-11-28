@@ -71,6 +71,7 @@ const COLOURS = [
 	"function",
 	"number",
 	"comment",
+	"comment-noted",
 	"variable",
 	"added",
 	"removed",
@@ -247,18 +248,48 @@ describe("code in colour", () => {
 		expect(painted("function", container)).toEqual(["trim"]);
 	});
 
-	it("leaves the lines a comment is on in the marked white", async () => {
+	it("keeps the colours of a block's line a comment is on, its comments in the noted grey", async () => {
 		const { container } = render(
 			<BlockView
-				block={{ type: "code", code: "const first = 1;\nconst second = 2;", language: "ts" }}
+				block={{
+					type: "code",
+					code: "const first = 1; // one\nconst second = 2; // two",
+					language: "ts",
+				}}
 				hooks={{ marked: (line) => line === 2 }}
 			/>,
 		);
 
-		await waitFor(() => expect(painted("keyword")).toEqual(["const"]));
+		await waitFor(() => expect(painted("keyword")).toEqual(["const", "const"]));
 		const [first, second] = codeLines(container);
-		expect(painted("keyword", first)).toEqual(["const"]);
-		expect(everyRange(second)).toEqual([]);
+		expect(painted("number", second)).toEqual(["2"]);
+		expect(painted("comment", first)).toEqual(["// one"]);
+		expect(painted("comment-noted", first)).toEqual([]);
+		expect(painted("comment", second)).toEqual([]);
+		expect(painted("comment-noted", second)).toEqual(["// two"]);
+	});
+
+	it("keeps the colours of a diff's line a comment is on, its comments in the noted grey", async () => {
+		render(
+			<BlockView
+				block={{
+					type: "diff",
+					diff: `diff --git a/src/tries.ts b/src/tries.ts
+--- a/src/tries.ts
++++ b/src/tries.ts
+@@ -1,1 +1,1 @@
+-const tries = 5; // too few
++const tries = 6; // enough
+`,
+				}}
+				hooks={{ marked: (line, side) => line === 1 && side === "new" }}
+			/>,
+		);
+
+		await waitFor(() => expect(painted("keyword")).toEqual(["const", "const"]));
+		expect(painted("number")).toEqual(["5", "6"]);
+		expect(painted("comment")).toEqual(["// too few"]);
+		expect(painted("comment-noted")).toEqual(["// enough"]);
 	});
 
 	it("colours a fence in markdown by its language", async () => {

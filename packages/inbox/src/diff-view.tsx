@@ -109,7 +109,8 @@ const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line
  * (a removed line by the old file, every other by the new), the numbers held still as code scrolls,
  * each character that draws nothing as its code point, the code in its language's colours where the
  * file's name says one. Where `onLine` is given, a line's number is a button that picks it for a
- * comment, by that number and side; a line `marked` is white, uncoloured, as a line a comment is on.
+ * comment, by that number and side; a line `marked`, as a line a comment is on, is tinted and edged in
+ * white, its code in colour, a comment in it in the noted grey.
  */
 function Lines({
 	file,
@@ -121,7 +122,7 @@ function Lines({
 	const lines = useMemo(() => file.hunks.flatMap((hunk) => hunk.lines), [file]);
 	const parts = useMemo(() => [{ language: languageOfPath(file.path), lines }], [file.path, lines]);
 
-	const plain = useMemo(
+	const noted = useMemo(
 		() =>
 			marked === undefined
 				? undefined
@@ -133,7 +134,7 @@ function Lines({
 		[lines, fileAt, marked],
 	);
 
-	useColouredDiff(box, parts, plain);
+	useColouredDiff(box, parts, noted);
 
 	return (
 		<div ref={box} className="overflow-x-auto">

@@ -34,7 +34,7 @@ const painting = ():
 /** The page's highlight a colour is laid by, made and named the first time it is laid. */
 const highlightOf = (
 	{ registry, Made }: NonNullable<ReturnType<typeof painting>>,
-	colour: Colour,
+	colour: Shade,
 ): Highlight => {
 	const name = `loopback-code-${colour}`;
 	const found = registry.get(name);
@@ -81,8 +81,26 @@ const useGrammars = (wanted: boolean): Grammars | undefined => {
 	return can ? loaded : undefined;
 };
 
-/** A line as the page draws it, and the tokens of its words; `null` for one left as it is drawn. */
-type Painted = { readonly text: string; readonly tokens: ReadonlyArray<Token> } | null;
+/**
+ * What the page lays a token's words in: its colour, but for a comment on a line a comment is on,
+ * which is drawn in a lighter grey (`comment-noted`), as the comment grey falls under 4.5:1 on the
+ * noted line's tint.
+ */
+type Shade = Colour | "comment-noted";
+
+/**
+ * A line as the page draws it, the tokens of its words, and whether a comment is on it (`noted`);
+ * `null` for one left as it is drawn.
+ */
+type Painted = {
+	readonly text: string;
+	readonly tokens: ReadonlyArray<Token>;
+	readonly noted: boolean;
+} | null;
+
+/** The shade a token of a line is laid in (`Shade`). */
+const shadeOf = (colour: Colour, noted: boolean): Shade =>
+	noted && colour === "comment" ? "comment-noted" : colour;
 
 /** Whether a node is text. */
 const isText = (node: Node): node is Text => node.nodeType === node.TEXT_NODE;
@@ -95,8 +113,8 @@ const isText = (node: Node): node is Text => node.nodeType === node.TEXT_NODE;
  */
 const rangesIn = (
 	element: Element,
-	{ text, tokens }: NonNullable<Painted>,
-): ReadonlyArray<readonly [Colour, StaticRange]> => {
+	{ text, tokens, noted }: NonNullable<Painted>,
+): ReadonlyArray<readonly [Shade, StaticRange]> => {
 	if (tokens.length === 0) {
 		return [];
 	}
@@ -127,7 +145,7 @@ const rangesIn = (
 		return [];
 	}
 
-	const ranges: Array<readonly [Colour, StaticRange]> = [];
+	const ranges: Array<readonly [Shade, StaticRange]> = [];
 	let first = 0;
 
 	for (const token of tokens) {
@@ -154,7 +172,7 @@ const rangesIn = (
 
 			if (to > from) {
 				ranges.push([
-					token.colour,
+					shadeOf(token.colour, noted),
 					new StaticRange({
 						startContainer: node,
 						startOffset: from,
@@ -233,7 +251,7 @@ export const useColouredWhole = (
 		() =>
 			grammars === undefined || language === undefined
 				? undefined
-				: [{ text, tokens: tokensOf(grammars, language, text) }],
+				: [{ text, tokens: tokensOf(grammars, language, text), noted: false }],
 		[grammars, language, text],
 	);
 
@@ -242,14 +260,14 @@ export const useColouredWhole = (
 
 /**
  * Colours lines of code drawn in `box`, each in an element of its own, as `language` reads them, read
- * as the one text they are; nothing where it names none. A line `plain` says, by where it is among
- * them, is left as it is drawn: a line a comment is on is drawn in white.
+ * as the one text they are; nothing where it names none. A line `noted` says, by where it is among
+ * them, a comment is on, keeps its colours, a comment in it in the noted grey (`Shade`).
  */
 export const useColouredLines = (
 	box: RefObject<HTMLElement | null>,
 	lines: ReadonlyArray<string>,
 	language: string | undefined,
-	plain: ((at: number) => boolean) | undefined,
+	noted: ((at: number) => boolean) | undefined,
 ): void => {
 	const grammars = useGrammars(language !== undefined);
 
@@ -263,10 +281,12 @@ export const useColouredLines = (
 
 	const painted = useMemo(
 		() =>
-			tokens?.map((line, at): Painted =>
-				plain?.(at) === true ? null : { text: lines[at] ?? "", tokens: line },
-			),
-		[tokens, lines, plain],
+			tokens?.map((line, at): Painted => ({
+				text: lines[at] ?? "",
+				tokens: line,
+				noted: noted?.(at) === true,
+			})),
+		[tokens, lines, noted],
 	);
 
 	usePaint(box, painted, true);
@@ -281,12 +301,13 @@ export interface DiffPart {
 /**
  * Colours the lines of a diff drawn in `box`, each in an element of its own, file after file, each
  * file's as its language reads its old and new sides (`diffTokensOf`); a file whose name names none
- * is left plain. A line `plain` says, by where it is among all of them, is left as it is drawn.
+ * is left plain. A line `noted` says, by where it is among all of them, a comment is on, keeps its
+ * colours, a comment in it in the noted grey (`Shade`).
  */
 export const useColouredDiff = (
 	box: RefObject<HTMLElement | null>,
 	parts: ReadonlyArray<DiffPart>,
-	plain: ((at: number) => boolean) | undefined,
+	noted: ((at: number) => boolean) | undefined,
 ): void => {
 	const grammars = useGrammars(parts.some((part) => part.language !== undefined));
 
@@ -306,10 +327,12 @@ export const useColouredDiff = (
 
 		return tokens === undefined
 			? undefined
-			: lines.map((line, at): Painted =>
-					plain?.(at) === true ? null : { text: line.text, tokens: tokens[at] ?? [] },
-				);
-	}, [tokens, parts, plain]);
+			: lines.map((line, at): Painted => ({
+					text: line.text,
+					tokens: tokens[at] ?? [],
+					noted: noted?.(at) === true,
+				}));
+	}, [tokens, parts, noted]);
 
 	usePaint(box, painted, true);
 };

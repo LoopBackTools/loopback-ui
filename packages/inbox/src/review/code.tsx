@@ -55,12 +55,12 @@ export const CodeLines = memo(function CodeLines({
 	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
 	const box = useRef<HTMLDivElement>(null);
 
-	const plain = useMemo(
+	const noted = useMemo(
 		() => (marked === undefined ? undefined : (at: number) => marked(startLine + at)),
 		[marked, startLine],
 	);
 
-	useColouredLines(box, lines, language, plain);
+	useColouredLines(box, lines, language, noted);
 
 	return (
 		<div
