@@ -8,7 +8,8 @@ import { CodeLines } from "./code.tsx";
 import { Caption } from "./media.tsx";
 
 /**
- * The elements a drawn diagram keeps: SVG's shapes, text, groups, styles and paint, as Mermaid draws with. Anything else goes, with all it holds: `script`; `foreignObject`, `iframe`,
+ * The elements a drawn diagram keeps: SVG's shapes, text, groups, styles and paint, as Mermaid draws
+ * with. Anything else goes, with all it holds: `script`; `foreignObject`, `iframe`,
  * `object` and `embed`, which hold documents of their own; the animations, which can set a handler or
  * a link; and HTML, which the page would lift out of the SVG (a `meta` refresh navigates). A link,
  * `a`, goes too, but its contents stay.
@@ -392,25 +393,18 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
 };
 
 /**
- * A width in pixels, as a number (as Mermaid writes one), in px, or in pt (as a drawing in points does); a
- * percentage or anything else gives nothing.
+ * A width in pixels, as a number (as Mermaid writes one) or in px; a percentage or anything else
+ * gives nothing.
  */
 const pixels = (length: string | null): number | undefined => {
-	const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|pt)?\s*$/i.exec(length ?? "");
+	const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:px)?\s*$/i.exec(length ?? "");
 
-	if (match === null) {
-		return undefined;
-	}
-
-	const value = Number(match[1]);
-
-	return match[2]?.toLowerCase() === "pt" ? (value * 4) / 3 : value;
+	return match === null ? undefined : Number(match[1]);
 };
 
 /**
  * A drawing's own box: its `viewBox`'s size, and the pixels a unit of it is drawn at by the width it
- * declares (points, a third more than its units; Mermaid, one each; a width it
- * doesn't declare in pixels, one each). A drawing with no `viewBox` is given one around what it
+ * declares (Mermaid, one each; a width it doesn't declare in pixels, one each). A drawing with no `viewBox` is given one around what it
  * draws, and declared at a pixel a unit, as it was drawn: its words then scale with its size, and
  * measuring it again reads the same box.
  */
@@ -584,10 +578,10 @@ const drawOnce = (source: string): Promise<SVGSVGElement> => {
 };
 
 /**
- * A diagram the agent wrote as Mermaid, drawn in place, as CBS-0 sets its chart. While it is drawn,
- * or if it can't be, its source shows instead. A dot diagram is only ever its source: the
- * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person
- * clicks, as the source names it.
+ * A diagram the agent wrote as Mermaid, drawn in place, as CBS-0 sets its chart. While it is
+ * drawn, or if it can't be, its source shows instead. A dot diagram is only ever its source: the
+ * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person clicks, as the
+ * source names it.
  */
 export function Diagram({
 	block,

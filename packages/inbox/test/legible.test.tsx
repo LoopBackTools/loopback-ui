@@ -282,19 +282,6 @@ it.each([
 	},
 );
 
-it("keeps a diagram at the size it declares when its words already read there, as a drawing in points does", async () => {
-	// 62pt is 82.67px: an 11.25pt word is 15px there.
-	laidOut = 62 * (4 / 3);
-
-	const svg = await drawn(
-		'<text style="font-size: 11.25px">node</text>',
-		'width="62pt" height="116pt" viewBox="0 0 62 116"',
-	);
-
-	expect(Number.parseFloat(svg?.style.width ?? "")).toBeCloseTo(82.67, 1);
-	expect(Number.parseFloat(svg?.style.height ?? "")).toBeCloseTo(154.67, 1);
-});
-
 it("gives a drawing with no viewBox one from what it draws, so measuring it again sizes it the same", async () => {
 	// It declares 300 by 100, and draws 100 by 20 of it (getBBox).
 	const svg = await drawn('<text style="font-size: 10px">small</text>', 'width="300" height="100"');
