@@ -1,7 +1,9 @@
 /**
  * What an editor works on: a diagram as Mermaid's own parse read it, one model for each family of
  * editor (`types.ts`). Each is copied out of Mermaid's db (`read/`), so it is plain data, the same
- * whenever it is read, and the writers and patches that come later print from it.
+ * whenever it is read, and the writers and patches that come later print from it. Its text is as
+ * the person sees it: an entity the source writes (`#quot;`, `#35;`) reads as its character, where
+ * Mermaid's db keeps a placeholder for it until it draws. Ids are as Mermaid keeps them.
  *
  * Every id is the name the source gives a thing: a box's or a group's id as written, an er entity
  * by its name, a state diagram's start and end by `[*]`, a class lollipop's interface by its name.

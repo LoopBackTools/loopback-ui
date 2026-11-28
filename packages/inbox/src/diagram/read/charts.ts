@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Types } from "effect";
 import type { ChartModel } from "../model.ts";
-import { ask, Maybe, Text } from "./db.ts";
+import { ask, decoded, decodedSource, Maybe, Text } from "./db.ts";
 import type { Db } from "./db.ts";
 
 type Row = ChartModel["rows"][number];
@@ -17,7 +17,7 @@ const pie = (db: Db): ChartModel =>
 		"pie",
 		["value"],
 		[...ask(db, "getSections", Schema.ReadonlyMap(Schema.String, Schema.Number))].map(
-			([label, value]) => ({ label, values: [value] }),
+			([label, value]) => ({ label: decoded(label), values: [value] }),
 		),
 	);
 
@@ -46,16 +46,17 @@ const XYChart = Schema.Struct({
 const xychart = (db: Db): ChartModel => {
 	const data = ask(db, "getXYChartData", XYChart);
 
-	const categories =
+	const categories = (
 		data.xAxis.type === "band"
 			? data.xAxis.categories
-			: (data.plots[0]?.data.map(([category]) => category) ?? []);
+			: (data.plots[0]?.data.map(([category]) => category) ?? [])
+	).map(decoded);
 
 	const chart = chartOf(
 		"xychart",
 		["type", ...categories],
 		data.plots.map((plot) => ({
-			label: plot.title,
+			label: decoded(plot.title),
 			values: [plot.type, ...plot.data.map(([, value]) => value)],
 		})),
 	);
@@ -89,7 +90,7 @@ const Quadrant = Schema.Struct({
  */
 const quadrant = (db: Db, source: string): ChartModel => {
 	const drawn = ask(db, "getQuadrantData", Quadrant)
-		.points.map((point) => point.text.text)
+		.points.map((point) => decoded(point.text.text))
 		.reverse();
 
 	const statements = source
@@ -103,7 +104,7 @@ const quadrant = (db: Db, source: string): ChartModel => {
 
 			return name === undefined || x === undefined || y === undefined
 				? []
-				: [{ label: name.trim(), values: [Number(x), Number(y)] }];
+				: [{ label: decodedSource(name.trim()), values: [Number(x), Number(y)] }];
 		});
 
 	const same =
@@ -127,21 +128,24 @@ const sankey = (db: Db): ChartModel =>
 			db,
 			"getLinks",
 			Schema.Array(Schema.Struct({ source: Flow, target: Flow, value: Schema.Number })),
-		).map((link) => ({ label: link.source.ID, values: [link.target.ID, link.value] })),
+		).map((link) => ({
+			label: decoded(link.source.ID),
+			values: [decoded(link.target.ID), link.value],
+		})),
 	);
 
 /** radar: a row for each curve, its value on each axis, in the axes' order. */
 const radar = (db: Db): ChartModel =>
 	chartOf(
 		"radar",
-		ask(db, "getAxes", Schema.Array(Schema.Struct({ label: Schema.String }))).map(
-			(axis) => axis.label,
+		ask(db, "getAxes", Schema.Array(Schema.Struct({ label: Schema.String }))).map((axis) =>
+			decoded(axis.label),
 		),
 		ask(
 			db,
 			"getCurves",
 			Schema.Array(Schema.Struct({ label: Schema.String, entries: Schema.Array(Schema.Number) })),
-		).map((curve) => ({ label: curve.label, values: curve.entries })),
+		).map((curve) => ({ label: decoded(curve.label), values: curve.entries })),
 	);
 
 interface Tree {
@@ -167,7 +171,7 @@ const leavesOf = (node: Tree, path: ReadonlyArray<string>): Array<Row> => {
 			: [{ label: path.join(" / "), values: [value] }];
 	}
 
-	return children.flatMap((child) => leavesOf(child, [...path, child.name]));
+	return children.flatMap((child) => leavesOf(child, [...path, decoded(child.name)]));
 };
 
 /** treemap: a row for each leaf, named by its path (`Billing / Webhooks`). Mermaid's root has no name. */
@@ -215,7 +219,7 @@ const packet = (db: Db): ChartModel => {
 	return chartOf(
 		"packet",
 		["first bit", "last bit"],
-		fields.map((field) => ({ label: field.label, values: [field.start, field.end] })),
+		fields.map((field) => ({ label: decoded(field.label), values: [field.start, field.end] })),
 	);
 };
 
@@ -236,8 +240,8 @@ const journey = (db: Db): ChartModel =>
 				}),
 			),
 		).map((task) => ({
-			label: task.task,
-			values: [task.score, task.people.join(", "), task.section],
+			label: decoded(task.task),
+			values: [task.score, task.people.map(decoded).join(", "), decoded(task.section)],
 		})),
 	);
 
@@ -258,7 +262,7 @@ const venn = (db: Db): ChartModel =>
 			),
 		).map((subset) => ({
 			label: subset.sets.join(","),
-			values: [subset.size, subset.label ?? ""],
+			values: [subset.size, decoded(subset.label ?? "")],
 		})),
 	);
 
@@ -286,7 +290,7 @@ const wardley = (db: Db): ChartModel =>
 		["visibility", "evolution"],
 		ask(db, "getWardleyData", Wardley).nodes.flatMap((node) =>
 			node.className === "component"
-				? [{ label: node.label, values: [fraction(node.y), fraction(node.x)] }]
+				? [{ label: decoded(node.label), values: [fraction(node.y), fraction(node.x)] }]
 				: [],
 		),
 	);

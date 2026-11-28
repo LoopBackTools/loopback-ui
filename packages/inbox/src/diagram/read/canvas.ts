@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Types } from "effect";
 import type { Arrow, Box, CanvasModel, Group } from "../model.ts";
-import { ask, Maybe, Text } from "./db.ts";
+import { ask, decoded, Maybe, Text } from "./db.ts";
 import type { Db } from "./db.ts";
 
 /** Mermaid's directions, each as the model says it: top down is `TD`, however the source says it. */
@@ -57,10 +57,13 @@ const outlineOf = (node: Node): string => {
 	return outline;
 };
 
-/** A box with what every type gives one; the rest is added where its type has it. */
+/**
+ * A box with what every type gives one, its name as the person sees it (Mermaid's entity
+ * placeholders decoded); the rest is added where its type has it.
+ */
 const boxOf = (id: string, name: string, outline: string): Types.Mutable<Box> => ({
 	id,
-	name,
+	name: decoded(name),
 	lines: [],
 	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
 	shape: outline,
@@ -84,14 +87,14 @@ const labelled = (id: string, label: string, outline: string): Types.Mutable<Box
 	const box = boxOf(id, name, outline);
 
 	if (rest.length > 0) {
-		box.second = rest.join("<br>");
+		box.second = decoded(rest.join("<br>"));
 	}
 
 	return box;
 };
 
 const groupOf = (id: string, name: string, parent: string | null | undefined): Group => {
-	const group: Types.Mutable<Group> = { id, name };
+	const group: Types.Mutable<Group> = { id, name: decoded(name) };
 
 	if (parent !== undefined && parent !== null) {
 		group.parent = parent;
@@ -126,7 +129,7 @@ const arrowOf = (
 	const arrow: Types.Mutable<Arrow> = { from, to, nth: nth(from, to), stroke, kind };
 
 	if (label !== undefined && label !== null && label !== "") {
-		arrow.label = label;
+		arrow.label = decoded(label);
 	}
 
 	return arrow;
@@ -254,7 +257,7 @@ const headOf = (heads: ReadonlyArray<string>, end: (typeof End)["Type"]): string
 
 /** A cardinality beside a class relation's end, quoted as the source writes it, or nothing. */
 const cardinality = (title: string | null | undefined): string | undefined =>
-	title === undefined || title === null || title === "none" ? undefined : `"${title}"`;
+	title === undefined || title === null || title === "none" ? undefined : `"${decoded(title)}"`;
 
 /** classDiagram: classes, their namespaces as groups, their relations as arrows. */
 const classes = (db: Db): CanvasModel => {
@@ -297,10 +300,10 @@ const classes = (db: Db): CanvasModel => {
 			const box = boxOf(node.id, entry.label, outlineOf(node));
 			const [annotation] = entry.annotations;
 
-			box.lines = [...entry.members, ...entry.methods].map(memberLine);
+			box.lines = [...entry.members, ...entry.methods].map((member) => decoded(memberLine(member)));
 
 			if (annotation !== undefined) {
-				box.kind = annotation;
+				box.kind = decoded(annotation);
 			}
 
 			return [placed(box, node.parentId)];
@@ -397,7 +400,7 @@ const states = (db: Db): CanvasModel => {
 
 			const box = boxOf(node.id, node.label ?? node.id, outlineOf(node));
 
-			box.lines = node.description ?? [];
+			box.lines = (node.description ?? []).map(decoded);
 
 			return [placed(box, parentOf(node.id))];
 		}),
@@ -500,16 +503,20 @@ const entities = (db: Db): CanvasModel => {
 			);
 
 			box.lines = entity.attributes.map((attribute) =>
-				[
-					attribute.type,
-					attribute.name,
-					attribute.keys.length === 0 ? undefined : attribute.keys.join(", "),
-					attribute.comment === undefined || attribute.comment === null || attribute.comment === ""
-						? undefined
-						: `"${attribute.comment}"`,
-				]
-					.filter((part) => part !== undefined)
-					.join(" "),
+				decoded(
+					[
+						attribute.type,
+						attribute.name,
+						attribute.keys.length === 0 ? undefined : attribute.keys.join(", "),
+						attribute.comment === undefined ||
+						attribute.comment === null ||
+						attribute.comment === ""
+							? undefined
+							: `"${attribute.comment}"`,
+					]
+						.filter((part) => part !== undefined)
+						.join(" "),
+				),
 			);
 
 			return [
@@ -663,11 +670,11 @@ const c4 = (db: Db): CanvasModel => {
 			}
 
 			if (description !== "") {
-				box.second = description;
+				box.second = decoded(description);
 			}
 
 			if (technology !== "") {
-				box.lines = [technology];
+				box.lines = [decoded(technology)];
 			}
 
 			if (group !== undefined) {

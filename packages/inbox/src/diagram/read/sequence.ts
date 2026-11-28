@@ -1,7 +1,7 @@
 import { Predicate, Schema } from "effect";
 import type { Types } from "effect";
 import type { SequenceModel, SequenceRow } from "../model.ts";
-import { ask, Maybe } from "./db.ts";
+import { ask, decoded, Maybe } from "./db.ts";
 import type { Db } from "./db.ts";
 
 /**
@@ -98,7 +98,7 @@ const textOf = (message: Message): string => {
 		throw new Error(`Mermaid listed a row of line type ${message.type} with no text.`);
 	}
 
-	return message.message;
+	return decoded(message.message);
 };
 
 /** A message's or a note's participant, which every one names. */
@@ -199,14 +199,14 @@ export const readSequence = (db: Db): SequenceModel => {
 				actor.description !== null &&
 				actor.description !== id
 			) {
-				column.alias = actor.description;
+				column.alias = decoded(actor.description);
 			}
 
 			return column;
 		}),
 		rows,
 		boxes: ask(db, "getBoxes", Boxes).map((box) => ({
-			name: box.name ?? "",
+			name: decoded(box.name ?? ""),
 			columns: box.actorKeys,
 		})),
 	};

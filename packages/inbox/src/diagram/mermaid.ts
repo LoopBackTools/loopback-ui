@@ -3,7 +3,7 @@ import type { Mermaid, MermaidConfig } from "mermaid";
 import type { DiagramModel } from "./model.ts";
 import { readCanvas } from "./read/canvas.ts";
 import { readChart } from "./read/charts.ts";
-import { isDb } from "./read/db.ts";
+import { DRAWN, isDb, isRefused } from "./read/db.ts";
 import { readGantt } from "./read/gantt.ts";
 import { readSequence } from "./read/sequence.ts";
 import { familyOf } from "./types.ts";
@@ -262,12 +262,6 @@ const Refusal = Schema.Struct({
 	hash: Schema.optional(Schema.Struct({ loc: Schema.Struct({ first_line: Schema.Number }) })),
 });
 
-/**
- * A source parsed by Mermaid's own parser, and `copy` run on the parsed diagram in the same turn of
- * the queue, before any other call: a db is Mermaid's own state, so what an editor reads from it is
- * copied out before the next call can change it. A source Mermaid refuses answers `ok: false`, with
- * the line it names. A `copy` that throws fails the call.
- */
 /** Mermaid's refusal of a source, as `Parsed` answers it: the line it names, and its message. */
 const refusalOf = (cause: unknown): Parsed<never> => {
 	const refusal = Schema.decodeUnknownOption(Refusal)(cause);
@@ -285,6 +279,12 @@ const refusalOf = (cause: unknown): Parsed<never> => {
 	};
 };
 
+/**
+ * A source parsed by Mermaid's own parser, and `copy` run on the parsed diagram in the same turn of
+ * the queue, before any other call: a db is Mermaid's own state, so what an editor reads from it is
+ * copied out before the next call can change it. A source Mermaid refuses answers `ok: false`, with
+ * the line it names. A `copy` that throws fails the call.
+ */
 export const parsed = <A>(source: string, copy: (diagram: Diagram) => A): Promise<Parsed<A>> =>
 	queued(async (loaded): Promise<Parsed<A>> => {
 		let diagram: Diagram;
@@ -326,21 +326,24 @@ const familyModelOf = (diagram: Diagram, source: string): DiagramModel => {
 };
 
 /**
- * A parsed diagram's model. Where one of Mermaid's own db methods fails (`Refused`, a gantt's dates
- * among them), Mermaid has refused the diagram after all: its drawing fails the same way, so the
- * answer is Mermaid's refusal, with its message, as a parse error's is. Where the reader can't
- * model it, the model is its source alone: Mermaid parsed it, so it is drawn, and edited in the
- * source panel. A reader fails only on what it won't guess at (a gantt's `vert` marker, a quadrant
- * point its statement names otherwise than Mermaid does), on a Mermaid that changed, or on a bug of
- * its own. So that failure is reported, as the inbox reports what it catches, and the corpus tests
- * fail on it: each corpus source reads into its own family.
+ * A parsed diagram's model.
+ *
+ * Where a db method Mermaid's own drawing of the type calls fails (`DRAWN`; a gantt's `getTasks` on a
+ * date it can't read), the drawing fails with it: Mermaid has refused the diagram after all, and the
+ * answer is its refusal, with its message, as a parse error's is.
+ *
+ * Any other failure is the reader's own, on a source Mermaid draws: what a reader won't guess at (a
+ * gantt's `vert` marker, a quadrant point its statement names otherwise than Mermaid does), a method
+ * only the reader calls, a Mermaid that changed, or a bug. The model is then the source alone,
+ * edited in the source panel, and the failure is reported, as the inbox reports what it catches.
+ * The corpus tests fail on it: each corpus source reads into its own family.
  */
 const modelOf = (diagram: Diagram, source: string): Parsed<DiagramModel> => {
 	try {
 		return { ok: true, type: diagram.type, value: familyModelOf(diagram, source) };
 	} catch (error) {
-		if (Predicate.isTagged(error, "Refused")) {
-			return refusalOf(Predicate.hasProperty(error, "cause") ? error.cause : error);
+		if (isRefused(error) && DRAWN.get(diagram.type)?.has(error.method) === true) {
+			return refusalOf(error.cause);
 		}
 
 		// oxlint-disable-next-line no-console -- the inbox has no log helper, and the error goes as is

@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { read, render } from "../src/diagram/mermaid.ts";
+import { loadMermaid, read, render } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
 import { readCanvas } from "../src/diagram/read/canvas.ts";
 import { readChart } from "../src/diagram/read/charts.ts";
+import { DRAWN } from "../src/diagram/read/db.ts";
 import { readGantt } from "../src/diagram/read/gantt.ts";
 import { readSequence } from "../src/diagram/read/sequence.ts";
 import type {
@@ -15,6 +17,7 @@ import type {
 	DiagramModel,
 	GanttModel,
 	SequenceModel,
+	SequenceRow,
 } from "../src/diagram/model.ts";
 import { DIAGRAM_TYPES, familyOf } from "../src/diagram/types.ts";
 
@@ -150,6 +153,33 @@ describe("reading the corpus", () => {
 		}
 	});
 
+	it("reads a diagram whose reader-only db method fails as its source alone, reported once", async () => {
+		// er's drawing reads Mermaid's layout data alone (`getData`); `getEntities` is the reader's. A
+		// failure there is no refusal by Mermaid, which draws the diagram.
+		const text = source("er.mmd");
+		const loaded = await loadMermaid();
+		const parsedDb: unknown = (await loaded.mermaidAPI.getDiagramFromText(text)).db;
+		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const entities = vi
+			.spyOn(Object.getPrototypeOf(parsedDb), "getEntities")
+			.mockImplementation(() => {
+				throw new Error("No entities.");
+			});
+
+		try {
+			expect(await read(text)).toEqual({
+				ok: true,
+				type: "er",
+				value: { family: "source", type: "er" },
+			});
+			expect(reported).toHaveBeenCalledTimes(1);
+		} finally {
+			entities.mockRestore();
+			reported.mockRestore();
+		}
+	});
+
 	it("reports nothing for a diagram its reader models", async () => {
 		const reported = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -215,6 +245,84 @@ describe("a db method that fails after Mermaid's parse", () => {
 
 		expect(error).toBeInstanceOf(Error);
 		expect(Predicate.isTagged(error, "Refused")).toBe(false);
+	});
+});
+
+/** Mermaid 12.3.0's own code, by the source file each section of its chunks was built from. */
+const mermaidCode = (): ReadonlyMap<string, string> => {
+	const chunks = join(
+		dirname(createRequire(import.meta.url).resolve("mermaid")),
+		"chunks",
+		"mermaid.core",
+	);
+
+	const sections = new Map<string, string>();
+
+	for (const file of readdirSync(chunks).filter((name) => name.endsWith(".mjs"))) {
+		const parts = readFileSync(join(chunks, file), "utf8").split(/^\/\/ (src\/\S+)$/m);
+
+		for (let at = 1; at < parts.length; at += 2) {
+			const path = parts[at] ?? "";
+
+			sections.set(path, `${sections.get(path) ?? ""}${parts[at + 1] ?? ""}`);
+		}
+	}
+
+	return sections;
+};
+
+/** The renderer that draws each type with a reader, in Mermaid 12.3.0's sources. */
+const RENDERERS = new Map([
+	["flowchart-v2", "src/diagrams/flowchart/flowRenderer-v3-unified.ts"],
+	["flowchart-elk", "src/diagrams/flowchart/flowRenderer-v3-unified.ts"],
+	["swimlane", "src/diagrams/flowchart/flowRenderer-v3-unified.ts"],
+	["classDiagram", "src/diagrams/class/classRenderer-v3-unified.ts"],
+	["stateDiagram", "src/diagrams/state/stateRenderer-v3-unified.ts"],
+	["er", "src/diagrams/er/erRenderer-unified.ts"],
+	["architecture", "src/diagrams/architecture/architectureRenderer.ts"],
+	["c4", "src/diagrams/c4/c4Renderer.ts"],
+	["sequence", "src/diagrams/sequence/sequenceRenderer.ts"],
+	["gantt", "src/diagrams/gantt/ganttRenderer.js"],
+	["pie", "src/diagrams/pie/pieRenderer.ts"],
+	["xychart", "src/diagrams/xychart/xychartRenderer.ts"],
+	["quadrantChart", "src/diagrams/quadrant-chart/quadrantRenderer.ts"],
+	["sankey", "src/diagrams/sankey/sankeyRenderer.ts"],
+	["radar", "src/diagrams/radar/renderer.ts"],
+	["treemap", "src/diagrams/treemap/renderer.ts"],
+	["packet", "src/diagrams/packet/renderer.ts"],
+	["journey", "src/diagrams/user-journey/journeyRenderer.ts"],
+	["venn", "src/diagrams/venn/vennRenderer.ts"],
+	["wardley", "src/diagrams/wardley/wardleyRenderer.ts"],
+]);
+
+describe("the db methods Mermaid's drawing calls", () => {
+	const code = mermaidCode();
+
+	/** The code of the renderer that draws a type. */
+	const drawing = (type: string): string => {
+		const found = code.get(RENDERERS.get(type) ?? "");
+
+		if (found === undefined) {
+			throw new Error(`No renderer of ${type} in Mermaid's code.`);
+		}
+
+		return found;
+	};
+
+	it("are listed for every type with a reader", () => {
+		expect([...DRAWN.keys()].sort()).toEqual(
+			Object.entries(DIAGRAM_TYPES)
+				.flatMap(([type, family]) => (family === "source" ? [] : [type]))
+				.sort(),
+		);
+	});
+
+	it.each([...DRAWN])("are each called by Mermaid's drawing of %s", (type, methods) => {
+		expect([...methods].filter((method) => !drawing(type).includes(`.${method}(`))).toEqual([]);
+	});
+
+	it("leave out er's getEntities, which only the reader calls", () => {
+		expect(drawing("er").includes(".getEntities(")).toBe(false);
 	});
 });
 
@@ -1156,6 +1264,243 @@ describe("a chart", () => {
 		]);
 
 		expect(second.rows).toEqual([{ label: "Dead-lettered", values: [4] }]);
+	});
+});
+
+/** A label with a double quote, a `#` and a `;` in it, each written as the entity Mermaid reads. */
+const SAID = "say #quot;hi#quot; #35;1#59; ok";
+const SEEN = 'say "hi" #1; ok';
+
+/** The same without a double quote, where the source can't hold one even as an entity. */
+const NAMED = "n #35;1#59; ok";
+const NAME = "n #1; ok";
+
+const box = (model: DiagramModel, id: string) =>
+	model.family === "canvas" ? model.boxes.find((each) => each.id === id) : undefined;
+
+const arrow = (model: DiagramModel) => (model.family === "canvas" ? model.arrows[0] : undefined);
+const group = (model: DiagramModel) => (model.family === "canvas" ? model.groups[0] : undefined);
+const row = (model: DiagramModel) => (model.family === "sequence" ? model.rows[0] : undefined);
+
+const cells = (model: DiagramModel) =>
+	model.family === "chart"
+		? [...model.columns, ...model.rows.flatMap((each) => [each.label, ...each.values])]
+		: [];
+
+/** What a case reads out of a model: a text, a number, a row, or a list of them. */
+type Read = string | number | undefined | SequenceRow | ReadonlyArray<Read>;
+
+const ENTITIES: ReadonlyArray<
+	readonly [name: string, source: string, read: (model: DiagramModel) => Read, seen: Read]
+> = [
+	[
+		"a flowchart box's name",
+		`flowchart LR\n  a["${SAID}"] --> b`,
+		(model) => box(model, "a")?.name,
+		SEEN,
+	],
+	[
+		"a flowchart box's second line",
+		`flowchart LR\n  a["A<br>${SAID}"]`,
+		(model) => box(model, "a")?.second,
+		SEEN,
+	],
+	[
+		"a flowchart arrow's label",
+		`flowchart LR\n  a -->|${SAID}| b`,
+		(model) => arrow(model)?.label,
+		SEEN,
+	],
+	[
+		"a flowchart group's name",
+		`flowchart LR\n  subgraph s ["${SAID}"]\n    a\n  end`,
+		(model) => group(model)?.name,
+		SEEN,
+	],
+	["a class's name", `classDiagram\n  class A["${SAID}"]`, (model) => box(model, "A")?.name, SEEN],
+	[
+		"a class's member",
+		`classDiagram\n  class A {\n    +String ${NAMED}\n  }`,
+		(model) => box(model, "A")?.lines,
+		[`+String ${NAME}`],
+	],
+	[
+		"a class relation's label",
+		`classDiagram\n  A --> B : ${SAID}`,
+		(model) => arrow(model)?.label,
+		SEEN,
+	],
+	[
+		"a class relation's cardinality",
+		`classDiagram\n  A "${NAMED}" --> B`,
+		(model) => arrow(model)?.kind,
+		`"${NAME}" -->`,
+	],
+	[
+		"a state's description",
+		`stateDiagram-v2\n  A : ${SAID}`,
+		(model) => box(model, "A")?.name,
+		SEEN,
+	],
+	[
+		"a state's transition",
+		`stateDiagram-v2\n  A --> B : ${SAID}`,
+		(model) => arrow(model)?.label,
+		SEEN,
+	],
+	[
+		"an er entity's alias",
+		`erDiagram\n  p["${NAMED}"] {\n    string x\n  }`,
+		(model) => box(model, "p")?.name,
+		NAME,
+	],
+	[
+		"an er attribute's comment",
+		`erDiagram\n  p {\n    string x "${NAMED}"\n  }`,
+		(model) => box(model, "p")?.lines,
+		[`string x "${NAME}"`],
+	],
+	[
+		"an er relationship's role",
+		`erDiagram\n  A ||--o{ B : "${NAMED}"`,
+		(model) => arrow(model)?.label,
+		NAME,
+	],
+	[
+		"an architecture service's title",
+		`architecture-beta\n  service a(server)[${NAMED}]`,
+		(model) => box(model, "a")?.name,
+		NAME,
+	],
+	[
+		"an architecture group's title",
+		`architecture-beta\n  group g(cloud)[${NAMED}]\n  service a(server)[A] in g`,
+		(model) => group(model)?.name,
+		NAME,
+	],
+	[
+		"an architecture edge's title",
+		`architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R -[${NAMED}]- L:b`,
+		(model) => arrow(model)?.label,
+		NAME,
+	],
+	[
+		"a c4 element's label and description",
+		`C4Context\n  Person(a, "${SAID}", "${SAID}")`,
+		(model) => [box(model, "a")?.name, box(model, "a")?.second],
+		[SEEN, SEEN],
+	],
+	[
+		"a c4 relation's label",
+		`C4Context\n  Person(a, "A")\n  System(b, "B")\n  Rel(a, b, "${SAID}")`,
+		(model) => arrow(model)?.label,
+		SEEN,
+	],
+	[
+		"a c4 boundary's label",
+		`C4Context\n  Boundary(x, "${SAID}") {\n    System(b, "B")\n  }`,
+		(model) => group(model)?.name,
+		SEEN,
+	],
+	[
+		"a message's text",
+		`sequenceDiagram\n  A->>B: ${SAID}`,
+		(model) => row(model),
+		{ kind: "message", from: "A", to: "B", text: SEEN, arrow: "->>" },
+	],
+	[
+		"a participant's alias",
+		`sequenceDiagram\n  participant A as ${NAMED}`,
+		(model) => (model.family === "sequence" ? model.columns[0]?.alias : undefined),
+		NAME,
+	],
+	[
+		"a note's text",
+		`sequenceDiagram\n  participant A\n  Note over A: ${SAID}`,
+		(model) => (row(model)?.kind === "note" ? row(model) : undefined),
+		{ kind: "note", over: ["A"], placement: "over", text: SEEN },
+	],
+	[
+		"a block's text",
+		`sequenceDiagram\n  loop ${SAID}\n    A->>B: x\n  end`,
+		(model) => row(model),
+		{ kind: "open", block: "loop", text: SEEN },
+	],
+	[
+		"a box's name",
+		`sequenceDiagram\n  box ${NAMED}\n    participant A\n  end`,
+		(model) => (model.family === "sequence" ? model.boxes[0]?.name : undefined),
+		NAME,
+	],
+	[
+		"a gantt task's name",
+		`gantt\n  dateFormat YYYY-MM-DD\n  ${SAID} :t1, 2026-12-01, 1d`,
+		(model) => (model.family === "gantt" ? model.sections[0]?.tasks[0]?.name : undefined),
+		SEEN,
+	],
+	[
+		"a gantt section's name",
+		`gantt\n  dateFormat YYYY-MM-DD\n  section ${SAID}\n  x :t1, 2026-12-01, 1d`,
+		(model) =>
+			model.family === "gantt"
+				? model.sections.map((each) => [each.name, each.tasks.length])
+				: undefined,
+		[[SEEN, 1]],
+	],
+	["a pie slice's label", `pie\n  "${SAID}" : 1`, cells, ["value", SEEN, 1]],
+	[
+		"an xychart's category and series",
+		`xychart-beta\n  x-axis ["${SAID}", b]\n  bar "${SAID}" [1, 2]`,
+		cells,
+		["type", SEEN, "b", SEEN, "bar", 1, 2],
+	],
+	[
+		"a quadrant point's name",
+		`quadrantChart\n  "${NAMED}": [0.3, 0.6]`,
+		cells,
+		["x", "y", NAME, 0.3, 0.6],
+	],
+	[
+		"a radar's axis and curve",
+		`radar-beta\n  axis a["${SAID}"], b["B"], c["C"]\n  curve x["${SAID}"]{1, 2, 3}`,
+		cells,
+		[SEEN, "B", "C", SEEN, 1, 2, 3],
+	],
+	[
+		"a treemap's path",
+		`treemap-beta\n"${SAID}"\n    "${SAID}": 5`,
+		cells,
+		["value", `${SEEN} / ${SEEN}`, 5],
+	],
+	[
+		"a packet field's label",
+		`packet\n  0-15: "${SAID}"`,
+		cells,
+		["first bit", "last bit", SEEN, 0, 15],
+	],
+	[
+		"a journey's task, people and section",
+		`journey\n  section ${SAID}\n    ${SAID}: 3: ${NAMED}`,
+		cells,
+		["score", "people", "section", SEEN, 3, NAME, SEEN],
+	],
+	[
+		"a venn set's label",
+		`venn-beta\n  set A["${SAID}"]: 10`,
+		cells,
+		["size", "label", "A", 10, SEEN],
+	],
+];
+
+describe("an entity in a label", () => {
+	it.each(ENTITIES)("reads as its character in %s", async (_name, text, pick, seen) => {
+		expect(pick(await modelOf(text))).toEqual(seen);
+	});
+
+	it("reads a named or numeric reference as the drawing shows it, and one that names none as written", async () => {
+		expect(
+			(await chart('pie\n  "#hearts; #9829; #amp; #nosuchname; #x41;" : 1')).rows[0]?.label,
+		).toBe("♥ ♥ & &nosuchname; &x41;");
 	});
 });
 

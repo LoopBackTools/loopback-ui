@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Types } from "effect";
 import type { GanttModel, GanttTask } from "../model.ts";
-import { ask, Maybe } from "./db.ts";
+import { ask, decoded, Maybe } from "./db.ts";
 import type { Db } from "./db.ts";
 
 const Tasks = Schema.Array(
@@ -76,7 +76,7 @@ const isoOf = (date: Date, withTime: boolean): string => {
 const taskOf = (task: Task, withTime: boolean): GanttTask => {
 	const read: Types.Mutable<GanttTask> = {
 		id: task.id,
-		name: task.task.trim(),
+		name: decoded(task.task.trim()),
 		start: isoOf(task.startTime, withTime),
 		end: isoOf(task.endTime, withTime),
 		tags: TAGS.filter((tag) => task[tag] === true),
@@ -151,7 +151,10 @@ export const readGantt = (db: Db): GanttModel => {
 		family: "gantt",
 		dateFormat,
 		excludes: ask(db, "getExcludes", Schema.Array(Schema.String)),
-		sections: before.length === 0 ? listed : [{ name: "", tasks: before }, ...listed],
+		// Sections are matched to their tasks by the names Mermaid keeps, and named as the person sees them.
+		sections: [...(before.length === 0 ? [] : [{ name: "", tasks: before }]), ...listed].map(
+			(section) => ({ name: decoded(section.name), tasks: section.tasks }),
+		),
 	};
 
 	if (axisFormat !== undefined && axisFormat !== null && axisFormat !== "") {
