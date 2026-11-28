@@ -128,8 +128,10 @@ describe("the tab", () => {
 });
 
 describe("notifications", () => {
-	it("tells a person looking elsewhere of a new ask, and opens it when they click", () => {
+	it("tells a person looking elsewhere of a new ask, and opens it when they click, bringing the page to them", () => {
 		looking(false);
+		// jsdom has no window to bring forward, and says so on stderr unless the call is stood in for.
+		const focused = vi.spyOn(window, "focus").mockImplementation(() => undefined);
 		const open = vi.fn<(ask: AskRef) => void>();
 		const { rerender } = render(<Attention inbox={live(ask("q1", "First?"))} open={open} />);
 		expect(Shown.made).toEqual([]);
@@ -145,6 +147,7 @@ describe("notifications", () => {
 			listener();
 		}
 
+		expect(focused).toHaveBeenCalledOnce();
 		expect(open).toHaveBeenCalledWith({ id: "q2", owner: "person-1" });
 		expect(note?.closed).toBe(true);
 	});

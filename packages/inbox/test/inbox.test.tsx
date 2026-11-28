@@ -158,10 +158,24 @@ describe("an inbox inside a host's app", () => {
 		expect(window.location.hash).toBe("");
 
 		nav.onSelect.mockClear();
+		// Whether the inbox left the click to the browser, read once it had it, then cancelled, as jsdom
+		// can't open a tab and says so on stderr when asked to.
+		let leftToBrowser: boolean | undefined;
+
+		document.addEventListener(
+			"click",
+			(event) => {
+				leftToBrowser = !event.defaultPrevented;
+				event.preventDefault();
+			},
+			{ once: true },
+		);
+
 		await user.keyboard("{Control>}");
 		await user.click(row);
 		await user.keyboard("{/Control}");
 		expect(nav.onSelect).not.toHaveBeenCalled();
+		expect(leftToBrowser).toBe(true);
 	});
 
 	it("moves on through the host once an ask is answered", async () => {
