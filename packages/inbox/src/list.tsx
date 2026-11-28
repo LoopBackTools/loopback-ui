@@ -241,7 +241,7 @@ function Row({
 			</span>
 			<span className="flex min-w-0 flex-1 flex-col gap-1.5">
 				<span
-					className={`text-[17px] leading-[25px] ${
+					className={`line-clamp-3 text-[17px] leading-[25px] [overflow-wrap:anywhere] ${
 						closed && !selected ? "text-(--loopback-body)" : "text-kumo-default"
 					} ${ask.status === "awaiting_human" ? "font-semibold" : ""}`}
 				>

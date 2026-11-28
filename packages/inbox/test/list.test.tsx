@@ -42,6 +42,21 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+describe("a row's headline", () => {
+	it("is three lines at most, any ask's, breaking inside a word too long for the row", () => {
+		const long = {
+			...ask("long", "awaiting_human"),
+			prompt: { questions: [{ question: `${"Which ".repeat(40)}one?` }] },
+		};
+
+		render(<List inbox={inbox([long], [])} selected={null} />, { wrapper: Host });
+		expect(screen.getByText(`${"Which ".repeat(40)}one?`)).toHaveClass(
+			"line-clamp-3",
+			"[overflow-wrap:anywhere]",
+		);
+	});
+});
+
 /** A Phosphor icon's path, as it draws in the weight given. */
 const pathOf = (icon: ReturnType<typeof render>) =>
 	icon.container.querySelector("svg path:last-of-type")?.getAttribute("d");

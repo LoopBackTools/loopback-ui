@@ -434,6 +434,44 @@ export interface Fixtures {
  * no one, the webhook retries review with Design, and the staging deploy is his Claude Code's own
  * permission prompt, which Share offers only for others to see.
  */
+/** A pipeline Claude Code runs through 1Password's `op run`, as orbit-one's asked. */
+const LONG_PIPE =
+	"op run --env-file=.env.production -- pnpm --filter @orbit/api exec wrangler d1 execute orbit-prod --remote --command \"SELECT id, email, created_at FROM users WHERE created_at > '2026-11-01' ORDER BY created_at DESC\" | tail -n 40 | cut -d'|' -f2-4";
+
+/** A command past 400 characters. */
+const LONG_400 =
+	"cd /Users/sam/code/orbit-one && op run --env-file=.env.production -- node scripts/backfill.ts --from 2026-01-01 --to 2026-11-28 --batch-size 500 --concurrency 4 --tables users,sessions,devices,readings,alerts,firmware_versions --dry-run=false --log-level debug --retry-failed 3 --report-to /tmp/orbit-backfill-report.json 2>&1 | tee /tmp/orbit-backfill.log | grep -E 'ERROR|WARN|done' | tail -n 100 | cut -c1-200";
+
+/** Sam's Claude Code in orbit-one asking to run `command`, `minutes` ago, worded as the server words it. */
+const longCommandPrompt = (
+	id: string,
+	minutes: number,
+	command: string,
+): Fixtures["open"][number] => ({
+	id,
+	kind: "question",
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "orbit-one",
+	client: CLIENT,
+	owner: ME.id,
+	...own(UNSHARED, true),
+	thread: [],
+	createdAt: ago(minutes),
+	updatedAt: ago(minutes),
+	prompt: {
+		questions: [
+			{ question: `Run "${command}"?`, options: [{ label: "Allow" }, { label: "Deny" }] },
+		],
+	},
+	permission: {
+		tool: "Bash",
+		input: JSON.stringify({ command, description: "Read the newest sign-ups from production." }),
+		cwd: "/Users/sam/code/orbit-one",
+	},
+});
+
 export const fixtures = (): Fixtures => ({
 	people: TEAM,
 	groups: GROUPS,
@@ -563,6 +601,10 @@ export const fixtures = (): Fixtures => ({
 				cwd: "/Users/sam/code/billing-api",
 			},
 		},
+		// Long commands as a title, as an inbox drew them (2026-11-28): a pipeline through 1Password's
+		// `op run`, and one past 400 characters.
+		longCommandPrompt("q-long-pipe", 3, LONG_PIPE),
+		longCommandPrompt("q-long-400", 4, LONG_400),
 		// Asked back, and answered with a change: the agent's answer and the new choice it added.
 		{
 			id: "q-retention",
