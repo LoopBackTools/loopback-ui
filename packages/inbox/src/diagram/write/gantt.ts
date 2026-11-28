@@ -1,5 +1,5 @@
 import type { GanttTask } from "../model.ts";
-import { entities, Unwritable, splice } from "./list-text.ts";
+import { entities, nameEntities, Unwritable, splice } from "./list-text.ts";
 
 /** What a gantt statement declares: a section's heading, or a task, with the `dateFormat` its dates are printed in. */
 export type GanttDeclared =
@@ -113,15 +113,9 @@ export const writeStatement = (declared: GanttDeclared, indent: string): string 
 
 	const { task, dateFormat } = declared;
 
-	if (/[:\n]/.test(task.name)) {
-		throw new Unwritable(
-			`The task name ${JSON.stringify(task.name)} can't hold a colon or a line break.`,
-		);
-	}
-
 	const fields = [...task.tags, task.id, startOf(task, dateFormat), endOf(task, dateFormat)];
 
-	return `${indent}${entities(task.name)} :${fields.join(", ")}`;
+	return `${indent}${nameEntities(task.name)} :${fields.join(", ")}`;
 };
 
 const TAGS = new Set(["done", "active", "crit", "milestone"]);
@@ -161,14 +155,10 @@ export const editStatement = (
 	const edits: Array<{ from: number; to: number; text: string }> = [];
 
 	if (was.task.name !== now.task.name) {
-		if (/[:\n]/.test(now.task.name)) {
-			return null;
-		}
-
 		const head = /^\s*/.exec(text)?.[0].length ?? 0;
 		const name = text.slice(head, colon);
 
-		edits.push({ from: head, to: head + name.trimEnd().length, text: entities(now.task.name) });
+		edits.push({ from: head, to: head + name.trimEnd().length, text: nameEntities(now.task.name) });
 	}
 
 	// The fields after the colon, each with the span of its own text.

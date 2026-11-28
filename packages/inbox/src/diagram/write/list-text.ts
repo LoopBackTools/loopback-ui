@@ -22,14 +22,33 @@ export const entities = (text: string): string =>
 export const decoded = (text: string): string =>
 	text.replaceAll(/ﬂ°°(\d+)¶ß/g, (_, code: string) => String.fromCodePoint(Number(code)));
 
-/** A label in double quotes, which Mermaid's quoted labels can't hold inside, nor across lines. */
-export const quoted = (label: string): string => {
-	if (label.includes('"') || /[\r\n]/.test(label)) {
-		throw new Unwritable(`The label ${JSON.stringify(label)} can't go inside double quotes.`);
+/**
+ * A label in double quotes. A double quote inside goes as the entity `#34;`, which Mermaid reads
+ * back (decoded, the quote). A quadrant chart can't take it: its points are read from the
+ * statements' own text, which names the point as written. A line break can't go in a quoted label.
+ */
+export const quoted = (label: string, type?: string): string => {
+	if (/[\r\n]/.test(label)) {
+		throw new Unwritable(
+			`The label ${JSON.stringify(label)} holds a line break, which a quoted label can't.`,
+		);
+	}
+
+	if (label.includes('"')) {
+		if (type === "quadrantChart") {
+			throw new Unwritable(
+				`A quadrantChart point's name can't hold a double quote (${JSON.stringify(label)}): Mermaid's reader of the point takes the name as written, not as an entity.`,
+			);
+		}
+
+		return `"${label.replaceAll('"', "#34;")}"`;
 	}
 
 	return `"${label}"`;
 };
+
+/** A task's or a journey step's name: as other text, and a colon (which ends the name) as `#58;`. */
+export const nameEntities = (name: string): string => entities(name).replaceAll(":", "#58;");
 
 /** A field of a comma separated line, quoted where it holds a comma, a quote or padding. */
 export const csv = (field: string): string =>

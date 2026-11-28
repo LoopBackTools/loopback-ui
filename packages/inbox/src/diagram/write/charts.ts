@@ -1,5 +1,5 @@
 import type { ChartModel } from "../model.ts";
-import { csv, digits, entities, quoted, Unwritable, splice } from "./list-text.ts";
+import { csv, digits, entities, nameEntities, quoted, Unwritable, splice } from "./list-text.ts";
 import type { Span } from "./list-text.ts";
 
 export type ChartRow = ChartModel["rows"][number];
@@ -59,7 +59,7 @@ const row = (declared: ChartDeclared): string => {
 		}
 
 		case "quadrantChart":
-			return `${quoted(label)}: [${digits(at(declared, 0))}, ${digits(at(declared, 1))}]`;
+			return `${quoted(label, "quadrantChart")}: [${digits(at(declared, 0))}, ${digits(at(declared, 1))}]`;
 		case "sankey":
 			return `${csv(label)},${csv(text(declared, 0))},${digits(at(declared, 1))}`;
 		case "radar":
@@ -74,13 +74,9 @@ const row = (declared: ChartDeclared): string => {
 		}
 
 		case "journey": {
-			if (/[:\n]/.test(label)) {
-				throw new Unwritable(`A journey task's name can't hold a colon: ${JSON.stringify(label)}.`);
-			}
-
 			const people = text(declared, 1);
 
-			return `${entities(label)}: ${digits(at(declared, 0))}:${people === "" ? "" : ` ${entities(people)}`}`;
+			return `${nameEntities(label)}: ${digits(at(declared, 0))}:${people === "" ? "" : ` ${entities(people)}`}`;
 		}
 
 		case "venn": {
@@ -221,9 +217,10 @@ const locate = (type: string, source: string): Located | null => {
 		}
 
 		case "packet": {
-			const found = /^\s*(?<first>\d+)(?:\s*-\s*(?<last>\d+))?\s*:\s*(?<label>"[^"]*")/d.exec(
-				source,
-			);
+			const found =
+				/^\s*(?<plus>\+)?(?<first>\d+)(?:\s*-\s*(?<last>\d+))?\s*:\s*(?<label>"[^"]*")/d.exec(
+					source,
+				);
 
 			if (found === null) {
 				return null;
@@ -231,7 +228,10 @@ const locate = (type: string, source: string): Located | null => {
 
 			const [first, last, label] = spansOf(found, "first", "last", "label");
 
-			return { label: label ?? null, values: [first ?? null, last ?? first ?? null] };
+			// A field by its length (`+8`) has no first bit of its own to edit.
+			return found.groups?.["plus"] === undefined
+				? { label: label ?? null, values: [first ?? null, last ?? first ?? null] }
+				: { label: label ?? null, values: [null, null] };
 		}
 
 		case "journey": {
@@ -359,11 +359,11 @@ const labelText = (type: string, label: string, fresh: boolean | undefined): str
 			case "sankey":
 				return csv(label);
 			case "journey":
-				return entities(label);
+				return nameEntities(label);
 			case "venn":
 				return label;
 			default:
-				return quoted(label);
+				return quoted(label, type);
 		}
 	})();
 

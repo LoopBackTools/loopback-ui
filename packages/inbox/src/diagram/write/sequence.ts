@@ -68,6 +68,12 @@ export const writeStatement = (declared: SequenceDeclared, indent: string): stri
 	}
 };
 
+/** The `wrap:` or `nowrap:` a text starts with, which Mermaid reads out of the text, so the model's text has none. */
+const wrapped = (
+	statement: string,
+	words: { readonly from: number; readonly to: number },
+): string => /^(?:no)?wrap:\s*/i.exec(statement.slice(words.from, words.to))?.[0] ?? "";
+
 const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, String.raw`\$&`);
 
 /**
@@ -118,7 +124,7 @@ export const editStatement = (
 				return null;
 			}
 
-			edits.push({ ...words, text: required(now.text, "message") });
+			edits.push({ ...words, text: wrapped(text, words) + required(now.text, "message") });
 		}
 
 		return splice(text, edits);
@@ -141,7 +147,9 @@ export const editStatement = (
 			...(was.placement === now.placement && was.over.join(",") === now.over.join(",")
 				? []
 				: [{ ...place, text: `${now.placement} ${now.over.join(",")}` }]),
-			...(was.text === now.text ? [] : [{ ...words, text: required(now.text, "note") }]),
+			...(was.text === now.text
+				? []
+				: [{ ...words, text: wrapped(text, words) + required(now.text, "note") }]),
 		]);
 	}
 

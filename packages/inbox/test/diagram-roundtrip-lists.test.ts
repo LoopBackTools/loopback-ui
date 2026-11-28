@@ -336,6 +336,13 @@ const readBack = async (text: string, declared: ReadonlyArray<GanttTask>) => {
 	return declared.map((each) => tasksOf(model).find((found) => found.id === each.id));
 };
 
+const packetRow = (values: ReadonlyArray<number>) => ({
+	kind: "row" as const,
+	type: "packet",
+	columns: ["first bit", "last bit"],
+	row: { label: "a", values },
+});
+
 const appended = (text: string, lines: ReadonlyArray<string>): string =>
 	`${text.replace(/\s*$/, "\n")}${lines.join("\n")}\n`;
 
@@ -575,14 +582,27 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 		);
 	});
 
-	it("refuses a date in a format it can't print, and a name with a colon", () => {
+	it("refuses a date in a format it can't print", () => {
 		const each = task({ id: "x", name: "X", start: "2026-12-10", end: "2026-12-11" });
 
 		expect(() => writeGantt({ kind: "task", task: each, dateFormat: "X" }, "")).toThrow(Unwritable);
+	});
 
-		expect(() =>
-			writeGantt({ kind: "task", task: { ...each, name: "a: b" }, dateFormat: "YYYY-MM-DD" }, ""),
-		).toThrow(Unwritable);
+	it("keeps a colon and a double quote in a task's name", async () => {
+		const each = task({
+			id: "c1",
+			name: 'Plan: the "big" one',
+			start: "2026-12-10",
+			end: "2026-12-12",
+			duration: "2d",
+		});
+
+		const line = writeGantt({ kind: "task", task: each, dateFormat: "YYYY-MM-DD" }, "  ");
+		const model = await ganttOf(`gantt\n  dateFormat YYYY-MM-DD\n${line}\n`);
+
+		expect(tasksOf(model).map((found) => ({ ...found, name: decoded(found.name) }))).toEqual([
+			each,
+		]);
 	});
 });
 
@@ -590,26 +610,52 @@ type Row = ChartModel["rows"][number];
 
 describe("rules 1 and 3: chart statements for new rows", () => {
 	const cases: ReadonlyArray<readonly [string, string, ReadonlyArray<Row>, string]> = [
-		["pie", "pie.mmd", [{ label: "New: one, (two) #1", values: [7.5] }], "  "],
+		[
+			"pie",
+			"pie.mmd",
+			[
+				{ label: "New: one, (two) #1", values: [7.5] },
+				{ label: 'say "hi"', values: [1] },
+			],
+			"  ",
+		],
 		[
 			"xychart",
 			"xychart.mmd",
 			[
 				{ label: "Extra, (x)", values: ["line", 1, 2.5, -3] },
+				{ label: 'a "b" c', values: ["bar", 1, 1, 1] },
 				{ label: "", values: ["bar", 4, 5, 6] },
 			],
 			"  ",
 		],
 		["quadrantChart", "quadrantChart.mmd", [{ label: "Campaign: C, (x)", values: [0.2, 1] }], "  "],
 		["sankey", "sankey.mmd", [{ label: "Dead, letters", values: ['To "q" x', 3] }], ""],
-		["radar", "radar.mmd", [{ label: "Plan: C (x)", values: [2, 2, 2] }], "  "],
-		["treemap", "treemap.mmd", [{ label: "Other / New: leaf, (x)", values: [12.5] }], "    "],
+		[
+			"radar",
+			"radar.mmd",
+			[
+				{ label: "Plan: C (x)", values: [2, 2, 2] },
+				{ label: 'Plan "D"', values: [1, 1, 1] },
+			],
+			"  ",
+		],
+		[
+			"treemap",
+			"treemap.mmd",
+			[
+				{ label: "Other / New: leaf, (x)", values: [12.5] },
+				{ label: 'Other / Say "hi"', values: [1] },
+			],
+			"    ",
+		],
 		[
 			"packet",
 			"packet.mmd",
 			[
 				{ label: "Flags: (x)", values: [64, 64] },
 				{ label: "Pad", values: [65, 80] },
+				{ label: 'Say "hi"', values: [81, 90] },
 			],
 			"  ",
 		],
@@ -618,6 +664,7 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 			"journey.mmd",
 			[
 				{ label: "Pay it", values: [4, "Customer, Stripe", "Checkout"] },
+				{ label: 'Step: one "x"', values: [2, "Me", "Checkout"] },
 				{ label: "Alone", values: [1, "", "Checkout"] },
 			],
 			"    ",
@@ -627,6 +674,7 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 			"venn.mmd",
 			[
 				{ label: "C", values: [5, "Third: (x)"] },
+				{ label: "D", values: [1, 'Say "hi"'] },
 				{ label: "A,C", values: [2, ""] },
 			],
 			"  ",
@@ -636,6 +684,7 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 			"wardley.mmd",
 			[
 				{ label: "Billing: (x)", values: [1, 0] },
+				{ label: 'Say "hi"', values: [0.5, 0.5] },
 				{ label: "Small", values: [0.07, 0.013] },
 			],
 			"  ",
@@ -661,10 +710,22 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 		});
 	}
 
-	it("refuses a label a quoted label can't hold", () => {
+	it("refuses a quadrant point's name with a double quote, naming the type, and a label with a line break", () => {
 		expect(() =>
 			writeChart(
-				{ kind: "row", type: "pie", columns: ["value"], row: { label: 'say "hi"', values: [1] } },
+				{
+					kind: "row",
+					type: "quadrantChart",
+					columns: ["x", "y"],
+					row: { label: 'say "hi"', values: [0.1, 0.2] },
+				},
+				"",
+			),
+		).toThrow(/quadrantChart point's name can't hold a double quote/);
+
+		expect(() =>
+			writeChart(
+				{ kind: "row", type: "pie", columns: ["value"], row: { label: "a\nb", values: [1] } },
 				"",
 			),
 		).toThrow(Unwritable);
@@ -686,10 +747,16 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		"    participant B as Browser",
 		"  end",
 		"  participant W as webhooks",
+		"  link U: Dashboard @ https://example.com",
+		'  links B: {"Repo": "https://example.com/r"}',
+		'  properties B: {"class": "x"}',
+		'  details B: {"a": "b"}',
 		"  U->>+B: Pay",
 		"  activate W",
 		"  B->>W: POST /pay",
 		"  Note right of W: validates",
+		"  W->>U: wrap: a long text",
+		"  W->>U: nowrap: short",
 		"  create participant N as Notifier",
 		"  W-)N: told",
 		"  alt ok",
@@ -857,6 +924,28 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		await check(divider);
 	});
 
+	it("keeps `wrap:` and `nowrap:`, which the model's text has none of, and the link, properties and details lines", async () => {
+		const wrapped = await edit(
+			(model) => ({ kind: "row", nth: rowAt(model, "W", "a long text") }),
+			(was) => ({ ...asMessage(was), text: "a longer text" }),
+		);
+
+		expect(wrapped.next).toBe("  W->>U: wrap: a longer text");
+		await check(wrapped);
+
+		const unwrapped = await edit(
+			(model) => ({ kind: "row", nth: rowAt(model, "W", "short") }),
+			(was) => ({ ...asMessage(was), text: "brief" }),
+		);
+
+		expect(unwrapped.next).toBe("  W->>U: nowrap: brief");
+		await check(unwrapped);
+
+		for (const kept of ["link U: Dashboard", "links B:", "properties B:", "details B:"]) {
+			expect(wrapped.made).toContain(kept);
+		}
+	});
+
 	it("refuses an edit of a statement that doesn't have the shape the declaration says", () => {
 		expect(
 			editSequence(
@@ -871,10 +960,16 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		"gantt",
 		"  dateFormat YYYY-MM-DD",
 		"  excludes weekends",
+		"  includes 2026-12-05",
+		"  todayMarker off",
+		"  tickInterval 1week",
+		'  click s1 href "https://example.com"',
 		"  section Server",
 		"  Contract            :done, s1, 2026-12-04, 2d",
 		"  Server and agent    :active, s2, after s1, 3d",
 		"  Release             :milestone, m1, after s2, 0d",
+		"  Hold :h1, 2026-12-14, until s1",
+		"  Short :q1, 2026-12-16, 4h",
 		"",
 	].join("\n");
 
@@ -952,6 +1047,34 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		expect(named.task?.name).toBe("Go live");
 	});
 
+	it("keeps `until`, a sub-day length, and the settings and click lines around a task", async () => {
+		const held = await editTask("h1", (was) => ({ ...was, start: "2026-12-15" }));
+
+		expect(held.next).toBe("  Hold :h1, 2026-12-15, until s1");
+		expect(held.task?.start).toBe("2026-12-15");
+
+		const short = await editTask("q1", (was) => ({ ...was, duration: "6h" }));
+
+		expect(short.next).toBe("  Short :q1, 2026-12-16, 6h");
+		expect(short.task?.duration).toBe("6h");
+
+		for (const kept of [
+			"includes 2026-12-05",
+			"todayMarker off",
+			"tickInterval 1week",
+			"click s1 href",
+		]) {
+			expect(short.made).toContain(kept);
+		}
+	});
+
+	it("writes a colon in a task's name as an entity when it renames the task", async () => {
+		const named = await editTask("m1", (was) => ({ ...was, name: "Go: live" }));
+
+		expect(named.next).toBe("  Go#58; live             :milestone, m1, after s2, 0d");
+		expect(decoded(named.task?.name ?? "")).toBe("Go: live");
+	});
+
 	it("renames a section heading by its own text", () => {
 		expect(
 			editTaskStatement(
@@ -975,7 +1098,7 @@ describe("rule 3: an edit changes only the span it edits", () => {
 	}> = [
 		{
 			name: "xychart (horizontal): a value",
-			text: 'xychart-beta horizontal\n  x-axis [mon, tue, wed]\n  y-axis "Retries" 0 --> 100\n  bar [12, 40, 33]\n  line [10, 30, 30]\n',
+			text: 'xychart-beta horizontal\n  x-axis "Day" [mon, tue, wed]\n  y-axis "Retries" 0 --> 100\n  bar [12, 40, 33]\n  line [10, 30, 30]\n',
 			nth: 0,
 			change: (row) => ({ ...row, values: ["bar", 12, 99, 33] }),
 			next: "  bar [12, 99, 33]",
@@ -991,11 +1114,11 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		},
 		{
 			name: "quadrantChart: x, keeping the radius",
-			text: "quadrantChart\n  x-axis Low --> High\n  y-axis Low --> High\n  Campaign C: [0.2, 0.3] radius: 12\n",
+			text: "quadrantChart\n  x-axis Low --> High\n  y-axis Low --> High\n  quadrant-1 Expand\n  Campaign C: [0.2, 0.3] radius: 12\n",
 			nth: 0,
 			change: (row) => ({ ...row, values: [0.4, 0.3] }),
 			next: "  Campaign C: [0.4, 0.3] radius: 12",
-			keeps: "y-axis Low --> High",
+			keeps: "quadrant-1 Expand",
 		},
 		{
 			name: "quadrantChart: x, keeping the class and the radius",
@@ -1024,11 +1147,43 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		},
 		{
 			name: "radar: a value and a label",
-			text: 'radar-beta\n  axis a["Speed"], b["Cost"]\n  curve x["Plan A"]{1, 2}\n  curve y["Plan B"]{3, 2}\n',
+			text: 'radar-beta\n  axis a["Speed"], b["Cost"]\n  curve x["Plan A"]{1, 2}\n  curve y["Plan B"]{3, 2}\n  max 10\n  ticks 5\n  showLegend false\n',
 			nth: 1,
 			change: () => ({ label: "Plan Z", values: [3, 5] }),
 			next: '  curve y["Plan Z"]{3, 5}',
-			keeps: 'axis a["Speed"], b["Cost"]',
+			keeps: "ticks 5",
+		},
+		{
+			name: "treemap: a leaf's value, keeping its class",
+			text: 'treemap-beta\n"Billing"\n    "Webhooks": 30:::hot\n    "Ledger": 50\n    classDef hot fill:#f00\n',
+			nth: 0,
+			change: (row) => ({ ...row, values: [31] }),
+			next: '    "Webhooks": 31:::hot',
+			keeps: "classDef hot fill:#f00",
+		},
+		{
+			name: "packet: a field given by its length, its label",
+			text: 'packet\n  +8: "a"\n  +8: "b"\n  16-31: "c"\n',
+			nth: 1,
+			change: (row) => ({ ...row, label: "bee" }),
+			next: '  +8: "bee"',
+			keeps: '+8: "a"',
+		},
+		{
+			name: "pie: a label with a double quote, as an entity",
+			text: 'pie showData\n  "Applied" : 86\n',
+			nth: 0,
+			change: (row) => ({ ...row, label: 'Say "hi"' }),
+			next: '  "Say #34;hi#34;" : 86',
+			keeps: "pie showData",
+		},
+		{
+			name: "journey: a step named with a colon, as an entity",
+			text: "journey\n  section Checkout\n    Confirm: 5: Customer\n",
+			nth: 0,
+			change: (row) => ({ ...row, label: "Confirm: pay" }),
+			next: "    Confirm#58; pay: 5: Customer",
+			keeps: "section Checkout",
 		},
 		{
 			name: "treemap: a leaf's name and value, at its indent",
@@ -1056,11 +1211,11 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		},
 		{
 			name: "venn: a size, and a label added to a set",
-			text: 'venn-beta\n  set A: 10\n  set B["Retries"]: 6\n  union A,B: 3\n',
+			text: 'venn-beta\n  set A: 10\n  set B["Retries"]: 6\n  union A,B: 3\n  text A["note"]\n  style A fill:#f00\n',
 			nth: 0,
 			change: () => ({ label: "A", values: [11, "Webhooks"] }),
 			next: '  set A["Webhooks"]: 11',
-			keeps: 'set B["Retries"]: 6',
+			keeps: 'text A["note"]',
 		},
 		{
 			name: "wardley: a position, keeping the label offset",
@@ -1070,7 +1225,27 @@ describe("rule 3: an edit changes only the span it edits", () => {
 			next: "  component Customer [1.0, 0.6] label [-20, 5]",
 			keeps: "title Billing",
 		},
+		{
+			name: "wardley: a position, keeping a decorator, and the anchors, links, notes and trends",
+			text: 'wardley-beta\n  anchor Buyer [0.95, 0.9]\n  component Ledger [0.4, 0.8] inertia\n  component Pay [0.5, 0.6] (buy)\n  Buyer -> Ledger\n  note "hello" [0.1, 0.1]\n  evolve Pay 0.7\n',
+			nth: 1,
+			change: (row) => ({ ...row, values: [0.5, 0.65] }),
+			next: "  component Pay [0.5, 0.65] (buy)",
+			keeps: "evolve Pay 0.7",
+		},
+		{
+			name: "wardley: a position, keeping inertia",
+			text: "wardley-beta\n  component Ledger [0.4, 0.8] inertia\n",
+			nth: 0,
+			change: (row) => ({ ...row, values: [0.45, 0.8] }),
+			next: "  component Ledger [0.45, 0.8] inertia",
+			keeps: "wardley-beta",
+		},
 	];
+
+	it("refuses an edit of the bits of a packet field given by its length, which has no first bit to edit", () => {
+		expect(editChart('  +8: "a"', packetRow([0, 7]), packetRow([0, 15]))).toBeNull();
+	});
 
 	for (const each of edits) {
 		it(`${each.name}`, async () => {
@@ -1107,7 +1282,9 @@ describe("rule 3: an edit changes only the span it edits", () => {
 
 			const after = await chartOf(made);
 
-			expect(after.rows).toEqual(model.rows.map((row, index) => (index === each.nth ? now : row)));
+			expect(after.rows.map((row) => ({ ...row, label: decoded(row.label) }))).toEqual(
+				model.rows.map((row, index) => (index === each.nth ? now : row)),
+			);
 		});
 	}
 });
