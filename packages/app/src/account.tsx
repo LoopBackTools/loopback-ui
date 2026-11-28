@@ -18,7 +18,12 @@ const refusal = (cause: unknown): string =>
 
 /** The person, as the page draws them. */
 interface Person {
-	readonly name: string;
+	/**
+	 * Their name. Without it there's no Name row, whatever the ports, and where they have no picture
+	 * their face is the figure, not initials, as the account menu draws someone the deployment shows
+	 * no name for: self-host, whose people are only their keys in its tokens.
+	 */
+	readonly name?: string;
 	/** Their email address: none where the deployment keeps none, as self-host doesn't. */
 	readonly email?: string;
 	/**
@@ -119,13 +124,13 @@ function You({
 	nameMax,
 	reread,
 }: Ports & { readonly person: Person; readonly about: string }) {
-	const [draft, setDraft] = useState(person.name);
+	const [draft, setDraft] = useState(person.name ?? "");
 	const [busy, setBusy] = useState<"name" | "email" | "picture" | null>(null);
 	const [said, setSaid] = useState<Said | null>(null);
 	const [changing, setChanging] = useState(false);
 	const [newEmail, setNewEmail] = useState("");
 	// oxlint-disable-next-line react/set-state-in-effect -- the draft takes each new name from outside; taking it in render instead would change when the field redraws
-	useEffect(() => setDraft(person.name), [person.name]);
+	useEffect(() => setDraft(person.name ?? ""), [person.name]);
 
 	/** Makes one change of Name's or Email's, saying after what it went through as, or what refused it. */
 	const make = async (which: "name" | "email", change: () => Promise<string>) => {
@@ -185,22 +190,22 @@ function You({
 		}
 	};
 
-	const { email } = person;
+	const { name, email } = person;
 
 	return (
 		<Section title="You" description={about}>
 			{picture === undefined ? null : (
 				<PictureRow
-					name={person.name}
+					name={name}
 					picture={person.picture}
 					disabled={busy !== null}
 					upload={(file) => changePicture(() => picture.upload(file))}
 					remove={() => changePicture(picture.remove)}
 				/>
 			)}
-			{rename === undefined ? (
+			{name === undefined ? null : rename === undefined ? (
 				<Line>
-					<Field label="Name" labelAt="beside" readOnly value={person.name} />
+					<Field label="Name" labelAt="beside" readOnly value={name} />
 				</Line>
 			) : (
 				<form onSubmit={(event) => save(event, rename)}>
@@ -219,7 +224,7 @@ function You({
 							type="submit"
 							className="w-24"
 							loading={busy === "name"}
-							disabled={busy !== null || draft.trim() === "" || draft.trim() === person.name}
+							disabled={busy !== null || draft.trim() === "" || draft.trim() === name}
 						>
 							Save
 						</Action>
@@ -300,7 +305,8 @@ function PictureRow({
 	upload,
 	remove,
 }: {
-	readonly name: string;
+	/** Their name, for their initials: the figure where there is none. */
+	readonly name: string | undefined;
 	readonly picture: string | undefined;
 	/** Whether another change on the page is under way, so neither button can be pressed. */
 	readonly disabled: boolean;
@@ -320,7 +326,7 @@ function PictureRow({
 			<div className="min-w-0 flex-1 basis-60">
 				<PictureControl
 					kind="person"
-					name={name.trim() === "" ? undefined : name}
+					name={name === undefined || name.trim() === "" ? undefined : name}
 					picture={picture}
 					upload={upload}
 					remove={remove}

@@ -60,6 +60,14 @@ const you = () => {
 const rowsOf = (section: HTMLElement) =>
 	[...section.querySelectorAll("label, [role=group] > span")].map((label) => label.textContent);
 
+/** What the Picture row draws for a person with no picture: their initials, or the figure. */
+const faceOf = () => {
+	const group = screen.getByRole("group", { name: "Picture" });
+	const figure = group.querySelector("svg[width='56']");
+
+	return { figure, initials: within(group).queryByText(/^[A-Z]{1,2}$/)?.textContent };
+};
+
 /** The file input the picture's buttons open. */
 const fileInput = (container: HTMLElement) => {
 	const input = container.querySelector<HTMLInputElement>('input[type="file"]');
@@ -84,7 +92,7 @@ describe("hosted's account page, every port given", () => {
 		expect(screen.getByText("Signed in as ada@example.com.")).toBeInTheDocument();
 		expect(within(you()).getByText(HOSTED_ABOUT)).toBeInTheDocument();
 		expect(rowsOf(you())).toStrictEqual(["Picture", "Name", "Email"]);
-		expect(screen.getByRole("group", { name: "Picture" })).toBeInTheDocument();
+		expect(faceOf()).toStrictEqual({ figure: null, initials: "AL" });
 		expect(screen.getByRole("link", { name: "Back to the inbox" })).toHaveAttribute("href", "/");
 
 		// Its own sections come after "You", and its footer after them.
@@ -210,27 +218,41 @@ describe("hosted's account page, every port given", () => {
 });
 
 describe("self-host's account page, a picture its one change", () => {
-	it("says who uses this Loopback sees them, draws Picture and a name it can't change, and nothing more", () => {
+	it("says who uses this Loopback sees them, and draws Picture alone, with the figure, for a person with no name", () => {
 		const { picture } = ports();
-		draw({ person: { name: "Ada Lovelace" }, picture, about: SELF_HOST_ABOUT });
+		draw({ person: {}, picture, about: SELF_HOST_ABOUT });
 
 		expect(screen.getByRole("heading", { level: 1, name: "Your account" })).toBeInTheDocument();
 		expect(screen.queryByText(/Signed in as/)).toBeNull();
 		expect(within(you()).getByText(SELF_HOST_ABOUT)).toBeInTheDocument();
 		expect(screen.queryByText(HOSTED_ABOUT)).toBeNull();
-		expect(rowsOf(you())).toStrictEqual(["Picture", "Name"]);
-		expect(screen.getByLabelText("Name")).toHaveValue("Ada Lovelace");
-		expect(screen.getByLabelText("Name")).toHaveAttribute("readOnly");
+		expect(rowsOf(you())).toStrictEqual(["Picture"]);
+		expect(faceOf().figure).not.toBeNull();
+		expect(faceOf().initials).toBeUndefined();
+		expect(screen.queryByLabelText("Name")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 		expect(screen.queryByLabelText("Email")).toBeNull();
 		expect(you().nextElementSibling).toBeNull();
 	});
 
-	it("draws an email it can't change, with no Change, where the person has one and no port changes it", () => {
+	it("draws no Name row, and the figure, for a person with no name, even with a port to rename them", () => {
+		draw({ person: { email: "ada@example.com" }, ...ports() });
+
+		expect(rowsOf(you())).toStrictEqual(["Picture", "Email"]);
+		expect(faceOf().figure).not.toBeNull();
+		expect(faceOf().initials).toBeUndefined();
+		expect(screen.queryByLabelText("Name")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+	});
+
+	it("draws a name and an email it can't change, with no Save or Change, where no port changes them", () => {
 		draw({ person: ADA });
 
 		expect(screen.getByText("Signed in as ada@example.com.")).toBeInTheDocument();
 		expect(rowsOf(you())).toStrictEqual(["Name", "Email"]);
+		expect(screen.getByLabelText("Name")).toHaveValue("Ada Lovelace");
+		expect(screen.getByLabelText("Name")).toHaveAttribute("readOnly");
+		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 		expect(screen.getByLabelText("Email")).toHaveAttribute("readOnly");
 		expect(screen.queryByRole("button", { name: "Change" })).toBeNull();

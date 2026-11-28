@@ -156,7 +156,9 @@ give way to its line, and Subscribe where it offers one.
 one page: "Your account", who is signed in where the person has an email address, and "You", with
 their picture, name and email address in that order. What the deployment lets them change, it says
 with a port, and a row with no port is drawn as it is: no `picture`, no Picture row; no `rename`, the
-name with no Save; no `changeEmail`, the address with no Change. Each port resolves once its change
+name with no Save; no `changeEmail`, the address with no Change. A person with no `name` has no Name
+row, and with no picture their face is the figure, not initials, as the account menu draws someone
+the deployment shows no name for. Each port resolves once its change
 has gone through, or rejects with an `Error` whose message the page says as it is ("That did not go
 through." for anything else; a picture's refusal is the control's to say). While one change is
 under way, every row's buttons wait. After a change of picture the page calls `reread`, so it and
@@ -188,11 +190,12 @@ Hosted's, with everything to change and its own sections after, once the session
 
 Before then it draws `<AccountPage person={undefined} footer={<LegalLinks />} />`, the loader and the footer.
 
-Self-host's, where a picture is the one thing to change:
+Self-host's, where a picture is the one thing to change and a person has no name to show, only their
+key in its tokens:
 
 ```tsx
 <AccountPage
-	person={me && { name: me.name, picture: me.picture }}
+	person={me && { picture: me.picture }}
 	picture={{ upload, remove }}
 	reread={readMeAgain}
 	about="Your name and picture show on what you answer, and to everyone who uses this Loopback."
