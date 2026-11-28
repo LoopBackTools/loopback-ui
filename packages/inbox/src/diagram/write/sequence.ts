@@ -1,6 +1,6 @@
 import type { SequenceModel, SequenceRow } from "../model.ts";
-import { entities, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./list-text.ts";
-import type { Span } from "./list-text.ts";
+import { entities, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
+import type { Span } from "./text.ts";
 
 export type SequenceColumn = SequenceModel["columns"][number];
 
@@ -29,6 +29,9 @@ const required = (text: string, what: string): string => {
 	return entities(text);
 };
 
+/** A kind inside the `"..."` of a participant's `@{ "type": ... }`: JSON's escapes, and `#` and `;` as entities. */
+const typeValue = (kind: string): string => entities(JSON.stringify(kind).slice(1, -1));
+
 const column = (each: SequenceColumn): string => {
 	// Mermaid reads `participant Pay Service as Pay` as one id, and refuses a type after a spaced id.
 	if (/\s/.test(each.id) && (each.alias !== undefined || !KEYWORDS.has(each.kind))) {
@@ -41,7 +44,7 @@ const column = (each: SequenceColumn): string => {
 
 	return KEYWORDS.has(each.kind)
 		? `${each.kind} ${each.id}${alias}`
-		: `participant ${each.id}@{ "type": "${each.kind}" }${alias}`;
+		: `participant ${each.id}@{ "type": "${typeValue(each.kind)}" }${alias}`;
 };
 
 const withText = (head: string, text: string): string =>
@@ -217,26 +220,39 @@ export const editStatement = (
 		if (was.column.kind !== now.column.kind) {
 			const keyword = spanOf(found, "keyword");
 			const config = spanOf(found, "config");
+			const id = spanOf(found, "id");
+			const kind = typeValue(now.column.kind);
+			const bothKeywords = KEYWORDS.has(now.column.kind) && KEYWORDS.has(was.column.kind);
 
-			if (config !== null) {
+			const type =
+				config === null
+					? null
+					: /"type"\s*:\s*"(?<kind>(?:[^"\\]|\\.)*)"/d.exec(text.slice(config.from, config.to));
+
+			const hit = type?.indices?.groups?.["kind"];
+
+			if (config !== null && hit !== undefined) {
 				// A kind that a `@{ "type": ... }` gives is edited there, not in the keyword.
-				const type = /"type"\s*:\s*"(?<kind>[^"]*)"/d.exec(text.slice(config.from, config.to));
-				const hit = type?.indices?.groups?.["kind"];
+				edits.push({ from: config.from + hit[0], to: config.from + hit[1], text: kind });
+			} else if (bothKeywords && keyword !== null) {
+				// With no type, Mermaid reads the kind off the keyword (`@{ "label": "x" }` leaves it).
+				edits.push({ ...keyword, text: now.column.kind });
+			} else if (config !== null) {
+				// A config with no type gains one, first.
+				const open = config.from + text.slice(config.from, config.to).indexOf("{") + 1;
+				const empty = text.slice(open, config.to - 1).trim() === "";
 
-				if (hit === undefined) {
-					return null;
+				edits.push({ from: open, to: open, text: ` "type": "${kind}"${empty ? " " : ","}` });
+			} else if (id !== null && KEYWORDS.has(was.column.kind)) {
+				if (/\s/.test(text.slice(id.from, id.to))) {
+					throw new Unwritable(
+						`A sequence participant whose id has a space (${JSON.stringify(text.slice(id.from, id.to))}) can't take the type ${now.column.kind}: Mermaid reads the whole line as the id.`,
+					);
 				}
 
-				edits.push({ from: config.from + hit[0], to: config.from + hit[1], text: now.column.kind });
-			} else if (
-				keyword === null ||
-				!KEYWORDS.has(now.column.kind) ||
-				!KEYWORDS.has(was.column.kind)
-			) {
-				// Only `participant` and `actor` are a keyword's own; another kind is a `@{}` type.
-				return null;
+				edits.push({ from: id.to, to: id.to, text: `@{ "type": "${kind}" }` });
 			} else {
-				edits.push({ ...keyword, text: now.column.kind });
+				return null;
 			}
 		}
 

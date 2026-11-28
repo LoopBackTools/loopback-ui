@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { read } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
@@ -24,7 +23,7 @@ import {
 	writeStatement as writeGantt,
 } from "../src/diagram/write/gantt.ts";
 import type { GanttDeclared } from "../src/diagram/write/gantt.ts";
-import { decoded, splice, Unwritable } from "../src/diagram/write/list-text.ts";
+import { splice, Unwritable } from "../src/diagram/write/text.ts";
 import {
 	editStatement as editSequence,
 	writeStatement as writeSequence,
@@ -285,10 +284,6 @@ const ARROWS = [
 	"()-->>()",
 ];
 
-/** The rows of a model with their texts decoded, so a text that went through an entity compares with what was given. */
-const plain = (rows: ReadonlyArray<SequenceRow>) =>
-	rows.map((row) => ("text" in row ? { ...row, text: decoded(row.text) } : row));
-
 const rowAt = (model: SequenceModel, from: string, text: string): number =>
 	model.rows.findIndex((row) => row.kind === "message" && row.from === from && row.text === text);
 
@@ -377,7 +372,7 @@ describe("rules 1 and 3: sequence statements for new parts", () => {
 			),
 		);
 
-		expect(plain(after.rows)).toEqual([...before.rows, ...rows]);
+		expect(after.rows).toEqual([...before.rows, ...rows]);
 	});
 
 	it("prints notes in each place, over one participant and over two", async () => {
@@ -397,7 +392,7 @@ describe("rules 1 and 3: sequence statements for new parts", () => {
 			),
 		);
 
-		expect(plain(after.rows)).toEqual([...before.rows, ...rows]);
+		expect(after.rows).toEqual([...before.rows, ...rows]);
 	});
 
 	it("prints every block, opened, divided and closed, nested, with and without text", async () => {
@@ -452,7 +447,7 @@ describe("rules 1 and 3: sequence statements for new parts", () => {
 
 		const after = await sequenceOf(appended(base, lines));
 
-		expect(plain(after.rows)).toEqual([...before.rows, ...rows]);
+		expect(after.rows).toEqual([...before.rows, ...rows]);
 	});
 
 	it("prints a participant with an alias, an actor, a database, and an id with a space", async () => {
@@ -480,7 +475,7 @@ describe("rules 1 and 3: sequence statements for new parts", () => {
 
 		const text = `sequenceDiagram\n${rows.map((row) => writeSequence(row, "  ")).join("\n")}\n`;
 
-		expect(plain((await sequenceOf(text)).rows)).toEqual(rows);
+		expect((await sequenceOf(text)).rows).toEqual(rows);
 	});
 
 	it("refuses a message with no text, which Mermaid refuses to read", () => {
@@ -552,11 +547,7 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 			]),
 		);
 
-		expect(after.sections.map((section) => decoded(section.name))).toEqual([
-			"Server",
-			"UI",
-			"Later; maybe",
-		]);
+		expect(after.sections.map((section) => section.name)).toEqual(["Server", "UI", "Later; maybe"]);
 		expect(after.sections.at(-1)?.tasks).toEqual([each]);
 	});
 
@@ -629,9 +620,7 @@ describe("rules 1 and 3: gantt statements for new parts", () => {
 
 		const model = await ganttOf(`gantt\n  dateFormat YYYY-MM-DD\n${line}\n`);
 
-		expect(tasksOf(model).map((found) => ({ ...found, name: decoded(found.name) }))).toEqual([
-			each,
-		]);
+		expect(tasksOf(model).map((found) => ({ ...found, name: found.name }))).toEqual([each]);
 	});
 });
 
@@ -730,12 +719,7 @@ describe("rules 1 and 3: chart statements for new rows", () => {
 
 			const after = await chartOf(appended(source(file), lines));
 
-			expect(
-				after.rows.map((row) => ({
-					label: decoded(row.label),
-					values: row.values.map((value) => (Predicate.isString(value) ? decoded(value) : value)),
-				})),
-			).toEqual([...before.rows, ...rows]);
+			expect(after.rows).toEqual([...before.rows, ...rows]);
 		});
 	}
 
@@ -1121,7 +1105,7 @@ describe("rule 3: an edit changes only the span it edits", () => {
 		const named = await editTask("m1", (was) => ({ ...was, name: "Go: live" }));
 
 		expect(named.next).toBe("  Go#58; live             :milestone, m1, after s2, 0d");
-		expect(decoded(named.task?.name ?? "")).toBe("Go: live");
+		expect(named.task?.name ?? "").toBe("Go: live");
 	});
 
 	it("renames a section heading by its own text", () => {
@@ -1380,9 +1364,7 @@ describe("rule 3: an edit changes only the span it edits", () => {
 
 			const after = await chartOf(made);
 
-			expect(after.rows.map((row) => ({ ...row, label: decoded(row.label) }))).toEqual(
-				model.rows.map((row, index) => (index === each.nth ? now : row)),
-			);
+			expect(after.rows).toEqual(model.rows.map((row, index) => (index === each.nth ? now : row)));
 		});
 	}
 });
@@ -1557,14 +1539,27 @@ describe("review fixes: I3 a label that holds #word;", () => {
 				]),
 			);
 
-			expect(decoded(after.rows.at(-1)?.label ?? "")).toBe(label);
+			expect(after.rows.at(-1)?.label ?? "").toBe(label);
 		});
 	}
+
+	it("venn: a set's label with #word; reads back as given", async () => {
+		const before = await chartOf(source("venn.mmd"));
+		const row = { label: "C", values: [5, "Ticket #42; done"] };
+
+		const after = await chartOf(
+			appended(source("venn.mmd"), [
+				writeChart({ kind: "row", type: "venn", columns: before.columns, row }, "  "),
+			]),
+		);
+
+		expect(after.rows.at(-1)).toEqual(row);
+	});
 
 	it("decodes a named entity in a source's label", async () => {
 		const model = await chartOf('pie\n  "Say #quot;hi#quot;" : 1\n');
 
-		expect(model.rows.map((row) => decoded(row.label))).toEqual(['Say "hi"']);
+		expect(model.rows.map((row) => row.label)).toEqual(['Say "hi"']);
 	});
 
 	it("refuses it where an entity can't be told from the text, naming the type and the text", () => {
@@ -1606,7 +1601,7 @@ describe("review fixes: I4 a journey person with a colon", () => {
 			]),
 		);
 
-		expect(after.rows.map((each) => decoded(String(each.values[1])))).toEqual(["Me", "Ops: lead"]);
+		expect(after.rows.map((each) => String(each.values[1]))).toEqual(["Me", "Ops: lead"]);
 
 		const next = editChart(
 			"    Step: 3: Me",
@@ -1691,7 +1686,7 @@ describe("review fixes: I5 wrap: outside messages", () => {
 
 		expect(upper.next).toBe("  A->>A: plain");
 		expect(
-			plain((await sequenceOf(upper.made)).rows).some(
+			(await sequenceOf(upper.made)).rows.some(
 				(row) => row.kind === "message" && row.text === "plain",
 			),
 		).toBe(true);
@@ -1770,7 +1765,7 @@ describe("review fixes: I7 each refusal names the type and what it can't print",
 });
 
 describe("review fixes: minors", () => {
-	it("returns null for an edit of a kind, an id or tags it has no span for, and the text for no change", async () => {
+	it("returns null for an id or tags edit it has no span for, and the text for no change", async () => {
 		const column = { id: "A", kind: "participant" };
 
 		expect(
@@ -1779,7 +1774,7 @@ describe("review fixes: minors", () => {
 				{ kind: "column", column },
 				{ kind: "column", column: { ...column, kind: "database" } },
 			),
-		).toBeNull();
+		).toBe('  participant A@{ "type": "database" }');
 		expect(
 			editSequence(
 				"  participant A",
@@ -1929,7 +1924,7 @@ describe("review fixes: minors", () => {
 		const next = editSequence("  alt ok", row, { ...row, text: "fine; really" });
 		const after = await sequenceOf(text.replace("  alt ok", next ?? ""));
 
-		expect(plain(after.rows)[0]).toEqual({ ...row, text: "fine; really" });
+		expect(after.rows[0]).toEqual({ ...row, text: "fine; really" });
 	});
 });
 
@@ -2032,7 +2027,59 @@ describe("round 2: N1 a text that holds an entity is edited whole", () => {
 	});
 });
 
+const read1 = async (line: string) => (await sequenceOf(`sequenceDiagram\n${line}\n`)).columns[0];
+
 describe("round 2: N2 to N6, N8", () => {
+	it("changes the kind of a participant whose config has no type, as Mermaid reads that shape", async () => {
+		// With no type in the config, Mermaid reads the kind off the keyword.
+		expect(await read1('  participant A@{ "label": "x" }')).toMatchObject({ kind: "participant" });
+		expect(await read1('  actor A@{ "label": "x" }')).toMatchObject({ kind: "actor" });
+
+		const swapped = editSequence(
+			'  participant A@{ "label": "x" }',
+			{ kind: "column", column: { id: "A", kind: "participant" } },
+			{ kind: "column", column: { id: "A", kind: "actor" } },
+		);
+
+		expect(swapped).toBe('  actor A@{ "label": "x" }');
+		expect(await read1(swapped ?? "")).toMatchObject({ kind: "actor" });
+
+		const typed = editSequence(
+			'  participant A@{ "label": "x" }',
+			{ kind: "column", column: { id: "A", kind: "participant" } },
+			{ kind: "column", column: { id: "A", kind: "database" } },
+		);
+
+		expect(typed).toBe('  participant A@{ "type": "database", "label": "x" }');
+		expect(await read1(typed ?? "")).toMatchObject({ kind: "database" });
+
+		const bare = editSequence(
+			"  participant A",
+			{ kind: "column", column: { id: "A", kind: "participant" } },
+			{ kind: "column", column: { id: "A", kind: "queue" } },
+		);
+
+		expect(bare).toBe('  participant A@{ "type": "queue" }');
+		expect(await read1(bare ?? "")).toMatchObject({ kind: "queue" });
+	});
+
+	it("escapes the kind it writes into a participant's config", async () => {
+		const line = writeSequence({ kind: "column", column: { id: "A", kind: 'we"ird' } }, "  ");
+
+		expect(line).toBe(String.raw`  participant A@{ "type": "we\"ird" }`);
+		expect((await sequenceOf(`sequenceDiagram\n${line}\n`)).columns[0]?.kind).toBe('we"ird');
+
+		const edited = editSequence(
+			'  participant A@{ "type": "queue" }',
+			{ kind: "column", column: { id: "A", kind: "queue" } },
+			{ kind: "column", column: { id: "A", kind: String.raw`a\b"d` } },
+		);
+
+		expect((await sequenceOf(`sequenceDiagram\n${edited}\n`)).columns[0]?.kind).toBe(
+			String.raw`a\b"d`,
+		);
+	});
+
 	it("refuses to edit the alias of a spaced id that holds ' as '", () => {
 		const column = { id: "Pay Service as Pay", kind: "participant" };
 

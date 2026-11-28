@@ -1,16 +1,7 @@
 import type { ChartModel } from "../model.ts";
-import {
-	csv,
-	digits,
-	nameEntities,
-	quoted,
-	spanOf,
-	splice,
-	TEXT_BODY,
-	TEXT_TAIL,
-	Unwritable,
-} from "./list-text.ts";
-import type { Span } from "./list-text.ts";
+import { csv, digits, nameEntities, quoted } from "./list-text.ts";
+import { spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
+import type { Span } from "./text.ts";
 
 export type ChartRow = ChartModel["rows"][number];
 

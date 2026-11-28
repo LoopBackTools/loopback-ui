@@ -1,5 +1,6 @@
 import type { GanttTask } from "../model.ts";
-import { nameEntities, splice, Unwritable } from "./list-text.ts";
+import { nameEntities } from "./list-text.ts";
+import { splice, Unwritable } from "./text.ts";
 
 /**
  * What a gantt statement declares: a section's heading, or a task, with the `dateFormat` its dates
