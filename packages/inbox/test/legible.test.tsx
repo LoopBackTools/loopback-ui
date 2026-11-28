@@ -282,7 +282,7 @@ it.each([
 	},
 );
 
-it("keeps a diagram at the size it declares when its words already read there, as Graphviz's points do", async () => {
+it("keeps a diagram at the size it declares when its words already read there, as a drawing in points does", async () => {
 	// 62pt is 82.67px: an 11.25pt word is 15px there.
 	laidOut = 62 * (4 / 3);
 

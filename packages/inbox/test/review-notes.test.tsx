@@ -2,6 +2,7 @@ import type { Entry, NewNote, Reply, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Match } from "effect";
+import mermaid from "mermaid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, READER, stamped } from "./host.tsx";
@@ -77,8 +78,8 @@ const review: ReviewAsk = {
 			{ type: "video", uploadId: "u1", caption: "The queue draining" },
 			{
 				type: "diagram",
-				syntax: "dot",
-				source: "digraph { Stripe -> Worker }",
+				syntax: "mermaid",
+				source: "flowchart LR\n  Stripe --> Worker",
 				caption: "Where a failed webhook goes",
 			},
 		],
@@ -149,6 +150,11 @@ const fileFor = (uploadId: string): Response | undefined =>
 
 beforeEach(() => {
 	sent = [];
+	// Mermaid's layout needs a browser: here it answers a drawing with the node's group as it writes it.
+	vi.spyOn(mermaid, "render").mockResolvedValue({
+		svg: '<svg xmlns="http://www.w3.org/2000/svg"><g id="flowchart-Stripe-0" class="node"><text style="font-size: 15px">Stripe</text></g></svg>',
+		diagramType: "flowchart",
+	});
 	answer = () => Response.json({ ...review, status: "awaiting_agent" });
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 		if (new URL(url).pathname.endsWith("/reply")) {

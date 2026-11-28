@@ -803,7 +803,7 @@ export const fixtures = (): Fixtures => ({
 			"x-diagram",
 			50,
 			"Where a failed webhook goes",
-			"Where it starts as Mermaid, and the whole way as dot.",
+			"Where it starts as Mermaid, and the whole way as dot, shown as its source.",
 			[
 				{ type: "diagram", syntax: "mermaid", source: FLOW, caption: "As Mermaid" },
 				{ type: "diagram", syntax: "dot", source: DOT, caption: "As dot" },

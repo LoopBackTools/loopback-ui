@@ -215,7 +215,7 @@ const image = (uploadId: string): Block => ({
 	height: 500,
 });
 
-const diagram = (source: string): Block => ({ type: "diagram", syntax: "dot", source });
+const diagram = (source: string): Block => ({ type: "diagram", syntax: "mermaid", source });
 
 describe("a draft's place in a part, on a new version", () => {
 	const v1 = [code(42, ["const a = 1;", "const b = 2;", "const c = 3;", "const d = 4;"])];
@@ -280,8 +280,8 @@ describe("a draft's place in a part, on a new version", () => {
 		expect(
 			keptOnVersion(
 				draft({ notes: [onNode] }),
-				at(2, [diagram("digraph { Stripe -> Queue }")]),
-				was([diagram("digraph { Stripe -> Worker }")]),
+				at(2, [diagram("flowchart LR\n  Stripe --> Queue")]),
+				was([diagram("flowchart LR\n  Stripe --> Worker")]),
 			).notes,
 		).toEqual([onNode]);
 	});

@@ -8,8 +8,6 @@ export type Policy = Readonly<Record<string, ReadonlyArray<string>>>;
  * loads nothing but an upload's `blob:` or a `data:` source.)
  * Fetching it would tell that address the reader's IP and when they opened the ask, so the page loads
  * nothing that isn't its own. Each source beyond `'self'`, and why:
- * - `'wasm-unsafe-eval'` in `script-src`: Graphviz lays a dot diagram out in WebAssembly;
- * - `worker-src 'self'`: it does so in a worker the inbox starts from its own module;
  * - `'unsafe-inline'` in `style-src`: React, Kumo and Mermaid set styles on elements;
  * - `data:` and `blob:` in `img-src` and `media-src`: uploads are read through the API and drawn from
  *   `blob:` addresses, and Mermaid and the inbox inline small images as `data:`;
@@ -23,8 +21,7 @@ export type Policy = Readonly<Record<string, ReadonlyArray<string>>>;
  */
 export const INBOX_POLICY = {
 	"default-src": ["'self'"],
-	"script-src": ["'self'", "'wasm-unsafe-eval'"],
-	"worker-src": ["'self'"],
+	"script-src": ["'self'"],
 	"style-src": ["'self'", "'unsafe-inline'"],
 	"img-src": ["'self'", "data:", "blob:"],
 	"media-src": ["'self'", "data:", "blob:"],

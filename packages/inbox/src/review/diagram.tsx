@@ -5,12 +5,10 @@ import type { MouseEvent } from "react";
 import { render } from "../diagram/mermaid.ts";
 import { isElement } from "../guards.ts";
 import { CodeLines } from "./code.tsx";
-import type { DotAnswer, DotAsked } from "./dot.ts";
 import { Caption } from "./media.tsx";
 
 /**
- * The elements a drawn diagram keeps: SVG's shapes, text, groups, styles and paint, as Mermaid and
- * Graphviz draw with. Anything else goes, with all it holds: `script`; `foreignObject`, `iframe`,
+ * The elements a drawn diagram keeps: SVG's shapes, text, groups, styles and paint, as Mermaid draws with. Anything else goes, with all it holds: `script`; `foreignObject`, `iframe`,
  * `object` and `embed`, which hold documents of their own; the animations, which can set a handler or
  * a link; and HTML, which the page would lift out of the SVG (a `meta` refresh navigates). A link,
  * `a`, goes too, but its contents stay.
@@ -137,7 +135,7 @@ const endOf = (css: string, from: number, kind: "import" | "block" | "call"): nu
  * `null` for CSS to drop whole.
  *
  * CSS with an escape, a comment, a CR or a form feed is refused: each lets the browser read a token
- * where a plain scan sees none, and none of Mermaid's or Graphviz's own output has one. Without them,
+ * where a plain scan sees none, and none of Mermaid's own output has one. Without them,
  * every `url(`, `@import`, image set or `:host` the browser reads is written out in full, so one
  * case-blind scan finds them all. Each goes: an import or a font face whole, a call for `none`, a
  * `:host` for a space, so nothing either side can join into another. CSS with nothing to take out
@@ -281,7 +279,7 @@ const LEAST = SMALLEST / 4;
  * The widest and tallest a drawing may be drawn, in pixels: a 300-node chain is 66,000 wide. Far
  * past that, the browser no longer draws it at the size it is given (Chrome clamps a box at 2^25px),
  * so its words come out smaller than they were sized, and one line of an agent's source (a gantt's
- * `useWidth`, an xyChart's `width`, a dot graph's `pad`) can make it that large.
+ * `useWidth`, an xyChart's `width`) can make it that large.
  */
 const LARGEST = 100_000;
 
@@ -332,8 +330,8 @@ const scaleWithin = (outer: Linear, inner: Linear): number => {
  * `viewBox` counts in: its font size, through every transform between it and the drawing, on the
  * axis it is drawn smaller on. However its box shows the drawing doesn't count: that is the inbox's
  * doing, and `legible` sizes it. A word in a definition counts as 0, as no size can be read for it: a
- * `use`, a pattern, a marker, a mask or a clip draws it at whatever size they set, and neither
- * Mermaid nor Graphviz puts one there.
+ * `use`, a pattern, a marker, a mask or a clip draws it at whatever size they set, and Mermaid
+ * puts none there.
  */
 const smallestWord = (svg: SVGSVGElement, drawing: Linear): number => {
 	const view = svg.ownerDocument.defaultView;
@@ -394,7 +392,7 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
 };
 
 /**
- * A width in pixels, as a number (as Mermaid writes one), in px, or in pt (as Graphviz does); a
+ * A width in pixels, as a number (as Mermaid writes one), in px, or in pt (as a drawing in points does); a
  * percentage or anything else gives nothing.
  */
 const pixels = (length: string | null): number | undefined => {
@@ -411,7 +409,7 @@ const pixels = (length: string | null): number | undefined => {
 
 /**
  * A drawing's own box: its `viewBox`'s size, and the pixels a unit of it is drawn at by the width it
- * declares (Graphviz declares points, a third more than its units; Mermaid, one each; a width it
+ * declares (points, a third more than its units; Mermaid, one each; a width it
  * doesn't declare in pixels, one each). A drawing with no `viewBox` is given one around what it
  * draws, and declared at a pixel a unit, as it was drawn: its words then scale with its size, and
  * measuring it again reads the same box.
@@ -531,89 +529,22 @@ export const mountSvg = (
 /** Mermaid's id for a flowchart's node: `flowchart-<id>-<n>`, after the diagram's own id. */
 const MERMAID_NODE = /(?:^|-)flowchart-(.+)-\d+$/;
 
-/**
- * The id the source gives the node an element of a drawn diagram is in: Mermaid's node id, or dot's
- * node name, which its node's `title` holds.
- */
-export const nodeIdOf = (element: Element, syntax: "mermaid" | "dot"): string | undefined => {
+/** The id the source gives the node an element of a drawn diagram is in: Mermaid's node id. */
+export const nodeIdOf = (element: Element): string | undefined => {
 	const node = element.closest("g.node");
 
 	if (node === null) {
 		return undefined;
 	}
 
-	if (syntax === "dot") {
-		return node.querySelector("title")?.textContent ?? undefined;
-	}
-
 	return MERMAID_NODE.exec(node.id)?.[1];
 };
 
-/**
- * How long Graphviz may take over a dot source, once it has loaded, before its source shows instead:
- * dot has no cap like Mermaid's `maxEdges`, and a dense graph of a few kilobytes can take a minute or
- * more.
- */
-export const DOT_DEADLINE = 2000;
-
-/**
- * How long Graphviz may take to load in its worker, a megabyte and more on a first visit, before the
- * worker is stopped: its source shows, and the next time the diagram is shown it is tried again.
- */
-export const DOT_LOAD_DEADLINE = 30_000;
-
-/** That Graphviz didn't load: nothing about the source, so the drawing is tried again next time. */
-class UnloadedError extends Error {}
-
-/**
- * A dot source laid out as SVG, in a worker of its own (`dot-worker.ts`), so the page never waits on
- * Graphviz. Graphviz has `DOT_LOAD_DEADLINE` to load, and then `DOT_DEADLINE` to lay the source out;
- * past either, the worker is stopped. A source Graphviz refuses, or took too long over, fails as a
- * source that can't be drawn does; Graphviz that didn't load, or the worker that failed to start,
- * fails with `UnloadedError`.
- */
-const layOutDot = (source: string): Promise<string> =>
-	new Promise((resolve, reject) => {
-		const worker = new Worker(new URL("./dot-worker.js", import.meta.url), { type: "module" });
-
-		const settle = (done: () => void) => {
-			clearTimeout(deadline);
-			worker.terminate();
-			done();
-		};
-
-		let deadline = setTimeout(
-			() => settle(() => reject(new UnloadedError("Graphviz didn't load."))),
-			DOT_LOAD_DEADLINE,
-		);
-
-		worker.addEventListener("message", ({ data }: MessageEvent<DotAnswer>) => {
-			if (data.type === "started") {
-				clearTimeout(deadline);
-				deadline = setTimeout(
-					() => settle(() => reject(new Error("Graphviz took too long."))),
-					DOT_DEADLINE,
-				);
-			} else if (data.type === "drawn") {
-				settle(() => resolve(data.svg));
-			} else if (data.type === "unloaded") {
-				settle(() => reject(new UnloadedError("Graphviz didn't load.")));
-			} else {
-				settle(() => reject(new Error("Graphviz refused it.")));
-			}
-		});
-		worker.addEventListener("error", () =>
-			settle(() => reject(new UnloadedError("Graphviz couldn't be started."))),
-		);
-		const asked: DotAsked = { source };
-		worker.postMessage(asked, []);
-	});
-
 /** A diagram's source drawn as SVG, cleaned; it fails if the source can't be drawn. */
-const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
+const draw = async (source: string): Promise<SVGSVGElement> => {
 	// Mermaid lays the source out in the page, as the agent wrote it, and fetches what it names on the
 	// way: the deployment's Content-Security-Policy stops that, not `cleanSvg` (see `MERMAID`).
-	const svg = syntax === "mermaid" ? await render(source) : await layOutDot(source);
+	const svg = await render(source);
 
 	const cleaned = cleanSvgElement(svg);
 
@@ -624,7 +555,7 @@ const draw = async (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGEl
 	return cleaned;
 };
 
-/** Each source drawn, or failing to be, by its syntax and its text. */
+/** Each source drawn, or failing to be, by its text. */
 const drawings = new Map<string, Promise<SVGSVGElement>>();
 
 /** How many drawings are kept: those of the asks on screen, and a few more. */
@@ -632,44 +563,30 @@ const DRAWINGS_KEPT = 32;
 
 /**
  * A diagram's source drawn once, however often it is shown: a turn of the ask draws its view afresh,
- * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn,
- * or took too long, isn't tried again either. Graphviz that didn't load is no fault of the source:
- * that failure isn't kept, and the next time the diagram is shown it is drawn afresh.
+ * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn
+ * isn't tried again either.
  */
-const drawOnce = (syntax: "mermaid" | "dot", source: string): Promise<SVGSVGElement> => {
-	const key = `${syntax}\n${source}`;
-	const kept = drawings.get(key);
+const drawOnce = (source: string): Promise<SVGSVGElement> => {
+	const kept = drawings.get(source);
 
 	if (kept !== undefined) {
 		return kept;
 	}
 
-	const drawing = draw(syntax, source);
-	drawings.set(key, drawing);
-
-	// Lets go of a drawing whose Graphviz didn't load, once it fails, should it still be the one kept.
-	const forgetUnloaded = async () => {
-		try {
-			await drawing;
-		} catch (error) {
-			if (error instanceof UnloadedError && drawings.get(key) === drawing) {
-				drawings.delete(key);
-			}
-		}
-	};
-
-	void forgetUnloaded();
+	const drawing = draw(source);
+	drawings.set(source, drawing);
 
 	if (drawings.size > DRAWINGS_KEPT) {
-		drawings.delete(drawings.keys().next().value ?? key);
+		drawings.delete(drawings.keys().next().value ?? source);
 	}
 
 	return drawing;
 };
 
 /**
- * A diagram the agent wrote as Mermaid or dot, drawn in place, as CBS-0 sets its chart. While it is
- * drawn, or if it can't be, its source shows instead. `onNode` takes the id of a node the person
+ * A diagram the agent wrote as Mermaid, drawn in place, as CBS-0 sets its chart. While it is drawn,
+ * or if it can't be, its source shows instead. A dot diagram is only ever its source: the
+ * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person
  * clicks, as the source names it.
  */
 export function Diagram({
@@ -688,8 +605,12 @@ export function Diagram({
 	const { syntax, source } = block;
 	const of = `${syntax}\n${source}`;
 	useEffect(() => {
+		if (syntax !== "mermaid") {
+			return undefined;
+		}
+
 		let current = true;
-		drawOnce(syntax, source).then(
+		drawOnce(source).then(
 			(svg) => {
 				if (current) {
 					setResult({ of, svg });
@@ -768,7 +689,7 @@ export function Diagram({
 										// Inside the shadow root: the event names the host, its path the node.
 										const [target] = event.nativeEvent.composedPath();
 										// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-										const id = target instanceof Element ? nodeIdOf(target, syntax) : undefined;
+										const id = target instanceof Element ? nodeIdOf(target) : undefined;
 
 										if (id !== undefined) {
 											onNode(id);

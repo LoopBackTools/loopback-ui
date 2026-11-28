@@ -171,15 +171,14 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: "Pricing page prototype, 4 seconds",
 		drawn: "video[src^='blob:']",
 	},
-	// A Mermaid diagram and a dot one, each drawn.
+	// A Mermaid diagram drawn, and a dot one shown as its source.
 	{
 		id: "diagram",
 		page: "Playground",
 		path: "/w/playground/asks/x-diagram",
 		viewport: "desktop",
 		ready: "Where it starts as Mermaid",
-		// Each block sits in a wrapper of its own, so the two figures are not siblings.
-		drawn: "body:has([aria-label='As Mermaid'][data-drawn]) [aria-label='As dot'][data-drawn]",
+		drawn: "[aria-label='As Mermaid'][data-drawn]",
 	},
 	// One question, blocking the agent: picking a choice sends it.
 	{

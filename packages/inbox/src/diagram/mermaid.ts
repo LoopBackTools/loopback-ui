@@ -1,6 +1,8 @@
 import { Option, Predicate, Schema } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
-import { FONT } from "../review/dot.ts";
+
+/** The font every diagram is set in: the page's sans, as all its text is. */
+const FONT = "system-ui, sans-serif";
 
 /**
  * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than

@@ -62,7 +62,6 @@ const SHARED = new Set([
 	"@cloudflare/kumo/primitives/popover",
 	"@phosphor-icons/react",
 	"mermaid",
-	"@viz-js/viz",
 	"unified",
 	"remark-parse",
 	"remark-rehype",

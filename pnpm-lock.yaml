@@ -45,9 +45,6 @@ catalogs:
     '@vitejs/plugin-react':
       specifier: 6.1.2
       version: 6.1.2
-    '@viz-js/viz':
-      specifier: 3.31.0
-      version: 3.31.0
     effect:
       specifier: 4.1.4
       version: 4.1.4
@@ -215,9 +212,6 @@ importers:
       '@phosphor-icons/react':
         specifier: 'catalog:'
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@viz-js/viz':
-        specifier: 'catalog:'
-        version: 3.31.0
       mermaid:
         specifier: 'catalog:'
         version: 12.3.0
@@ -1619,9 +1613,6 @@ packages:
 
   '@vitest/spy@5.0.5':
     resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
-
-  '@viz-js/viz@3.31.0':
-    resolution: {integrity: sha512-r7zlQdRvcwvIpjHGgs+KNWHeE/P5/Dq7k8ZAKaMCbZqomxCBJV78gVuQYaHzFVca+kB0mX0fMW9UFevCOBG50A==}
 
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
@@ -4096,8 +4087,6 @@ snapshots:
       vite: 8.3.5(@types/node@24.19.2)(jiti@2.7.0)
 
   '@vitest/spy@5.0.5': {}
-
-  '@viz-js/viz@3.31.0': {}
 
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:

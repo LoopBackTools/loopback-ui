@@ -83,8 +83,7 @@ the browser fetches: a picture or stylesheet a Mermaid diagram names while Merma
 the page. (A markdown image loads nothing but an upload or a `data:` source.) The inbox can't stop
 those fetches; only a Content-Security-Policy
 on the whole page can. Serve the page that draws the inbox with the one it ships, `INBOX_POLICY`
-from `@loopbacktools/inbox/policy`, directive by directive, each source in it said why: `worker-src`
-for the worker Graphviz lays a dot diagram out in, `'wasm-unsafe-eval'` for its WebAssembly, `blob:`
+from `@loopbacktools/inbox/policy`, directive by directive, each source in it said why: `blob:`
 for uploads, which the inbox reads through the API and draws from `blob:` addresses.
 
 Add only what your own page needs, and hold the policy you serve to it in your tests.

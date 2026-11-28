@@ -6,7 +6,7 @@ import { cleanSvg, cleanSvgElement, inertCss, mountSvg, nodeIdOf } from "../src/
 
 afterEach(() => document.body.replaceChildren());
 
-/** An SVG drawn from `markup`, in SVG's namespace as Mermaid and Graphviz draw. */
+/** An SVG drawn from `markup`, in SVG's namespace as Mermaid draws. */
 const svgOf = (markup: string) => `<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`;
 
 /** A diagram's SVG cleaned and mounted, as `Diagram` mounts it, in a host on the page. */
@@ -43,21 +43,11 @@ const svgGroup = (markup: string): Element => {
 describe("a diagram's nodes", () => {
 	it("reads a mermaid 12 node's id after the diagram's own, hyphens and all", () =>
 		expect(
-			nodeIdOf(
-				svgGroup('<g id="loopback-diagram-1-flowchart-api-gateway-0" class="node"/>'),
-				"mermaid",
-			),
+			nodeIdOf(svgGroup('<g id="loopback-diagram-1-flowchart-api-gateway-0" class="node"/>')),
 		).toBe("api-gateway"));
 
 	it("reads a mermaid node's id from its group", () =>
-		expect(nodeIdOf(svgGroup('<g id="flowchart-Stripe-3" class="node"/>'), "mermaid")).toBe(
-			"Stripe",
-		));
-
-	it("reads a dot node's name from its title", () =>
-		expect(nodeIdOf(svgGroup('<g id="node2" class="node"><title>Stripe</title></g>'), "dot")).toBe(
-			"Stripe",
-		));
+		expect(nodeIdOf(svgGroup('<g id="flowchart-Stripe-3" class="node"/>'))).toBe("Stripe"));
 });
 
 describe("a drawn diagram", () => {

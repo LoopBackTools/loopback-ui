@@ -1,11 +1,11 @@
 import type { ReviewAsk } from "@loopbacktools/client";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Match } from "effect";
+import mermaid from "mermaid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Diagram } from "../src/review/diagram.tsx";
-import type { DotAnswer } from "../src/review/dot.ts";
 import { Host, stamped } from "./host.tsx";
 import { BIDI, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
@@ -283,203 +283,108 @@ describe("a review's blocks", () => {
 	});
 });
 
-/** A worker that starts laying a source out and never finishes, as Graphviz on a dense graph. */
-class Stuck extends EventTarget {
-	static made: Array<Stuck> = [];
-	stopped = false;
-	constructor() {
-		super();
-		Stuck.made.push(this);
-	}
-	postMessage() {
-		queueMicrotask(() => this.answer({ type: "started" }));
-	}
-	answer(data: DotAnswer) {
-		this.dispatchEvent(new MessageEvent("message", { data }));
-	}
-	terminate() {
-		this.stopped = true;
-	}
-}
+const DOT_SOURCE = "digraph { Stripe -> Worker }";
+
+/** Every place a dot diagram is asked to be drawn: Mermaid's render, and any worker started. */
+const asked = { mermaid: 0, workers: 0 };
+
+beforeEach(() => {
+	asked.mermaid = 0;
+	asked.workers = 0;
+	vi.spyOn(mermaid, "render").mockImplementation(async () => {
+		asked.mermaid += 1;
+
+		return {
+			svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
+			diagramType: "flowchart",
+		};
+	});
+	vi.stubGlobal(
+		"Worker",
+		class {
+			constructor() {
+				asked.workers += 1;
+			}
+		},
+	);
+});
+
+/** What a dot block must show: its source, drawn nowhere, with nothing to edit. */
+const expectSourceOnly = async () => {
+	expect(screen.getByText(DOT_SOURCE)).toBeVisible();
+	await act(
+		async () =>
+			new Promise((done) => {
+				setTimeout(done, 50);
+			}),
+	);
+	expect(document.querySelector("[data-drawn]")).toBeNull();
+	expect(screen.queryByRole("button", { name: /^(Edit|Source)/ })).toBeNull();
+	expect(asked).toEqual({ mermaid: 0, workers: 0 });
+};
 
 describe("a dot diagram", () => {
-	it("is laid out away from the page, and shows its source once Graphviz takes over two seconds, stopping it", async () => {
-		Stuck.made = [];
-		vi.stubGlobal("Worker", Stuck);
-		const source = "digraph { Dense -> Graph }";
-		const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
-		await waitFor(() => expect(Stuck.made).toHaveLength(1));
-		const [worker] = Stuck.made;
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 1900);
-				}),
-		);
-		expect(worker?.stopped).toBe(false);
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 200);
-				}),
-		);
-		expect(worker?.stopped).toBe(true);
-		// What it might still answer comes too late to be drawn.
-		act(() =>
-			worker?.answer({
-				type: "drawn",
-				svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>late</text></svg>',
-			}),
-		);
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 50);
-				}),
-		);
-		expect(container.querySelector("[data-drawn]")).toBeNull();
-		expect(screen.getByText(source)).toBeVisible();
+	const dot = { type: "diagram", syntax: "dot", source: DOT_SOURCE } as const;
+
+	it("shows its source, asking neither Mermaid nor a worker", async () => {
+		render(<Diagram block={dot} />);
+		await expectSourceOnly();
 	});
 
-	it("gives Graphviz thirty seconds to load, apart from the layout's two, then stops the worker", async () => {
-		const made: Array<Silent> = [];
-
-		class Silent extends EventTarget {
-			stopped = false;
-			constructor() {
-				super();
-				made.push(this);
-			}
-			postMessage() {}
-			terminate() {
-				this.stopped = true;
-			}
-		}
-
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-		try {
-			vi.stubGlobal("Worker", Silent);
-			const source = "digraph { Slowly -> Loads }";
-			const { container } = render(<Diagram block={{ type: "diagram", syntax: "dot", source }} />);
-			await act(async () => {});
-			expect(made).toHaveLength(1);
-			await act(() => vi.advanceTimersByTimeAsync(2100));
-			expect(made[0]?.stopped).toBe(false);
-			await act(() => vi.advanceTimersByTimeAsync(28_000));
-			expect(made[0]?.stopped).toBe(true);
-			expect(container.querySelector("[data-drawn]")).toBeNull();
-			expect(screen.getByText(source)).toBeVisible();
-		} finally {
-			vi.useRealTimers();
-		}
+	it("shows its source in a review, which opens as a review", async () => {
+		show({ ...review, prompt: { ...review.prompt, content: [dot] } });
+		await expectSourceOnly();
+		expect(screen.getByRole("button", { name: "Ask back" })).toBeVisible();
 	});
 
-	it("tries Graphviz again on the next mount after a load that failed or timed out, never keeping it", async () => {
-		/** A worker whose Graphviz can't load: it says so, as `answerDot` does. */
-		let made = 0;
-
-		class Unloading extends EventTarget {
-			constructor() {
-				super();
-				made += 1;
-			}
-			postMessage() {
-				queueMicrotask(() =>
-					this.dispatchEvent(new MessageEvent("message", { data: { type: "unloaded" } })),
-				);
-			}
-			terminate() {}
-		}
-
-		vi.stubGlobal("Worker", Unloading);
-		const block = { type: "diagram", syntax: "dot", source: "digraph { Load -> Again }" } as const;
-		const first = render(<Diagram block={block} />);
-		await waitFor(() => expect(made).toBe(1));
-		await act(
-			async () =>
-				new Promise((done) => {
-					setTimeout(done, 20);
-				}),
-		);
-		expect(screen.getByText(block.source)).toBeVisible();
-		first.unmount();
-		render(<Diagram block={block} />);
-		await waitFor(() => expect(made).toBe(2));
-	});
-
-	it("tries Graphviz again on the next mount after its load timed out", async () => {
-		let made = 0;
-
-		class Silent extends EventTarget {
-			constructor() {
-				super();
-				made += 1;
-			}
-			postMessage() {}
-			terminate() {}
-		}
-
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-		try {
-			vi.stubGlobal("Worker", Silent);
-			const block = { type: "diagram", syntax: "dot", source: "digraph { Timed -> Out }" } as const;
-			const first = render(<Diagram block={block} />);
-			await act(async () => {});
-			await act(() => vi.advanceTimersByTimeAsync(30_100));
-			first.unmount();
-			render(<Diagram block={block} />);
-			await act(async () => {});
-			expect(made).toBe(2);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("draws a source once, however often it is shown", async () => {
-		const made = vi.fn<() => void>();
-		const InPage = globalThis.Worker;
-		vi.stubGlobal(
-			"Worker",
-			class extends InPage {
-				constructor(...args: ConstructorParameters<typeof Worker>) {
-					super(...args);
-					made();
-				}
-			},
-		);
-		const block = { type: "diagram", syntax: "dot", source: "digraph { Once -> Drawn }" } as const;
-		const first = render(<Diagram block={block} />);
-		await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
-		first.unmount();
-		render(<Diagram block={block} />);
-		await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
-		expect(made).toHaveBeenCalledTimes(1);
-	});
-
-	it("is drawn in place of its source, and names the node the person picks", async () => {
-		const user = userEvent.setup();
-		const picked = vi.fn<(id: string) => void>();
+	it("shows its source in an update", async () => {
 		render(
-			<Diagram
-				block={{ type: "diagram", syntax: "dot", source: "digraph { Stripe -> Worker }" }}
-				onNode={picked}
-			/>,
+			<Host>
+				<AskDetail
+					ask={{
+						id: "u-dot",
+						kind: "update",
+						status: "awaiting_human",
+						version: 1,
+						waiting: false,
+						project: "billing-api",
+						owner: "person-1",
+						...stamped("person-1"),
+						thread: [],
+						createdAt: "2026-11-15T10:00:00.000Z",
+						updatedAt: "2026-11-15T10:00:00.000Z",
+						prompt: { title: "Where a failed webhook goes", content: [dot] },
+					}}
+				/>
+			</Host>,
 		);
-		const drawn = await screen.findByRole("img", { name: "A diagram" }, { timeout: 10_000 });
-		expect(screen.queryByText(/digraph/)).toBeNull();
+		await expectSourceOnly();
+	});
 
-		// Drawn in its own shadow root, out of the page's reach and so out of Testing Library's.
-		const stripe = [...(drawn.shadowRoot?.querySelectorAll("text") ?? [])].find(
-			(text) => text.textContent === "Stripe",
-		);
+	it("shows its source in a closed ask", async () => {
+		show({
+			...review,
+			status: "closed",
+			waiting: false,
+			prompt: { ...review.prompt, content: [dot] },
+		});
+		await expectSourceOnly();
+	});
+});
 
-		if (stripe === undefined) {
-			throw new Error("No node named Stripe was drawn.");
-		}
+describe("a Mermaid diagram", () => {
+	it("draws a source once, however often it is shown", async () => {
+		const block = {
+			type: "diagram",
+			syntax: "mermaid",
+			source: "flowchart LR\n  Once --> Drawn",
+		} as const;
 
-		await user.click(stripe);
-		expect(picked).toHaveBeenCalledWith("Stripe");
+		const first = render(<Diagram block={block} />);
+		await screen.findByRole("img", { name: "A diagram" });
+		first.unmount();
+		render(<Diagram block={block} />);
+		await screen.findByRole("img", { name: "A diagram" });
+		expect(asked.mermaid).toBe(1);
 	});
 });
