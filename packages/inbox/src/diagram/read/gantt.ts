@@ -15,6 +15,7 @@ const Tasks = Schema.Array(
 		active: Maybe(Schema.Boolean),
 		crit: Maybe(Schema.Boolean),
 		milestone: Maybe(Schema.Boolean),
+		vert: Maybe(Schema.Boolean),
 		raw: Schema.Struct({
 			startTime: Schema.Struct({
 				type: Schema.String,
@@ -37,16 +38,28 @@ const TAGS = ["done", "active", "crit", "milestone"] as const;
 const padded = (value: number, width = 2) => String(value).padStart(width, "0");
 
 /**
- * A date as Mermaid computed it, in the local time it computes in: `2026-12-03`, with the time
- * after a `T` where it isn't midnight (`2026-12-03T10:30`, seconds and milliseconds where they
- * aren't zero).
+ * Whether a `dateFormat` writes a time of day: an hour, a minute, a second, a fraction, a.m. or
+ * p.m., a Unix time, a zone, or a localised time (dayjs's tokens, outside its `[escaped]` text).
  */
-const isoOf = (date: Date): string => {
+const timed = (dateFormat: string): boolean =>
+	/[HhkmsSAaXxZ]|LT|LLL|lll/.test(dateFormat.replaceAll(/\[[^\]]*\]/g, ""));
+
+/**
+ * A date as Mermaid computed it, in the local time it computes in: `2026-12-03`, with the time
+ * after a `T` where the chart's `dateFormat` writes one and it isn't midnight
+ * (`2026-12-03T10:30`, seconds and milliseconds where they aren't zero). A date-only chart gives
+ * dates alone, whatever the time zone: where the clocks go forward at midnight, Mermaid's day
+ * there starts at 01:00, and every date after it carries that hour.
+ */
+const isoOf = (date: Date, withTime: boolean): string => {
 	const day = `${date.getFullYear()}-${padded(date.getMonth() + 1)}-${padded(date.getDate())}`;
 	const seconds = date.getSeconds();
 	const milliseconds = date.getMilliseconds();
 
-	if (date.getHours() === 0 && date.getMinutes() === 0 && seconds === 0 && milliseconds === 0) {
+	if (
+		!withTime ||
+		(date.getHours() === 0 && date.getMinutes() === 0 && seconds === 0 && milliseconds === 0)
+	) {
 		return day;
 	}
 
@@ -60,12 +73,12 @@ const isoOf = (date: Date): string => {
 };
 
 /** A task as the model has it: its name without the padding Mermaid keeps, and Mermaid's dates. */
-const taskOf = (task: Task): GanttTask => {
+const taskOf = (task: Task, withTime: boolean): GanttTask => {
 	const read: Types.Mutable<GanttTask> = {
 		id: task.id,
 		name: task.task.trim(),
-		start: isoOf(task.startTime),
-		end: isoOf(task.endTime),
+		start: isoOf(task.startTime, withTime),
+		end: isoOf(task.endTime, withTime),
 		tags: TAGS.filter((tag) => task[tag] === true),
 	};
 
@@ -98,14 +111,26 @@ export const readGantt = (db: Db): GanttModel => {
 
 	const before = Array.of<GanttTask>();
 	const axisFormat = ask(db, "getAxisFormat", Maybe(Schema.String));
+	const dateFormat = ask(db, "getDateFormat", Schema.String);
+	const withTime = timed(dateFormat);
 
 	// Tasks before the first section are in one with no name, which Mermaid doesn't list. Each other
-	// task is in the section it names, the one it is under or the next of that name.
+	// task is in the section it names, the one it is under or the next of that name. Mermaid's tasks
+	// name their section only by its name, so two sections of one name in a row can't be told apart:
+	// every task of both reads in the first, and the second reads empty.
 	let at = -1;
 
 	for (const task of ask(db, "getTasks", Tasks)) {
+		// A `vert` task is a marker Mermaid draws as a line across the chart, not a bar: the model has
+		// no place for one, and won't read it as a bar.
+		if (task.vert === true) {
+			throw new Error(
+				`The gantt task ${task.id} is a vert marker, which the gantt model has no place for.`,
+			);
+		}
+
 		if (at === -1 && task.section === "") {
-			before.push(taskOf(task));
+			before.push(taskOf(task, withTime));
 			continue;
 		}
 
@@ -119,12 +144,12 @@ export const readGantt = (db: Db): GanttModel => {
 			throw new Error(`Mermaid put the task ${task.id} in a section it doesn't list.`);
 		}
 
-		section.tasks.push(taskOf(task));
+		section.tasks.push(taskOf(task, withTime));
 	}
 
 	const model: Types.Mutable<GanttModel> = {
 		family: "gantt",
-		dateFormat: ask(db, "getDateFormat", Schema.String),
+		dateFormat,
 		excludes: ask(db, "getExcludes", Schema.Array(Schema.String)),
 		sections: before.length === 0 ? listed : [{ name: "", tasks: before }, ...listed],
 	};

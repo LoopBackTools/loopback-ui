@@ -261,7 +261,9 @@ const classes = (db: Db): CanvasModel => {
 	const found = ask(db, "getClasses", Classes);
 	const data = ask(db, "getData", Data);
 
-	// A lollipop's interface (`A --() I`) is a node Mermaid numbers (`interface0`): the source names it.
+	// A lollipop's interface (`A --() I`) is a node Mermaid numbers (`interface0`), one for each
+	// lollipop: the source names it, and one name is one box, whichever lollipops share it, or a
+	// class of that name.
 	const interfaces = new Map(
 		data.nodes.flatMap((node) =>
 			node.isGroup !== true && !found.has(node.id) && node.shape !== "note"
@@ -272,6 +274,7 @@ const classes = (db: Db): CanvasModel => {
 
 	const named = (id: string) => interfaces.get(id) ?? id;
 	const nth = counter();
+	const boxed = new Set(found.keys());
 
 	return {
 		family: "canvas",
@@ -282,9 +285,13 @@ const classes = (db: Db): CanvasModel => {
 			const lollipop = interfaces.get(node.id);
 
 			if (entry === undefined) {
-				return lollipop === undefined
-					? []
-					: [placed(boxOf(lollipop, lollipop, outlineOf(node)), node.parentId)];
+				if (lollipop === undefined || boxed.has(lollipop)) {
+					return [];
+				}
+
+				boxed.add(lollipop);
+
+				return [placed(boxOf(lollipop, lollipop, outlineOf(node)), node.parentId)];
 			}
 
 			const box = boxOf(node.id, entry.label, outlineOf(node));
@@ -322,8 +329,9 @@ const classes = (db: Db): CanvasModel => {
 };
 
 /**
- * stateDiagram: states as boxes, composite states as groups, transitions as arrows. A start or an
- * end (`[*]`) is an arrow's end, named as the source names it, not a box; notes stay in the source.
+ * stateDiagram: states as boxes, composite states and their concurrent regions as groups,
+ * transitions as arrows. A start or an end (`[*]`) is an arrow's end, named as the source names it,
+ * not a box; notes stay in the source.
  */
 const states = (db: Db): CanvasModel => {
 	const data = ask(db, "getData", Data);
@@ -340,13 +348,39 @@ const states = (db: Db): CanvasModel => {
 		),
 	);
 
+	// A composite state's concurrent regions (split by `--`) have no names in the source. Mermaid
+	// numbers all but the last and names that one at random, so each is named here by its place in
+	// its state: `Active/region-1`, `Active/region-2`.
+	const regions = new Map<string, string>();
+	const counted = new Map<string, number>();
+
+	for (const node of data.nodes) {
+		if (node.isGroup === true && node.shape === "divider") {
+			const state = node.parentId;
+
+			if (state === undefined || state === null) {
+				throw new Error(`Mermaid laid out the region ${node.id} in no state.`);
+			}
+
+			const place = (counted.get(state) ?? 0) + 1;
+
+			counted.set(state, place);
+			regions.set(node.id, `${state}/region-${place}`);
+		}
+	}
+
+	const renamed = (id: string) => regions.get(id) ?? id;
 	const parents = new Map(data.nodes.map((node) => [node.id, node.parentId ?? undefined]));
 
 	// The group a state is drawn in, past the frame Mermaid draws round a state and its note.
 	const parentOf = (id: string): string | undefined => {
 		const parent = parents.get(id);
 
-		return parent !== undefined && notes.has(parent) ? parentOf(parent) : parent;
+		if (parent === undefined) {
+			return undefined;
+		}
+
+		return notes.has(parent) ? parentOf(parent) : renamed(parent);
 	};
 
 	const named = (id: string) => (ends.has(id) ? "[*]" : id);
@@ -369,7 +403,7 @@ const states = (db: Db): CanvasModel => {
 		}),
 		groups: data.nodes.flatMap((node) =>
 			node.isGroup === true && !notes.has(node.id)
-				? [groupOf(node.id, node.label ?? node.id, parentOf(node.id))]
+				? [groupOf(renamed(node.id), node.label ?? node.id, parentOf(node.id))]
 				: [],
 		),
 		arrows: data.edges.flatMap((edge) =>

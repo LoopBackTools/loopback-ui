@@ -71,11 +71,12 @@ const xychart = (db: Db): ChartModel => {
 const FRONT_MATTER = /^-{3}\s*[\n\r](.*?)[\n\r]-{3}\s*[\n\r]+/s;
 
 /**
- * A quadrant point's statement: its name, quoted or not, a class (`:::name`) where it has one, and
- * its x and y, each 0 to 1 as Mermaid's lexer reads them (`1`, `0`, `0.35`); styles may follow.
+ * A quadrant point's statement: its name, bare, quoted, or a markdown string (backticks inside the
+ * quotes, which Mermaid reads without them), a class (`:::name`) where it has one, and its x and y,
+ * each 0 to 1 as Mermaid's lexer reads them (`1`, `0`, `0.35`); styles may follow.
  */
 const POINT =
-	/^(?:"(?<quoted>[^"]*)"|(?<bare>.+?))\s*(?::::\s*[\w-]+)?\s*:\s*\[\s*(?<x>1|0(?:\.\d+)?)\s*,\s*(?<y>1|0(?:\.\d+)?)\s*\]/;
+	/^(?:"`(?<markdown>[^`"]*)`"|"(?<quoted>[^"]*)"|(?<bare>.+?))\s*(?::::\s*[\w-]+)?\s*:\s*\[\s*(?<x>1|0(?:\.\d+)?)\s*,\s*(?<y>1|0(?:\.\d+)?)\s*\]/;
 
 const Quadrant = Schema.Struct({
 	points: Schema.Array(Schema.Struct({ text: Text })),
@@ -97,8 +98,8 @@ const quadrant = (db: Db, source: string): ChartModel => {
 		.map((line) => line.trim())
 		.flatMap((line) => {
 			const found = line.startsWith("%%") ? null : POINT.exec(line);
-			const { quoted, bare, x, y } = found?.groups ?? {};
-			const name = quoted ?? bare;
+			const { markdown, quoted, bare, x, y } = found?.groups ?? {};
+			const name = markdown ?? quoted ?? bare;
 
 			return name === undefined || x === undefined || y === undefined
 				? []

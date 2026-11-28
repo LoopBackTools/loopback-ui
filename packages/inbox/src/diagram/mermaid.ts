@@ -296,7 +296,7 @@ export const parsed = <A>(source: string, copy: (diagram: Diagram) => A): Promis
 	});
 
 /** The model of a parsed diagram, by its family, copied out of its db. */
-const modelOf = (diagram: Diagram, source: string): DiagramModel => {
+const familyModelOf = (diagram: Diagram, source: string): DiagramModel => {
 	const family = familyOf(diagram.type);
 	const { type, db } = diagram;
 
@@ -317,6 +317,21 @@ const modelOf = (diagram: Diagram, source: string): DiagramModel => {
 			return readGantt(db);
 		case "chart":
 			return readChart(type, db, source);
+	}
+};
+
+/**
+ * A parsed diagram's model, or where its reader can't model it, its source alone: Mermaid parsed
+ * it, so it is drawn, and edited in the source panel. A reader fails only on what it won't guess at
+ * (a gantt's `vert` marker, a quadrant point its statement names otherwise than Mermaid does) or
+ * on a Mermaid that changed, which the corpus tests catch: each corpus source reads into its own
+ * family.
+ */
+const modelOf = (diagram: Diagram, source: string): DiagramModel => {
+	try {
+		return familyModelOf(diagram, source);
+	} catch {
+		return { family: "source", type: diagram.type };
 	}
 };
 

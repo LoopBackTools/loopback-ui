@@ -73,7 +73,8 @@ const Messages = Schema.Array(
 	Schema.Struct({
 		from: Maybe(Schema.String),
 		to: Maybe(Schema.String),
-		message: Schema.optional(Schema.Unknown),
+		// Text on every row but `autonumber`'s, which keeps its settings here.
+		message: Schema.Union([Schema.String, Schema.Struct({ visible: Schema.Boolean })]),
 		type: Schema.Number,
 		placement: Maybe(Schema.Number),
 		centralConnection: Maybe(Schema.Number),
@@ -92,8 +93,13 @@ const Boxes = Schema.Array(
 type Message = (typeof Messages)["Type"][number];
 
 /** What a row says: its message, note or block text. */
-const textOf = (message: Message): string =>
-	Predicate.isString(message.message) ? message.message : "";
+const textOf = (message: Message): string => {
+	if (!Predicate.isString(message.message)) {
+		throw new Error(`Mermaid listed a row of line type ${message.type} with no text.`);
+	}
+
+	return message.message;
+};
 
 /** A message's or a note's participant, which every one names. */
 const needed = (name: string | null | undefined, message: Message): string => {

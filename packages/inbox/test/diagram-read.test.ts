@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { read } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
+import { readSequence } from "../src/diagram/read/sequence.ts";
 import type {
 	Box,
 	CanvasModel,
@@ -108,6 +109,16 @@ describe("reading the corpus", () => {
 
 	it("passes a source Mermaid refuses through, with its line", async () => {
 		expect(await read("flowchart LR\n  a -->|x b")).toMatchObject({ ok: false, line: 2 });
+	});
+
+	it("reads a diagram Mermaid draws but its reader can't model as its source alone", async () => {
+		// Mermaid draws this point as "a", where its statement names it "a<b": which one an edit
+		// means can't be told, so the chart is edited as its source.
+		expect(await read('quadrantChart\n  "a<b": [0.3, 0.6]')).toEqual({
+			ok: true,
+			type: "quadrantChart",
+			value: { family: "source", type: "quadrantChart" },
+		});
 	});
 });
 
@@ -301,6 +312,21 @@ describe("a canvas", () => {
 		]);
 	});
 
+	it("reads a lollipop interface two classes share as one box, and one named as a class as that class", async () => {
+		const model = await canvas(
+			"classDiagram\n  class I\n  A --() IPayable\n  B --() IPayable\n  C --() I",
+		);
+
+		expect(model.boxes.map((box) => box.id).sort()).toEqual(["A", "B", "C", "I", "IPayable"]);
+		expect(model.boxes.find((box) => box.id === "I")?.shape).toBe("classBox");
+
+		expect(model.arrows.map(({ from, to, nth }) => [from, to, nth])).toEqual([
+			["A", "IPayable", 0],
+			["B", "IPayable", 0],
+			["C", "I", 0],
+		]);
+	});
+
 	it("reads er attributes as lines, and entities by their names, not Mermaid's ids", async () => {
 		const model = await canvas(source("er.mmd"));
 
@@ -374,6 +400,37 @@ describe("a canvas", () => {
 		]);
 
 		expect(model.arrows.every((arrow) => arrow.kind === "transition")).toBe(true);
+	});
+
+	it("names a composite state's concurrent regions by their place in it, the same each time", async () => {
+		const text =
+			"stateDiagram-v2\n  state Active {\n    [*] --> A\n    --\n    [*] --> B\n    --\n    C\n  }";
+
+		const first = await canvas(text);
+
+		expect(sameDiagram(first, await canvas(text))).toBe(true);
+
+		expect(first.groups).toEqual([
+			{ id: "Active", name: "Active" },
+			{ id: "Active/region-1", name: "", parent: "Active" },
+			{ id: "Active/region-2", name: "", parent: "Active" },
+			{ id: "Active/region-3", name: "", parent: "Active" },
+		]);
+
+		expect(first.boxes.map((box) => [box.id, box.group])).toEqual([
+			["A", "Active/region-1"],
+			["B", "Active/region-2"],
+			["C", "Active/region-3"],
+		]);
+	});
+
+	it("isn't the same diagram once a state moves to another region", async () => {
+		expect(
+			sameDiagram(
+				await canvas("stateDiagram-v2\n  state Active {\n    A\n    C\n    --\n    B\n  }"),
+				await canvas("stateDiagram-v2\n  state Active {\n    A\n    --\n    B\n    C\n  }"),
+			),
+		).toBe(false);
 	});
 
 	it("reads a state's name and its further descriptions as Mermaid draws them", async () => {
@@ -634,6 +691,17 @@ describe("a sequence diagram", () => {
 			{ kind: "message", from: "B", to: "A", text: "done", arrow: "-->>" },
 		]);
 	});
+
+	it("fails a row whose text isn't text, rather than reading it as empty", () => {
+		const db = {
+			getActors: () => new Map([["A", { type: "participant" }]]),
+			getActorKeys: () => ["A"],
+			getBoxes: () => [],
+			getMessages: () => [{ from: "A", to: "A", message: 42, type: 0 }],
+		};
+
+		expect(() => readSequence(db)).toThrow();
+	});
 });
 
 describe("a gantt chart", () => {
@@ -720,6 +788,53 @@ describe("a gantt chart", () => {
 			},
 		]);
 	});
+
+	it("reads a date-only chart's dates as dates, in a zone whose clocks go forward at midnight", async () => {
+		// Santiago's clocks went from 00:00 to 01:00 on 2026-09-06: Mermaid's day starts at 01:00 there.
+		const zone = process.env["TZ"];
+
+		process.env["TZ"] = "America/Santiago";
+
+		try {
+			const model = await gantt(
+				"gantt\n  dateFormat YYYY-MM-DD\n  c1 :c1, 2026-09-06, 2d\n  c2 :c2, after c1, 1d",
+			);
+
+			expect(model.sections[0]?.tasks.map((task) => [task.id, task.start, task.end])).toEqual([
+				["c1", "2026-09-06", "2026-09-08"],
+				["c2", "2026-09-08", "2026-09-09"],
+			]);
+		} finally {
+			if (zone === undefined) {
+				delete process.env["TZ"];
+			} else {
+				process.env["TZ"] = zone;
+			}
+		}
+	});
+
+	it("reads a gantt with a vert marker as its source alone, since the model has no place for one", async () => {
+		expect(
+			await modelOf(
+				"gantt\n  dateFormat YYYY-MM-DD\n  Cutover :vert, v1, 2026-12-03, 0d\n  Work :w1, 2026-12-01, 3d",
+			),
+		).toEqual({ family: "source", type: "gantt" });
+	});
+
+	it("reads two sections of one name in a row as Mermaid keeps them, every task in the first", async () => {
+		// Mermaid's tasks name their section only by its name, so the second section's tasks can't be
+		// told from the first's (it draws them the same).
+		const model = await gantt(
+			"gantt\n  dateFormat YYYY-MM-DD\n  section A\n  t1 :t1, 2026-12-01, 1d\n  section A\n  t2 :t2, 2026-12-02, 1d",
+		);
+
+		expect(
+			model.sections.map((section) => [section.name, section.tasks.map((task) => task.id)]),
+		).toEqual([
+			["A", ["t1", "t2"]],
+			["A", []],
+		]);
+	});
 });
 
 describe("a chart", () => {
@@ -772,6 +887,12 @@ describe("a chart", () => {
 				{ label: "Campaign B", values: [0.45, 0.23] },
 			],
 		});
+	});
+
+	it("reads a quadrant point named by a markdown string", async () => {
+		expect((await chart('quadrantChart\n  "`**Hot**`": [0.3, 0.6]')).rows).toEqual([
+			{ label: "**Hot**", values: [0.3, 0.6] },
+		]);
 	});
 
 	it("reads a quadrant point that is quoted, classed or styled", async () => {

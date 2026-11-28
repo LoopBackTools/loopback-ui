@@ -4,9 +4,11 @@
  * whenever it is read, and the writers and patches that come later print from it.
  *
  * Every id is the name the source gives a thing: a box's or a group's id as written, an er entity
- * by its name, a state diagram's start and end by `[*]`. Where Mermaid makes up an id the source
- * never gives (a flowchart subgraph that has only a title, a gantt task with no id), the model keeps
- * Mermaid's, and `sameDiagram` compares it by the name the source gives instead.
+ * by its name, a state diagram's start and end by `[*]`, a class lollipop's interface by its name
+ * (one box for each name). Where Mermaid makes up an id the source never gives (a flowchart
+ * subgraph that has only a title, a gantt task with no id), the model keeps Mermaid's, and
+ * `sameDiagram` compares it by the name the source gives instead. A state's concurrent region,
+ * which Mermaid names at random, is named by its place in its state (`Active/region-1`).
  */
 export type DiagramModel =
 	| CanvasModel
@@ -123,7 +125,10 @@ export interface GanttModel {
 export interface GanttTask {
 	readonly id: string;
 	readonly name: string;
-	/** Where Mermaid's arithmetic put it: an ISO date, with the time where it isn't midnight. */
+	/**
+	 * Where Mermaid's arithmetic put it: an ISO date, with the time where the chart's `dateFormat`
+	 * writes one and it isn't midnight.
+	 */
 	readonly start: string;
 	readonly end: string;
 	/** The ids it starts after, as `after` names them, or the task before it where it gives no start. */
@@ -158,7 +163,6 @@ const GENERATED = new Map([
 	["flowchart-v2", /^subGraph\d+$/],
 	["flowchart-elk", /^subGraph\d+$/],
 	["swimlane", /^subGraph\d+$/],
-	["stateDiagram", /^divider-id-\d+$/],
 	["gantt", /^task\d+$/],
 ]);
 
