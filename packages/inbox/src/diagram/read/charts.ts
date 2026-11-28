@@ -173,6 +173,9 @@ const leavesOf = (node: Tree, path: ReadonlyArray<string>): Array<Row> => {
 const treemap = (db: Db): ChartModel =>
 	chartOf("treemap", ["value"], leavesOf(ask(db, "getRoot", Tree), []));
 
+/** How many rows a treemap has: the leaves, counted as `treemap` counts them. */
+export const treemapLeaves = (db: Db): number => leavesOf(ask(db, "getRoot", Tree), []).length;
+
 const Block = Schema.Struct({
 	start: Schema.Number,
 	end: Schema.Number,

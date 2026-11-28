@@ -63,7 +63,7 @@ const CLOSES = new Set([11, 14, 16, 21, 23, 29, 31]);
  * What the db lists that is no row of its own: activations (`activate`, and those a `+` or `-` on
  * a message adds), `autonumber`, and the ends Mermaid adds for a message's central connection.
  */
-const UNLISTED = new Set([17, 18, 26, 59, 60]);
+export const UNLISTED = new Set([17, 18, 26, 59, 60]);
 
 /** A message's central connection (`()`), before its arrow, after it, or both. */
 const BEFORE = new Set([60, 61]);

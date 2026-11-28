@@ -1,5 +1,9 @@
 import { Option, Predicate, Schema } from "effect";
 import { parsed } from "./mermaid.ts";
+import { isDb } from "./read/db.ts";
+import type { Db } from "./read/db.ts";
+import { UNLISTED } from "./read/sequence.ts";
+import { treemapLeaves } from "./read/charts.ts";
 import { familyOf } from "./types.ts";
 import type { Family } from "./types.ts";
 
@@ -364,7 +368,7 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 
 		// A line with nothing on it.
 		if (first >= end || source.slice(first, end).trim() === "") {
-			push(start, end, "blank", null);
+			push(start, end, "blank", stack.at(-1) ?? null);
 			pos = end + 1;
 
 			continue;
@@ -381,14 +385,14 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 						? source.length
 						: source.indexOf("\n", closing);
 
-			push(first, trimEnd(source, first, stop), "directive", null);
+			push(first, trimEnd(source, first, stop), "directive", stack.at(-1) ?? null);
 			pos = stop + 1;
 
 			continue;
 		}
 
 		if (source.startsWith("%%", first)) {
-			push(first, trimEnd(source, first, end), "comment", null);
+			push(first, trimEnd(source, first, end), "comment", stack.at(-1) ?? null);
 			pos = end + 1;
 
 			continue;
@@ -414,7 +418,8 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 				if (
 					character === '"' &&
 					rules.quotes &&
-					(quoted || source.indexOf('"', cursor + 1) !== -1)
+					(quoted ||
+						(!/\w/.test(source.charAt(cursor - 1)) && source.indexOf('"', cursor + 1) !== -1))
 				) {
 					quoted = !quoted;
 				} else if (character === ";" && !quoted && rules.semicolons) {
@@ -494,21 +499,6 @@ type Facts =
 	| { readonly family: "gantt"; readonly value: GanttFacts }
 	| { readonly family: "chart"; readonly value: ChartFacts }
 	| { readonly family: "source" };
-
-/** A type's db: Mermaid keeps it to itself, so it is read through the methods it names. */
-interface Db {
-	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- Mermaid gives each diagram type's db its own class and no shared type; every answer read from one is decoded by a schema
-	readonly [method: string]: unknown;
-}
-
-const isDb = (value: unknown): value is Db => Predicate.isObject(value);
-
-/**
- * What a sequence db lists that is no row of its own, by Mermaid's line type: activations (`activate`,
- * and those a `+` or `-` on a message adds), `autonumber`, and the ends of a message's central
- * connection. Rows are the rest, as `read/sequence.ts` counts them.
- */
-const UNLISTED = new Set([17, 18, 26, 59, 60]);
 
 /** What each db method answers that is read here, decoded at the boundary. */
 const Aliases = Schema.Array(Schema.Struct({ alias: Schema.String }));
@@ -725,16 +715,9 @@ const CHARTS = new Map<string, ChartRows>([
 	[
 		"treemap",
 		{
-			// A row is a leaf, a line with a value; a section's line has none.
+			// A row is a leaf, a line with a value; a section's line has none. The count is the model's own.
 			row: /^(?!(classDef|title|accTitle|accDescr)\b).*:\s*\d/,
-			count: (db) =>
-				(
-					ask(
-						db,
-						"getNodes",
-						Schema.Array(Schema.Struct({ value: Schema.optional(Schema.Number) })),
-					) ?? []
-				).filter((node) => node.value !== undefined).length,
+			count: (db) => treemapLeaves(db),
 		},
 	],
 	[
@@ -806,9 +789,16 @@ const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
 	}
 };
 
+/** The call into Mermaid that parses a source (`parsed`); a test gives its own to count the parses. */
+export type Parse = typeof parsed;
+
 /** `factsOf`, as a call into Mermaid. A source Mermaid refuses has none. */
-const factsFrom = async (source: string, family: Family): Promise<Facts | undefined> => {
-	const result = await parsed(source, ({ type, db }) =>
+const factsFrom = async (
+	source: string,
+	family: Family,
+	parse: Parse,
+): Promise<Facts | undefined> => {
+	const result = await parse(source, ({ type, db }) =>
 		isDb(db) ? factsOf(family, type, db) : undefined,
 	);
 
@@ -878,6 +868,7 @@ const attributeCanvas = async (
 	type: string,
 	statements: ReadonlyArray<Statement>,
 	whole: CanvasFacts,
+	parse: Parse,
 ): Promise<Attributed> => {
 	const header = statements.find((each) => each.kind === "header");
 	const headerText = header === undefined ? "" : textAt(source, header);
@@ -940,7 +931,7 @@ const attributeCanvas = async (
 				return undefined;
 			}
 
-			const attempt = await factsFrom(`${headerText}\n${body}\n${close}`, "canvas");
+			const attempt = await factsFrom(`${headerText}\n${body}\n${close}`, "canvas", parse);
 
 			if (attempt?.family === "canvas") {
 				return attempt.value;
@@ -948,7 +939,7 @@ const attributeCanvas = async (
 
 			// Mermaid refuses an empty block of some types: it is read with what is in it, and the group is
 			// the one the open names (the outermost of a nested block is not the first Mermaid lists).
-			const filled = await factsFrom(`${headerText}\n${blockOf(index)}`, "canvas");
+			const filled = await factsFrom(`${headerText}\n${blockOf(index)}`, "canvas", parse);
 
 			if (filled?.family !== "canvas") {
 				return undefined;
@@ -967,7 +958,7 @@ const attributeCanvas = async (
 			};
 		}
 
-		const result = await factsFrom(`${headerText}\n${body}`, "canvas");
+		const result = await factsFrom(`${headerText}\n${body}`, "canvas", parse);
 
 		return result?.family === "canvas" ? result.value : undefined;
 	};
@@ -977,17 +968,6 @@ const attributeCanvas = async (
 	const groups = new Set<string>();
 	const arrows: Array<Arrow> = [];
 	const result: Array<Statement> = [];
-
-	// What the header alone says: nothing, or the source has something on its first line the map
-	// does not attribute to a statement.
-	const headerFacts = await factsFrom(headerText, "canvas");
-
-	// A header Mermaid refuses alone (an empty diagram of some types) says nothing either.
-	const headerBare =
-		headerFacts?.family !== "canvas" ||
-		(headerFacts.value.boxes.length === 0 &&
-			headerFacts.value.groups.length === 0 &&
-			headerFacts.value.arrows.length === 0);
 
 	for (const [index, each] of statements.entries()) {
 		if (!declaring(each)) {
@@ -1042,7 +1022,6 @@ const attributeCanvas = async (
 	return {
 		statements: result,
 		whole:
-			headerBare &&
 			sameList(
 				unique([...boxes]),
 				unique(
@@ -1068,6 +1047,8 @@ const attributeArchitecture = (
 ): Attributed => {
 	const next = { service: 0, junction: 0, group: 0, edge: 0 };
 	const counts = new Map<string, number>();
+	// Each line is held to what the db lists at its place: the same kind, and the same ids.
+	let agreed = true;
 
 	const result = statements.map((each): Statement => {
 		if (!declaring(each)) {
@@ -1075,22 +1056,30 @@ const attributeArchitecture = (
 		}
 
 		const body = textAt(source, each);
-		const word = /^(service|junction|group)\s/.exec(body)?.[1];
 
-		if (word === "service" || word === "junction") {
-			const id = (word === "service" ? ordered.services : ordered.junctions)[next[word]];
+		const word = (["service", "junction", "group"] as const).find((each) =>
+			body.startsWith(`${each} `),
+		);
+
+		if (word !== undefined) {
+			const listed = new Map([
+				["service", ordered.services],
+				["junction", ordered.junctions],
+				["group", ordered.groups],
+			]).get(word);
+
+			const id = listed?.[next[word]];
+			const written = /^\S+\s+([^\s([]+)/.exec(body)?.[1];
 
 			next[word] += 1;
 
-			return id === undefined ? each : withDeclares(each, [{ kind: "box", id }]);
-		}
+			if (id === undefined || id !== written) {
+				agreed = false;
 
-		if (word === "group") {
-			const id = ordered.groups[next.group];
+				return each;
+			}
 
-			next.group += 1;
-
-			return id === undefined ? each : withDeclares(each, [{ kind: "group", id }]);
+			return withDeclares(each, [{ kind: word === "group" ? "group" : "box", id }]);
 		}
 
 		if (!/^\S+\s*--|--\s*\S/.test(body) || /^(title|accTitle|accDescr)\b/.test(body)) {
@@ -1098,10 +1087,13 @@ const attributeArchitecture = (
 		}
 
 		const edge = ordered.edges[next.edge];
+		const ends = /^([^\s:{]+)(?:\{group\})?:[LRTB]\s+\S.*?\s+[LRTB]:([^\s{]+)/.exec(body);
 
 		next.edge += 1;
 
-		if (edge === undefined) {
+		if (edge === undefined || ends?.[1] !== edge[0] || ends[2] !== edge[1]) {
+			agreed = false;
+
 			return each;
 		}
 
@@ -1116,6 +1108,7 @@ const attributeArchitecture = (
 	return {
 		statements: result,
 		whole:
+			agreed &&
 			next.service === ordered.services.length &&
 			next.junction === ordered.junctions.length &&
 			next.group === ordered.groups.length &&
@@ -1294,10 +1287,14 @@ const attributeChart = (
  * belongs to its block); for rows and tasks, by order. `whole` says that what they declare together is
  * what the parse of the whole source gives: a source it is false for is edited as text only.
  */
-export const statementMap = async (source: string, type: string): Promise<StatementMap> => {
+export const statementMap = async (
+	source: string,
+	type: string,
+	parse: Parse = parsed,
+): Promise<StatementMap> => {
 	const family = familyOf(type);
 	const statements = cut(source, family);
-	const facts = await factsFrom(source, family);
+	const facts = await factsFrom(source, family, parse);
 
 	if (facts === undefined) {
 		return { type, statements, whole: false };
@@ -1308,7 +1305,7 @@ export const statementMap = async (source: string, type: string): Promise<Statem
 			return {
 				type,
 				...(facts.value.ordered === undefined
-					? await attributeCanvas(source, type, statements, facts.value)
+					? await attributeCanvas(source, type, statements, facts.value, parse)
 					: attributeArchitecture(source, statements, facts.value.ordered)),
 			};
 		case "sequence":

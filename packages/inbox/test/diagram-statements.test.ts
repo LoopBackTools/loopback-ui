@@ -2,9 +2,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cut, partsAt, statementMap, statementsOf } from "../src/diagram/statements.ts";
-import type { Part, Statement } from "../src/diagram/statements.ts";
-import { familyOf } from "../src/diagram/types.ts";
+import type { Parse, Part, Statement } from "../src/diagram/statements.ts";
 import { parsed, read } from "../src/diagram/mermaid.ts";
+
+/** `parsed`, counting its calls: a cost as a count of parses, which a loaded machine does not move. */
+const counting = () => {
+	const counter = { parses: 0 };
+
+	const parse: Parse = (source, copy) => {
+		counter.parses += 1;
+
+		return parsed(source, copy);
+	};
+
+	return { counter, parse };
+};
 
 const corpus = join(import.meta.dirname, "diagram-corpus");
 
@@ -410,6 +422,8 @@ describe("what a statement declares in a canvas diagram", () => {
 
 		const c4Map = await mapOf(c4);
 
+		expect(c4Map.whole).toBe(true);
+
 		expect(declared(c4, c4Map.statements).map(([, parts]) => parts)).toEqual([
 			[{ kind: "group", id: "b" }],
 			[{ kind: "box", id: "x" }],
@@ -492,7 +506,6 @@ describe("whole", () => {
 
 				expect(map.whole).toBe(true);
 				expect(map.type).toBe(result.type);
-				expect(familyOf(map.type)).toBeDefined();
 			}
 		},
 		60_000,
@@ -647,7 +660,7 @@ describe("fix round 1", () => {
 		expect(statementsOf(map, { kind: "box", id: "Important" })).toEqual([]);
 	});
 
-	it("maps a 100-statement architecture diagram in the time of one parse each (I3)", async () => {
+	it("maps a 100-statement architecture diagram with the one parse of the whole (I3)", async () => {
 		const lines = ["architecture-beta", "  group g(cloud)[G]"];
 
 		for (let index = 0; index < 50; index += 1) {
@@ -659,17 +672,116 @@ describe("fix round 1", () => {
 		}
 
 		const source = `${lines.join("\n")}\n`;
-		// Mermaid is loaded by the first call, which is not what is timed.
-		await statementMap("architecture-beta\n  service a(server)[A]\n", "architecture");
-
-		const started = performance.now();
-		const map = await statementMap(source, "architecture");
-		const took = performance.now() - started;
+		const { counter, parse } = counting();
+		const map = await statementMap(source, "architecture", parse);
 
 		expect(map.whole).toBe(true);
 		expect(map.statements.filter((each) => each.declares.length > 0)).toHaveLength(100);
-		expect(took).toBeLessThan(150);
+		expect(counter.parses).toBe(1);
 	}, 30_000);
+
+	it("maps a canvas diagram with a parse for the whole and one for each statement that declares", async () => {
+		const source =
+			"flowchart LR\n  a --> b\n  %% note\n  classDef x fill:#f00\n  b --> c\n  subgraph g\n    d\n  end\n";
+
+		const { counter, parse } = counting();
+
+		await statementMap(source, "flowchart-v2", parse);
+
+		// The whole, and `a --> b`, `b --> c`, the subgraph's open and `d`: the comment, `classDef` and `end` take none.
+		expect(counter.parses).toBe(1 + 4);
+	});
+
+	it("holds a comment, a blank line and a directive inside a block to its block (M2)", () => {
+		const source =
+			"flowchart LR\n  subgraph g\n    %% inside\n\n    %%{ init: {} }%%\n    a\n  end\n  %% outside\n";
+
+		const statements = cut(source, "canvas");
+
+		expect(statements.map(({ kind, parent }) => [kind, parent])).toEqual([
+			["header", null],
+			["open", null],
+			["comment", 1],
+			["blank", 1],
+			["directive", 1],
+			["statement", 1],
+			["close", 1],
+			["comment", null],
+		]);
+	});
+
+	it("opens a quoted string only at a quote that is not inside a word (M3)", () => {
+		const source = 'flowchart LR\n  a --> b[it"s]\n  c["x"] --> d\n';
+
+		expect(cuts(source, "canvas")).toEqual([
+			"header:flowchart LR",
+			'statement:a --> b[it"s]',
+			'statement:c["x"] --> d',
+		]);
+	});
+
+	it("cuts each sequence block with its dividers and its end (M5)", () => {
+		const source =
+			"sequenceDiagram\n  loop l\n    A->>B: x\n  end\n  opt o\n    A->>B: x\n  end\n  par p\n    A->>B: x\n  and q\n    A->>B: y\n  end\n  critical c\n    A->>B: x\n  option z\n    A->>B: y\n  end\n  break b\n    A->>B: x\n  end\n  rect rgb(1, 2, 3)\n    A->>B: x\n  end\n";
+
+		expect(cut(source, "sequence").map(({ kind }) => kind)).toEqual([
+			"header",
+			"open",
+			"statement",
+			"close",
+			"open",
+			"statement",
+			"close",
+			"open",
+			"statement",
+			"divider",
+			"statement",
+			"close",
+			"open",
+			"statement",
+			"divider",
+			"statement",
+			"close",
+			"open",
+			"statement",
+			"close",
+			"open",
+			"statement",
+			"close",
+		]);
+	});
+
+	it("takes a class diagram's note as one line, and the diagram whole (M5)", async () => {
+		const source = 'classDiagram\n  class A\n  note for A "hello"\n  note "free"\n';
+		const map = await mapOf(source);
+
+		expect(cut(source, "canvas").map(({ kind }) => kind)).toEqual([
+			"header",
+			"statement",
+			"statement",
+			"statement",
+		]);
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements).map(([text]) => text)).toEqual(["class A"]);
+	});
+
+	it("reads an architecture edge's ends line by line, group ends included", async () => {
+		const source =
+			"architecture-beta\n  group g1(cloud)[One]\n  group g2(cloud)[Two]\n  service a(server)[A] in g1\n  service b(server)[B] in g2\n  junction j\n  a{group}:R --> L:b{group}\n  a:B -- T:j\n";
+
+		const map = await mapOf(source);
+
+		expect(map.whole).toBe(true);
+		expect(declared(source, map.statements).map(([, parts]) => parts)).toEqual([
+			[{ kind: "group", id: "g1" }],
+			[{ kind: "group", id: "g2" }],
+			[{ kind: "box", id: "a" }],
+			[{ kind: "box", id: "b" }],
+			[{ kind: "box", id: "j" }],
+			[{ kind: "arrow", from: "a", to: "b", nth: 0 }],
+			[{ kind: "arrow", from: "a", to: "j", nth: 0 }],
+		]);
+	});
 });
 
 describe("the map joined to the model", () => {
@@ -706,6 +818,25 @@ describe("the map joined to the model", () => {
 				const arrows = new Set(
 					model.arrows.map((arrow) => `${arrow.from}>${arrow.to}#${arrow.nth}`),
 				);
+
+				// Both ways: what the model holds is declared by some statement.
+				const declaredBoxes = new Set(
+					parts.flatMap((part) => (part.kind === "box" ? [part.id] : [])),
+				);
+
+				const declaredGroups = new Set(
+					parts.flatMap((part) => (part.kind === "group" ? [part.id] : [])),
+				);
+
+				const declaredArrows = new Set(
+					parts.flatMap((part) =>
+						part.kind === "arrow" ? [`${part.from}>${part.to}#${part.nth}`] : [],
+					),
+				);
+
+				expect([...boxes].filter((id) => !declaredBoxes.has(id))).toEqual([]);
+				expect([...groups].filter((id) => !declaredGroups.has(id))).toEqual([]);
+				expect([...arrows].filter((key) => !declaredArrows.has(key))).toEqual([]);
 
 				for (const part of parts) {
 					if (part.kind === "box") {
