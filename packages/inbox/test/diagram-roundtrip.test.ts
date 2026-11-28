@@ -11,8 +11,10 @@ import { c4Writer } from "../src/diagram/write/c4.ts";
 import { classWriter } from "../src/diagram/write/class.ts";
 import { erWriter } from "../src/diagram/write/er.ts";
 import { flowWriter } from "../src/diagram/write/flow.ts";
-import type { GraphWriter } from "../src/diagram/write/graph.ts";
+import { RESERVED_IDS } from "../src/diagram/write/graph.ts";
+import type { Declared, GraphWriter } from "../src/diagram/write/graph.ts";
 import { stateWriter } from "../src/diagram/write/state.ts";
+import { Unwritable } from "../src/diagram/write/text.ts";
 
 /** Spec §4.5's rules 1 and 3 for the box-and-arrow types, over the corpus. */
 
@@ -259,13 +261,6 @@ const readAll = async (source: string, whole = true): Promise<Read> => {
 const textOf = (source: string, statement: Statement): string =>
 	source.slice(statement.from, statement.to);
 
-/** The spaces a statement's line starts with. */
-const indentOf = (source: string, statement: Statement): string => {
-	const start = source.lastIndexOf("\n", statement.from - 1) + 1;
-
-	return source.slice(start, statement.from);
-};
-
 /** The source with one statement's text put in place of what it was. */
 const spliced = (source: string, statement: Statement, text: string): string =>
 	`${source.slice(0, statement.from)}${text}${source.slice(statement.to)}`;
@@ -393,6 +388,19 @@ const insideOf = (read: Read, group: Group): ReadonlyArray<string> => [
 	),
 ];
 
+/** A box with another name, so an edit to the box as the model holds it has a name to put back. */
+const otherBox = (box: Box): Box => ({ ...box, name: `${box.name} (was)` });
+
+/** An arrow with another label and another line, so an edit to it as the model holds it has both to put back. */
+const otherArrow = (arrow: Arrow, type: string): Arrow => {
+	const stroke: Arrow["stroke"] = arrow.stroke === "dotted" ? "normal" : "dotted";
+
+	// Only a flowchart's line can be told apart from its heads: elsewhere the kind is the line.
+	return type.startsWith("flowchart") || type === "swimlane"
+		? { ...arrow, label: `${arrow.label ?? ""} (was)`, stroke }
+		: { ...arrow, label: `${arrow.label ?? ""} (was)` };
+};
+
 describe("rule 1: no edits gives the source byte for byte", () => {
 	it("covers every box-and-arrow type in the corpus", () => {
 		const types = new Set(corpus.map(([name]) => name));
@@ -412,7 +420,7 @@ describe("rule 1: no edits gives the source byte for byte", () => {
 	});
 
 	it.each(SOURCES)(
-		"%s: every edit to what a statement already declares leaves it as it is",
+		"%s: an edit to what a statement already says gives it back as it is",
 		async (_name, source) => {
 			const read = await readAll(source);
 			let checked = 0;
@@ -427,20 +435,45 @@ describe("rule 1: no edits gives the source byte for byte", () => {
 
 					case "arrow": {
 						const arrow = arrowOf(read.model, part.from, part.to, part.nth);
-						const at = { ...part, index: indexIn(statement, part.from, part.to, part.nth) };
+						const index = indexIn(statement, part.from, part.to, part.nth);
 
-						expect(read.writer.relabelArrow(text, at, arrow.label), text).toBe(text);
-						expect(read.writer.restroke(text, at, arrow), text).toBe(text);
+						// The edit is from another label and line to the arrow's own: nothing to change.
+						const edited = read.writer.editStatement(
+							text,
+							{ kind: "arrow", arrow: otherArrow(arrow, read.model.type), index },
+							{ kind: "arrow", arrow, index },
+						);
+
+						expect(edited, text).toBe(text);
+						expect(
+							read.writer.editStatement(
+								text,
+								{ kind: "arrow", arrow, index },
+								{ kind: "arrow", arrow, index },
+							),
+						).toBe(text);
 						checked += 2;
 						break;
 					}
 
 					case "group": {
 						if (statement.kind === "open" || read.model.type === "architecture") {
-							const edited = read.writer.relabelGroup(text, groupOf(read.model, part.id));
+							const group = groupOf(read.model, part.id);
 
-							// A class namespace has no name to edit but its id.
-							expect(edited, text).toBe(text);
+							// A class namespace has no name to edit but its id, so it takes only itself.
+							const was =
+								read.model.type === "classDiagram"
+									? group
+									: { ...group, name: `${group.name} (was)` };
+
+							expect(
+								read.writer.editStatement(
+									text,
+									{ kind: "group", group: was },
+									{ kind: "group", group },
+								),
+								text,
+							).toBe(text);
 							checked += 1;
 						}
 
@@ -452,7 +485,7 @@ describe("rule 1: no edits gives the source byte for byte", () => {
 				}
 			}
 
-			// The statement that gives each box its label is found, and an unchanged label left as it is.
+			// The statement that gives each box its label, edited to the label it gives, is as it was.
 			for (const box of read.model.boxes) {
 				const giving = statementsOf(read.map, { kind: "box", id: box.id }).filter((each) =>
 					read.writer.labels(textOf(source, each), box.id),
@@ -460,19 +493,24 @@ describe("rule 1: no edits gives the source byte for byte", () => {
 
 				const giver = read.writer.labelledBy === "first" ? giving[0] : giving.at(-1);
 
-				if (giver !== undefined) {
-					expect(read.writer.relabelBox(textOf(source, giver), box)).toBe(textOf(source, giver));
-					checked += 1;
-					continue;
-				}
+				const at =
+					giver === undefined ? statementsOf(read.map, { kind: "box", id: box.id }) : [giver];
 
-				// A box no statement labels is named by its id, so a mention of it reads as it already.
-				for (const each of statementsOf(read.map, { kind: "box", id: box.id })) {
-					const edited = read.writer.relabelBox(textOf(source, each), box);
+				for (const each of at) {
+					const edited = read.writer.editStatement(
+						textOf(source, each),
+						{ kind: "box", box: otherBox(box) },
+						{ kind: "box", box },
+					);
 
-					if (edited !== undefined) {
+					// A box no statement labels is named by its id, so a mention of it reads as it already;
+					// where the statement is no mention that can hold a label (a relation, a transition), null.
+					if (giver !== undefined || edited !== null) {
 						expect(edited, textOf(source, each)).toBe(textOf(source, each));
 						checked += 1;
+					} else {
+						expect(LABELLED_ELSEWHERE.has(read.model.type), textOf(source, each)).toBe(true);
+						expect([box.id, ""], box.id).toContain(box.name);
 					}
 				}
 			}
@@ -483,6 +521,9 @@ describe("rule 1: no edits gives the source byte for byte", () => {
 	);
 });
 
+/** The types where a box may be named in a statement that can't hold its label: a relation, a transition, an edge. */
+const LABELLED_ELSEWHERE = new Set(["classDiagram", "stateDiagram", "er", "architecture", "c4"]);
+
 describe("rule 3: what a writer prints from what a statement declares reads back as it", () => {
 	it.each(SOURCES)(
 		"%s",
@@ -491,8 +532,6 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 			let checked = 0;
 
 			for (const [statement, part] of declared(read.map)) {
-				const indent = indentOf(source, statement);
-
 				switch (part.kind) {
 					case "box": {
 						const box = boxOf(read.model, part.id);
@@ -505,8 +544,8 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 
 						const written =
 							lollipop === undefined
-								? read.writer.writeStatement({ kind: "box", box }, indent)
-								: read.writer.writeStatement({ kind: "arrow", arrow: lollipop }, indent);
+								? read.writer.writeStatement({ kind: "box", box }, "")
+								: read.writer.writeStatement({ kind: "arrow", arrow: lollipop }, "");
 
 						const back = await readUnder(read, placed(read, written, box.group));
 
@@ -522,7 +561,7 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 
 					case "arrow": {
 						const arrow = arrowOf(read.model, part.from, part.to, part.nth);
-						const written = read.writer.writeStatement({ kind: "arrow", arrow }, indent);
+						const written = read.writer.writeStatement({ kind: "arrow", arrow }, "");
 
 						// An architecture edge joins services that come before it.
 						const ends =
@@ -553,7 +592,7 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 
 						const written = read.writer.writeStatement(
 							{ kind: "group", group, inside: insideOf(read, group) },
-							indent,
+							"",
 						);
 
 						const back = await readUnder(read, placed(read, written, group.parent));
@@ -570,6 +609,7 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 						throw new Error(`A canvas statement declared a ${part.kind}.`);
 				}
 
+				expect(statement.declares.length).toBeGreaterThan(0);
 				checked += 1;
 			}
 
@@ -583,9 +623,9 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 		const box: Box = { id: "a", name: "Retry (6)", lines: [], shape: "squareRect" };
 		const written = flowWriter.writeStatement({ kind: "box", box }, "  ");
 
-		expect(written).toBe('a["Retry (6)"]');
+		expect(written).toBe('  a["Retry (6)"]');
 
-		const back = await canvasOf(`flowchart LR\n  ${written}`);
+		const back = await canvasOf(`flowchart LR\n${written}`);
 
 		expect(back.boxes).toEqual([box]);
 	});
@@ -603,16 +643,16 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 
 		const written = architectureWriter.writeStatement({ kind: "arrow", arrow }, "  ");
 
-		expect(written).toBe('a:L <-["both (6)"]-> R:b');
+		expect(written).toBe('  a:L <-["both (6)"]-> R:b');
 
 		const back = await canvasOf(
-			`architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  ${written}`,
+			`architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n${written}`,
 		);
 
 		expect(back.arrows).toEqual([arrow]);
 	});
 
-	it("writes a new box and arrow as the spec's board 1 does", () => {
+	it("writes a new box and arrow as the spec's board 1 does, its # left as it is", () => {
 		expect(
 			flowWriter.writeStatement(
 				{
@@ -628,7 +668,7 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 				},
 				"  ",
 			),
-		).toBe('alert_on_call["Alert on-call<br>Slack #billing-ops"]');
+		).toBe('  alert_on_call["Alert on-call<br>Slack #billing-ops"]');
 
 		expect(
 			flowWriter.writeStatement(
@@ -644,10 +684,10 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 				},
 				"  ",
 			),
-		).toBe("dead_letters --> alert_on_call");
+		).toBe("  dead_letters --> alert_on_call");
 	});
 
-	it("writes a group's block a step in from its own indent", () => {
+	it("writes a group's block at its indent, what it holds a step in", () => {
 		const written = classWriter.writeStatement(
 			{
 				kind: "group",
@@ -666,7 +706,9 @@ describe("rule 3: what a writer prints from what a statement declares reads back
 			"  ",
 		);
 
-		expect(written).toBe("namespace Billing {\n    class Retrier {\n      +run() void\n    }\n  }");
+		expect(written).toBe(
+			"  namespace Billing {\n    class Retrier {\n      +run() void\n    }\n  }",
+		);
 	});
 });
 
@@ -680,7 +722,7 @@ interface SpanEdit {
 		writer: GraphWriter,
 		text: string,
 		model: CanvasModel,
-	) => { readonly text: string | undefined; readonly model: CanvasModel };
+	) => { readonly text: string | null; readonly model: CanvasModel };
 	/** The statement after the edit, byte for byte. */
 	readonly becomes: string;
 	/** What the model holds no field for, which must still be in the source after the edit. */
@@ -692,55 +734,69 @@ interface SpanEdit {
 	readonly partial?: true;
 }
 
-const renameBox =
-	(id: string, name: string, second?: string): SpanEdit["edit"] =>
+/** An edit of a box: `change` gives the box after it. */
+const rebox =
+	(id: string, change: (box: Box) => Box): SpanEdit["edit"] =>
 	(writer, text, model) => {
 		const box = boxOf(model, id);
-		const renamed: Box = { ...box, name };
-		const { second: _left, ...rest } = renamed;
-		const after: Box = second === undefined ? rest : { ...rest, second };
+		const after = change(box);
 
 		return {
-			text: writer.relabelBox(text, after),
+			text: writer.editStatement(text, { kind: "box", box }, { kind: "box", box: after }),
 			model: { ...model, boxes: model.boxes.map((each) => (each.id === id ? after : each)) },
 		};
 	};
 
-const relabelArrow =
-	(from: string, to: string, label: string | undefined): SpanEdit["edit"] =>
+/** A box renamed, its second line set (or kept, where none is given). */
+const renameBox = (id: string, name: string, second?: string): SpanEdit["edit"] =>
+	rebox(id, (box) => {
+		const { second: _left, ...rest } = box;
+
+		return second === undefined ? { ...rest, name } : { ...rest, name, second };
+	});
+
+/** An edit of the first arrow between two ends: `change` gives the arrow after it. */
+const rearrow =
+	(from: string, to: string, change: (arrow: Arrow) => Arrow): SpanEdit["edit"] =>
 	(writer, text, model) => {
 		const arrow = arrowOf(model, from, to, 0);
+		const after = change(arrow);
+
+		return {
+			text: writer.editStatement(text, { kind: "arrow", arrow }, { kind: "arrow", arrow: after }),
+			model: { ...model, arrows: model.arrows.map((each) => (each === arrow ? after : each)) },
+		};
+	};
+
+const relabelArrow = (from: string, to: string, label: string | undefined): SpanEdit["edit"] =>
+	rearrow(from, to, (arrow) => {
 		const { label: _left, ...rest } = arrow;
-		const after: Arrow = label === undefined ? rest : { ...rest, label };
 
-		return {
-			text: writer.relabelArrow(text, { from, to }, label),
-			model: { ...model, arrows: model.arrows.map((each) => (each === arrow ? after : each)) },
-		};
-	};
+		return label === undefined ? rest : { ...rest, label };
+	});
 
-const relabelGroup =
-	(id: string, name: string): SpanEdit["edit"] =>
+const restroke = (
+	from: string,
+	to: string,
+	stroke: Arrow["stroke"],
+	kind: string,
+): SpanEdit["edit"] => rearrow(from, to, (arrow) => ({ ...arrow, stroke, kind }));
+
+/** An edit of a group: `change` gives the group after it. */
+const regroup =
+	(id: string, change: (group: Group) => Group): SpanEdit["edit"] =>
 	(writer, text, model) => {
-		const group = { ...groupOf(model, id), name };
+		const group = groupOf(model, id);
+		const after = change(group);
 
 		return {
-			text: writer.relabelGroup(text, group),
-			model: { ...model, groups: model.groups.map((each) => (each.id === id ? group : each)) },
+			text: writer.editStatement(text, { kind: "group", group }, { kind: "group", group: after }),
+			model: { ...model, groups: model.groups.map((each) => (each.id === id ? after : each)) },
 		};
 	};
 
-const restroke =
-	(from: string, to: string, stroke: Arrow["stroke"], kind: string): SpanEdit["edit"] =>
-	(writer, text, model) => {
-		const arrow = arrowOf(model, from, to, 0);
-		const after: Arrow = { ...arrow, stroke, kind };
-
-		return {
-			text: writer.restroke(text, { from, to }, after),
-			model: { ...model, arrows: model.arrows.map((each) => (each === arrow ? after : each)) },
-		};
-	};
+const relabelGroup = (id: string, name: string): SpanEdit["edit"] =>
+	regroup(id, (group) => ({ ...group, name }));
 
 /**
  * One case for each thing Mermaid parses that the model holds no field for (task-U2-report.md's
@@ -1203,6 +1259,231 @@ const SPAN_EDITS: ReadonlyArray<SpanEdit> = [
 			'UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")',
 		],
 	},
+	{
+		name: "flowchart: restroking an edge keeps its length",
+		source: "flowchart LR\n  a --->|go| b",
+		statement: "a --->|go| b",
+		edit: restroke("a", "b", "dotted", "arrow_point"),
+		becomes: "a -..->|go| b",
+		kept: ["|go|"],
+	},
+	{
+		name: "flowchart: restroking an open edge keeps its length",
+		source: "flowchart LR\n  a ---- b",
+		statement: "a ---- b",
+		edit: restroke("a", "b", "thick", "arrow_open"),
+		becomes: "a ==== b",
+		kept: [],
+	},
+	{
+		name: "flowchart: restroking an edge written round its text keeps its length",
+		source: "flowchart LR\n  a -- go ---> b",
+		statement: "a -- go ---> b",
+		edit: restroke("a", "b", "dotted", "arrow_point"),
+		becomes: "a -. go ..-> b",
+		kept: [" go "],
+	},
+	{
+		name: "flowchart: an edge's @{ curve }",
+		source: "flowchart LR\n  a e1@--> b\n  e1@{ curve: linear }",
+		statement: "a e1@--> b",
+		edit: relabelArrow("a", "b", "retry, then give up"),
+		becomes: "a e1@-->|retry, then give up| b",
+		kept: ["e1@{ curve: linear }"],
+		partial: true,
+	},
+	{
+		name: "flowchart: a title-only subgraph renamed to one word keeps its id",
+		source: "flowchart LR\n  subgraph Payment services\n    a\n  end\n  b --> a",
+		statement: "subgraph Payment services",
+		edit: relabelGroup("subGraph0", "Payments"),
+		becomes: "subgraph subGraph0 [Payments]",
+		kept: ["b --> a"],
+	},
+	{
+		name: "flowchart: a title-only subgraph renamed end keeps its id",
+		source: 'flowchart LR\n  subgraph "Payment services"\n    a\n  end',
+		statement: 'subgraph "Payment services"',
+		edit: relabelGroup("subGraph0", "end"),
+		becomes: 'subgraph subGraph0 ["end"]',
+		kept: [],
+	},
+	{
+		name: "flowchart: a title-only subgraph renamed with a space keeps its form",
+		source: "flowchart LR\n  subgraph Payment services\n    a\n  end",
+		statement: "subgraph Payment services",
+		edit: relabelGroup("subGraph0", "Payment hub (EU)"),
+		becomes: 'subgraph "Payment hub (EU)"',
+		kept: [],
+	},
+	{
+		name: "flowchart: #42; in a label is written so it reads as typed",
+		source: 'flowchart LR\n  a["Issue"]',
+		statement: 'a["Issue"]',
+		edit: renameBox("a", "Issue #42; still open"),
+		becomes: 'a["Issue #35;42; still open"]',
+		kept: [],
+	},
+	{
+		name: "flowchart: a label in backticks keeps them, and is no markdown string",
+		source: 'flowchart LR\n  a["A"]',
+		statement: 'a["A"]',
+		edit: renameBox("a", "`retry`"),
+		becomes: 'a["#96;retry`"]',
+		kept: [],
+	},
+	{
+		name: "state: a ; in a transition's label",
+		source: "stateDiagram-v2\n  S --> T : retry",
+		statement: "S --> T : retry",
+		edit: relabelArrow("S", "T", "retry; give up after 6"),
+		becomes: "S --> T : retry#59; give up after 6",
+		kept: [],
+	},
+	{
+		name: "state: a ; in a description that gives the name",
+		source: "stateDiagram-v2\n  S : wait",
+		statement: "S : wait",
+		edit: renameBox("S", "wait; then go"),
+		becomes: "S : wait#59; then go",
+		kept: [],
+	},
+	{
+		name: "class: a ; and a : in a relation's label",
+		source: "classDiagram\n  A --> B : uses",
+		statement: "A --> B : uses",
+		edit: relabelArrow("A", "B", "reads; then writes: twice"),
+		becomes: "A --> B : reads#59; then writes#58; twice",
+		kept: [],
+	},
+	{
+		name: "er: an alias written unquoted",
+		source: "erDiagram\n  p[Person]:::hot\n  classDef hot fill:#f00",
+		statement: "p[Person]:::hot",
+		edit: renameBox("p", "People (6)"),
+		becomes: 'p["People (6)"]:::hot',
+		kept: [":::hot"],
+	},
+	{
+		name: "er: the alias of a block on one line",
+		source: 'erDiagram\n  p["Person"] { string name }',
+		statement: 'p["Person"] { string name }',
+		edit: renameBox("p", "People"),
+		becomes: 'p["People"] { string name }',
+		kept: ["{ string name }"],
+	},
+	{
+		name: "er: an alias with %% and a backslash",
+		source: 'erDiagram\n  p["Person"]',
+		statement: 'p["Person"]',
+		edit: renameBox("p", String.raw`50%% off \ now`),
+		becomes: 'p["50#37;#37; off #92; now"]',
+		kept: [],
+	},
+	{
+		name: "er: a label written as a word, renamed to one of er's keywords",
+		source: "erDiagram\n  A ||--o{ B : places",
+		statement: "A ||--o{ B : places",
+		edit: relabelArrow("A", "B", "to"),
+		becomes: 'A ||--o{ B : "to"',
+		kept: [],
+	},
+	{
+		name: "c4: a boundary's $tags and $link",
+		source: [
+			"C4Context",
+			'  System_Boundary(b, "Billing", $tags="v1", $link="https://example.com") {',
+			'    Person(a, "A")',
+			"  }",
+		].join("\n"),
+		statement: 'System_Boundary(b, "Billing", $tags="v1", $link="https://example.com") {',
+		edit: relabelGroup("b", "Payments, EU"),
+		becomes: 'System_Boundary(b, "Payments, EU", $tags="v1", $link="https://example.com") {',
+		kept: ['$tags="v1"', '$link="https://example.com"'],
+	},
+	{
+		name: "c4: a deployment node's type and description, the node renamed",
+		source: [
+			"C4Deployment",
+			'  Deployment_Node(n, "Node", "Workers", "Runs the API") {',
+			'    Container(a, "API")',
+			"  }",
+		].join("\n"),
+		statement: 'Deployment_Node(n, "Node", "Workers", "Runs the API") {',
+		edit: relabelGroup("n", "Edge (6)"),
+		becomes: 'Deployment_Node(n, "Edge (6)", "Workers", "Runs the API") {',
+		kept: ['"Workers"', '"Runs the API"'],
+	},
+	{
+		name: "c4: an element's technology",
+		source: 'C4Container\n  Container(api, "API", "Hono", "Takes payments")',
+		statement: 'Container(api, "API", "Hono", "Takes payments")',
+		edit: rebox("api", (box) => ({ ...box, lines: ["Hono, on Workers"] })),
+		becomes: 'Container(api, "API", "Hono, on Workers", "Takes payments")',
+		kept: ['"Takes payments"'],
+	},
+	{
+		name: "c4: a relation's kind",
+		source: 'C4Context\n  Person(a, "A")\n  Person(b, "B")\n  Rel(a, b, "Uses", "HTTPS")',
+		statement: 'Rel(a, b, "Uses", "HTTPS")',
+		edit: rearrow("a", "b", (arrow) => ({ ...arrow, kind: "birel" })),
+		becomes: 'BiRel(a, b, "Uses", "HTTPS")',
+		kept: ['"HTTPS"'],
+	},
+	{
+		name: "architecture: a service moved to another group",
+		source: [
+			"architecture-beta",
+			"  group api(cloud)[Billing]",
+			"  group core(cloud)[Core]",
+			"  service a(server)[A] in api",
+		].join("\n"),
+		statement: "service a(server)[A] in api",
+		edit: rebox("a", (box) => ({ ...box, group: "core" })),
+		becomes: "service a(server)[A] in core",
+		kept: ["(server)"],
+	},
+	{
+		name: "architecture: a service out of its group",
+		source: "architecture-beta\n  group api(cloud)[Billing]\n  service a(server)[A] in api",
+		statement: "service a(server)[A] in api",
+		edit: rebox("a", (box) => {
+			const { group: _left, ...rest } = box;
+
+			return rest;
+		}),
+		becomes: "service a(server)[A]",
+		kept: [],
+	},
+	{
+		name: "architecture: a service's icon",
+		source: "architecture-beta\n  service a(server)[A]",
+		statement: "service a(server)[A]",
+		edit: rebox("a", (box) => ({ ...box, icon: "database" })),
+		becomes: "service a(database)[A]",
+		kept: ["[A]"],
+	},
+	{
+		name: "architecture: an edge's sides",
+		source: "architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  a:R --> L:b",
+		statement: "a:R --> L:b",
+		edit: rearrow("a", "b", (arrow) => ({ ...arrow, sides: { from: "B", to: "T" } })),
+		becomes: "a:B --> T:b",
+		kept: ["-->"],
+	},
+	{
+		name: "architecture: a group's parent",
+		source: [
+			"architecture-beta",
+			"  group core(cloud)[Core]",
+			"  group api(cloud)[Billing]",
+			"  service a(server)[A] in api",
+		].join("\n"),
+		statement: "group api(cloud)[Billing]",
+		edit: regroup("api", (group) => ({ ...group, parent: "core" })),
+		becomes: "group api(cloud)[Billing] in core",
+		kept: ["(cloud)"],
+	},
 ];
 
 describe("an edit to a statement the source has changes only the span it edits", () => {
@@ -1239,18 +1520,46 @@ describe("an edit to a statement the source has changes only the span it edits",
 	);
 });
 
+/**
+ * Labels a person may type, each with what has bitten a writer before: a `;` (which ends a
+ * statement), a `#42;` (which Mermaid reads as an entity), a double quote, `%%` and a backslash, a
+ * name with no space (which a title-only subgraph takes for its id), a keyword, brackets and a pipe,
+ * and backticks (which make a markdown string).
+ */
+const LABELS = [
+	"Retry (6); give up",
+	"Issue #42; still open",
+	'Say "hi" twice',
+	String.raw`50%% off \ now`,
+	"Payments",
+	"end",
+	"a | b [c] {d}",
+	"`retry`",
+];
+
+/** A change a person made, and the model Mermaid should read once it is written. */
+interface LabelEdit {
+	readonly was: Declared;
+	readonly now: Declared;
+	readonly model: CanvasModel;
+}
+
 describe("every label edit over the corpus reads back as the edit", () => {
 	it.each(SOURCES)(
 		"%s",
 		async (_name, source) => {
 			const read = await readAll(source);
-			const withSecond = new Set(["flowchart-v2", "flowchart-elk", "swimlane", "c4"]);
 			let checked = 0;
 
-			const expectRead = async (edited: string, model: CanvasModel) => {
+			const expectRead = async (statement: Statement, edit: LabelEdit) => {
+				const text = read.writer.editStatement(textOf(source, statement), edit.was, edit.now);
+
+				expect(text, textOf(source, statement)).not.toBeNull();
+
+				const edited = spliced(source, statement, text ?? "");
 				const back = await canvasOf(edited);
 
-				expect(sameDiagram(back, model), edited).toBe(true);
+				expect(sameDiagram(back, edit.model), `${edited}\n${JSON.stringify(back)}`).toBe(true);
 				checked += 1;
 			};
 
@@ -1263,28 +1572,39 @@ describe("every label edit over the corpus reads back as the edit", () => {
 
 				const giver = read.writer.labelledBy === "first" ? giving[0] : giving.at(-1);
 
+				// Where no statement gives the label, it goes on the first mention that can hold one.
 				const at =
 					giver ??
 					statements.find(
-						(each) => read.writer.relabelBox(textOf(source, each), box) !== undefined,
+						(each) =>
+							read.writer.editStatement(
+								textOf(source, each),
+								{ kind: "box", box },
+								{ kind: "box", box: { ...box, name: "x y" } },
+							) !== null,
 					);
 
-				if (at === undefined || box.shape === "junction") {
+				if (at === undefined) {
+					// Only a box named in relations, transitions or edges alone has no statement to hold a
+					// label (the patch adds one), and a junction has no label at all. Either way the box has
+					// no name of its own: one that had would have a statement giving it.
+					expect(LABELLED_ELSEWHERE.has(read.model.type), box.id).toBe(true);
+					expect([box.id, ""], box.id).toContain(box.name);
 					continue;
 				}
 
-				const after: Box = withSecond.has(read.model.type)
-					? { ...box, name: "Renamed (1)", second: "Second (2)" }
-					: { ...box, name: "Renamed (1)" };
+				for (const name of LABELS) {
+					const after: Box = { ...box, name };
 
-				const text = read.writer.relabelBox(textOf(source, at), after);
-
-				expect(text, textOf(source, at)).toBeDefined();
-
-				await expectRead(spliced(source, at, text ?? ""), {
-					...read.model,
-					boxes: read.model.boxes.map((each) => (each.id === box.id ? after : each)),
-				});
+					await expectRead(at, {
+						was: { kind: "box", box },
+						now: { kind: "box", box: after },
+						model: {
+							...read.model,
+							boxes: read.model.boxes.map((each) => (each.id === box.id ? after : each)),
+						},
+					});
+				}
 			}
 
 			for (const [statement, part] of declared(read.map)) {
@@ -1293,23 +1613,45 @@ describe("every label edit over the corpus reads back as the edit", () => {
 				}
 
 				const arrow = arrowOf(read.model, part.from, part.to, part.nth);
-				const at = { ...part, index: indexIn(statement, part.from, part.to, part.nth) };
-				const text = textOf(source, statement);
+				const index = indexIn(statement, part.from, part.to, part.nth);
 
-				for (const label of ["Relabelled (2)", undefined]) {
-					const edited = read.writer.relabelArrow(text, at, label);
+				// An invisible link (`~~~`) can have no label: Mermaid refuses one.
+				if (arrow.kind === "invisible") {
+					expect(
+						read.writer.editStatement(
+							textOf(source, statement),
+							{ kind: "arrow", arrow, index },
+							{ kind: "arrow", arrow: { ...arrow, label: "x y" }, index },
+						),
+					).toBeNull();
+					continue;
+				}
 
-					// One label for every arrow of an `&` list: the patch splits the list instead.
-					if (edited === undefined) {
+				// The arrows of an `&` list share their link and its label: the patch splits the list.
+				if (statement.declares.filter((each) => each.kind === "arrow").length > 1) {
+					const shared = read.writer.editStatement(
+						textOf(source, statement),
+						{ kind: "arrow", arrow, index },
+						{ kind: "arrow", arrow: { ...arrow, label: "x y" }, index },
+					);
+
+					if (shared === null) {
+						expect(textOf(source, statement), "a shared link").toContain("&");
 						continue;
 					}
+				}
 
+				for (const label of [...LABELS, undefined]) {
 					const { label: _left, ...rest } = arrow;
 					const after: Arrow = label === undefined ? rest : { ...rest, label };
 
-					await expectRead(spliced(source, statement, edited), {
-						...read.model,
-						arrows: read.model.arrows.map((each) => (each === arrow ? after : each)),
+					await expectRead(statement, {
+						was: { kind: "arrow", arrow, index },
+						now: { kind: "arrow", arrow: after, index },
+						model: {
+							...read.model,
+							arrows: read.model.arrows.map((each) => (each === arrow ? after : each)),
+						},
 					});
 				}
 			}
@@ -1319,21 +1661,201 @@ describe("every label edit over the corpus reads back as the edit", () => {
 					continue;
 				}
 
-				const group = { ...groupOf(read.model, part.id), name: "Regrouped (3)" };
-				const edited = read.writer.relabelGroup(textOf(source, statement), group);
+				const group = groupOf(read.model, part.id);
 
-				if (edited === undefined) {
+				// A class namespace has no name but its id, so a new name for it can't be written.
+				if (read.model.type === "classDiagram") {
+					expect(
+						read.writer.editStatement(
+							textOf(source, statement),
+							{ kind: "group", group },
+							{ kind: "group", group: { ...group, name: "x y" } },
+						),
+					).toBeNull();
 					continue;
 				}
 
-				await expectRead(spliced(source, statement, edited), {
-					...read.model,
-					groups: read.model.groups.map((each) => (each.id === group.id ? group : each)),
-				});
+				for (const name of LABELS) {
+					const after = { ...group, name };
+
+					await expectRead(statement, {
+						was: { kind: "group", group },
+						now: { kind: "group", group: after },
+						model: {
+							...read.model,
+							groups: read.model.groups.map((each) => (each.id === group.id ? after : each)),
+						},
+					});
+				}
 			}
 
 			expect(checked).toBeGreaterThan(0);
 		},
-		60_000,
+		120_000,
 	);
+});
+
+/** The ids each type's grammar reads as keywords, and its header. */
+const KEYWORDS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+	[
+		"flowchart-v2",
+		[
+			"end",
+			"graph",
+			"flowchart",
+			"subgraph",
+			"style",
+			"class",
+			"classDef",
+			"linkStyle",
+			"interpolate",
+		],
+	],
+	["stateDiagram", ["note", "class", "classDef", "style", "click", "scale"]],
+	[
+		"classDiagram",
+		["class", "namespace", "note", "classDef", "style", "click", "link", "callback", "cssClass"],
+	],
+	["er", ["to", "one", "many", "style", "classDef", "class", "end"]],
+	["architecture", ["service", "group", "junction", "in"]],
+];
+
+const HEADERS = new Map([
+	["flowchart-v2", "flowchart LR"],
+	["stateDiagram", "stateDiagram-v2"],
+	["classDiagram", "classDiagram"],
+	["er", "erDiagram"],
+	["architecture", "architecture-beta"],
+]);
+
+/** An arrow's kind, by type, for an arrow whose end is a keyword. */
+const RELATION_KINDS = new Map([
+	["stateDiagram", "transition"],
+	["classDiagram", "-->"],
+	["er", "||--o{"],
+]);
+
+/** What `writeStatement` is asked for, which it must refuse by name. */
+const refuses = (writer: GraphWriter, declared: Declared): void => {
+	expect(() => writer.writeStatement(declared, "")).toThrow(Unwritable);
+};
+
+describe("what Mermaid can't read back is refused, by name", () => {
+	it("refuses a flowchart image box: its picture is not in the model", () => {
+		refuses(flowWriter, {
+			kind: "box",
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+			box: { id: "a", name: "A", lines: [], shape: "imageSquare" },
+		});
+	});
+
+	it.each(KEYWORDS)(
+		"refuses an id %s's grammar reads as a keyword, and Mermaid refuses too",
+		async (type, ids) => {
+			const writer = writerOf(type);
+			const header = HEADERS.get(type) ?? "";
+
+			for (const id of ids) {
+				const box: Box =
+					type === "architecture"
+						? // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+							{ id, name: "X", lines: [], shape: "service", icon: "server" }
+						: // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+							{ id, name: "X", lines: [], shape: "rect" };
+
+				const arrow: Arrow = {
+					from: id,
+					to: "b",
+					nth: 0,
+					stroke: "normal",
+					kind: "-->",
+					sides: { from: "R", to: "L" },
+				};
+
+				// The id as Mermaid would get it, to show the refusal is Mermaid's own.
+				const written =
+					type === "flowchart-v2"
+						? `${id}["X"]`
+						: type === "stateDiagram" || type === "classDiagram"
+							? `${id} --> b`
+							: type === "er"
+								? `${id} ||--o{ b : x`
+								: `service ${id}(server)[X]`;
+
+				expect((await read(`${header}\n  ${written}`)).ok, written).toBe(false);
+
+				if (type === "flowchart-v2" || type === "architecture") {
+					refuses(writer, { kind: "box", box });
+				} else {
+					refuses(writer, {
+						kind: "arrow",
+						arrow: {
+							...arrow,
+							kind: RELATION_KINDS.get(type) ?? "",
+						},
+					});
+				}
+			}
+
+			expect(RESERVED_IDS.get(type.startsWith("flowchart") ? "flowchart" : type)).toEqual(
+				new Set(ids),
+			);
+		},
+	);
+
+	it("refuses a line break in a label that runs to the line's end, or sits in quotes", () => {
+		refuses(stateWriter, {
+			kind: "arrow",
+			arrow: {
+				from: "S",
+				to: "T",
+				nth: 0,
+				label: "retry\nlater",
+				stroke: "normal",
+				kind: "transition",
+			},
+		});
+		refuses(classWriter, {
+			kind: "arrow",
+			arrow: { from: "A", to: "B", nth: 0, label: "uses\nmore", stroke: "normal", kind: "-->" },
+		});
+		refuses(flowWriter, {
+			kind: "box",
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+			box: { id: "a", name: "one\ntwo", lines: [], shape: "squareRect" },
+		});
+	});
+
+	it("refuses what a type can't hold: an er group, a lollipop's interface alone, an edge with no sides, a c4 kind with no macro", () => {
+		refuses(erWriter, { kind: "group", group: { id: "g", name: "G" } });
+		refuses(classWriter, {
+			kind: "box",
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+			box: { id: "I", name: "I", lines: [], shape: "rect" },
+		});
+		refuses(architectureWriter, {
+			kind: "arrow",
+			arrow: { from: "a", to: "b", nth: 0, stroke: "normal", kind: "-->" },
+		});
+		refuses(c4Writer, {
+			kind: "arrow",
+			arrow: { from: "a", to: "b", nth: 0, stroke: "normal", kind: "rel_sideways" },
+		});
+		refuses(c4Writer, {
+			kind: "box",
+			// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+			box: { id: "a", name: "A", lines: [], shape: "external_gadget" },
+		});
+	});
+
+	it("writes a title-only subgraph's group with Mermaid's own id, which it reads back", async () => {
+		const group = { id: "subGraph1", name: "Payments" };
+		const written = flowWriter.writeStatement({ kind: "group", group, inside: ["a"] }, "  ");
+
+		expect(written).toBe("  subgraph subGraph1 [Payments]\n    a\n  end");
+
+		const back = await canvasOf(`flowchart LR\n  subgraph first [First]\n    b\n  end\n${written}`);
+
+		expect(back.groups).toContainEqual(group);
+	});
 });

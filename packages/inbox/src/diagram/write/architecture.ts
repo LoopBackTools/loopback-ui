@@ -1,73 +1,116 @@
 import type { Arrow, Box, Group } from "../model.ts";
-import { encoded, quoted, replaced, spanOf } from "./graph.ts";
-import type { ArrowIn, Declared, GraphWriter, Span } from "./graph.ts";
+import { decodedSource } from "../read/db.ts";
+import { applied, writableId } from "./graph.ts";
+import type { Declared, GraphWriter } from "./graph.ts";
+import { quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
+import type { Span } from "./text.ts";
 
 /**
  * The architecture writer: a service as `service id(icon)[Title] in group`, a junction as
  * `junction id in group`, an edge as `from:R --> L:to` with its title in `-[…]-`, a group as
  * `group id[Title] in parent`. Each is a line: a group is no block, and what is in one says so. An
- * edit to a statement the source has replaces its title only, so a group's icon stays as written.
+ * edit to a statement the source has replaces its title, an icon, a group or a side only, so a
+ * group's icon stays as written.
  */
 
-/** A title in brackets: plain, or in quotes, which may hold a `]`. */
-const TITLE = String.raw`(\[(?:"[^"]*"|[^\]]*)\])`;
-const IN = String.raw`(\s+in\s+[\w-]+)?`;
+const TYPE = "architecture";
 
-const SERVICE = new RegExp(String.raw`^service\s+([\w-]+)(\([^)]*\))?${TITLE}?${IN}\s*$`, "d");
-const GROUP = new RegExp(String.raw`^group\s+([\w-]+)(\([^)]*\))?${TITLE}?${IN}\s*$`, "d");
+/** A title in brackets: plain, or in quotes, which may hold a `]`. */
+const TITLE = String.raw`\[(?:"[^"]*"|[^\]]*)\]`;
+
+const SERVICE = new RegExp(
+	String.raw`^\s*service\s+(?<id>[\w-]+)(?<icon>\([^)]*\))?(?<title>${TITLE})?(?<in>\s+in\s+(?<group>[\w-]+))?\s*$`,
+	"d",
+);
+
+const JUNCTION = /^\s*junction\s+(?<id>[\w-]+)(?<in>\s+in\s+(?<group>[\w-]+))?\s*$/d;
+
+const GROUP = new RegExp(
+	String.raw`^\s*group\s+(?<id>[\w-]+)(?<icon>\([^)]*\))?(?<title>${TITLE})?(?<in>\s+in\s+(?<group>[\w-]+))?\s*$`,
+	"d",
+);
 
 /** `from{group}:R <-[title]-> L:to{group}`. */
 const EDGE = new RegExp(
-	String.raw`^([\w-]+)(\{group\})?\s*:\s*([LRTB])\s*(<?)-${TITLE}?-(>?)\s*([LRTB])\s*:\s*([\w-]+)(\{group\})?\s*$`,
+	String.raw`^\s*(?<from>[\w-]+)(?<fromGroup>\{group\})?\s*:\s*(?<fromSide>[LRTB])\s*(?<left><?)-(?<title>${TITLE})?-(?<right>>?)\s*(?<toSide>[LRTB])\s*:\s*(?<to>[\w-]+)(?<toGroup>\{group\})?\s*$`,
 	"d",
 );
 
 /** A title Mermaid reads unquoted as it is. */
 const PLAIN = /^[\p{L}\p{N}](?:[\p{L}\p{N} _.-]*[\p{L}\p{N}_.])?$/u;
 
-const titled = (title: string): string => `[${PLAIN.test(title) ? title : quoted(title)}]`;
+const titled = (title: string): string =>
+	`[${PLAIN.test(title) ? title : quotedLabel(title, TYPE)}]`;
 
-/** A title in brackets: what it reads as, and the span an edit puts a new one in. */
-interface Title {
-	readonly read: string;
-	readonly span: Span;
-}
+/** What a title in brackets reads as. */
+const titleOf = (text: string, bracket: Span): string => {
+	const inside = text.slice(bracket.from + 1, bracket.to - 1).trim();
 
-const titleAt = (text: string, bracket: Span): Title => {
-	const inside = text.slice(bracket.from + 1, bracket.to - 1);
-	const unquoted = /^"(.*)"$/s.exec(inside.trim())?.[1];
-
-	return {
-		read: encoded(unquoted ?? inside).trim(),
-		span: { from: bracket.from, to: bracket.to },
-	};
+	return decodedSource(/^"(.*)"$/s.exec(inside)?.[1] ?? inside).trim();
 };
 
 /** A title put in place of the one in brackets, or added at `at` where there is none. */
-const retitled = (text: string, bracket: Span | undefined, at: number, title: string): string => {
-	if (bracket === undefined) {
-		return title === "" ? text : replaced(text, { from: at, to: at }, titled(title));
+const retitled = (text: string, bracket: Span | null, at: number, title: string): string => {
+	if (bracket === null) {
+		return title === "" ? text : splice(text, [{ from: at, to: at, text: titled(title) }]);
 	}
 
-	const given = titleAt(text, bracket);
-
-	return given.read === title
+	return titleOf(text, bracket) === title
 		? text
-		: replaced(text, given.span, title === "" ? "" : titled(title));
+		: splice(text, [{ ...bracket, text: title === "" ? "" : titled(title) }]);
 };
 
-const inGroup = (group: string | undefined): string => (group === undefined ? "" : ` in ${group}`);
+/** An `in group` put in place of the one a statement gives, added after `at`, or taken away. */
+const regrouped = (
+	text: string,
+	found: RegExpExecArray,
+	at: number,
+	group: string | undefined,
+): string => {
+	const given = spanOf(found, "in");
 
-const writeBox = (box: Box): string =>
-	box.shape === "junction"
-		? `junction ${box.id}${inGroup(box.group)}`
-		: `service ${box.id}${box.icon === undefined ? "" : `(${box.icon})`}${
+	if (given === null) {
+		return group === undefined
+			? text
+			: splice(text, [{ from: at, to: at, text: ` in ${writableId(group, TYPE)}` }]);
+	}
+
+	return found.groups?.["group"] === group
+		? text
+		: splice(text, [
+				{ ...given, text: group === undefined ? "" : ` in ${writableId(group, TYPE)}` },
+			]);
+};
+
+const inGroup = (group: string | undefined): string =>
+	group === undefined ? "" : ` in ${writableId(group, TYPE)}`;
+
+/** An icon as Mermaid reads it between `(` and `)`. */
+const iconOf = (icon: string): string => {
+	if (/[()\s]/.test(icon)) {
+		throw new Unwritable(
+			`An ${TYPE} icon can't hold a parenthesis or a space (${JSON.stringify(icon)}).`,
+		);
+	}
+
+	return `(${icon})`;
+};
+
+const writeBox = (box: Box): string => {
+	const id = writableId(box.id, TYPE);
+
+	return box.shape === "junction"
+		? `junction ${id}${inGroup(box.group)}`
+		: `service ${id}${box.icon === undefined ? "" : iconOf(box.icon)}${
 				box.name === "" ? "" : titled(box.name)
 			}${inGroup(box.group)}`;
+};
 
 const writeArrow = (arrow: Arrow): string => {
 	if (arrow.sides === undefined) {
-		throw new Error(`An architecture edge from ${arrow.from} to ${arrow.to} needs its sides.`);
+		throw new Unwritable(
+			`An ${TYPE} edge from ${arrow.from} to ${arrow.to} needs the sides it joins.`,
+		);
 	}
 
 	const fromGroup = arrow.kind.startsWith("{group}") ? "{group}" : "";
@@ -75,9 +118,9 @@ const writeArrow = (arrow: Arrow): string => {
 	const line = arrow.kind.replaceAll("{group}", "");
 	const title = arrow.label === undefined ? "" : titled(arrow.label);
 
-	return `${arrow.from}${fromGroup}:${arrow.sides.from} ${line.startsWith("<") ? "<" : ""}-${title}-${
+	return `${writableId(arrow.from, TYPE)}${fromGroup}:${arrow.sides.from} ${line.startsWith("<") ? "<" : ""}-${title}-${
 		line.endsWith(">") ? ">" : ""
-	} ${arrow.sides.to}:${arrow.to}${toGroup}`;
+	} ${arrow.sides.to}:${writableId(arrow.to, TYPE)}${toGroup}`;
 };
 
 /**
@@ -85,16 +128,16 @@ const writeArrow = (arrow: Arrow): string => {
  * it joins, its heads and its title; a group as one line, in its parent. Its `inside` is not
  * printed: a box in a group says so itself, with `in`.
  */
-export const writeStatement = (declared: Declared): string => {
+export const writeStatement = (declared: Declared, indent: string): string => {
 	switch (declared.kind) {
 		case "box":
-			return writeBox(declared.box);
+			return `${indent}${writeBox(declared.box)}`;
 		case "arrow":
-			return writeArrow(declared.arrow);
+			return `${indent}${writeArrow(declared.arrow)}`;
 		case "group": {
 			const { group } = declared;
 
-			return `group ${group.id}${group.name === "" ? "" : titled(group.name)}${inGroup(group.parent)}`;
+			return `${indent}group ${writableId(group.id, TYPE)}${group.name === "" ? "" : titled(group.name)}${inGroup(group.parent)}`;
 		}
 	}
 };
@@ -105,79 +148,191 @@ export const mention = (): undefined => undefined;
 export const labels = (text: string, id: string): boolean => {
 	const found = SERVICE.exec(text);
 
-	return found !== null && found[1] === id && found[3] !== undefined;
+	return found !== null && found.groups?.["id"] === id && found.groups["title"] !== undefined;
 };
 
 /** Mermaid refuses a service declared twice. */
 export const labelledBy = "first";
 
-export const relabelBox = (text: string, box: Box): string | undefined => {
-	const found = SERVICE.exec(text);
-
-	if (found === null || found[1] !== box.id) {
-		return undefined;
+/** A service's or a junction's statement edited: its title, its icon and its group. */
+const editBox = (text: string, before: Box, after: Box): string | null => {
+	if (before.id !== after.id || before.shape !== after.shape) {
+		return null;
 	}
 
-	const end = spanOf(found, 2) ?? spanOf(found, 1);
+	if (after.shape === "junction") {
+		const found = JUNCTION.exec(text);
+		const end = found === null ? null : spanOf(found, "id");
 
-	return end === undefined ? undefined : retitled(text, spanOf(found, 3), end.to, box.name);
+		if (
+			found === null ||
+			end === null ||
+			found.groups?.["id"] !== after.id ||
+			before.name !== after.name
+		) {
+			return null;
+		}
+
+		return regrouped(text, found, end.to, after.group);
+	}
+
+	const located = SERVICE.exec(text);
+
+	if (located === null || located.groups?.["id"] !== after.id) {
+		return null;
+	}
+
+	return applied(text, [
+		(statement) => {
+			const found = SERVICE.exec(statement);
+			const end = found === null ? null : (spanOf(found, "icon") ?? spanOf(found, "id"));
+
+			return found === null || end === null
+				? null
+				: retitled(statement, spanOf(found, "title"), end.to, after.name);
+		},
+		(statement) => {
+			const found = SERVICE.exec(statement);
+			const id = found === null ? null : spanOf(found, "id");
+
+			if (found === null || id === null) {
+				return null;
+			}
+
+			if (before.icon === after.icon) {
+				return statement;
+			}
+
+			const icon = spanOf(found, "icon");
+			const put = after.icon === undefined ? "" : iconOf(after.icon);
+
+			return splice(statement, [{ ...(icon ?? { from: id.to, to: id.to }), text: put }]);
+		},
+		(statement) => {
+			const found = SERVICE.exec(statement);
+
+			const end =
+				found === null
+					? null
+					: (spanOf(found, "title") ?? spanOf(found, "icon") ?? spanOf(found, "id"));
+
+			return found === null || end === null
+				? null
+				: regrouped(statement, found, end.to, after.group);
+		},
+	]);
 };
 
-export const relabelArrow = (
-	text: string,
-	arrow: ArrowIn,
-	label: string | undefined,
-): string | undefined => {
+/** An edge's statement edited: its title and the sides it joins. */
+const editArrow = (text: string, before: Arrow, after: Arrow, index: number): string | null => {
 	const found = EDGE.exec(text);
-	const first = found === null ? undefined : spanOf(found, 4);
 
 	if (
 		found === null ||
-		first === undefined ||
-		found[1] !== arrow.from ||
-		found[8] !== arrow.to ||
-		(arrow.index ?? 0) !== 0
+		found.groups?.["from"] !== before.from ||
+		found.groups["to"] !== before.to ||
+		index !== 0 ||
+		before.from !== after.from ||
+		before.to !== after.to ||
+		before.kind !== after.kind ||
+		before.stroke !== after.stroke
 	) {
-		return undefined;
+		return null;
 	}
+
+	const left = spanOf(found, "left");
+
+	if (left === null) {
+		return null;
+	}
+
+	const sides = [
+		["fromSide", before.sides?.from, after.sides?.from],
+		["toSide", before.sides?.to, after.sides?.to],
+	] as const;
+
+	const moved = sides.flatMap(([group, was, now]) => {
+		const side = spanOf(found, group);
+
+		return was === now || side === null || now === undefined ? [] : [{ ...side, text: now }];
+	});
 
 	// The title goes between the edge's two dashes, after its `<` where it has one.
-	return retitled(text, spanOf(found, 5), first.to + 1, label ?? "");
+	const bracket = spanOf(found, "title");
+	const label = after.label ?? "";
+
+	const retitle =
+		before.label === after.label
+			? []
+			: bracket === null
+				? label === ""
+					? []
+					: [{ from: left.to + 1, to: left.to + 1, text: titled(label) }]
+				: titleOf(text, bracket) === label
+					? []
+					: [{ ...bracket, text: label === "" ? "" : titled(label) }];
+
+	return splice(text, [...moved, ...retitle]);
 };
 
-export const relabelGroup = (text: string, group: Group): string | undefined => {
+/** A group's statement edited: its title and its parent. */
+const editGroup = (text: string, before: Group, after: Group): string | null => {
 	const found = GROUP.exec(text);
 
-	if (found === null || found[1] !== group.id) {
-		return undefined;
+	if (found === null || found.groups?.["id"] !== after.id || before.id !== after.id) {
+		return null;
 	}
 
-	const end = spanOf(found, 2) ?? spanOf(found, 1);
+	return applied(text, [
+		(statement) => {
+			const again = GROUP.exec(statement);
+			const end = again === null ? null : (spanOf(again, "icon") ?? spanOf(again, "id"));
 
-	return end === undefined ? undefined : retitled(text, spanOf(found, 3), end.to, group.name);
+			return again === null || end === null
+				? null
+				: retitled(statement, spanOf(again, "title"), end.to, after.name);
+		},
+		(statement) => {
+			const again = GROUP.exec(statement);
+
+			const end =
+				again === null
+					? null
+					: (spanOf(again, "title") ?? spanOf(again, "icon") ?? spanOf(again, "id"));
+
+			return again === null || end === null
+				? null
+				: regrouped(statement, again, end.to, after.parent);
+		},
+	]);
 };
 
-/** An edge has one line; its heads and sides are not its stroke. */
-export const restroke = (text: string, arrow: ArrowIn, to: Arrow): string | undefined => {
-	const found = EDGE.exec(text);
-
-	if (found === null || found[1] !== arrow.from || found[8] !== arrow.to) {
-		return undefined;
+/**
+ * An edit to a statement the source has, changing only the spans it edits: a service's title, icon
+ * and group; a junction's group; an edge's title and sides; a group's title and parent. An edge's
+ * heads and ends have no span to change here: null.
+ */
+export const editStatement = (text: string, was: Declared, now: Declared): string | null => {
+	if (was.kind === "box" && now.kind === "box") {
+		return editBox(text, was.box, now.box);
 	}
 
-	const kind = `${found[2] ?? ""}${found[4] ?? ""}--${found[6] ?? ""}${found[9] ?? ""}`;
+	if (was.kind === "arrow" && now.kind === "arrow") {
+		return editArrow(text, was.arrow, now.arrow, was.index ?? 0);
+	}
 
-	return kind === to.kind && to.stroke === "normal" ? text : undefined;
+	if (was.kind === "group" && now.kind === "group") {
+		return editGroup(text, was.group, now.group);
+	}
+
+	return null;
 };
 
 /** The architecture writer, as one object. */
 export const architectureWriter: GraphWriter = {
 	writeStatement,
+	editStatement,
 	mention,
 	labels,
 	labelledBy,
-	relabelBox,
-	relabelArrow,
-	relabelGroup,
-	restroke,
 };

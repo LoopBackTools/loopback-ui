@@ -1,6 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
-import { block, encoded, inQuotes, quoted, replaced, spanOf, spelled } from "./graph.ts";
-import type { ArrowIn, Declared, GraphWriter } from "./graph.ts";
+import { applied, block, lineText, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter } from "./graph.ts";
+import { insideQuotes, quotedLabel, spanOf, splice } from "./text.ts";
 
 /**
  * The state diagram writer: a state as `state "Name" as Id`, each further line `Id : line`; a
@@ -9,50 +10,62 @@ import type { ArrowIn, Declared, GraphWriter } from "./graph.ts";
  * statement is the one an edit rewrites. Notes are statements of their own, which no edit touches.
  */
 
-const ID = String.raw`(\[\*\]|\w+)`;
+const TYPE = "stateDiagram";
+
+const ID = String.raw`\[\*\]|\w+`;
 const CLASSED = String.raw`(?::::[\w-]+)?`;
 
 /** `state "Name" as Id`, then a block's `{`, or nothing. */
-const ALIAS = /^state\s+("[^"]*")\s+as\s+(\w+)/d;
+const ALIAS = /^\s*state\s+(?<name>"[^"]*")\s+as\s+(?<id>\w+)/d;
 
 /** `state Id {`, a composite state with no name of its own. */
-const COMPOSITE = /^state\s+(\w+)(\s*\{)/d;
+const COMPOSITE = /^\s*state\s+(?<id>\w+)\s*\{/d;
 
 /** `Id : description`. */
-const DESCRIBED = new RegExp(String.raw`^(\w+)${CLASSED}\s*:(?!::)\s*(.*?)\s*$`, "ds");
+const DESCRIBED = new RegExp(
+	String.raw`^\s*(?<id>\w+)${CLASSED}\s*:(?!::)\s*(?<text>.*?)\s*$`,
+	"ds",
+);
 
 /** `From --> To : label`. */
 const TRANSITION = new RegExp(
-	String.raw`^${ID}${CLASSED}\s*-->\s*${ID}${CLASSED}(\s*:\s*(.*?))?\s*$`,
+	String.raw`^\s*(?<from>${ID})${CLASSED}\s*-->\s*(?<to>${ID})${CLASSED}(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
 	"ds",
 );
 
 /** The outlines a state takes from `<<choice>>`, `<<fork>>` and `<<join>>`. */
 const STEREOTYPES = new Set(["choice", "fork", "join"]);
 
+/** A state's id, or `[*]` for a start or an end. */
+const idOf = (id: string): string => (id === "[*]" ? id : writableId(id, TYPE));
+
 const writeBox = (box: Box, indent: string): string => {
+	const id = idOf(box.id);
+
 	if (STEREOTYPES.has(box.shape)) {
-		return `state ${box.id} <<${box.shape}>>`;
+		return `${indent}state ${id} <<${box.shape}>>`;
 	}
 
 	if (box.lines.length === 0 && box.name === box.id) {
-		return box.id;
+		return `${indent}${id}`;
 	}
 
 	return [
-		`state ${quoted(box.name)} as ${box.id}`,
-		...box.lines.map((line) => `${indent}${box.id} : ${spelled(line)}`),
+		`${indent}state ${quotedLabel(box.name, TYPE)} as ${id}`,
+		...box.lines.map((line) => `${indent}${id} : ${lineText(line, TYPE)}`),
 	].join("\n");
 };
 
 const writeArrow = (arrow: Arrow): string =>
-	`${arrow.from} --> ${arrow.to}${arrow.label === undefined ? "" : ` : ${spelled(arrow.label)}`}`;
+	`${idOf(arrow.from)} --> ${idOf(arrow.to)}${
+		arrow.label === undefined ? "" : ` : ${lineText(arrow.label, TYPE)}`
+	}`;
 
 const writeGroup = (group: Group, inside: ReadonlyArray<string>, indent: string): string =>
 	block(
 		group.name === group.id
-			? `state ${group.id} {`
-			: `state ${quoted(group.name)} as ${group.id} {`,
+			? `state ${idOf(group.id)} {`
+			: `state ${quotedLabel(group.name, TYPE)} as ${idOf(group.id)} {`,
 		inside,
 		"}",
 		indent,
@@ -68,127 +81,179 @@ export const writeStatement = (declared: Declared, indent: string): string => {
 		case "box":
 			return writeBox(declared.box, indent);
 		case "arrow":
-			return writeArrow(declared.arrow);
+			return `${indent}${writeArrow(declared.arrow)}`;
 		case "group":
 			return writeGroup(declared.group, declared.inside ?? [], indent);
 	}
 };
 
 /** A state named in a composite state's block. */
-export const mention = (id: string): string => id;
+export const mention = (id: string): string => idOf(id);
 
 export const labels = (text: string, id: string): boolean =>
-	ALIAS.exec(text)?.[2] === id || DESCRIBED.exec(text)?.[1] === id;
+	ALIAS.exec(text)?.groups?.["id"] === id || DESCRIBED.exec(text)?.groups?.["id"] === id;
 
 /** A state's name is its first description: Mermaid draws the first statement's. */
 export const labelledBy = "first";
 
-export const relabelBox = (text: string, box: Box): string | undefined => {
+/** The name in a `state "…" as Id`, put in place inside its quotes. */
+const renamed = (text: string, found: RegExpExecArray, name: string): string | null => {
+	const given = spanOf(found, "name");
+
+	if (given === null) {
+		return null;
+	}
+
+	const inside = { from: given.from + 1, to: given.to - 1 };
+
+	return reads(text.slice(inside.from, inside.to), name)
+		? text
+		: splice(text, [{ ...inside, text: insideQuotes(name, TYPE) }]);
+};
+
+/** The statement that names a state, with its name as `name`. */
+const relabelBox = (text: string, id: string, name: string): string | null => {
 	const alias = ALIAS.exec(text);
-	const given = alias === null ? undefined : spanOf(alias, 1);
 
-	if (alias !== null && alias[2] === box.id && given !== undefined) {
-		const inside = { from: given.from + 1, to: given.to - 1 };
-
-		return encoded(text.slice(inside.from, inside.to)) === box.name
-			? text
-			: replaced(text, inside, inQuotes(box.name));
+	if (alias !== null && alias.groups?.["id"] === id) {
+		return renamed(text, alias, name);
 	}
 
 	const described = DESCRIBED.exec(text);
-	const description = described === null ? undefined : spanOf(described, 2);
+	const description = described === null ? null : spanOf(described, "text");
 
-	if (described !== null && described[1] === box.id && description !== undefined) {
-		return encoded(text.slice(description.from, description.to)) === box.name
+	if (described !== null && described.groups?.["id"] === id && description !== null) {
+		return reads(text.slice(description.from, description.to), name)
 			? text
-			: replaced(text, description, spelled(box.name));
+			: splice(text, [{ ...description, text: lineText(name, TYPE) }]);
 	}
 
 	// A state named alone, as its own statement: it takes its name in Mermaid's `state "…" as` form.
-	if (text === box.id) {
-		return box.name === box.id ? text : `state ${quoted(box.name)} as ${box.id}`;
+	const alone = /^(\s*)(\w+)$/.exec(text);
+
+	if (alone !== null && alone[2] === id) {
+		return name === id
+			? text
+			: splice(text, [
+					{
+						from: (alone[1] ?? "").length,
+						to: text.length,
+						text: `state ${quotedLabel(name, TYPE)} as ${id}`,
+					},
+				]);
 	}
 
-	return undefined;
+	return null;
 };
 
 /** The transition a statement declares, where it is the arrow asked for. */
-const transitionFor = (text: string, arrow: ArrowIn): RegExpExecArray | undefined => {
+const transitionFor = (text: string, arrow: Arrow, index: number): RegExpExecArray | null => {
 	const found = TRANSITION.exec(text);
 
 	return found === null ||
-		found[1] !== arrow.from ||
-		found[2] !== arrow.to ||
-		(arrow.index ?? 0) !== 0
-		? undefined
+		found.groups?.["from"] !== arrow.from ||
+		found.groups["to"] !== arrow.to ||
+		index !== 0
+		? null
 		: found;
 };
 
-export const relabelArrow = (
-	text: string,
-	arrow: ArrowIn,
-	label: string | undefined,
-): string | undefined => {
-	const found = transitionFor(text, arrow);
+const relabelArrow = (text: string, found: RegExpExecArray, label: string | undefined): string => {
+	const tail = spanOf(found, "tail");
+	const given = spanOf(found, "label");
 
-	if (found === undefined) {
-		return undefined;
+	if (tail === null || given === null) {
+		return label === undefined ? text : `${text} : ${lineText(label, TYPE)}`;
 	}
 
-	const part = spanOf(found, 3);
-	const given = spanOf(found, 4);
-
-	if (part === undefined || given === undefined) {
-		return label === undefined ? text : `${text} : ${spelled(label)}`;
-	}
-
-	if (encoded(text.slice(given.from, given.to)) === label) {
+	if (reads(text.slice(given.from, given.to), label)) {
 		return text;
 	}
 
 	return label === undefined
-		? replaced(text, { from: part.from, to: text.length }, "")
-		: replaced(text, given, spelled(label));
+		? splice(text, [{ from: tail.from, to: given.to, text: "" }])
+		: splice(text, [{ ...given, text: lineText(label, TYPE) }]);
 };
 
-export const relabelGroup = (text: string, group: Group): string | undefined => {
+const relabelGroup = (text: string, group: Group): string | null => {
 	const alias = ALIAS.exec(text);
-	const given = alias === null ? undefined : spanOf(alias, 1);
 
-	if (alias !== null && alias[2] === group.id && given !== undefined) {
-		const inside = { from: given.from + 1, to: given.to - 1 };
-
-		return encoded(text.slice(inside.from, inside.to)) === group.name
-			? text
-			: replaced(text, inside, inQuotes(group.name));
+	if (alias !== null && alias.groups?.["id"] === group.id) {
+		return renamed(text, alias, group.name);
 	}
 
 	const composite = COMPOSITE.exec(text);
-	const id = composite === null ? undefined : spanOf(composite, 1);
+	const id = composite === null ? null : spanOf(composite, "id");
 
-	if (composite === null || composite[1] !== group.id || id === undefined) {
-		return undefined;
+	if (composite === null || composite.groups?.["id"] !== group.id || id === null) {
+		return null;
 	}
 
 	return group.name === group.id
 		? text
-		: replaced(text, { from: id.from, to: id.from }, `${quoted(group.name)} as `);
+		: splice(text, [{ from: id.from, to: id.from, text: `${quotedLabel(group.name, TYPE)} as ` }]);
 };
 
-/** A transition has one line and one head, so there is no other to change it to. */
-export const restroke = (text: string, arrow: ArrowIn, to: Arrow): string | undefined =>
-	transitionFor(text, arrow) !== undefined && to.kind === "transition" && to.stroke === "normal"
-		? text
-		: undefined;
+/**
+ * An edit to a statement the source has, changing only the spans it edits: a state's name (in its
+ * `state "…" as`, its first description, or its lone mention), a transition's label, a composite
+ * state's name. A state's further descriptions are statements of their own, and a transition has
+ * one line and one head: an edit of either is null here.
+ */
+export const editStatement = (text: string, was: Declared, now: Declared): string | null => {
+	if (was.kind === "box" && now.kind === "box") {
+		const { box: before } = was;
+		const { box: after } = now;
+
+		if (
+			before.id !== after.id ||
+			before.shape !== after.shape ||
+			before.group !== after.group ||
+			before.lines.join("\n") !== after.lines.join("\n")
+		) {
+			return null;
+		}
+
+		return before.name === after.name ? text : relabelBox(text, after.id, after.name);
+	}
+
+	if (was.kind === "arrow" && now.kind === "arrow") {
+		const { arrow: before } = was;
+		const { arrow: after } = now;
+		const found = transitionFor(text, before, was.index ?? 0);
+
+		if (
+			found === null ||
+			before.from !== after.from ||
+			before.to !== after.to ||
+			before.kind !== after.kind ||
+			before.stroke !== after.stroke
+		) {
+			return null;
+		}
+
+		return applied(text, [
+			(statement) =>
+				before.label === after.label ? statement : relabelArrow(statement, found, after.label),
+		]);
+	}
+
+	if (was.kind === "group" && now.kind === "group") {
+		if (was.group.id !== now.group.id || was.group.parent !== now.group.parent) {
+			return null;
+		}
+
+		return was.group.name === now.group.name ? text : relabelGroup(text, now.group);
+	}
+
+	return null;
+};
 
 /** The state diagram writer, as one object. */
 export const stateWriter: GraphWriter = {
 	writeStatement,
+	editStatement,
 	mention,
 	labels,
 	labelledBy,
-	relabelBox,
-	relabelArrow,
-	relabelGroup,
-	restroke,
 };

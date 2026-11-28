@@ -1,14 +1,20 @@
 import type { Arrow, Box, Group } from "../model.ts";
-import { block, encoded, inQuotes, quoted, replaced } from "./graph.ts";
-import type { ArrowIn, Declared, GraphWriter, Span } from "./graph.ts";
+import { decodedSource } from "../read/db.ts";
+import { applied, block } from "./graph.ts";
+import type { Declared, GraphWriter } from "./graph.ts";
+import { insideQuotes, quotedLabel, splice, Unwritable } from "./text.ts";
+import type { Span } from "./text.ts";
 
 /**
  * The c4 writer: an element as its macro (`Person(id, "Name", "Description")`,
  * `ContainerDb(id, "Name", "Technology", "Description")`), a relation as `Rel(from, to, "label")`, a
  * boundary as `Boundary(id, "Name") { … }`. An edit to a statement the source has replaces one
- * argument only, so a boundary's macro and type, a relation's technology and description, and an
- * element's sprite, tags, link and `$`-named arguments stay as written.
+ * argument only, or a relation's macro, so a boundary's macro, type, description, `$tags` and
+ * `$link`, a relation's technology and description, and an element's sprite, tags, link and
+ * `$`-named arguments stay as written.
  */
+
+const TYPE = "c4";
 
 /** Each relation's macro, by the kind Mermaid reads it as. */
 const RELATIONS = new Map([
@@ -54,52 +60,77 @@ const STORES = new Map([
 	["queue", "Queue"],
 ]);
 
+/** The kinds of element c4 has a macro for. */
+const ELEMENTS = new Set(["person", "system", "container", "component"]);
+
 /** An element's macro, by Mermaid's name for its outline: `external_container_db` is `ContainerDb_Ext`. */
 const macroOf = (outline: string): string => {
 	const external = outline.startsWith("external_");
 	const [kind = "", store = ""] = outline.replace(/^external_/, "").split("_");
-	const base = `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+	const stored = STORES.get(store);
 
-	return `${base}${STORES.get(store) ?? ""}${external ? "_Ext" : ""}`;
+	if (!ELEMENTS.has(kind) || (store !== "" && stored === undefined)) {
+		throw new Unwritable(
+			`A ${TYPE} element can't be drawn as ${JSON.stringify(outline)}: c4 has no macro for it.`,
+		);
+	}
+
+	return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}${stored ?? ""}${external ? "_Ext" : ""}`;
 };
 
 /** Whether an element's macro takes a technology before its description: containers and components. */
 const technical = (macro: string): boolean => /^(Container|Component)/.test(macro);
 
-/** A macro call: its name, and each argument where the source writes it. */
+/** An alias as it goes between a macro's parentheses: no comma, quote, parenthesis or space. */
+const aliasOf = (id: string): string => {
+	if (!/^[^\s,"()]+$/.test(id)) {
+		throw new Unwritable(
+			`A ${TYPE} alias can't hold a comma, a quote, a parenthesis or a space (${JSON.stringify(id)}).`,
+		);
+	}
+
+	return id;
+};
+
+const quoted = (text: string): string => quotedLabel(text, TYPE);
+
+/** A macro call: its name and where it is, and each argument where the source writes it. */
 interface Call {
 	readonly macro: string;
+	readonly at: Span;
 	readonly args: ReadonlyArray<Span>;
 	/** Where its last argument ends, before the `)`. */
 	readonly last: number;
 }
 
 /** The macro a statement calls, with the spans of its arguments, split at commas outside quotes. */
-const callOf = (text: string): Call | undefined => {
-	const head = /^(\w+)\s*\(/.exec(text);
+const callOf = (text: string): Call | null => {
+	const head = /^(\s*)(\w+)\s*\(/.exec(text);
 
 	if (head === null) {
-		return undefined;
+		return null;
 	}
 
+	const macro = head[2] ?? "";
+	const offset = (head[1] ?? "").length;
 	const args: Array<Span> = [];
 	let start = head[0].length;
 	let at = start;
-	let quoted = false;
+	let inString = false;
 
 	while (at < text.length) {
 		const character = text.charAt(at);
 
 		if (character === '"') {
-			quoted = !quoted;
-		} else if (!quoted && (character === "," || character === ")")) {
+			inString = !inString;
+		} else if (!inString && (character === "," || character === ")")) {
 			const raw = text.slice(start, at);
 			const from = start + (raw.length - raw.trimStart().length);
 
 			args.push({ from, to: at - (raw.length - raw.trimEnd().length) });
 
 			if (character === ")") {
-				return { macro: head[1] ?? "", args, last: at };
+				return { macro, at: { from: offset, to: offset + macro.length }, args, last: at };
 			}
 
 			start = at + 1;
@@ -108,7 +139,7 @@ const callOf = (text: string): Call | undefined => {
 		at += 1;
 	}
 
-	return undefined;
+	return null;
 };
 
 /** The `$`-named argument (`$descr="…"`) a call gives for `name`, where it gives one. */
@@ -118,18 +149,17 @@ const namedArgument = (text: string, call: Call, name: string): Span | undefined
 /** Whether an argument is a `$`-named one (`$tags="x"`), which counts in no position. */
 const isNamed = (text: string, arg: Span): boolean => text.charAt(arg.from) === "$";
 
-/** A quoted value in place of what an argument's value span holds, its quotes kept. */
+/** A value in place of what an argument's value span holds, its quotes kept. */
 const valueInto = (text: string, value: Span, put: string): string => {
 	const written = text.slice(value.from, value.to);
 
-	// What the argument reads as: a quoted string's inside, or the argument as written.
-	if (encoded(/^"(.*)"$/s.exec(written)?.[1] ?? written) === put) {
+	if (decodedSource(/^"(.*)"$/s.exec(written)?.[1] ?? written) === put) {
 		return text;
 	}
 
 	return /^".*"$/s.test(written)
-		? replaced(text, { from: value.from + 1, to: value.to - 1 }, inQuotes(put))
-		: replaced(text, value, quoted(put));
+		? splice(text, [{ from: value.from + 1, to: value.to - 1, text: insideQuotes(put, TYPE) }])
+		: splice(text, [{ ...value, text: quoted(put) }]);
 };
 
 /**
@@ -139,11 +169,16 @@ const valueInto = (text: string, value: Span, put: string): string => {
  */
 const withArgument = (
 	text: string,
-	call: Call,
 	names: ReadonlyArray<string>,
 	name: string,
 	value: string,
-): string => {
+): string | null => {
+	const call = callOf(text);
+
+	if (call === null) {
+		return null;
+	}
+
 	const named = namedArgument(text, call, name);
 
 	if (named !== undefined) {
@@ -172,7 +207,7 @@ const withArgument = (
 	const at = positional.at(-1)?.to ?? call.last;
 	const missing = position - positional.length;
 
-	return replaced(text, { from: at, to: at }, `${', ""'.repeat(missing)}, ${quoted(value)}`);
+	return splice(text, [{ from: at, to: at, text: `${', ""'.repeat(missing)}, ${quoted(value)}` }]);
 };
 
 /** The trailing empty arguments a new statement leaves out. */
@@ -188,11 +223,16 @@ const trimmed = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
 
 const writeBox = (box: Box): string => {
 	const macro = macroOf(box.shape);
-	const technology = box.lines[0] ?? "";
+
+	if (box.lines.length > (technical(macro) ? 1 : 0)) {
+		throw new Unwritable(
+			`A ${TYPE} ${box.kind ?? "element"} (${box.id}) holds ${technical(macro) ? "one technology" : "no technology"}, not ${JSON.stringify(box.lines)}.`,
+		);
+	}
 
 	const args = technical(macro)
-		? [box.id, quoted(box.name), quoted(technology), quoted(box.second ?? "")]
-		: [box.id, quoted(box.name), quoted(box.second ?? "")];
+		? [aliasOf(box.id), quoted(box.name), quoted(box.lines[0] ?? ""), quoted(box.second ?? "")]
+		: [aliasOf(box.id), quoted(box.name), quoted(box.second ?? "")];
 
 	return `${macro}(${trimmed(args).join(", ")})`;
 };
@@ -200,11 +240,13 @@ const writeBox = (box: Box): string => {
 const writeArrow = (arrow: Arrow): string => {
 	const macro = RELATIONS.get(arrow.kind);
 
-	if (macro === undefined) {
-		throw new Error(`c4 has no relation macro for the kind ${arrow.kind}.`);
+	if (macro === undefined || arrow.stroke !== "normal") {
+		throw new Unwritable(
+			`A ${TYPE} relation can't be of the kind ${JSON.stringify(arrow.kind)} with a ${arrow.stroke} line.`,
+		);
 	}
 
-	return `${macro}(${arrow.from}, ${arrow.to}, ${quoted(arrow.label ?? "")})`;
+	return `${macro}(${aliasOf(arrow.from)}, ${aliasOf(arrow.to)}, ${quoted(arrow.label ?? "")})`;
 };
 
 /**
@@ -215,14 +257,14 @@ const writeArrow = (arrow: Arrow): string => {
 export const writeStatement = (declared: Declared, indent: string): string => {
 	switch (declared.kind) {
 		case "box":
-			return writeBox(declared.box);
+			return `${indent}${writeBox(declared.box)}`;
 		case "arrow":
-			return writeArrow(declared.arrow);
+			return `${indent}${writeArrow(declared.arrow)}`;
 		case "group": {
 			const { group } = declared;
 
 			return block(
-				`Boundary(${group.id}, ${quoted(group.name)}) {`,
+				`Boundary(${aliasOf(group.id)}, ${quoted(group.name)}) {`,
 				declared.inside ?? [],
 				"}",
 				indent,
@@ -235,114 +277,153 @@ export const writeStatement = (declared: Declared, indent: string): string => {
 export const mention = (): undefined => undefined;
 
 /** An element's call: a macro that is neither a relation nor a boundary, for the element asked for. */
-const elementFor = (text: string, id: string): Call | undefined => {
+const elementFor = (text: string, id: string): Call | null => {
 	const call = callOf(text);
 	const [alias] = call?.args ?? [];
 
-	return call === undefined ||
+	return call === null ||
 		alias === undefined ||
 		RELATION_KINDS.has(call.macro) ||
 		BOUNDARIES.test(call.macro) ||
-		/^(Update|RelIndex)/.test(call.macro) ||
+		/^Update/.test(call.macro) ||
 		text.slice(alias.from, alias.to) !== id
-		? undefined
+		? null
 		: call;
 };
 
-export const labels = (text: string, id: string): boolean => elementFor(text, id) !== undefined;
+export const labels = (text: string, id: string): boolean => elementFor(text, id) !== null;
 
 /** Mermaid keeps the last statement that declares an element. */
 export const labelledBy = "last";
 
-export const relabelBox = (text: string, box: Box): string | undefined => {
-	const call = elementFor(text, box.id);
-
-	if (call === undefined) {
-		return undefined;
-	}
-
-	const names = technical(call.macro) ? CONTAINER : PERSON;
-	const named = withArgument(text, call, names, "label", box.name);
-	const renamed = callOf(named);
-
-	return renamed === undefined
-		? undefined
-		: withArgument(named, renamed, names, "descr", box.second ?? "");
-};
-
-/** A relation's arguments by name: `RelIndex` gives its index first. */
-const relationNames = (call: Call): ReadonlyArray<string> =>
-	call.macro === "RelIndex" ? INDEXED : RELATION;
-
-/** A relation's call, for the arrow asked for. */
-const relationFor = (text: string, arrow: ArrowIn): Call | undefined => {
+/** A relation's call, for the arrow asked for: `RelIndex` gives its index first. */
+const relationFor = (text: string, arrow: Arrow, index: number): Call | null => {
 	const call = callOf(text);
 	const offset = call?.macro === "RelIndex" ? 1 : 0;
 	const from = call?.args[offset];
 	const to = call?.args[offset + 1];
 
-	return call === undefined ||
+	return call === null ||
 		from === undefined ||
 		to === undefined ||
 		!RELATION_KINDS.has(call.macro) ||
 		text.slice(from.from, from.to) !== arrow.from ||
 		text.slice(to.from, to.to) !== arrow.to ||
-		(arrow.index ?? 0) !== 0
-		? undefined
+		index !== 0
+		? null
 		: call;
 };
 
-export const relabelArrow = (
-	text: string,
-	arrow: ArrowIn,
-	label: string | undefined,
-): string | undefined => {
-	const call = relationFor(text, arrow);
+/** An element's statement edited: its name, its technology and its description, each its own argument. */
+const editBox = (text: string, before: Box, after: Box): string | null => {
+	const call = elementFor(text, before.id);
 
-	return call === undefined
-		? undefined
-		: withArgument(text, call, relationNames(call), "label", label ?? "");
+	if (
+		call === null ||
+		before.id !== after.id ||
+		before.shape !== after.shape ||
+		before.group !== after.group ||
+		after.lines.length > (technical(call.macro) ? 1 : 0)
+	) {
+		return null;
+	}
+
+	const names = technical(call.macro) ? CONTAINER : PERSON;
+
+	return applied(text, [
+		(statement) =>
+			before.name === after.name ? statement : withArgument(statement, names, "label", after.name),
+		(statement) =>
+			before.lines[0] === after.lines[0]
+				? statement
+				: withArgument(statement, names, "techn", after.lines[0] ?? ""),
+		(statement) =>
+			before.second === after.second
+				? statement
+				: withArgument(statement, names, "descr", after.second ?? ""),
+	]);
 };
 
-export const relabelGroup = (text: string, group: Group): string | undefined => {
+/** A relation's statement edited: its label, and its macro for its kind (`Rel` to `BiRel`). */
+const editArrow = (text: string, before: Arrow, after: Arrow, index: number): string | null => {
+	const call = relationFor(text, before, index);
+
+	if (
+		call === null ||
+		before.from !== after.from ||
+		before.to !== after.to ||
+		after.stroke !== "normal"
+	) {
+		return null;
+	}
+
+	const names = call.macro === "RelIndex" ? INDEXED : RELATION;
+
+	return applied(text, [
+		(statement) =>
+			before.label === after.label
+				? statement
+				: withArgument(statement, names, "label", after.label ?? ""),
+		(statement) => {
+			const macro = RELATIONS.get(after.kind);
+
+			if (RELATION_KINDS.get(call.macro) === after.kind) {
+				return statement;
+			}
+
+			// `RelIndex` numbers a step of a dynamic diagram: it has no other kinds to be.
+			return macro === undefined || call.macro === "RelIndex"
+				? null
+				: splice(statement, [{ ...call.at, text: macro }]);
+		},
+	]);
+};
+
+/** A boundary's statement edited: its name. */
+const editGroup = (text: string, before: Group, after: Group): string | null => {
 	const call = callOf(text);
 	const [alias] = call?.args ?? [];
 
-	return call === undefined ||
+	if (
+		call === null ||
 		alias === undefined ||
 		!BOUNDARIES.test(call.macro) ||
-		text.slice(alias.from, alias.to) !== group.id
-		? undefined
-		: withArgument(text, call, BOUNDARY, "label", group.name);
+		text.slice(alias.from, alias.to) !== before.id ||
+		before.id !== after.id ||
+		before.parent !== after.parent
+	) {
+		return null;
+	}
+
+	return before.name === after.name ? text : withArgument(text, BOUNDARY, "label", after.name);
 };
 
-/** The relation's macro as `to`'s kind names it (`Rel` to `BiRel`), its arguments kept. */
-export const restroke = (text: string, arrow: ArrowIn, to: Arrow): string | undefined => {
-	const call = relationFor(text, arrow);
-	const macro = RELATIONS.get(to.kind);
-
-	if (call === undefined || macro === undefined || to.stroke !== "normal") {
-		return undefined;
+/**
+ * An edit to a statement the source has, changing only the spans it edits: an element's name,
+ * technology and description; a relation's label and its macro; a boundary's name. An element's
+ * boundary is the block it sits in: null.
+ */
+export const editStatement = (text: string, was: Declared, now: Declared): string | null => {
+	if (was.kind === "box" && now.kind === "box") {
+		return editBox(text, was.box, now.box);
 	}
 
-	if (RELATION_KINDS.get(call.macro) === to.kind) {
-		return text;
+	if (was.kind === "arrow" && now.kind === "arrow") {
+		return editArrow(text, was.arrow, now.arrow, was.index ?? 0);
 	}
 
-	// `RelIndex` numbers a step of a dynamic diagram: it has no other kinds to be.
-	return call.macro === "RelIndex"
-		? undefined
-		: replaced(text, { from: 0, to: call.macro.length }, macro);
+	if (was.kind === "group" && now.kind === "group") {
+		return editGroup(text, was.group, now.group);
+	}
+
+	return null;
 };
 
 /** The c4 writer, as one object. */
 export const c4Writer: GraphWriter = {
 	writeStatement,
+	editStatement,
 	mention,
 	labels,
 	labelledBy,
-	relabelBox,
-	relabelArrow,
-	relabelGroup,
-	restroke,
 };

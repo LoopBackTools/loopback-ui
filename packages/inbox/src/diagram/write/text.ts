@@ -36,19 +36,24 @@ export const entities = (text: string): string =>
 export const READ_AS_ENTITY = /#\w+;/;
 
 /**
- * A label in double quotes, in a diagram of `type`. A double quote inside goes as the entity
- * `#34;` and a `#` as `#35;`, which Mermaid reads back: a `#` followed by a word and a `;` would
- * otherwise be read as an entity of that name. A line break can't go in a quoted label.
+ * A label's text for inside double quotes, in a diagram of `type`. A double quote goes as the
+ * entity `#34;`, and a `#` that Mermaid would read as the start of an entity (a `#` followed by a
+ * word and a `;`, as in `#42;`) as `#35;`; Mermaid reads both back as written. Any other `#` stays as
+ * it is (`Slack #billing-ops`). A line break can't go in a quoted label.
  */
-export const quotedLabel = (label: string, type: string): string => {
+export const insideQuotes = (label: string, type: string): string => {
 	if (/[\r\n]/.test(label)) {
 		throw new Unwritable(
 			`A ${type} label can't hold a line break (${JSON.stringify(label)}): a quoted label ends at the line.`,
 		);
 	}
 
-	return `"${label.replaceAll("#", "#35;").replaceAll('"', "#34;")}"`;
+	return label.replaceAll(/#(?=\w+;)/g, "#35;").replaceAll('"', "#34;");
 };
+
+/** A label in double quotes, in a diagram of `type`, as `insideQuotes` writes its text. */
+export const quotedLabel = (label: string, type: string): string =>
+	`"${insideQuotes(label, type)}"`;
 
 /** Where a text edit replaces text: the offsets in the statement. */
 export interface Span {

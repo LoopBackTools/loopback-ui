@@ -1,6 +1,7 @@
-import type { Arrow, Box, Group } from "../model.ts";
-import { block, encoded, inQuotes, labelOf, quoted, replaced, spanOf, spelled } from "./graph.ts";
-import type { ArrowIn, Declared, GraphWriter } from "./graph.ts";
+import type { Arrow, Box } from "../model.ts";
+import { applied, block, labelOf, lineText, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter } from "./graph.ts";
+import { insideQuotes, quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
  * The class diagram writer: a class as `class Id["Label"] { … }` with its annotation and members, a
@@ -9,40 +10,58 @@ import type { ArrowIn, Declared, GraphWriter } from "./graph.ts";
  * its notes stay as written.
  */
 
-/** A class's name as the source may write it: plain, or in backticks. */
-const ID = String.raw`(\`[^\`]+\`|\w+)(~[^~\s]*~)?`;
+const TYPE = "classDiagram";
+
+/** A class's name as the source may write it: plain, or in backticks, with its generics. */
+const ID = String.raw`\`[^\`]+\`|\w+`;
+const GENERIC = String.raw`~[^~\s]*~`;
 
 /** `class Id~T~["Label"]`, then a `:::name` or a block's `{`. */
-const CLASS = new RegExp(String.raw`^class\s+${ID}(\[\s*("[^"]*")\s*\])?`, "d");
+const CLASS = new RegExp(
+	String.raw`^\s*class\s+(?<id>${ID})(?<generic>${GENERIC})?(?:\[\s*(?<label>"[^"]*")\s*\])?`,
+	"d",
+);
 
-const CARDINALITY = String.raw`"[^"]*"`;
 const RELATION_TOKEN = String.raw`(?:<\||\*|o|<|\(\))?(?:--|\.\.)(?:\|>|\*|o|>|\(\))?`;
 
 /** `From "1" ..> "*" To : label`, each end with its generics. */
 const RELATION = new RegExp(
-	String.raw`^${ID}\s*((?:${CARDINALITY}\s*)?${RELATION_TOKEN}(?:\s*${CARDINALITY})?)\s*${ID}(\s*:\s*(.*?))?\s*$`,
+	String.raw`^\s*(?<from>${ID})(?:${GENERIC})?\s*(?<relation>(?:"[^"]*"\s*)?${RELATION_TOKEN}(?:\s*"[^"]*")?)\s*(?<to>${ID})(?<toGeneric>${GENERIC})?(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
 	"ds",
 );
 
 const named = (written: string | undefined): string => (written ?? "").replace(/^`(.*)`$/s, "$1");
 
-const idOf = (id: string): string => (/^\w+$/.test(id) ? id : `\`${id}\``);
+const idOf = (id: string): string => (/^\w+$/.test(id) ? writableId(id, TYPE) : `\`${id}\``);
 
 /** A relation's label: Mermaid reads it to the line's end, quotes and all, and refuses a `:` in it. */
-const relationLabel = (label: string): string => spelled(label).replaceAll(":", "#58;");
+const relationLabel = (label: string): string => lineText(label, TYPE).replaceAll(":", "#58;");
+
+/** A member as a line of a class's block: a `;` and an entity's `#` as entities, which Mermaid reads back. */
+const memberLine = (line: string): string => {
+	if (/[\r\n]/.test(line)) {
+		throw new Unwritable(`A ${TYPE} member can't hold a line break (${JSON.stringify(line)}).`);
+	}
+
+	return line.replaceAll(/#(?=\w+;)/g, "#35;").replaceAll(";", "#59;");
+};
 
 const writeBox = (box: Box, indent: string): string => {
 	if (box.shape !== "classBox") {
-		throw new Error(
-			`${box.id} is a lollipop's interface, which its relation declares (\`A --() ${box.id}\`).`,
+		throw new Unwritable(
+			`A ${TYPE} lollipop's interface (${box.id}) is declared by its relation (\`A --() ${box.id}\`), not a statement of its own.`,
 		);
 	}
 
 	const label = labelOf(box);
-	const head = `class ${idOf(box.id)}${label === box.id ? "" : `[${quoted(label)}]`}`;
-	const body = [...(box.kind === undefined ? [] : [`<<${box.kind}>>`]), ...box.lines];
+	const head = `class ${idOf(box.id)}${label === box.id ? "" : `[${quotedLabel(label, TYPE)}]`}`;
 
-	return body.length === 0 ? head : block(`${head} {`, body, "}", indent);
+	const body = [
+		...(box.kind === undefined ? [] : [`<<${memberLine(box.kind)}>>`]),
+		...box.lines.map(memberLine),
+	];
+
+	return body.length === 0 ? `${indent}${head}` : block(`${head} {`, body, "}", indent);
 };
 
 const writeArrow = (arrow: Arrow): string =>
@@ -61,7 +80,7 @@ export const writeStatement = (declared: Declared, indent: string): string => {
 		case "box":
 			return writeBox(declared.box, indent);
 		case "arrow":
-			return writeArrow(declared.arrow);
+			return `${indent}${writeArrow(declared.arrow)}`;
 		case "group":
 			return block(`namespace ${idOf(declared.group.id)} {`, declared.inside ?? [], "}", indent);
 	}
@@ -73,111 +92,164 @@ export const mention = (id: string): string => `class ${idOf(id)}`;
 export const labels = (text: string, id: string): boolean => {
 	const found = CLASS.exec(text);
 
-	return found !== null && named(found[1]) === id && found[4] !== undefined;
+	return (
+		found !== null && named(found.groups?.["id"]) === id && found.groups?.["label"] !== undefined
+	);
 };
 
 /** Mermaid draws the label the last statement gives. */
 export const labelledBy = "last";
 
-export const relabelBox = (text: string, box: Box): string | undefined => {
+/** A `class` statement with the box's label: in place of the one it gives, or added after its id. */
+const relabelBox = (text: string, box: Box): string | null => {
 	const found = CLASS.exec(text);
 
-	if (found === null || named(found[1]) !== box.id) {
-		return undefined;
+	if (found === null || named(found.groups?.["id"]) !== box.id) {
+		return null;
 	}
 
 	const label = labelOf(box);
-	const given = spanOf(found, 4);
+	const given = spanOf(found, "label");
 
-	if (given === undefined) {
-		const end = spanOf(found, 2) ?? spanOf(found, 1);
+	if (given === null) {
+		const end = spanOf(found, "generic") ?? spanOf(found, "id");
 
-		return label === box.id || end === undefined
+		return label === box.id || end === null
 			? text
-			: replaced(text, { from: end.to, to: end.to }, `[${quoted(label)}]`);
+			: splice(text, [{ from: end.to, to: end.to, text: `[${quotedLabel(label, TYPE)}]` }]);
 	}
 
 	const inside = { from: given.from + 1, to: given.to - 1 };
 
-	return encoded(text.slice(inside.from, inside.to)) === label
+	return reads(text.slice(inside.from, inside.to), label)
 		? text
-		: replaced(text, inside, inQuotes(label));
+		: splice(text, [{ ...inside, text: insideQuotes(label, TYPE) }]);
 };
 
 /** The relation a statement declares, where it is the arrow asked for. */
-const relationFor = (text: string, arrow: ArrowIn): RegExpExecArray | undefined => {
+const relationFor = (text: string, arrow: Arrow, index: number): RegExpExecArray | null => {
 	const found = RELATION.exec(text);
 
 	return found === null ||
-		named(found[1]) !== arrow.from ||
-		named(found[4]) !== arrow.to ||
-		(arrow.index ?? 0) !== 0
-		? undefined
+		named(found.groups?.["from"]) !== arrow.from ||
+		named(found.groups?.["to"]) !== arrow.to ||
+		index !== 0
+		? null
 		: found;
 };
 
-export const relabelArrow = (
+const relabelArrow = (
 	text: string,
-	arrow: ArrowIn,
+	found: RegExpExecArray,
 	label: string | undefined,
-): string | undefined => {
-	const found = relationFor(text, arrow);
+): string | null => {
+	const given = spanOf(found, "label");
+	const end = spanOf(found, "toGeneric") ?? spanOf(found, "to");
 
-	if (found === undefined) {
-		return undefined;
+	if (end === null) {
+		return null;
 	}
 
-	const given = spanOf(found, 7);
-	const end = spanOf(found, 5) ?? spanOf(found, 4);
-
-	if (end === undefined) {
-		return undefined;
-	}
-
-	if (given === undefined) {
+	if (given === null) {
 		return label === undefined
 			? text
-			: replaced(text, { from: end.to, to: end.to }, ` : ${relationLabel(label)}`);
+			: splice(text, [{ from: end.to, to: end.to, text: ` : ${relationLabel(label)}` }]);
 	}
 
-	if (encoded(text.slice(given.from, given.to)) === label) {
+	if (reads(text.slice(given.from, given.to), label)) {
 		return text;
 	}
 
 	return label === undefined
-		? replaced(text, { from: end.to, to: text.length }, "")
-		: replaced(text, given, relationLabel(label));
+		? splice(text, [{ from: end.to, to: given.to, text: "" }])
+		: splice(text, [{ ...given, text: relationLabel(label) }]);
 };
-
-/** A namespace has no name but its id. */
-export const relabelGroup = (text: string, group: Group): string | undefined =>
-	group.name === group.id && /^namespace\s/.test(text) ? text : undefined;
 
 /** A relation's kind with no spaces, as two spellings of one compare. */
 const spaceless = (kind: string): string => kind.replaceAll(/\s+/g, "");
 
 /** The relation's heads, line and cardinalities, as `to`'s kind writes them. */
-export const restroke = (text: string, arrow: ArrowIn, to: Arrow): string | undefined => {
-	const found = relationFor(text, arrow);
-	const relation = found === undefined ? undefined : spanOf(found, 3);
+const restroke = (text: string, found: RegExpExecArray, to: Arrow): string | null => {
+	const relation = spanOf(found, "relation");
 
-	if (found === undefined || relation === undefined) {
-		return undefined;
+	if (relation === null) {
+		return null;
 	}
 
-	return spaceless(found[3] ?? "") === spaceless(to.kind)
+	return spaceless(text.slice(relation.from, relation.to)) === spaceless(to.kind)
 		? text
-		: replaced(text, relation, to.kind);
+		: splice(text, [{ ...relation, text: to.kind }]);
+};
+
+/**
+ * An edit to a statement the source has, changing only the spans it edits: a class's label, a
+ * relation's label and its heads, line and cardinalities. A class's members and annotation are
+ * statements of their own, and a namespace has no name but its id: null.
+ */
+export const editStatement = (text: string, was: Declared, now: Declared): string | null => {
+	if (was.kind === "box" && now.kind === "box") {
+		const { box: before } = was;
+		const { box: after } = now;
+
+		if (
+			before.id !== after.id ||
+			before.kind !== after.kind ||
+			before.group !== after.group ||
+			before.lines.join("\n") !== after.lines.join("\n")
+		) {
+			return null;
+		}
+
+		return labelOf(before) === labelOf(after) ? text : relabelBox(text, after);
+	}
+
+	if (was.kind === "arrow" && now.kind === "arrow") {
+		const { arrow: before } = was;
+		const { arrow: after } = now;
+		const index = was.index ?? 0;
+
+		if (
+			before.from !== after.from ||
+			before.to !== after.to ||
+			relationFor(text, before, index) === null
+		) {
+			return null;
+		}
+
+		return applied(text, [
+			(statement) => {
+				const found = relationFor(statement, before, index);
+
+				return before.label === after.label || found === null
+					? statement
+					: relabelArrow(statement, found, after.label);
+			},
+			(statement) => {
+				const found = relationFor(statement, before, index);
+
+				return before.kind === after.kind || found === null
+					? statement
+					: restroke(statement, found, after);
+			},
+		]);
+	}
+
+	if (was.kind === "group" && now.kind === "group") {
+		return was.group.id === now.group.id &&
+			was.group.name === now.group.name &&
+			was.group.parent === now.group.parent
+			? text
+			: null;
+	}
+
+	return null;
 };
 
 /** The class diagram writer, as one object. */
 export const classWriter: GraphWriter = {
 	writeStatement,
+	editStatement,
 	mention,
 	labels,
 	labelledBy,
-	relabelBox,
-	relabelArrow,
-	relabelGroup,
-	restroke,
 };

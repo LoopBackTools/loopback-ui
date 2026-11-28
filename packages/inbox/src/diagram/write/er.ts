@@ -1,32 +1,55 @@
 import type { Arrow, Box } from "../model.ts";
-import { block, encoded, inQuotes, quoted, replaced, spanOf } from "./graph.ts";
-import type { ArrowIn, Declared, GraphWriter } from "./graph.ts";
+import { applied, block, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter } from "./graph.ts";
+import { insideQuotes, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
  * The er writer: an entity as `NAME["Alias"] { … }` with its attributes, a relationship as
  * `A ||--o{ B : "label"`. An edit to a statement the source has replaces the alias, the label or the
- * cardinalities only, so an entity's `:::name`, and cardinalities written as words, stay as written
- * where the edit is to something else.
+ * cardinalities only, so an entity's `:::name`, its attributes on the same line, and cardinalities
+ * written as words stay as written where the edit is to something else.
  */
 
-/** An entity's name as the source may write it: a word, with hyphens, or in quotes. */
-const ID = String.raw`("[^"]*"|[A-Za-z_][\w-]*)`;
+const TYPE = "er";
 
-/** `NAME["Alias"]`, then a `:::name` or a block's `{`. */
-const ENTITY = new RegExp(String.raw`^${ID}(\[\s*("[^"]*")\s*\])?(?::::[\w-]+)?(\s*\{)?$`, "d");
+/** An entity's name as the source may write it: a word, with hyphens, or in quotes. */
+const ID = String.raw`"[^"]*"|[A-Za-z_][\w-]*`;
+const CLASSED = String.raw`(?::::[\w-]+)?`;
+
+/** `NAME["Alias"]` or `NAME[Alias]`, then a `:::name`, and a block's `{` with what follows it on its line. */
+const ENTITY = new RegExp(
+	String.raw`^\s*(?<id>${ID})(?:\[\s*(?<alias>"[^"]*"|[^\]"]*?)\s*\])?${CLASSED}(?:\s*\{.*)?$`,
+	"ds",
+);
 
 /** `A <cardinalities> B : label`, the cardinalities as a token (`||--o{`) or as words. */
 const RELATIONSHIP = new RegExp(
-	String.raw`^${ID}(?::::[\w-]+)?\s+(.+?)\s+${ID}(?::::[\w-]+)?\s*:\s*(.*?)\s*$`,
+	String.raw`^\s*(?<from>${ID})${CLASSED}\s+(?<cardinalities>.+?)\s+(?<to>${ID})${CLASSED}\s*:\s*(?<label>.*?)\s*$`,
 	"ds",
 );
 
 const named = (written: string | undefined): string => (written ?? "").replace(/^"(.*)"$/s, "$1");
 
-const idOf = (id: string): string => (/^[A-Za-z_][\w-]*$/.test(id) ? id : `"${id}"`);
+const idOf = (id: string): string =>
+	/^[A-Za-z_][\w-]*$/.test(id) ? writableId(id, TYPE) : `"${insideQuotes(id, TYPE)}"`;
 
-/** A label written plain: a word Mermaid reads unquoted. */
-const WORD = /^[A-Za-z_][\w-]*$/;
+/**
+ * Text for inside an er string: as `text.ts` writes a quoted label, and a `%` (which would start a
+ * `%%` comment) and a `\` as the entities Mermaid reads back (`#37;`, `#92;`).
+ */
+const inString = (text: string): string =>
+	insideQuotes(text, TYPE).replaceAll("%", "#37;").replaceAll("\\", "#92;");
+
+const quoted = (text: string): string => `"${inString(text)}"`;
+
+/** An attribute as a line of an entity's block. */
+const attributeLine = (line: string): string => {
+	if (/[\r\n]/.test(line)) {
+		throw new Unwritable(`An ${TYPE} attribute can't hold a line break (${JSON.stringify(line)}).`);
+	}
+
+	return line;
+};
 
 /**
  * One statement for what it declares: an entity as its name, with `["Alias"]` where it has one and
@@ -39,17 +62,19 @@ export const writeStatement = (declared: Declared, indent: string): string => {
 			const { box } = declared;
 			const head = `${idOf(box.id)}${box.name === box.id ? "" : `[${quoted(box.name)}]`}`;
 
-			return box.lines.length === 0 ? head : block(`${head} {`, box.lines, "}", indent);
+			return box.lines.length === 0
+				? `${indent}${head}`
+				: block(`${head} {`, box.lines.map(attributeLine), "}", indent);
 		}
 
 		case "arrow": {
 			const { arrow } = declared;
 
-			return `${idOf(arrow.from)} ${arrow.kind} ${idOf(arrow.to)} : ${quoted(arrow.label ?? "")}`;
+			return `${indent}${idOf(arrow.from)} ${arrow.kind} ${idOf(arrow.to)} : ${quoted(arrow.label ?? "")}`;
 		}
 
 		case "group":
-			throw new Error("An er diagram has no groups.");
+			throw new Unwritable(`An ${TYPE} diagram has no groups (${declared.group.id}).`);
 	}
 };
 
@@ -59,80 +84,48 @@ export const mention = (): undefined => undefined;
 export const labels = (text: string, id: string): boolean => {
 	const found = ENTITY.exec(text);
 
-	return found !== null && named(found[1]) === id && found[3] !== undefined;
+	return (
+		found !== null && named(found.groups?.["id"]) === id && found.groups?.["alias"] !== undefined
+	);
 };
 
 /** Mermaid keeps the first alias it reads. */
 export const labelledBy = "first";
 
-export const relabelBox = (text: string, box: Box): string | undefined => {
+/** An entity's statement with its alias as the box's name: in place of the one it gives, or added. */
+const relabelBox = (text: string, box: Box): string | null => {
 	const found = ENTITY.exec(text);
 
-	if (found === null || named(found[1]) !== box.id) {
-		return undefined;
+	if (found === null || named(found.groups?.["id"]) !== box.id) {
+		return null;
 	}
 
-	const given = spanOf(found, 3);
+	const given = spanOf(found, "alias");
 
-	if (given === undefined) {
-		const end = spanOf(found, 1);
+	if (given === null) {
+		const end = spanOf(found, "id");
 
-		return box.name === box.id || end === undefined
+		return box.name === box.id || end === null
 			? text
-			: replaced(text, { from: end.to, to: end.to }, `[${quoted(box.name)}]`);
+			: splice(text, [{ from: end.to, to: end.to, text: `[${quoted(box.name)}]` }]);
 	}
 
-	const inside = { from: given.from + 1, to: given.to - 1 };
-
-	return encoded(text.slice(inside.from, inside.to)) === box.name
+	return reads(named(text.slice(given.from, given.to)), box.name)
 		? text
-		: replaced(text, inside, inQuotes(box.name));
+		: splice(text, [{ ...given, text: quoted(box.name) }]);
 };
 
 /** The relationship a statement declares, where it is the arrow asked for. */
-const relationshipFor = (text: string, arrow: ArrowIn): RegExpExecArray | undefined => {
+const relationshipFor = (text: string, arrow: Arrow, index: number): RegExpExecArray | null => {
 	const found = RELATIONSHIP.exec(text);
 
 	return found === null ||
-		named(found[1]) !== arrow.from ||
-		named(found[3]) !== arrow.to ||
-		(arrow.index ?? 0) !== 0
-		? undefined
+		named(found.groups?.["from"]) !== arrow.from ||
+		named(found.groups?.["to"]) !== arrow.to ||
+		index !== 0
+		? null
 		: found;
 };
-
-/** A label in place of the one given: in its quotes, or as a word where it was one and still is. */
-const labelInto = (given: string, label: string): string =>
-	given.startsWith('"') ? quoted(label) : WORD.test(label) ? label : quoted(label);
-
-/** The label as Mermaid reads it: in quotes or a word, `""` as none. */
-const readOf = (given: string): string | undefined => {
-	const read = encoded(given.replace(/^"(.*)"$/s, "$1"));
-
-	return read === "" ? undefined : read;
-};
-
-export const relabelArrow = (
-	text: string,
-	arrow: ArrowIn,
-	label: string | undefined,
-): string | undefined => {
-	const found = relationshipFor(text, arrow);
-	const given = found === undefined ? undefined : spanOf(found, 4);
-
-	if (found === undefined || given === undefined) {
-		return undefined;
-	}
-
-	const written = text.slice(given.from, given.to);
-
-	return readOf(written) === label
-		? text
-		: replaced(text, given, label === undefined ? '""' : labelInto(written, label));
-};
-
-/** er has no groups. */
-export const relabelGroup = (): undefined => undefined;
 
 /** Each cardinality Mermaid reads as words, by what it reads as at a relationship's left and right ends. */
 const WORDS: ReadonlyArray<readonly [RegExp, string, string]> = [
@@ -158,26 +151,95 @@ const tokenOf = (written: string): string => {
 		: `${left}${words[2] === "to" ? "--" : ".."}${right}`;
 };
 
-/** The relationship's cardinalities and line as `to`'s kind writes them (`}|..o|`). */
-export const restroke = (text: string, arrow: ArrowIn, to: Arrow): string | undefined => {
-	const found = relationshipFor(text, arrow);
-	const cardinalities = found === undefined ? undefined : spanOf(found, 2);
+/**
+ * A relationship's label, always in quotes: a word written plain in the source may be renamed to one
+ * of er's keywords (`to`, `one`, `many`), which Mermaid refuses plain. `""` where it has none.
+ */
+const relabelArrow = (
+	text: string,
+	found: RegExpExecArray,
+	label: string | undefined,
+): string | null => {
+	const given = spanOf(found, "label");
 
-	if (found === undefined || cardinalities === undefined) {
-		return undefined;
+	if (given === null) {
+		return null;
 	}
 
-	return tokenOf(found[2] ?? "") === to.kind ? text : replaced(text, cardinalities, to.kind);
+	return reads(named(text.slice(given.from, given.to)), label)
+		? text
+		: splice(text, [{ ...given, text: quoted(label ?? "") }]);
+};
+
+/** The relationship's cardinalities and line as `to`'s kind writes them (`}|..o|`). */
+const restroke = (text: string, found: RegExpExecArray, to: Arrow): string | null => {
+	const cardinalities = spanOf(found, "cardinalities");
+
+	if (cardinalities === null) {
+		return null;
+	}
+
+	return tokenOf(text.slice(cardinalities.from, cardinalities.to)) === to.kind
+		? text
+		: splice(text, [{ ...cardinalities, text: to.kind }]);
+};
+
+/**
+ * An edit to a statement the source has, changing only the spans it edits: an entity's alias, a
+ * relationship's label and its cardinalities. An entity's attributes are lines of its block, and er
+ * has no groups: null.
+ */
+export const editStatement = (text: string, was: Declared, now: Declared): string | null => {
+	if (was.kind === "box" && now.kind === "box") {
+		const { box: before } = was;
+		const { box: after } = now;
+
+		if (before.id !== after.id || before.lines.join("\n") !== after.lines.join("\n")) {
+			return null;
+		}
+
+		return before.name === after.name ? text : relabelBox(text, after);
+	}
+
+	if (was.kind === "arrow" && now.kind === "arrow") {
+		const { arrow: before } = was;
+		const { arrow: after } = now;
+		const index = was.index ?? 0;
+
+		if (
+			before.from !== after.from ||
+			before.to !== after.to ||
+			relationshipFor(text, before, index) === null
+		) {
+			return null;
+		}
+
+		return applied(text, [
+			(statement) => {
+				const found = relationshipFor(statement, before, index);
+
+				return before.label === after.label || found === null
+					? statement
+					: relabelArrow(statement, found, after.label);
+			},
+			(statement) => {
+				const found = relationshipFor(statement, before, index);
+
+				return before.kind === after.kind || found === null
+					? statement
+					: restroke(statement, found, after);
+			},
+		]);
+	}
+
+	return null;
 };
 
 /** The er writer, as one object. */
 export const erWriter: GraphWriter = {
 	writeStatement,
+	editStatement,
 	mention,
 	labels,
 	labelledBy,
-	relabelBox,
-	relabelArrow,
-	relabelGroup,
-	restroke,
 };
