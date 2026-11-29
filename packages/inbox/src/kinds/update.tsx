@@ -80,7 +80,13 @@ export function Said({
 					{body === undefined
 						? null
 						: notes.part({ block: "body" }, FIELD_NAMES.body, (hooks) => (
-								<Prose text={body} className={WORDS} live={ask.status !== "closed"} {...hooks} />
+								<Prose
+									text={body}
+									className={WORDS}
+									live={ask.status !== "closed"}
+									copyQuotes
+									{...hooks}
+								/>
 							))}
 					{content.map((block, index) => notes.block(block, index))}
 				</div>

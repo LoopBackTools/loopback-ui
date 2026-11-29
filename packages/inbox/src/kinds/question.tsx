@@ -685,7 +685,7 @@ export function QuestionHead({
 					{context === undefined
 						? null
 						: notes.part({ block: "context" }, FIELD_NAMES.context, (hooks) => (
-								<Prose text={context} className={BODY} {...hooks} />
+								<Prose text={context} className={BODY} copyQuotes {...hooks} />
 							))}
 				</div>
 			)}

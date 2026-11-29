@@ -61,9 +61,9 @@ function AgentSaid({
 				)}
 			</p>
 			{message === "" ? null : draw === undefined ? (
-				<Prose text={message} className={SAID} />
+				<Prose text={message} className={SAID} copyQuotes />
 			) : (
-				draw((hooks) => <Prose text={message} className={SAID} {...hooks} />)
+				draw((hooks) => <Prose text={message} className={SAID} copyQuotes {...hooks} />)
 			)}
 			{children}
 		</div>
