@@ -2,6 +2,8 @@
 
 ## Unreleased (0.8.0-dev.0)
 
+- `Extensions.useEmpty(workspace)`, the inbox's `empty`: a deployment's start for a workspace while it has nothing to show, as hosted's first run for a workspace no agent has connected to. `list` stands in the list in place of "Nothing yet", and `main` beside it in place of "All done"; a phone, with no room beside the list, draws `main` in the list. A thread that needs the person still opens by itself and is listed. `undefined` leaves the inbox's own.
+- A notification choice made through one caller of `useNotifications()`, the bell or a deployment's own button, reaches every other on the page at once, so the bell and what it notifies with follow it.
 - The picture control's hint names AVIF too, the sixth type the core takes: it reads the list and the 10 MB limit from `@loopbacktools/client` (`PICTURE_TYPE_NAMES`, `PICTURE_LIMIT_WORDS`) instead of keeping its own copy.
 - Peer ranges: `@cloudflare/kumo` `^2.15.0`, `effect` and `@effect/atom-react` `^4.1.4`, `react` and `react-dom` `^19.2.0`, and `@loopbacktools/client` the vendored server version (see below). The app also takes `react-router` `^8.3.0` and `@loopbacktools/inbox` as peers.
 - Built and tested against the server build vendored in `vendor/` (loopback-server `store` at 4f563ae, packed unreleased as 0.8.0-dev.0.r4.g4f563ae while revision 4 is open).

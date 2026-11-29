@@ -261,6 +261,9 @@ const noCover = (): ReactNode | undefined => undefined;
 /** A deployment that walls nothing: every ask's moves are there, as a self-hosted Loopback's are. */
 const noWall = (): Walled | undefined => undefined;
 
+/** A deployment with no start of its own: the inbox says Nothing yet and All done. */
+const noStart = (): { readonly list: ReactNode; readonly main: ReactNode } | undefined => undefined;
+
 /**
  * The Loopback app, for a deployment to render: its inbox, a page on connecting agents, and the
  * deployment's own pages, routed by path. Render it inside a `RegistryProvider`, as the inbox needs.
@@ -276,6 +279,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
 	const useCover = options.extensions?.useCover ?? noCover;
 	const useWalled = options.extensions?.useWalled ?? noWall;
+	const useEmpty = options.extensions?.useEmpty ?? noStart;
 
 	/**
 	 * Who is signed in, as the deployment says, whose sign-out lets go of every draft kept in this
@@ -424,6 +428,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedInHere();
 		const cover = useCover(workspace);
 		const walled = useWalled(workspace);
+		const empty = useEmpty(workspace);
 		const navigate = useNavigate();
 		// The view is the history entry, so opening an ask, the same one too, is another.
 		const { key: view } = useLocation();
@@ -451,6 +456,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 				hrefFor={hrefFor}
 				{...(Banner === undefined ? {} : { banner: <Banner workspace={workspace} /> })}
 				{...(walled === undefined ? {} : { walled })}
+				{...(empty === undefined ? {} : { empty })}
 				{...(covering === undefined ? {} : { cover: covering })}
 				{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
 				header={

@@ -171,6 +171,15 @@ export interface Extensions {
 	 * with `undefined` a paused ask says until when.
 	 */
 	readonly useWalled?: (workspace: string) => Walled | undefined;
+	/**
+	 * The deployment's start for a workspace while it has nothing to show, as one no agent has
+	 * connected to yet: the inbox's `empty`, `list` in the list in place of Nothing yet and `main`
+	 * beside it in place of All done (on a phone, in the list). A hook, called as `useCover` is;
+	 * `undefined` leaves the inbox's own.
+	 */
+	readonly useEmpty?: (
+		workspace: string,
+	) => { readonly list: ReactNode; readonly main: ReactNode } | undefined;
 }
 
 export interface LoopbackAppOptions {

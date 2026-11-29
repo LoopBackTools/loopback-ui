@@ -275,6 +275,16 @@ describe("the choice to be notified", () => {
 		expect(result.current.enabled).toBe(false);
 	});
 
+	it("tells every caller on the page of a choice made through any one of them", async () => {
+		Shown.permission = "default";
+		const bell = renderHook(() => useNotifications());
+		const button = renderHook(() => useNotifications());
+		await act(() => button.result.current.toggle());
+		expect(bell.result.current.enabled).toBe(true);
+		await act(() => bell.result.current.toggle());
+		expect(button.result.current.enabled).toBe(false);
+	});
+
 	it("offers nothing where the browser has no notifications", () => {
 		vi.stubGlobal("Notification", undefined);
 		const { result } = renderHook(() => useNotifications());

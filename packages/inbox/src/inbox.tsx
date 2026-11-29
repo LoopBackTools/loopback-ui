@@ -164,6 +164,7 @@ export function Inbox({
 	main,
 	cover,
 	walled,
+	empty,
 }: InboxNavigation & {
 	readonly header?: ReactNode;
 	readonly footer?: ReactNode;
@@ -182,6 +183,14 @@ export function Inbox({
 	readonly cover?: ReactNode;
 	/** The host's words on the person's own asks while they are paused, and its way to subscribe. */
 	readonly walled?: Walled;
+	/**
+	 * The host's start, while a workspace has nothing to show, as one no agent has connected to yet:
+	 * `list` in the list in place of Nothing yet, and `main` beside it in place of All done. A phone
+	 * has no room beside the list, so there `main` stands in the list instead. A thread that needs
+	 * the person still opens by itself and is listed; the host takes its start away once it no longer
+	 * applies.
+	 */
+	readonly empty?: { readonly list: ReactNode; readonly main: ReactNode };
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const besideRef = useRef<HTMLElement>(null);
@@ -494,15 +503,21 @@ export function Inbox({
 		) : rail ? (
 			<AskRail inbox={inbox} selected={marked} />
 		) : inbox.open.length === 0 && inbox.recent.length === 0 ? (
-			<EmptyState
-				icon={<Tray size={44} weight="duotone" />}
-				title="Nothing yet"
-				description={
-					inbox === everything
-						? "When an agent asks you something, it appears here."
-						: "When one of your agents asks something, it appears here."
-				}
-			/>
+			empty === undefined ? (
+				<EmptyState
+					icon={<Tray size={44} weight="duotone" />}
+					title="Nothing yet"
+					description={
+						inbox === everything
+							? "When an agent asks you something, it appears here."
+							: "When one of your agents asks something, it appears here."
+					}
+				/>
+			) : wide ? (
+				empty.list
+			) : (
+				empty.main
+			)
 		) : (
 			<AskList inbox={inbox} selected={marked} theirs={theirsFold} />
 		);
@@ -660,6 +675,8 @@ export function Inbox({
 														<Loader />
 													</div>
 												</InsteadOfAsk>
+											) : allDone && empty !== undefined && wide ? (
+												<div className="flex min-h-0 flex-1">{empty.main}</div>
 											) : (
 												<div className="hidden flex-1 items-center justify-center pb-24 md:flex">
 													{allDone ? (
