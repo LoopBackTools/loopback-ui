@@ -479,6 +479,15 @@ export function RailDivider() {
 	return <hr aria-hidden className="my-1 h-px w-8 shrink-0 border-0 bg-kumo-hairline" />;
 }
 
+/**
+ * An item of a rail: the list's, an ask's icon, and diagram mode's tools (`diagram/rail.tsx`), which
+ * mirror it on the right. `on` is the ask open, or the tool in use.
+ */
+export const railItem = (on: boolean): string =>
+	`relative flex shrink-0 items-center justify-center rounded-xl text-(--loopback-body) transition-colors ${
+		on ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
+	}`;
+
 function RailItem({
 	ask,
 	selected,
@@ -515,9 +524,7 @@ function RailItem({
 					ask={ask}
 					aria-current={selected ? "page" : undefined}
 					aria-label={headline(ask)}
-					className={`relative flex size-12 shrink-0 items-center justify-center rounded-xl text-(--loopback-body) transition-colors ${
-						selected ? "bg-(--loopback-row-on)" : "hover:bg-(--loopback-row-hover)"
-					} ${ask.status === "awaiting_agent" ? "opacity-55" : ""}`}
+					className={`${railItem(selected)} size-12 ${ask.status === "awaiting_agent" ? "opacity-55" : ""}`}
 				/>
 			}
 		>

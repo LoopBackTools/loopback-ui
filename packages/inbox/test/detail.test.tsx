@@ -720,3 +720,59 @@ describe("who asked, for a deployment drawing asks of its own", () => {
 		expect(headline(review)).toBe("Landing copy");
 	});
 });
+
+/** The rail diagram mode draws its tools on, which no other view has. */
+const rail = () => screen.queryByRole("toolbar", { name: "Diagram tools" });
+
+describe("a review of one diagram", () => {
+	const FLOW = "flowchart LR\n  stripe --> webhooks";
+
+	/** A review whose content is one Mermaid diagram, as board 1's is. */
+	const drawing: ReviewAsk = {
+		...review,
+		id: "r-diagram",
+		version: 1,
+		prompt: {
+			title: "Webhook retries: proposed architecture",
+			content: [{ type: "diagram", syntax: "mermaid", source: FLOW }],
+		},
+	};
+
+	it("opens in diagram mode whether it is the person's move or the agent's", () => {
+		show(drawing);
+		expect(rail()).toBeVisible();
+		// The dock is the review's.
+		expect(screen.getByRole("textbox", { name: "Comment on the review" })).toBeVisible();
+		cleanup();
+		show({ ...drawing, status: "awaiting_agent", waiting: false });
+		expect(rail()).toBeVisible();
+	});
+
+	it("opens a plan of one diagram as a plan", () => {
+		show({ ...drawing, plan: true });
+		expect(rail()).toBeNull();
+		expect(screen.getByRole("button", { name: /^Keep planning/ })).toBeVisible();
+	});
+
+	it("opens a review with other blocks, or whose one diagram is dot, as a review", () => {
+		show({
+			...drawing,
+			prompt: {
+				...drawing.prompt,
+				content: [...drawing.prompt.content, { type: "markdown", text: "Retry with backoff." }],
+			},
+		});
+		expect(rail()).toBeNull();
+		expect(screen.getByText("Retry with backoff.")).toBeVisible();
+		cleanup();
+		show({
+			...drawing,
+			prompt: {
+				...drawing.prompt,
+				content: [{ type: "diagram", syntax: "dot", source: "digraph { stripe -> webhooks }" }],
+			},
+		});
+		expect(rail()).toBeNull();
+		expect(screen.getByText("digraph { stripe -> webhooks }")).toBeVisible();
+	});
+});

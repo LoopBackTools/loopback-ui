@@ -13,7 +13,7 @@ import {
 	useState,
 } from "react";
 import type { ReactNode } from "react";
-import { askKey, isPermission, isPlan, turnOf } from "./asks.ts";
+import { askKey, isDiagramReview, isPermission, isPlan, turnOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import {
 	FocusTaken,
@@ -25,6 +25,7 @@ import {
 } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
+import { DiagramReviewView } from "./kinds/diagram.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
 import { PlanView } from "./kinds/plan.tsx";
 import { QuestionView } from "./kinds/question.tsx";
@@ -609,8 +610,8 @@ function KeepsFocus({
 
 /**
  * Each kind of ask in its own view, drawn afresh after every turn so what was on its way is let go;
- * what the person wrote is kept as a draft. A plan is a review with a view of its own, and a
- * permission prompt a question with one. A new version of a question, a review or an action is a
+ * what the person wrote is kept as a draft. A plan is a review with a view of its own, as is a review
+ * of one Mermaid diagram (diagram mode), and a permission prompt a question with one. A new version of a question, a review or an action is a
  * turn of its own, which lets go of picks and anchors made on the last; an update's edits are not,
  * so a person writing a question back, a chart, and a clip that is playing all stay as they are
  * while the agent edits it. A closed ask of any kind is drawn as it ended, with no dock
@@ -648,8 +649,13 @@ function Turn({
 				<QuestionView key={turn} ask={ask} onReplied={onReplied} />
 			);
 		case "review":
-			return isPlan(ask) ? (
-				<PlanView key={turn} ask={ask} onReplied={onReplied} />
+			if (isPlan(ask)) {
+				return <PlanView key={turn} ask={ask} onReplied={onReplied} />;
+			}
+
+			// Its working document's changes are not turns: they draw the stage again, never the view.
+			return isDiagramReview(ask) ? (
+				<DiagramReviewView key={turn} ask={ask} onReplied={onReplied} />
 			) : (
 				<ReviewView key={turn} ask={ask} onReplied={onReplied} />
 			);

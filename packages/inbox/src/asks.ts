@@ -375,3 +375,15 @@ export const editedAt = (ask: Ask): string | undefined =>
 /** Whether a review is a plan the agent finished, for approval before it starts. */
 export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>
 	ask.kind === "review" && ask.plan;
+
+/**
+ * Whether a review opens in diagram mode: one, not a plan, whose current content is exactly one
+ * Mermaid diagram, in every state it can be in. A dot diagram is only ever its source, so a review of
+ * one opens as any other review does.
+ */
+export const isDiagramReview = (ask: Ask): ask is ReviewAsk =>
+	ask.kind === "review" &&
+	!ask.plan &&
+	ask.prompt.content.length === 1 &&
+	ask.prompt.content[0]?.type === "diagram" &&
+	ask.prompt.content[0].syntax === "mermaid";

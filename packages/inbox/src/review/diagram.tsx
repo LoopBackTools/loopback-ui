@@ -560,7 +560,7 @@ const DRAWINGS_KEPT = 32;
  * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn
  * isn't tried again either.
  */
-const drawOnce = (source: string): Promise<SVGSVGElement> => {
+export const drawOnce = (source: string): Promise<SVGSVGElement> => {
 	const kept = drawings.get(source);
 
 	if (kept !== undefined) {

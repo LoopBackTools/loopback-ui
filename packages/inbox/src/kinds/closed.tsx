@@ -5,7 +5,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { endingOf, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts";
+import { endingOf, isDiagramReview, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts";
 import type { KnownAsk } from "../asks.ts";
 import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
@@ -18,6 +18,7 @@ import { THREAD_LAYOUT } from "../review/notes.tsx";
 import { stampLabel } from "../time.ts";
 import { Characters } from "../unseen.tsx";
 import { ActionHead, ClosedSteps } from "./action.tsx";
+import { DiagramReviewView } from "./diagram.tsx";
 import { DenyIcon, PermissionHead, ToolCall } from "./permission.tsx";
 import type { PermissionAsk } from "./permission.tsx";
 import { PlanView } from "./plan.tsx";
@@ -362,7 +363,8 @@ function ClosedPermission({
  * - a review's or a plan's content, its comments, all done, folded into the line that counts them
  *   ("2 comments, both resolved"), which opens them out in full under what each is on, or on a phone
  *   in the sheet its "N comments" opens; where the agent closed it, under "The review when it
- *   closed", that line beside;
+ *   closed", that line beside; a review of one diagram in diagram mode, drawing the source it
+ *   closed with;
  * - an action's steps, and the person's done note or why they couldn't;
  * - an update as it was read.
  *
@@ -400,8 +402,12 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 
 			parts.after = <LastWords ask={ask} spaced />;
 
-			return isPlan(ask) ? (
-				<PlanView ask={ask} onReplied={nothing} closed={parts} />
+			if (isPlan(ask)) {
+				return <PlanView ask={ask} onReplied={nothing} closed={parts} />;
+			}
+
+			return isDiagramReview(ask) ? (
+				<DiagramReviewView ask={ask} onReplied={nothing} closed={parts} />
 			) : (
 				<ReviewView ask={ask} onReplied={nothing} closed={parts} />
 			);

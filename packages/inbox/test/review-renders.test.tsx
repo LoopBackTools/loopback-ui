@@ -1,10 +1,13 @@
 import type { ReviewAsk } from "@loopbacktools/client";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Profiler } from "react";
+import mermaid from "mermaid";
+import { Profiler, useEffect } from "react";
 import type Markdown from "react-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
+import { useWorkings } from "../src/diagram/working.ts";
+import type { WorkingDocument } from "../src/diagram/working.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 /** How many times markdown has been drawn: each is a parse of its whole text. */
@@ -111,3 +114,84 @@ it("doesn't draw the review again for a selection that hasn't changed", () => {
 	selectionChanged();
 	expect(commits).toBe(offered);
 });
+
+/** The sources Mermaid is asked to draw. */
+const drawn: Array<string> = [];
+
+// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: an SVG for each source.
+vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
+	drawn.push(source);
+
+	return {
+		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
+		diagramType: "flowchart",
+	};
+});
+
+const FLOW = "flowchart LR\n  stripe --> webhooks";
+
+/** A review of one diagram, which opens in diagram mode. */
+const drawing: ReviewAsk = {
+	...review,
+	id: "r-drawing",
+	prompt: {
+		title: "Webhook retries: proposed architecture",
+		content: [{ type: "diagram", syntax: "mermaid", source: FLOW }],
+	},
+};
+
+/** The working documents of the ask, as the view holds them: the same, for the tab's life. */
+let workings: ReadonlyMap<number, WorkingDocument> = new Map();
+
+function Workings({ ask }: { readonly ask: ReviewAsk }) {
+	const held = useWorkings(ask);
+	useEffect(() => {
+		workings = held;
+	}, [held]);
+
+	return null;
+}
+
+/** The ask open, beside what reads its working documents. */
+const tree = (ask: ReviewAsk) => (
+	<Host reader={READER}>
+		<AskDetail ask={ask} />
+		<Workings ask={ask} />
+	</Host>
+);
+
+it("draws diagram mode afresh for a new turn, and not for a change to the working source", async () => {
+	const view = render(tree(drawing));
+	const rail = screen.getByRole("toolbar", { name: "Diagram tools" });
+	await waitFor(() => expect(workings.get(1)).toBeDefined(), { timeout: 10_000 });
+	const working = workings.get(1)!;
+
+	act(() => {
+		working.edit({
+			changes: [{ from: FLOW.length, to: FLOW.length, insert: "\n  webhooks --> retries" }],
+			says: "added retries",
+		});
+	});
+
+	// The stage draws the edited source, in the same view.
+	await waitFor(() => expect(drawn).toContain(`${FLOW}\n  webhooks --> retries`), {
+		timeout: 15_000,
+	});
+	expect(screen.getByRole("toolbar", { name: "Diagram tools" })).toBe(rail);
+
+	// The agent's next round is a turn: the view is drawn afresh.
+	view.rerender(
+		tree({
+			...drawing,
+			version: 2,
+			thread: [
+				{
+					author: "agent",
+					at: new Date().toISOString(),
+					replaced: { kind: "review", version: 1, prompt: drawing.prompt },
+				},
+			],
+		}),
+	);
+	expect(screen.getByRole("toolbar", { name: "Diagram tools" })).not.toBe(rail);
+}, 20_000);

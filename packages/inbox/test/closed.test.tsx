@@ -11,6 +11,7 @@ import type {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
+import mermaid from "mermaid";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -20,6 +21,19 @@ import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host, stamped } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
+
+/** The sources Mermaid is asked to draw. */
+const drawn: Array<string> = [];
+
+// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: an SVG for each source.
+vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
+	drawn.push(source);
+
+	return {
+		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
+		diagramType: "flowchart",
+	};
+});
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const daysAgo = (days: number) => minutesAgo(days * 24 * 60);
@@ -907,4 +921,57 @@ describe("an open ask older than the inbox's first page", () => {
 		await act(async () => {});
 		expect(fetched).toBe(before);
 	});
+});
+
+/** The rail diagram mode draws its tools on, which no other view has. */
+const rail = () => screen.findByRole("toolbar", { name: "Diagram tools" });
+
+describe("a closed review of one diagram", () => {
+	const ROUND = "flowchart LR\n  stripe --> webhooks";
+	const EDITED = "flowchart LR\n  stripe --> webhooks\n  webhooks --> retries";
+
+	/** Board 1's review, approved with the person's edits to its diagram. */
+	const approvedAsEdited: ReviewAsk = {
+		...approvedReview,
+		id: "r-diagram-approved",
+		prompt: {
+			title: "Webhook retries: proposed architecture",
+			content: [{ type: "diagram", syntax: "mermaid", source: ROUND }],
+		},
+		thread: [
+			{
+				author: "human",
+				by: ME,
+				at: minutesAgo(5),
+				reply: { outcome: "approved", version: 1, diagrams: [{ block: 1, source: EDITED }] },
+			},
+		],
+	};
+
+	it("opens in diagram mode, drawing the source the approval carried, with Archive", async () => {
+		drawn.length = 0;
+		show(approvedAsEdited);
+		await rail();
+		expect(await screen.findByRole("button", { name: "Archive" })).toBeVisible();
+		await waitFor(() => expect(drawn).toContain(EDITED), { timeout: 15_000 });
+		expect(drawn).not.toContain(ROUND);
+		expect(screen.queryByRole("textbox")).toBeNull();
+	}, 20_000);
+
+	it("draws the last round where the agent closed it, its reason first", async () => {
+		// A source of its own: each is drawn once a page, so one drawn before would draw nothing new.
+		const last = "flowchart LR\n  retrier --> ledger";
+		drawn.length = 0;
+		show({
+			...approvedAsEdited,
+			prompt: {
+				...approvedAsEdited.prompt,
+				content: [{ type: "diagram", syntax: "mermaid", source: last }],
+			},
+			thread: [sweep.thread[2]!],
+		});
+		await rail();
+		expect(screen.getByRole("region", { name: "Claude Code's reason" })).toBeVisible();
+		await waitFor(() => expect(drawn).toContain(last), { timeout: 15_000 });
+	}, 20_000);
 });

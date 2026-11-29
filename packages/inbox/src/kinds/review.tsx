@@ -137,9 +137,10 @@ export const useVerdicts = (
  * in the box go with the approval ⌘↵ makes, as its comment, as they go with a click on Approve; with a
  * new comment drafted they leave the keys pressing neither, which is said, as the keys never ask for
  * changes with words in the box. Someone the review is shared with gives a verdict only where its
- * audience lets them decide, and never dismisses it (`useMoves`).
+ * audience lets them decide, and never dismisses it (`useMoves`). Diagram mode docks the same
+ * (`kinds/diagram.tsx`).
  */
-function ReviewDock(props: VerdictDockProps) {
+export function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });

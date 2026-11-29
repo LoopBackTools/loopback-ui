@@ -46,6 +46,17 @@ export const REVIEW_LAYOUT: Layouts = {
 export const PLAN_LAYOUT: Layouts = { ...REVIEW_LAYOUT, fallback: "inline" };
 
 /**
+ * Diagram mode's (`kinds/diagram.tsx`): kept apart from a review's, inline, with no switch. Its stage
+ * takes everything beside the list, so the comments never take a column of their own, and a review's
+ * Side, which folds the list to its rail, can't reach it: the list stays as the person left it.
+ */
+export const DIAGRAM_LAYOUT: Layouts = {
+	key: "loopback.diagram.layout",
+	fallback: "inline",
+	onDemand: false,
+};
+
+/**
  * An update's and a question's, which the person comments on only when they choose to: kept apart
  * from a review's, so Side chosen there never folds the list as they start a comment here; inline
  * until they choose; and no switch until the ask has a comment, nor a video's "Comment at" until it
