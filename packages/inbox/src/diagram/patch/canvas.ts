@@ -5,6 +5,7 @@ import { movePositions, positionChanges } from "../positions.ts";
 import { statementsOf } from "../statements.ts";
 import type { Statement } from "../statements.ts";
 import { isAnnotation } from "../write/class.ts";
+import { withLabel } from "../write/flow.ts";
 import { ownLine } from "../write/graph.ts";
 import type { Declared } from "../write/graph.ts";
 import { descriptionLine } from "../write/state.ts";
@@ -61,13 +62,14 @@ export type CanvasEdit = { readonly model: CanvasModel } & (
 );
 
 /**
- * A flowchart box's copy from its own text, with a new id: where a statement names it with more than
- * its id (its outline, label, `:::name` and `@{…}`), the last such text, as Mermaid draws the last.
- * Where that text gives no label (`a:::hot`, `a@{ shape: circle }`), Mermaid would label the copy
- * with its new id, so the name the box shows goes in it, as its writer puts a label on a box.
- * Undefined where none does, or for another type, whose writer prints the copy.
+ * A flowchart box's copy from its own texts, with a new id (ruling U6-R12): each text a statement
+ * names it with that carries more than its id (its outline, label, `:::name` and `@{…}`), a line
+ * each, in order, so that Mermaid reads the copy's label, outline, classes and properties as it
+ * reads the box's. Where none gives a label, the name the box shows goes in one, as its writer puts
+ * a label on a box. Undefined where no text carries more, or for another type, whose writer prints
+ * the copy.
  */
-const copyOf = (canvas: Canvas, id: string, to: string): string | undefined => {
+const copyOf = (canvas: Canvas, id: string, to: string): ReadonlyArray<string> | undefined => {
 	if (!FLOWCHARTS.has(canvas.type)) {
 		return undefined;
 	}
@@ -83,25 +85,68 @@ const copyOf = (canvas: Canvas, id: string, to: string): string | undefined => {
 		);
 	});
 
-	const last = texts.at(-1);
-
-	if (last === undefined) {
-		return undefined;
-	}
-
-	const copy = `${canvas.writer.end(to)}${last.slice(id.length)}`;
-	const { second: _second, ...box } = { ...canvas.box(id), id: to };
-
-	return (
-		canvas.writer.editStatement(
-			copy,
-			{ kind: "box", box: { ...box, name: to } },
-			{ kind: "box", box: { ...canvas.box(id), id: to } },
-		) ?? copy
-	);
+	return texts.length === 0
+		? undefined
+		: withLabel(
+				texts.map((text) => `${canvas.writer.end(to)}${text.slice(id.length)}`),
+				{ ...canvas.box(id), id: to },
+			);
 };
 
-const addBox = (canvas: Canvas, box: NewBox, id: string, copy?: string): void => {
+/**
+ * The lines that style a box, made to style its copy too (ruling U6-R12): a class list (`class
+ * a,b hot`) gains the copy's id beside the box's, and a line of the box's own styles (`style a …`)
+ * is written again for the copy after it. Mermaid gives a class only to a box it has met, so a line
+ * before `place`, where the copy goes in, is written for the copy alone, to go in after it: those
+ * lines are the answer.
+ */
+const copyStyles = (canvas: Canvas, id: string, to: string, place: number): Array<string> => {
+	const later: Array<string> = [];
+
+	for (const statement of canvas.statements) {
+		if (statement.declares.length > 0 || statement.kind !== "statement") {
+			continue;
+		}
+
+		const text = canvas.text.textOf(statement);
+		const listed = canvas.writer.listed(text);
+		const before = statement.to <= place;
+
+		if (listed !== undefined && listed.ids.includes(id)) {
+			if (before) {
+				later.push(
+					`${text.slice(0, listed.span.from)}${canvas.writer.end(to)}${text.slice(listed.span.to)}`,
+				);
+			} else {
+				canvas.text.change(
+					statement.from + listed.span.from,
+					statement.from + listed.span.to,
+					listed.ids.flatMap((each) => (each === id ? [each, to] : [each])).join(","),
+				);
+			}
+
+			continue;
+		}
+
+		const styled = canvas.writer.styledFor(text, id, to);
+
+		if (styled !== undefined && before) {
+			later.push(styled);
+		} else if (styled !== undefined) {
+			canvas.text.after(statement, `${canvas.text.indentOf(statement)}${styled}`);
+		}
+	}
+
+	return later;
+};
+
+const addBox = (
+	canvas: Canvas,
+	box: NewBox,
+	id: string,
+	copy?: ReadonlyArray<string>,
+	styles: ReadonlyArray<string> = [],
+): void => {
 	const made: Box = { ...box, id };
 
 	if (
@@ -115,9 +160,12 @@ const addBox = (canvas: Canvas, box: NewBox, id: string, copy?: string): void =>
 		canvas.type === "architecture" ? { open: null } : canvas.containerOf(made.group);
 
 	canvas.putBox(container, (indent) =>
-		copy === undefined
-			? canvas.writer.writeStatement({ kind: "box", box: made }, indent)
-			: `${indent}${copy}`,
+		[
+			copy === undefined
+				? canvas.writer.writeStatement({ kind: "box", box: made }, indent)
+				: copy.map((line) => `${indent}${line}`).join(canvas.text.eol),
+			...styles.map((line) => `${indent}${line}`),
+		].join(canvas.text.eol),
 	);
 };
 
@@ -766,7 +814,11 @@ export const patchCanvas = (
 			const id = newBoxId(text.source, model, box.name);
 			const at = diagramPositions(text.source).get(edit.id) ?? drawn?.get(edit.id);
 
-			addBox(canvas, copy, id, copyOf(canvas, edit.id, id));
+			const place = canvas.boxPlace(
+				canvas.type === "architecture" ? { open: null } : canvas.containerOf(box.group),
+			);
+
+			addBox(canvas, copy, id, copyOf(canvas, edit.id, id), copyStyles(canvas, edit.id, id, place));
 			boxes = [...boxes, id];
 
 			if (at !== undefined) {

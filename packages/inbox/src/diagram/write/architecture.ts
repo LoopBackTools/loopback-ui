@@ -192,6 +192,9 @@ export const names = (): undefined => undefined;
 /** Nor one that lists services. */
 export const listed = (): undefined => undefined;
 
+/** Nor one that styles a service. */
+export const styledFor = (): undefined => undefined;
+
 /** A service's or a junction's statement edited: its title, its icon and its group. */
 const editBox = (text: string, before: Box, after: Box): string | null => {
 	if (before.id !== after.id || before.shape !== after.shape) {
@@ -384,4 +387,5 @@ export const architectureWriter: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };

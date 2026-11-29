@@ -19,7 +19,7 @@ import { applyChanges, patch } from "../src/diagram/patch.ts";
 import type { DiagramEdit, NewArrow } from "../src/diagram/patch.ts";
 import { statementMap } from "../src/diagram/statements.ts";
 import type { Parse } from "../src/diagram/statements.ts";
-import { edited, stylesLost } from "./diagram-edited.ts";
+import { edited, looksLost, stylesLost } from "./diagram-edited.ts";
 
 /**
  * Spec §4.5's random sequences: fifty edit sequences for each corpus diagram, from a fixed seed,
@@ -772,6 +772,7 @@ describe("fifty random edit sequences for each corpus diagram", () => {
 						`${where}\nread ${JSON.stringify(answer.value)}\nexpected ${JSON.stringify(expected)}`,
 					).toBe(true);
 					expect(await stylesLost({ source, map, model }, edit, after), where).toEqual([]);
+					expect(await looksLost({ source, map, model }, edit, after), where).toEqual([]);
 
 					source = after;
 					model = answer.value;

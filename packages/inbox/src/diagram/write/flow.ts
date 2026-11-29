@@ -9,6 +9,7 @@ import {
 	indexOf,
 	labelOf,
 	readsAs,
+	styleLineFor,
 	writableId,
 } from "./graph.ts";
 import type { ArrowPiece, Declared, GraphWriter, Listed, NodePiece, Pieces } from "./graph.ts";
@@ -846,6 +847,10 @@ export const names = (text: string): string | undefined =>
 /** The ids a `class a,b hot` line lists. */
 export const listed = (text: string): Listed | undefined => classListed(text);
 
+/** A `style` line for box `id`, written for box `to`. */
+export const styledFor = (text: string, id: string, to: string): string | undefined =>
+	styleLineFor(text, id, end(to));
+
 /** The arrows a `linkStyle 0,2 …` line numbers, and the span of its numbers. */
 export const linkStyleOf = (
 	text: string,
@@ -874,6 +879,25 @@ export const subgraphNamed = (text: string, id: string): string | undefined => {
 	}
 
 	return `subgraph ${id} [${/^".*"$/s.test(title) ? title : `"${insideQuotes(title, TYPE)}"`}]`;
+};
+
+/**
+ * A box's texts, as a copy of it writes them (each its whole text where a statement names it), with
+ * its label written in where none of them gives one: in the last `@{…}` among them, else in
+ * brackets on the last, as a label goes on a box's first mention. Mermaid then reads the copy's
+ * label, outline, classes and properties from them as it reads the box's.
+ */
+export const withLabel = (texts: ReadonlyArray<string>, box: Box): Array<string> => {
+	const nodes = texts.map((text) => chainOf(text)?.runs[0]?.[0]);
+
+	if (nodes.some((node) => node?.label !== undefined)) {
+		return [...texts];
+	}
+
+	const outlined = nodes.findLastIndex((node) => node?.properties !== undefined);
+	const at = outlined === -1 ? texts.length - 1 : outlined;
+
+	return texts.map((text, index) => (index === at ? (relabelBox(text, box) ?? text) : text));
 };
 
 /** The edge an `e1@{ … }` statement gives properties to (an `animate`, a `curve`): its id, where it is one. */
@@ -1130,4 +1154,5 @@ export const flowWriter: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };

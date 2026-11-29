@@ -1,5 +1,14 @@
 import type { Arrow, Box } from "../model.ts";
-import { applied, block, firstNamed, labelOf, lineText, reads, writableId } from "./graph.ts";
+import {
+	applied,
+	block,
+	firstNamed,
+	labelOf,
+	lineText,
+	reads,
+	styleLineFor,
+	writableId,
+} from "./graph.ts";
 import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
 
@@ -165,6 +174,10 @@ export const listed = (text: string): Listed | undefined => {
 			};
 };
 
+/** A `style` line for box `id`, written for box `to`. */
+export const styledFor = (text: string, id: string, to: string): string | undefined =>
+	styleLineFor(text, id, end(to));
+
 /** Whether a line of a class's block is an annotation (`<<interface>>`), not a member. */
 export const isAnnotation = (line: string): boolean => /^\s*<<.*>>$/.test(line);
 
@@ -325,4 +338,5 @@ export const classWriter: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };

@@ -41,6 +41,12 @@ export interface Container {
 	readonly region?: number;
 }
 
+/** Where a new statement goes: after a statement, or where none is given, at its container's end; and its indent. */
+interface Anchor {
+	readonly after?: Statement;
+	readonly indent: string;
+}
+
 /** The canvas side of a patch: the model, its type's writer, and the statements of each part. */
 export class Canvas {
 	readonly writer: GraphWriter;
@@ -255,6 +261,32 @@ export class Canvas {
 	 * none does.
 	 */
 	putBox(container: Container, write: (indent: string) => string): void {
+		const { after, indent } = this.boxAnchor(container);
+
+		if (after !== undefined) {
+			this.text.after(after, write(indent));
+
+			return;
+		}
+
+		this.putAtEnd(container, write(indent));
+	}
+
+	/** The offset in the source a new box's statement goes in at (`putBox`). */
+	boxPlace(container: Container): number {
+		const { after } = this.boxAnchor(container);
+
+		if (after !== undefined) {
+			return this.text.lineEnd(after.to);
+		}
+
+		const end = this.containerEnd(container);
+
+		return end === undefined ? this.text.source.length : this.text.lineStart(end.from);
+	}
+
+	/** Where `putBox` puts a new box's statement: after a statement, or at the container's end; and its indent. */
+	private boxAnchor(container: Container): Anchor {
 		const inside = this.inside(container).filter((each) => each.declares.length > 0);
 
 		const boxOnly = inside.filter(
@@ -268,22 +300,15 @@ export class Canvas {
 			inside.filter((each) => each.declares.some((part) => part.kind === "box")).at(-1);
 
 		if (last !== undefined) {
-			this.text.after(this.endOf(last), write(this.text.indentOf(last)));
-
-			return;
+			return { after: this.endOf(last), indent: this.text.indentOf(last) };
 		}
 
-		if (container.open === null) {
-			const header = this.statements.find((each) => each.kind === "header");
+		const header =
+			container.open === null ? this.statements.find((each) => each.kind === "header") : undefined;
 
-			if (header !== undefined) {
-				this.text.after(header, write(this.indentIn(container)));
-
-				return;
-			}
-		}
-
-		this.putAtEnd(container, write(this.indentIn(container)));
+		return header === undefined
+			? { indent: this.indentIn(container) }
+			: { after: header, indent: this.indentIn(container) };
 	}
 
 	/** Whether a box is declared by a statement other than those given. */

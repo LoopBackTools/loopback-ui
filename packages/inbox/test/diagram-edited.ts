@@ -1,5 +1,5 @@
 import { diagramPositions } from "@loopbacktools/client";
-import { Predicate, Schema } from "effect";
+import { Match, Predicate, Schema } from "effect";
 import type { Types } from "effect";
 import { parsed } from "../src/diagram/mermaid.ts";
 import type {
@@ -660,8 +660,18 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 
 			const end = ends.get(edit.id);
 
-			if (end !== undefined && "date" in end) {
-				ends.set(edit.id, { date: isoOf(millisOf(end.date) + delta, timed) });
+			// Its length kept: an end date moves with it, and an end `until` others is the length it has,
+			// or where the bar ends before it starts, its end date, moved with it.
+			const backwards = task !== undefined && millisOf(task.end) < millisOf(task.start);
+
+			if (end !== undefined && ("date" in end || ("until" in end && backwards))) {
+				ends.set(edit.id, {
+					date: isoOf(millisOf("date" in end ? end.date : (task?.end ?? "")) + delta, timed),
+				});
+			}
+
+			if (end !== undefined && "until" in end && task !== undefined && !backwards) {
+				ends.set(edit.id, { length: lengthTo(model, task.start, task.end, "1d") });
 			}
 
 			break;
@@ -748,91 +758,125 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 			break;
 	}
 
-	// The dates, worked out again as Mermaid does, in order: a start given, after the ids named (the
-	// latest of their ends), or after the task before; an end as a length on, at the start of the ids
-	// `until` names (the earliest), or as the date given. An `after` or an `until` may name a task
-	// further down, so the order is gone over until nothing moves.
-	const done = new Map<string, number>();
-	const began = new Map<string, number>();
+	// The dates, worked out again as Mermaid's compileTasks does: passes over the tasks in order, until
+	// a pass in which every task is worked out, at most eleven. A start is a date given, the end of the
+	// task before, or `after` its ids: the latest end among them, where the first of them Mermaid
+	// finds is worked out (an id it hasn't worked out yet, after the first, is passed over, since
+	// its end compares as nothing); else the start it had. An end is a length on, a date given, or
+	// `until` its ids: the earliest start among them, alike; with the days the chart excludes added
+	// to a length or an `until`.
 	const flat = all();
-	const unworked = sections;
-	let worked = sections;
 
-	for (let pass = 0; pass < flat.length + 1; pass += 1) {
-		const was = JSON.stringify(worked);
-
-		worked = workDates(unworked);
-
-		if (JSON.stringify(worked) === was) {
-			break;
-		}
+	interface Worked {
+		start: number | undefined;
+		end: number | undefined;
+		done: boolean;
 	}
 
-	return { ...model, sections: worked };
+	const worked = new Map<string, Worked>(
+		flat.map((task) => [task.id, { start: undefined, end: undefined, done: false }]),
+	);
 
-	function workDates(from: typeof sections): typeof sections {
-		let previous: number | undefined;
+	/** Mermaid's pick among tasks: the first found, replaced by any whose time compares as `better`. */
+	const pick = (
+		ids: string,
+		time: (at: Worked) => number | undefined,
+		better: (a: number, b: number) => boolean,
+	): number | undefined => {
+		let chosen: Worked | undefined;
 
-		return from.map((section) => ({
-			...section,
-			tasks: section.tasks.map((task) => {
-				const how = given.get(task.id) ?? "date";
-				const index = flat.indexOf(task);
-				const prior = index > 0 ? flat[index - 1] : undefined;
+		for (const id of ids.split(" ").filter(Boolean)) {
+			const found = worked.get(id);
 
-				let startsAfter = task.startsAfter;
-				let start: number;
+			if (found === undefined) {
+				continue;
+			}
 
-				if (how === "date") {
-					start = millisOf(task.start);
-					startsAfter = undefined;
-				} else if (how === "after") {
-					start = Math.max(
-						...(task.startsAfter ?? "")
-							.split(" ")
-							.filter(Boolean)
-							.map((id) => done.get(id) ?? previous ?? millisOf(task.start)),
-					);
-				} else {
-					start = previous ?? millisOf(task.start);
-					startsAfter = prior?.id;
-				}
+			const at = time(found);
+			const held = chosen === undefined ? undefined : time(chosen);
 
+			if (chosen === undefined || (at !== undefined && held !== undefined && better(at, held))) {
+				chosen = found;
+			}
+		}
+
+		return chosen === undefined ? undefined : time(chosen);
+	};
+
+	const pass = (): boolean => {
+		for (const [index, task] of flat.entries()) {
+			const state = worked.get(task.id) ?? { start: undefined, end: undefined, done: false };
+			const how = given.get(task.id) ?? "date";
+			const prior = index > 0 ? flat[index - 1] : undefined;
+
+			if (how === "none") {
+				state.start = prior === undefined ? millisOf(task.start) : worked.get(prior.id)?.end;
+			} else if (how === "after") {
+				state.start =
+					pick(
+						task.startsAfter ?? "",
+						(at) => at.end,
+						(a, b) => a > b,
+					) ?? state.start;
+			} else {
+				state.start = millisOf(task.start);
+			}
+
+			if (state.start !== undefined) {
 				const end = ends.get(task.id);
-				let finish: number;
 
 				if (end !== undefined && "length" in end) {
-					finish = endFrom(model, start, end.length);
+					state.end = endFrom(model, state.start, end.length);
 				} else if (end !== undefined && "until" in end) {
-					// Where the first of the tasks it names starts, as worked out so far.
-					const starts = end.until
-						.split(" ")
-						.filter(Boolean)
-						.flatMap((id) => {
-							const at = began.get(id);
+					const until = pick(
+						end.until,
+						(at) => at.start,
+						(a, b) => a < b,
+					);
 
-							return at === undefined ? [] : [at];
-						});
-
-					finish =
-						starts.length === 0
-							? millisOf(task.end)
-							: pastExcluded(model, start, Math.min(...starts));
+					state.end = until === undefined ? undefined : pastExcluded(model, state.start, until);
 				} else {
-					finish = millisOf(end?.date ?? task.end);
+					state.end = millisOf(end?.date ?? task.end);
 				}
 
-				began.set(task.id, start);
-				done.set(task.id, finish);
-				previous = finish;
+				if (state.end !== undefined) {
+					state.done = true;
+				}
+			}
+
+			worked.set(task.id, state);
+		}
+
+		return flat.every((task) => worked.get(task.id)?.done === true);
+	};
+
+	for (let count = 0; count < 11 && !pass(); count += 1) {
+		// Mermaid works the tasks over again, at most ten times more, until every one is worked out.
+	}
+
+	return {
+		...model,
+		sections: sections.map((section) => ({
+			...section,
+			tasks: section.tasks.map((task) => {
+				const index = flat.indexOf(task);
+				const how = given.get(task.id) ?? "date";
+				const state = worked.get(task.id);
+				const start = state?.start ?? millisOf(task.start);
+				const finish = state?.end ?? millisOf(task.end);
+				const end = ends.get(task.id);
+
+				// A start given keeps no `after`; one given by its ids keeps them; none follows the task before.
+				const startsAfter = Match.value(how).pipe(
+					Match.when("date", () => undefined),
+					Match.when("after", () => task.startsAfter),
+					Match.orElse(() => flat[index - 1]?.id),
+				);
 
 				const rest = withoutKey(
 					withoutKey(withoutKey(task, "startsAfter"), "duration"),
 					"endsUntil",
 				);
-
-				const length = end !== undefined && "length" in end ? end.length : undefined;
-				const until = end !== undefined && "until" in end ? end.until : undefined;
 
 				const made: Types.Mutable<GanttTask> = {
 					...rest,
@@ -844,18 +888,18 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 					made.startsAfter = startsAfter;
 				}
 
-				if (length !== undefined) {
-					made.duration = length;
+				if (end !== undefined && "length" in end) {
+					made.duration = end.length;
 				}
 
-				if (until !== undefined) {
-					made.endsUntil = until;
+				if (end !== undefined && "until" in end) {
+					made.endsUntil = end.until;
 				}
 
 				return made;
 			}),
-		}));
-	}
+		})),
+	};
 };
 
 /** A treemap leaf's section: its path less its own name. */
@@ -1029,6 +1073,65 @@ export const stylesLost = async (
 				return style === undefined || style === found
 					? []
 					: [`${arrow.from} -> ${arrow.to} #${arrow.nth}: was ${style}, now ${found}`];
+			})
+		: [];
+};
+
+const Vertices = Schema.ReadonlyMap(
+	Schema.String,
+	Schema.Struct({
+		classes: Schema.Array(Schema.String),
+		styles: Schema.Array(Schema.String),
+	}),
+);
+
+/** Each box's classes (as a set) and styles (in order), as Mermaid's flowchart db gives them. */
+const looksOf = async (source: string): Promise<Map<string, string>> => {
+	const answer = await parsed(source, (diagram) =>
+		isDb(diagram.db) ? [...ask(diagram.db, "getVertices", Vertices)] : [],
+	);
+
+	return new Map(
+		(answer.ok ? answer.value : []).map(([id, vertex]) => [
+			id,
+			JSON.stringify({
+				classes: [...vertex.classes].sort((a, b) => a.localeCompare(b)),
+				styles: vertex.styles,
+			}),
+		]),
+	);
+};
+
+/**
+ * Each box of a flowchart that the edit keeps or copies whose classes or styles differ after it
+ * (ruling U6-R12): the box, how it looked before, and how it looks after. Each box carries its look
+ * through `edited`, so a duplicate is held to the box it copies; a new box has none to keep.
+ */
+export const looksLost = async (
+	before: Before,
+	edit: DiagramEdit,
+	after: string,
+): Promise<Array<string>> => {
+	if (!isCanvasEdit(edit) || !FLOWCHARTS.has(edit.model.type)) {
+		return [];
+	}
+
+	const was = await looksOf(before.source);
+	const now = await looksOf(after);
+
+	const looked = {
+		...edit.model,
+		boxes: edit.model.boxes.map((box) => ({ ...box, look: was.get(box.id) ?? "" })),
+	};
+
+	const expected = edited(before, { ...edit, model: looked });
+
+	return expected.family === "canvas"
+		? expected.boxes.flatMap((box) => {
+				const look = "look" in box && Predicate.isString(box.look) ? box.look : undefined;
+				const found = now.get(box.id) ?? "";
+
+				return look === undefined || look === found ? [] : [`${box.id}: was ${look}, now ${found}`];
 			})
 		: [];
 };

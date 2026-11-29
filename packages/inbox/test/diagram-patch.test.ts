@@ -17,7 +17,7 @@ import { applyChanges, inclusiveEndDates, newBoxId, patch } from "../src/diagram
 import type { DiagramEdit } from "../src/diagram/patch.ts";
 import { statementMap } from "../src/diagram/statements.ts";
 import { startsAfter } from "../src/diagram/write/gantt.ts";
-import { edited, stylesLost } from "./diagram-edited.ts";
+import { edited, looksLost, stylesLost } from "./diagram-edited.ts";
 import type { Before } from "./diagram-edited.ts";
 
 const corpus = (name: string): string =>
@@ -104,6 +104,10 @@ const check = async (
 	expect(await stylesLost(before, edit, after), `each arrow's linkStyle kept:\n${after}`).toEqual(
 		[],
 	);
+	expect(
+		await looksLost(before, edit, after),
+		`each box's classes and styles kept:\n${after}`,
+	).toEqual([]);
 	expect(result.says.length).toBeLessThanOrEqual(140);
 
 	return {
@@ -431,10 +435,10 @@ describe("a flowchart", () => {
 			holds: ['  retrier -.->|retry| ledger --> audit["Audit log"]'],
 		},
 		{
-			name: "duplicates a box with a new id, after the last box statement",
+			name: "duplicates a box with a new id, after the last box statement, in the class it is in",
 			edit: (model) => ({ kind: "duplicate-box", model, id: "ledger" }),
-			touches: [],
-			holds: ['  ledger_2[("LEDGER<br>D1 database")]\n'],
+			touches: ["class ledger,dead store"],
+			holds: ['  ledger_2[("LEDGER<br>D1 database")]\n', "  class ledger,ledger_2,dead store\n"],
 		},
 		{
 			name: "deletes a box from every statement: its arrows, a chain's links, an & list, its class and its linkStyle",
@@ -745,10 +749,13 @@ describe("a class diagram", () => {
 			holds: ['class RetriedWebhook["Retried"]'],
 		},
 		{
-			name: "duplicates a class with its members",
+			name: "duplicates a class with its members, in the css class it is in",
 			edit: (model) => ({ kind: "duplicate-box", model, id: "Webhook" }),
-			touches: [],
-			holds: ['  class web_hook["Web hook"] {\n    +String id\n    +apply() bool\n  }'],
+			touches: ['cssClass "Ledger,Webhook" hot'],
+			holds: [
+				'  class web_hook["Web hook"] {\n    +String id\n    +apply() bool\n  }',
+				'cssClass "Ledger,Webhook,web_hook" hot',
+			],
 		},
 		{
 			name: "deletes a class from its relations, its member lines, its style, its css class and its note",
@@ -1804,16 +1811,52 @@ describe("a gantt chart", () => {
 			expect(done.touched).toEqual(["First :a1, 2024-01-05, 3d"]);
 		});
 
-		it("drags the start of the task that ends until another, its until kept", async () => {
+		it("drags the start of the task that ends until another, its length kept as its duration (U6-R13)", async () => {
 			const done = await check(UNTIL, (model) => ({
 				kind: "move-start",
 				model: gantt(model),
 				id: "a2",
-				start: "2024-01-02",
+				start: "2024-01-08",
 			}));
 
-			expect(done.after).toContain("  Second :a2, 2024-01-02, until a1\n");
+			expect(done.after).toContain("  Second :a2, 2024-01-08, 4d\n");
+
+			const second = gantt(done.model).sections[0]?.tasks.find((task) => task.id === "a2");
+
+			expect([second?.start, second?.end]).toEqual(["2024-01-08", "2024-01-12"]);
 		});
+
+		it("drags the start of a bar drawn ending before it starts, its end date moved with it", async () => {
+			const done = await check(
+				"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-05, 3d\n  Late :a4, 2024-01-06, until a1\n",
+				(model) => ({ kind: "move-start", model: gantt(model), id: "a4", start: "2024-01-07" }),
+			);
+
+			expect(done.after).toContain("  Late :a4, 2024-01-07, 2024-01-06\n");
+		});
+
+		it.each([
+			[
+				"until",
+				"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-05, 3d\n  Second :a2, 2024-01-01, until a1 a3\n  Third :a3, 2024-01-03, 1d\n",
+				"2024-01-02",
+			],
+			[
+				"after",
+				"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-01, 2d\n  Second :a2, after a1 a3, 1d\n  Third :a3, 2024-01-02, 5d\n",
+				"2024-01-03",
+			],
+		])(
+			"reads %s naming a task written later as Mermaid's one pass does (N11)",
+			async (_name, source, start) => {
+				await check(source, (model) => ({
+					kind: "move-start",
+					model: gantt(model),
+					id: "a3",
+					start,
+				}));
+			},
+		);
 
 		it("drags its end, which is then a date", async () => {
 			const done = await check(UNTIL, (model) => ({
@@ -3124,6 +3167,67 @@ describe("a group inside a group Mermaid reads", () => {
 	});
 });
 
+describe("a duplicate that looks like the box it copies (U6-R12)", () => {
+	const HOT = "  classDef hot fill:#f96\n";
+
+	it.each([
+		[
+			"an icon labelled in its outline, its class on a later line (N8)",
+			`flowchart LR\n  a@{ icon: "fa:user", form: "circle", label: "U" } --> b\n  a:::hot\n${HOT}`,
+			"a",
+			'  u@{ icon: "fa:user", form: "circle", label: "U" }\n  u:::hot\n',
+		],
+		[
+			"an outline with no brackets, its class on a later line (N8)",
+			`flowchart LR\n  a@{ shape: doc, label: "D" } --> b\n  a:::hot\n${HOT}`,
+			"a",
+			'  d@{ shape: doc, label: "D" }\n  d:::hot\n',
+		],
+		[
+			"an image box, its class on a later line (N9)",
+			`flowchart LR\n  a@{ img: "https://example.com/x.png", label: "Pic", w: 60, h: 60 } --> b\n  a:::hot\n${HOT}`,
+			"a",
+			'  pic@{ img: "https://example.com/x.png", label: "Pic", w: 60, h: 60 }\n  pic:::hot\n',
+		],
+		[
+			"a box a class line lists",
+			`flowchart LR\n  a[A] --> b\n  class a hot\n${HOT}`,
+			"a",
+			"  class a,a_2 hot\n",
+		],
+		[
+			"a box a style line styles",
+			"flowchart LR\n  a[A] --> b\n  style a fill:#f00,stroke:#333\n",
+			"a",
+			"  style a fill:#f00,stroke:#333\n  style a_2 fill:#f00,stroke:#333\n",
+		],
+		[
+			"a box with two classes",
+			`flowchart LR\n  a[A]:::hot --> b\n  a:::cold\n${HOT}  classDef cold stroke:#00f\n`,
+			"a",
+			"  a_2[A]:::hot\n  a_2:::cold\n",
+		],
+	])("copies %s", async (_name, source, id, copy) => {
+		const done = await check(source, (model) => ({
+			kind: "duplicate-box",
+			model: canvas(model),
+			id,
+		}));
+
+		expect(done.after).toContain(copy);
+	});
+
+	it("copies the board's ledger with the class its class line gives it", async () => {
+		const done = await check(corpus("flowchart-v2.mmd"), (model) => ({
+			kind: "duplicate-box",
+			model: canvas(model),
+			id: "ledger",
+		}));
+
+		expect(done.after).toContain("  class ledger,ledger_2,dead_letters store\n");
+	});
+});
+
 describe("a duplicate of a box whose own text gives no label (N5)", () => {
 	it.each([
 		[
@@ -3142,7 +3246,7 @@ describe("a duplicate of a box whose own text gives no label (N5)", () => {
 			"a class alone, the label in an earlier line",
 			"flowchart LR\n  a[A] --> b\n  a:::hot\n  classDef hot fill:#f96\n",
 			"a",
-			'  a_2["A"]:::hot\n',
+			"  a_2[A]\n  a_2:::hot\n",
 		],
 		[
 			"a shape alone",
@@ -3154,7 +3258,7 @@ describe("a duplicate of a box whose own text gives no label (N5)", () => {
 			"a shape alone, the label in an earlier line",
 			"flowchart LR\n  a[A]:::hot --> b\n  a@{ shape: circle }\n  classDef hot fill:#f96\n",
 			"a",
-			'  a_2@{ shape: circle, label: "A" }\n',
+			"  a_2[A]:::hot\n  a_2@{ shape: circle }\n",
 		],
 	])("copies %s, with the name the box shows", async (_name, source, id, copy) => {
 		const done = await check(source, (model) => ({

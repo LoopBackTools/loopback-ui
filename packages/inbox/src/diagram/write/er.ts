@@ -1,5 +1,13 @@
 import type { Arrow, Box } from "../model.ts";
-import { applied, block, classListed, firstNamed, reads, writableId } from "./graph.ts";
+import {
+	applied,
+	block,
+	classListed,
+	firstNamed,
+	reads,
+	styleLineFor,
+	writableId,
+} from "./graph.ts";
 import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, spanOf, splice, Unwritable } from "./text.ts";
 
@@ -131,6 +139,10 @@ export const names = (text: string): string | undefined =>
 
 /** The entities a `class a,b hot` line lists. */
 export const listed = (text: string): Listed | undefined => classListed(text);
+
+/** A `style` line for box `id`, written for box `to`. */
+export const styledFor = (text: string, id: string, to: string): string | undefined =>
+	styleLineFor(text, id, end(to));
 
 /** An entity's statement with its alias as the box's name: in place of the one it gives, or added. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -287,4 +299,5 @@ export const erWriter: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };

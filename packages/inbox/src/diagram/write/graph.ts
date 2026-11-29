@@ -67,7 +67,9 @@ export interface Pieces {
  * - `names(text)`: the box a statement names without declaring it, and which goes with it (its
  *   `style`, its `click`, a note on it, a c4 element's `UpdateElementStyle`);
  * - `listed(text)`: the ids a `class a,b hot` statement lists, and their span, of which a deleted
- *   box's id goes.
+ *   box's id goes, and beside which a copy's goes;
+ * - `styledFor(text, id, to)`: a line that styles box `id` (`style a …`, `UpdateElementStyle(a, …)`),
+ *   written for box `to`, so a copy is styled as the box is; undefined for any other line.
  *
  * `editStatement` changes the spans a statement has for what changed: a box's label (its name, and
  * its second line where its type has one), a c4 element's technology, an architecture service's
@@ -87,6 +89,7 @@ export interface GraphWriter {
 	readonly end: (id: string) => string;
 	readonly names: (text: string) => string | undefined;
 	readonly listed: (text: string) => Listed | undefined;
+	readonly styledFor: (text: string, id: string, to: string) => string | undefined;
 }
 
 /** The ids a statement lists (`class a,b hot`), each as written, and the span of the list. */
@@ -122,6 +125,15 @@ export const firstNamed = (text: string): string | undefined =>
  */
 export const ownLine = (text: string, id: string): boolean =>
 	text.startsWith(id) && /^\s*:(?!::)/.test(text.slice(id.length));
+
+/** A `style a …` line for box `id`, written for box `to` (its id as `end` writes it). */
+export const styleLineFor = (text: string, id: string, to: string): string | undefined => {
+	const found = /^(style\s+)(\S+)/.exec(text);
+
+	return found === null || found[2] !== id
+		? undefined
+		: `${found[1] ?? ""}${to}${text.slice(found[0].length)}`;
+};
 
 /** Whether a statement sets its block's direction (`direction TB`), which goes with the block. */
 export const isDirection = (text: string): boolean => /^direction\s/.test(text);

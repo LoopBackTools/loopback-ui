@@ -198,13 +198,24 @@ export const patchGantt = (text: Text, edit: GanttEdit): string => {
 			const task = taskOf(model, edit.id);
 			const delta = millisOf(edit.start) - millisOf(task.start);
 
-			// Its length is kept, or its end where it ends `until` another task, which stays as it is.
+			// Its length is kept (ruling U6-R13): a length as it is, an end date moved with it, and an end
+			// `until` another task as the length it has, as a start `after` another becomes a date. A
+			// bar drawn ending before it starts has no length to give: its end date moves with it.
 			editTask(edit.id, (was) => {
-				const { startsAfter: _after, ...rest } = was;
+				const { startsAfter: _after, endsUntil: _until, ...rest } = was;
 
-				return was.duration === undefined && was.endsUntil === undefined
+				if (was.duration !== undefined) {
+					return { ...rest, start: edit.start };
+				}
+
+				return was.endsUntil === undefined || millisOf(was.end) < millisOf(was.start)
 					? { ...rest, start: edit.start, end: shifted(was.end, delta) }
-					: { ...rest, start: edit.start };
+					: {
+							...rest,
+							start: edit.start,
+							end: shifted(was.end, delta),
+							duration: durationBetween(model, was.start, was.end, "1d"),
+						};
 			});
 
 			return `moved bar ${said(task.name)}`;

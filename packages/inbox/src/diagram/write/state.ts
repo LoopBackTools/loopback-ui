@@ -1,5 +1,14 @@
 import type { Arrow, Box, Group } from "../model.ts";
-import { applied, block, classListed, firstNamed, lineText, reads, writableId } from "./graph.ts";
+import {
+	applied,
+	block,
+	classListed,
+	firstNamed,
+	lineText,
+	reads,
+	styleLineFor,
+	writableId,
+} from "./graph.ts";
 import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice } from "./text.ts";
 
@@ -134,6 +143,10 @@ export const names = (text: string): string | undefined =>
 
 /** The states a `class a,b hot` line lists. */
 export const listed = (text: string): Listed | undefined => classListed(text);
+
+/** A `style` line for box `id`, written for box `to`. */
+export const styledFor = (text: string, id: string, to: string): string | undefined =>
+	styleLineFor(text, id, end(to));
 
 /**
  * A state's further description as a line of its own, `Id : line`: as `lineText` writes it, and a
@@ -307,4 +320,5 @@ export const stateWriter: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };

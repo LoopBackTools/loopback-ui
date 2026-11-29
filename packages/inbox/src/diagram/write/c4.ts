@@ -338,6 +338,16 @@ export const names = (text: string): string | undefined =>
 /** A c4 diagram has no line that lists elements. */
 export const listed = (): undefined => undefined;
 
+/** An `UpdateElementStyle(a, …)` for element `id`, written for element `to`. */
+export const styledFor = (text: string, id: string, to: string): string | undefined => {
+	const call = /^UpdateElementStyle\s*\(/.test(text) ? callOf(text) : null;
+	const [alias] = call?.args ?? [];
+
+	return alias === undefined || text.slice(alias.from, alias.to) !== id
+		? undefined
+		: splice(text, [{ ...alias, text: aliasOf(to) }]);
+};
+
 /** The two ends an `UpdateRelStyle(a, b, …)` names, each with its span: a relation's style. */
 export const relationStyle = (
 	text: string,
@@ -489,4 +499,5 @@ export const c4Writer: GraphWriter = {
 	end,
 	names,
 	listed,
+	styledFor,
 };
