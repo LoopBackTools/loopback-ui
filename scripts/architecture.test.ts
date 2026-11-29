@@ -47,6 +47,9 @@ const ALLOWED = {
  * for where a plan's link destinations and character references are, and
  * micromark-util-decode-string decodes a reference as remark-parse does. stemmer is the Porter
  * stemmer FTS5's porter tokenizer stems by, so search bolds the words the server's index matched.
+ * CodeMirror's state, its collab and its commands hold each diagram's working source: the room's
+ * order of everyone's edits (collab) and the person's own Undo and Redo (commands' history), on one
+ * `EditorState` the drawing and the source panel both read.
  */
 const SHARED = new Set([
 	"react",
@@ -68,6 +71,9 @@ const SHARED = new Set([
 	"micromark",
 	"micromark-util-decode-string",
 	"stemmer",
+	"@codemirror/state",
+	"@codemirror/collab",
+	"@codemirror/commands",
 ]);
 
 const OURS = "@loopbacktools/";

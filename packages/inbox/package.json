@@ -47,6 +47,9 @@
 		"build": "tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
+		"@codemirror/collab": "catalog:",
+		"@codemirror/commands": "catalog:",
+		"@codemirror/state": "catalog:",
 		"@phosphor-icons/react": "catalog:",
 		"mermaid": "catalog:",
 		"micromark": "catalog:",

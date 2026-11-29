@@ -890,6 +890,51 @@ const factsFrom = async (
 	return result.ok ? result.facts : undefined;
 };
 
+/**
+ * How many statements' facts are kept. Mermaid draws at most 50,000 characters of source (its
+ * `maxTextSize`), which holds about 6,000 statements at their shortest (`a-->b` and its line): every
+ * statement of the largest diagram it can draw, with room for another diagram open beside it.
+ */
+const KEPT_STATEMENTS = 8192;
+
+/**
+ * What a statement alone declares, kept by the text parsed: the diagram's header, the statement and,
+ * for a block, what closes or fills it. A map is rebuilt after every edit (the room's included), and
+ * an edit changes a few statements, so a rebuild parses only those again, and the whole once. The
+ * facts are Mermaid's for that text alone, whatever else the source holds, so they are kept across
+ * sources and diagrams: the last `KEPT_STATEMENTS` used, each parse function its own (a test that
+ * counts its parses starts with none).
+ */
+const statementFacts = new WeakMap<Parse, Map<string, Promise<Facts | undefined>>>();
+
+const factsAlone = (text: string, parse: Parse): Promise<Facts | undefined> => {
+	let kept = statementFacts.get(parse);
+
+	if (kept === undefined) {
+		kept = new Map();
+		statementFacts.set(parse, kept);
+	}
+
+	const known = kept.get(text);
+
+	// Used again, it moves to the end, the last to go.
+	kept.delete(text);
+
+	const facts = known ?? factsFrom(text, "canvas", parse);
+
+	kept.set(text, facts);
+
+	for (const oldest of kept.keys()) {
+		if (kept.size <= KEPT_STATEMENTS) {
+			break;
+		}
+
+		kept.delete(oldest);
+	}
+
+	return facts;
+};
+
 // ---------------------------------------------------------------------------------------------
 // The map.
 // ---------------------------------------------------------------------------------------------
@@ -1019,7 +1064,7 @@ const attributeCanvas = async (
 				return undefined;
 			}
 
-			const attempt = await factsFrom(`${headerText}\n${body}\n${close}`, "canvas", parse);
+			const attempt = await factsAlone(`${headerText}\n${body}\n${close}`, parse);
 
 			if (attempt?.family === "canvas") {
 				return attempt.value;
@@ -1028,7 +1073,7 @@ const attributeCanvas = async (
 			// Mermaid refuses an empty block of some types (and a class's `class X:::hot {` read with its
 			// close alone): it is read with what is in it. A class's or an entity's block declares that
 			// box, which is all the block's own parse holds;
-			const filled = await factsFrom(`${headerText}\n${blockOf(index)}`, "canvas", parse);
+			const filled = await factsAlone(`${headerText}\n${blockOf(index)}`, parse);
 
 			if (filled?.family !== "canvas") {
 				return undefined;
@@ -1054,7 +1099,7 @@ const attributeCanvas = async (
 			};
 		}
 
-		const result = await factsFrom(`${headerText}\n${body}`, "canvas", parse);
+		const result = await factsAlone(`${headerText}\n${body}`, parse);
 
 		return result?.family === "canvas" ? result.value : undefined;
 	};

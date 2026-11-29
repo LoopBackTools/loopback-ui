@@ -1152,3 +1152,55 @@ describe("a class's block that gives it a class (U6 round 4)", () => {
 		]);
 	});
 });
+
+/** A flowchart of 100 statements that declare: 50 boxes, and 50 arrows round them. */
+const hundred = () => {
+	const lines = ["flowchart LR"];
+
+	for (let index = 0; index < 50; index += 1) {
+		lines.push(`  n${index}["Node ${index}"]`);
+	}
+
+	for (let index = 0; index < 50; index += 1) {
+		lines.push(`  n${index} --> n${(index + 1) % 50}`);
+	}
+
+	return `${lines.join("\n")}\n`;
+};
+
+describe("the map rebuilt after an edit (U7)", () => {
+	/**
+	 * How long the map may take to follow one edit of a 100-statement flowchart, in milliseconds: half
+	 * the 100 ms an answer to a press may take and still feel immediate, the drawing's own parse and
+	 * its render taking the other half. Kept, the rebuild took 16 ms (two parses) at a load of 4 to 5;
+	 * parsing every statement again took 165 (101 parses), so the bound tells the two apart with room
+	 * for a loaded machine on either side.
+	 */
+	const REBUILT_WITHIN = 50;
+
+	it("parses again only the statement an edit changed, and the whole, on a 100-statement flowchart", async () => {
+		const source = hundred();
+		const edited = source.replace('n17["Node 17"]', 'n17["Node seventeen"]');
+		const { counter, parse } = counting();
+
+		// Mermaid and its flowchart parser loaded first, so neither build below pays for loading them.
+		await parsed(source, () => undefined);
+
+		const first = await statementMap(source, "flowchart-v2", parse);
+
+		expect(first.whole).toBe(true);
+		expect(counter.parses).toBe(1 + 100);
+
+		counter.parses = 0;
+
+		const started = performance.now();
+		const rebuilt = await statementMap(edited, "flowchart-v2", parse);
+		const took = performance.now() - started;
+
+		// The whole, and the one statement the edit changed: every other is known by its text.
+		expect(counter.parses).toBe(2);
+		expect(took).toBeLessThan(REBUILT_WITHIN);
+		// The same map a build that knows nothing gives.
+		expect(rebuilt).toEqual(await statementMap(edited, "flowchart-v2", counting().parse));
+	}, 30_000);
+});
