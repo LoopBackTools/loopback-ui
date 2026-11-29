@@ -181,7 +181,7 @@ export const pieces = (text: string): Pieces | undefined => {
 };
 
 /** An edge's end alone declares nothing: a service has a statement of its own, which this is. */
-export const alone = (node: string): string => node;
+export const alone = (node: string): ReadonlyArray<string> => [node];
 
 /** A service as an edge's end. */
 export const end = (id: string): string => writableId(id, TYPE);
@@ -194,6 +194,15 @@ export const listed = (): undefined => undefined;
 
 /** Nor one that styles a service. */
 export const styledFor = (): undefined => undefined;
+
+/** Nor one that styles anything. */
+export const applies = (): boolean => false;
+
+/** Nor a class on a service. */
+export const classesOf = (): ReadonlyArray<string> => [];
+
+/** Nor a line that gives one. */
+export const classed = (): undefined => undefined;
 
 /** A service's or a junction's statement edited: its title, its icon and its group. */
 const editBox = (text: string, before: Box, after: Box): string | null => {
@@ -388,4 +397,7 @@ export const architectureWriter: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };

@@ -1138,3 +1138,17 @@ describe("an entity's `;` (U6)", () => {
 		}
 	});
 });
+
+describe("a class's block that gives it a class (U6 round 4)", () => {
+	it("declares the class, though Mermaid refuses the block's open read alone with its close", async () => {
+		const source =
+			"classDiagram\n  class Webhook:::hot {\n    +String id\n  }\n  class Ledger\n  Webhook --> Ledger\n  classDef hot fill:#f96\n";
+
+		const map = await mapOf(source);
+
+		expect(declared(source, map.statements).slice(0, 2)).toEqual([
+			["class Webhook:::hot {", [{ kind: "box", id: "Webhook" }]],
+			["}", [{ kind: "box", id: "Webhook" }]],
+		]);
+	});
+});

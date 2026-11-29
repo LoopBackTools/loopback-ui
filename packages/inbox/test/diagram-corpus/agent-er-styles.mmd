@@ -1,0 +1,14 @@
+erDiagram
+  %% Entities styled on the entity, by a spaced class list and by a style line
+  CUSTOMER:::hot {
+    string name
+  }
+  ORDER {
+    string id
+  }
+  CUSTOMER ||--o{ ORDER : places
+  ORDER ||--|{ LINE : contains
+  class ORDER, LINE cold
+  style LINE fill:#1c1d22
+  classDef hot fill:#f96
+  classDef cold fill:#9cf

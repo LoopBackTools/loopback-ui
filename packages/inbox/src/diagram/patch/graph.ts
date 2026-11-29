@@ -514,10 +514,10 @@ export class Canvas {
 				printed.add(at);
 				named.add(node.id);
 				context.kept.add(node.id);
-				lines.push({
-					at: node.span.from,
-					line: this.writer.alone(text.slice(node.span.from, node.span.to)),
-				});
+
+				for (const line of this.writer.alone(text.slice(node.span.from, node.span.to))) {
+					lines.push({ at: node.span.from, line });
+				}
 			}
 		}
 

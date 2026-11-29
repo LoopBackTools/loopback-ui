@@ -324,7 +324,7 @@ export const pieces = (text: string): Pieces | undefined => {
 };
 
 /** A relation's end alone declares nothing: an element has a statement of its own, which this is. */
-export const alone = (node: string): string => node;
+export const alone = (node: string): ReadonlyArray<string> => [node];
 
 /** An element as a relation's end: its alias. */
 export const end = (id: string): string => aliasOf(id);
@@ -347,6 +347,15 @@ export const styledFor = (text: string, id: string, to: string): string | undefi
 		? undefined
 		: splice(text, [{ ...alias, text: aliasOf(to) }]);
 };
+
+/** An `UpdateElementStyle` passes over an element Mermaid hasn't met. */
+export const applies = (_text: string, met: boolean): boolean => met;
+
+/** A c4 element has no class. */
+export const classesOf = (): ReadonlyArray<string> => [];
+
+/** Nor a line that gives one. */
+export const classed = (): undefined => undefined;
 
 /** The two ends an `UpdateRelStyle(a, b, …)` names, each with its span: a relation's style. */
 export const relationStyle = (
@@ -500,4 +509,7 @@ export const c4Writer: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };

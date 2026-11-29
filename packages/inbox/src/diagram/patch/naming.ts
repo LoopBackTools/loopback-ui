@@ -1,14 +1,18 @@
-import { relationStyle } from "../write/c4.ts";
-import { linkStyleOf, propertiesOf } from "../write/flow.ts";
+import { statementsOf } from "../statements.ts";
 import type { Statement } from "../statements.ts";
+import { relationStyle } from "../write/c4.ts";
+import { defined } from "../write/class.ts";
+import { linkStyleOf, propertiesOf } from "../write/flow.ts";
 import { FLOWCHARTS, sameArrow } from "./graph.ts";
-import type { Canvas } from "./graph.ts";
+import type { Canvas, Container } from "./graph.ts";
+import { declaring } from "./text.ts";
 import type { ArrowRef } from "./text.ts";
 
 /**
  * The lines that name what a canvas edit changes without declaring it, kept in step with it: a
  * deleted box's `style`, `click`, notes and class lists, a c4 relation's style, a flowchart's
- * `linkStyle` numbers, and an edge's own properties.
+ * `linkStyle` numbers, and an edge's own properties; and the lines that style a box, written again
+ * for its copy, or for itself where its first mention moves past them.
  */
 
 /** The statements that name a box without declaring it (its style, its click, its class list). */
@@ -210,4 +214,164 @@ export const edgeIdsOf = (
 
 		return ref !== undefined && going(ref) && piece.id !== undefined ? [piece.id.name] : [];
 	});
+};
+
+/**
+ * The lines that style a box, made to style its copy too (ruling U6-R12), where they style the box
+ * (`applies`: Mermaid passes over a box it hasn't met, and a state's composite takes none). A class
+ * list (`class a,b hot`) after `place`, where the copy goes in, gains the copy's id beside the box's,
+ * and a line of the box's own styles (`style a …`) after it is written again for the copy after it.
+ * One before `place` would style nothing Mermaid has met: it is written for the copy alone, as is
+ * each `:::name` the box's own statements give it (where its type's copy doesn't carry its text),
+ * to go in at `land`. Those lines are the answer.
+ *
+ * A class diagram's `classDef` writes its styles into each class that has the class already, so a
+ * copy given the class only after it gets a `style` line of those styles where the box got them.
+ */
+export const copyStyles = (
+	canvas: Canvas,
+	id: string,
+	to: string,
+	place: number,
+	land: number,
+	/**
+	 * For a box whose first mention moves later (`regroup`): only the lines between where it was met
+	 * and where it is now, each written for it again at `land`; its own `:::name` goes with it.
+	 */
+	window?: { readonly from: number; readonly to: number },
+): Array<string> => {
+	const later: Array<string> = [];
+	const inside = (at: number) => window === undefined || (window.from < at && at < window.to);
+
+	const met = statementsOf(canvas.text.map, { kind: "box", id }).find(
+		(each) => each.kind !== "close",
+	);
+
+	// Where the box and its copy are each first given a class: for a class diagram's classDef.
+	const box = new Map<string, number>();
+	const copy = new Map<string, number>();
+
+	const given = (name: string, at: number, copied: number) => {
+		box.set(name, Math.min(box.get(name) ?? at, at));
+		copy.set(name, Math.min(copy.get(name) ?? copied, copied));
+	};
+
+	for (const statement of canvas.statements) {
+		const text = canvas.text.textOf(statement);
+		const inBlock = statement.parent !== null;
+		const definition = canvas.type === "classDiagram" ? defined(text) : undefined;
+
+		// A classDef the box's class took its styles from, which the copy's comes too late for.
+		if (definition !== undefined && inside(statement.from)) {
+			for (const name of definition.names) {
+				const was = box.get(name);
+				const now = copy.get(name);
+
+				if (
+					was !== undefined &&
+					now !== undefined &&
+					was < statement.from &&
+					now > statement.from
+				) {
+					later.push(`style ${canvas.writer.end(to)} ${definition.styles}`);
+				}
+			}
+
+			continue;
+		}
+
+		if (definition !== undefined) {
+			continue;
+		}
+
+		// A class's or an entity's block opens with its own statement, which may give it a class.
+		if (
+			statement.kind === "open" ||
+			(statement.kind === "statement" && statement.declares.length > 0)
+		) {
+			if (
+				window === undefined &&
+				declaring(statement, { kind: "box", id }) &&
+				canvas.writer.applies(text, true, inBlock)
+			) {
+				for (const name of canvas.writer.classesOf(text, id)) {
+					const line = canvas.writer.classed(to, name);
+
+					if (line !== undefined) {
+						later.push(line);
+						given(name, statement.from, land);
+					}
+				}
+			}
+
+			continue;
+		}
+
+		if (statement.kind !== "statement") {
+			continue;
+		}
+
+		const listed = canvas.writer.listed(text);
+		const styled = canvas.writer.styledFor(text, id, to);
+
+		const applies = canvas.writer.applies(
+			text,
+			met !== undefined && met.from < statement.from,
+			inBlock,
+		);
+
+		// A moved box needs again only the lines that would pass it over now, not those that make it.
+		const still = window !== undefined && canvas.writer.applies(text, false, inBlock);
+
+		if (
+			!applies ||
+			still ||
+			!inside(statement.from) ||
+			(styled === undefined && (listed === undefined || !listed.ids.includes(id)))
+		) {
+			continue;
+		}
+
+		const before = statement.to <= place || window !== undefined;
+
+		if (listed !== undefined && listed.ids.includes(id)) {
+			// The class it gives: the word after the list.
+			const names = (/\S+$/.exec(text)?.[0] ?? "").split(",");
+
+			for (const name of names) {
+				given(name, statement.from, before ? land : statement.from);
+			}
+
+			if (before) {
+				later.push(
+					`${text.slice(0, listed.span.from)}${canvas.writer.end(to)}${text.slice(listed.span.to)}`,
+				);
+			} else {
+				canvas.text.change(
+					statement.from + listed.span.from,
+					statement.from + listed.span.to,
+					listed.ids.flatMap((each) => (each === id ? [each, to] : [each])).join(listed.separator),
+				);
+			}
+		} else if (styled !== undefined && before) {
+			later.push(styled);
+		} else if (styled !== undefined) {
+			canvas.text.after(statement, `${canvas.text.indentOf(statement)}${styled}`);
+		}
+	}
+
+	return later;
+};
+
+/**
+ * The block a copy's own styling lines go after, where its group is a class namespace or a state's
+ * composite, whose block holds no such line (Mermaid refuses one in a namespace, and applies none in
+ * a composite): the outermost block it is in, at the top of the diagram. Else they go after it.
+ */
+export const outside = (canvas: Canvas, container: Container): Statement | undefined => {
+	const open = container.open === null ? undefined : canvas.statements[container.open];
+
+	return open === undefined || (canvas.type !== "classDiagram" && canvas.type !== "stateDiagram")
+		? undefined
+		: canvas.endOf(canvas.outermost(open));
 };

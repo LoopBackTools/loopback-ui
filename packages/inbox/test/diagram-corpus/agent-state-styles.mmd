@@ -1,0 +1,15 @@
+stateDiagram-v2
+  %% States styled on a transition, by a spaced class list and by a style line
+  classDef hot fill:#f96
+  classDef movement font-style:italic
+  [*] --> Still
+  Still --> Moving:::hot
+  Moving --> Crash
+  state Recovery {
+    [*] --> Waiting
+    Waiting --> Retrying
+  }
+  Crash --> Recovery
+  Recovery --> [*]
+  class Moving, Crash movement
+  style Still fill:#1c1d22

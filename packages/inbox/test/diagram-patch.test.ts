@@ -1826,6 +1826,30 @@ describe("a gantt chart", () => {
 			expect([second?.start, second?.end]).toEqual(["2024-01-08", "2024-01-12"]);
 		});
 
+		it.each([
+			["no excluded days (N16)", ""],
+			["weekends excluded, its hours kept (N15)", "  excludes weekends\n"],
+		])(
+			"drags a timed until bar's start, its length kept to the hour: %s",
+			async (_name, excludes) => {
+				const done = await check(
+					`gantt\n  dateFormat YYYY-MM-DD HH:mm\n${excludes}  section S\n  First :a1, 2024-01-05 12:00, 1d\n  Second :a2, 2024-01-04 00:00, until a1\n`,
+					(model) => ({ kind: "move-start", model: gantt(model), id: "a2", start: "2024-01-05" }),
+				);
+
+				expect(done.after).toContain("  Second :a2, 2024-01-05 00:00, 36h\n");
+			},
+		);
+
+		it("drags a timed end onto a weekend the chart excludes, which Mermaid moves past it", async () => {
+			const done = await check(
+				"gantt\n  dateFormat YYYY-MM-DD HH:mm\n  excludes weekends\n  section S\n  First :a1, 2024-01-05 12:00, 1d\n  Second :a2, 2024-01-04 00:00, until a1\n",
+				(model) => ({ kind: "move-end", model: gantt(model), id: "a2", end: "2024-01-06T12:00" }),
+			);
+
+			expect(done.after).toContain("  Second :a2, 2024-01-04 00:00, 2024-01-06 12:00\n");
+		});
+
 		it("drags the start of a bar drawn ending before it starts, its end date moved with it", async () => {
 			const done = await check(
 				"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-05, 3d\n  Late :a4, 2024-01-06, until a1\n",
@@ -3107,10 +3131,10 @@ const REPRINTED: ReadonlyArray<Kept> = [
 		kept: ["  class Gen~T~\n"],
 	},
 	{
-		name: "a state's :::name, the state beside deleted",
+		name: "a state's :::name, the state beside deleted, as a class line Mermaid applies",
 		source: "stateDiagram-v2\n  A:::hot --> B\n  classDef hot fill:#f00\n",
 		edit: deleteBox("B"),
-		kept: ["  A:::hot\n"],
+		kept: ["  A\n  class A hot\n"],
 	},
 	{
 		name: "an entity's :::name, the entity beside deleted",
@@ -3268,5 +3292,194 @@ describe("a duplicate of a box whose own text gives no label (N5)", () => {
 		}));
 
 		expect(done.after).toContain(copy);
+	});
+});
+
+describe("a duplicate's classes and styles in every type (N13, N14, N17, N18)", () => {
+	const HOT = "  classDef hot fill:#f96\n";
+
+	it.each([
+		[
+			"a flowchart box a class line before the copy's place classes (departure (a), FA2)",
+			`flowchart LR\n  a[A]\n  class a hot\n  b[B]\n  a --> b\n${HOT}`,
+			"a",
+			["  b[B]\n  a_2[A]\n  class a_2 hot\n"],
+		],
+		[
+			"a flowchart box a class line before it never classed (N17, FA3)",
+			`flowchart LR\n${HOT}  class a hot\n  a[A] --> b\n`,
+			"a",
+			["  a[A] --> b\n  a_2[A]\n"],
+		],
+		[
+			"a c4 element an UpdateElementStyle colours (C4A1)",
+			'C4Context\n  Person(a, "A")\n  System(b, "B")\n  Rel(a, b, "uses")\n  UpdateElementStyle(a, $bgColor="red", $fontColor="white")\n',
+			"a",
+			[
+				'  UpdateElementStyle(a, $bgColor="red", $fontColor="white")\n  UpdateElementStyle(a_2, $bgColor="red", $fontColor="white")\n',
+			],
+		],
+		[
+			"a class a style line styles (CA2)",
+			"classDiagram\n  class Webhook\n  class Ledger\n  Webhook --> Ledger\n  style Webhook fill:#f00\n",
+			"Webhook",
+			["  style Webhook fill:#f00\n  style webhook fill:#f00\n"],
+		],
+		[
+			"a class its own statement classes (N14, CA3)",
+			`classDiagram\n  class Webhook:::hot\n  class Ledger\n  Webhook --> Ledger\n${HOT}`,
+			"Webhook",
+			['  class webhook["Webhook"]\n  cssClass "webhook" hot\n'],
+		],
+		[
+			"a class whose style line comes before its namespace (N13, CB1)",
+			"classDiagram\n  class Webhook {\n    +String id\n  }\n  style Webhook fill:#f00\n  namespace Billing {\n    class Webhook\n    class Ledger\n  }\n",
+			"Webhook",
+			["  }\n  style webhook fill:#f00\n"],
+		],
+		[
+			"a class whose css class line comes before its namespace (N13, CB2)",
+			`classDiagram\n  class Webhook {\n    +String id\n  }\n  cssClass "Webhook" hot\n  namespace Billing {\n    class Webhook\n    class Ledger\n  }\n${HOT}`,
+			"Webhook",
+			['  }\n  cssClass "webhook" hot\n'],
+		],
+		[
+			"a state a class line after it classes (SA1)",
+			`stateDiagram-v2\n  [*] --> a\n  a --> b\n${HOT}  class a hot\n`,
+			"a",
+			["  class a,a_2 hot\n"],
+		],
+		[
+			"a state its transition classes (N14, SA2)",
+			`stateDiagram-v2\n  [*] --> a:::hot\n  a --> b\n${HOT}`,
+			"a",
+			['  state "a" as a_2\n  class a_2 hot\n'],
+		],
+		[
+			"a state in a composite, its class line before it (N13, SB3)",
+			`stateDiagram-v2\n${HOT}  class a hot\n  state Outer {\n    a\n    b\n  }\n`,
+			"a",
+			["  }\n  class a_2 hot\n"],
+		],
+		[
+			"a state the docs' spaced class list classes (N14, SC1)",
+			"stateDiagram-v2\n  classDef movement font-style:italic\n  [*] --> Still\n  Still --> Moving\n  Moving --> Crash\n  Crash --> [*]\n  class Moving, Crash movement\n",
+			"Crash",
+			["  class Moving, Crash, crash movement\n"],
+		],
+		[
+			"an entity a class line after it classes (EA1)",
+			`erDiagram\n  CUSTOMER ||--o{ ORDER : places\n${HOT}  class CUSTOMER hot\n`,
+			"CUSTOMER",
+			["  class CUSTOMER,customer hot\n"],
+		],
+		[
+			"an entity its own statement classes (N14, EA3)",
+			`erDiagram\n  CUSTOMER:::hot {\n    string name\n  }\n  CUSTOMER ||--o{ ORDER : places\n${HOT}`,
+			"CUSTOMER",
+			["  class customer hot\n"],
+		],
+	])("copies %s", async (_name, source, id, holds) => {
+		const done = await check(source, (model) => ({
+			kind: "duplicate-box",
+			model: canvas(model),
+			id,
+		}));
+
+		for (const text of holds) {
+			expect(done.after, text).toContain(text);
+		}
+	});
+});
+
+describe("the check of each box's classes and styles, in each type that has them", () => {
+	it.each([
+		[
+			"flowchart",
+			`flowchart LR\n  a[A]\n  class a hot\n  b[B]\n  a --> b\n  classDef hot fill:#f96\n`,
+			"a",
+			"  class a_2 hot\n",
+			"",
+		],
+		[
+			"state",
+			"stateDiagram-v2\n  [*] --> a\n  a --> b\n  classDef hot fill:#f96\n  class a hot\n",
+			"a",
+			"class a,a_2 hot",
+			"class a hot",
+		],
+		[
+			"class",
+			"classDiagram\n  class Webhook\n  class Ledger\n  Webhook --> Ledger\n  style Webhook fill:#f00\n",
+			"Webhook",
+			"  style webhook fill:#f00\n",
+			"",
+		],
+		[
+			"er",
+			"erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  classDef hot fill:#f96\n  class CUSTOMER hot\n",
+			"CUSTOMER",
+			"class CUSTOMER,customer hot",
+			"class CUSTOMER hot",
+		],
+		[
+			"c4",
+			'C4Context\n  Person(a, "A")\n  System(b, "B")\n  Rel(a, b, "uses")\n  UpdateElementStyle(a, $bgColor="red", $fontColor="white")\n',
+			"a",
+			'  UpdateElementStyle(a_2, $bgColor="red", $fontColor="white")\n',
+			"",
+		],
+	])("sees a %s copy that lost its look", async (_type, source, id, styling, without) => {
+		const before = await beforeOf(source);
+		const edit: DiagramEdit = { kind: "duplicate-box", model: canvas(before.model), id };
+		const result = patch(source, before.map, edit);
+
+		if ("refused" in result) {
+			throw new Error(result.refused);
+		}
+
+		const after = applyChanges(source, result.changes);
+
+		expect(await looksLost(before, edit, after)).toEqual([]);
+		expect(after).toContain(styling);
+
+		// The copy's styling taken away: the check sees it.
+		const broken = after.replace(styling, without);
+
+		expect(broken).not.toBe(after);
+		expect(await looksLost(before, edit, broken)).not.toEqual([]);
+	});
+});
+
+describe("a class's look where its classDef comes before the line that gives its copy or its move the class", () => {
+	it("copies a class in a namespace after the classDef: the copy gets the classDef's styles as a style line", async () => {
+		const done = await check(
+			'classDiagram\n  class Queue\n  cssClass "Queue" cold\n  classDef cold fill:#9cf\n  namespace Billing {\n    class Queue\n  }\n',
+			(model) => ({ kind: "duplicate-box", model: canvas(model), id: "Queue" }),
+		);
+
+		expect(done.after).toContain('  }\n  cssClass "queue" cold\n  style queue fill:#9cf\n');
+	});
+
+	it("moves a class into a namespace after its css class line, its class and styles written again for it", async () => {
+		const done = await check(
+			'classDiagram\n  namespace Billing {\n    class Retrier\n    class Queue\n  }\n  cssClass "Retrier" cold\n  classDef cold fill:#9cf\n  namespace Archive {\n    class Old\n  }\n',
+			(model) => ({ kind: "regroup", model: canvas(model), id: "Retrier", group: "Archive" }),
+		);
+
+		expect(done.after).toContain(
+			'    class Retrier\n  }\n  cssClass "Retrier" cold\n  style Retrier fill:#9cf\n',
+		);
+	});
+});
+
+describe("a moved box's styling that still styles it", () => {
+	it("writes no flowchart style line again where the box's first mention moves past it, since a style makes its box", async () => {
+		const done = await check(
+			"flowchart LR\n  subgraph s [S]\n    a[A]\n    style a fill:#f96\n    c\n  end\n  b --> a\n",
+			(model) => ({ kind: "regroup", model: canvas(model), id: "a" }),
+		);
+
+		expect(done.after.match(/style a fill/g)).toHaveLength(1);
 	});
 });

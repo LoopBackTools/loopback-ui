@@ -22,6 +22,7 @@ import type {
 	SequenceEdit,
 } from "../src/diagram/patch.ts";
 import { ask, isDb } from "../src/diagram/read/db.ts";
+import type { Db } from "../src/diagram/read/db.ts";
 import type { StatementMap } from "../src/diagram/statements.ts";
 import { RESERVED_IDS } from "../src/diagram/write/graph.ts";
 
@@ -570,24 +571,43 @@ const pastExcluded = (model: GanttModel, start: number, until: number): number =
 };
 
 /** A length from a start to an end in the unit `like` is in: days the chart doesn't exclude, or the unit's count. */
+/** The days a chart excludes after `from`, up to `to`, as Mermaid adds them to an end it moves on. */
+const excludedDays = (model: GanttModel, from: number, to: number): number => {
+	let days = 0;
+
+	for (let at = from + DAY; at <= to; at += DAY) {
+		days += excluded(model, at) ? 1 : 0;
+	}
+
+	return days * DAY;
+};
+
+/**
+ * A length from a start to an end in the unit `like` is in, where it comes out whole, else in days,
+ * hours or minutes: the time between less the days the chart excludes, which Mermaid adds back.
+ */
 const lengthTo = (model: GanttModel, start: string, end: string, like: string): string => {
 	const unit = /^\d+(?:\.\d+)?(ms|[smhdw])$/.exec(like)?.[1] ?? "d";
 	const from = millisOf(start);
 	const to = millisOf(end);
+	const length = Math.max(to - from - excludedDays(model, from, to), 0);
+	const count = length / (UNITS.get(unit) ?? DAY);
 
-	if (model.excludes.length > 0 && (unit === "d" || unit === "w")) {
-		let days = Math.round((to - from) / DAY);
-
-		for (let at = from + DAY; at <= to; at += DAY) {
-			days -= excluded(model, at) ? 1 : 0;
-		}
-
-		return `${Math.max(days, 0)}d`;
+	if (Number.isInteger(count)) {
+		return `${count}${unit}`;
 	}
 
-	const count = (to - from) / (UNITS.get(unit) ?? DAY);
+	for (const [size, name] of [
+		[DAY, "d"],
+		[3_600_000, "h"],
+		[60_000, "m"],
+	] as const) {
+		if (length % size === 0) {
+			return `${length / size}${name}`;
+		}
+	}
 
-	return Number.isInteger(count) ? `${count}${unit}` : `${(to - from) / DAY}d`;
+	return `${length}ms`;
 };
 
 /** How each task's start is given in its statement: a date, `after` ids, or nothing (after the one before). */
@@ -637,15 +657,28 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 		}));
 	};
 
-	// How each task's end is given: a length, the start of the tasks it ends `until`, or a date, kept
-	// from before.
+	// Mermaid takes an end date as given where it is written `YYYY-MM-DD` (its manualEndTime), and
+	// moves any other on past the days the chart excludes, as it does a length.
+	const manual = model.dateFormat.trim() === "YYYY-MM-DD" || model.excludes.length === 0;
+
+	// An end date as the source gives it: Mermaid's end, less the days it moved it on by.
+	const givenEnd = (task: GanttTask): string =>
+		manual
+			? task.end
+			: isoOf(
+					millisOf(task.end) - excludedDays(model, millisOf(task.start), millisOf(task.end)),
+					timed,
+				);
+
+	// How each task's end is given: a length, the start of the tasks it ends `until`, or a date as the
+	// source gives it, kept from before.
 	const ends = new Map<string, { date: string } | { length: string } | { until: string }>(
 		all().map((task) => [
 			task.id,
 			task.duration !== undefined
 				? { length: task.duration }
 				: task.endsUntil === undefined
-					? { date: task.end }
+					? { date: givenEnd(task) }
 					: { until: task.endsUntil },
 		]),
 	);
@@ -666,7 +699,10 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 
 			if (end !== undefined && ("date" in end || ("until" in end && backwards))) {
 				ends.set(edit.id, {
-					date: isoOf(millisOf("date" in end ? end.date : (task?.end ?? "")) + delta, timed),
+					date: isoOf(
+						millisOf("date" in end ? end.date : task === undefined ? "" : givenEnd(task)) + delta,
+						timed,
+					),
 				});
 			}
 
@@ -836,7 +872,9 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 
 					state.end = until === undefined ? undefined : pastExcluded(model, state.start, until);
 				} else {
-					state.end = millisOf(end?.date ?? task.end);
+					const date = millisOf(end?.date ?? task.end);
+
+					state.end = manual ? date : pastExcluded(model, state.start, date);
 				}
 
 				if (state.end !== undefined) {
@@ -1085,39 +1123,112 @@ const Vertices = Schema.ReadonlyMap(
 	}),
 );
 
-/** Each box's classes (as a set) and styles (in order), as Mermaid's flowchart db gives them. */
-const looksOf = async (source: string): Promise<Map<string, string>> => {
+const StateNodes = Schema.Struct({
+	nodes: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			cssClasses: Schema.optional(Schema.String),
+			cssStyles: Schema.optional(Schema.Array(Schema.String)),
+		}),
+	),
+});
+
+const Classes = Schema.ReadonlyMap(
+	Schema.String,
+	Schema.Struct({ cssClasses: Schema.String, styles: Schema.Array(Schema.String) }),
+);
+
+const Entities = Schema.ReadonlyMap(
+	Schema.String,
+	Schema.Struct({ cssClasses: Schema.String, cssStyles: Schema.Array(Schema.String) }),
+);
+
+/** What `UpdateElementStyle` sets on a c4 element. */
+const C4_STYLES = ["bgColor", "fontColor", "borderColor", "shadowing", "shape", "sprite"] as const;
+
+const Elements = Schema.Array(
+	Schema.Struct({
+		alias: Schema.String,
+		bgColor: Schema.optional(Schema.Unknown),
+		fontColor: Schema.optional(Schema.Unknown),
+		borderColor: Schema.optional(Schema.Unknown),
+		shadowing: Schema.optional(Schema.Unknown),
+		// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Mermaid's own field, which UpdateElementStyle's $shape sets
+		shape: Schema.optional(Schema.Unknown),
+		sprite: Schema.optional(Schema.Unknown),
+	}),
+);
+
+/** A box's look: its classes as a set (as Mermaid keeps them, a list or a spaced string), its styles in order. */
+const look = (classes: ReadonlyArray<string> | string, styles: ReadonlyArray<unknown>): string =>
+	JSON.stringify({
+		classes: (Predicate.isString(classes) ? classes.split(/\s+/) : [...classes])
+			.filter(Boolean)
+			.sort((a, b) => a.localeCompare(b)),
+		styles,
+	});
+
+/** Each box's look as its type's db gives it: classes and styles, or a c4 element's colours. */
+const looksIn = (type: string, db: Db): Array<readonly [string, string]> => {
+	if (FLOWCHARTS.has(type)) {
+		return [...ask(db, "getVertices", Vertices)].map(([id, vertex]) => [
+			id,
+			look(vertex.classes, vertex.styles),
+		]);
+	}
+
+	switch (type) {
+		case "stateDiagram":
+			return ask(db, "getData", StateNodes).nodes.map((node) => [
+				node.id,
+				look(node.cssClasses ?? "", node.cssStyles ?? []),
+			]);
+		case "classDiagram":
+			return [...ask(db, "getClasses", Classes)].map(([id, each]) => [
+				id,
+				look(each.cssClasses, each.styles),
+			]);
+		case "er":
+			return [...ask(db, "getEntities", Entities)].map(([id, each]) => [
+				id,
+				look(each.cssClasses, each.cssStyles),
+			]);
+		case "c4":
+			return ask(db, "getC4ShapeArray", Elements).map((element) => [
+				element.alias,
+				JSON.stringify(C4_STYLES.map((key) => element[key] ?? null)),
+			]);
+		default:
+			return [];
+	}
+};
+
+/** Each box's look, by its id, in the diagram a source draws. */
+const looksOf = async (source: string, type: string): Promise<Map<string, string>> => {
 	const answer = await parsed(source, (diagram) =>
-		isDb(diagram.db) ? [...ask(diagram.db, "getVertices", Vertices)] : [],
+		isDb(diagram.db) ? looksIn(type, diagram.db) : [],
 	);
 
-	return new Map(
-		(answer.ok ? answer.value : []).map(([id, vertex]) => [
-			id,
-			JSON.stringify({
-				classes: [...vertex.classes].sort((a, b) => a.localeCompare(b)),
-				styles: vertex.styles,
-			}),
-		]),
-	);
+	return new Map(answer.ok ? answer.value : []);
 };
 
 /**
- * Each box of a flowchart that the edit keeps or copies whose classes or styles differ after it
- * (ruling U6-R12): the box, how it looked before, and how it looks after. Each box carries its look
- * through `edited`, so a duplicate is held to the box it copies; a new box has none to keep.
+ * Each box of a canvas that the edit keeps or copies whose classes or styles (a c4 element's
+ * colours) differ after it (ruling U6-R12): the box, how it looked before, and how it looks after.
+ * Each box carries its look through `edited`, so a duplicate is held to the box it copies; a new box
+ * has none to keep.
  */
 export const looksLost = async (
 	before: Before,
 	edit: DiagramEdit,
 	after: string,
 ): Promise<Array<string>> => {
-	if (!isCanvasEdit(edit) || !FLOWCHARTS.has(edit.model.type)) {
+	if (!isCanvasEdit(edit)) {
 		return [];
 	}
 
-	const was = await looksOf(before.source);
-	const now = await looksOf(after);
+	const was = await looksOf(before.source, edit.model.type);
+	const now = await looksOf(after, edit.model.type);
 
 	const looked = {
 		...edit.model,

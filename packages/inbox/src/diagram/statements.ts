@@ -1025,13 +1025,21 @@ const attributeCanvas = async (
 				return attempt.value;
 			}
 
-			// Mermaid refuses an empty block of some types: it is read with what is in it, and the group is
-			// the one the open names (the outermost of a nested block is not the first Mermaid lists).
+			// Mermaid refuses an empty block of some types (and a class's `class X:::hot {` read with its
+			// close alone): it is read with what is in it. A class's or an entity's block declares that
+			// box, which is all the block's own parse holds;
 			const filled = await factsFrom(`${headerText}\n${blockOf(index)}`, "canvas", parse);
 
 			if (filled?.family !== "canvas") {
 				return undefined;
 			}
+
+			if ((type === "classDiagram" && !/^namespace\b/.test(body)) || type === "er") {
+				return { boxes: filled.value.boxes, groups: [], arrows: [] };
+			}
+
+			// any other block's group is the one the open names (the outermost of a nested block is not
+			// the first Mermaid lists).
 
 			const named = /^\w+\(\s*([^,\s)]+)|^\S+\s+([^\s({[]+)/.exec(body);
 			const name = named?.[1] ?? named?.[2];

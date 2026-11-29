@@ -1,0 +1,17 @@
+classDiagram
+  %% Classes styled every way an agent does: on the class, by a style line, by a css class
+  class Webhook:::hot {
+    +String id
+    +apply() bool
+  }
+  class Ledger
+  namespace Billing {
+    class Retrier
+    class Queue
+  }
+  Webhook --> Ledger : posts
+  Retrier --> Queue
+  style Ledger fill:#1c1d22
+  cssClass "Retrier,Queue" cold
+  classDef hot fill:#f96
+  classDef cold fill:#9cf

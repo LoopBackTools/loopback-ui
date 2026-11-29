@@ -3,7 +3,9 @@ import {
 	applied,
 	block,
 	classListed,
+	classNames,
 	firstNamed,
+	piecesClasses,
 	reads,
 	styleLineFor,
 	writableId,
@@ -26,7 +28,7 @@ const CLASSED = String.raw`(?::::[\w-]+)?`;
 
 /** `NAME["Alias"]` or `NAME[Alias]`, then a `:::name`, and a block's `{` with what follows it on its line. */
 const ENTITY = new RegExp(
-	String.raw`^\s*(?<id>${ID})(?:\[\s*(?<alias>"[^"]*"|[^\]"]*?)\s*\])?${CLASSED}(?:\s*\{.*)?$`,
+	String.raw`^\s*(?<id>${ID})(?:\[\s*(?<alias>"[^"]*"|[^\]"]*?)\s*\])?(?<classes>${CLASSED})(?:\s*\{.*)?$`,
 	"ds",
 );
 
@@ -128,7 +130,7 @@ export const pieces = (text: string): Pieces | undefined => {
 };
 
 /** An entity as a relationship names it, as a statement of its own: as it is (`A:::hot`). */
-export const alone = (node: string): string => node;
+export const alone = (node: string): ReadonlyArray<string> => [node];
 
 /** An entity as a relationship's end. */
 export const end = (id: string): string => idOf(id);
@@ -143,6 +145,21 @@ export const listed = (text: string): Listed | undefined => classListed(text);
 /** A `style` line for box `id`, written for box `to`. */
 export const styledFor = (text: string, id: string, to: string): string | undefined =>
 	styleLineFor(text, id, end(to));
+
+/** An entity's style and class lines pass over an entity Mermaid hasn't met. */
+export const applies = (_text: string, met: boolean): boolean => met;
+
+/** The classes an entity's statement or a relationship gives it with `:::name`. */
+export const classesOf = (text: string, id: string): ReadonlyArray<string> => {
+	const entity = ENTITY.exec(text);
+
+	return entity !== null && named(entity.groups?.["id"]) === id
+		? classNames(entity.groups?.["classes"] ?? "")
+		: piecesClasses(text, pieces(text), id);
+};
+
+/** A `class id name` line. */
+export const classed = (id: string, name: string): string => `class ${idOf(id)} ${name}`;
 
 /** An entity's statement with its alias as the box's name: in place of the one it gives, or added. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -300,4 +317,7 @@ export const erWriter: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };

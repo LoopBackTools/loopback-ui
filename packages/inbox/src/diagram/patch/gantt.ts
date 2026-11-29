@@ -79,6 +79,8 @@ const shifted = (iso: string, delta: number): string =>
 	isoOf(millisOf(iso) + delta, iso.includes("T"));
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
 
 /** A duration's units, in milliseconds, as Mermaid's durations read them. */
 const UNITS = new Map([
@@ -112,7 +114,44 @@ const excludedOn = (model: GanttModel, millis: number): boolean => {
 	});
 };
 
-/** A length from `start` to `end`, in the unit `like` is in, where it comes out whole; else in days or hours. */
+/**
+ * The time Mermaid takes off a length for the days the chart excludes between `from` and `to`: its
+ * checkTaskDates adds a day to an end that isn't a date given as `YYYY-MM-DD` for each day it
+ * excludes after the start, up to the end, whatever the length's unit.
+ */
+const excludedBetween = (model: GanttModel, from: number, to: number): number => {
+	let days = 0;
+
+	for (let at = from + DAY; at <= to; at += DAY) {
+		days += excludedOn(model, at) ? 1 : 0;
+	}
+
+	return days * DAY;
+};
+
+/** A length in the unit `unit`, where it comes out whole; else in days, hours or minutes. */
+const spelled = (length: number, unit: string): string => {
+	const count = length / (UNITS.get(unit) ?? DAY);
+
+	if (Number.isInteger(count)) {
+		return `${count}${unit}`;
+	}
+
+	const whole = [
+		[DAY, "d"],
+		[HOUR, "h"],
+		[MINUTE, "m"],
+	] as const;
+
+	const [size, name] = whole.find(([each]) => length % each === 0) ?? [1, "ms"];
+
+	return `${length / size}${name}`;
+};
+
+/**
+ * A length from `start` to `end`, in the unit `like` is in where it comes out whole (spec §4.3), the
+ * days the chart excludes taken off as Mermaid adds them back, to the hour and minute.
+ */
 const durationBetween = (model: GanttModel, start: string, end: string, like: string): string => {
 	const unit = /^\d+(?:\.\d+)?(ms|[smhdw])$/.exec(like)?.[1] ?? "d";
 	const from = millisOf(start);
@@ -122,28 +161,24 @@ const durationBetween = (model: GanttModel, start: string, end: string, like: st
 		return refuse("A bar can't end before it starts.");
 	}
 
-	if (model.excludes.length > 0 && (unit === "d" || unit === "w")) {
-		// Mermaid adds a day to a length's end for each day it excludes after the start, up to the end.
-		let days = Math.round((to - from) / DAY);
-
-		for (let at = from + DAY; at <= to; at += DAY) {
-			days -= excludedOn(model, at) ? 1 : 0;
-		}
-
-		return `${Math.max(days, 0)}d`;
-	}
-
-	const size = UNITS.get(unit) ?? DAY;
-	const count = (to - from) / size;
-
-	if (Number.isInteger(count)) {
-		return `${count}${unit}`;
-	}
-
-	return (to - from) % DAY === 0
-		? `${(to - from) / DAY}d`
-		: `${Math.round((to - from) / 3_600_000)}h`;
+	return spelled(Math.max(to - from - excludedBetween(model, from, to), 0), unit);
 };
+
+/**
+ * Whether Mermaid takes an end date as given: one written `YYYY-MM-DD` (its `manualEndTime`). Any
+ * other it moves on past the days the chart excludes, as it does a length.
+ */
+const manualEnds = (model: GanttModel): boolean =>
+	model.dateFormat.trim() === "YYYY-MM-DD" || model.excludes.length === 0;
+
+/** An end date as the source gives it, where Mermaid moved it on past excluded days from `start`. */
+const givenEnd = (model: GanttModel, start: string, end: string): string =>
+	manualEnds(model)
+		? end
+		: isoOf(
+				millisOf(end) - excludedBetween(model, millisOf(start), millisOf(end)),
+				end.includes("T"),
+			);
 
 const tasksOf = (model: GanttModel): Array<GanttTask> =>
 	model.sections.flatMap((section) => section.tasks);
@@ -209,7 +244,7 @@ export const patchGantt = (text: Text, edit: GanttEdit): string => {
 				}
 
 				return was.endsUntil === undefined || millisOf(was.end) < millisOf(was.start)
-					? { ...rest, start: edit.start, end: shifted(was.end, delta) }
+					? { ...rest, start: edit.start, end: shifted(givenEnd(model, was.start, was.end), delta) }
 					: {
 							...rest,
 							start: edit.start,

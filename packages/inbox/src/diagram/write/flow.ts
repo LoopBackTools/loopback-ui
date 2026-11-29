@@ -835,7 +835,7 @@ export const pieces = (text: string): Pieces | undefined => {
 };
 
 /** A box's text where a statement names it, as a statement of its own: as it is. */
-export const alone = (node: string): string => node;
+export const alone = (node: string): ReadonlyArray<string> => [node];
 
 /** A box as an arrow's end: its id. */
 export const end = (id: string): string => writableId(id, TYPE);
@@ -850,6 +850,18 @@ export const listed = (text: string): Listed | undefined => classListed(text);
 /** A `style` line for box `id`, written for box `to`. */
 export const styledFor = (text: string, id: string, to: string): string | undefined =>
 	styleLineFor(text, id, end(to));
+
+/**
+ * Whether a styling line styles its box: a `style` line makes a box Mermaid hasn't met, and a
+ * `class` line passes over one.
+ */
+export const applies = (text: string, met: boolean): boolean => met || /^style\s/.test(text);
+
+/** A flowchart's classes are in a box's own text, which a copy writes whole. */
+export const classesOf = (): ReadonlyArray<string> => [];
+
+/** A `class id name` line. */
+export const classed = (id: string, name: string): string => `class ${end(id)} ${name}`;
 
 /** The arrows a `linkStyle 0,2 …` line numbers, and the span of its numbers. */
 export const linkStyleOf = (
@@ -1155,4 +1167,7 @@ export const flowWriter: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };

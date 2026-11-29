@@ -6,6 +6,7 @@ import { isDirection } from "../write/graph.ts";
 import { FLOWCHARTS, REGION, removeBlock } from "./graph.ts";
 import type { Canvas, Container } from "./graph.ts";
 import { canvasIds, newId } from "./ids.ts";
+import { copyStyles, outside } from "./naming.ts";
 import { declaring, refuse, said } from "./text.ts";
 
 /**
@@ -59,7 +60,45 @@ export const keepSubgraphIds = (
 };
 
 /** Where a moved statement goes out of its block: after the block it was in, at the top of the diagram. */
-const moveOut = (canvas: Canvas, statement: Statement, to: Container): void => {
+/**
+ * Where a regroup put text that names boxes: its offset, the container it is in, the indent of
+ * that container's lines, whether it went after a line (or before one, or at the end), and the
+ * boxes it names.
+ */
+interface Landing {
+	readonly at: number;
+	readonly container: Container;
+	readonly indent: string;
+	readonly after: boolean;
+	readonly boxes: ReadonlyArray<string>;
+}
+
+/** The boxes the statements of a span declare. */
+const boxesIn = (canvas: Canvas, from: number, to: number): Array<string> =>
+	canvas.statements.flatMap((each) =>
+		each.from >= from && each.to <= to
+			? each.declares.flatMap((part) => (part.kind === "box" ? [part.id] : []))
+			: [],
+	);
+
+/** Where `putAtEnd` puts lines in a container: before its close, or at the source's end. */
+const endLanding = (
+	canvas: Canvas,
+	container: Container,
+	boxes: ReadonlyArray<string>,
+): Landing => {
+	const end = canvas.containerEnd(container);
+
+	return {
+		at: end === undefined ? canvas.text.source.length : canvas.text.lineStart(end.from),
+		container,
+		indent: canvas.indentIn(container),
+		after: false,
+		boxes,
+	};
+};
+
+const moveOut = (canvas: Canvas, statement: Statement, to: Container): Landing => {
 	// The statement's text, its block's lines with it where it opens one.
 	const block = canvas.text.source.slice(statement.from, canvas.endOf(statement).to);
 	const indent = canvas.text.indentOf(statement);
@@ -92,10 +131,94 @@ const moveOut = (canvas: Canvas, statement: Statement, to: Container): void => {
 		.filter((each) => each.from >= statement.from && each.to <= last.to)
 		.flatMap((each) => canvas.arrowsIn(each));
 
+	const boxes = boxesIn(canvas, statement.from, last.to);
+
 	if (to.open === null) {
-		canvas.text.after(canvas.endOf(canvas.outermost(statement)), lines, { arrows });
-	} else {
-		canvas.putAtEnd(to, lines, { arrows });
+		const anchor = canvas.endOf(canvas.outermost(statement));
+
+		canvas.text.after(anchor, lines, { arrows });
+
+		return {
+			at: canvas.text.lineEnd(anchor.to),
+			container: to,
+			indent: target,
+			after: true,
+			boxes,
+		};
+	}
+
+	canvas.putAtEnd(to, lines, { arrows });
+
+	return endLanding(canvas, to, boxes);
+};
+
+/**
+ * The lines that style a box, written again for it after its first mention where a regroup moved
+ * that mention past them: Mermaid passes over a box it hasn't met, so a class or a style line that
+ * gave it its look before would give it none (ruling U6-R12).
+ */
+const keepLooks = (
+	canvas: Canvas,
+	landings: ReadonlyArray<Landing>,
+	moved: ReadonlySet<Statement>,
+): void => {
+	const gone = (each: Statement) =>
+		[...moved].some(
+			(statement) => statement.from <= each.from && each.to <= canvas.endOf(statement).to,
+		);
+
+	for (const id of new Set(landings.flatMap((each) => each.boxes))) {
+		const all = statementsOf(canvas.text.map, { kind: "box", id }).filter(
+			(each) => each.kind !== "close",
+		);
+
+		const [was] = all;
+		const stays = all.find((each) => !gone(each));
+
+		const landing = landings
+			.filter((each) => each.boxes.includes(id))
+			.sort((a, b) => a.at - b.at)[0];
+
+		const now = Math.min(stays?.from ?? Infinity, landing?.at ?? Infinity);
+
+		if (was === undefined || now <= was.from || now === Infinity) {
+			continue;
+		}
+
+		const container =
+			stays !== undefined && stays.from === now
+				? canvas.placeOf(stays)
+				: (landing?.container ?? { open: null });
+
+		const block = outside(canvas, container);
+		const land = block === undefined ? now : canvas.text.lineEnd(block.to);
+		const lines = copyStyles(canvas, id, id, Infinity, land, { from: was.from, to: now });
+
+		if (lines.length === 0) {
+			continue;
+		}
+
+		if (block !== undefined) {
+			const indent = canvas.text.indentOf(canvas.outermost(block));
+
+			canvas.text.after(block, lines.map((line) => `${indent}${line}`).join(canvas.text.eol));
+		} else if (stays !== undefined && stays.from === now) {
+			const indent = canvas.text.indentOf(stays);
+
+			canvas.text.after(stays, lines.map((line) => `${indent}${line}`).join(canvas.text.eol));
+		} else if (landing !== undefined) {
+			const written = lines.map((line) => `${landing.indent}${line}`).join(canvas.text.eol);
+
+			canvas.text.change(
+				landing.at,
+				landing.at,
+				landing.after
+					? `${canvas.text.eol}${written}`
+					: landing.at === canvas.text.source.length && !canvas.text.source.endsWith("\n")
+						? `${canvas.text.eol}${written}`
+						: `${written}${canvas.text.eol}`,
+			);
+		}
 	}
 };
 
@@ -144,6 +267,7 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 	const to = canvas.containerOf(group);
 	const mention = canvas.writer.mention(id);
 	const moved = new Set<Statement>();
+	const landings: Array<Landing> = [];
 	let placed = false;
 
 	for (const statement of statementsOf(canvas.text.map, { kind: "box", id })) {
@@ -176,7 +300,7 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 		const alone = statement.declares.every((part) => part.kind === "box" && part.id === id);
 
 		moved.add(statement);
-		moveOut(canvas, statement, alone && to.open !== null ? to : { open: null });
+		landings.push(moveOut(canvas, statement, alone && to.open !== null ? to : { open: null }));
 
 		if (alone && to.open !== null) {
 			placed = true;
@@ -196,6 +320,7 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 				const name = canvas.writer.mention(part.id);
 
 				if (name !== undefined) {
+					landings.push(endLanding(canvas, stays, [part.id]));
 					canvas.putAtEnd(stays, `${canvas.indentIn(stays)}${name}`);
 				}
 			}
@@ -214,8 +339,11 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 			return refuse(`A ${canvas.type} box moves group with its own statement.`);
 		}
 
+		landings.push(endLanding(canvas, to, [id]));
 		canvas.putAtEnd(to, `${canvas.indentIn(to)}${mention}`);
 	}
+
+	keepLooks(canvas, landings, moved);
 };
 
 /**

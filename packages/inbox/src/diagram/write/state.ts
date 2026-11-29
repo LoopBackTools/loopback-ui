@@ -3,8 +3,10 @@ import {
 	applied,
 	block,
 	classListed,
+	classNames,
 	firstNamed,
 	lineText,
+	piecesClasses,
 	reads,
 	styleLineFor,
 	writableId,
@@ -131,8 +133,15 @@ export const pieces = (text: string): Pieces | undefined => {
 	};
 };
 
-/** A state as a transition names it, as a statement of its own: as it is (`Busy:::hot`). */
-export const alone = (node: string): string => node;
+/**
+ * A state as a transition names it, as statements of its own: its id, and a `class` line for each
+ * `:::name`, since Mermaid applies no `:::name` on a state named alone.
+ */
+export const alone = (node: string): ReadonlyArray<string> => {
+	const id = /^[^:]+/.exec(node)?.[0] ?? node;
+
+	return [id, ...classNames(node).map((name) => `class ${id} ${name}`)];
+};
 
 /** A state as a transition's end, or `[*]`. */
 export const end = (id: string): string => idOf(id);
@@ -147,6 +156,16 @@ export const listed = (text: string): Listed | undefined => classListed(text);
 /** A `style` line for box `id`, written for box `to`. */
 export const styledFor = (text: string, id: string, to: string): string | undefined =>
 	styleLineFor(text, id, end(to));
+
+/** Every state line makes the state it names, but a composite's block takes none. */
+export const applies = (_text: string, _met: boolean, inBlock: boolean): boolean => !inBlock;
+
+/** The classes a transition gives a state with `:::name`, which Mermaid applies there. */
+export const classesOf = (text: string, id: string): ReadonlyArray<string> =>
+	piecesClasses(text, pieces(text), id);
+
+/** A `class id name` line, which Mermaid applies at the top of the diagram. */
+export const classed = (id: string, name: string): string => `class ${idOf(id)} ${name}`;
 
 /**
  * A state's further description as a line of its own, `Id : line`: as `lineText` writes it, and a
@@ -321,4 +340,7 @@ export const stateWriter: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };

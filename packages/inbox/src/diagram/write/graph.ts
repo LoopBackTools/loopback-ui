@@ -61,15 +61,22 @@ export interface Pieces {
  *   draws the `labelledBy` one's: the first, or the last;
  * - `pieces(text)`: where the statement names each box and draws each arrow, or undefined for a
  *   statement that is neither;
- * - `alone(node)`: a box's text, as `pieces` finds it, written as a statement of its own
- *   (`b[B]:::hot`, `class Gen~T~`);
+ * - `alone(node)`: a box's text, as `pieces` finds it, written as statements of its own
+ *   (`b[B]:::hot`, `class Gen~T~`; a state's `:::name` as a `class` line, which Mermaid applies);
  * - `end(id)`: a box as an arrow's end names it;
  * - `names(text)`: the box a statement names without declaring it, and which goes with it (its
  *   `style`, its `click`, a note on it, a c4 element's `UpdateElementStyle`);
  * - `listed(text)`: the ids a `class a,b hot` statement lists, and their span, of which a deleted
  *   box's id goes, and beside which a copy's goes;
  * - `styledFor(text, id, to)`: a line that styles box `id` (`style a …`, `UpdateElementStyle(a, …)`),
- *   written for box `to`, so a copy is styled as the box is; undefined for any other line.
+ *   written for box `to`, so a copy is styled as the box is; undefined for any other line;
+ * - `applies(text, met, inBlock)`: whether a styling line (a class list, a style line) gives the
+ *   box it names its class or style, where Mermaid has `met` the box before it, and the line is
+ *   in a block or not. Mermaid passes over a box it hasn't met, but for the lines that make one
+ *   (a flowchart's `style`, a state's every line); a state's composite takes none;
+ * - `classesOf(text, id)`: the classes a statement gives box `id` with `:::name` where Mermaid
+ *   applies them (a flowchart's are in the box's own text, which a copy writes whole);
+ * - `classed(id, name)`: a line that gives box `id` the class `name`, or undefined.
  *
  * `editStatement` changes the spans a statement has for what changed: a box's label (its name, and
  * its second line where its type has one), a c4 element's technology, an architecture service's
@@ -85,31 +92,56 @@ export interface GraphWriter {
 	readonly labels: (text: string, id: string) => boolean;
 	readonly labelledBy: "first" | "last";
 	readonly pieces: (text: string) => Pieces | undefined;
-	readonly alone: (node: string) => string;
+	readonly alone: (node: string) => ReadonlyArray<string>;
 	readonly end: (id: string) => string;
 	readonly names: (text: string) => string | undefined;
 	readonly listed: (text: string) => Listed | undefined;
 	readonly styledFor: (text: string, id: string, to: string) => string | undefined;
+	readonly applies: (text: string, met: boolean, inBlock: boolean) => boolean;
+	readonly classesOf: (text: string, id: string) => ReadonlyArray<string>;
+	readonly classed: (id: string, name: string) => string | undefined;
 }
 
-/** The ids a statement lists (`class a,b hot`), each as written, and the span of the list. */
+/**
+ * The ids a statement lists (`class a,b hot`), each as written, the span of the list, and what
+ * separates them there (`,`, or `, ` as a state's docs write it), which an edit of it keeps.
+ */
 export interface Listed {
 	readonly ids: ReadonlyArray<string>;
 	readonly span: Span;
+	readonly separator: string;
 }
 
-/** The ids a `class a,b hot` statement lists, as flowcharts, state and er diagrams write it. */
+/** A list's ids and separator, from its text. */
+export const listOf = (written: string, span: Span): Listed => ({
+	ids: written.split(",").map((each) => each.trim()),
+	span,
+	separator: /,\s/.test(written) ? ", " : ",",
+});
+
+/** The ids a `class a,b hot` (or `class a, b hot`) statement lists, as flowcharts, state and er diagrams write it. */
 export const classListed = (text: string): Listed | undefined => {
-	const found = /^(class\s+)([^\s]+)(\s+\S+)/d.exec(text);
+	const found = /^(class\s+)([^\s,]+(?:\s*,\s*[^\s,]+)*)(\s+\S+)/d.exec(text);
 	const span = found?.indices?.[2];
 
 	return found === null || span === undefined
 		? undefined
-		: {
-				ids: (found[2] ?? "").split(",").map((each) => each.trim()),
-				span: { from: span[0], to: span[1] },
-			};
+		: listOf(found[2] ?? "", { from: span[0], to: span[1] });
 };
+
+/** The class names a box's text gives it with `:::name`. */
+export const classNames = (node: string): Array<string> =>
+	[...node.matchAll(/:::([\w-]+)/g)].flatMap((found) => (found[1] === undefined ? [] : [found[1]]));
+
+/** The classes the nodes of a statement's `pieces` named `id` give it with `:::name`. */
+export const piecesClasses = (
+	text: string,
+	pieces: Pieces | undefined,
+	id: string,
+): Array<string> =>
+	(pieces?.nodes ?? []).flatMap((node) =>
+		node.id === id ? classNames(text.slice(node.span.from, node.span.to)) : [],
+	);
 
 /**
  * The box a naming statement names (`style a`, `click a`, `note for A`, `note right of A`): after a

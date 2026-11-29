@@ -2,9 +2,11 @@ import type { Arrow, Box } from "../model.ts";
 import {
 	applied,
 	block,
+	classNames,
 	firstNamed,
 	labelOf,
 	lineText,
+	listOf,
 	reads,
 	styleLineFor,
 	writableId,
@@ -150,7 +152,7 @@ export const pieces = (text: string): Pieces | undefined => {
 };
 
 /** A class as a relation names it, as a statement of its own: `class Gen~T~`. */
-export const alone = (node: string): string => `class ${node}`;
+export const alone = (node: string): ReadonlyArray<string> => [`class ${node}`];
 
 /** A class as a relation's end. */
 export const end = (id: string): string => idOf(id);
@@ -168,15 +170,41 @@ export const listed = (text: string): Listed | undefined => {
 
 	return found === null || span === undefined
 		? undefined
-		: {
-				ids: (found[2] ?? "").split(",").map((each) => each.trim()),
-				span: { from: span[0], to: span[1] },
-			};
+		: listOf(found[2] ?? "", { from: span[0], to: span[1] });
 };
 
 /** A `style` line for box `id`, written for box `to`. */
 export const styledFor = (text: string, id: string, to: string): string | undefined =>
 	styleLineFor(text, id, end(to));
+
+/** A class's style and css class lines pass over a class Mermaid hasn't met. */
+export const applies = (_text: string, met: boolean): boolean => met;
+
+/** The classes a `class Id:::name` statement gives its class (a relation can't give one). */
+export const classesOf = (text: string, id: string): ReadonlyArray<string> => {
+	const found = CLASS.exec(text);
+
+	return found === null || named(found.groups?.["id"]) !== id
+		? []
+		: classNames(/^(?::::[\w-]+)+/.exec(text.slice(found[0].length))?.[0] ?? "");
+};
+
+/** A `cssClass "Id" name` line, which a namespace's block can't hold, so it goes outside one. */
+export const classed = (id: string, name: string): string => `cssClass "${idOf(id)}" ${name}`;
+
+/**
+ * The classes a `classDef hot fill:#f96` line defines, and its styles. Mermaid's class diagram writes
+ * them into the styles of each class that has one of those classes already, and of no other.
+ */
+export const defined = (
+	text: string,
+): { readonly names: ReadonlyArray<string>; readonly styles: string } | undefined => {
+	const found = /^classDef\s+(\S+)\s+(.+)$/s.exec(text);
+
+	return found === null
+		? undefined
+		: { names: (found[1] ?? "").split(","), styles: (found[2] ?? "").trim() };
+};
 
 /** Whether a line of a class's block is an annotation (`<<interface>>`), not a member. */
 export const isAnnotation = (line: string): boolean => /^\s*<<.*>>$/.test(line);
@@ -339,4 +367,7 @@ export const classWriter: GraphWriter = {
 	names,
 	listed,
 	styledFor,
+	applies,
+	classesOf,
+	classed,
 };
