@@ -3483,3 +3483,120 @@ describe("a moved box's styling that still styles it", () => {
 		expect(done.after.match(/style a fill/g)).toHaveLength(1);
 	});
 });
+
+describe("a participant added, pointed at and renamed (N21)", () => {
+	it("moves a participant's later line up to keep the order, so a rename edits the line Mermaid reads", async () => {
+		const added = await check(
+			"sequenceDiagram\n  Client->>Gateway: POST /orders\n  Gateway->>Orders: create\n  Orders-->>Gateway: 201\n",
+			(model) => ({ kind: "add-participant", model: sequence(model), name: "Ops team" }),
+		);
+
+		const pointed = await check(added.after, (model) => ({
+			kind: "retarget",
+			model: sequence(model),
+			row: 1,
+			from: "Gateway",
+			to: "ops_team",
+		}));
+
+		expect(pointed.after).toBe(
+			"sequenceDiagram\n  participant Client\n  participant Gateway\n  participant Orders\n  participant ops_team as Ops team\n  Client->>Gateway: POST /orders\n  Gateway->>ops_team: create\n  Orders-->>Gateway: 201\n",
+		);
+
+		const renamed = await check(pointed.after, (model) => ({
+			kind: "rename-participant",
+			model: sequence(model),
+			id: "ops_team",
+			alias: "Ops",
+		}));
+
+		expect(renamed.touched).toEqual(["participant ops_team as Ops team"]);
+	});
+
+	it("leaves a participant a box declares further down in its box, and refuses where it would then be out of order", async () => {
+		const kept = await check(
+			"sequenceDiagram\n  A->>B: one\n  C->>A: two\n  box Team\n    participant C as Cee\n  end\n",
+			(model) => ({ kind: "move-row", model: sequence(model), from: 1, to: 0 }),
+		);
+
+		expect(kept.after).toBe(
+			"sequenceDiagram\n  participant A\n  participant B\n  C->>A: two\n  A->>B: one\n  box Team\n    participant C as Cee\n  end\n",
+		);
+
+		expect(
+			await refusal(
+				"sequenceDiagram\n  A->>C: one\n  B->>A: two\n  box Team\n    participant C as Cee\n  end\n",
+				(model) => ({ kind: "move-row", model: sequence(model), from: 1, to: 0 }),
+			),
+		).toBe(
+			"The edit would reorder the participants, and Cee is in a box partway down, where it must stay.",
+		);
+	});
+
+	it("renames a participant declared twice where Mermaid takes its name: the last line that gives one", async () => {
+		const done = await check(
+			"sequenceDiagram\n  participant A as One\n  A->>B: hi\n  participant A as Two\n  participant A\n",
+			(model) => ({ kind: "rename-participant", model: sequence(model), id: "A", alias: "Three" }),
+		);
+
+		expect(done.touched).toEqual(["participant A as Two"]);
+	});
+});
+
+describe("a moved box's styling line, moved with it (N19)", () => {
+	it("moves a flowchart class line there and back without a second one", async () => {
+		const there = await check(
+			"flowchart LR\n  subgraph s [S]\n    a[A]\n    b[B]\n  end\n  class a hot\n  subgraph t [T]\n    c[C]\n  end\n  classDef hot fill:#f96\n",
+			(model) => ({ kind: "regroup", model: canvas(model), id: "a", group: "t" }),
+		);
+
+		expect(there.after.match(/class a hot/g)).toHaveLength(1);
+
+		const back = await check(there.after, (model) => ({
+			kind: "regroup",
+			model: canvas(model),
+			id: "a",
+			group: "s",
+		}));
+
+		expect(back.after.match(/class a hot/g)).toHaveLength(1);
+	});
+
+	it("takes a moved class out of a css class list, so an arrow drawn above the list later gives it no class twice", async () => {
+		const moved = await check(
+			'classDiagram\n  class Webhook\n  namespace Billing {\n    class Retrier\n    class Queue\n  }\n  Webhook --> Retrier\n  cssClass "Retrier,Queue" cold\n  classDef cold fill:#9cf\n  namespace Later {\n    class Ledger\n  }\n',
+			(model) => ({ kind: "regroup", model: canvas(model), id: "Queue", group: "Later" }),
+		);
+
+		expect(moved.after).toContain('  Webhook --> Retrier\n  cssClass "Retrier" cold\n');
+
+		await check(moved.after, (model) => ({
+			kind: "connect",
+			model: canvas(model),
+			arrow: { from: "Queue", to: "Webhook", stroke: "normal", kind: "-->" },
+		}));
+	});
+
+	it("changes a class line once where a move carries two of the boxes it lists past it", async () => {
+		const done = await check(
+			"flowchart LR\n  subgraph s [S]\n    a --> b\n    class a,b hot\n  end\n  subgraph t [T]\n    c\n  end\n  classDef hot fill:#f96\n",
+			(model) => ({ kind: "regroup", model: canvas(model), id: "a", group: "t" }),
+		);
+
+		expect(done.after).not.toContain("class a,b hot");
+		expect(done.after.match(/class a hot/g)).toHaveLength(1);
+		expect(done.after.match(/class b hot/g)).toHaveLength(1);
+	});
+
+	it("moves a c4 element's style line with it, leaving none behind", async () => {
+		const done = await check(
+			'C4Context\n  System_Boundary(s, "S") {\n    System(a, "A")\n    System(b, "B")\n  }\n  UpdateElementStyle(a, $bgColor="red")\n  System_Boundary(t, "T") {\n    System(c, "C")\n  }\n',
+			(model) => ({ kind: "regroup", model: canvas(model), id: "a", group: "t" }),
+		);
+
+		expect(done.after.match(/UpdateElementStyle\(a,/g)).toHaveLength(1);
+		expect(done.after.indexOf("UpdateElementStyle(a,")).toBeGreaterThan(
+			done.after.indexOf('System(a, "A")'),
+		);
+	});
+});

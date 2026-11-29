@@ -153,15 +153,18 @@ const moveOut = (canvas: Canvas, statement: Statement, to: Container): Landing =
 };
 
 /**
- * The lines that style a box, written again for it after its first mention where a regroup moved
- * that mention past them: Mermaid passes over a box it hasn't met, so a class or a style line that
- * gave it its look before would give it none (ruling U6-R12).
+ * The lines that style a box, moved after its first mention where a regroup moved that mention past
+ * them: Mermaid passes over a box it hasn't met, so a class or a style line that gave it its look
+ * before would give it none (ruling U6-R12). Each goes, or loses the box's id where it lists others,
+ * so a move back gives the box no second one. The answer is the lines that go whole.
  */
 const keepLooks = (
 	canvas: Canvas,
 	landings: ReadonlyArray<Landing>,
 	moved: ReadonlySet<Statement>,
-): void => {
+): Array<Statement> => {
+	const taken = new Map<Statement, Set<string>>();
+
 	const gone = (each: Statement) =>
 		[...moved].some(
 			(statement) => statement.from <= each.from && each.to <= canvas.endOf(statement).to,
@@ -192,7 +195,7 @@ const keepLooks = (
 
 		const block = outside(canvas, container);
 		const land = block === undefined ? now : canvas.text.lineEnd(block.to);
-		const lines = copyStyles(canvas, id, id, Infinity, land, { from: was.from, to: now });
+		const lines = copyStyles(canvas, id, id, Infinity, land, { from: was.from, to: now, taken });
 
 		if (lines.length === 0) {
 			continue;
@@ -220,6 +223,26 @@ const keepLooks = (
 			);
 		}
 	}
+
+	const whole: Array<Statement> = [];
+
+	for (const [statement, ids] of taken) {
+		const listed = canvas.writer.listed(canvas.text.textOf(statement));
+		const rest = listed?.ids.filter((each) => !ids.has(each)) ?? [];
+
+		if (listed === undefined || rest.length === 0) {
+			canvas.text.remove(statement);
+			whole.push(statement);
+		} else {
+			canvas.text.change(
+				statement.from + listed.span.from,
+				statement.from + listed.span.to,
+				rest.join(listed.separator),
+			);
+		}
+	}
+
+	return whole;
 };
 
 /**
@@ -327,13 +350,6 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 		}
 	}
 
-	// Mermaid refuses a class namespace, a c4 boundary or a state's region with nothing in it.
-	if (canvas.emptied([...moved])) {
-		return refuse(
-			`Moving ${said(box.name)} out would leave its group empty, which Mermaid refuses: ungroup it instead.`,
-		);
-	}
-
 	if (to.open !== null && !placed) {
 		if (mention === undefined) {
 			return refuse(`A ${canvas.type} box moves group with its own statement.`);
@@ -343,7 +359,14 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 		canvas.putAtEnd(to, `${canvas.indentIn(to)}${mention}`);
 	}
 
-	keepLooks(canvas, landings, moved);
+	const styling = keepLooks(canvas, landings, moved);
+
+	// Mermaid refuses a class namespace, a c4 boundary or a state's region with nothing in it.
+	if (canvas.emptied([...moved, ...styling])) {
+		return refuse(
+			`Moving ${said(box.name)} out would leave its group empty, which Mermaid refuses: ungroup it instead.`,
+		);
+	}
 };
 
 /**

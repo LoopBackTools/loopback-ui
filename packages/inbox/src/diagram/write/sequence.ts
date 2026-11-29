@@ -50,8 +50,27 @@ const column = (each: SequenceColumn): string => {
 const withText = (head: string, text: string): string =>
 	text === "" ? head : `${head} ${entities(text)}`;
 
+/** A participant's line: its keyword, its id, its `@{ ... }` and its `as` alias, each where it has one. */
+const PARTICIPANT = new RegExp(
+	String.raw`^\s*(?:create\s+)?(?<keyword>participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>${TEXT_BODY}))?${TEXT_TAIL}`,
+	"d",
+);
+
+/**
+ * Whether a participant's line gives the name it shows (`as …`, or an `"alias"` in its `@{ ... }`).
+ * Mermaid shows the last such line's name; a line that gives none leaves the name as it was.
+ */
+export const aliased = (text: string): boolean => {
+	const found = PARTICIPANT.exec(text);
+
+	return found?.groups?.["as"] !== undefined || /"alias"\s*:/.test(found?.groups?.["config"] ?? "");
+};
+
 /** Whether a statement makes its participant partway down: `create participant C`. */
 export const created = (text: string): boolean => /^create\b/.test(text);
+
+/** Whether a statement opens a box of participants: `box Purple Clients`. */
+export const boxOpens = (text: string): boolean => /^box(?:\s|$)/.test(text);
 
 /** The participant a `link`, `links`, `properties` or `details` line names: Mermaid adds it there. */
 export const ownLineOf = (text: string): string | undefined =>
@@ -220,10 +239,7 @@ export const editStatement = (
 	}
 
 	if (was.kind === "column" && now.kind === "column") {
-		const found = new RegExp(
-			String.raw`^\s*(?:create\s+)?(?<keyword>participant|actor)\s+(?<id>.+?)(?<config>\s*@\{[^}]*\})?(?<as>\s+as\s+(?<alias>${TEXT_BODY}))?${TEXT_TAIL}`,
-			"d",
-		).exec(text);
+		const found = PARTICIPANT.exec(text);
 
 		if (found === null || was.column.id !== now.column.id) {
 			return null;

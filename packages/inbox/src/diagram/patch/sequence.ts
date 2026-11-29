@@ -2,6 +2,8 @@ import type { SequenceModel, SequenceRow } from "../model.ts";
 import { cut, statementsOf } from "../statements.ts";
 import type { Part, Statement } from "../statements.ts";
 import {
+	aliased,
+	boxOpens,
 	created,
 	editStatement as editSequenceStatement,
 	namesOnly,
@@ -332,7 +334,10 @@ const editSequence = (
 				model.columns.find((each) => each.id === edit.id) ?? refuse(`No participant ${edit.id}.`);
 
 			const renamed: SequenceColumn = { ...column, alias: edit.alias };
-			const [statement] = statementsOf(text.map, { kind: "column", id: edit.id });
+			const declared = statementsOf(text.map, { kind: "column", id: edit.id });
+
+			// The line whose name the drawing shows: the last that gives one, else the first.
+			const statement = declared.findLast((each) => aliased(text.textOf(each))) ?? declared.at(0);
 
 			if (statement !== undefined) {
 				const edited = editSequenceStatement(
@@ -481,8 +486,10 @@ const columnOrder = (
  * A sequence edit, keeping the participants in their order (spec §4.3, ruling U6-R5). Mermaid
  * orders a participant no line declares by where a row first names it, so an edit that would change
  * which is named first declares, in their order, every participant no line before the first row
- * declares, before that row; and only then. A participant made partway down (`create`) can't be
- * declared before its line: where only it is out of place, the edit is refused.
+ * declares, before that row; and only then. A line that declares one further down moves up, so no
+ * participant is declared twice. A participant made partway down (`create`) can't be declared
+ * before its line, nor one a box further down declares outside it: where only such a one is out of
+ * place, the edit is refused.
  */
 export const patchSequence = (text: Text, edit: SequenceEdit): string => {
 	const { model } = edit;
@@ -530,9 +537,11 @@ export const patchSequence = (text: Text, edit: SequenceEdit): string => {
 		return says;
 	}
 
-	// Who is declared before the first row already, and who is made partway down.
+	// Who is declared before the first row already; who stays where a line further down makes them
+	// (`create`) or puts them in a box; and the lines that declare the rest further down.
 	const top = new Set<string>();
-	const made = new Set<string>();
+	const stays = new Map<string, string>();
+	const below = new Map<string, Array<Statement>>();
 
 	for (const statement of text.statements) {
 		const column = statement.declares.find((part) => part.kind === "column");
@@ -541,44 +550,54 @@ export const patchSequence = (text: Text, edit: SequenceEdit): string => {
 			continue;
 		}
 
+		const opener = statement.parent === null ? undefined : text.statements[statement.parent];
+
 		if (created(text.textOf(statement))) {
-			made.add(column.id);
+			stays.set(column.id, "is made partway down");
 		} else if (statement.from < first.from) {
 			top.add(column.id);
+		} else if (opener !== undefined && boxOpens(text.textOf(opener))) {
+			stays.set(column.id, "is in a box partway down");
+		} else {
+			below.set(column.id, [...(below.get(column.id) ?? []), statement]);
 		}
 	}
 
 	const indent = text.indentOf(first);
+	const lines: Array<string> = [];
 
-	const lines = expected.flatMap((id) =>
-		top.has(id) || made.has(id)
-			? []
-			: [
-					wrote(
-						writeSequenceStatement(
-							{
-								kind: "column",
-								column: model.columns.find((column) => column.id === id) ?? {
-									id,
-									kind: "participant",
-								},
-							},
-							indent,
-						),
-						[id],
-					),
-				],
-	);
+	for (const id of expected) {
+		if (top.has(id) || stays.has(id)) {
+			continue;
+		}
+
+		const declared = below.get(id) ?? [];
+
+		// A participant's lines further down move up, in their order, rather than gain a second
+		// above them: Mermaid shows the last line's name, which an edit to the first wouldn't change.
+		for (const statement of declared) {
+			text.remove(statement);
+			lines.push(wrote(`${indent}${text.textOf(statement)}`, [id]));
+		}
+
+		if (declared.length === 0) {
+			const column = model.columns.find((each) => each.id === id) ?? { id, kind: "participant" };
+
+			lines.push(wrote(writeSequenceStatement({ kind: "column", column }, indent), [id]));
+		}
+	}
 
 	text.before(first, lines.join(text.eol), { first: true });
 
 	const fixed = orderOf();
 
 	if (fixed.join("\n") !== expected.join("\n")) {
-		const moved = [...made].find((id) => fixed.indexOf(id) !== expected.indexOf(id)) ?? "one";
+		const [moved, where] = [...stays].find(
+			([id]) => fixed.indexOf(id) !== expected.indexOf(id),
+		) ?? ["one", "is made partway down"];
 
 		return refuse(
-			`The edit would reorder the participants, and ${said(columnName(model, moved))} is made partway down, where it must stay.`,
+			`The edit would reorder the participants, and ${said(columnName(model, moved))} ${where}, where it must stay.`,
 		);
 	}
 

@@ -236,12 +236,24 @@ export const copyStyles = (
 	land: number,
 	/**
 	 * For a box whose first mention moves later (`regroup`): only the lines between where it was met
-	 * and where it is now, each written for it again at `land`; its own `:::name` goes with it.
+	 * and where it is now, each moved to `land`, and `taken` the ids each line it moves loses there;
+	 * its own `:::name` goes with it.
 	 */
-	window?: { readonly from: number; readonly to: number },
+	window?: {
+		readonly from: number;
+		readonly to: number;
+		readonly taken: Map<Statement, Set<string>>;
+	},
 ): Array<string> => {
 	const later: Array<string> = [];
 	const inside = (at: number) => window === undefined || (window.from < at && at < window.to);
+
+	// A moved box's line goes with it: its id, out of the line where the line stays.
+	const take = (statement: Statement): void => {
+		if (window !== undefined) {
+			window.taken.set(statement, new Set([...(window.taken.get(statement) ?? []), id]));
+		}
+	};
 
 	const met = statementsOf(canvas.text.map, { kind: "box", id }).find(
 		(each) => each.kind !== "close",
@@ -346,6 +358,7 @@ export const copyStyles = (
 				later.push(
 					`${text.slice(0, listed.span.from)}${canvas.writer.end(to)}${text.slice(listed.span.to)}`,
 				);
+				take(statement);
 			} else {
 				canvas.text.change(
 					statement.from + listed.span.from,
@@ -355,6 +368,7 @@ export const copyStyles = (
 			}
 		} else if (styled !== undefined && before) {
 			later.push(styled);
+			take(statement);
 		} else if (styled !== undefined) {
 			canvas.text.after(statement, `${canvas.text.indentOf(statement)}${styled}`);
 		}
