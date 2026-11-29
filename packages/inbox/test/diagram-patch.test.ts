@@ -16,6 +16,7 @@ import type {
 import { applyChanges, inclusiveEndDates, newBoxId, patch } from "../src/diagram/patch.ts";
 import type { DiagramEdit } from "../src/diagram/patch.ts";
 import { statementMap } from "../src/diagram/statements.ts";
+import { startsAfter } from "../src/diagram/write/gantt.ts";
 import { edited, stylesLost } from "./diagram-edited.ts";
 import type { Before } from "./diagram-edited.ts";
 
@@ -1781,6 +1782,35 @@ describe("a gantt chart", () => {
 			await refusal(PLAIN, (model) => ({ kind: "delete-task", model: gantt(model), id: "s1" })),
 		).toMatch(/starts after/);
 	});
+
+	it("reads a task's after field for the id as written, not as a pattern", () => {
+		expect(startsAfter("Next :n1, after ab1, 1d", "a.1")).toBe(false);
+		expect(startsAfter("Next :n1, after ab1 a.1, 1d", "a.1")).toBe(true);
+		expect(startsAfter("Next :n1, after a.1, 1d", "a.1")).toBe(true);
+		expect(startsAfter("after a.1 :n1, 2026-12-01, 1d", "a.1")).toBe(false);
+	});
+
+	it.each([
+		[
+			"another task's id the deleted one's would match as a pattern (ab1 for a.1)",
+			"after ab1 cleanup",
+		],
+		["the deleted task's id in a name, not after `after`", "after a.1 cleanup"],
+	])(
+		"deletes a task the next follows with no start of its own, though its line holds %s",
+		async (_name, next) => {
+			const source = `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  Zero :z1, 2026-11-28, 1d\n  First :a.1, 2026-12-01, 2d\n  ${next} :1d\n`;
+
+			const done = await check(source, (model) => ({
+				kind: "delete-task",
+				model: gantt(model),
+				id: "a.1",
+			}));
+
+			expect(done.touched).toEqual(["First :a.1, 2026-12-01, 2d"]);
+		},
+		30_000,
+	);
 
 	it("reads inclusiveEndDates from the source, in any case, and writes an end date the day before Mermaid's", async () => {
 		expect(inclusiveEndDates("gantt\n  InclusiveEndDates\n")).toBe(true);

@@ -1,6 +1,6 @@
 import type { GanttTask } from "../model.ts";
 import { nameEntities } from "./list-text.ts";
-import { splice, Unwritable } from "./text.ts";
+import { escaped, splice, Unwritable } from "./text.ts";
 
 /**
  * What a gantt statement declares: a section's heading, or a task, with the `dateFormat` its dates
@@ -20,9 +20,14 @@ export type GanttDeclared =
 export const inclusiveEndDates = (source: string): boolean =>
 	/^[ \t]*inclusiveenddates[ \t]*(?:%%.*)?$/im.test(source);
 
-/** Whether a task's statement starts it `after` the task `id`, among the ids it names. */
+/**
+ * Whether a task's statement starts it `after` the task `id`: one of the ids its `after` field
+ * names, as written, in its fields after its name's colon (a name may say "after" too).
+ */
 export const startsAfter = (text: string, id: string): boolean =>
-	new RegExp(String.raw`\bafter\b[^,]*\b${id}\b`).test(text);
+	new RegExp(String.raw`(?:^|,)\s*after(?:\s+[^,\s]+)*?\s+${escaped(id)}(?=\s|,|$)`).test(
+		text.slice(text.indexOf(":") + 1),
+	);
 
 const MONTHS = [
 	"January",
