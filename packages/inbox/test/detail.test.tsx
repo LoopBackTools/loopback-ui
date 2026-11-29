@@ -105,7 +105,7 @@ describe("reviewing work", () => {
 		show(review);
 		await user.click(screen.getByRole("button", { name: "Request changes" }));
 		expect(screen.getByRole("alert")).toHaveTextContent(
-			"Say what to change: a comment, a note, or a reply on a note.",
+			"Say what to change: a comment, a note, a reply on a note, or an edit to a diagram.",
 		);
 		expect(sent).toHaveLength(0);
 		await user.type(screen.getByRole("textbox"), "Warmer, please");

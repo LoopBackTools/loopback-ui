@@ -1077,6 +1077,31 @@ describe("a deployment's cover", () => {
 	});
 });
 
+describe("a deployment's start for a workspace with nothing to show", () => {
+	/** The deployment's start, as it draws it for each workspace: named, so a test can tell whose. */
+	const starting: Extensions = {
+		useEmpty: (workspace) => ({
+			list: <p>{`Steps for ${workspace}`}</p>,
+			main: <h2>{`Set up ${workspace}`}</h2>,
+		}),
+	};
+
+	it("draws it in the list and beside it, for the workspace open", async () => {
+		open(deployment({ extensions: starting, asks: [] }).options, "/w/acme");
+		expect(await screen.findByRole("heading", { name: "Set up acme" })).toBeVisible();
+		expect(screen.getByText("Steps for acme")).toBeVisible();
+		expect(screen.queryByText("Nothing yet")).toBeNull();
+		expect(screen.queryByText("All done")).toBeNull();
+	});
+
+	it("leaves Nothing yet and All done where it draws nothing", async () => {
+		const extensions: Extensions = { useEmpty: () => undefined };
+		open(deployment({ extensions, asks: [] }).options, "/w/acme");
+		expect(await screen.findByText("Nothing yet")).toBeVisible();
+		expect(screen.getByText("All done")).toBeVisible();
+	});
+});
+
 describe("a deployment's wall over a workspace's replies", () => {
 	const LINE = "Your agents can't reach you until Monday.";
 

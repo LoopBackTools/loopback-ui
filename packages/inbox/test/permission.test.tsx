@@ -603,6 +603,74 @@ describe("the agent's words for a call", () => {
 	});
 });
 
+/** A pipeline through 1Password's `op run`, as an inbox drew one over 5 lines (2026-11-28). */
+const PIPE =
+	"op run --env-file=.env.production -- pnpm --filter @orbit/api exec wrangler d1 execute orbit-prod --remote --command \"SELECT id, email FROM users ORDER BY created_at DESC\" | tail -n 40 | cut -d'|' -f2-4";
+
+/** A prompt to run `command`, worded as the server words it. */
+const running = (id: string, command: string) =>
+	prompt(id, `Run "${command}"?`, { tool: "Bash", input: JSON.stringify({ command }), cwd: CWD });
+
+/** The headline's classes, as a long command's title and as every other's. */
+const HEADLINE = ["text-[26px]", "md:text-[34px]", "font-bold"];
+const COMMAND_TITLE = ["line-clamp-3", "text-[19px]", "md:text-[22px]", "font-semibold"];
+
+describe("a long command as the title (2026-11-28's command, drawn readable)", () => {
+	it("draws past 80 characters at a command's size, three lines at most, the heading still naming it whole", () => {
+		show(running("p-pipe", PIPE));
+		const title = screen.getByRole("heading", { level: 1, name: `Run "${PIPE}"?` });
+
+		expect(title).toHaveClass(...COMMAND_TITLE, "whitespace-pre-wrap");
+		expect(title).not.toHaveClass("text-[26px]", "md:text-[34px]");
+		// The whole command stays in its box under Command, which the title's clamp leaves to it.
+		expect(screen.getByText(PIPE)).toBeVisible();
+	});
+
+	it("keeps a command at the headline's size, unclamped, up to 80 characters, and clamps it from 81", () => {
+		// `Run "` and `"?` are 7 characters of the question.
+		show(running("p-80", "x".repeat(73)));
+		expect(screen.getByRole("heading", { level: 1 })).toHaveClass(...HEADLINE);
+		expect(screen.getByRole("heading", { level: 1 })).not.toHaveClass("line-clamp-3");
+		cleanup();
+
+		show(running("p-81", "x".repeat(74)));
+		expect(screen.getByRole("heading", { level: 1 })).toHaveClass(...COMMAND_TITLE);
+	});
+
+	it("leaves a short command as it was", () => {
+		show(deploy);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveClass(...HEADLINE);
+		expect(screen.getByRole("heading", { level: 1 })).not.toHaveClass("line-clamp-3");
+	});
+
+	it("draws a closed prompt's long command the same way", () => {
+		show(
+			repliedTo(running("p-pipe-closed", PIPE), {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Allow"] }],
+			}),
+		);
+		expect(screen.getByRole("heading", { level: 1 })).toHaveClass(...COMMAND_TITLE);
+	});
+
+	it("clamps the list's row to three lines, breaking inside a word too long for it", () => {
+		const inbox: InboxState = {
+			status: "live",
+			open: [running("p-pipe", PIPE)],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
+		render(<List inbox={inbox} selected={null} />, { wrapper: Host });
+		expect(within(rowAt(0)).getByText(`Run "${PIPE}"?`)).toHaveClass(
+			"line-clamp-3",
+			"[overflow-wrap:anywhere]",
+		);
+	});
+});
+
 /** The dock's moves in order, each by its words, less its keycaps, and its tone. */
 const moves = () =>
 	screen.getAllByRole("button").flatMap((button) => {

@@ -28,14 +28,44 @@ type Permission = NotificationPermission | "unsupported";
 const permissionNow = (): Permission =>
 	typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
+/** Where the page stands on notifications: the browser's permission and the person's choice. */
+interface Standing {
+	readonly permission: Permission;
+	readonly wanted: boolean;
+}
+
+/** Every caller of `useNotifications` on the page, each told of a choice any of them made. */
+const callers = new Set<(standing: Standing) => void>();
+
+/** Tells every caller where the page now stands. */
+const tell = (standing: Standing) => {
+	for (const caller of callers) {
+		caller(standing);
+	}
+};
+
 /**
  * Whether this browser shows a notification when an agent asks something: the person's choice, and
  * the browser's permission, followed as it changes in the browser's settings while the page is open.
- * `blocked` is a browser that refused: only its settings can let notifications through again.
+ * `blocked` is a browser that refused: only its settings can let notifications through again. A
+ * choice made through one caller, the header's bell or a host's own button, reaches every other on
+ * the page at once, the bell and what it notifies with among them.
  */
 export const useNotifications = () => {
 	const [permission, setPermission] = useState<Permission>(permissionNow);
 	const [wanted, setWanted] = useState(readNotify);
+	useEffect(() => {
+		const told = (standing: Standing) => {
+			setPermission(standing.permission);
+			setWanted(standing.wanted);
+		};
+
+		callers.add(told);
+
+		return () => {
+			callers.delete(told);
+		};
+	}, []);
 	useEffect(() => {
 		if (permission === "unsupported" || navigator.permissions?.query === undefined) {
 			return undefined;
@@ -64,7 +94,7 @@ export const useNotifications = () => {
 
 		if (enabled) {
 			storeNotify(false);
-			setWanted(false);
+			tell({ permission, wanted: false });
 
 			return;
 		}
@@ -74,14 +104,14 @@ export const useNotifications = () => {
 				? await Notification.requestPermission()
 				: Notification.permission;
 
-		setPermission(answer);
-
 		if (answer !== "granted") {
+			tell({ permission: answer, wanted });
+
 			return;
 		}
 
 		storeNotify(true);
-		setWanted(true);
+		tell({ permission: answer, wanted: true });
 	};
 
 	return {

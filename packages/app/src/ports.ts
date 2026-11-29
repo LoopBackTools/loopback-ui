@@ -11,6 +11,8 @@ import type { ComponentType, ReactNode } from "react";
 export interface SignedIn {
 	/** How to show them, such as their name or email address, when the deployment knows. */
 	readonly name?: string;
+	/** The address of their picture, where they have one. */
+	readonly picture?: string;
 	/**
 	 * Signs them out, where there is something to sign out of. A `signOut` that rejects means they
 	 * are still signed in: the host shows them why, and the app keeps their drafts and stays put.
@@ -59,6 +61,8 @@ export interface Session {
 export interface WorkspaceSummary {
 	readonly id: string;
 	readonly name: string;
+	/** The address of its picture, where it has one. */
+	readonly picture?: string;
 	/** How many people are in it, where the deployment knows: shown in the workspace menu. */
 	readonly people?: number;
 	/**
@@ -167,6 +171,15 @@ export interface Extensions {
 	 * with `undefined` a paused ask says until when.
 	 */
 	readonly useWalled?: (workspace: string) => Walled | undefined;
+	/**
+	 * The deployment's start for a workspace while it has nothing to show, as one no agent has
+	 * connected to yet: the inbox's `empty`, `list` in the list in place of Nothing yet and `main`
+	 * beside it in place of All done (on a phone, in the list). A hook, called as `useCover` is;
+	 * `undefined` leaves the inbox's own.
+	 */
+	readonly useEmpty?: (
+		workspace: string,
+	) => { readonly list: ReactNode; readonly main: ReactNode } | undefined;
 }
 
 export interface LoopbackAppOptions {

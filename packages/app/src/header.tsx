@@ -99,7 +99,7 @@ const SwitcherTrigger = forwardRef<
 				: "h-[52px] w-full gap-3 rounded-xl pr-3.5 pl-3 text-left"
 		} flex shrink-0 items-center text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
 	>
-		<WorkspaceTile name={summary.name} />
+		<WorkspaceTile name={summary.name} picture={summary.picture} />
 		{compact ? null : (
 			<>
 				<span className="flex min-w-0 flex-1 flex-col">
@@ -162,7 +162,11 @@ function WorkspaceSwitcher({
 								onClick={() => void navigate(inboxPath(candidate.id))}
 							>
 								<span className="flex w-full items-center gap-3 py-1">
-									<WorkspaceTile name={candidate.name} current={candidate.id === workspace} />
+									<WorkspaceTile
+										name={candidate.name}
+										current={candidate.id === workspace}
+										picture={candidate.picture}
+									/>
 									<span className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate text-[15px] leading-5 font-semibold">
 											{candidate.name}
@@ -213,9 +217,10 @@ const AccountTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
 		readonly name: string | undefined;
+		readonly picture: string | undefined;
 		readonly compact: boolean;
 	}
->(({ name, compact, className, ...props }, ref) => (
+>(({ name, picture, compact, className, ...props }, ref) => (
 	<button
 		ref={ref}
 		type="button"
@@ -227,7 +232,7 @@ const AccountTrigger = forwardRef<
 				: "h-12 w-full gap-2.5 rounded-xl bg-(--loopback-row-on) pr-3.5 pl-2 hover:bg-kumo-tint"
 		} flex items-center text-kumo-default transition-colors ${className ?? ""}`}
 	>
-		<Avatar name={name} />
+		<Avatar name={name} picture={picture} />
 		{compact ? null : (
 			<>
 				<span className="min-w-0 flex-1 truncate text-left text-[15px] leading-5 font-semibold">
@@ -257,7 +262,7 @@ export function Account({
 	const navigate = useNavigate();
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
-	const { name, signOut } = signedIn;
+	const { name, picture, signOut } = signedIn;
 
 	const leave =
 		signOut === undefined
@@ -270,7 +275,9 @@ export function Account({
 
 	return (
 		<DropdownMenu>
-			<DropdownMenu.Trigger render={<AccountTrigger name={name} compact={collapsed} />} />
+			<DropdownMenu.Trigger
+				render={<AccountTrigger name={name} picture={picture} compact={collapsed} />}
+			/>
 			<DropdownMenu.Content side={collapsed ? "right" : "top"} align={collapsed ? "end" : "start"}>
 				{name === undefined ? null : (
 					<>

@@ -1,3 +1,5 @@
+export { AccountPage } from "./account.tsx";
+
 export { createLoopbackApp } from "./app.tsx";
 
 export { CardPage } from "./card-page.tsx";
@@ -28,7 +30,11 @@ export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";
 
+export { PictureControl } from "./picture.tsx";
+
 export { safeNext } from "./paths.ts";
+
+export { Done, Failed } from "./said.tsx";
 
 export type {
 	CreateWorkspace,
