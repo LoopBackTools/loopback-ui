@@ -445,6 +445,8 @@ export interface BlockDrawn {
 	readonly written?: ReactNode;
 	/** Whether its markdown is a plan's, and the plan's title: drawn as `Prose`'s `plan` draws it. */
 	readonly plan?: { readonly title: string } | undefined;
+	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
+	readonly withSource?: boolean;
 }
 
 /** What draws the comments on words of a part under the passages they are on. */
@@ -934,7 +936,14 @@ export const useCommenting = (
 						Comment on {blockName(block, number)}
 					</button>
 				) : null}
-				{written ?? <BlockView block={block} hooks={hooks} plan={drawn?.plan} />}
+				{written ?? (
+					<BlockView
+						block={block}
+						hooks={hooks}
+						plan={drawn?.plan}
+						withSource={drawn?.withSource === true}
+					/>
+				)}
 				{commenting && block.type === "video" ? (
 					<MomentButton
 						moments={moments}

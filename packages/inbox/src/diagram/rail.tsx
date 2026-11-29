@@ -87,6 +87,12 @@ export interface RailProps {
 	 * they can.
 	 */
 	readonly readOnly: string | null;
+	/**
+	 * Why the drawing's own tools can't be used while the source can still be typed in, which each
+	 * says, greyed: the source doesn't parse. Undo and Redo stay, as a way back to one that does.
+	 * `null` while they can be used.
+	 */
+	readonly held: string | null;
 	readonly tool: Tool;
 	readonly onTool: (tool: Tool) => void;
 	/** Whether the source panel is open. */
@@ -213,11 +219,13 @@ const useColumns = (
  * editing tools, Source, Undo and Redo; at the foot, the view tools: Zoom in, the zoom level (100%
  * again), Zoom out and Fit. While the person can't change the diagram, each editing tool, Undo and
  * Redo among them, is greyed and says why (`readOnly`); the rest still work, as what can't be
- * changed can still be looked at, and the source read.
+ * changed can still be looked at, and the source read. While the source doesn't parse, the drawing's
+ * own tools are greyed and say so (`held`), and Undo and Redo stay.
  */
 export function DiagramRail({
 	family,
 	readOnly,
+	held,
 	tool,
 	onTool,
 	source,
@@ -232,7 +240,8 @@ export function DiagramRail({
 	const why = useId();
 	const tools = TOOLS[family ?? "source"];
 	const greyed = readOnly !== null;
-	const whyOf = readOnly === null ? undefined : { id: why, words: readOnly };
+	const stopped = readOnly ?? held;
+	const whyOf = stopped === null ? undefined : { id: why, words: stopped };
 
 	const tooled = tools.map((group) =>
 		group.map((each) => {
@@ -244,7 +253,7 @@ export function DiagramRail({
 					name={each.name}
 					phone={phone}
 					on={tool === each.tool}
-					greyed={each.edits && greyed}
+					greyed={each.edits && stopped !== null}
 					why={whyOf}
 					onClick={() => onTool(each.tool)}
 				>
@@ -260,7 +269,7 @@ export function DiagramRail({
 			name="Undo"
 			phone={phone}
 			greyed={greyed || onUndo === null}
-			why={whyOf}
+			why={greyed ? whyOf : undefined}
 			onClick={() => onUndo?.()}
 		>
 			<ArrowUUpLeft size={20} />
@@ -270,7 +279,7 @@ export function DiagramRail({
 			name="Redo"
 			phone={phone}
 			greyed={greyed || onRedo === null}
-			why={whyOf}
+			why={greyed ? whyOf : undefined}
 			onClick={() => onRedo?.()}
 		>
 			<ArrowUUpRight size={20} />
@@ -362,11 +371,11 @@ export function DiagramRail({
 					<div className={groupClass}>{group.buttons}</div>
 				</Fragment>
 			))}
-			{greyed ? (
+			{stopped === null ? null : (
 				<span id={why} hidden>
-					{readOnly}
+					{stopped}
 				</span>
-			) : null}
+			)}
 		</div>
 	);
 }

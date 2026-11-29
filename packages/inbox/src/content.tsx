@@ -786,11 +786,14 @@ export function BlockView({
 	block,
 	hooks = NO_HOOKS,
 	plan,
+	withSource = false,
 }: {
 	readonly block: Block;
 	readonly hooks?: BlockHooks;
 	/** Whether its markdown is a plan's, and the plan's title (`Prose`'s `plan`). */
 	readonly plan?: { readonly title: string } | undefined;
+	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
+	readonly withSource?: boolean;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
 	const picks: Types.Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
@@ -845,7 +848,13 @@ export function BlockView({
 		case "video":
 			return <Video block={block} {...(onTime === undefined ? {} : { onTime })} />;
 		case "diagram":
-			return <Diagram block={block} {...(onNode === undefined ? {} : { onNode })} />;
+			return (
+				<Diagram
+					block={block}
+					withSource={withSource}
+					{...(onNode === undefined ? {} : { onNode })}
+				/>
+			);
 		case "unknown":
 			return (
 				<p className="text-[15px] leading-[22px] text-kumo-subtle">

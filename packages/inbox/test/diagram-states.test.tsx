@@ -1,6 +1,15 @@
+import { EditorView } from "@codemirror/view";
 import { RegistryProvider } from "@effect/atom-react";
-import type { Actor, Ask, AskRef, Audience, InboxState, ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import type {
+	Actor,
+	Ask,
+	AskRef,
+	Audience,
+	InboxState,
+	ReviewAsk,
+	UpdateAsk,
+} from "@loopbacktools/client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Effect, Stream } from "effect";
 import mermaid from "mermaid";
 import { useState } from "react";
@@ -12,11 +21,18 @@ import { Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
 import { Host, noAudience, stamped } from "./host.tsx";
 
+/** The sources Mermaid is asked to draw, in order. */
+const drawn: Array<string> = [];
+
 // Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out.
-vi.spyOn(mermaid, "render").mockImplementation(async () => ({
-	svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
-	diagramType: "flowchart",
-}));
+vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
+	drawn.push(source);
+
+	return {
+		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
+		diagramType: "flowchart",
+	};
+});
 
 /** Priya raised the shared review; Ada reads every review here. */
 const PRIYA: Actor = { id: "priya", name: "Priya" };
@@ -223,5 +239,227 @@ describe("diagram mode's comments", () => {
 		// No Side | Inline switch, and no column of comments beside the card.
 		expect(screen.queryByRole("button", { name: "Side" })).toBeNull();
 		expect(screen.queryByRole("complementary", { name: "Comments" })).toBeNull();
+	}, 20_000);
+});
+
+/** The same review under another id: a working document of its own, which no other test types in. */
+const as = (id: string, source = FLOW): ReviewAsk => ({
+	...mine,
+	id,
+	prompt: { ...mine.prompt, content: [{ type: "diagram", syntax: "mermaid", source }] },
+});
+
+/** A type only its source edits (spec §2.5). */
+const GIT = ["gitGraph", "  commit", "  branch develop", "  checkout develop", "  commit"].join(
+	"\n",
+);
+
+/** Board 1 placed, with the agent's comment: Mermaid counts neither in the lines it names. */
+const PLACED = [
+	"---",
+	"positions:",
+	"  stripe: [0, 170]",
+	"  webhooks: [250, 170]",
+	"---",
+	"flowchart TD",
+	"  %% ledger writes are idempotent on the Stripe event id",
+	'  stripe["Stripe<br>Outside"] -->|POST| webhooks["webhooks<br>Worker"]',
+	'  webhooks -->|on failure| retries["RETRIES<br>Queue"]',
+].join("\n");
+
+const STORED = "loopback.diagram.source";
+
+/** The source panel's content, once it is open, and its editor. */
+const sourceEditor = async () => {
+	const content = await screen.findByRole("textbox", { name: "Mermaid source" }, PARSED);
+	const view = EditorView.findFromDOM(content);
+
+	if (view === null) {
+		throw new Error("No editor on the source's content.");
+	}
+
+	return { content, view };
+};
+
+/** Storage that refuses, as a private window's or a blocked site's can. */
+const refused = () => {
+	throw new Error("The storage is off.");
+};
+
+/** S pressed with nothing focused, as a tool key is. */
+const pressS = () => fireEvent.keyDown(document.body, { key: "s" });
+
+/** Typed into the source as the browser's input gives it. */
+const typeInto = (view: EditorView, at: number, text: string) =>
+	act(() => {
+		view.dispatch({ changes: { from: at, insert: text }, userEvent: "input.type" });
+	});
+
+describe("the source panel in diagram mode", () => {
+	it("is open at first for a type only its source edits", async () => {
+		show(as("r-git", GIT));
+		const { view } = await sourceEditor();
+		expect(view.state.doc.toString()).toBe(GIT);
+		expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
+	}, 20_000);
+
+	it("is open at first for a diagram that doesn't parse, its error under it", async () => {
+		show(as("r-broken", "flowchart TD\n  stripe -->|POST|"));
+		await sourceEditor();
+		expect(await screen.findByText(/Parse error on line 2/, {}, PARSED)).toBeVisible();
+	}, 20_000);
+
+	it("is one press of S away for a type with its own editor, and keeps the choice", async () => {
+		const first = show(as("r-choice"));
+		await tool("Add a box");
+		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "false");
+
+		pressS();
+		await sourceEditor();
+		expect(localStorage.getItem(STORED)).toBe("open");
+
+		// S typed into the source is a letter of it, not the key that closes it.
+		const { content } = await sourceEditor();
+		fireEvent.keyDown(content, { key: "s" });
+		expect(screen.getByRole("textbox", { name: "Mermaid source" })).toBeVisible();
+
+		first.unmount();
+		show(as("r-choice"));
+		await sourceEditor();
+		fireEvent.click(screen.getByRole("button", { name: "Close the source" }));
+		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+		expect(localStorage.getItem(STORED)).toBe("closed");
+	}, 30_000);
+
+	it("opens and closes on S where storage refuses every read and write", async () => {
+		const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(refused);
+		const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(refused);
+
+		try {
+			show(as("r-no-storage"));
+			await tool("Add a box");
+			expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+			pressS();
+			await sourceEditor();
+			pressS();
+			expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+		} finally {
+			getItem.mockRestore();
+			setItem.mockRestore();
+		}
+	}, 30_000);
+
+	it("marks the line typing left unparsable, fades the drawing and holds its tools", async () => {
+		show(as("r-break", PLACED));
+		await tool("Add a box");
+		pressS();
+		const { content, view } = await sourceEditor();
+
+		// Line 8 loses the box its arrow goes to.
+		const line = view.state.doc.line(8);
+		const cut = line.text.indexOf(' webhooks["');
+		act(() => {
+			view.dispatch({
+				changes: { from: line.from + cut, to: line.to },
+				userEvent: "delete.backward",
+			});
+		});
+
+		// Mermaid counts from the diagram's own first line; the panel says the source's.
+		expect(await screen.findByText(/Parse error on line 8/, {}, PARSED)).toBeVisible();
+
+		const marked = [...content.querySelectorAll(".cm-line")].find((each) =>
+			each.textContent?.includes("-->|POST|"),
+		);
+
+		expect(marked).toHaveClass("cm-error");
+
+		for (const name of ["Add a box", "Connect", "Text", "Group"]) {
+			const button = screen.getByRole("button", { name });
+			expect(button).toHaveAttribute("aria-disabled", "true");
+			expect(button).toHaveAccessibleDescription("Fix the source to edit the drawing");
+		}
+
+		// Undo is how the source is mended: it stays.
+		expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled");
+		expect(screen.getByRole("img", { name: "A diagram" }).parentElement).toHaveClass("opacity-50");
+	}, 30_000);
+
+	it("draws what is typed 300 ms after the last key, and nothing typed before it", async () => {
+		show(as("r-settle"));
+		await tool("Add a box");
+		pressS();
+		const { view } = await sourceEditor();
+		await waitFor(() => expect(drawn).toContain(FLOW), PARSED);
+
+		const first = `${FLOW}\n  oncall[Alert on-call]`;
+		const last = `${first}\n  retries --> oncall`;
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+		try {
+			typeInto(view, FLOW.length, "\n  oncall[Alert on-call]");
+			await act(() => vi.advanceTimersByTimeAsync(200));
+			typeInto(view, first.length, "\n  retries --> oncall");
+			await act(() => vi.advanceTimersByTimeAsync(299));
+			expect(drawn).not.toContain(last);
+			await act(() => vi.advanceTimersByTimeAsync(1));
+		} finally {
+			vi.useRealTimers();
+		}
+
+		await waitFor(() => expect(drawn).toContain(last), PARSED);
+		expect(drawn).not.toContain(first);
+	}, 30_000);
+
+	it("is read only, with no caret, for someone who can only ask back", async () => {
+		show({ ...shared, id: "r-shared-source" });
+		await tool("Add a box");
+		pressS();
+		const { content } = await sourceEditor();
+		expect(content).toHaveAttribute("contenteditable", "false");
+	}, 20_000);
+
+	it("is read only on the agent's move", async () => {
+		show({ ...as("r-agents-source"), status: "awaiting_agent", waiting: false });
+		await tool("Add a box");
+		pressS();
+		const { content } = await sourceEditor();
+		expect(content).toHaveAttribute("contenteditable", "false");
+	}, 20_000);
+});
+
+/** An update that shows a diagram in place. */
+const update: UpdateAsk = {
+	id: "u-diagram",
+	kind: "update",
+	version: 1,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	owner: ADA.id,
+	...stamped(ADA.id),
+	raisedBy: ADA,
+	thread: [],
+	createdAt: at,
+	updatedAt: at,
+	prompt: {
+		title: "The retry path, as built",
+		content: [{ type: "diagram", syntax: "mermaid", source: FLOW }],
+	},
+};
+
+describe("a diagram in an update", () => {
+	it("has Source on its figure, which opens its source read only", async () => {
+		show(update);
+		const source = await screen.findByRole("button", { name: "Source" }, PARSED);
+		expect(source).toHaveAttribute("aria-pressed", "false");
+		fireEvent.click(source);
+		const { content, view } = await sourceEditor();
+		expect(content).toHaveAttribute("contenteditable", "false");
+		expect(view.state.doc.toString()).toBe(FLOW);
+		fireEvent.click(screen.getByRole("button", { name: "Close the source" }));
+		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
 	}, 20_000);
 });

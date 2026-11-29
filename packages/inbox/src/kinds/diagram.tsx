@@ -13,10 +13,12 @@ import {
 import type { PointerEvent, RefObject } from "react";
 import { endingOf, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
-import { useWallOver } from "../context.tsx";
+import { useInboxKeys, useWallOver } from "../context.tsx";
 import { parsed } from "../diagram/mermaid.ts";
 import { DiagramRail } from "../diagram/rail.tsx";
 import type { Tool, Zoom } from "../diagram/rail.tsx";
+import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
+import type { Part } from "../diagram/statements.ts";
 import { familyOf } from "../diagram/types.ts";
 import type { Family } from "../diagram/types.ts";
 import { useWorkings } from "../diagram/working.ts";
@@ -42,6 +44,9 @@ const BLOCK = 1;
 
 /** What every editing tool says while a closed review's diagram can't be changed. */
 const CLOSED_LINE = "This thread is closed";
+
+/** What the drawing's tools say while the source doesn't parse (spec §4.7). */
+const HELD_LINE = "Fix the source to edit the drawing";
 
 /** The review's one diagram (`isDiagramReview`). */
 const diagramOf = (ask: ReviewAsk): DiagramBlock => {
@@ -138,6 +143,9 @@ const useWorkingState = (working: WorkingDocument | undefined): EditorState | un
 		() => working?.state(),
 	);
 
+/** The room an open source panel takes beside the rail: 360, and 12 between it and the rail. */
+const SOURCE_ROOM = 360 + 12;
+
 /** The levels Zoom in and Zoom out step through: 50% to 200%. */
 const LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 const LEAST = 0.5;
@@ -186,18 +194,22 @@ const useSize = () => {
 /**
  * Mermaid's own drawing of a source, at the size where its smallest word is 14px (`legible`, 100%),
  * times `zoom`. While a changed source is drawn, the last drawing stays; one that can't be drawn is
- * shown at half opacity, as it last was. Until a first drawing, a source that can't be drawn shows
- * as its lines. `onDrawn` hears the drawing's size at 100%, for Fit.
+ * shown at half opacity, as it last was, and so is the last good one while what is typed doesn't
+ * parse (`faded`). Until a first drawing, a source that can't be drawn shows as its lines. `onDrawn`
+ * hears the drawing's size at 100%, for Fit.
  */
 function Drawing({
 	source,
 	caption,
 	zoom,
+	faded,
 	onDrawn,
 }: {
 	readonly source: string;
 	readonly caption: string | undefined;
 	readonly zoom: number;
+	/** Whether the source as typed doesn't parse: this is its last good drawing, at half opacity. */
+	readonly faded: boolean;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
 }) {
 	const [last, setLast] = useState<{ readonly of: string; readonly svg: SVGSVGElement } | null>(
@@ -266,7 +278,7 @@ function Drawing({
 	}
 
 	return (
-		<div ref={zoomer} style={{ zoom }} className={failed === source ? "opacity-50" : ""}>
+		<div ref={zoomer} style={{ zoom }} className={failed === source || faded ? "opacity-50" : ""}>
 			<div ref={host} role="img" aria-label={caption ?? "A diagram"} data-drawn="" />
 		</div>
 	);
@@ -284,6 +296,7 @@ function Stage({
 	family,
 	tool,
 	zoom,
+	faded,
 	insets,
 	stage,
 	onDrawn,
@@ -294,6 +307,7 @@ function Stage({
 	readonly family: Family | undefined;
 	readonly tool: Tool;
 	readonly zoom: number;
+	readonly faded: boolean;
 	readonly insets: Insets;
 	readonly stage: RefObject<HTMLDivElement | null>;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
@@ -354,7 +368,7 @@ function Stage({
 					paddingLeft: insets.left,
 				}}
 			>
-				<Drawing source={source} caption={caption} zoom={zoom} onDrawn={onDrawn} />
+				<Drawing source={source} caption={caption} zoom={zoom} faded={faded} onDrawn={onDrawn} />
 			</div>
 		</div>
 	);
@@ -437,6 +451,7 @@ function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onRepli
 			ask={ask}
 			onReplied={onReplied}
 			source={source}
+			working={working}
 			onUndo={working === undefined || !undoable ? null : () => void working.undo()}
 			onRedo={working === undefined || !redoable ? null : () => void working.redo()}
 		/>
@@ -448,6 +463,7 @@ function Mode({
 	onReplied,
 	closed,
 	source,
+	working,
 	onUndo = null,
 	onRedo = null,
 }: {
@@ -456,6 +472,8 @@ function Mode({
 	readonly closed?: ClosedParts;
 	/** The source the stage draws: the working one, or the one a closed review closed with. */
 	readonly source: string;
+	/** The diagram's working document, which the source panel types in: none for a closed review. */
+	readonly working?: WorkingDocument | undefined;
 	readonly onUndo?: (() => void) | null;
 	readonly onRedo?: (() => void) | null;
 }) {
@@ -476,8 +494,17 @@ function Mode({
 	});
 
 	const [tool, setTool] = useState<Tool>("select");
-	// The source panel's place, for the panel to open in.
-	const [sourceOpen, setSourceOpen] = useState(false);
+	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
+	const settled = useSettled(source);
+	const faded = settled !== undefined && settled.error !== null;
+
+	// Open at first where the source is the only editor: a type only it edits, or one that won't parse.
+	const [sourceOpen, toggleSource] = useSourceOpen(
+		family === undefined ? undefined : family === "source",
+	);
+
+	// What is selected, on the drawing or by the caret in a statement.
+	const [selected, setSelected] = useState<ReadonlyArray<Part>>([]);
 	// A phone's card opens folded, to leave the stage the screen.
 	const [folded, setFolded] = useState(!wide);
 	const [zoom, setZoom] = useState(1);
@@ -486,16 +513,55 @@ function Mode({
 	const [card, cardSize] = useSize();
 	const [docked, dockSize] = useSize();
 	const [railed, railSize] = useSize();
+	const [sheeted, sheetSize] = useSize();
+	const railBox = useRef<HTMLDivElement | null>(null);
+
+	const rails = useCallback(
+		(element: HTMLDivElement | null) => {
+			railBox.current = element;
+
+			return railed(element);
+		},
+		[railed],
+	);
+
+	// S opens and closes the source, where a tool key works: the stage or the rail has focus, or
+	// nothing has. Never while a field or the source is typed in.
+	useInboxKeys((event) => {
+		if (
+			event.key.toLowerCase() !== "s" ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			event.repeat
+		) {
+			return;
+		}
+
+		const target = event.target;
+		const onPage = target === document.body || target === document.documentElement;
+
+		const within =
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+			target instanceof Node &&
+			(stage.current?.contains(target) === true || railBox.current?.contains(target) === true);
+
+		if (onPage || within) {
+			event.preventDefault();
+			toggleSource();
+		}
+	});
 
 	const onDrawn = useCallback((size: { readonly width: number; readonly height: number }) => {
 		drawn.current = size;
 	}, []);
 
-	// The room the card, the dock and the rail leave the drawing, 12 clear of each (spec §7.1).
+	// The room the card, the dock, the rail and an open source panel leave the drawing, 12 clear of
+	// each (spec §7.1). A phone's source sheet covers the dock.
 	const insets: Insets = wide
 		? {
 				top: 24 + cardSize.height + 12,
-				right: 84 + 12,
+				right: 84 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
 				bottom: (dockSize.height === 0 ? 0 : 28 + dockSize.height) + 12,
 				left: 24,
 			}
@@ -503,7 +569,8 @@ function Mode({
 				// Under the phone's bar (44) and the card.
 				top: 44 + cardSize.height + 12,
 				right: railSize.width + 24,
-				bottom: (dockSize.height === 0 ? 0 : dockSize.height + 12) + 12,
+				bottom:
+					(sourceOpen ? sheetSize.height : dockSize.height === 0 ? 0 : dockSize.height + 12) + 12,
 				left: 12,
 			};
 
@@ -615,8 +682,9 @@ function Mode({
 			readOnly={readOnly}
 			tool={tool}
 			onTool={setTool}
+			held={faded ? HELD_LINE : null}
 			source={sourceOpen}
-			onSource={() => setSourceOpen(!sourceOpen)}
+			onSource={toggleSource}
 			onUndo={readOnly === null ? onUndo : null}
 			onRedo={readOnly === null ? onRedo : null}
 			zoom={zoom}
@@ -627,15 +695,30 @@ function Mode({
 
 	const drawing = (
 		<Stage
-			source={source}
+			source={settled?.good ?? source}
 			caption={block.caption}
 			family={family}
 			tool={tool}
 			zoom={zoom}
+			faded={faded}
 			insets={insets}
 			stage={stage}
 			onDrawn={onDrawn}
 			dotted={!wide}
+		/>
+	);
+
+	// The source panel types in the working document; a closed review's shows what it closed with.
+	const panel = (place: "card" | "sheet") => (
+		<SourcePanel
+			document={closed === undefined ? (working ?? block.source) : source}
+			readOnly={readOnly !== null}
+			settled={settled}
+			selected={selected}
+			onSelect={setSelected}
+			onClose={toggleSource}
+			onLeave={() => railBox.current?.querySelector<HTMLElement>('[aria-label="Source"]')?.focus()}
+			place={place}
 		/>
 	);
 
@@ -644,17 +727,31 @@ function Mode({
 			<CommentingLayer notes={notes}>
 				<div className="relative flex min-h-0 flex-1">
 					{drawing}
-					{/* 24 from the list's edge, past the canvas's 16 between them, and 24 from the top. */}
+					{/*
+					 * 24 from the list's edge, past the canvas's 16 between them, and 24 from the top; 24
+					 * short of the source panel where it is open, else of the rail.
+					 */}
 					<article
 						ref={card}
-						className="surface-card absolute top-6 left-2 z-10 flex max-h-[40dvh] w-[min(600px,calc(100%_-_116px))] flex-col overflow-y-auto px-5 pt-[18px] pb-5"
+						className={`surface-card absolute top-6 left-2 z-10 flex max-h-[40dvh] flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
+							sourceOpen ? "w-[min(600px,calc(100%_-_488px))]" : "w-[min(600px,calc(100%_-_116px))]"
+						}`}
 					>
 						{header}
 						{title}
 						{opened}
 					</article>
+					{sourceOpen ? (
+						// 360 wide, 12 left of the rail, from 12 under the top to 12 above the dock.
+						<div
+							className="absolute top-3 right-[84px] z-10 w-[360px]"
+							style={{ bottom: dock === null ? 12 : 28 + dockSize.height + 12 }}
+						>
+							{panel("card")}
+						</div>
+					) : null}
 					{/* 12 from the top and the bottom, at the canvas's right edge. */}
-					<div ref={railed} className="absolute top-3 right-0 bottom-3 z-10">
+					<div ref={rails} className="absolute top-3 right-0 bottom-3 z-10">
 						{rail}
 					</div>
 					{dock === null ? null : (
@@ -699,21 +796,26 @@ function Mode({
 					</article>
 					<div className="relative min-h-0 flex-1">
 						<div
-							ref={railed}
+							ref={rails}
 							className="pointer-events-auto absolute top-3 right-3 bottom-3 flex items-start"
 						>
 							{rail}
 						</div>
 					</div>
 					{dock === null ? null : (
+						// Under the source's sheet while it is open, out of reach until it closes.
 						<div
 							ref={docked}
+							hidden={sourceOpen}
 							className="pointer-events-auto mx-3 mb-[max(env(safe-area-inset-bottom),12px)]"
 						>
 							{dock}
 						</div>
 					)}
+					{/* The room the sheet takes, so the rail stays whole above it. */}
+					{sourceOpen ? <div ref={sheeted} aria-hidden className="h-[30dvh] shrink-0" /> : null}
 				</div>
+				{sourceOpen ? panel("sheet") : null}
 			</div>
 		</CommentingLayer>
 	);

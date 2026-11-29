@@ -259,10 +259,11 @@ const startOf = (starts: ReadonlyArray<number>, text: string, line: number): num
 
 /**
  * The changes that make `before` into `after`, line by line (`lineDiff`), each replacing the text of
- * the lines it changes, so that what a `source` frame changed is marked on its lines alone. Where the
+ * the lines it changes, so that what a `source` frame changed is marked on its lines alone, and the
+ * source panel follows the working source without touching the lines around a change. Where the
  * lines don't account for the whole difference (line ends), one change covers it.
  */
-const diffOf = (before: string, after: string): ChangeSet => {
+export const diffOf = (before: string, after: string): ChangeSet => {
 	const was = lineStarts(before);
 	const now = lineStarts(after);
 

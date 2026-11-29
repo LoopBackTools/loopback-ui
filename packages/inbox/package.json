@@ -49,7 +49,9 @@
 	"dependencies": {
 		"@codemirror/collab": "catalog:",
 		"@codemirror/commands": "catalog:",
+		"@codemirror/language": "catalog:",
 		"@codemirror/state": "catalog:",
+		"@codemirror/view": "catalog:",
 		"@phosphor-icons/react": "catalog:",
 		"mermaid": "catalog:",
 		"micromark": "catalog:",

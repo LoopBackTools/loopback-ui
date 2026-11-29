@@ -1,8 +1,10 @@
 import type { DiagramBlock } from "@loopbacktools/client";
+import { Article } from "@phosphor-icons/react";
 import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { render } from "../diagram/mermaid.ts";
+import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
 import { CodeLines } from "./code.tsx";
 import { Caption } from "./media.tsx";
@@ -581,15 +583,21 @@ export const drawOnce = (source: string): Promise<SVGSVGElement> => {
  * A diagram the agent wrote as Mermaid, drawn in place, as CBS-0 sets its chart. While it is
  * drawn, or if it can't be, its source shows instead. A dot diagram is only ever its source: the
  * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person clicks, as the
- * source names it.
+ * source names it. `withSource` puts Source at the figure's top right, as an update's diagram has
+ * it: it opens the source panel under the drawing, read only.
  */
 export function Diagram({
 	block,
 	onNode,
+	withSource = false,
 }: {
 	readonly block: DiagramBlock;
 	readonly onNode?: (id: string) => void;
+	readonly withSource?: boolean;
 }) {
+	const [sourceOpen, setSourceOpen] = useState(false);
+	const sourced = withSource && block.syntax === "mermaid";
+
 	const [result, setResult] = useState<{
 		readonly of: string;
 		readonly svg: SVGSVGElement;
@@ -656,43 +664,75 @@ export function Diagram({
 		};
 	}, [svg, pickable, of]);
 
+	const sourceButton = sourced ? (
+		<button
+			type="button"
+			aria-pressed={sourceOpen}
+			onClick={() => setSourceOpen(!sourceOpen)}
+			className={`absolute top-2.5 right-2.5 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-(--loopback-copy-edge,var(--color-kumo-line)) px-2.5 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-on,var(--color-kumo-tint)) ${
+				sourceOpen
+					? "bg-(--loopback-row-on,var(--color-kumo-tint))"
+					: "bg-(--loopback-button,var(--color-kumo-base))"
+			}`}
+		>
+			<Article size={16} aria-hidden />
+			Source
+		</button>
+	) : null;
+
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{svg === null ? (
-				<CodeLines code={source} />
+				<div className="relative">
+					<CodeLines code={source} />
+					{sourceButton}
+				</div>
 			) : (
-				// Paint containment here, outside the shadow tree, which nothing in it can style: whatever
-				// the diagram's CSS does to its host, it stays inside this box.
-				<div className="overflow-x-auto rounded-xl border border-(--loopback-figure-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-6 py-5 [contain:paint]">
+				<div className="relative">
 					{/*
-					 * The SVG is drawn in the page, not as an <img>, so a click can find the node it is on: in
-					 * a shadow root, by `mountSvg`.
+					 * Paint containment here, outside the shadow tree, which nothing in it can style:
+					 * whatever the diagram's CSS does to its host, it stays inside this box.
 					 */}
-					<div
-						ref={host}
-						role="img"
-						aria-label={block.caption ?? "A diagram"}
-						data-drawn=""
-						// As wide as the drawing, so its box scrolls past the card's edge: the host's paint
-						// containment would clip what spills out of it, not let the box scroll to it.
-						className="flex w-max min-w-full justify-center-safe"
-						{...(onNode === undefined
-							? {}
-							: {
-									onClick: (event: MouseEvent<HTMLDivElement>) => {
-										// Inside the shadow root: the event names the host, its path the node.
-										const [target] = event.nativeEvent.composedPath();
-										// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-										const id = target instanceof Element ? nodeIdOf(target) : undefined;
+					<div className="overflow-x-auto rounded-xl border border-(--loopback-figure-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-6 py-5 [contain:paint]">
+						{/*
+						 * The SVG is drawn in the page, not as an <img>, so a click can find the node it is on: in
+						 * a shadow root, by `mountSvg`.
+						 */}
+						<div
+							ref={host}
+							role="img"
+							aria-label={block.caption ?? "A diagram"}
+							data-drawn=""
+							// As wide as the drawing, so its box scrolls past the card's edge: the host's paint
+							// containment would clip what spills out of it, not let the box scroll to it.
+							className="flex w-max min-w-full justify-center-safe"
+							{...(onNode === undefined
+								? {}
+								: {
+										onClick: (event: MouseEvent<HTMLDivElement>) => {
+											// Inside the shadow root: the event names the host, its path the node.
+											const [target] = event.nativeEvent.composedPath();
+											// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+											const id = target instanceof Element ? nodeIdOf(target) : undefined;
 
-										if (id !== undefined) {
-											onNode(id);
-										}
-									},
-								})}
-					/>
+											if (id !== undefined) {
+												onNode(id);
+											}
+										},
+									})}
+						/>
+					</div>
+					{sourceButton}
 				</div>
 			)}
+			{sourced && sourceOpen ? (
+				<SourcePanel
+					document={source}
+					readOnly
+					onClose={() => setSourceOpen(false)}
+					place="inline"
+				/>
+			) : null}
 			{block.caption === undefined ? null : <Caption>{block.caption}</Caption>}
 		</figure>
 	);

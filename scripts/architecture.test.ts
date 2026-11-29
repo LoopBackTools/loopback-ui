@@ -49,7 +49,8 @@ const ALLOWED = {
  * stemmer FTS5's porter tokenizer stems by, so search bolds the words the server's index matched.
  * CodeMirror's state, its collab and its commands hold each diagram's working source: the room's
  * order of everyone's edits (collab) and the person's own Undo and Redo (commands' history), on one
- * `EditorState` the drawing and the source panel both read.
+ * `EditorState` the drawing and the source panel both read. Its view is the source panel the person
+ * reads and types the source in, and its language package folds the panel's `positions` to one line.
  */
 const SHARED = new Set([
 	"react",
@@ -74,6 +75,8 @@ const SHARED = new Set([
 	"@codemirror/state",
 	"@codemirror/collab",
 	"@codemirror/commands",
+	"@codemirror/view",
+	"@codemirror/language",
 ]);
 
 const OURS = "@loopbacktools/";

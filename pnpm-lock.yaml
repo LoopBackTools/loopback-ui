@@ -18,9 +18,15 @@ catalogs:
     '@codemirror/commands':
       specifier: 6.11.1
       version: 6.11.1
+    '@codemirror/language':
+      specifier: 6.13.1
+      version: 6.13.1
     '@codemirror/state':
       specifier: 6.7.6
       version: 6.7.6
+    '@codemirror/view':
+      specifier: 6.43.15
+      version: 6.43.15
     '@effect/atom-react':
       specifier: 4.1.4
       version: 4.1.4
@@ -221,9 +227,15 @@ importers:
       '@codemirror/commands':
         specifier: 'catalog:'
         version: 6.11.1
+      '@codemirror/language':
+        specifier: 'catalog:'
+        version: 6.13.1
       '@codemirror/state':
         specifier: 'catalog:'
         version: 6.7.6
+      '@codemirror/view':
+        specifier: 'catalog:'
+        version: 6.43.15
       '@loopbacktools/client':
         specifier: file:../../vendor/loopbacktools-client-0.8.0-dev.0.r4.g42487e8.tgz
         version: file:vendor/loopbacktools-client-0.8.0-dev.0.r4.g42487e8.tgz(effect@4.1.4)

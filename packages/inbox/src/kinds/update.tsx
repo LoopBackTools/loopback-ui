@@ -23,7 +23,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
 import { CommentingLayer, CommentsSaid, dockAside, useCommenting } from "../review/commenting.tsx";
-import type { Commenting } from "../review/commenting.tsx";
+import type { BlockDrawn, Commenting } from "../review/commenting.tsx";
 import { draftedOf } from "../review/draft.ts";
 import type { Drafted } from "../review/draft.ts";
 import { THREAD_LAYOUT } from "../review/notes.tsx";
@@ -34,6 +34,9 @@ import { useAgentWaits } from "../waiting.tsx";
 /** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
 const WORDS =
 	"text-[16px] text-(--loopback-body,#d4d4d8) [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
+
+/** An update's diagram has Source on its figure, which opens its source read only (spec §7.7). */
+const WITH_SOURCE: BlockDrawn = { withSource: true };
 
 /**
  * What the update says: who sent it and when (edited since, and Live, while the agent edits it), its
@@ -82,7 +85,7 @@ export function Said({
 						: notes.part({ block: "body" }, FIELD_NAMES.body, (hooks) => (
 								<Prose text={body} className={WORDS} live={ask.status !== "closed"} {...hooks} />
 							))}
-					{content.map((block, index) => notes.block(block, index))}
+					{content.map((block, index) => notes.block(block, index, WITH_SOURCE))}
 				</div>
 			)}
 			{notes.earlier}
