@@ -1,7 +1,17 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
-import { applied, block, BREAK, indexOf, labelOf, readsAs, writableId } from "./graph.ts";
-import type { ArrowPiece, Declared, GraphWriter, NodePiece, Pieces } from "./graph.ts";
+import {
+	applied,
+	block,
+	BREAK,
+	classListed,
+	firstNamed,
+	indexOf,
+	labelOf,
+	readsAs,
+	writableId,
+} from "./graph.ts";
+import type { ArrowPiece, Declared, GraphWriter, Listed, NodePiece, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, splice, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
@@ -829,6 +839,43 @@ export const alone = (node: string): string => node;
 /** A box as an arrow's end: its id. */
 export const end = (id: string): string => writableId(id, TYPE);
 
+/** The box a `style` or `click` line names, which goes with it. */
+export const names = (text: string): string | undefined =>
+	/^(?:style|click)\s/.test(text) ? firstNamed(text) : undefined;
+
+/** The ids a `class a,b hot` line lists. */
+export const listed = (text: string): Listed | undefined => classListed(text);
+
+/** The arrows a `linkStyle 0,2 …` line numbers, and the span of its numbers. */
+export const linkStyleOf = (
+	text: string,
+): { readonly numbers: ReadonlyArray<number>; readonly span: Span } | undefined => {
+	const found = /^(linkStyle\s+)([\d\s,]+?)(\s+\S)/d.exec(text);
+	const span = found?.indices?.[2];
+
+	return found === null || span === undefined
+		? undefined
+		: {
+				numbers: (found[2] ?? "").split(",").map((each) => Number(each.trim())),
+				span: { from: span[0], to: span[1] },
+			};
+};
+
+/**
+ * A subgraph's opening line with Mermaid's own id (`subGraph1`) written out before its title,
+ * `subgraph subGraph1 ["Billing Area"]`, so it keeps that id wherever it comes among the
+ * subgraphs; undefined where the line writes the id already.
+ */
+export const subgraphNamed = (text: string, id: string): string | undefined => {
+	const title = /^subgraph\s+(.*)$/s.exec(text)?.[1]?.trim() ?? "";
+
+	if (new RegExp(String.raw`^${id}(\s|\[|$)`).test(title)) {
+		return undefined;
+	}
+
+	return `subgraph ${id} [${/^".*"$/s.test(title) ? title : `"${insideQuotes(title, TYPE)}"`}]`;
+};
+
 /** The edge an `e1@{ … }` statement gives properties to (an `animate`, a `curve`): its id, where it is one. */
 export const propertiesOf = (text: string): string | undefined => {
 	const chain = chainOf(text);
@@ -1081,4 +1128,6 @@ export const flowWriter: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };

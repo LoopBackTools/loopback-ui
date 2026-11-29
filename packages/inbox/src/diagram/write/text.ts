@@ -32,6 +32,10 @@ export const entities = (text: string): string =>
 		.replaceAll(/\r?\n/g, "<br/>")
 		.replaceAll(/[#;]/g, (each) => (each === "#" ? "#35;" : "#59;"));
 
+/** Text matched as written inside a pattern: each character a pattern reads otherwise, escaped. */
+export const escaped = (text: string): string =>
+	text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, String.raw`\$&`);
+
 /** A text that Mermaid would read as an entity (`#42;`, `#quot;`), before any parser sees it. */
 export const READ_AS_ENTITY = /#\w+;/;
 

@@ -1,6 +1,6 @@
 import type { Arrow, Box } from "../model.ts";
-import { applied, block, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter, Pieces } from "./graph.ts";
+import { applied, block, classListed, firstNamed, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
@@ -124,6 +124,13 @@ export const alone = (node: string): string => node;
 
 /** An entity as a relationship's end. */
 export const end = (id: string): string => idOf(id);
+
+/** The entity a `style` line names, which goes with it. */
+export const names = (text: string): string | undefined =>
+	/^style\s/.test(text) ? firstNamed(text) : undefined;
+
+/** The entities a `class a,b hot` line lists. */
+export const listed = (text: string): Listed | undefined => classListed(text);
 
 /** An entity's statement with its alias as the box's name: in place of the one it gives, or added. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -278,4 +285,6 @@ export const erWriter: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };

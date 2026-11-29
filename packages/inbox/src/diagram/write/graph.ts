@@ -63,7 +63,11 @@ export interface Pieces {
  *   statement that is neither;
  * - `alone(node)`: a box's text, as `pieces` finds it, written as a statement of its own
  *   (`b[B]:::hot`, `class Gen~T~`);
- * - `end(id)`: a box as an arrow's end names it.
+ * - `end(id)`: a box as an arrow's end names it;
+ * - `names(text)`: the box a statement names without declaring it, and which goes with it (its
+ *   `style`, its `click`, a note on it, a c4 element's `UpdateElementStyle`);
+ * - `listed(text)`: the ids a `class a,b hot` statement lists, and their span, of which a deleted
+ *   box's id goes.
  *
  * `editStatement` changes the spans a statement has for what changed: a box's label (its name, and
  * its second line where its type has one), a c4 element's technology, an architecture service's
@@ -81,7 +85,46 @@ export interface GraphWriter {
 	readonly pieces: (text: string) => Pieces | undefined;
 	readonly alone: (node: string) => string;
 	readonly end: (id: string) => string;
+	readonly names: (text: string) => string | undefined;
+	readonly listed: (text: string) => Listed | undefined;
 }
+
+/** The ids a statement lists (`class a,b hot`), each as written, and the span of the list. */
+export interface Listed {
+	readonly ids: ReadonlyArray<string>;
+	readonly span: Span;
+}
+
+/** The ids a `class a,b hot` statement lists, as flowcharts, state and er diagrams write it. */
+export const classListed = (text: string): Listed | undefined => {
+	const found = /^(class\s+)([^\s]+)(\s+\S+)/d.exec(text);
+	const span = found?.indices?.[2];
+
+	return found === null || span === undefined
+		? undefined
+		: {
+				ids: (found[2] ?? "").split(",").map((each) => each.trim()),
+				span: { from: span[0], to: span[1] },
+			};
+};
+
+/**
+ * The box a naming statement names (`style a`, `click a`, `note for A`, `note right of A`): after a
+ * note's place, or else its first word after the keyword.
+ */
+export const firstNamed = (text: string): string | undefined =>
+	/^note\s+(?:for|(?:left|right)\s+of|over)\s+([^\s:"]+)/i.exec(text)?.[1] ??
+	/^\w+\s+([^\s]+)/.exec(text)?.[1];
+
+/**
+ * Whether a statement is a line of a box's own, `Id : line`: a class's member, a state's further
+ * description.
+ */
+export const ownLine = (text: string, id: string): boolean =>
+	text.startsWith(id) && /^\s*:(?!::)/.test(text.slice(id.length));
+
+/** Whether a statement sets its block's direction (`direction TB`), which goes with the block. */
+export const isDirection = (text: string): boolean => /^direction\s/.test(text);
 
 /** The indent of a block's contents, one step in from its opening line's: a tab, or two spaces. */
 const inner = (indent: string): string => `${indent}${indent.startsWith("\t") ? "\t" : "  "}`;

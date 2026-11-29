@@ -1,6 +1,6 @@
 import type { Arrow, Box, Group } from "../model.ts";
-import { applied, block, lineText, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter, Pieces } from "./graph.ts";
+import { applied, block, classListed, firstNamed, lineText, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice } from "./text.ts";
 
 /**
@@ -127,6 +127,13 @@ export const alone = (node: string): string => node;
 
 /** A state as a transition's end, or `[*]`. */
 export const end = (id: string): string => idOf(id);
+
+/** The state a `style` or `click` line, or a note, names, which goes with it. */
+export const names = (text: string): string | undefined =>
+	/^(?:style|click|note)\s/.test(text) ? firstNamed(text) : undefined;
+
+/** The states a `class a,b hot` line lists. */
+export const listed = (text: string): Listed | undefined => classListed(text);
 
 /**
  * A state's further description as a line of its own, `Id : line`: as `lineText` writes it, and a
@@ -298,4 +305,6 @@ export const stateWriter: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };

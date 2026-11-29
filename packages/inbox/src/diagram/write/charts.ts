@@ -13,6 +13,24 @@ export interface ChartDeclared {
 	readonly row: ChartRow;
 }
 
+/** Whether a statement is an xychart's axis line, `x-axis …` or `y-axis …`. */
+export const isAxis = (text: string, axis: "x" | "y"): boolean =>
+	new RegExp(String.raw`^${axis}-axis\b`).test(text);
+
+/** An xychart's `y-axis` line with its range as `min --> max`: in place of the one it gives, or added. */
+export const ranged = (text: string, min: number, max: number): string => {
+	const range = `${min} --> ${max}`;
+	const found = /-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?/.exec(text);
+
+	return found === null
+		? `${text} ${range}`
+		: `${text.slice(0, found.index)}${range}${text.slice(found.index + found[0].length)}`;
+};
+
+/** A `y-axis` line of its own, giving only a range. */
+export const rangeLine = (min: number, max: number, indent: string): string =>
+	`${indent}y-axis ${min} --> ${max}`;
+
 const slug = (label: string): string => {
 	const id = label.replaceAll(/[^A-Za-z0-9_]+/g, "_").replaceAll(/^_+|_+$/g, "");
 

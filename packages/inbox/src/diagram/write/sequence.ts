@@ -1,5 +1,5 @@
 import type { SequenceModel, SequenceRow } from "../model.ts";
-import { entities, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
+import { entities, escaped, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
 export type SequenceColumn = SequenceModel["columns"][number];
@@ -50,6 +50,22 @@ const column = (each: SequenceColumn): string => {
 const withText = (head: string, text: string): string =>
 	text === "" ? head : `${head} ${entities(text)}`;
 
+/** Whether a statement makes its participant partway down: `create participant C`. */
+export const created = (text: string): boolean => /^create\b/.test(text);
+
+/** The participant a `link`, `links`, `properties` or `details` line names: Mermaid adds it there. */
+export const ownLineOf = (text: string): string | undefined =>
+	/^(?:link|links|properties|details)\s+(.+?)\s*:/.exec(text)?.[1];
+
+/**
+ * Whether a statement names a participant and nothing else, so that it goes with it: its
+ * activation, its end (`destroy`), and its `link`, `links`, `properties` and `details` lines,
+ * which alone would make it again.
+ */
+export const namesOnly = (text: string, id: string): boolean =>
+	new RegExp(String.raw`^(?:activate|deactivate|destroy)\s+${escaped(id)}\s*$`).test(text) ||
+	new RegExp(String.raw`^(?:link|links|properties|details)\s+${escaped(id)}\s*:`).test(text);
+
 /**
  * One statement for what it declares, as Mermaid reads it back: a participant with its alias, a
  * message with its arrow, a note, a block's opening line, its divider (`else`, `and`, `option`) and
@@ -88,8 +104,6 @@ export const writeStatement = (declared: SequenceDeclared, indent: string): stri
  */
 const wrapped = (statement: string, words: Span): string =>
 	/^:?(?:no)?wrap:\s*/.exec(statement.slice(words.from, words.to))?.[0] ?? "";
-
-const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, String.raw`\$&`);
 
 /**
  * An edit to a sequence statement, changing only the spans it edits (a message's text, ends and

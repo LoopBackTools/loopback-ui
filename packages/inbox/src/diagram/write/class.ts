@@ -1,6 +1,6 @@
 import type { Arrow, Box } from "../model.ts";
-import { applied, block, labelOf, lineText, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter, Pieces } from "./graph.ts";
+import { applied, block, firstNamed, labelOf, lineText, reads, writableId } from "./graph.ts";
+import type { Declared, GraphWriter, Listed, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
@@ -145,6 +145,28 @@ export const alone = (node: string): string => `class ${node}`;
 
 /** A class as a relation's end. */
 export const end = (id: string): string => idOf(id);
+
+/** The class a `style`, `click`, `link`, `callback` or `note for` line names, which goes with it. */
+export const names = (text: string): string | undefined =>
+	/^(?:style|click|link|callback)\s/.test(text) || /^note\s+for\s/.test(text)
+		? firstNamed(text)
+		: undefined;
+
+/** The classes a `cssClass "A,B" hot` line lists. */
+export const listed = (text: string): Listed | undefined => {
+	const found = /^(cssClass\s+)"([^"]*)"(\s+\S+)/d.exec(text);
+	const span = found?.indices?.[2];
+
+	return found === null || span === undefined
+		? undefined
+		: {
+				ids: (found[2] ?? "").split(",").map((each) => each.trim()),
+				span: { from: span[0], to: span[1] },
+			};
+};
+
+/** Whether a line of a class's block is an annotation (`<<interface>>`), not a member. */
+export const isAnnotation = (line: string): boolean => /^\s*<<.*>>$/.test(line);
 
 /** A `class` statement with the box's label: in place of the one it gives, or added after its id. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -301,4 +323,6 @@ export const classWriter: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };

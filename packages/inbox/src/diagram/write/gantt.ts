@@ -16,6 +16,14 @@ export type GanttDeclared =
 			readonly inclusiveEndDates: boolean;
 	  };
 
+/** Whether a gantt's source says `inclusiveEndDates`, which Mermaid reads in any case. */
+export const inclusiveEndDates = (source: string): boolean =>
+	/^[ \t]*inclusiveenddates[ \t]*(?:%%.*)?$/im.test(source);
+
+/** Whether a task's statement starts it `after` the task `id`, among the ids it names. */
+export const startsAfter = (text: string, id: string): boolean =>
+	new RegExp(String.raw`\bafter\b[^,]*\b${id}\b`).test(text);
+
 const MONTHS = [
 	"January",
 	"February",

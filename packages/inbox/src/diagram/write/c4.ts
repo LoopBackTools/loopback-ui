@@ -1,7 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
 import { applied, block } from "./graph.ts";
-import type { Declared, GraphWriter, Pieces } from "./graph.ts";
+import type { Declared, GraphWriter, NodePiece, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, splice, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
@@ -329,6 +329,31 @@ export const alone = (node: string): string => node;
 /** An element as a relation's end: its alias. */
 export const end = (id: string): string => aliasOf(id);
 
+/** The element an `UpdateElementStyle(a, …)` names, which goes with it. */
+export const names = (text: string): string | undefined =>
+	/^UpdateElementStyle\s*\(/.test(text)
+		? /^\w+\s*\(\s*([^,\s)]+)(?:\s*,\s*([^,\s)]+))?/.exec(text)?.[1]
+		: undefined;
+
+/** A c4 diagram has no line that lists elements. */
+export const listed = (): undefined => undefined;
+
+/** The two ends an `UpdateRelStyle(a, b, …)` names, each with its span: a relation's style. */
+export const relationStyle = (
+	text: string,
+): { readonly from: NodePiece; readonly to: NodePiece } | undefined => {
+	const found = /^UpdateRelStyle\s*\(\s*([^,\s)]+)\s*,\s*([^,\s)]+)/d.exec(text);
+	const from = found?.indices?.[1];
+	const to = found?.indices?.[2];
+
+	return found === null || from === undefined || to === undefined
+		? undefined
+		: {
+				from: { id: found[1] ?? "", span: { from: from[0], to: from[1] } },
+				to: { id: found[2] ?? "", span: { from: to[0], to: to[1] } },
+			};
+};
+
 /** A relation's call, for the arrow asked for: `RelIndex` gives its index first. */
 const relationFor = (text: string, arrow: Arrow, index: number): Call | null => {
 	const call = callOf(text);
@@ -462,4 +487,6 @@ export const c4Writer: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };

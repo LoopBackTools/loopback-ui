@@ -186,6 +186,12 @@ export const alone = (node: string): string => node;
 /** A service as an edge's end. */
 export const end = (id: string): string => writableId(id, TYPE);
 
+/** An architecture diagram has no line that names a service without declaring it. */
+export const names = (): undefined => undefined;
+
+/** Nor one that lists services. */
+export const listed = (): undefined => undefined;
+
 /** A service's or a junction's statement edited: its title, its icon and its group. */
 const editBox = (text: string, before: Box, after: Box): string | null => {
 	if (before.id !== after.id || before.shape !== after.shape) {
@@ -376,4 +382,6 @@ export const architectureWriter: GraphWriter = {
 	pieces,
 	alone,
 	end,
+	names,
+	listed,
 };
