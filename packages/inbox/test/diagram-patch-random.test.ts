@@ -19,13 +19,79 @@ import { applyChanges, patch } from "../src/diagram/patch.ts";
 import type { DiagramEdit, NewArrow } from "../src/diagram/patch.ts";
 import { statementMap } from "../src/diagram/statements.ts";
 import type { Parse } from "../src/diagram/statements.ts";
-import { edited } from "./diagram-edited.ts";
+import { edited, stylesLost } from "./diagram-edited.ts";
 
 /**
  * Spec §4.5's random sequences: fifty edit sequences for each corpus diagram, from a fixed seed,
  * rule 2 checked after every step (Mermaid's parse of the patched source is the model after the
- * edit). An edit `patch` refuses leaves the source as it was; most must be made.
+ * edit, and each arrow a flowchart keeps draws in its style). An edit `patch` refuses leaves the
+ * source as it was, and only for one of the honest limits below; most must be made.
  */
+
+/**
+ * The refusals that are honest limits (ruling U6-R6): in each, Mermaid would read another diagram
+ * or refuse the source, so the person is told why in plain words. Any other refusal fails the test.
+ */
+const HONEST: ReadonlyArray<readonly [RegExp, string]> = [
+	[
+		/^Deleting .+ would leave its group empty, which Mermaid refuses: ungroup it first\.$/,
+		"Mermaid refuses an empty class namespace, c4 boundary or state region.",
+	],
+	[
+		/^Moving .+ out would leave its group empty, which Mermaid refuses: ungroup it instead\.$/,
+		"The same, for a box moved out.",
+	],
+	[
+		/^Put it in one of the state's regions\.$/,
+		"A box in a state that has regions is in one of them: the drawing must say which.",
+	],
+	[
+		/^A state with regions keeps its frame on the drawing\.$/,
+		"Ungrouping a state with regions would join its regions, which are concurrent.",
+	],
+	[
+		/^Arrows join .+, so it keeps its frame\.$/,
+		"An arrow to a group would end at nothing once the group goes.",
+	],
+	[
+		/^A c4 diagram draws one relation between two elements: change the one there\.$/,
+		"Mermaid keeps one c4 relation between two elements, the last.",
+	],
+	[
+		/^Another row is named .+: the chart would keep only one of them\.$/,
+		"Pie, wardley, venn and radar keep one row of a name.",
+	],
+	[
+		/^Two sections side by side can't share a name: the chart would read them as one\.$/,
+		"Mermaid reads two adjacent gantt sections of one name as one.",
+	],
+	[
+		/^Another task starts after .+: change it first\.$/,
+		"Deleting a task another starts `after` leaves that task's start unreadable.",
+	],
+	[
+		/^Participants in boxes keep their order on the drawing\.$/,
+		"Mermaid orders a box's participants with the box, not by their lines.",
+	],
+	[
+		/^A participant made partway down keeps its place\.$/,
+		"Mermaid refuses a `create`d participant declared before its line.",
+	],
+	[
+		/^The edit would reorder the participants, and .+ is made partway down, where it must stay\.$/,
+		"The same, where an edit would move the participants round one made with `create`.",
+	],
+	[
+		/^.+ holds another namespace, which Mermaid names by its path through it: ungroup that one first\.$/,
+		"Mermaid names a class namespace in another by its path, which puts it back in the outer one.",
+	],
+	[
+		/^.+ is named in another group's block too, which it would move to: move it out first\.$/,
+		"Mermaid puts a box two blocks name in one of them: ungrouping the other would move it.",
+	],
+];
+
+const honest = (refused: string): boolean => HONEST.some(([pattern]) => pattern.test(refused));
 
 const SEED = 20_261_128;
 const SEQUENCES = 50;
@@ -105,6 +171,9 @@ const LINES = new Map([
 	["stateDiagram", ["waiting", "checked twice"]],
 ]);
 
+/** The types whose arrows may join a group: a flowchart's subgraph, a state diagram's composite state. */
+const GROUP_ENDS = new Set(["flowchart-v2", "flowchart-elk", "swimlane", "stateDiagram"]);
+
 /** The arrow each canvas type draws where the diagram has none to copy. */
 const KINDS = new Map([
 	["classDiagram", "-->"],
@@ -139,6 +208,14 @@ const canvasEdit = (random: Random, model: CanvasModel): DiagramEdit | undefined
 	]);
 
 	const like: Arrow | undefined = model.arrows[0];
+
+	// An arrow's ends: a box, or where the type draws an arrow to one, a group (ruling U6-R7).
+	const ends = [
+		...model.boxes.map((each) => each.id),
+		...(GROUP_ENDS.has(model.type)
+			? model.groups.map((each) => each.id).filter((id) => !/\/region-\d+$/.test(id))
+			: []),
+	];
 
 	const join = (from: string, to: string): NewArrow => {
 		const drawn = {
@@ -201,10 +278,17 @@ const canvasEdit = (random: Random, model: CanvasModel): DiagramEdit | undefined
 				return undefined;
 			}
 
-			const target = pick(
-				random,
-				[undefined, ...model.groups.map((each) => each.id)].filter((id) => id !== box.group),
-			);
+			// Somewhere it isn't: out of its group, or into another.
+			const targets = [
+				...(box.group === undefined ? [] : [undefined]),
+				...model.groups.map((each) => each.id).filter((id) => id !== box.group),
+			];
+
+			if (targets.length === 0) {
+				return undefined;
+			}
+
+			const target = targets[Math.floor(random() * targets.length)];
 
 			return target === undefined
 				? { kind, model, id: box.id }
@@ -212,15 +296,19 @@ const canvasEdit = (random: Random, model: CanvasModel): DiagramEdit | undefined
 		}
 
 		case "connect": {
-			const to = pick(random, model.boxes);
+			const to = pick(random, ends);
 
 			return box === undefined || to === undefined
 				? undefined
-				: { kind, model, arrow: join(box.id, to.id) };
+				: { kind, model, arrow: join(box.id, to) };
 		}
 
 		case "reconnect": {
-			const to = pick(random, model.boxes);
+			// To an end it doesn't have already.
+			const to = pick(
+				random,
+				ends.filter((id) => id !== arrow?.to),
+			);
 
 			return arrow === undefined || to === undefined
 				? undefined
@@ -229,7 +317,7 @@ const canvasEdit = (random: Random, model: CanvasModel): DiagramEdit | undefined
 						model,
 						arrow: { from: arrow.from, to: arrow.to, nth: arrow.nth },
 						from: arrow.from,
-						to: to.id,
+						to,
 					};
 		}
 
@@ -297,10 +385,15 @@ const sequenceEdit = (random: Random, model: SequenceModel): DiagramEdit | undef
 	]);
 
 	switch (kind) {
-		case "move-row":
+		case "move-row": {
+			// Somewhere it isn't.
+			const to = between(random, 0, model.rows.length - 2);
+
 			return row === undefined || model.rows.length < 2
 				? undefined
-				: { kind, model, from: row, to: between(random, 0, model.rows.length - 1) };
+				: { kind, model, from: row, to: to >= row ? to + 1 : to };
+		}
+
 		case "order-columns":
 			return {
 				kind,
@@ -650,6 +743,11 @@ describe("fifty random edit sequences for each corpus diagram", () => {
 					const result = patch(source, map, edit, drawn);
 
 					if ("refused" in result) {
+						expect(
+							honest(result.refused),
+							`${name}, sequence ${sequence}, step ${step}, ${edit.kind}: refused "${result.refused}", which is no honest limit:\n${source}`,
+						).toBe(true);
+
 						continue;
 					}
 
@@ -669,6 +767,7 @@ describe("fifty random edit sequences for each corpus diagram", () => {
 						sameDiagram(answer.value, expected),
 						`${where}\nread ${JSON.stringify(answer.value)}\nexpected ${JSON.stringify(expected)}`,
 					).toBe(true);
+					expect(await stylesLost({ source, map, model }, edit, after), where).toEqual([]);
 
 					source = after;
 					model = answer.value;

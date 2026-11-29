@@ -13,7 +13,7 @@ import type {
 	SequenceRow,
 } from "./model.ts";
 import { movePositions, positionChanges } from "./positions.ts";
-import { statementsOf } from "./statements.ts";
+import { cut, statementsOf } from "./statements.ts";
 import type { Part, Statement, StatementMap } from "./statements.ts";
 import { familyOf } from "./types.ts";
 import { architectureWriter } from "./write/architecture.ts";
@@ -25,21 +25,21 @@ import {
 import type { ChartDeclared } from "./write/charts.ts";
 import { classWriter } from "./write/class.ts";
 import { erWriter } from "./write/er.ts";
-import { flowWriter } from "./write/flow.ts";
+import { flowWriter, propertiesOf } from "./write/flow.ts";
 import {
 	editStatement as editGanttStatement,
 	writeStatement as writeGanttStatement,
 } from "./write/gantt.ts";
 import type { GanttDeclared } from "./write/gantt.ts";
 import { RESERVED_IDS } from "./write/graph.ts";
-import { stateWriter } from "./write/state.ts";
-import type { Declared, GraphWriter } from "./write/graph.ts";
+import { descriptionLine, stateWriter } from "./write/state.ts";
+import type { ArrowPiece, Declared, GraphWriter, NodePiece, Pieces } from "./write/graph.ts";
 import {
 	editStatement as editSequenceStatement,
 	writeStatement as writeSequenceStatement,
 } from "./write/sequence.ts";
 import type { SequenceColumn, SequenceDeclared } from "./write/sequence.ts";
-import { insideQuotes } from "./write/text.ts";
+import { insideQuotes, splice } from "./write/text.ts";
 
 /**
  * Each edit an editor makes, as a change to the statements it touches (spec §4.3): every other
@@ -211,10 +211,26 @@ const refuse = (reason: string): never => {
 	throw new Refusal(reason);
 };
 
+/**
+ * A change an edit makes, in the order it was made. `arrows` names the arrows the text it puts in
+ * draws, as they were before the edit and in order, where it draws any (`linkStyle` numbers them);
+ * a change that rewrites exactly one statement and names none draws what that statement drew.
+ */
+interface Made extends Change {
+	readonly order: number;
+	readonly arrows?: ReadonlyArray<ArrowRef>;
+}
+
+/** How a change is made: the arrows its text draws, and whether it goes before others at its place. */
+interface Making {
+	readonly arrows?: ReadonlyArray<ArrowRef>;
+	readonly first?: boolean;
+}
+
 /** The source an edit is made on, and the changes it gathers. */
 class Text {
 	readonly eol: string;
-	private readonly made: Array<Change & { readonly order: number }> = [];
+	private readonly gathered: Array<Made> = [];
 
 	constructor(
 		readonly source: string,
@@ -260,12 +276,23 @@ class Text {
 		);
 	}
 
-	change(from: number, to: number, insert: string): void {
-		this.made.push({ from, to, insert, order: this.made.length });
+	/** The changes made so far, in the order they were made. */
+	get made(): ReadonlyArray<Made> {
+		return this.gathered;
 	}
 
-	replace(statement: Statement, text: string): void {
-		this.change(statement.from, statement.to, text);
+	change(from: number, to: number, insert: string, making: Making = {}): void {
+		const order = making.first === true ? -1 - this.gathered.length : this.gathered.length;
+
+		this.gathered.push(
+			making.arrows === undefined
+				? { from, to, insert, order }
+				: { from, to, insert, order, arrows: making.arrows },
+		);
+	}
+
+	replace(statement: Statement, text: string, arrows?: ReadonlyArray<ArrowRef>): void {
+		this.change(statement.from, statement.to, text, arrows === undefined ? {} : { arrows });
 	}
 
 	/** A statement taken away: its lines where it is alone on them, else it and its `;`. */
@@ -303,25 +330,25 @@ class Text {
 	}
 
 	/** Lines put on their own after a statement's line, as `lines` are written (with their indent). */
-	after(statement: Statement, lines: string): void {
+	after(statement: Statement, lines: string, making: Making = {}): void {
 		const at = this.lineEnd(statement.to);
 
-		this.change(at, at, `${this.eol}${lines}`);
+		this.change(at, at, `${this.eol}${lines}`, making);
 	}
 
 	/** Lines put on their own before a statement's line. */
-	before(statement: Statement, lines: string): void {
+	before(statement: Statement, lines: string, making: Making = {}): void {
 		const at = this.lineStart(statement.from);
 
-		this.change(at, at, `${lines}${this.eol}`);
+		this.change(at, at, `${lines}${this.eol}`, making);
 	}
 
 	/** Lines put at the end of the source, after its last line. */
-	end(lines: string): void {
+	end(lines: string, making: Making = {}): void {
 		const at = this.source.length;
 		const ends = this.source.endsWith("\n") || at === 0;
 
-		this.change(at, at, ends ? `${lines}${this.eol}` : `${this.eol}${lines}`);
+		this.change(at, at, ends ? `${lines}${this.eol}` : `${this.eol}${lines}`, making);
 	}
 
 	extend(changes: ReadonlyArray<Change>): void {
@@ -332,7 +359,7 @@ class Text {
 
 	/** The changes, sorted; two that overlap would corrupt the source, so they refuse the edit. */
 	changes(): Array<Change> {
-		const sorted = [...this.made].sort((a, b) => a.from - b.from || a.order - b.order);
+		const sorted = [...this.gathered].sort((a, b) => a.from - b.from || a.order - b.order);
 		const result: Array<Change> = [];
 
 		for (const each of sorted) {
@@ -359,10 +386,14 @@ class Text {
 	}
 }
 
-/** The source with changes made: for the checks a patch makes of its own result. */
+/**
+ * The source with changes made: for the checks a patch makes of its own result. Each change's
+ * offsets are into the source before any is made, and where one puts text in at the place another
+ * starts to take text away, the text put in stays, before what is left.
+ */
 export const applyChanges = (source: string, changes: ReadonlyArray<Change>): string =>
 	[...changes]
-		.sort((a, b) => b.from - a.from)
+		.sort((a, b) => b.from - a.from || b.to - a.to)
 		.reduce((made, each) => made.slice(0, each.from) + each.insert + made.slice(each.to), source);
 
 const samePart = (a: Part, b: Part): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -668,13 +699,13 @@ class Canvas {
 	}
 
 	/** Lines put at the end of a container: before its close, or after the diagram's last line. */
-	putAtEnd(container: Container, lines: string): void {
+	putAtEnd(container: Container, lines: string, making: Making = {}): void {
 		const end = this.containerEnd(container);
 
 		if (end === undefined) {
-			this.text.end(lines);
+			this.text.end(lines, making);
 		} else {
-			this.text.before(end, lines);
+			this.text.before(end, lines, making);
 		}
 	}
 
@@ -762,15 +793,92 @@ class Canvas {
 		);
 	}
 
+	/** The arrows a statement draws, in the order Mermaid reads them. */
+	arrowsIn(statement: Statement): Array<ArrowRef> {
+		return statement.kind === "close"
+			? []
+			: statement.declares.flatMap((part) =>
+					part.kind === "arrow" ? [{ from: part.from, to: part.to, nth: part.nth }] : [],
+				);
+	}
+
+	/** Where a statement names each box and draws each arrow, or a refusal where its writer can't tell. */
+	piecesOf(statement: Statement): Pieces {
+		const pieces = this.writer.pieces(this.text.textOf(statement));
+
+		if (pieces === undefined || pieces.arrows.length !== this.arrowsIn(statement).length) {
+			return refuse(
+				`The line \`${said(this.text.textOf(statement))}\` can't be changed on the drawing: edit it in the source.`,
+			);
+		}
+
+		return pieces;
+	}
+
+	/** Whether a box's text where a statement names it carries more than its id: an outline, a label, a class. */
+	carries(text: string, node: NodePiece): boolean {
+		const written = text.slice(node.span.from, node.span.to);
+
+		if (written === node.id) {
+			return false;
+		}
+
+		try {
+			return written !== this.writer.end(node.id);
+		} catch {
+			return true;
+		}
+	}
+
 	/**
-	 * A statement printed again, plainly, as what it declares less what an edit took away (spec §4.4):
-	 * the boxes it gives a label, a box nothing else would declare, then its arrows, a line each.
+	 * An arrow of a statement as a line of its own, from its own text there (spec §4.4): its link as
+	 * written (its line, its length, its label, its edge id where the link gives it this arrow), and
+	 * each end as `end` gives it. An arrow that changed (its label, its line, its heads) is edited in
+	 * that line by its writer, so the rest stays as written.
+	 */
+	arrowLine(
+		text: string,
+		piece: ArrowPiece,
+		was: Arrow,
+		now: Arrow,
+		end: (at: number, id: string) => string,
+	): string {
+		const link =
+			piece.otherId === undefined
+				? text.slice(piece.link.from, piece.link.to)
+				: `${text.slice(piece.link.from, piece.otherId.from)}${text.slice(piece.otherId.to, piece.link.to)}`;
+
+		const line = `${end(piece.from, now.from)}${link}${end(piece.to, now.to)}${text.slice(piece.tail.from, piece.tail.to)}`;
+
+		if (was.label === now.label && was.kind === now.kind && was.stroke === now.stroke) {
+			return line;
+		}
+
+		const moved: Arrow = { ...was, from: now.from, to: now.to, nth: 0 };
+
+		return (
+			this.writer.editStatement(
+				line,
+				{ kind: "arrow", arrow: moved, index: 0 },
+				{ kind: "arrow", arrow: { ...now, nth: 0 }, index: 0 },
+			) ??
+			refuse(`The arrow from ${now.from} to ${now.to} can't be changed that way on the drawing.`)
+		);
+	}
+
+	/**
+	 * A statement printed again, plainly, as what it declares less what an edit took away (spec §4.4),
+	 * each kept box and arrow from its own text in the source, never from the model: an arrow a line,
+	 * each box's text where it was named (its outline, label, classes and properties) the first time
+	 * it is printed, and a box no kept arrow names on a line of its own where its text there carries
+	 * more than its id, or nothing else declares it. `keepArrow` gives each arrow as it is after the
+	 * edit (its label, or its ends, changed), or undefined where it goes. Its lines are in the order
+	 * the statement had them, and it says which arrows they draw, in order.
 	 */
 	reprint(
 		statement: Statement,
 		keepBox: (id: string) => boolean,
-		arrow: (ref: ArrowRef) => Arrow | undefined,
-		boxOf: (id: string) => Box = (id) => this.box(id),
+		keepArrow: (ref: ArrowRef) => Arrow | undefined,
 		/**
 		 * Every statement the edit rewrites or takes away, and the boxes a rewritten one keeps already:
 		 * a box none of the others declares is kept once, by the first that declared it.
@@ -779,73 +887,110 @@ class Canvas {
 			affected: [statement],
 			kept: new Set(),
 		},
-	): string | undefined {
+	): { readonly text: string; readonly arrows: ReadonlyArray<ArrowRef> } | undefined {
 		const text = this.text.textOf(statement);
 		const indent = this.text.indentOf(statement);
+		const pieces = this.piecesOf(statement);
+		const refs = this.arrowsIn(statement);
+		const printed = new Set<number>();
+		const named = new Set<string>();
+		const lines: Array<{ readonly at: number; readonly line: string }> = [];
+		const arrows: Array<ArrowRef> = [];
 
-		const arrows = statement.declares.flatMap((part) => {
-			const found = part.kind === "arrow" ? arrow(part) : undefined;
+		// An end as the line names it: the box's whole text there, the first time it is printed.
+		const end = (at: number, id: string): string => {
+			named.add(id);
 
-			return found === undefined ? [] : [found];
-		});
+			if (pieces.nodes[at]?.id === id && !printed.has(at)) {
+				printed.add(at);
 
-		const ends = new Set(arrows.flatMap((each) => [each.from, each.to]));
+				const node = pieces.nodes[at];
 
-		const boxes = statement.declares.flatMap((part) => {
-			if (part.kind !== "box" || !keepBox(part.id)) {
-				return [];
+				return node === undefined ? this.writer.end(id) : text.slice(node.span.from, node.span.to);
 			}
 
-			const box = boxOf(part.id);
+			return this.writer.end(id);
+		};
 
-			if (this.writer.labels(text, part.id)) {
-				return [this.writeBare(box, true)];
+		for (const [index, piece] of pieces.arrows.entries()) {
+			const ref = refs[index];
+			const now = ref === undefined ? undefined : keepArrow(ref);
+
+			if (ref === undefined || now === undefined) {
+				continue;
 			}
+
+			lines.push({
+				at: piece.link.from,
+				line: this.arrowLine(text, piece, this.arrow(ref), now, end),
+			});
+			arrows.push(ref);
+		}
+
+		for (const [at, node] of pieces.nodes.entries()) {
+			if (
+				printed.has(at) ||
+				!keepBox(node.id) ||
+				!declaring(statement, { kind: "box", id: node.id })
+			) {
+				continue;
+			}
+
+			const carries = this.carries(text, node);
 
 			if (
-				ends.has(part.id) ||
-				this.declaredElsewhere(part.id, context.affected) ||
-				context.kept.has(part.id)
+				carries ||
+				!(
+					named.has(node.id) ||
+					this.declaredElsewhere(node.id, context.affected) ||
+					context.kept.has(node.id)
+				)
 			) {
-				return [];
-			}
-
-			context.kept.add(part.id);
-
-			return [this.writeBare(box, false)];
-		});
-
-		const lines = [
-			...boxes,
-			...arrows.map((each) => this.writer.writeStatement({ kind: "arrow", arrow: each }, "")),
-		];
-
-		return lines.length === 0
-			? undefined
-			: lines.map((line, index) => (index === 0 ? line : `${indent}${line}`)).join(this.text.eol);
-	}
-
-	/**
-	 * A box written as a statement of its own, with no indent: with its label where `labelled`, else
-	 * as a mention of it. Members and attributes are other statements', so they are left out.
-	 */
-	writeBare(box: Box, labelled: boolean): string {
-		const plain = { ...box, lines: this.type === "c4" ? box.lines : [] };
-
-		if (!labelled) {
-			const mention = this.writer.mention(box.id);
-
-			if (mention !== undefined) {
-				return mention;
+				printed.add(at);
+				named.add(node.id);
+				context.kept.add(node.id);
+				lines.push({
+					at: node.span.from,
+					line: this.writer.alone(text.slice(node.span.from, node.span.to)),
+				});
 			}
 		}
 
-		return this.writer.writeStatement(
-			{ kind: "box", box: labelled ? plain : { ...plain, name: box.id } },
-			"",
-		);
+		if (lines.length === 0) {
+			return undefined;
+		}
+
+		return {
+			text: [...lines]
+				.sort((a, b) => a.at - b.at)
+				.map(({ line }, index) => (index === 0 ? line : `${indent}${line}`))
+				.join(this.text.eol),
+			arrows,
+		};
+	}
+
+	/** An arrow's end: a box, or a group where the type draws an arrow to one; else a refusal. */
+	arrowEnd(id: string): void {
+		if (id === "[*]" && this.type === "stateDiagram") {
+			return;
+		}
+
+		if (this.model.boxes.some((box) => box.id === id)) {
+			return;
+		}
+
+		const group = this.model.groups.find((each) => each.id === id);
+
+		if (group !== undefined && GROUP_ENDS.has(this.type) && !REGION.test(group.id)) {
+			return;
+		}
+
+		refuse(`No box ${id}.`);
 	}
 }
+
+/** The types whose arrows may join a group: a flowchart's subgraph, a state diagram's composite state. */
+const GROUP_ENDS = new Set(["flowchart-v2", "flowchart-elk", "swimlane", "stateDiagram"]);
 
 /** The c4 macros and other statements that name a box without declaring one, by type. */
 const NAMING = new Map<string, ReadonlyArray<RegExp>>([
@@ -956,26 +1101,106 @@ const namingEdits = (canvas: Canvas, ids: ReadonlySet<string>): void => {
 	}
 };
 
-/** A flowchart's `linkStyle` lines, renumbered once the arrows at `gone` (by their place) are taken away. */
-const renumberLinks = (canvas: Canvas, gone: ReadonlySet<number>): void => {
-	if (!FLOWCHARTS.has(canvas.type) || gone.size === 0) {
+const sameArrow = (a: ArrowRef, b: ArrowRef): boolean =>
+	a.from === b.from && a.to === b.to && a.nth === b.nth;
+
+/** Two sort keys compared a part at a time, the first that differs deciding. */
+const byKey = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): number => {
+	for (const [index, value] of a.entries()) {
+		const other = b[index] ?? 0;
+
+		if (value !== other) {
+			return value - other;
+		}
+	}
+
+	return 0;
+};
+
+/**
+ * Every arrow the source drew before the edit, in the order it draws them after it, as `linkStyle`
+ * numbers them: an arrow where a statement no change touches has it, or where a change puts the text
+ * that draws it (a statement moved, or printed again). One no change puts back is gone.
+ */
+const arrowsAfter = (canvas: Canvas): Array<ArrowRef> => {
+	const { made } = canvas.text;
+	const placed: Array<{ readonly key: ReadonlyArray<number>; readonly ref: ArrowRef }> = [];
+
+	for (const statement of canvas.statements) {
+		const refs = canvas.arrowsIn(statement);
+
+		if (refs.length === 0) {
+			continue;
+		}
+
+		const covering = made.find(
+			(each) => each.from !== each.to && each.from <= statement.from && statement.to <= each.to,
+		);
+
+		// Untouched, or rewritten in place with what it drew: its arrows stay where it is.
+		if (
+			covering === undefined ||
+			(covering.arrows === undefined &&
+				covering.from === statement.from &&
+				covering.to === statement.to)
+		) {
+			for (const [index, ref] of refs.entries()) {
+				placed.push({ key: [statement.from, 1, 0, index], ref });
+			}
+		}
+	}
+
+	for (const each of made) {
+		for (const [index, ref] of (each.arrows ?? []).entries()) {
+			placed.push({ key: [each.from, 0, each.order, index], ref });
+		}
+	}
+
+	return placed.sort((a, b) => byKey(a.key, b.key)).map((each) => each.ref);
+};
+
+/**
+ * A flowchart's `linkStyle` lines numbered again once the edit's changes are made (spec §4.3): each
+ * number is its arrow's place in the order the arrows are drawn after the edit, a line loses the
+ * number of an arrow that went, and a line left with none goes.
+ */
+const restyleLinks = (canvas: Canvas): void => {
+	if (!FLOWCHARTS.has(canvas.type)) {
 		return;
 	}
+
+	const before = canvas.arrowOrder();
+	const after = arrowsAfter(canvas);
+	const { made } = canvas.text;
+
+	const placeOf = (number: number): number | undefined => {
+		const ref = before[number];
+		const at = ref === undefined ? -1 : after.findIndex((each) => sameArrow(each, ref));
+
+		return at === -1 ? undefined : at;
+	};
 
 	for (const statement of canvas.statements) {
 		const text = canvas.text.textOf(statement);
 		const found = /^(linkStyle\s+)([\d\s,]+?)(\s+\S)/d.exec(text);
 		const span = found?.indices?.[2];
 
-		if (found === null || span === undefined) {
+		// A line an edit already takes away or rewrites is left to it.
+		if (
+			found === null ||
+			span === undefined ||
+			made.some((each) => each.from < statement.to && statement.from < each.to)
+		) {
 			continue;
 		}
 
 		const numbers = (found[2] ?? "").split(",").map((each) => Number(each.trim()));
 
-		const kept = numbers
-			.filter((each) => !gone.has(each))
-			.map((each) => each - [...gone].filter((at) => at < each).length);
+		const kept = numbers.flatMap((each) => {
+			const at = placeOf(each);
+
+			return at === undefined ? [] : [at];
+		});
 
 		if (kept.length === 0) {
 			canvas.text.remove(statement);
@@ -983,6 +1208,38 @@ const renumberLinks = (canvas: Canvas, gone: ReadonlySet<number>): void => {
 			canvas.text.change(statement.from + span[0], statement.from + span[1], kept.join(","));
 		}
 	}
+};
+
+/** An edge's own `e1@{ … }` statements, which go with it: alone, Mermaid reads `e1` as a box. */
+const dropEdgeProperties = (canvas: Canvas, ids: ReadonlySet<string>): void => {
+	if (!FLOWCHARTS.has(canvas.type) || ids.size === 0) {
+		return;
+	}
+
+	for (const statement of canvas.statements) {
+		const edge =
+			statement.declares.length === 0 ? propertiesOf(canvas.text.textOf(statement)) : undefined;
+
+		if (edge !== undefined && ids.has(edge)) {
+			canvas.text.remove(statement);
+		}
+	}
+};
+
+/** The edge ids a statement's link gives the arrows that go. */
+const edgeIdsOf = (
+	canvas: Canvas,
+	statement: Statement,
+	going: (ref: ArrowRef) => boolean,
+): Array<string> => {
+	const pieces = canvas.writer.pieces(canvas.text.textOf(statement));
+	const refs = canvas.arrowsIn(statement);
+
+	return (pieces?.arrows ?? []).flatMap((piece, index) => {
+		const ref = refs[index];
+
+		return ref !== undefined && going(ref) && piece.id !== undefined ? [piece.id.name] : [];
+	});
 };
 
 /** A flowchart's subgraphs, in the order their blocks end, as Mermaid numbers `subGraphN`. */
@@ -1032,7 +1289,33 @@ const keepSubgraphIds = (
 	}
 };
 
-const addBox = (canvas: Canvas, box: NewBox, id: string): void => {
+/**
+ * A flowchart box's copy from its own text, with a new id: where a statement names it with more than
+ * its id (its outline, label, `:::name` and `@{…}`), the last such text, as Mermaid draws the last.
+ * Undefined where none does, or for another type, whose writer prints the copy.
+ */
+const copyOf = (canvas: Canvas, id: string, to: string): string | undefined => {
+	if (!FLOWCHARTS.has(canvas.type)) {
+		return undefined;
+	}
+
+	const texts = statementsOf(canvas.text.map, { kind: "box", id }).flatMap((statement) => {
+		const text = canvas.text.textOf(statement);
+		const pieces = statement.kind === "close" ? undefined : canvas.writer.pieces(text);
+
+		return (pieces?.nodes ?? []).flatMap((node) =>
+			node.id === id && canvas.carries(text, node)
+				? [text.slice(node.span.from, node.span.to)]
+				: [],
+		);
+	});
+
+	const last = texts.at(-1);
+
+	return last === undefined ? undefined : `${canvas.writer.end(to)}${last.slice(id.length)}`;
+};
+
+const addBox = (canvas: Canvas, box: NewBox, id: string, copy?: string): void => {
 	const made: Box = { ...box, id };
 
 	if (
@@ -1046,7 +1329,9 @@ const addBox = (canvas: Canvas, box: NewBox, id: string): void => {
 		canvas.type === "architecture" ? { open: null } : canvas.containerOf(made.group);
 
 	canvas.putBox(container, (indent) =>
-		canvas.writer.writeStatement({ kind: "box", box: made }, indent),
+		copy === undefined
+			? canvas.writer.writeStatement({ kind: "box", box: made }, indent)
+			: `${indent}${copy}`,
 	);
 };
 
@@ -1119,26 +1404,16 @@ const removeBlock = (canvas: Canvas, open: Statement): void => {
 	text.change(start, newline === -1 ? text.source.length : newline + 1, "");
 };
 
-const deleteBox = (canvas: Canvas, id: string): Set<number> => {
-	const order = canvas.arrowOrder();
-	const gone = new Set<number>();
-
-	order.forEach((ref, at) => {
-		if (ref.from === id || ref.to === id) {
-			gone.add(at);
-		}
-	});
+const deleteBox = (canvas: Canvas, id: string): void => {
+	const touches = (ref: ArrowRef) => ref.from === id || ref.to === id;
 
 	const keepArrow = (ref: ArrowRef) =>
-		ref.from === id || ref.to === id
-			? undefined
-			: canvas.model.arrows.find(
-					(each) => each.from === ref.from && each.to === ref.to && each.nth === ref.nth,
-				);
+		touches(ref) ? undefined : canvas.model.arrows.find((each) => sameArrow(each, ref));
 
 	const removed: Array<Statement> = [];
 	const affected = statementsWith(canvas, id);
 	const context = { affected, kept: new Set<string>() };
+	const edges = new Set<string>();
 
 	for (const statement of affected) {
 		if (removed.some((each) => each.from <= statement.from && statement.to <= each.to)) {
@@ -1158,6 +1433,10 @@ const deleteBox = (canvas: Canvas, id: string): Set<number> => {
 			continue;
 		}
 
+		for (const edge of edgeIdsOf(canvas, statement, touches)) {
+			edges.add(edge);
+		}
+
 		const others = statement.declares.filter(
 			(part) =>
 				!(part.kind === "box" && part.id === id) &&
@@ -1170,12 +1449,12 @@ const deleteBox = (canvas: Canvas, id: string): Set<number> => {
 			continue;
 		}
 
-		const printed = canvas.reprint(statement, (each) => each !== id, keepArrow, undefined, context);
+		const printed = canvas.reprint(statement, (each) => each !== id, keepArrow, context);
 
 		if (printed === undefined) {
 			canvas.text.remove(statement);
 		} else {
-			canvas.text.replace(statement, printed);
+			canvas.text.replace(statement, printed.text, printed.arrows);
 		}
 	}
 
@@ -1187,18 +1466,11 @@ const deleteBox = (canvas: Canvas, id: string): Set<number> => {
 	}
 
 	namingEdits(canvas, new Set([id]));
-
-	return gone;
+	dropEdgeProperties(canvas, edges);
 };
 
-const deleteArrow = (canvas: Canvas, ref: ArrowRef): Set<number> => {
+const deleteArrow = (canvas: Canvas, ref: ArrowRef): void => {
 	canvas.arrow(ref);
-
-	const order = canvas.arrowOrder();
-
-	const at = order.findIndex(
-		(each) => each.from === ref.from && each.to === ref.to && each.nth === ref.nth,
-	);
 
 	const [statement] = statementsOf(canvas.text.map, { kind: "arrow", ...ref });
 
@@ -1206,23 +1478,23 @@ const deleteArrow = (canvas: Canvas, ref: ArrowRef): Set<number> => {
 		return refuse(`No statement draws the arrow from ${ref.from} to ${ref.to}.`);
 	}
 
+	const going = (each: ArrowRef) => sameArrow(each, ref);
+
 	const printed = canvas.reprint(
 		statement,
 		() => true,
 		(each) =>
-			each.from === ref.from && each.to === ref.to && each.nth === ref.nth
-				? undefined
-				: canvas.model.arrows.find(
-						(arrow) => arrow.from === each.from && arrow.to === each.to && arrow.nth === each.nth,
-					),
+			going(each) ? undefined : canvas.model.arrows.find((arrow) => sameArrow(arrow, each)),
 	);
 
 	// What is left is only boxes declared elsewhere too: the statement goes.
 	if (printed === undefined) {
 		canvas.text.remove(statement);
 	} else {
-		canvas.text.replace(statement, printed);
+		canvas.text.replace(statement, printed.text, printed.arrows);
 	}
+
+	dropEdgeProperties(canvas, new Set(edgeIdsOf(canvas, statement, going)));
 
 	// A c4 relation's style goes with the last relation between its ends.
 	if (
@@ -1241,32 +1513,25 @@ const deleteArrow = (canvas: Canvas, ref: ArrowRef): Set<number> => {
 			}
 		}
 	}
-
-	return at === -1 ? new Set() : new Set([at]);
 };
 
-const connect = (canvas: Canvas, arrow: Arrow, replacing?: ArrowRef): void => {
-	// A c4 diagram keeps one relation between two elements, the last a source gives.
+/** A c4 diagram keeps one relation between two elements, the last a source gives. */
+const oneRelation = (canvas: Canvas, from: string, to: string, replacing?: ArrowRef): void => {
 	if (
 		canvas.type === "c4" &&
 		canvas.model.arrows.some(
 			(each) =>
-				each.from === arrow.from &&
-				each.to === arrow.to &&
-				!(
-					replacing !== undefined &&
-					each.from === replacing.from &&
-					each.to === replacing.to &&
-					each.nth === replacing.nth
-				),
+				each.from === from &&
+				each.to === to &&
+				!(replacing !== undefined && sameArrow(each, replacing)),
 		)
 	) {
-		return refuse("A c4 diagram draws one relation between two elements: change the one there.");
+		refuse("A c4 diagram draws one relation between two elements: change the one there.");
 	}
+};
 
-	const written = (indent: string) =>
-		canvas.writer.writeStatement({ kind: "arrow", arrow }, indent);
-
+/** Where a new arrow goes: after the last arrow, at the top of the diagram (spec §4.3). */
+const putArrow = (canvas: Canvas, line: (indent: string) => string, making: Making = {}): void => {
 	const last = canvas.statements
 		.filter((each) => each.kind !== "close" && each.declares.some((part) => part.kind === "arrow"))
 		.at(-1);
@@ -1275,14 +1540,178 @@ const connect = (canvas: Canvas, arrow: Arrow, replacing?: ArrowRef): void => {
 	// no arrow's number moves.
 	if (last !== undefined) {
 		const top = canvas.outermost(last);
-		const anchor = canvas.endOf(top);
 
-		canvas.text.after(anchor, written(canvas.text.indentOf(top)));
+		canvas.text.after(canvas.endOf(top), line(canvas.text.indentOf(top)), making);
 
 		return;
 	}
 
-	canvas.text.end(written(canvas.indentIn({ open: null })));
+	canvas.text.end(line(canvas.indentIn({ open: null })), making);
+};
+
+const connect = (canvas: Canvas, arrow: Arrow): void => {
+	oneRelation(canvas, arrow.from, arrow.to);
+	putArrow(canvas, (indent) => canvas.writer.writeStatement({ kind: "arrow", arrow }, indent));
+};
+
+/**
+ * Whether a box may be an arrow's end in a statement where it is: at the top, or in a block of the
+ * group the box is in. Elsewhere, Mermaid would move the box into the statement's group (a
+ * flowchart's subgraph and a state's composite take what their blocks name), and a group named in
+ * a block would be put in it. A c4 or architecture diagram's groups take nothing by a mention.
+ */
+const fits = (canvas: Canvas, statement: Statement, id: string): boolean => {
+	if (statement.parent === null || canvas.type === "c4" || canvas.type === "architecture") {
+		return true;
+	}
+
+	if (id === "[*]") {
+		return true;
+	}
+
+	const box = canvas.model.boxes.find((each) => each.id === id);
+	const place = canvas.placeOf(statement);
+	const open = place.open === null ? undefined : canvas.statements[place.open];
+	const group = open?.declares.find((part) => part.kind === "group")?.id;
+
+	const here =
+		group === undefined
+			? undefined
+			: place.region === undefined
+				? group
+				: `${group.replace(REGION, "$1")}/region-${place.region}`;
+
+	return box !== undefined && box.group === here;
+};
+
+/**
+ * An arrow's end dragged to another box (spec §4.3, ruling U6-R2). Where its statement draws only
+ * it, the two ends change in place, so its number, its `linkStyle`, its edge id, its label, its
+ * line, a c4 relation's technology and the rest stay as written; the box it no longer names keeps a
+ * line of its own where its text there carried more than its id, or nothing else declares it.
+ * Where the statement draws more (a chain, an `&` list), the statement is printed again in place,
+ * this arrow with its new ends on a line of its own where it was. Where a new end, named in the
+ * statement's block, would move into that block's group, the arrow leaves its statement and goes
+ * last, at the top, as a new arrow does, from its own text.
+ */
+const reconnect = (canvas: Canvas, ref: ArrowRef, from: string, to: string): void => {
+	const arrow = canvas.arrow(ref);
+
+	oneRelation(canvas, from, to, ref);
+
+	const [statement] = statementsOf(canvas.text.map, { kind: "arrow", ...ref });
+
+	if (statement === undefined) {
+		return refuse(`No statement draws the arrow from ${ref.from} to ${ref.to}.`);
+	}
+
+	const moved: Arrow = { ...arrow, from, to };
+	const text = canvas.text.textOf(statement);
+	const pieces = canvas.piecesOf(statement);
+	const piece = pieces.arrows[canvas.arrowsIn(statement).findIndex((each) => sameArrow(each, ref))];
+
+	if (piece === undefined) {
+		return refuse(`The arrow from ${ref.from} to ${ref.to} can't move on the drawing.`);
+	}
+
+	const others = (each: ArrowRef) => canvas.model.arrows.find((found) => sameArrow(found, each));
+
+	const stays = [from, to].every(
+		(id, index) => id === [arrow.from, arrow.to][index] || fits(canvas, statement, id),
+	);
+
+	if (!stays) {
+		const printed = canvas.reprint(
+			statement,
+			() => true,
+			(each) => (sameArrow(each, ref) ? undefined : others(each)),
+		);
+
+		if (printed === undefined) {
+			canvas.text.remove(statement);
+		} else {
+			canvas.text.replace(statement, printed.text, printed.arrows);
+		}
+
+		const line = canvas.arrowLine(text, piece, arrow, moved, (_at, id) => canvas.writer.end(id));
+
+		putArrow(canvas, (indent) => `${indent}${line}`, { arrows: [ref] });
+	} else if (canvas.arrowsIn(statement).length > 1) {
+		const printed = canvas.reprint(
+			statement,
+			() => true,
+			(each) => (sameArrow(each, ref) ? moved : others(each)),
+		);
+
+		if (printed === undefined) {
+			return refuse(`The arrow from ${ref.from} to ${ref.to} can't move on the drawing.`);
+		}
+
+		canvas.text.replace(statement, printed.text, printed.arrows);
+	} else {
+		const ends = [
+			[piece.from, arrow.from, from],
+			[piece.to, arrow.to, to],
+		] as const;
+
+		const changed = ends.filter(([, was, now]) => was !== now);
+		const replaced = new Set(changed.map(([at]) => at));
+
+		const lones = changed.flatMap(([at, was]) => {
+			const node = pieces.nodes[at];
+
+			if (node === undefined || !declaring(statement, { kind: "box", id: was })) {
+				return [];
+			}
+
+			// The box stays named here where another end still names it.
+			const still = pieces.nodes.some((each, index) => each.id === was && !replaced.has(index));
+
+			return canvas.carries(text, node) || (!still && !canvas.declaredElsewhere(was, [statement]))
+				? [canvas.writer.alone(text.slice(node.span.from, node.span.to))]
+				: [];
+		});
+
+		const edited = splice(
+			text,
+			changed.flatMap(([at, , now]) => {
+				const node = pieces.nodes[at];
+
+				return node === undefined ? [] : [{ ...node.span, text: canvas.writer.end(now) }];
+			}),
+		);
+
+		canvas.text.replace(
+			statement,
+			[edited, ...lones].join(`${canvas.text.eol}${canvas.text.indentOf(statement)}`),
+		);
+	}
+
+	// A c4 relation's style follows it to its new ends.
+	if (canvas.type === "c4") {
+		for (const each of canvas.statements) {
+			const body = canvas.text.textOf(each);
+			const rel = /^UpdateRelStyle\s*\(\s*([^,\s)]+)\s*,\s*([^,\s)]+)/d.exec(body);
+			const first = rel?.indices?.[1];
+			const second = rel?.indices?.[2];
+
+			if (
+				rel !== null &&
+				first !== undefined &&
+				second !== undefined &&
+				rel[1] === arrow.from &&
+				rel[2] === arrow.to
+			) {
+				canvas.text.replace(
+					each,
+					splice(body, [
+						{ from: first[0], to: first[1], text: canvas.writer.end(from) },
+						{ from: second[0], to: second[1], text: canvas.writer.end(to) },
+					]),
+				);
+			}
+		}
+	}
 };
 
 const relabelArrow = (canvas: Canvas, ref: ArrowRef, label: string | undefined): void => {
@@ -1314,18 +1743,14 @@ const relabelArrow = (canvas: Canvas, ref: ArrowRef, label: string | undefined):
 		statement,
 		() => true,
 		(each) =>
-			each.from === ref.from && each.to === ref.to && each.nth === ref.nth
-				? after
-				: canvas.model.arrows.find(
-						(found) => found.from === each.from && found.to === each.to && found.nth === each.nth,
-					),
+			sameArrow(each, ref) ? after : canvas.model.arrows.find((found) => sameArrow(found, each)),
 	);
 
 	if (printed === undefined) {
 		return refuse(`The arrow from ${ref.from} to ${ref.to} can't be relabelled on the drawing.`);
 	}
 
-	canvas.text.replace(statement, printed);
+	canvas.text.replace(statement, printed.text, printed.arrows);
 };
 
 /** Where a moved statement goes out of its block: after the block it was in, at the top of the diagram. */
@@ -1355,10 +1780,17 @@ const moveOut = (canvas: Canvas, statement: Statement, to: Container): void => {
 		)
 		.join("\n");
 
+	// The arrows it draws go with it, in order: its own, and those of its block.
+	const last = canvas.endOf(statement);
+
+	const arrows = canvas.statements
+		.filter((each) => each.from >= statement.from && each.to <= last.to)
+		.flatMap((each) => canvas.arrowsIn(each));
+
 	if (to.open === null) {
-		canvas.text.after(canvas.endOf(canvas.outermost(statement)), lines);
+		canvas.text.after(canvas.endOf(canvas.outermost(statement)), lines, { arrows });
 	} else {
-		canvas.putAtEnd(to, lines);
+		canvas.putAtEnd(to, lines, { arrows });
 	}
 };
 
@@ -1485,12 +1917,32 @@ const regroup = (canvas: Canvas, id: string, group: string | undefined): void =>
  * A new group's id. A class diagram's namespace shows its id, so it is the name where Mermaid reads
  * the name as one and it is free; any other group's id is its name's slug, as a box's is.
  */
-export const groupId = (type: string, model: CanvasModel, source: string, name: string): string => {
+export const groupId = (
+	type: string,
+	model: CanvasModel,
+	source: string,
+	name: string,
+	parent?: string,
+): string => {
 	const taken = canvasIds(model);
 
-	return type === "classDiagram" && /^[A-Za-z_]\w*$/.test(name) && !taken.includes(name)
-		? name
-		: newId(name, type, taken, source);
+	if (type !== "classDiagram") {
+		return newId(name, type, taken, source);
+	}
+
+	// A namespace in another is named by its path: `Billing.Retries`.
+	const within = parent === undefined ? "" : `${parent}.`;
+
+	if (/^[A-Za-z_]\w*$/.test(name) && !taken.includes(`${within}${name}`)) {
+		return `${within}${name}`;
+	}
+
+	return `${within}${newId(
+		name,
+		type,
+		taken.flatMap((id) => (id.startsWith(within) ? [id.slice(within.length)] : [])),
+		source,
+	)}`;
 };
 
 /** A new group's block round boxes that share a group, after the last statement of the group it is in. */
@@ -1507,17 +1959,13 @@ const groupBoxes = (canvas: Canvas, ids: ReadonlyArray<string>, name: string): s
 	}
 
 	const [parent] = parents;
+	const id = groupId(canvas.type, canvas.model, canvas.text.source, name, parent);
 
-	if (parent !== undefined && REGION.test(parent)) {
-		return refuse("A state's region can't hold a group of its own on the drawing.");
-	}
-
-	if (canvas.type === "classDiagram" && parent !== undefined) {
-		return refuse("A class diagram's namespace can't hold another.");
-	}
-
-	const id = groupId(canvas.type, canvas.model, canvas.text.source, name);
-	const group: Group = parent === undefined ? { id, name } : { id, name, parent };
+	// A class namespace's own name is the last part of its id (`Billing.Retries`).
+	const group: Group =
+		parent === undefined
+			? { id, name: canvas.type === "classDiagram" ? id : name }
+			: { id, name: canvas.type === "classDiagram" ? id.slice(parent.length + 1) : name, parent };
 
 	if (canvas.type === "architecture") {
 		const lastGroup = canvas.statements
@@ -1563,7 +2011,11 @@ const groupBoxes = (canvas: Canvas, ids: ReadonlyArray<string>, name: string): s
 		return id;
 	}
 
-	const container = canvas.containerOf(parent);
+	// A class namespace in another is a block of its own at the top, named by its whole id
+	// (`namespace Billing.Retries`): Mermaid keeps a class in the last namespace that names it, and
+	// a namespace written inside another doesn't take the classes the outer one names.
+	const container = canvas.type === "classDiagram" ? { open: null } : canvas.containerOf(parent);
+
 	const indent = canvas.indentIn(container);
 	let inside: Array<string>;
 
@@ -1616,6 +2068,13 @@ const ungroup = (canvas: Canvas, id: string): void => {
 
 	if (canvas.model.arrows.some((arrow) => arrow.from === id || arrow.to === id)) {
 		return refuse(`Arrows join ${said(group.name)}, so it keeps its frame.`);
+	}
+
+	// Mermaid names a class namespace in another by its path (`Billing.Retries`), which keeps it there.
+	if (canvas.type === "classDiagram" && canvas.model.groups.some((each) => each.parent === id)) {
+		return refuse(
+			`${said(group.name)} holds another namespace, which Mermaid names by its path through it: ungroup that one first.`,
+		);
 	}
 
 	if (canvas.type === "architecture") {
@@ -1685,6 +2144,19 @@ const ungroup = (canvas: Canvas, id: string): void => {
 		return refuse(`The group ${id} is a box's block.`);
 	}
 
+	// A box another block names too would go to that block's group once this one's lines go.
+	for (const box of canvas.model.boxes.filter((each) => each.group === id)) {
+		const elsewhere = statementsOf(canvas.text.map, { kind: "box", id: box.id }).some(
+			(each) => each.kind !== "close" && each.parent !== null && each.parent !== open,
+		);
+
+		if (elsewhere) {
+			return refuse(
+				`${said(box.name)} is named in another group's block too, which it would move to: move it out first.`,
+			);
+		}
+	}
+
 	const before = subgraphOrder(canvas);
 
 	keepSubgraphIds(
@@ -1694,6 +2166,13 @@ const ungroup = (canvas: Canvas, id: string): void => {
 	);
 	canvas.text.remove(opening);
 	canvas.text.remove(close);
+
+	// The block's own direction goes with it.
+	for (const statement of canvas.inside({ open })) {
+		if (/^direction\s/.test(canvas.text.textOf(statement))) {
+			canvas.text.remove(statement);
+		}
+	}
 };
 
 const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): void => {
@@ -1760,11 +2239,9 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 
 		const indent = canvas.text.indentOf(anchor);
 
+		// Each line as the state writer prints a description, which refuses a line break.
 		const written = [...(named === undefined ? [box.name] : []), ...lines]
-			.map(
-				(line) =>
-					`${indent}${id} : ${line.replaceAll(/[#;]/g, (each) => (each === "#" ? "#35;" : "#59;"))}`,
-			)
+			.map((line) => `${indent}${descriptionLine(id, line)}`)
 			.join(canvas.text.eol);
 
 		canvas.text.after(canvas.endOf(anchor), written);
@@ -1781,6 +2258,16 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 
 	const kept: Box = now;
 
+	// Its lines as the writer prints them, a step in from `indent`: a class's annotation then its
+	// members, an entity's attributes (the writer's block, less its head and its close).
+	const body = (indent: string): Array<string> => {
+		const printed = canvas.writer
+			.writeStatement({ kind: "box", box: { ...kept, name: kept.id } }, indent)
+			.split("\n");
+
+		return printed.length > 2 ? printed.slice(1, -1) : [];
+	};
+
 	if (block !== undefined) {
 		const close = canvas.closeOf(canvas.indexOf(block));
 
@@ -1788,15 +2275,28 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 			return refuse(`The block of ${id} has no end.`);
 		}
 
-		// The block is printed as the writer prints a box, at its indent, in place of the one there.
-		const head = canvas.labelling(id).includes(block) ? kept : { ...kept, name: kept.id };
+		// The block's head stays as written (its label, its generics, its `:::name`), and what is in it
+		// is printed anew: its annotations as they are, then its lines.
+		const indent = canvas.text.indentOf(block);
 
-		const printed = canvas.writer.writeStatement(
-			{ kind: "box", box: head },
-			canvas.text.indentOf(block),
+		const annotations = canvas.statements.filter(
+			(each) => each.parent === canvas.indexOf(block) && /^<<.*>>$/.test(canvas.text.textOf(each)),
 		);
 
-		canvas.text.change(block.from, close.to, printed.slice(canvas.text.indentOf(block).length));
+		const inner = [
+			...annotations.map((each) => `${canvas.text.indentOf(each)}${canvas.text.textOf(each)}`),
+			...body(indent).filter((line) => annotations.length === 0 || !/^\s*<<.*>>$/.test(line)),
+		];
+
+		const head = canvas.text.textOf(block);
+
+		canvas.text.change(
+			block.from,
+			close.to,
+			inner.length === 0
+				? head.replace(/\s*\{$/, "")
+				: [head, ...inner, `${indent}${canvas.text.textOf(close)}`].join(canvas.text.eol),
+		);
 
 		return;
 	}
@@ -1805,7 +2305,7 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 		return;
 	}
 
-	// No block: one is printed after its last declaration of its own, or as a new box statement.
+	// No block: one is added to its last declaration of its own, as written, or a new box statement.
 	const plain = declared.filter(
 		(each) =>
 			each.declares.every((part) => part.kind === "box" && part.id === id) && !own.includes(each),
@@ -1813,18 +2313,16 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 
 	const anchor = plain.at(-1);
 
-	const head =
-		anchor !== undefined && canvas.labelling(id).includes(anchor)
-			? kept
-			: { ...kept, name: kept.id };
-
 	if (anchor !== undefined) {
-		canvas.text.replace(
-			anchor,
-			canvas.writer
-				.writeStatement({ kind: "box", box: head }, canvas.text.indentOf(anchor))
-				.slice(canvas.text.indentOf(anchor).length),
-		);
+		const indent = canvas.text.indentOf(anchor);
+		const inner = body(indent);
+
+		if (inner.length > 0) {
+			canvas.text.replace(
+				anchor,
+				[`${canvas.text.textOf(anchor)} {`, ...inner, `${indent}}`].join(canvas.text.eol),
+			);
+		}
 
 		return;
 	}
@@ -1934,7 +2432,7 @@ const patchCanvas = (
 			const id = newBoxId(text.source, model, box.name);
 			const at = diagramPositions(text.source).get(edit.id) ?? drawn?.get(edit.id);
 
-			addBox(canvas, copy, id);
+			addBox(canvas, copy, id, copyOf(canvas, edit.id, id));
 			boxes = [...boxes, id];
 
 			if (at !== undefined) {
@@ -1959,7 +2457,7 @@ const patchCanvas = (
 		case "delete-box": {
 			const box = canvas.box(edit.id);
 
-			renumberLinks(canvas, deleteBox(canvas, edit.id));
+			deleteBox(canvas, edit.id);
 			boxes = boxes.filter((id) => id !== edit.id);
 			says = `deleted box ${said(box.name)}`;
 			break;
@@ -2000,8 +2498,8 @@ const patchCanvas = (
 				(each) => each.from === edit.arrow.from && each.to === edit.arrow.to,
 			).length;
 
-			canvas.box(edit.arrow.from === "[*]" ? edit.arrow.to : edit.arrow.from);
-			canvas.box(edit.arrow.to === "[*]" ? edit.arrow.from : edit.arrow.to);
+			canvas.arrowEnd(edit.arrow.from);
+			canvas.arrowEnd(edit.arrow.to);
 			connect(canvas, { ...edit.arrow, nth });
 			says = `connected ${said(nameOf(model, edit.arrow.from))} to ${said(nameOf(model, edit.arrow.to))}`;
 			break;
@@ -2010,23 +2508,14 @@ const patchCanvas = (
 		case "reconnect": {
 			const arrow = canvas.arrow(edit.arrow);
 
-			for (const id of [edit.from, edit.to]) {
-				if (id !== "[*]") {
-					canvas.box(id);
-				}
-			}
+			canvas.arrowEnd(edit.from);
+			canvas.arrowEnd(edit.to);
 
 			if (edit.from === arrow.from && edit.to === arrow.to) {
 				return refuse("The arrow joins those boxes already.");
 			}
 
-			renumberLinks(canvas, deleteArrow(canvas, edit.arrow));
-
-			const nth = model.arrows.filter(
-				(each) => each.from === edit.from && each.to === edit.to,
-			).length;
-
-			connect(canvas, { ...arrow, from: edit.from, to: edit.to, nth }, edit.arrow);
+			reconnect(canvas, edit.arrow, edit.from, edit.to);
 			says = `moved the arrow from ${said(nameOf(model, arrow.from))} to join ${said(nameOf(model, edit.from))} to ${said(nameOf(model, edit.to))}`;
 			break;
 		}
@@ -2036,7 +2525,7 @@ const patchCanvas = (
 			says = `relabelled the arrow from ${said(nameOf(model, edit.arrow.from))} to ${said(nameOf(model, edit.arrow.to))}`;
 			break;
 		case "delete-arrow":
-			renumberLinks(canvas, deleteArrow(canvas, edit.arrow));
+			deleteArrow(canvas, edit.arrow);
 			says = `deleted the arrow from ${said(nameOf(model, edit.arrow.from))} to ${said(nameOf(model, edit.arrow.to))}`;
 			break;
 		case "edit-lines":
@@ -2045,6 +2534,7 @@ const patchCanvas = (
 			break;
 	}
 
+	restyleLinks(canvas);
 	placeEdits(text, boxes, drawn, added);
 
 	return { says, move: false };
@@ -2057,9 +2547,9 @@ const nameOf = (model: CanvasModel, id: string): string =>
 // Sequence.
 // ---------------------------------------------------------------------------------------------
 
-/** The statement that declares a part, the first. */
+/** The statement that declares a part, the first: for a row, a block's `end` too, which is one. */
 const statementOf = (text: Text, part: Part): Statement =>
-	statementsOf(text.map, part).find((each) => each.kind !== "close") ??
+	statementsOf(text.map, part).find((each) => each.kind !== "close" || part.kind === "row") ??
 	refuse(
 		`No statement declares ${part.kind} ${"nth" in part ? part.nth + 1 : "id" in part ? part.id : ""}.`,
 	);
@@ -2133,8 +2623,14 @@ const endsOf = (row: SequenceDeclared): ReadonlyArray<string> => {
 	}
 };
 
-const patchSequence = (text: Text, edit: SequenceEdit): string => {
+/** A sequence edit's changes, and its phrase; `wrote` keeps each statement it writes, with whom it names. */
+const editSequence = (
+	text: Text,
+	edit: SequenceEdit,
+	wrote: (line: string, names: ReadonlyArray<string>) => string,
+): string => {
 	const { model } = edit;
+	const shown = (id: string): string => said(columnName(model, id));
 
 	switch (edit.kind) {
 		case "move-row": {
@@ -2249,9 +2745,9 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 				return refuse(`${ordinal(edit.row)} can't change its ends on the drawing.`);
 			}
 
-			text.replace(statement, edited);
+			text.replace(statement, wrote(edited, [edit.from, edit.to]));
 
-			return `changed ${ordinal(edit.row)} to go from ${said(edit.from)} to ${said(edit.to)}`;
+			return `changed ${ordinal(edit.row)} to go from ${shown(edit.from)} to ${shown(edit.to)}`;
 		}
 
 		case "edit-row": {
@@ -2272,7 +2768,7 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 				return refuse(`${ordinal(edit.row)} can't change its text on the drawing.`);
 			}
 
-			text.replace(statement, edited);
+			text.replace(statement, wrote(edited, endsOf(row)));
 
 			return `edited ${ordinal(edit.row)}`;
 		}
@@ -2296,11 +2792,13 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 				return refuse(`No ${ordinal(edit.at)}.`);
 			}
 
-			putRow(text, model, edit.at - 1, (indent) => writeSequenceStatement(row, indent));
+			putRow(text, model, edit.at - 1, (indent) =>
+				wrote(writeSequenceStatement(row, indent), ends),
+			);
 
 			return row.kind === "message"
-				? `added a message from ${said(row.from)} to ${said(row.to)}`
-				: `added a note over ${ends.map(said).join(" and ")}`;
+				? `added a message from ${shown(row.from)} to ${shown(row.to)}`
+				: `added a note over ${ends.map(shown).join(" and ")}`;
 		}
 
 		case "add-participant": {
@@ -2321,9 +2819,12 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 			);
 
 			text.end(
-				writeSequenceStatement(
-					{ kind: "column", column },
-					indent === undefined ? "  " : text.indentOf(indent),
+				wrote(
+					writeSequenceStatement(
+						{ kind: "column", column },
+						indent === undefined ? "  " : text.indentOf(indent),
+					),
+					[id],
 				),
 			);
 
@@ -2348,7 +2849,7 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 					return refuse(`${said(column.alias ?? column.id)} can't be renamed on the drawing.`);
 				}
 
-				text.replace(statement, edited);
+				text.replace(statement, wrote(edited, [edit.id]));
 			} else {
 				// Named only by its rows: a line of its own gives the name, where it is first named.
 				const firstRow = model.rows.findIndex(
@@ -2367,7 +2868,9 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 				// After it: the participant is first named there still, so the participants keep their order.
 				text.after(
 					at,
-					writeSequenceStatement({ kind: "column", column: renamed }, text.indentOf(at)),
+					wrote(writeSequenceStatement({ kind: "column", column: renamed }, text.indentOf(at)), [
+						edit.id,
+					]),
 				);
 			}
 
@@ -2424,9 +2927,12 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 					(part) => part.kind === "column" && part.id === edit.id,
 				);
 
-				const names = new RegExp(
-					String.raw`^(?:activate|deactivate|destroy)\s+${edit.id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}\s*$`,
-				).test(body);
+				const id = escapedId(edit.id);
+
+				// Its activations and its end, and its links and properties, which alone would make it again.
+				const names =
+					new RegExp(String.raw`^(?:activate|deactivate|destroy)\s+${id}\s*$`).test(body) ||
+					new RegExp(String.raw`^(?:link|links|properties|details)\s+${id}\s*:`).test(body);
 
 				const row = statement.declares.find((part) => part.kind === "row");
 				const read = row?.kind === "row" ? model.rows[row.nth] : undefined;
@@ -2440,6 +2946,157 @@ const patchSequence = (text: Text, edit: SequenceEdit): string => {
 			return `deleted participant ${said(column.alias ?? column.id)}`;
 		}
 	}
+};
+
+/** Whom a part of a sequence names: a participant itself, or a row's participants. */
+const participantsOf = (model: SequenceModel, part: Part): ReadonlyArray<string> => {
+	if (part.kind === "column") {
+		return [part.id];
+	}
+
+	const row = part.kind === "row" ? model.rows[part.nth] : undefined;
+
+	return row === undefined ? [] : endsOf(row);
+};
+
+/** A participant as the drawing shows it: its alias, else its id. */
+const columnName = (model: SequenceModel, id: string): string =>
+	model.columns.find((column) => column.id === id)?.alias ?? id;
+
+/** An id as a pattern matches it, as written. */
+const escapedId = (id: string): string => id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+/** A participant's `link`, `links`, `properties` or `details` line, which names it: Mermaid adds it there. */
+const OWN_LINE = /^(?:link|links|properties|details)\s+(.+?)\s*:/;
+
+/**
+ * The participants a sequence's statements name, in the order Mermaid adds them: where each is first
+ * named, by a `participant` line, a row, or a line of its own. `names` says whom each statement names,
+ * by its text.
+ */
+const columnOrder = (
+	source: string,
+	names: (text: string) => ReadonlyArray<string>,
+): Array<string> => {
+	const order: Array<string> = [];
+
+	for (const statement of cut(source, "sequence")) {
+		for (const id of names(source.slice(statement.from, statement.to))) {
+			if (!order.includes(id)) {
+				order.push(id);
+			}
+		}
+	}
+
+	return order;
+};
+
+/**
+ * A sequence edit, keeping the participants in their order (spec §4.3, ruling U6-R5). Mermaid
+ * orders a participant no line declares by where a row first names it, so an edit that would change
+ * which is named first declares, in their order, every participant no line before the first row
+ * declares, before that row; and only then. A participant made partway down (`create`) can't be
+ * declared before its line: where only it is out of place, the edit is refused.
+ */
+const patchSequence = (text: Text, edit: SequenceEdit): string => {
+	const { model } = edit;
+	const known = new Map<string, ReadonlyArray<string>>();
+
+	for (const statement of text.statements) {
+		const body = text.textOf(statement);
+		const own = OWN_LINE.exec(body)?.[1];
+
+		known.set(body, [
+			...statement.declares.flatMap((part) => participantsOf(model, part)),
+			...(own === undefined ? [] : [own]),
+		]);
+	}
+
+	const wrote = (line: string, names: ReadonlyArray<string>): string => {
+		known.set(line.trimStart(), names);
+
+		return line;
+	};
+
+	const says = editSequence(text, edit, wrote);
+
+	if (edit.kind === "order-columns") {
+		return says;
+	}
+
+	const orderOf = () =>
+		columnOrder(applyChanges(text.source, text.changes()), (body) => known.get(body) ?? []);
+
+	const order = orderOf();
+
+	const expected = [
+		...model.columns.map((column) => column.id).filter((id) => order.includes(id)),
+		...order.filter((id) => !model.columns.some((column) => column.id === id)),
+	];
+
+	if (order.join("\n") === expected.join("\n")) {
+		return says;
+	}
+
+	const first = statementsOf(text.map, { kind: "row", nth: 0 })[0];
+
+	if (first === undefined) {
+		return says;
+	}
+
+	// Who is declared before the first row already, and who is made partway down.
+	const top = new Set<string>();
+	const made = new Set<string>();
+
+	for (const statement of text.statements) {
+		const column = statement.declares.find((part) => part.kind === "column");
+
+		if (column?.kind !== "column") {
+			continue;
+		}
+
+		if (/^create\b/.test(text.textOf(statement))) {
+			made.add(column.id);
+		} else if (statement.from < first.from) {
+			top.add(column.id);
+		}
+	}
+
+	const indent = text.indentOf(first);
+
+	const lines = expected.flatMap((id) =>
+		top.has(id) || made.has(id)
+			? []
+			: [
+					wrote(
+						writeSequenceStatement(
+							{
+								kind: "column",
+								column: model.columns.find((column) => column.id === id) ?? {
+									id,
+									kind: "participant",
+								},
+							},
+							indent,
+						),
+						[id],
+					),
+				],
+	);
+
+	text.before(first, lines.join(text.eol), { first: true });
+
+	const fixed = orderOf();
+
+	if (fixed.join("\n") !== expected.join("\n")) {
+		const moved = [...made].find((id) => fixed.indexOf(id) !== expected.indexOf(id)) ?? "one";
+
+		return refuse(
+			`The edit would reorder the participants, and ${said(columnName(model, moved))} is made partway down, where it must stay.`,
+		);
+	}
+
+	return says;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -2824,6 +3481,19 @@ const patchChart = (text: Text, edit: ChartEdit): string => {
 
 			if (edit.column === "label") {
 				freeLabel(model, String(edit.value), edit.row);
+			}
+
+			// An xychart's series is drawn as bars or as a line: its kind is one of those two words.
+			if (
+				model.type === "xychart" &&
+				edit.column !== "label" &&
+				model.columns[edit.column] === "type" &&
+				edit.value !== "bar" &&
+				edit.value !== "line"
+			) {
+				return refuse(
+					`A series is drawn as bars or as a line: bar or line, not ${JSON.stringify(edit.value)}.`,
+				);
 			}
 
 			const edited = editChartStatement(

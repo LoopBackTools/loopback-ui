@@ -92,13 +92,25 @@ const Boxes = Schema.Array(
 
 type Message = (typeof Messages)["Type"][number];
 
+/**
+ * A line break in a row's text or an alias, however the source spells it (`<br>`, `<br/>`,
+ * `<br />`): Mermaid keeps it as written, and draws each as a line break.
+ */
+const BREAK = /<br\s*\/?>/gi;
+
+/**
+ * Text as the person sees it: each line break as one, and its entities as their characters (after,
+ * since an entity's `<`, as `#60;`, is drawn as itself).
+ */
+const shown = (text: string): string => decoded(text.replaceAll(BREAK, "\n"));
+
 /** What a row says: its message, note or block text. */
 const textOf = (message: Message): string => {
 	if (!Predicate.isString(message.message)) {
 		throw new Error(`Mermaid listed a row of line type ${message.type} with no text.`);
 	}
 
-	return decoded(message.message);
+	return shown(message.message);
 };
 
 /** A message's or a note's participant, which every one names. */
@@ -202,7 +214,7 @@ export const readSequence = (db: Db): SequenceModel => {
 				actor.description !== null &&
 				actor.description !== id
 			) {
-				column.alias = decoded(actor.description);
+				column.alias = shown(actor.description);
 			}
 
 			return column;

@@ -1,6 +1,6 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { applied, block, lineText, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { Declared, GraphWriter, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice } from "./text.ts";
 
 /**
@@ -29,7 +29,7 @@ const DESCRIBED = new RegExp(
 
 /** `From --> To : label`. */
 const TRANSITION = new RegExp(
-	String.raw`^\s*(?<from>${ID})${CLASSED}\s*-->\s*(?<to>${ID})${CLASSED}(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
+	String.raw`^\s*(?<fromNode>(?<from>${ID})${CLASSED})\s*-->\s*(?<toNode>(?<to>${ID})${CLASSED})(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
 	"ds",
 );
 
@@ -95,6 +95,45 @@ export const labels = (text: string, id: string): boolean =>
 
 /** A state's name is its first description: Mermaid draws the first statement's. */
 export const labelledBy = "first";
+
+/** A transition's two states, each with its `:::name`, and what is between them and after them. */
+export const pieces = (text: string): Pieces | undefined => {
+	const found = TRANSITION.exec(text);
+	const from = found === null ? null : spanOf(found, "fromNode");
+	const to = found === null ? null : spanOf(found, "toNode");
+
+	if (found === null || from === null || to === null) {
+		return undefined;
+	}
+
+	return {
+		nodes: [
+			{ id: found.groups?.["from"] ?? "", span: from },
+			{ id: found.groups?.["to"] ?? "", span: to },
+		],
+		arrows: [
+			{
+				from: 0,
+				to: 1,
+				link: { from: from.to, to: to.from },
+				tail: spanOf(found, "tail") ?? { from: to.to, to: to.to },
+			},
+		],
+	};
+};
+
+/** A state as a transition names it, as a statement of its own: as it is (`Busy:::hot`). */
+export const alone = (node: string): string => node;
+
+/** A state as a transition's end, or `[*]`. */
+export const end = (id: string): string => idOf(id);
+
+/**
+ * A state's further description as a line of its own, `Id : line`: as `lineText` writes it, and a
+ * line break refused, since it would end the statement.
+ */
+export const descriptionLine = (id: string, line: string): string =>
+	`${idOf(id)} : ${lineText(line, TYPE)}`;
 
 /** The name in a `state "…" as Id`, put in place inside its quotes. */
 const renamed = (text: string, found: RegExpExecArray, name: string): string | null => {
@@ -256,4 +295,7 @@ export const stateWriter: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

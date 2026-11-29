@@ -467,7 +467,7 @@ describe("rules 1 and 3: sequence statements for new parts", () => {
 	it("keeps a text that has what Mermaid ends a line at: a semicolon, a hash, a line break", async () => {
 		const rows: ReadonlyArray<SequenceRow> = [
 			{ kind: "message", from: "S", to: "W", text: "a; b # c", arrow: "->>" },
-			{ kind: "message", from: "S", to: "W", text: "line<br/>two", arrow: "->>" },
+			{ kind: "message", from: "S", to: "W", text: "line\ntwo", arrow: "->>" },
 			{ kind: "note", over: ["S"], placement: "over", text: "x; y #1" },
 			{ kind: "open", block: "alt", text: "p; q" },
 			{ kind: "close", block: "alt" },

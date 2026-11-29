@@ -16,7 +16,7 @@ import type {
 import { applyChanges, inclusiveEndDates, newBoxId, patch } from "../src/diagram/patch.ts";
 import type { DiagramEdit } from "../src/diagram/patch.ts";
 import { statementMap } from "../src/diagram/statements.ts";
-import { edited } from "./diagram-edited.ts";
+import { edited, stylesLost } from "./diagram-edited.ts";
 import type { Before } from "./diagram-edited.ts";
 
 const corpus = (name: string): string =>
@@ -100,6 +100,9 @@ const check = async (
 		sameDiagram(model, expected),
 		`rule 2:\n${after}\nread ${JSON.stringify(model)}\nexpected ${JSON.stringify(expected)}`,
 	).toBe(true);
+	expect(await stylesLost(before, edit, after), `each arrow's linkStyle kept:\n${after}`).toEqual(
+		[],
+	);
 	expect(result.says.length).toBeLessThanOrEqual(140);
 
 	return {
@@ -549,7 +552,7 @@ describe("a flowchart", () => {
 			holds: ["  linkStyle 4 stroke:#f00\n"],
 		},
 		{
-			name: "moves an arrow's end: it leaves its statement and joins its new ends last",
+			name: "moves an arrow's end in its statement, which draws only it: its number and its linkStyle stay",
 			edit: (model) => ({
 				kind: "reconnect",
 				model,
@@ -557,12 +560,37 @@ describe("a flowchart", () => {
 				from: "stripe",
 				to: "ledger",
 			}),
+			touches: ["stripe -->|POST| webhooks"],
+			holds: [
+				"  stripe -->|POST| ledger\n",
+				"  linkStyle 0 stroke:#0a0\n",
+				"  linkStyle 3,5 stroke:#f00\n",
+			],
+		},
+		{
+			name: "moves the end of an arrow of a chain: the chain is printed an arrow a line, where it was",
+			edit: (model) => ({
+				kind: "reconnect",
+				model,
+				arrow: { from: "retrier", to: "ledger", nth: 0 },
+				from: "retrier",
+				to: "dead",
+			}),
+			touches: ["retrier -.->|retry| ledger --> audit"],
+			holds: ["  retrier -.->|retry| dead\n  ledger --> audit\n  classDef"],
+		},
+		{
+			name: "deletes a box its click line names, and the line with it",
+			edit: (model) => ({ kind: "delete-box", model, id: "webhooks" }),
 			touches: [
+				'webhooks["webhooks<br>Worker"]',
 				"stripe -->|POST| webhooks",
+				"webhooks -->|apply| ledger & retrier",
+				'click webhooks "https://example.com"',
 				"linkStyle 0 stroke:#0a0",
 				"linkStyle 3,5 stroke:#f00",
 			],
-			holds: ["  stripe -->|POST| ledger\n", "  linkStyle 2,4 stroke:#f00\n"],
+			holds: ["  linkStyle 0,2 stroke:#f00\n"],
 		},
 	]);
 
@@ -1973,10 +2001,17 @@ const KEPT: ReadonlyArray<Kept> = [
 		kept: ["linkStyle 1 stroke:#f00"],
 	},
 	{
-		name: "flowchart: a box's pos, w, h and constraint",
+		name: "flowchart: a box's w, h and constraint",
 		source: 'flowchart LR\n  a@{ shape: rect, label: "A", w: 80, h: 40, constraint: on }\n',
 		edit: renameFirst("a", "Start"),
 		kept: ["w: 80", "h: 40", "constraint: on"],
+	},
+	{
+		name: "flowchart: an icon box's pos",
+		source:
+			'flowchart LR\n  a@{ icon: "fa:user", form: "square", label: "A", pos: "b" } --> b[B]\n',
+		edit: renameFirst("a", "Start"),
+		kept: ['label: "Start", pos: "b" }'],
 	},
 	{
 		name: "flowchart: a markdown label",
@@ -2248,5 +2283,759 @@ describe("what can't be patched", () => {
 				name: "two\nlines",
 			})),
 		).toMatch(/line break/);
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// The U6 review's findings: each a probe of the review, as a case.
+// ---------------------------------------------------------------------------------------------
+
+describe("a sequence whose participants only its rows name (I1, ruling U6-R5)", () => {
+	const IMPLIED = "sequenceDiagram\n  A->>B: one\n  C->>A: two\n  B->>C: three\n";
+	const DECLARED = "  participant A\n  participant B\n  participant C\n";
+
+	it.each([
+		[
+			"moves a row to the top",
+			(model: SequenceModel): DiagramEdit => ({ kind: "move-row", model, from: 2, to: 0 }),
+			`sequenceDiagram\n${DECLARED}  B->>C: three\n  A->>B: one\n  C->>A: two\n`,
+		],
+		[
+			"deletes the first row",
+			(model: SequenceModel): DiagramEdit => ({ kind: "delete-row", model, row: 0 }),
+			`sequenceDiagram\n${DECLARED}  C->>A: two\n  B->>C: three\n`,
+		],
+		[
+			"adds a message at the top",
+			(model: SequenceModel): DiagramEdit => ({
+				kind: "add-message",
+				model,
+				at: 0,
+				message: { from: "C", to: "B", text: "first", arrow: "->>" },
+			}),
+			`sequenceDiagram\n${DECLARED}  C->>B: first\n  A->>B: one\n  C->>A: two\n  B->>C: three\n`,
+		],
+		[
+			"changes the first row's ends",
+			(model: SequenceModel): DiagramEdit => ({
+				kind: "retarget",
+				model,
+				row: 0,
+				from: "C",
+				to: "B",
+			}),
+			`sequenceDiagram\n${DECLARED}  C->>B: one\n  C->>A: two\n  B->>C: three\n`,
+		],
+		[
+			"adds a note at the top",
+			(model: SequenceModel): DiagramEdit => ({
+				kind: "add-note",
+				model,
+				at: 0,
+				note: { over: ["C"], placement: "right of", text: "n" },
+			}),
+			`sequenceDiagram\n${DECLARED}  Note right of C: n\n  A->>B: one\n  C->>A: two\n  B->>C: three\n`,
+		],
+	])(
+		"%s: the participants are declared in their order before the first row",
+		async (_name, make, expected) => {
+			const done = await check(IMPLIED, (model) => make(sequence(model)));
+
+			expect(done.after).toBe(expected);
+		},
+		30_000,
+	);
+
+	it("declares nothing where the edit keeps the order", async () => {
+		const done = await check(IMPLIED, (model) => ({
+			kind: "move-row",
+			model: sequence(model),
+			from: 2,
+			to: 1,
+		}));
+
+		expect(done.after).toBe("sequenceDiagram\n  A->>B: one\n  B->>C: three\n  C->>A: two\n");
+	});
+
+	it("declares only those no line declares before the first row", async () => {
+		const done = await check(
+			"sequenceDiagram\n  participant A\n  A->>B: one\n  A->>C: two\n",
+			(model) => ({ kind: "move-row", model: sequence(model), from: 1, to: 0 }),
+		);
+
+		expect(done.after).toBe(
+			"sequenceDiagram\n  participant A\n  participant B\n  participant C\n  A->>C: two\n  A->>B: one\n",
+		);
+	});
+
+	it("keeps the order when a row moves out of a loop to the top", async () => {
+		const done = await check(
+			"sequenceDiagram\n  A->>B: one\n  loop Every minute\n    B->>A: two\n  end\n  A->>B: three\n",
+			(model) => ({ kind: "move-row", model: sequence(model), from: 2, to: 0 }),
+		);
+
+		expect(done.after).toContain("  participant A\n  participant B\n  B->>A: two\n");
+	});
+
+	it("keeps the order when a participant goes with its rows", async () => {
+		const done = await check(
+			"sequenceDiagram\n  A->>B: one\n  C->>D: two\n  B->>C: three\n",
+			(model) => ({ kind: "delete-participant", model: sequence(model), id: "A" }),
+		);
+
+		expect(done.after).toBe(
+			"sequenceDiagram\n  participant B\n  participant C\n  participant D\n  C->>D: two\n  B->>C: three\n",
+		);
+	});
+});
+
+describe("a sequence edit beside a block's end (I2)", () => {
+	const PLAIN = corpus("sequence.mmd");
+
+	it("adds a message just after the end", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "add-message",
+			model: sequence(model),
+			at: 5,
+			message: { from: "W", to: "S", text: "202", arrow: "-->>" },
+		}));
+
+		expect(done.after).toContain("  end\n  W-->>S: 202\n  Note over W,L");
+	});
+
+	it("adds a note just after the end", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "add-note",
+			model: sequence(model),
+			at: 5,
+			note: { over: ["S"], placement: "left of", text: "done" },
+		}));
+
+		expect(done.after).toContain("  end\n  Note left of S: done\n");
+	});
+
+	it("moves a row to just after the end", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "move-row",
+			model: sequence(model),
+			from: 0,
+			to: 4,
+		}));
+
+		expect(done.after).toContain("  end\n  S->>W: POST /webhook\n  Note over W,L");
+	});
+
+	it("deletes the block by its end, what was in it kept", async () => {
+		const done = await check(PLAIN, (model) => ({
+			kind: "delete-row",
+			model: sequence(model),
+			row: 4,
+		}));
+
+		expect(done.touched).toEqual(["alt failed", "end"]);
+	});
+});
+
+describe("an arrow's end moved (I3, ruling U6-R2)", () => {
+	it("moves board 1's last arrow in its statement", async () => {
+		const done = await check(BOARD_1, (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { from: "retrier", to: "dead_letters", nth: 0 },
+			from: "retrier",
+			to: "ledger",
+		}));
+
+		expect(done.touched).toEqual(["retrier -->|after 6 attempts| dead_letters"]);
+		expect(done.after).toContain("  retrier -->|after 6 attempts| ledger\n");
+	});
+
+	it("keeps the arrow's own linkStyle, and its number", async () => {
+		const done = await check(
+			"flowchart LR\n  a -.->|retry| b\n  b --> c\n  linkStyle 0 stroke:#f00\n",
+			(model) => ({
+				kind: "reconnect",
+				model: canvas(model),
+				arrow: { from: "a", to: "b", nth: 0 },
+				from: "a",
+				to: "c",
+			}),
+		);
+
+		expect(done.after).toBe(
+			"flowchart LR\n  a -.->|retry| c\n  b --> c\n  linkStyle 0 stroke:#f00\n",
+		);
+	});
+
+	it("keeps the box it leaves, from its own text, where nothing else declares it", async () => {
+		const done = await check("flowchart LR\n  a --> b[B]:::hot\n  c\n", (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { from: "a", to: "b", nth: 0 },
+			from: "a",
+			to: "c",
+		}));
+
+		expect(done.after).toBe("flowchart LR\n  a --> c\n  b[B]:::hot\n  c\n");
+	});
+
+	it("keeps an edge's id, and its own properties", async () => {
+		const done = await check(
+			"flowchart LR\n  c[C]\n  a e1@--> b\n  e1@{ animate: true }\n",
+			(model) => ({
+				kind: "reconnect",
+				model: canvas(model),
+				arrow: { from: "a", to: "b", nth: 0 },
+				from: "a",
+				to: "c",
+			}),
+		);
+
+		expect(done.after).toBe("flowchart LR\n  c[C]\n  a e1@--> c\n  b\n  e1@{ animate: true }\n");
+	});
+
+	it.each([
+		[
+			"a class diagram's relation, its cardinalities and label kept",
+			'classDiagram\n  A "1" --> "*" B : has\n  class C\n',
+			{ from: "A", to: "B" },
+			{ from: "A", to: "C" },
+			'classDiagram\n  A "1" --> "*" C : has\n  class B\n  class C\n',
+		],
+		[
+			"a state diagram's transition, its label kept",
+			"stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go\n  Done\n",
+			{ from: "Idle", to: "Busy" },
+			{ from: "Idle", to: "Done" },
+			"stateDiagram-v2\n  [*] --> Idle\n  Idle --> Done : go\n  Busy\n  Done\n",
+		],
+		[
+			"an er diagram's last relationship",
+			"erDiagram\n  A ||--o{ B : has\n  C {\n    string id\n  }\n  B ||--|{ C : holds\n",
+			{ from: "B", to: "C" },
+			{ from: "B", to: "A" },
+			"erDiagram\n  A ||--o{ B : has\n  C {\n    string id\n  }\n  B ||--|{ A : holds\n",
+		],
+		[
+			"an architecture diagram's last edge, its sides kept",
+			"architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  service c(server)[C]\n  a:R --> L:b\n",
+			{ from: "a", to: "b" },
+			{ from: "a", to: "c" },
+			"architecture-beta\n  service a(server)[A]\n  service b(server)[B]\n  service c(server)[C]\n  a:R --> L:c\n",
+		],
+		[
+			"a c4 relation, its technology kept, and its style following it",
+			'C4Context\n  Person(a, "A")\n  System(b, "B")\n  System(c, "C")\n  Rel(a, b, "Uses", "HTTPS")\n  UpdateRelStyle(a, b, $textColor="red")\n',
+			{ from: "a", to: "b" },
+			{ from: "a", to: "c" },
+			'C4Context\n  Person(a, "A")\n  System(b, "B")\n  System(c, "C")\n  Rel(a, c, "Uses", "HTTPS")\n  UpdateRelStyle(a, c, $textColor="red")\n',
+		],
+	])("moves %s in place", async (_name, source, was, now, expected) => {
+		const done = await check(source, (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { ...was, nth: 0 },
+			...now,
+		}));
+
+		expect(done.after).toBe(expected);
+	});
+});
+
+describe("an edge's id and a participant's lines, which name what an edit takes away (I4)", () => {
+	const EDGE = "flowchart LR\n  a --> c\n  a e1@--> b\n  e1@{ animate: true }\n";
+
+	it("takes an edge's own properties away with the edge", async () => {
+		const done = await check(EDGE, (model) => ({
+			kind: "delete-arrow",
+			model: canvas(model),
+			arrow: { from: "a", to: "b", nth: 0 },
+		}));
+
+		expect(done.after).toBe("flowchart LR\n  a --> c\n  b\n");
+	});
+
+	it("takes an edge's own properties away with the box it ends at", async () => {
+		const done = await check(EDGE, (model) => ({
+			kind: "delete-box",
+			model: canvas(model),
+			id: "b",
+		}));
+
+		expect(done.after).toBe("flowchart LR\n  a --> c\n");
+	});
+
+	it("keeps an edge's id where its chain is printed again", async () => {
+		const done = await check(
+			"flowchart LR\n  a e1@--> b --> c\n  e1@{ animate: true }\n",
+			(model) => ({
+				kind: "delete-arrow",
+				model: canvas(model),
+				arrow: { from: "b", to: "c", nth: 0 },
+			}),
+		);
+
+		expect(done.after).toBe("flowchart LR\n  a e1@--> b\n  c\n  e1@{ animate: true }\n");
+	});
+
+	it("takes a participant's link, links and properties lines away with it", async () => {
+		const done = await check(
+			'sequenceDiagram\n  participant A as Alice\n  participant B\n  link A: Home @ https://x.test\n  links A: {"Docs": "https://y.test"}\n  properties A: {"class": "x"}\n  A->>B: hi\n  B->>B: self\n',
+			(model) => ({ kind: "delete-participant", model: sequence(model), id: "A" }),
+		);
+
+		expect(done.after).toBe("sequenceDiagram\n  participant B\n  B->>B: self\n");
+	});
+});
+
+describe("linkStyle once an arrow's statement moves (I6, ruling U6-R4)", () => {
+	it("numbers the arrows again by their new order when a box moves out of its group", async () => {
+		const done = await check(
+			"flowchart LR\n  subgraph s [S]\n    a --> b\n    b --> e\n  end\n  linkStyle 0 stroke:#f00\n",
+			(model) => ({ kind: "regroup", model: canvas(model), id: "a" }),
+		);
+
+		expect(done.after).toBe(
+			"flowchart LR\n  subgraph s [S]\n    b --> e\n  end\n  a --> b\n  linkStyle 1 stroke:#f00\n",
+		);
+	});
+});
+
+describe("a state's lines (I7)", () => {
+	it("refuses a line with a line break, in the state writer's words", async () => {
+		expect(
+			await refusal("stateDiagram-v2\n  Idle --> Busy\n  Busy : working\n", (model) => ({
+				kind: "edit-lines",
+				model: canvas(model),
+				id: "Busy",
+				lines: ["one\nTwo --> Three"],
+			})),
+		).toMatch(/stateDiagram label can't hold a line break/);
+	});
+});
+
+describe("what an edit says (M2, N4)", () => {
+	it("is cut at 140 characters, however long the names", async () => {
+		const [a, b, c] = ["A", "B", "C"].map((letter) => letter.repeat(60));
+
+		const done = await check(`flowchart LR\n  a[${a}] --> b[${b}]\n  c[${c}]\n`, (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { from: "a", to: "b", nth: 0 },
+			from: "c",
+			to: "b",
+		}));
+
+		const whole = `moved the arrow from ${"A".repeat(48)} to join ${"C".repeat(48)} to ${"B".repeat(48)}`;
+
+		expect(whole.length).toBeGreaterThan(140);
+		expect(done.says).toBe(whole.slice(0, 140));
+	});
+
+	it("names participants as the drawing shows them", async () => {
+		const done = await check(corpus("sequence.mmd"), (model) => ({
+			kind: "retarget",
+			model: sequence(model),
+			row: 1,
+			from: "L",
+			to: "S",
+		}));
+
+		expect(done.says).toBe("changed row 2 to go from LEDGER to Stripe");
+	});
+});
+
+describe("a click line names a class a delete takes away (M3)", () => {
+	it("goes with the class", async () => {
+		const done = await check(
+			"classDiagram\n  class A\n  class B\n  A --> B\n  click A call cb()\n",
+			(model) => ({ kind: "delete-box", model: canvas(model), id: "A" }),
+		);
+
+		expect(done.touched).toEqual(["class A", "A --> B", "click A call cb()"]);
+	});
+});
+
+describe("a group as an arrow's end, where Mermaid takes one (M4, ruling U6-R7)", () => {
+	const STATE_GROUP =
+		"stateDiagram-v2\n  [*] --> Idle\n  Idle --> Done\n  state Busy {\n    [*] --> Working\n  }\n  Done\n";
+
+	const FLOW_GROUP = "flowchart LR\n  subgraph s [S]\n    a\n  end\n  b --> c\n  c\n";
+
+	it.each([
+		["a composite state", STATE_GROUP, "Idle", "Busy", "transition"],
+		["a subgraph", FLOW_GROUP, "b", "s", "arrow_point"],
+	])("connects to %s", async (_name, source, from, to, kind) => {
+		const done = await check(source, (model) => ({
+			kind: "connect",
+			model: canvas(model),
+			arrow: { from, to, stroke: "normal", kind },
+		}));
+
+		expect(done.after).toContain(`  ${from} --> ${to}\n`);
+	});
+
+	it.each([
+		["a composite state", STATE_GROUP, { from: "Idle", to: "Done" }, "Busy"],
+		["a subgraph", FLOW_GROUP, { from: "b", to: "c" }, "s"],
+	])("moves an arrow's end to %s", async (_name, source, arrow, to) => {
+		const done = await check(source, (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { ...arrow, nth: 0 },
+			from: arrow.from,
+			to,
+		}));
+
+		expect(done.after).toContain(`  ${arrow.from} --> ${to}\n`);
+	});
+});
+
+describe("an xychart's series and range (M5, ruling U6-R8)", () => {
+	const BARE = "xychart\n  x-axis [a, b]\n  bar [1, 2]\n";
+
+	it("refuses a series that is neither bars nor a line, saying so", async () => {
+		expect(
+			await refusal("xychart\n  x-axis [a, b]\n  y-axis 0 --> 10\n  bar [1, 2]\n", (model) => ({
+				kind: "set-cell",
+				model: chart(model),
+				row: 0,
+				column: 0,
+				value: 7,
+			})),
+		).toBe("A series is drawn as bars or as a line: bar or line, not 7.");
+	});
+
+	it("draws a series as a line", async () => {
+		const done = await check(BARE, (model) => ({
+			kind: "set-cell",
+			model: chart(model),
+			row: 0,
+			column: 0,
+			value: "line",
+		}));
+
+		expect(done.after).toBe("xychart\n  x-axis [a, b]\n  line [1, 2]\n");
+	});
+
+	it("changes a value of a chart that gives no range, Mermaid's range following its numbers", async () => {
+		const done = await check(BARE, (model) => ({
+			kind: "set-cell",
+			model: chart(model),
+			row: 0,
+			column: 1,
+			value: 500,
+		}));
+
+		expect(chart(done.model).range).toEqual({ min: 2, max: 500 });
+	});
+
+	it("adds a series to a chart that gives no range", async () => {
+		const done = await check(BARE, (model) => ({
+			kind: "add-row",
+			model: chart(model),
+			row: { label: "", values: ["line", 0, 7] },
+		}));
+
+		expect(chart(done.model).range).toEqual({ min: 0, max: 7 });
+	});
+});
+
+describe("ungroup (M6, ruling U6-R9)", () => {
+	it("refuses where a box in the group is named in another group's block too, saying so", async () => {
+		expect(
+			await refusal(
+				"flowchart LR\n  subgraph A [GA]\n    x\n  end\n  subgraph B [GB]\n    x\n    y\n  end\n",
+				(model) => ({ kind: "ungroup", model: canvas(model), id: "A" }),
+			),
+		).toBe("x is named in another group's block too, which it would move to: move it out first.");
+	});
+
+	it("takes the subgraph's own direction away with its block", async () => {
+		const done = await check(
+			"flowchart LR\n  subgraph s [S]\n    direction TB\n    a --> b\n  end\n  b --> c\n",
+			(model) => ({ kind: "ungroup", model: canvas(model), id: "s" }),
+		);
+
+		expect(done.touched).toEqual(["subgraph s [S]", "direction TB", "end"]);
+	});
+});
+
+describe("a sequence row's line break (M7, ruling U6-R10)", () => {
+	it("is written as <br/> and read back as a line break", async () => {
+		const done = await check("sequenceDiagram\n  A->>B: hi\n", (model) => ({
+			kind: "edit-row",
+			model: sequence(model),
+			row: 0,
+			text: "one\nB->>A: injected",
+		}));
+
+		expect(done.after).toBe("sequenceDiagram\n  A->>B: one<br/>B->>A: injected\n");
+	});
+});
+
+describe("flowchart-elk and swimlane, every other row of §4.3", () => {
+	describe("flowchart-elk", () => {
+		runCases(corpus("flowchart-elk.mmd"), [
+			{
+				name: "duplicates a box from its own text",
+				edit: (model) => ({ kind: "duplicate-box", model, id: "d" }),
+				touches: [],
+				holds: ["  b -->|no| d[Dead letters]\n  dead_letters[Dead letters]\n"],
+			},
+			{
+				name: "relabels an arrow",
+				edit: (model) => ({
+					kind: "relabel-arrow",
+					model,
+					arrow: { from: "a", to: "b", nth: 0 },
+					label: "go",
+				}),
+				touches: ["a[Start] --> b{Retry?}"],
+				holds: ["  a[Start] -->|go| b{Retry?}\n"],
+			},
+			{
+				name: "deletes an arrow, the box it labelled kept",
+				edit: (model) => ({
+					kind: "delete-arrow",
+					model,
+					arrow: { from: "b", to: "c", nth: 0 },
+				}),
+				touches: ["b -->|yes| c[Queue]"],
+				holds: ["  c[Queue]\n"],
+			},
+		]);
+
+		runCases(
+			"flowchart-elk TD\n  subgraph g [Group]\n    a[Start] --> b{Retry?}\n  end\n  b -->|yes| c[Queue]\n",
+			[
+				{
+					name: "ungroups",
+					edit: (model) => ({ kind: "ungroup", model, id: "g" }),
+					touches: ["subgraph g [Group]", "end"],
+				},
+				{
+					name: "moves a box into a group",
+					edit: (model) => ({ kind: "regroup", model, id: "c", group: "g" }),
+					touches: [],
+					holds: ["    a[Start] --> b{Retry?}\n    c\n  end"],
+				},
+			],
+		);
+	});
+
+	describe("swimlane", () => {
+		runCases(corpus("swimlane.mmd"), [
+			{
+				name: "renames a box",
+				edit: (model) => ({ kind: "rename-box", model, id: "a", name: "Sign it" }),
+				touches: ["a[Send webhook]"],
+				holds: ["    a[Sign it]\n"],
+			},
+			{
+				name: "duplicates a box",
+				edit: (model) => ({ kind: "duplicate-box", model, id: "a" }),
+				touches: [],
+				holds: ["    a[Send webhook]\n    send_webhook[Send webhook]\n"],
+			},
+			{
+				name: "deletes a box, the arrow's other box kept from its own text",
+				edit: (model) => ({ kind: "delete-box", model, id: "c" }),
+				touches: ["b[Apply] --> c[Retry]"],
+				holds: ["    b[Apply]\n"],
+			},
+			{
+				name: "groups boxes in a lane",
+				edit: (model) => ({ kind: "group", model, ids: ["b", "c"], name: "Retry loop" }),
+				touches: [],
+			},
+			{
+				name: "ungroups a lane",
+				edit: (model) => ({ kind: "ungroup", model, id: "Stripe" }),
+				touches: ["subgraph Stripe", "end"],
+			},
+			{
+				name: "connects two boxes",
+				edit: (model) => ({
+					kind: "connect",
+					model,
+					arrow: { from: "c", to: "a", stroke: "dotted", kind: "arrow_point" },
+				}),
+				touches: [],
+				holds: ["  a --> b\n  c -.-> a\n"],
+			},
+		]);
+	});
+});
+
+// ---------------------------------------------------------------------------------------------
+// What the model doesn't hold, kept where an edit prints a statement again (I5, M8, ruling U6-R3):
+// each construct under a delete of the box beside it, a delete of a chain's other link, and a
+// relabel of an `&` list.
+// ---------------------------------------------------------------------------------------------
+
+const deleteBox =
+	(id: string) =>
+	(model: DiagramModel): DiagramEdit => ({ kind: "delete-box", model: canvas(model), id });
+
+const deleteArrow =
+	(from: string, to: string) =>
+	(model: DiagramModel): DiagramEdit => ({
+		kind: "delete-arrow",
+		model: canvas(model),
+		arrow: { from, to, nth: 0 },
+	});
+
+const IMAGE = 'a@{ img: "https://x.test/a.png", label: "A", pos: "b", h: 60, constraint: "on" }';
+
+const ICON = 'a@{ icon: "fa:user", form: "square", label: "A", pos: "b" }';
+
+const SIZED = 'a@{ shape: rect, label: "A", w: 80, h: 40 }';
+
+const REPRINTED: ReadonlyArray<Kept> = [
+	{
+		name: "a :::name, the box beside deleted",
+		source: "flowchart LR\n  a[A]:::hot --> b[B]\n  c --> a\n  classDef hot fill:#f96\n",
+		edit: deleteBox("b"),
+		kept: ["  a[A]:::hot\n  c --> a\n"],
+	},
+	{
+		name: "a :::name, a chain's other link deleted",
+		source: "flowchart LR\n  a[A]:::hot --> b --> c\n  classDef hot fill:#f96\n",
+		edit: deleteArrow("a", "b"),
+		kept: ["  a[A]:::hot\n  b --> c\n"],
+	},
+	{
+		name: "a :::name, an & list relabelled",
+		source: "flowchart LR\n  a[A]:::hot --> b & c\n  classDef hot fill:#f96\n",
+		edit: relabel("a", "b", "go"),
+		kept: ["  a[A]:::hot -->|go| b\n  a --> c\n"],
+	},
+	{
+		name: "a box's w and h, the box beside deleted",
+		source: `flowchart LR\n  ${SIZED} --> b\n  c --> a\n`,
+		edit: deleteBox("b"),
+		kept: [`  ${SIZED}\n`],
+	},
+	{
+		name: "an icon box's pos, the box beside deleted",
+		source: `flowchart LR\n  ${ICON} --> b[B]\n`,
+		edit: deleteBox("b"),
+		kept: [`  ${ICON}\n`],
+	},
+	{
+		name: "an edge's length, a chain's other link deleted",
+		source: "flowchart LR\n  a --->|go| b --> c\n",
+		edit: deleteArrow("b", "c"),
+		kept: ["  a --->|go| b\n  c\n"],
+	},
+	{
+		name: "an edge's length, an & list relabelled",
+		source: "flowchart LR\n  a --->|go| b & c\n",
+		edit: relabel("a", "b", "stop"),
+		kept: ["  a --->|stop| b\n  a --->|go| c\n"],
+	},
+	{
+		name: "a markdown label, a chain's other link deleted",
+		source: 'flowchart LR\n  a["`**A**`"] --> b --> c\n',
+		edit: deleteArrow("b", "c"),
+		kept: ['  a["`**A**`"] --> b\n  c\n'],
+	},
+	{
+		name: "an image box, the box beside deleted (M8)",
+		source: `flowchart LR\n  ${IMAGE} --> b[B]\n  b --> c\n`,
+		edit: deleteBox("b"),
+		kept: [`  ${IMAGE}\n`],
+	},
+	{
+		name: "an image box, its arrow deleted (M8)",
+		source: `flowchart LR\n  ${IMAGE} --> b[B]\n  b --> c\n`,
+		edit: deleteArrow("a", "b"),
+		kept: [`  ${IMAGE}\n  b[B]\n`],
+	},
+	{
+		name: "an image box, its arrow moved to another box (M8)",
+		source: `flowchart LR\n  ${IMAGE} --> b[B]\n  b --> c\n`,
+		edit: (model) => ({
+			kind: "reconnect",
+			model: canvas(model),
+			arrow: { from: "a", to: "b", nth: 0 },
+			from: "a",
+			to: "c",
+		}),
+		kept: [`  ${IMAGE} --> c\n  b[B]\n`],
+	},
+	{
+		name: "an image box, duplicated from its own text (M8)",
+		source: `flowchart LR\n  ${IMAGE} --> b[B]\n  b --> c\n`,
+		edit: (model) => ({ kind: "duplicate-box", model: canvas(model), id: "a" }),
+		kept: [IMAGE.replace("a@", "a_2@")],
+	},
+	{
+		name: "a class's generics, the class beside deleted",
+		source: "classDiagram\n  Gen~T~ --> Other\n",
+		edit: deleteBox("Other"),
+		kept: ["  class Gen~T~\n"],
+	},
+	{
+		name: "a state's :::name, the state beside deleted",
+		source: "stateDiagram-v2\n  A:::hot --> B\n  classDef hot fill:#f00\n",
+		edit: deleteBox("B"),
+		kept: ["  A:::hot\n"],
+	},
+	{
+		name: "an entity's :::name, the entity beside deleted",
+		source: "erDiagram\n  A:::hot ||--o{ B : has\n  classDef hot fill:#f00\n",
+		edit: deleteBox("B"),
+		kept: ["  A:::hot\n"],
+	},
+];
+
+describe("what the model doesn't hold, kept where an edit prints a statement again", () => {
+	it.each(REPRINTED.map((each) => [each.name, each] as const))(
+		"%s",
+		async (_name, each) => {
+			const done = await check(each.source, each.edit);
+
+			for (const text of each.kept) {
+				expect(done.after, text).toContain(text);
+			}
+		},
+		30_000,
+	);
+});
+
+describe("a group inside a group Mermaid reads", () => {
+	it("groups states in a region as a composite state at the region's end", async () => {
+		const done = await check(
+			"stateDiagram-v2\n  state S {\n    a --> b\n    --\n    c\n  }\n",
+			(model) => ({ kind: "group", model: canvas(model), ids: ["a", "b"], name: "Inner" }),
+		);
+
+		expect(done.after).toBe(
+			'stateDiagram-v2\n  state S {\n    a --> b\n    state "Inner" as inner {\n      a\n      b\n    }\n    --\n    c\n  }\n',
+		);
+	});
+
+	it("groups classes in a namespace as a namespace named by its path, at the top", async () => {
+		const done = await check(
+			"classDiagram\n  namespace Billing {\n    class Retrier\n    class Ledger\n  }\n",
+			(model) => ({ kind: "group", model: canvas(model), ids: ["Retrier"], name: "Retries" }),
+		);
+
+		expect(done.after).toBe(
+			"classDiagram\n  namespace Billing {\n    class Retrier\n    class Ledger\n  }\n  namespace Billing.Retries {\n    class Retrier\n  }\n",
+		);
+	});
+
+	it("refuses to ungroup a namespace that holds one, which Mermaid names by its path through it", async () => {
+		expect(
+			await refusal(
+				"classDiagram\n  namespace Billing {\n    class Ledger\n  }\n  namespace Billing.Retries {\n    class Retrier\n  }\n",
+				(model) => ({ kind: "ungroup", model: canvas(model), id: "Billing" }),
+			),
+		).toBe(
+			"Billing holds another namespace, which Mermaid names by its path through it: ungroup that one first.",
+		);
 	});
 });

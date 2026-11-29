@@ -268,14 +268,16 @@ const textOf = (source: string, statement: Statement): string =>
 const spliced = (source: string, statement: Statement, text: string): string =>
 	`${source.slice(0, statement.from)}${text}${source.slice(statement.to)}`;
 
-/** Each statement and each part it declares; a close declares what its open does, so it is left out. */
 /**
  * A state's concurrent region (`Active/region-2`): its block's open and its dividers declare it, and
  * no writer prints one, since a region is the lines between two dividers.
  */
 const REGION = /\/region-\d+$/;
 
-/** Each part a statement declares, with the statement, but a state's regions. */
+/**
+ * Each part a statement declares, with the statement, but a state's regions; a close declares what
+ * its open does, so it is left out.
+ */
 const declared = (map: StatementMap) =>
 	map.statements.flatMap((statement) =>
 		statement.kind === "close"
@@ -326,7 +328,6 @@ const indexIn = (statement: Statement, from: string, to: string, nth: number): n
 /** Mermaid's ids for what the source gives only a name (a subgraph with a title alone). */
 const GENERATED = /^subGraph\d+$/;
 
-/** A group's id where the source gives one, else its name: ids Mermaid makes up compare by name. */
 /** A group as it compares: by name where Mermaid made its id up, and a state's region as its state. */
 const groupKey = (model: CanvasModel, id: string | undefined): string | undefined =>
 	id !== undefined && GENERATED.test(id)

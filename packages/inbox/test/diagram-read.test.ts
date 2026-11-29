@@ -1,13 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { loadMermaid, read, render } from "../src/diagram/mermaid.ts";
+import { loadMermaid, parsed, read, render } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
 import { readCanvas } from "../src/diagram/read/canvas.ts";
 import { readChart } from "../src/diagram/read/charts.ts";
-import { DRAWN } from "../src/diagram/read/db.ts";
+import { ask, DRAWN, isDb } from "../src/diagram/read/db.ts";
 import { readGantt } from "../src/diagram/read/gantt.ts";
 import { readSequence } from "../src/diagram/read/sequence.ts";
 import type {
@@ -918,6 +918,33 @@ describe("a sequence diagram", () => {
 		expect(model.rows).toEqual([
 			{ kind: "message", from: "A", to: "B", text: "go", arrow: "->>" },
 			{ kind: "message", from: "B", to: "A", text: "done", arrow: "-->>" },
+		]);
+	});
+
+	it("reads a line break in a row's text or an alias, however the source spells it, as one (M7)", async () => {
+		const text =
+			"sequenceDiagram\n  participant A as Ann<br>Lee\n  A->>B: one<br/>two\n  Note over A: x<br>y<BR />z\n  loop a<br />b\n    A->>B: x\n  end";
+
+		// Mermaid keeps each as the source spells it, and draws each as a line break.
+		const kept = await parsed(text, (diagram) => {
+			const db = diagram.db;
+
+			return isDb(db)
+				? ask(db, "getMessages", Schema.Array(Schema.Struct({ message: Schema.Unknown }))).map(
+						(each) => each.message,
+					)
+				: [];
+		});
+
+		expect(kept.ok && kept.value.slice(0, 3)).toEqual(["one<br/>two", "x<br>y<BR />z", "a<br />b"]);
+
+		const model = await sequence(text);
+
+		expect(model.columns[0]?.alias).toBe("Ann\nLee");
+		expect(model.rows.slice(0, 3)).toEqual([
+			{ kind: "message", from: "A", to: "B", text: "one\ntwo", arrow: "->>" },
+			{ kind: "note", over: ["A"], placement: "over", text: "x\ny\nz" },
+			{ kind: "open", block: "loop", text: "a\nb" },
 		]);
 	});
 

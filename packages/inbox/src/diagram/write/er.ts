@@ -1,6 +1,6 @@
 import type { Arrow, Box } from "../model.ts";
 import { applied, block, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { Declared, GraphWriter, Pieces } from "./graph.ts";
 import { insideQuotes, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
@@ -24,7 +24,7 @@ const ENTITY = new RegExp(
 
 /** `A <cardinalities> B : label`, the cardinalities as a token (`||--o{`) or as words. */
 const RELATIONSHIP = new RegExp(
-	String.raw`^\s*(?<from>${ID})${CLASSED}\s+(?<cardinalities>.+?)\s+(?<to>${ID})${CLASSED}\s*:\s*(?<label>.*?)\s*$`,
+	String.raw`^\s*(?<fromNode>(?<from>${ID})${CLASSED})\s+(?<cardinalities>.+?)\s+(?<toNode>(?<to>${ID})${CLASSED})(?<tail>\s*:\s*(?<label>.*?))\s*$`,
 	"ds",
 );
 
@@ -98,6 +98,32 @@ export const labels = (text: string, id: string): boolean => {
 
 /** Mermaid keeps the first alias it reads. */
 export const labelledBy = "first";
+
+/** A relationship's two entities, each with its `:::name`, and what is between them and after them. */
+export const pieces = (text: string): Pieces | undefined => {
+	const found = RELATIONSHIP.exec(text);
+	const from = found === null ? null : spanOf(found, "fromNode");
+	const to = found === null ? null : spanOf(found, "toNode");
+	const tail = found === null ? null : spanOf(found, "tail");
+
+	if (found === null || from === null || to === null || tail === null) {
+		return undefined;
+	}
+
+	return {
+		nodes: [
+			{ id: named(found.groups?.["from"]), span: from },
+			{ id: named(found.groups?.["to"]), span: to },
+		],
+		arrows: [{ from: 0, to: 1, link: { from: from.to, to: to.from }, tail }],
+	};
+};
+
+/** An entity as a relationship names it, as a statement of its own: as it is (`A:::hot`). */
+export const alone = (node: string): string => node;
+
+/** An entity as a relationship's end. */
+export const end = (id: string): string => idOf(id);
 
 /** An entity's statement with its alias as the box's name: in place of the one it gives, or added. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -249,4 +275,7 @@ export const erWriter: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

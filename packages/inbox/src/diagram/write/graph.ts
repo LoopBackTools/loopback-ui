@@ -1,6 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
 import { entities, Unwritable } from "./text.ts";
+import type { Span } from "./text.ts";
 
 /**
  * What only the box-and-arrow writers share (`write/flow.ts`, `class.ts`, `state.ts`, `er.ts`,
@@ -19,13 +20,50 @@ export type Declared =
 	| { readonly kind: "arrow"; readonly arrow: Arrow; readonly index?: number }
 	| { readonly kind: "group"; readonly group: Group; readonly inside?: ReadonlyArray<string> };
 
+/** A place in a statement where a box is named: its id, and its whole text there. */
+export interface NodePiece {
+	readonly id: string;
+	/** The box's text where it is named: its id, and its outline, label, `:::name` and `@{…}` there. */
+	readonly span: Span;
+}
+
+/** An arrow a statement draws, as the source writes it. */
+export interface ArrowPiece {
+	/** Its two ends, by their place in `Pieces.nodes`. */
+	readonly from: number;
+	readonly to: number;
+	/** What is written between its two ends, spaces and all: its line, its heads, its label, its edge id. */
+	readonly link: Span;
+	/** What follows its second end that is its own: a relation's `: label`. Empty where nothing does. */
+	readonly tail: Span;
+	/** An edge id the link gives, where it gives this arrow one (`e1@-->`), and the span of `e1@` in it. */
+	readonly id?: { readonly name: string; readonly span: Span };
+	/** The span of an edge id the link gives another of its arrows, which this one's own text leaves out. */
+	readonly otherId?: Span;
+}
+
+/**
+ * Where a statement names each box and draws each arrow, as the source writes them: what a patch
+ * reprints a kept box or arrow from (spec §4.4), so its outline, its classes, its properties, its
+ * edge id and its length stay as written. Arrows are in the order Mermaid reads them.
+ */
+export interface Pieces {
+	readonly nodes: ReadonlyArray<NodePiece>;
+	readonly arrows: ReadonlyArray<ArrowPiece>;
+}
+
 /**
  * A box-and-arrow family's writers: `writeStatement` and `editStatement` under `text.ts`'s contract,
  * and what only graphs need:
  * - `mention(id)`: a line that names a box in a group's block, where the type's groups are blocks
  *   that name their boxes;
  * - `labels(text, id)`: whether the statement gives box `id` its label. Where several do, Mermaid
- *   draws the `labelledBy` one's: the first, or the last.
+ *   draws the `labelledBy` one's: the first, or the last;
+ * - `pieces(text)`: where the statement names each box and draws each arrow, or undefined for a
+ *   statement that is neither;
+ * - `alone(node)`: a box's text, as `pieces` finds it, written as a statement of its own
+ *   (`b[B]:::hot`, `class Gen~T~`);
+ * - `end(id)`: a box as an arrow's end names it.
  *
  * `editStatement` changes the spans a statement has for what changed: a box's label (its name, and
  * its second line where its type has one), a c4 element's technology, an architecture service's
@@ -40,6 +78,9 @@ export interface GraphWriter {
 	readonly mention: (id: string) => string | undefined;
 	readonly labels: (text: string, id: string) => boolean;
 	readonly labelledBy: "first" | "last";
+	readonly pieces: (text: string) => Pieces | undefined;
+	readonly alone: (node: string) => string;
+	readonly end: (id: string) => string;
 }
 
 /** The indent of a block's contents, one step in from its opening line's: a tab, or two spaces. */

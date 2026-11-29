@@ -1,7 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
 import { applied, block } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { Declared, GraphWriter, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, splice, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
@@ -296,6 +296,39 @@ export const labels = (text: string, id: string): boolean => elementFor(text, id
 /** Mermaid keeps the last statement that declares an element. */
 export const labelledBy = "last";
 
+/** A relation's two elements, by their aliases, and what is between them and after them. */
+export const pieces = (text: string): Pieces | undefined => {
+	const call = callOf(text);
+	const offset = call?.macro === "RelIndex" ? 1 : 0;
+	const from = call?.args[offset];
+	const to = call?.args[offset + 1];
+
+	if (call === null || from === undefined || to === undefined || !RELATION_KINDS.has(call.macro)) {
+		return undefined;
+	}
+
+	return {
+		nodes: [
+			{ id: text.slice(from.from, from.to), span: from },
+			{ id: text.slice(to.from, to.to), span: to },
+		],
+		arrows: [
+			{
+				from: 0,
+				to: 1,
+				link: { from: from.to, to: to.from },
+				tail: { from: to.to, to: text.length },
+			},
+		],
+	};
+};
+
+/** A relation's end alone declares nothing: an element has a statement of its own, which this is. */
+export const alone = (node: string): string => node;
+
+/** An element as a relation's end: its alias. */
+export const end = (id: string): string => aliasOf(id);
+
 /** A relation's call, for the arrow asked for: `RelIndex` gives its index first. */
 const relationFor = (text: string, arrow: Arrow, index: number): Call | null => {
 	const call = callOf(text);
@@ -426,4 +459,7 @@ export const c4Writer: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

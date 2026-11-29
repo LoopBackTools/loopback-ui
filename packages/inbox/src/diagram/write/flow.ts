@@ -1,7 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
 import { applied, block, BREAK, indexOf, labelOf, readsAs, writableId } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { ArrowPiece, Declared, GraphWriter, NodePiece, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, splice, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
@@ -184,6 +184,8 @@ interface LabelAt {
 /** A box where a statement names it. */
 interface NodeAt {
 	readonly id: string;
+	/** Where its id starts. */
+	readonly start: number;
 	/** Where its id ends, and an added label goes. */
 	readonly named: number;
 	readonly end: number;
@@ -194,6 +196,10 @@ interface NodeAt {
 
 /** A link between two runs of boxes, with its text where it has one. */
 interface LinkAt extends Link {
+	/** Where it starts: at its edge id, where it has one. */
+	readonly start: number;
+	/** Its edge id (`e1` of `e1@-->`), and the span of `e1@`. */
+	readonly id: { readonly name: string; readonly span: Span } | undefined;
 	/** The token, or the two tokens round its text. */
 	readonly tokens: ReadonlyArray<Span>;
 	readonly label: LabelAt | undefined;
@@ -405,7 +411,7 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 		at += classed[0].length;
 	}
 
-	return { id, named, end: at, label, properties };
+	return { id, start: from, named, end: at, label, properties };
 };
 
 /** A link token, with its edge id (`e1@`) where it has one. */
@@ -421,6 +427,15 @@ const CLOSINGS: Readonly<Record<Stroke, RegExp>> = {
 	dotted: /\.+-[xo>]?/g,
 };
 
+/** The edge id a link's token is written with (`e1@-->`), where it has one: its name, and the span of `e1@`. */
+const edgeId = (whole: string, token: string, from: number): LinkAt["id"] => {
+	const prefix = whole.slice(0, whole.length - token.length);
+
+	return prefix === ""
+		? undefined
+		: { name: prefix.slice(0, -1), span: { from, to: from + prefix.length } };
+};
+
 /** The link at `from`: a token with its `|text|`, or a token, its text, and the token closing it. */
 const linkAt = (text: string, from: number): LinkAt | undefined => {
 	LINK.lastIndex = from;
@@ -430,7 +445,14 @@ const linkAt = (text: string, from: number): LinkAt | undefined => {
 	if (whole !== null) {
 		const written = whole[1] ?? "";
 		const token = { from: from + whole[0].length - written.length, to: LINK.lastIndex };
-		const read = { ...linkOf(written, written), length: lengthOf(written) };
+
+		const read = {
+			...linkOf(written, written),
+			length: lengthOf(written),
+			start: from,
+			id: edgeId(whole[0], written, from),
+		};
+
 		const pipeAt = skipSpace(text, token.to);
 
 		if (text.charAt(pipeAt) === "|") {
@@ -472,6 +494,7 @@ const linkAt = (text: string, from: number): LinkAt | undefined => {
 
 	const opened = opening[1] ?? "";
 	const start = { from: from + opening[0].length - opened.length, to: OPENING.lastIndex };
+	const id = edgeId(opening[0], opened, from);
 	const closingPattern = CLOSINGS[linkOf(opened, "").stroke];
 	const content = skipSpace(text, start.to);
 	const after = text.charAt(content) === '"' ? quoteEnd(text, content) : start.to;
@@ -492,6 +515,8 @@ const linkAt = (text: string, from: number): LinkAt | undefined => {
 
 	return {
 		...linkOf(opened, closing[0]),
+		start: from,
+		id,
 		tokens: [start, end],
 		label: labelAt(text, start.to, end.from),
 		form: "text",
@@ -750,6 +775,71 @@ export const labels = (text: string, id: string): boolean =>
 /** Mermaid draws the label the last statement gives. */
 export const labelledBy = "last";
 
+/**
+ * Where a statement names each box and draws each arrow (`graph.ts`'s `Pieces`): each box where it
+ * is named, and for each link an arrow from each box before it to each box after it, in the order
+ * Mermaid adds them. A link's edge id is the one arrow's Mermaid gives it to: from the last box
+ * before the link to the first after it.
+ */
+export const pieces = (text: string): Pieces | undefined => {
+	const chain = chainOf(text);
+
+	if (chain === undefined) {
+		return undefined;
+	}
+
+	const nodes: Array<NodePiece> = [];
+
+	const places = chain.runs.map((run) =>
+		run.map((node) => {
+			nodes.push({ id: node.id, span: { from: node.start, to: node.end } });
+
+			return nodes.length - 1;
+		}),
+	);
+
+	const arrows = chain.links.flatMap((link, at): Array<ArrowPiece> => {
+		const starts = places[at] ?? [];
+		const ends = places[at + 1] ?? [];
+		const before = nodes[starts.at(-1) ?? -1]?.span.to ?? link.start;
+		const after = nodes[ends[0] ?? -1]?.span.from ?? link.end;
+		const span = { from: before, to: after };
+
+		return starts.flatMap((from, start) =>
+			ends.map((to, end): ArrowPiece => {
+				const piece = { from, to, link: span, tail: { from: after, to: after } };
+
+				if (link.id === undefined) {
+					return piece;
+				}
+
+				return start === starts.length - 1 && end === 0
+					? { ...piece, id: link.id }
+					: { ...piece, otherId: link.id.span };
+			}),
+		);
+	});
+
+	return { nodes, arrows };
+};
+
+/** A box's text where a statement names it, as a statement of its own: as it is. */
+export const alone = (node: string): string => node;
+
+/** A box as an arrow's end: its id. */
+export const end = (id: string): string => writableId(id, TYPE);
+
+/** The edge an `e1@{ … }` statement gives properties to (an `animate`, a `curve`): its id, where it is one. */
+export const propertiesOf = (text: string): string | undefined => {
+	const chain = chainOf(text);
+	const [run] = chain?.runs ?? [];
+	const [node] = run ?? [];
+
+	return chain?.links.length === 0 && run?.length === 1 && node?.properties !== undefined
+		? node.id
+		: undefined;
+};
+
 /** The statement with a box's label as `box`'s: where it gives one, or else at its first mention. */
 const relabelBox = (text: string, box: Box): string | null => {
 	const nodes =
@@ -988,4 +1078,7 @@ export const flowWriter: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

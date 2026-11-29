@@ -1,5 +1,7 @@
 import { diagramPositions } from "@loopbacktools/client";
+import { Predicate, Schema } from "effect";
 import type { Types } from "effect";
+import { parsed } from "../src/diagram/mermaid.ts";
 import type {
 	Arrow,
 	Box,
@@ -19,6 +21,7 @@ import type {
 	GanttEdit,
 	SequenceEdit,
 } from "../src/diagram/patch.ts";
+import { ask, isDb } from "../src/diagram/read/db.ts";
 import type { StatementMap } from "../src/diagram/statements.ts";
 import { RESERVED_IDS } from "../src/diagram/write/graph.ts";
 
@@ -167,15 +170,33 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 			// A class namespace shows its id: the name itself where Mermaid reads it as one.
 			const namespace = model.type === "classDiagram";
 
+			// A namespace in another is named by its path, `Billing.Retries`, and shows its last name.
+			const parent = box(edit.ids[0] ?? "").group;
+			const within = namespace && parent !== undefined ? `${parent}.` : "";
+
 			const own =
 				namespace &&
 				/^[A-Za-z_]\w*$/.test(edit.name) &&
-				!model.boxes.some((each) => each.id === edit.name) &&
-				!model.groups.some((each) => each.id === edit.name);
+				!model.boxes.some((each) => each.id === `${within}${edit.name}`) &&
+				!model.groups.some((each) => each.id === `${within}${edit.name}`);
 
-			const id = own ? edit.name : expectedId(edit.name, taken);
-			const name = namespace ? id : edit.name;
-			const parent = box(edit.ids[0] ?? "").group;
+			const local = own
+				? edit.name
+				: expectedId(
+						edit.name,
+						within === ""
+							? taken
+							: new Set([
+									...[...taken].flatMap((each) =>
+										each.startsWith(within) ? [each.slice(within.length)] : [],
+									),
+									...diagramPositions(before.source).keys(),
+									...(RESERVED_IDS.get("classDiagram") ?? []),
+								]),
+					);
+
+			const id = namespace ? `${within}${local}` : local;
+			const name = namespace ? local : edit.name;
 			const group: Group = parent === undefined ? { id, name } : { id, name, parent };
 
 			return {
@@ -233,12 +254,14 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 				throw new Error("No such arrow.");
 			}
 
+			// The arrow keeps its place among the others (ruling U6-R2): its statement changes in place.
 			return {
 				...model,
-				arrows: renumbered([
-					...model.arrows.filter((arrow) => arrow !== moved),
-					{ ...moved, from: edit.from, to: edit.to },
-				]),
+				arrows: renumbered(
+					model.arrows.map((arrow) =>
+						arrow === moved ? { ...moved, from: edit.from, to: edit.to } : arrow,
+					),
+				),
 			};
 		}
 
@@ -448,10 +471,12 @@ const sequenceAfter = (before: Before, model: SequenceModel, edit: SequenceEdit)
 		}
 
 		case "delete-participant":
+			// A participant only the rows that go named goes with them.
 			return {
-				...model,
-				columns: model.columns.filter((column) => column.id !== edit.id),
-				rows: rows.filter((row) => !namesOf(row).includes(edit.id)),
+				...pruned(
+					rows.filter((row) => !namesOf(row).includes(edit.id)),
+					model.columns.filter((column) => column.id !== edit.id),
+				),
 				boxes: model.boxes.map((each) => ({
 					...each,
 					columns: each.columns.filter((id) => id !== edit.id),
@@ -799,7 +824,32 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 /** A treemap leaf's section: its path less its own name. */
 const parentOf = (label: string): string => label.split(" / ").slice(0, -1).join(" / ");
 
-const chartAfter = (model: ChartModel, edit: ChartEdit): ChartModel => {
+/** Whether an xychart's source gives its y axis a range (`y-axis 0 --> 100`). */
+const rangeGiven = (source: string): boolean =>
+	/^[ \t]*y-axis\b.*?-?\d+(?:\.\d+)?\s*-->\s*-?\d+(?:\.\d+)?/m.test(source);
+
+/**
+ * An xychart's range where its source gives none: Mermaid's, worked out from every series' numbers,
+ * from the least to the most.
+ */
+const ranged = (source: string, model: ChartModel): ChartModel => {
+	if (model.type !== "xychart" || rangeGiven(source)) {
+		return model;
+	}
+
+	const numbers = model.rows.flatMap((row) => row.values.filter(Predicate.isNumber));
+
+	return numbers.length === 0
+		? model
+		: { ...model, range: { min: Math.min(...numbers), max: Math.max(...numbers) } };
+};
+
+const chartAfter = (before: Before, model: ChartModel, edit: ChartEdit): ChartModel =>
+	edit.kind === "set-range"
+		? { ...model, range: { min: edit.min, max: edit.max } }
+		: ranged(before.source, rowsAfter(model, edit));
+
+const rowsAfter = (model: ChartModel, edit: ChartEdit): ChartModel => {
 	switch (edit.kind) {
 		case "set-cell":
 			return {
@@ -867,5 +917,81 @@ export const edited = (before: Before, edit: DiagramEdit): DiagramModel => {
 		return ganttAfter(before, edit.model, edit);
 	}
 
-	return chartAfter(edit.model, edit);
+	return chartAfter(before, edit.model, edit);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Rule 2's style check (ruling U6-R4): `linkStyle` numbers a flowchart's arrows by their order, which
+// the model doesn't hold, so each arrow's style is read from Mermaid's db before and after the edit.
+// ---------------------------------------------------------------------------------------------
+
+const FLOWCHARTS = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+
+const Edges = Schema.Array(
+	Schema.Struct({
+		start: Schema.String,
+		end: Schema.String,
+		style: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+	}),
+);
+
+const styleKey = (from: string, to: string, nth: number): string => JSON.stringify([from, to, nth]);
+
+/** Each arrow's style as Mermaid's flowchart db gives it, by its ends and its place among theirs. */
+const stylesOf = async (source: string): Promise<Map<string, string>> => {
+	const answer = await parsed(source, (diagram) =>
+		isDb(diagram.db) ? ask(diagram.db, "getEdges", Edges) : [],
+	);
+
+	const styles = new Map<string, string>();
+	const counts = new Map<string, number>();
+
+	for (const edge of answer.ok ? answer.value : []) {
+		const pair = JSON.stringify([edge.start, edge.end]);
+		const nth = counts.get(pair) ?? 0;
+
+		counts.set(pair, nth + 1);
+		styles.set(styleKey(edge.start, edge.end, nth), JSON.stringify(edge.style ?? []));
+	}
+
+	return styles;
+};
+
+/**
+ * Each arrow of a flowchart that the edit keeps whose style differs after it: the arrow, its style
+ * before, and its style after. Each arrow carries its style through `edited`, so an arrow deleted,
+ * relabelled or moved is found where the edit puts it; a new one has none to keep.
+ */
+export const stylesLost = async (
+	before: Before,
+	edit: DiagramEdit,
+	after: string,
+): Promise<Array<string>> => {
+	if (!isCanvasEdit(edit) || !FLOWCHARTS.has(edit.model.type)) {
+		return [];
+	}
+
+	const was = await stylesOf(before.source);
+	const now = await stylesOf(after);
+
+	const styled = {
+		...edit.model,
+		arrows: edit.model.arrows.map((arrow) => ({
+			...arrow,
+			style: was.get(styleKey(arrow.from, arrow.to, arrow.nth)) ?? "[]",
+		})),
+	};
+
+	const expected = edited(before, { ...edit, model: styled });
+
+	return expected.family === "canvas"
+		? expected.arrows.flatMap((arrow) => {
+				const style = "style" in arrow && Predicate.isString(arrow.style) ? arrow.style : undefined;
+				const found = now.get(styleKey(arrow.from, arrow.to, arrow.nth)) ?? "[]";
+
+				return style === undefined || style === found
+					? []
+					: [`${arrow.from} -> ${arrow.to} #${arrow.nth}: was ${style}, now ${found}`];
+			})
+		: [];
 };

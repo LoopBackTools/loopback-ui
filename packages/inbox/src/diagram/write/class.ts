@@ -1,6 +1,6 @@
 import type { Arrow, Box } from "../model.ts";
 import { applied, block, labelOf, lineText, reads, writableId } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { Declared, GraphWriter, Pieces } from "./graph.ts";
 import { insideQuotes, quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
 
 /**
@@ -26,13 +26,22 @@ const RELATION_TOKEN = String.raw`(?:<\||\*|o|<|\(\))?(?:--|\.\.)(?:\|>|\*|o|>|\
 
 /** `From "1" ..> "*" To : label`, each end with its generics. */
 const RELATION = new RegExp(
-	String.raw`^\s*(?<from>${ID})(?:${GENERIC})?\s*(?<relation>(?:"[^"]*"\s*)?${RELATION_TOKEN}(?:\s*"[^"]*")?)\s*(?<to>${ID})(?<toGeneric>${GENERIC})?(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
+	String.raw`^\s*(?<from>${ID})(?<fromGeneric>${GENERIC})?\s*(?<relation>(?:"[^"]*"\s*)?${RELATION_TOKEN}(?:\s*"[^"]*")?)\s*(?<to>${ID})(?<toGeneric>${GENERIC})?(?<tail>\s*:\s*(?<label>.*?))?\s*$`,
 	"ds",
 );
 
 const named = (written: string | undefined): string => (written ?? "").replace(/^`(.*)`$/s, "$1");
 
 const idOf = (id: string): string => (/^\w+$/.test(id) ? writableId(id, TYPE) : `\`${id}\``);
+
+/** A namespace's id: a path of names, `Billing.Retries` for one in another, which Mermaid reads plain. */
+const namespaceOf = (id: string): string =>
+	/^\w+(?:\.\w+)+$/.test(id)
+		? id
+				.split(".")
+				.map((part) => writableId(part, TYPE))
+				.join(".")
+		: idOf(id);
 
 /** A relation's label: Mermaid reads it to the line's end, quotes and all, and refuses a `:` in it. */
 const relationLabel = (label: string): string => lineText(label, TYPE).replaceAll(":", "#58;");
@@ -85,7 +94,12 @@ export const writeStatement = (declared: Declared, indent: string): string => {
 		case "arrow":
 			return `${indent}${writeArrow(declared.arrow)}`;
 		case "group":
-			return block(`namespace ${idOf(declared.group.id)} {`, declared.inside ?? [], "}", indent);
+			return block(
+				`namespace ${namespaceOf(declared.group.id)} {`,
+				declared.inside ?? [],
+				"}",
+				indent,
+			);
 	}
 };
 
@@ -102,6 +116,35 @@ export const labels = (text: string, id: string): boolean => {
 
 /** Mermaid draws the label the last statement gives. */
 export const labelledBy = "last";
+
+/** A relation's two classes, each with its generics, and what is between them and after them. */
+export const pieces = (text: string): Pieces | undefined => {
+	const found = RELATION.exec(text);
+	const from = found === null ? null : spanOf(found, "from");
+	const to = found === null ? null : spanOf(found, "to");
+
+	if (found === null || from === null || to === null) {
+		return undefined;
+	}
+
+	const first = { from: from.from, to: (spanOf(found, "fromGeneric") ?? from).to };
+	const second = { from: to.from, to: (spanOf(found, "toGeneric") ?? to).to };
+	const tail = spanOf(found, "tail") ?? { from: second.to, to: second.to };
+
+	return {
+		nodes: [
+			{ id: named(found.groups?.["from"]), span: first },
+			{ id: named(found.groups?.["to"]), span: second },
+		],
+		arrows: [{ from: 0, to: 1, link: { from: first.to, to: second.from }, tail }],
+	};
+};
+
+/** A class as a relation names it, as a statement of its own: `class Gen~T~`. */
+export const alone = (node: string): string => `class ${node}`;
+
+/** A class as a relation's end. */
+export const end = (id: string): string => idOf(id);
 
 /** A `class` statement with the box's label: in place of the one it gives, or added after its id. */
 const relabelBox = (text: string, box: Box): string | null => {
@@ -255,4 +298,7 @@ export const classWriter: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

@@ -1,6 +1,6 @@
 import type { ChartModel } from "../model.ts";
-import { csv, digits, nameEntities, quoted } from "./list-text.ts";
-import { spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
+import { csv, digits, nameEntities } from "./list-text.ts";
+import { quotedLabel, spanOf, splice, TEXT_BODY, TEXT_TAIL, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
 export type ChartRow = ChartModel["rows"][number];
@@ -48,7 +48,7 @@ const row = (declared: ChartDeclared): string => {
 
 	switch (type) {
 		case "pie":
-			return `${quoted(label, type)} : ${number(0)}`;
+			return `${quotedLabel(label, type)} : ${number(0)}`;
 		case "xychart": {
 			const [kind, ...series] = declared.row.values;
 
@@ -58,22 +58,22 @@ const row = (declared: ChartDeclared): string => {
 				);
 			}
 
-			return `${kind}${label === "" ? "" : ` ${quoted(label, type)}`} [${series.map((value) => digits(value, type)).join(", ")}]`;
+			return `${kind}${label === "" ? "" : ` ${quotedLabel(label, type)}`} [${series.map((value) => digits(value, type)).join(", ")}]`;
 		}
 
 		case "quadrantChart":
-			return `${quoted(label, type)}: [${number(0)}, ${number(1)}]`;
+			return `${quotedLabel(label, type)}: [${number(0)}, ${number(1)}]`;
 		case "sankey":
 			return `${csv(label, type)},${csv(text(declared, 0), type)},${number(1)}`;
 		case "radar":
-			return `curve ${slug(label)}[${quoted(label, type)}]{${declared.row.values.map((value) => digits(value, type)).join(", ")}}`;
+			return `curve ${slug(label)}[${quotedLabel(label, type)}]{${declared.row.values.map((value) => digits(value, type)).join(", ")}}`;
 		case "treemap":
-			return `${quoted(leafName(label), type)}: ${number(0)}`;
+			return `${quotedLabel(leafName(label), type)}: ${number(0)}`;
 		case "packet": {
 			const first = number(0);
 			const last = number(1);
 
-			return `${first === last ? first : `${first}-${last}`}: ${quoted(label, type)}`;
+			return `${first === last ? first : `${first}-${last}`}: ${quotedLabel(label, type)}`;
 		}
 
 		case "journey": {
@@ -90,11 +90,11 @@ const row = (declared: ChartDeclared): string => {
 			const sets = label.split(",");
 			const name = text(declared, 1);
 
-			return `${sets.length === 1 ? "set" : "union"} ${label}${name === "" ? "" : `[${quoted(name, type)}]`}: ${number(0)}`;
+			return `${sets.length === 1 ? "set" : "union"} ${label}${name === "" ? "" : `[${quotedLabel(name, type)}]`}: ${number(0)}`;
 		}
 
 		case "wardley":
-			return `component ${quoted(label, type)} [${point(at(declared, 0))}, ${point(at(declared, 1))}]`;
+			return `component ${quotedLabel(label, type)} [${point(at(declared, 0))}, ${point(at(declared, 1))}]`;
 		default:
 			throw new Unwritable(`No row to write for the chart type ${type}.`);
 	}
@@ -379,9 +379,9 @@ const labelText = (type: string, label: string, fresh: boolean | undefined): str
 	const body = (() => {
 		switch (type) {
 			case "treemap":
-				return quoted(leafName(label), type);
+				return quotedLabel(leafName(label), type);
 			case "radar":
-				return `[${quoted(label, type)}]`;
+				return `[${quotedLabel(label, type)}]`;
 			case "sankey":
 				return csv(label, type);
 			case "journey":
@@ -393,7 +393,7 @@ const labelText = (type: string, label: string, fresh: boolean | undefined): str
 			case "venn":
 				return label;
 			default:
-				return quoted(label, type);
+				return quotedLabel(label, type);
 		}
 	})();
 
@@ -475,7 +475,11 @@ export const editStatement = (
 				const sets = found.label;
 
 				if (sets !== null) {
-					edits.push({ from: sets.to, to: sets.to, text: `[${quoted(String(value), now.type)}]` });
+					edits.push({
+						from: sets.to,
+						to: sets.to,
+						text: `[${quotedLabel(String(value), now.type)}]`,
+					});
 					continue;
 				}
 			}
@@ -505,7 +509,7 @@ const valueText = (declared: ChartDeclared, index: number, value: number | strin
 			return index === 1
 				? value === ""
 					? ""
-					: `[${quoted(String(value), type)}]`
+					: `[${quotedLabel(String(value), type)}]`
 				: digits(value, type);
 		case "wardley":
 			return point(value);

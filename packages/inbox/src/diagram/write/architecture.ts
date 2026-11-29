@@ -1,7 +1,7 @@
 import type { Arrow, Box, Group } from "../model.ts";
 import { decodedSource } from "../read/db.ts";
 import { applied, writableId } from "./graph.ts";
-import type { Declared, GraphWriter } from "./graph.ts";
+import type { Declared, GraphWriter, Pieces } from "./graph.ts";
 import { quotedLabel, spanOf, splice, Unwritable } from "./text.ts";
 import type { Span } from "./text.ts";
 
@@ -153,6 +153,38 @@ export const labels = (text: string, id: string): boolean => {
 
 /** Mermaid refuses a service declared twice. */
 export const labelledBy = "first";
+
+/** An edge's two services, by their ids, and what is between them and after them (a `{group}`). */
+export const pieces = (text: string): Pieces | undefined => {
+	const found = EDGE.exec(text);
+	const from = found === null ? null : spanOf(found, "from");
+	const to = found === null ? null : spanOf(found, "to");
+
+	if (found === null || from === null || to === null) {
+		return undefined;
+	}
+
+	return {
+		nodes: [
+			{ id: found.groups?.["from"] ?? "", span: from },
+			{ id: found.groups?.["to"] ?? "", span: to },
+		],
+		arrows: [
+			{
+				from: 0,
+				to: 1,
+				link: { from: from.to, to: to.from },
+				tail: { from: to.to, to: text.length },
+			},
+		],
+	};
+};
+
+/** An edge's end alone declares nothing: a service has a statement of its own, which this is. */
+export const alone = (node: string): string => node;
+
+/** A service as an edge's end. */
+export const end = (id: string): string => writableId(id, TYPE);
 
 /** A service's or a junction's statement edited: its title, its icon and its group. */
 const editBox = (text: string, before: Box, after: Box): string | null => {
@@ -341,4 +373,7 @@ export const architectureWriter: GraphWriter = {
 	mention,
 	labels,
 	labelledBy,
+	pieces,
+	alone,
+	end,
 };

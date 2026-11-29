@@ -1,0 +1,10 @@
+sequenceDiagram
+  Client->>Gateway: POST /orders
+  Gateway->>Orders: create
+  Note right of Orders: checks the cart
+  loop until the stock answers
+    Orders->>Stock: reserve
+    Stock-->>Orders: held
+  end
+  Orders-->>Gateway: 201
+  Gateway-->>Client: created

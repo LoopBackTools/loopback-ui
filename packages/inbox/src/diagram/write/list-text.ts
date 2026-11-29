@@ -1,13 +1,7 @@
 import { Predicate } from "effect";
-import { entities, quotedLabel, READ_AS_ENTITY, Unwritable } from "./text.ts";
+import { entities, READ_AS_ENTITY, Unwritable } from "./text.ts";
 
 /** The helpers only the list families (sequence, gantt, charts) need; the rest are in `text.ts`. */
-
-/**
- * A label in double quotes, in a chart of `type`, as `quotedLabel` prints it: a quadrant chart's
- * point too, whose reader reads the name as Mermaid reads its entities.
- */
-export const quoted = (label: string, type: string): string => quotedLabel(label, type);
 
 /** A task's or a journey step's name, or a journey's people: as other text, and a colon (which ends it) as `#58;`. */
 export const nameEntities = (name: string): string => entities(name).replaceAll(":", "#58;");
