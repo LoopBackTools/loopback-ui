@@ -852,10 +852,19 @@ const factsOf = (family: Family, type: string, db: Db): Facts | undefined => {
 /** The call into Mermaid that parses a source (`parsed`); a test gives its own to count the parses. */
 export type Parse = typeof parsed;
 
-/** What a parse says: its facts, or Mermaid's refusal, with the line it names where it names one. */
+/**
+ * What a parse says: its facts, or Mermaid's refusal, with the line it names where it names one.
+ * `threw` marks a call that failed rather than answered (Mermaid's chunk not loaded, a db method
+ * that threw): no answer to keep.
+ */
 type Read =
 	| { readonly ok: true; readonly facts: Facts | undefined }
-	| { readonly ok: false; readonly line: number | null; readonly message: string };
+	| {
+			readonly ok: false;
+			readonly line: number | null;
+			readonly message: string;
+			readonly threw?: true;
+	  };
 
 /**
  * `factsOf`, as a call into Mermaid. A source Mermaid refuses, in its parse or in a db method that
@@ -875,19 +884,9 @@ const readFacts = async (source: string, family: Family, parse: Parse): Promise<
 			ok: false,
 			line: null,
 			message: Predicate.isError(error) ? error.message : "Mermaid refused the source.",
+			threw: true,
 		};
 	}
-};
-
-/** The facts of a source Mermaid takes; none for one it refuses. */
-const factsFrom = async (
-	source: string,
-	family: Family,
-	parse: Parse,
-): Promise<Facts | undefined> => {
-	const result = await readFacts(source, family, parse);
-
-	return result.ok ? result.facts : undefined;
 };
 
 /**
@@ -903,7 +902,8 @@ const KEPT_STATEMENTS = 8192;
  * an edit changes a few statements, so a rebuild parses only those again, and the whole once. The
  * facts are Mermaid's for that text alone, whatever else the source holds, so they are kept across
  * sources and diagrams: the last `KEPT_STATEMENTS` used, each parse function its own (a test that
- * counts its parses starts with none).
+ * counts its parses starts with none). A call that failed rather than answered is not kept, so the
+ * next build asks again.
  */
 const statementFacts = new WeakMap<Parse, Map<string, Promise<Facts | undefined>>>();
 
@@ -920,7 +920,15 @@ const factsAlone = (text: string, parse: Parse): Promise<Facts | undefined> => {
 	// Used again, it moves to the end, the last to go.
 	kept.delete(text);
 
-	const facts = known ?? factsFrom(text, "canvas", parse);
+	const facts =
+		known ??
+		readFacts(text, "canvas", parse).then((result) => {
+			if (!result.ok && result.threw === true && kept.get(text) === facts) {
+				kept.delete(text);
+			}
+
+			return result.ok ? result.facts : undefined;
+		});
 
 	kept.set(text, facts);
 

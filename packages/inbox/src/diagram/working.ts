@@ -9,13 +9,14 @@ import {
 	undoDepth,
 } from "@codemirror/commands";
 import { ChangeSet, EditorState, StateEffect, Text, Transaction } from "@codemirror/state";
-import type { EditorSelection, Extension } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import {
 	askKey,
 	diagramEdits,
 	lineDiff,
 	MAX_ASK_BYTES,
 	MAX_EDIT_INSERT_BYTES,
+	MAX_FRAME_BYTES,
 } from "@loopbacktools/client";
 import type {
 	Change,
@@ -90,7 +91,8 @@ export interface WorkingDocument {
 	notices(listener: (notice: Notice) => void): () => void;
 	/**
 	 * A drawing edit, as one step of the history. It is refused `too-large` where it would insert more
-	 * than the insert limit, or leave the source larger than a diagram holds, both in UTF-8.
+	 * than the insert limit, leave the source larger than a diagram holds, or make a frame larger than
+	 * the room reads (`MAX_FRAME_BYTES`), each in UTF-8.
 	 */
 	edit(edit: DrawingEdit): "applied" | "too-large";
 	/**
@@ -99,17 +101,28 @@ export interface WorkingDocument {
 	 * stands). The panel's Undo and Redo call `undo` and `redo`, not the history's own commands.
 	 */
 	dispatch(transaction: Transaction): void;
-	/** The person's last step undone, mapped over everyone's since; one that clashes with someone's change to its statements is not applied, and is dropped. */
-	undo(): "undone" | "nothing" | "clashed";
-	redo(): "redone" | "nothing" | "clashed";
-	/** Sends the tab's own edits through `send`, one at a time, each as the room answers the last. */
+	/**
+	 * The person's last step undone, mapped over everyone's since. One that would go over a statement
+	 * someone else changed since the step is not applied, and the step is dropped (`clashed`), as is
+	 * one past the room's caps (`too-large`). Any other is applied but held from the room until
+	 * Mermaid says what it left parses; one that doesn't is taken back, with `undo-clashed`.
+	 */
+	undo(): "undone" | "nothing" | "clashed" | "too-large";
+	redo(): "redone" | "nothing" | "clashed" | "too-large";
+	/**
+	 * Sends the tab's own edits through `send`, one at a time, each as the room answers the last, once
+	 * the room has admitted the tab.
+	 */
 	attach(send: (frame: EditIn) => void): () => void;
 	/** The room admitted this tab: `client` is the connection's id, one more the tab holds as its own; `you` the person. */
 	admitted(client: string, you: string): void;
 	receive(frame: Edited | SourceOut | Refused): void;
-	/** Sends typing that doesn't parse as it stands. */
+	/** Sends typing that doesn't parse as it stands; never an Undo or Redo Mermaid hasn't passed. */
 	release(): void;
-	/** Waits up to `ms` for the room to confirm every edit of the tab's, typing held included. */
+	/**
+	 * Waits up to `ms` for the room to confirm every edit of the tab's, typing held included, and an
+	 * Undo or Redo once Mermaid passes it.
+	 */
 	settled(ms: number): Promise<"confirmed" | "unconfirmed">;
 }
 
@@ -357,46 +370,84 @@ const statementsWritten = (
 	return found;
 };
 
+/** Whether a run lies on a statement: in its text, or for a point, anywhere from its start to its end. */
+const touches = (statement: Statement, run: Run): boolean =>
+	run.from === run.to
+		? statement.from <= run.from && run.from <= statement.to
+		: run.from < statement.to && run.to > statement.from;
+
 /**
- * Whether a run reaches a statement's lines: the whole of each line it is on, line breaks and indent
- * included, so an Undo that would join a statement's line to the next, or split it, reaches both.
+ * A change someone else made, by the runs it wrote: what an Undo of a step made before it may not go
+ * over. `by` is the person (the person themselves, from another tab), or none for a change the tab
+ * has only in a `source` frame.
  */
-const reaches = (source: string, statement: Statement, from: number, to: number): boolean => {
-	const start = source.lastIndexOf("\n", statement.from - 1) + 1;
-	const newline = source.indexOf("\n", statement.to);
-	const end = newline === -1 ? source.length : newline;
+interface Heard {
+	readonly from: number;
+	readonly to: number;
+	readonly by: string | undefined;
+	readonly rev: number;
+}
 
-	return from <= end && to >= start;
-};
+/**
+ * Runs carried over a change, each kept where its text now is. A run whose text the change replaced
+ * whole is kept as a point where the replacing text ends, still on its statement.
+ */
+const carried = (runs: ReadonlyArray<Heard>, changes: ChangeSet): Array<Heard> =>
+	runs.map((run) => {
+		const from = changes.mapPos(run.from, 1);
 
-/** How the history's branches move with a transaction, as `bases` follows them. */
+		return { ...run, from, to: Math.max(from, changes.mapPos(run.to, -1)) };
+	});
+
+/** How the history's branches move with a transaction, as `steps` follows them. */
 type Moved = "step" | "undo" | "redo" | "mapped";
 
 /**
- * The rev each step of a branch was made at, kept in step with the branch as a transaction moves
- * it: a step pushed takes `rev` (pushed past the history's length, it drops the oldest); a step
- * joined to the last keeps its rev; a step undone, redone or mapped away leaves.
+ * A step of the history, as the tab knows it: the rev it was made at, and the last of the tab's own
+ * transactions it holds (typing joins a step for a second).
+ */
+interface Step {
+	readonly base: number;
+	readonly seq: number;
+}
+
+/** The steps of each branch of the history, oldest first, one for each the history holds. */
+interface Steps {
+	readonly done: ReadonlyArray<Step>;
+	readonly undone: ReadonlyArray<Step>;
+}
+
+/**
+ * A branch's steps kept in step with the branch as a transaction moves it: a step pushed is `made`
+ * (pushed past the history's length, the oldest goes); a transaction joined to the last step leaves
+ * its rev and takes its seq; a step undone, redone or mapped away leaves.
  */
 const follow = (
-	bases: ReadonlyArray<number>,
+	steps: ReadonlyArray<Step>,
 	was: number,
 	now: number,
 	pushes: boolean,
-	rev: number,
-): Array<number> => {
+	made: Step,
+): Array<Step> => {
+	const last = steps.at(-1);
+
 	if (pushes && now === was + 1) {
-		return [...bases, rev];
+		return [...steps, made];
 	}
 
 	if (pushes && now < was) {
-		return [...bases.slice(was - now + 1), rev];
+		return [...steps.slice(was - now + 1), made];
+	}
+
+	if (pushes && now === was && last !== undefined) {
+		return [...steps.slice(0, -1), { base: last.base, seq: made.seq }];
 	}
 
 	if (now < was) {
-		return bases.slice(0, now);
+		return steps.slice(0, now);
 	}
 
-	return [...bases];
+	return [...steps];
 };
 
 /** The history's JSON, as `toJSON` gives it with the history field. */
@@ -409,17 +460,21 @@ const Saved = Schema.Struct({
 	}),
 });
 
-/** The rev each step of each branch of the history was made at, oldest first. */
-interface Bases {
-	readonly done: ReadonlyArray<number>;
-	readonly undone: ReadonlyArray<number>;
-}
+type Saved = typeof Saved.Type;
 
 /** What the tab knows of a transaction of its own: its order, its words, and how to make it again. */
 interface Made {
 	readonly seq: number;
 	readonly says: string;
 	readonly remake?: (source: string) => ReadonlyArray<Change> | null;
+}
+
+/** An Undo or Redo applied, while Mermaid says whether what it left parses. */
+interface Trial {
+	readonly seq: number;
+	readonly side: "undo" | "redo";
+	/** The rev the step it took was made at. */
+	readonly base: number;
 }
 
 /** The words of a transaction typed in the source panel. */
@@ -432,6 +487,17 @@ const typed = (transaction: Transaction): string => {
 
 	return `edited line ${transaction.state.doc.lineAt(first ?? 0).number}`;
 };
+
+/** The id a `source` frame's change is taken under: never a connection's. */
+const ROOM = "the room's source";
+
+const HISTORY_FIELDS = { history: historyField };
+
+/** What a scratch copy of the history is made with: the history alone, lines as the source's. */
+const SCRATCH = { extensions: [LINES, history(HISTORY)] };
+
+/** A selection's JSON, for a scratch copy whose selection nothing reads. */
+const AT_START = { ranges: [{ anchor: 0, head: 0 }], main: 0 };
 
 class Working implements WorkingDocument {
 	readonly version: number;
@@ -451,6 +517,8 @@ class Working implements WorkingDocument {
 	private confirmedRev = 0;
 	/** Who changed what of `confirmed`. */
 	private marks: Array<Mark> = [];
+	/** What others changed of `confirmed` since the oldest step, every change, not only the last. */
+	private heard: Array<Heard> = [];
 	/** Every connection id the tab has held: an edit by any is its own. */
 	private readonly clients = new Set<string>();
 	private client: string | undefined;
@@ -466,10 +534,11 @@ class Working implements WorkingDocument {
 	private verified = 0;
 	private checking = false;
 	private checkAgain = false;
-	/** The rev each step of the history was made at, by branch. */
-	private bases: Bases = { done: [], undone: [] };
+	private steps: Steps = { done: [], undone: [] };
+	/** Undos and Redos waiting on Mermaid, oldest first: none is sent until what it left parses. */
+	private trials: Array<Trial> = [];
 	private readonly listeners = new Set<() => void>();
-	private readonly heard = new Set<(notice: Notice) => void>();
+	private readonly hearers = new Set<(notice: Notice) => void>();
 
 	constructor(options: WorkingOptions) {
 		this.version = options.version;
@@ -479,7 +548,7 @@ class Working implements WorkingDocument {
 		this.parses = options.parses;
 		this.insertLimit = options.insertLimit ?? MAX_EDIT_INSERT_BYTES;
 		this.confirmed = Text.of(options.source.split("\n"));
-		this.current = this.fresh(this.confirmed, undefined);
+		this.current = EditorState.create({ doc: this.confirmed, extensions: this.extensions() });
 	}
 
 	state(): EditorState {
@@ -515,10 +584,10 @@ class Working implements WorkingDocument {
 	}
 
 	notices(listener: (notice: Notice) => void): () => void {
-		this.heard.add(listener);
+		this.hearers.add(listener);
 
 		return () => {
-			this.heard.delete(listener);
+			this.hearers.delete(listener);
 		};
 	}
 
@@ -556,13 +625,13 @@ class Working implements WorkingDocument {
 		this.check();
 	}
 
-	undo(): "undone" | "nothing" | "clashed" {
+	undo(): "undone" | "nothing" | "clashed" | "too-large" {
 		const done = this.step("undo");
 
 		return done === "applied" ? "undone" : done;
 	}
 
-	redo(): "redone" | "nothing" | "clashed" {
+	redo(): "redone" | "nothing" | "clashed" | "too-large" {
 		const done = this.step("redo");
 
 		return done === "applied" ? "redone" : done;
@@ -586,6 +655,7 @@ class Working implements WorkingDocument {
 		// A new connection: what the last one sent is answered by the room's catch-up, or not at all.
 		this.inFlight = undefined;
 		this.waitFor = 0;
+		this.pump();
 	}
 
 	receive(frame: Edited | SourceOut | Refused): void {
@@ -604,13 +674,23 @@ class Working implements WorkingDocument {
 				this.replaced(frame);
 				break;
 			case "refused":
-				this.refused(frame);
+				// The room's answer to a frame it couldn't read names no document: it is the answer to
+				// the edit waiting on it, wherever one is.
+				if (frame.at !== undefined || this.inFlight !== undefined) {
+					this.refused(frame);
+				}
+
 				break;
 		}
 	}
 
 	release(): void {
-		this.verified = this.seq;
+		const [held] = this.trials;
+
+		this.verified = Math.max(
+			this.verified,
+			held === undefined ? this.seq : Math.min(this.seq, held.seq - 1),
+		);
 		this.pump();
 	}
 
@@ -641,6 +721,27 @@ class Working implements WorkingDocument {
 	// The tab's own edits.
 	// -------------------------------------------------------------------------------------------
 
+	/**
+	 * Whether changes to the source as it is are past the room's caps (§11.2): more inserted than the
+	 * insert limit, a source larger than a diagram holds, or a frame larger than the room reads, each
+	 * in UTF-8 as the room measures it.
+	 */
+	private tooLarge(changes: ReadonlyArray<Change>, says: string, result: Text): boolean {
+		const frame: EditIn = {
+			v: 1,
+			t: "edit",
+			at: { block: this.block, version: this.version, rev: this.confirmedRev },
+			changes,
+			says,
+		};
+
+		return (
+			changes.reduce((sum, change) => sum + bytesOf(change.insert), 0) > this.insertLimit ||
+			bytesOf(result.toString()) > MAX_ASK_BYTES ||
+			bytesOf(JSON.stringify(frame)) > MAX_FRAME_BYTES
+		);
+	}
+
 	/** A drawing edit or a move made again, as one step: false where it is too large. */
 	private local(
 		changes: ReadonlyArray<Change>,
@@ -648,12 +749,8 @@ class Working implements WorkingDocument {
 		remake: DrawingEdit["remake"],
 	): boolean {
 		const set = changeSetOf(changes, this.current.doc.length);
-		const inserted = changes.reduce((sum, change) => sum + bytesOf(change.insert), 0);
 
-		if (
-			inserted > this.insertLimit ||
-			bytesOf(set.apply(this.current.doc).toString()) > MAX_ASK_BYTES
-		) {
+		if (this.tooLarge(changes, says, set.apply(this.current.doc))) {
 			return false;
 		}
 
@@ -674,7 +771,12 @@ class Working implements WorkingDocument {
 		return true;
 	}
 
-	private step(side: "undo" | "redo"): "applied" | "nothing" | "clashed" {
+	/**
+	 * An Undo or a Redo. One that would go over a statement someone else wrote into since the step
+	 * is not applied: the step is dropped. Any other is applied, and held from the room until Mermaid
+	 * says what it left parses; one that doesn't is taken back (`judged`).
+	 */
+	private step(side: "undo" | "redo"): "applied" | "nothing" | "clashed" | "too-large" {
 		let transaction: Transaction | undefined;
 
 		(side === "undo" ? undoCommand : redoCommand)({
@@ -688,8 +790,18 @@ class Working implements WorkingDocument {
 			return "nothing";
 		}
 
-		const steps = side === "undo" ? this.bases.done : this.bases.undone;
-		const by = this.clashOf(transaction, steps.at(-1) ?? this.confirmedRev);
+		const says = side === "undo" ? "undid an edit" : "redid an edit";
+		const base = (side === "undo" ? this.steps.done : this.steps.undone).at(-1)?.base ?? 0;
+
+		// Past the room's caps it could never be sent, so it is dropped, as one that clashes is.
+		if (this.tooLarge(changesOf(transaction.changes), says, transaction.state.doc)) {
+			this.forget(side);
+			this.changedNow();
+
+			return "too-large";
+		}
+
+		const by = this.clashOf(transaction, base);
 
 		if (by !== undefined) {
 			this.forget(side);
@@ -700,51 +812,174 @@ class Working implements WorkingDocument {
 		}
 
 		this.seq += 1;
-		this.made.set(transaction, {
-			seq: this.seq,
-			says: side === "undo" ? "undid an edit" : "redid an edit",
-		});
+
+		const trial: Trial = { seq: this.seq, side, base };
+
+		this.made.set(transaction, { seq: this.seq, says });
+		this.trials.push(trial);
 		this.take(transaction, side);
 		this.changedNow();
-		// Its result is checked as typing's is before the room hears it.
-		this.check();
+		this.parses(this.source()).then(
+			(ok) => {
+				this.judged(trial, ok);
+			},
+			() => {
+				// Mermaid didn't answer: the result stays held until a later source parses.
+			},
+		);
 
 		return "applied";
 	}
 
 	/**
-	 * The person the change an Undo or Redo would clash with: someone else's, made since the step,
-	 * on the lines of a statement the step's change reaches. Mermaid's parse would say it too, but
-	 * not before the person's press is answered; the statements say it at once, and name who.
+	 * The person the change an Undo or Redo would go over is by: the latest of everyone else's
+	 * changes since the step that wrote into a statement this one writes into, by `writesInto`'s
+	 * rule. "" for a change the tab has only in a `source` frame.
 	 */
 	private clashOf(transaction: Transaction, base: number): string | undefined {
-		const source = this.source();
-		const statements = cut(source, this.family);
-		const reached = new Set<Statement>();
+		const statements = cut(this.source(), this.family);
 
-		transaction.changes.iterChangedRanges((from, to) => {
-			for (const statement of statements) {
-				if (statement.kind !== "blank" && reaches(source, statement, from, to)) {
-					reached.add(statement);
-				}
-			}
+		const written = [...statementsWritten(statements, transaction.changes)].flatMap((index) => {
+			const statement = statements[index];
+
+			return statement === undefined ? [] : [statement];
 		});
 
-		let latest: Mark | undefined;
+		let latest: Heard | undefined;
 
-		for (const mark of this.marksNow()) {
+		for (const run of carried(this.heard, this.pendingChanges())) {
 			if (
-				!mark.own &&
-				mark.by !== undefined &&
-				mark.rev > base &&
-				(latest === undefined || mark.rev > latest.rev) &&
-				[...reached].some((statement) => reaches(source, statement, mark.from, mark.to))
+				run.rev > base &&
+				(latest === undefined || run.rev > latest.rev) &&
+				written.some((statement) => touches(statement, run))
 			) {
-				latest = mark;
+				latest = run;
 			}
 		}
 
-		return latest?.by;
+		return latest === undefined ? undefined : (latest.by ?? "");
+	}
+
+	/** Who changed the source last since a rev: the person an Undo that didn't parse is said to clash with. */
+	private lastSince(base: number): string {
+		let latest: Heard | undefined;
+
+		for (const run of this.heard) {
+			if (run.rev > base && (latest === undefined || run.rev > latest.rev)) {
+				latest = run;
+			}
+		}
+
+		return latest === undefined ? (this.you ?? "") : (latest.by ?? "");
+	}
+
+	/**
+	 * Mermaid's answer on an Undo or Redo. What parses may be sent. What doesn't is never sent: it
+	 * clashed with someone's change, and the person is told. Where nothing of the tab's came after
+	 * it, it is taken back, and its step dropped; otherwise it is held until a later source parses.
+	 */
+	private judged(trial: Trial, ok: boolean): void {
+		if (!this.trials.includes(trial)) {
+			return;
+		}
+
+		if (ok) {
+			this.passed(trial.seq);
+
+			return;
+		}
+
+		this.tell({ kind: "undo-clashed", by: this.lastSince(trial.base) });
+
+		if (this.seq === trial.seq && this.retract(trial)) {
+			this.trials = this.trials.filter((each) => each !== trial);
+			this.changedNow();
+			this.pump();
+		}
+	}
+
+	/** Everything of the tab's up to `seq` parses: it may be sent, and no Undo up to it is on trial. */
+	private passed(seq: number): void {
+		this.verified = Math.max(this.verified, seq);
+		this.trials = this.trials.filter((each) => each.seq > seq);
+		this.pump();
+	}
+
+	/**
+	 * An Undo or Redo taken back, with nothing of the tab's after it: the step it took is dropped,
+	 * as `forget` drops one, and the edit it made is no longer pending. The history holds what was
+	 * heard since a step on the step alone, so each branch is taken from a scratch copy on which it
+	 * stays in line with the source: on one the other command takes the step back out of the history
+	 * (an Undo's step off the Redo branch, a Redo's off the Undo branch); on the other its change is
+	 * made out of the history, and the remaining branch mapped over it. False where the source and
+	 * the history don't line up so, and nothing is changed.
+	 */
+	private retract(trial: Trial): boolean {
+		const pending = sendableUpdates(this.current);
+		const last = pending.at(-1);
+		const top = (trial.side === "undo" ? this.steps.undone : this.steps.done).at(-1);
+		const saved = this.saved();
+
+		if (
+			saved === undefined ||
+			last === undefined ||
+			this.made.get(last.origin)?.seq !== trial.seq ||
+			top?.seq !== trial.seq
+		) {
+			return false;
+		}
+
+		const scratch = () => EditorState.fromJSON(saved, SCRATCH, HISTORY_FIELDS);
+		const opposite = this.stepped(scratch(), trial.side === "undo" ? "redo" : "undo");
+
+		if (opposite === undefined) {
+			return false;
+		}
+
+		const remapped = scratch().update({
+			changes: opposite.changes,
+			annotations: Transaction.addToHistory.of(false),
+		}).state;
+
+		const popped = this.savedOf(opposite.state);
+		const mapped = this.savedOf(remapped);
+
+		if (popped === undefined || mapped === undefined) {
+			return false;
+		}
+
+		const kept = EditorState.fromJSON(
+			{
+				...popped,
+				history:
+					trial.side === "undo"
+						? { done: mapped.history.done, undone: popped.history.undone }
+						: { done: popped.history.done, undone: mapped.history.undone },
+			},
+			SCRATCH,
+			HISTORY_FIELDS,
+		);
+
+		const rebuilt = this.rebuilt(kept, pending.slice(0, -1));
+		const doc = opposite.state.doc.toString();
+
+		if (rebuilt.doc.toString() !== doc || remapped.doc.toString() !== doc) {
+			return false;
+		}
+
+		this.current = rebuilt;
+		this.steps =
+			trial.side === "undo"
+				? {
+						done: this.steps.done.slice(0, undoDepth(remapped)),
+						undone: this.steps.undone.slice(0, redoDepth(opposite.state)),
+					}
+				: {
+						done: this.steps.done.slice(0, undoDepth(opposite.state)),
+						undone: this.steps.undone.slice(0, redoDepth(remapped)),
+					};
+
+		return true;
 	}
 
 	/**
@@ -754,37 +989,25 @@ class Working implements WorkingDocument {
 	 * it then stand on the source as it is. The other branch is kept as it was, as the source is.
 	 */
 	private forget(side: "undo" | "redo"): void {
-		const saved = Schema.decodeUnknownOption(Saved)(this.current.toJSON({ history: historyField }));
+		const original = this.saved();
 
-		if (Option.isNone(saved)) {
+		const scratch =
+			original === undefined
+				? undefined
+				: this.stepped(EditorState.fromJSON(original, SCRATCH, HISTORY_FIELDS), side);
+
+		if (original === undefined || scratch === undefined) {
 			return;
 		}
 
-		const original = saved.value;
-		const config = { extensions: [LINES, history(HISTORY)] };
-		const fields = { history: historyField };
-		let scratch = EditorState.fromJSON(original, config, fields);
-		let stepped: Transaction | undefined;
-
-		(side === "undo" ? undoCommand : redoCommand)({
-			state: scratch,
-			dispatch: (made) => {
-				stepped = made;
-			},
-		});
-
-		if (stepped === undefined) {
-			return;
-		}
-
-		scratch = stepped.state.update({
-			changes: stepped.changes.invert(stepped.startState.doc),
+		const back = scratch.state.update({
+			changes: scratch.changes.invert(scratch.startState.doc),
 			annotations: Transaction.addToHistory.of(false),
 		}).state;
 
-		const moved = Schema.decodeUnknownOption(Saved)(scratch.toJSON(fields));
+		const moved = this.savedOf(back);
 
-		if (Option.isNone(moved)) {
+		if (moved === undefined) {
 			return;
 		}
 
@@ -793,31 +1016,34 @@ class Working implements WorkingDocument {
 				...original,
 				history:
 					side === "undo"
-						? { done: moved.value.history.done, undone: original.history.undone }
-						: { done: original.history.done, undone: moved.value.history.undone },
+						? { done: moved.history.done, undone: original.history.undone }
+						: { done: original.history.done, undone: moved.history.undone },
 			},
-			config,
-			fields,
+			SCRATCH,
+			HISTORY_FIELDS,
 		);
 
-		this.rebuild(kept);
-		this.bases =
+		this.current = this.rebuilt(kept, sendableUpdates(this.current));
+		this.steps =
 			side === "undo"
-				? { done: this.bases.done.slice(0, undoDepth(scratch)), undone: this.bases.undone }
-				: { done: this.bases.done, undone: this.bases.undone.slice(0, redoDepth(scratch)) };
+				? { done: this.steps.done.slice(0, undoDepth(back)), undone: this.steps.undone }
+				: { done: this.steps.done, undone: this.steps.undone.slice(0, redoDepth(back)) };
 	}
 
 	/**
-	 * The state built again with `kept`'s history: the room's source, the tab's pending edits made on
-	 * it again in order (so collab still holds them), then the history added as `kept` holds it.
+	 * A state at the room's source with `pending` made on it again in order (so collab holds them),
+	 * the selection as it is, and the history `kept` holds.
 	 */
-	private rebuild(kept: EditorState): void {
+	private rebuilt(
+		kept: EditorState,
+		pending: ReadonlyArray<{ readonly changes: ChangeSet; readonly origin: Transaction }>,
+	): EditorState {
 		let state = EditorState.create({
 			doc: this.confirmed,
 			extensions: [LINES, collab({ startVersion: this.confirmedRev, clientID: this.id })],
 		});
 
-		for (const update of sendableUpdates(this.current)) {
+		for (const update of pending) {
 			const transaction = state.update({ changes: update.changes });
 			const made = this.made.get(update.origin);
 
@@ -828,8 +1054,8 @@ class Working implements WorkingDocument {
 			state = transaction.state;
 		}
 
-		this.current = state.update({
-			selection: this.current.selection,
+		return state.update({
+			selection: this.current.selection.map(ChangeSet.empty(state.doc.length)),
 			effects: StateEffect.reconfigure.of([
 				...this.extensions(),
 				historyField.init(() => kept.field(historyField)),
@@ -860,8 +1086,7 @@ class Working implements WorkingDocument {
 			this.checking = false;
 
 			if (ok && seq > this.verified) {
-				this.verified = seq;
-				this.pump();
+				this.passed(seq);
 			}
 
 			if (this.checkAgain) {
@@ -873,10 +1098,14 @@ class Working implements WorkingDocument {
 		this.parses(this.source()).then(done, () => done(false));
 	}
 
-	/** The next of the tab's edits to the room, once the last is answered and it may be sent. */
+	/**
+	 * The next of the tab's edits to the room: once the room has admitted the tab, the last is
+	 * answered, and it may be sent.
+	 */
 	private pump(): void {
 		if (
 			this.send === undefined ||
+			this.client === undefined ||
 			this.inFlight !== undefined ||
 			this.confirmedRev < this.waitFor
 		) {
@@ -943,11 +1172,35 @@ class Working implements WorkingDocument {
 		this.pump();
 	}
 
-	/** The room's source and its marks moved on by an edit it ordered. */
+	/** The room's source, its marks and what others changed of it, moved on by an edit it ordered. */
 	private ordered(frame: Edited, changes: ChangeSet, author: Author, own: boolean): void {
 		this.marks = marked(this.marks, changes, { author, by: frame.by, own, rev: frame.at.rev });
+		this.hear(changes, own ? undefined : { by: frame.by, rev: frame.at.rev });
 		this.confirmed = changes.apply(this.confirmed);
 		this.confirmedRev = frame.at.rev;
+	}
+
+	/**
+	 * What others changed of the room's source, carried over a change it took, and the change's own
+	 * runs added where someone else made it. Runs older than every step are let go.
+	 */
+	private hear(
+		changes: ChangeSet,
+		made: { readonly by: string | undefined; readonly rev: number } | undefined,
+	): void {
+		const runs: Array<Heard> = [];
+
+		if (made !== undefined) {
+			changes.iterChangedRanges((_fromA, _toA, from, to) => {
+				runs.push({ from, to, ...made });
+			});
+		}
+
+		const oldest = Math.min(
+			...[...this.steps.done, ...this.steps.undone, ...this.trials].map(({ base }) => base),
+		);
+
+		this.heard = [...carried(this.heard, changes), ...runs].filter(({ rev }) => rev > oldest);
 	}
 
 	/**
@@ -971,7 +1224,9 @@ class Working implements WorkingDocument {
 			return undefined;
 		}
 
-		return { line: changes.apply(this.confirmed).lineAt(changes.mapPos(statement.from, 1)).number };
+		return {
+			line: changes.apply(this.confirmed).lineAt(changes.mapPos(statement.from, 1)).number,
+		};
 	}
 
 	/**
@@ -981,7 +1236,7 @@ class Working implements WorkingDocument {
 	 */
 	private drop(frame: Edited, changes: ChangeSet, clash: { readonly line: number }): void {
 		const dropped = sendableUpdates(this.current).map((update) => this.made.get(update.origin));
-		const back = this.pendingChanges().invert(this.confirmed);
+		const toRoom = this.pendingChanges().invert(this.confirmed).compose(changes);
 
 		this.ordered(
 			frame,
@@ -989,7 +1244,7 @@ class Working implements WorkingDocument {
 			frame.by === this.you ? ME : { kind: "peer", id: frame.by },
 			false,
 		);
-		this.restart(this.current.selection.map(back.compose(changes)));
+		this.discard(toRoom);
 
 		for (const each of dropped) {
 			const again = each?.remake?.(this.source());
@@ -1018,7 +1273,8 @@ class Working implements WorkingDocument {
 		}
 
 		const changes = diffOf(this.confirmed.toString(), frame.source);
-		const back = this.pendingChanges().invert(this.confirmed);
+		const toRoom = this.pendingChanges().invert(this.confirmed).compose(changes);
+		const skipped = frame.at.rev - this.confirmedRev - 1;
 
 		this.marks = marked(this.marks, changes, {
 			author: UNKNOWN,
@@ -1027,15 +1283,31 @@ class Working implements WorkingDocument {
 			rev: frame.at.rev,
 		});
 
+		this.hear(changes, { by: undefined, rev: frame.at.rev });
 		this.confirmed = changes.apply(this.confirmed);
 		this.confirmedRev = frame.at.rev;
 		this.inFlight = undefined;
 		this.waitFor = 0;
-		this.restart(this.current.selection.map(back.compose(changes)));
 
-		// Past the ring, the tab can't tell whether the room ordered them.
 		if (pending) {
+			// Past the ring, the tab can't tell whether the room ordered them.
+			this.discard(toRoom);
 			this.tell({ kind: "maybe-lost" });
+		} else {
+			// Taken as any edit the tab didn't make, so the history goes on over it; the revs it
+			// skipped are taken as edits that changed nothing.
+			const length = this.confirmed.length;
+
+			this.take(
+				receiveUpdates(this.current, [
+					{ changes, clientID: ROOM },
+					...Array.from({ length: Math.max(0, skipped) }, () => ({
+						changes: ChangeSet.empty(length),
+						clientID: ROOM,
+					})),
+				]),
+				"mapped",
+			);
 		}
 
 		this.changedNow();
@@ -1075,9 +1347,10 @@ class Working implements WorkingDocument {
 
 	/** The tab's pending edits dropped: the source as the room holds it. */
 	private abandon(): void {
-		const back = this.pendingChanges().invert(this.confirmed);
+		if (sendableUpdates(this.current).length > 0) {
+			this.discard(this.pendingChanges().invert(this.confirmed));
+		}
 
-		this.restart(this.current.selection.map(back));
 		this.changedNow();
 	}
 
@@ -1093,44 +1366,172 @@ class Working implements WorkingDocument {
 		];
 	}
 
-	private fresh(doc: Text, selection: EditorSelection | undefined): EditorState {
-		return EditorState.create(
-			selection === undefined
-				? { doc, extensions: this.extensions() }
-				: { doc, selection, extensions: this.extensions() },
-		);
+	private savedOf(state: EditorState): Saved | undefined {
+		return Option.getOrUndefined(Schema.decodeUnknownOption(Saved)(state.toJSON(HISTORY_FIELDS)));
+	}
+
+	private saved(): Saved | undefined {
+		return this.savedOf(this.current);
+	}
+
+	/** A scratch state with its history's Undo or Redo taken, or none where it holds no step. */
+	private stepped(state: EditorState, side: "undo" | "redo"): Transaction | undefined {
+		let stepped: Transaction | undefined;
+
+		(side === "undo" ? undoCommand : redoCommand)({
+			state,
+			dispatch: (made) => {
+				stepped = made;
+			},
+		});
+
+		return stepped;
 	}
 
 	/**
-	 * A new state at the room's source, with nothing pending. Its history starts again, as a reload's
-	 * does: the steps it held were made on edits the room didn't take, or on a source the room has
-	 * since replaced whole.
+	 * The tab's pending edits dropped, and the room's source (already `confirmed`) taken; `toRoom` is
+	 * the change from the source as it is to it. The history keeps every step but those that hold a
+	 * dropped edit (§I1): each branch is stepped off on a scratch copy, as Undo and Redo take its
+	 * steps, until no step on top holds one, so what is under them stands; it is then mapped over the
+	 * change from there to the room's source. A step holding both an edit the room took and one it
+	 * didn't goes with it.
 	 */
-	private restart(selection: EditorSelection): void {
-		this.current = this.fresh(this.confirmed, selection);
-		this.bases = { done: [], undone: [] };
+	private discard(toRoom: ChangeSet): void {
+		const [first] = sendableUpdates(this.current);
+		const from = first === undefined ? undefined : this.made.get(first.origin)?.seq;
+		const selection = this.current.selection.map(toRoom);
+		const done = from === undefined ? undefined : this.branchKept("undo", from, toRoom);
+		const undone = from === undefined ? undefined : this.branchKept("redo", from, toRoom);
+
+		if (done === undefined || undone === undefined) {
+			// Steps that don't line up with the source can't be kept: the history starts again.
+			this.current = EditorState.create({
+				doc: this.confirmed,
+				selection,
+				extensions: this.extensions(),
+			});
+			this.steps = { done: [], undone: [] };
+		} else {
+			const kept = EditorState.fromJSON(
+				{
+					doc: this.confirmed.toString(),
+					selection: AT_START,
+					history: { done: done.events, undone: undone.events },
+				},
+				SCRATCH,
+				HISTORY_FIELDS,
+			);
+
+			this.current = EditorState.create({
+				doc: this.confirmed,
+				selection,
+				extensions: [...this.extensions(), historyField.init(() => kept.field(historyField))],
+			});
+			this.steps = {
+				done: this.steps.done.slice(0, done.depth),
+				undone: this.steps.undone.slice(0, undone.depth),
+			};
+		}
+
+		this.trials = [];
 		this.verified = this.seq;
+	}
+
+	/**
+	 * One branch of the history with its steps that hold an edit from `from` on stepped off, mapped
+	 * from what is left to the room's source; none where the scratch copy doesn't end at it.
+	 */
+	private branchKept(
+		side: "undo" | "redo",
+		from: number,
+		toRoom: ChangeSet,
+	): { readonly events: ReadonlyArray<unknown>; readonly depth: number } | undefined {
+		const steps = side === "undo" ? this.steps.done : this.steps.undone;
+		const depthOf = (state: EditorState) => (side === "undo" ? undoDepth(state) : redoDepth(state));
+		const original = this.saved();
+
+		if (original === undefined || steps.length !== depthOf(this.current)) {
+			return undefined;
+		}
+
+		let scratch = EditorState.fromJSON(original, SCRATCH, HISTORY_FIELDS);
+		let toTarget = toRoom;
+
+		for (
+			let top = steps[depthOf(scratch) - 1];
+			top !== undefined && top.seq >= from;
+			top = steps[depthOf(scratch) - 1]
+		) {
+			const taken = this.stepped(scratch, side);
+
+			if (taken === undefined) {
+				break;
+			}
+
+			toTarget = taken.changes.invert(taken.startState.doc).compose(toTarget);
+			scratch = taken.state;
+		}
+
+		// The other branch is left out: what the steps taken pushed onto it, and what this one keeps.
+		const left = this.savedOf(scratch);
+
+		if (left === undefined) {
+			return undefined;
+		}
+
+		const alone = EditorState.fromJSON(
+			{
+				...left,
+				history:
+					side === "undo"
+						? { done: left.history.done, undone: [] }
+						: { done: [], undone: left.history.undone },
+			},
+			SCRATCH,
+			HISTORY_FIELDS,
+		);
+
+		const mapped = alone.update({
+			changes: toTarget,
+			annotations: Transaction.addToHistory.of(false),
+		}).state;
+
+		const out = this.savedOf(mapped);
+
+		if (out === undefined || mapped.doc.toString() !== this.confirmed.toString()) {
+			return undefined;
+		}
+
+		return {
+			events: side === "undo" ? out.history.done : out.history.undone,
+			depth: depthOf(mapped),
+		};
 	}
 
 	/** A transaction taken, and the history's steps followed. */
 	private take(transaction: Transaction, moved: Moved): void {
 		const before = transaction.startState;
 
+		const made: Step = {
+			base: this.confirmedRev,
+			seq: this.made.get(transaction)?.seq ?? this.seq,
+		};
+
 		this.current = transaction.state;
-		this.bases = {
+		this.steps = {
 			done: follow(
-				this.bases.done,
+				this.steps.done,
 				undoDepth(before),
 				undoDepth(this.current),
 				moved === "step" || moved === "redo",
-				this.confirmedRev,
+				made,
 			),
 			undone: follow(
-				this.bases.undone,
+				this.steps.undone,
 				redoDepth(before),
 				redoDepth(this.current),
 				moved === "undo",
-				this.confirmedRev,
+				made,
 			),
 		};
 	}
@@ -1163,7 +1564,7 @@ class Working implements WorkingDocument {
 	}
 
 	private tell(notice: Notice): void {
-		for (const listener of this.heard) {
+		for (const listener of this.hearers) {
 			listener(notice);
 		}
 	}

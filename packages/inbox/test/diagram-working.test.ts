@@ -55,6 +55,14 @@ const GANTT = [
 	"",
 ].join("\n");
 
+const ARCH = [
+	"architecture-beta",
+	"  service api(server)[API]",
+	"  service db(database)[DB]",
+	"  api:R --> L:db",
+	"",
+].join("\n");
+
 /** Whether Mermaid takes a source, as the inbox asks it. */
 const parses = async (source: string): Promise<boolean> =>
 	(await parsed(source, () => undefined)).ok;
@@ -197,7 +205,7 @@ class Room {
 		this.source = source;
 	}
 
-	/** A tab joins: admitted, its `hello` answered, then its document attached, as the client and the canvas do. */
+	/** A tab joins: its `hello` answered, then admitted and its document attached, as the client and the canvas do. */
 	connect(doc: WorkingDocument, person: string, canEdit = true): Socket {
 		this.made += 1;
 
@@ -212,8 +220,9 @@ class Room {
 		};
 
 		this.sockets.push(socket);
-		doc.admitted(socket.client, person);
+		// The client says hello with the revs it holds, then tells the page it was admitted.
 		this.hello(socket, doc.rev());
+		doc.admitted(socket.client, person);
 
 		socket.detach = doc.attach((frame) => {
 			this.sent.push(frame);
@@ -450,9 +459,11 @@ describe("the working document, with the room", () => {
 	it("knows an edit by the connection it had before a reconnect as its own, so the replay leaves nothing to send again", () => {
 		const room = new Room(BOARD);
 		const one = document();
+		const oneHeard = heard(one);
 		const first = room.connect(one, "p1");
 
-		edit(one, replaceLine(one.source(), 2, '  stripe["Stripe API"]'));
+		// An added line: taken for someone else's, it would land twice.
+		edit(one, addAfter(one.source(), 7, '  alert["Alert"]'));
 		// The room orders it, but the socket goes before its echo arrives.
 		room.drop(first, true);
 
@@ -466,6 +477,8 @@ describe("the working document, with the room", () => {
 		expect(room.rev).toBe(1);
 		expect(one.rev()).toBe(1);
 		expect(one.source()).toBe(room.source);
+		expect(room.source.split("\n").filter((line) => line.includes("alert"))).toHaveLength(1);
+		expect(oneHeard).toEqual([]);
 		expect(one.authors().map(({ author }) => author)).toEqual([{ kind: "me" }]);
 	});
 
@@ -512,6 +525,79 @@ describe("the working document, with the room", () => {
 		expect(sam.source()).toBe(room.source);
 		expect(anaHeard).toEqual([{ kind: "dropped", by: "sam", line: 2 }]);
 		expect(samHeard).toEqual([]);
+	});
+
+	it("keeps the person's other steps when someone's change to a statement drops a pending edit", () => {
+		const room = new Room(BOARD);
+		const sam = document();
+		const ana = document();
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, replaceLine(ana.source(), 3, '  webhooks["Hooks"]'));
+		room.flush();
+		edit(ana, replaceLine(ana.source(), 5, '  retries["Retries"]'));
+		room.flush();
+		edit(sam, replaceLine(sam.source(), 2, '  stripe["Stripe API"]'));
+		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe payments"]'));
+		room.flush();
+
+		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe API"]');
+		// The dropped rename is no step; the two the room took still are.
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 5)).toBe('  retries["RETRIES<br>Queue · 2s → 64s"]');
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 3)).toBe('  webhooks["webhooks<br>Worker"]');
+		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe API"]');
+		expect(ana.undo()).toBe("nothing");
+	});
+
+	it("drops a pending Undo someone's change to its statement came before, and keeps the steps under it", () => {
+		const room = new Room(BOARD);
+		const sam = document();
+		const ana = document();
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, replaceLine(ana.source(), 3, '  webhooks["Hooks"]'));
+		room.flush();
+		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe API"]'));
+		room.flush();
+		// Ana's Undo waits on Mermaid; Sam's rename of the same line reaches the room first.
+		expect(ana.undo()).toBe("undone");
+		edit(sam, replaceLine(sam.source(), 2, '  stripe["Stripe payments"]'));
+		room.flush();
+
+		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe payments"]');
+		expect(ana.source()).toBe(room.source);
+		expect(anaHeard).toEqual([{ kind: "dropped", by: "sam", line: 2 }]);
+		// The dropped Undo's step is gone; the rename under it is still Ana's to undo, and to redo.
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 3)).toBe('  webhooks["webhooks<br>Worker"]');
+		expect(ana.redo()).toBe("redone");
+		expect(lineOf(ana.source(), 3)).toBe('  webhooks["Hooks"]');
+		expect(ana.redo()).toBe("nothing");
+	});
+
+	it("takes a refusal that names no document only where an edit is waiting on the room", () => {
+		const idle = document();
+		const waiting = document();
+		const idleHeard = heard(idle);
+		const waitingHeard = heard(waiting);
+
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		edit(idle, replaceLine(idle.source(), 2, '  stripe["S"]'));
+		idle.admitted("c1", "ana");
+		waiting.admitted("c1", "ana");
+		waiting.attach(() => undefined);
+		edit(waiting, replaceLine(waiting.source(), 2, '  stripe["S"]'));
+		idle.receive({ v: 1, t: "refused", reason: "invalid" });
+		waiting.receive({ v: 1, t: "refused", reason: "invalid" });
+
+		expect(idleHeard).toEqual([]);
+		expect(idle.undo()).toBe("undone");
+		expect(waitingHeard).toEqual([{ kind: "invalid" }]);
 	});
 
 	it("makes a dropped move again on the new source, so the later move stands, and says nothing of it", () => {
@@ -709,6 +795,8 @@ describe("the working document across a reconnect", () => {
 
 		const socket = room.connect(ana, "ana");
 
+		edit(ana, replaceLine(ana.source(), 5, '  retries["Retries"]'));
+		room.flush();
 		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe API"]'));
 		// The room orders Ana's edit, then two of Sam's, and its ring keeps only the last.
 		room.drop(socket, true);
@@ -723,7 +811,52 @@ describe("the working document across a reconnect", () => {
 
 		expect(anaHeard).toEqual([{ kind: "maybe-lost" }]);
 		expect(ana.source()).toBe(room.source);
-		expect(ana.rev()).toBe(3);
+		expect(ana.rev()).toBe(4);
+		// The edit the room took before is still Ana's to undo.
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 5)).toBe(lineOf(BOARD, 5));
+	});
+
+	it("keeps the person's steps when the room's source replaces one with nothing pending", () => {
+		const room = new Room(BOARD);
+		const sam = document();
+		const ana = document();
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+
+		const socket = room.connect(ana, "ana");
+
+		edit(ana, replaceLine(ana.source(), 3, '  webhooks["Hooks"]'));
+		room.flush();
+		room.drop(socket, true);
+		edit(sam, replaceLine(sam.source(), 6, '  retrier["Retrier"]'));
+		room.flush();
+		room.ring = [];
+		room.connect(ana, "ana");
+		room.flush();
+
+		expect(ana.source()).toBe(room.source);
+		expect(anaHeard).toEqual([]);
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 3)).toBe('  webhooks["webhooks<br>Worker"]');
+		expect(lineOf(ana.source(), 6)).toBe('  retrier["Retrier"]');
+	});
+
+	it("sends nothing before the room admits it, and sends what is pending once admitted", () => {
+		const sent: Array<EditIn> = [];
+		const ana = document();
+
+		ana.attach((frame) => {
+			sent.push(frame);
+		});
+		edit(ana, addAfter(ana.source(), 7, '  alert["Alert"]'));
+
+		expect(sent).toHaveLength(0);
+
+		ana.admitted("c1", "ana");
+
+		expect(sent.map(({ at }) => at.rev)).toEqual([0]);
 	});
 
 	it("applies an edited frame heard twice around a connect once, and none that skips a rev", () => {
@@ -845,7 +978,7 @@ describe("the one history", () => {
 		expect(ana.redo()).toBe("nothing");
 	});
 
-	it("applies no Undo that clashes with a peer's later change to its statement, drops the step, and says so", async () => {
+	it("takes back an Undo whose result Mermaid refuses, drops the step, names the peer since it, and never sends it", async () => {
 		const room = new Room(BOARD);
 		const sam = document();
 		const ana = document();
@@ -861,9 +994,24 @@ describe("the one history", () => {
 
 		const before = ana.source();
 
-		expect(ana.undo()).toBe("clashed");
+		// Mapped over Sam's change, Ana's Undo takes only the line break before his line: two
+		// statements on one line, which the statements alone don't see, and Mermaid refuses.
+		expect(ana.undo()).toBe("undone");
+		expect(ana.source()).not.toBe(before);
+
+		ana.release();
+		room.flush();
+
+		await vi.waitFor(
+			() => expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]),
+			MERMAID_WAIT,
+		);
+
 		expect(ana.source()).toBe(before);
-		expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]);
+		ana.release();
+		room.flush();
+		expect(room.rev).toBe(3);
+		expect(room.source).toBe(before);
 		// The step is gone: the next Undo is the one before it, which Sam's change left alone.
 		expect(ana.undo()).toBe("undone");
 		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe<br>Outside"]');
@@ -875,7 +1023,82 @@ describe("the one history", () => {
 		}, MERMAID_WAIT);
 	}, 20_000);
 
-	it("applies no Redo that clashes with a peer's change to its statement since the Undo, and drops it", () => {
+	it("takes back an Undo that would leave a diagram naming what it no longer declares", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"), "added Cache");
+		room.flush();
+		edit(sam, addAfter(sam.source(), 5, "  api:B --> T:cache"), "connected Cache");
+		room.flush();
+
+		const before = ana.source();
+
+		expect(ana.undo()).toBe("undone");
+		await vi.waitFor(
+			() => expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]),
+			MERMAID_WAIT,
+		);
+		expect(ana.source()).toBe(before);
+
+		ana.release();
+		room.flush();
+
+		expect(room.rev).toBe(2);
+		expect(await parses(room.source)).toBe(true);
+		expect(ana.undo()).toBe("nothing");
+		expect(ana.redo()).toBe("nothing");
+	}, 20_000);
+
+	it("applies no Undo of a statement someone else changed since the step, even under a later step of the person's own", () => {
+		const room = new Room(BOARD);
+		const sam = document();
+		const ana = document();
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe API"]'));
+		room.flush();
+		edit(sam, replaceLine(sam.source(), 2, '  stripe["Stripe payments"]'));
+		room.flush();
+		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe, by Ana"]'));
+		room.flush();
+
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe payments"]');
+		// Ana's first rename was made before Sam's: undone over it, the line would hold both.
+		expect(ana.undo()).toBe("clashed");
+		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe payments"]');
+		expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]);
+	});
+
+	it("undoes an added line a peer renamed the line before, and redoes it", () => {
+		const room = new Room(BOARD);
+		const sam = document();
+		const ana = document();
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 7, '  alert["Alert"]'));
+		room.flush();
+		edit(sam, replaceLine(sam.source(), 7, '  dead_letters["Dead letters"]'));
+		room.flush();
+
+		expect(ana.undo()).toBe("undone");
+		expect(ana.source()).not.toContain("alert");
+		expect(lineOf(ana.source(), 7)).toBe('  dead_letters["Dead letters"]');
+		expect(ana.redo()).toBe("redone");
+		expect(lineOf(ana.source(), 8)).toBe('  alert["Alert"]');
+		expect(anaHeard).toEqual([]);
+	});
+
+	it("applies no Redo that clashes with a peer's change to its statement since the Undo, and drops it", async () => {
 		const room = new Room(BOARD);
 		const sam = document();
 		const ana = document();
@@ -890,8 +1113,11 @@ describe("the one history", () => {
 		expect(ana.undo()).toBe("undone");
 		expect(ana.undo()).toBe("undone");
 
-		ana.release();
-		room.flush();
+		// Each goes to the room once Mermaid says what it left parses.
+		await vi.waitFor(() => {
+			room.flush();
+			expect(room.source).toBe(BOARD);
+		}, MERMAID_WAIT);
 		edit(sam, replaceLine(sam.source(), 2, '  stripe["Stripe payments"]'));
 		room.flush();
 
@@ -905,7 +1131,7 @@ describe("the one history", () => {
 		expect(lineOf(ana.source(), 6)).toBe('  retrier["Retrier"]');
 		expect(lineOf(ana.source(), 2)).toBe('  stripe["Stripe payments"]');
 		expect(ana.redo()).toBe("nothing");
-	});
+	}, 20_000);
 
 	it("makes each drawing edit one step, and closes a step of typing after a second", () => {
 		const ana = document();
@@ -1049,6 +1275,36 @@ describe("the caps", () => {
 		expect(ana.source()).toBe(BOARD);
 		expect(ana.edit({ changes: [within], says: "pasted" })).toBe("applied");
 		expect(ana.source()).toHaveLength(BOARD.length + MAX_EDIT_INSERT_BYTES / 2);
+	});
+
+	it("answers too-large for an edit whose frame would be larger than the room takes", () => {
+		const ana = document();
+		const at = BOARD.indexOf("Outside");
+		// 32 KiB of quotes is within the insert limit, and twice that once each is escaped in JSON.
+		const quotes = { from: at, to: at, insert: '"'.repeat(MAX_EDIT_INSERT_BYTES) };
+
+		expect(ana.edit({ changes: [quotes], says: "pasted" })).toBe("too-large");
+		expect(ana.source()).toBe(BOARD);
+	});
+
+	it("answers too-large for an Undo that would put back more than an edit may insert, and drops the step", () => {
+		const big = `${BOARD}  %% ${"x".repeat(40_000)}\n`;
+		const ana = document(big);
+
+		edit(ana, replaceLine(big, 2, '  stripe["S"]'));
+
+		const at = ana.source().indexOf("  %% x");
+
+		expect(
+			ana.edit({ changes: [{ from: at, to: ana.source().length, insert: "" }], says: "cut" }),
+		).toBe("applied");
+
+		const cut = ana.source();
+
+		expect(ana.undo()).toBe("too-large");
+		expect(ana.source()).toBe(cut);
+		expect(ana.undo()).toBe("undone");
+		expect(lineOf(ana.source(), 2)).toBe(lineOf(BOARD, 2));
 	});
 });
 

@@ -1203,4 +1203,33 @@ describe("the map rebuilt after an edit (U7)", () => {
 		// The same map a build that knows nothing gives.
 		expect(rebuilt).toEqual(await statementMap(edited, "flowchart-v2", counting().parse));
 	}, 30_000);
+
+	it("keeps a statement's facts by its diagram's header too, so the same line under another is parsed again", async () => {
+		const { counter, parse } = counting();
+
+		await statementMap("flowchart LR\n  a --> b\n", "flowchart-v2", parse);
+		counter.parses = 0;
+		await statementMap("graph TD\n  a --> b\n", "flowchart-v2", parse);
+
+		expect(counter.parses).toBe(2);
+	});
+
+	it("keeps none from a parse that failed to run, as a chunk that didn't load, only Mermaid's own answers", async () => {
+		let failing = true;
+
+		const parse: Parse = (source, copy) => {
+			if (failing && source === "flowchart LR\na --> b") {
+				failing = false;
+
+				return Promise.reject(new Error("Failed to fetch a chunk."));
+			}
+
+			return parsed(source, copy);
+		};
+
+		const source = "flowchart LR\n  a --> b\n";
+
+		expect((await statementMap(source, "flowchart-v2", parse)).whole).toBe(false);
+		expect((await statementMap(source, "flowchart-v2", parse)).whole).toBe(true);
+	});
 });
