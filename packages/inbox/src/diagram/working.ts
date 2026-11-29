@@ -9,7 +9,7 @@ import {
 	undoDepth,
 } from "@codemirror/commands";
 import { ChangeSet, EditorState, StateEffect, Text, Transaction } from "@codemirror/state";
-import type { Extension } from "@codemirror/state";
+import type { EditorSelection, Extension } from "@codemirror/state";
 import {
 	askKey,
 	diagramEdits,
@@ -92,7 +92,8 @@ export interface WorkingDocument {
 	/**
 	 * A drawing edit, as one step of the history. It is refused `too-large` where it would insert more
 	 * than the insert limit, leave the source larger than a diagram holds, or make a frame larger than
-	 * the room reads (`MAX_FRAME_BYTES`), each in UTF-8.
+	 * the room reads (`MAX_FRAME_BYTES`), each in UTF-8. It is sent after any Undo or Redo before it,
+	 * once Mermaid has passed that.
 	 */
 	edit(edit: DrawingEdit): "applied" | "too-large";
 	/**
@@ -111,7 +112,8 @@ export interface WorkingDocument {
 	redo(): "redone" | "nothing" | "clashed" | "too-large";
 	/**
 	 * Sends the tab's own edits through `send`, one at a time, each as the room answers the last, once
-	 * the room has admitted the tab.
+	 * the room has admitted the tab. Detaching forgets the connection: nothing is sent again until
+	 * `admitted` names the next one.
 	 */
 	attach(send: (frame: EditIn) => void): () => void;
 	/** The room admitted this tab: `client` is the connection's id, one more the tab holds as its own; `you` the person. */
@@ -119,6 +121,11 @@ export interface WorkingDocument {
 	receive(frame: Edited | SourceOut | Refused): void;
 	/** Sends typing that doesn't parse as it stands; never an Undo or Redo Mermaid hasn't passed. */
 	release(): void;
+	/**
+	 * The source a verdict carries: the working source less any Undo or Redo Mermaid hasn't passed,
+	 * the tab's edits after it made on what is left, as the room would take them.
+	 */
+	sendable(): string;
 	/**
 	 * Waits up to `ms` for the room to confirm every edit of the tab's, typing held included, and an
 	 * Undo or Redo once Mermaid passes it.
@@ -475,6 +482,21 @@ interface Trial {
 	readonly side: "undo" | "redo";
 	/** The rev the step it took was made at. */
 	readonly base: number;
+	/** The seq the step it took holds: an Undo of a step the Redo before it put back is that Redo's. */
+	readonly took: number;
+}
+
+/** One of the tab's pending edits, as collab holds it. */
+interface Pending {
+	readonly changes: ChangeSet;
+	readonly origin: Transaction;
+}
+
+/** The tab's pending edits with some taken out, the source they leave, and the change to it. */
+interface Without {
+	readonly updates: ReadonlyArray<Pending>;
+	readonly doc: Text;
+	readonly change: ChangeSet;
 }
 
 /** The words of a transaction typed in the source panel. */
@@ -537,6 +559,8 @@ class Working implements WorkingDocument {
 	private steps: Steps = { done: [], undone: [] };
 	/** Undos and Redos waiting on Mermaid, oldest first: none is sent until what it left parses. */
 	private trials: Array<Trial> = [];
+	/** The Undo or Redo whose source Mermaid is parsing. */
+	private judging: Trial | undefined;
 	private readonly listeners = new Set<() => void>();
 	private readonly hearers = new Set<(notice: Notice) => void>();
 
@@ -643,7 +667,9 @@ class Working implements WorkingDocument {
 
 		return () => {
 			if (this.send === send) {
+				// The connection it sent on is gone: nothing goes until the room admits the tab again.
 				this.send = undefined;
+				this.client = undefined;
 			}
 		};
 	}
@@ -685,13 +711,12 @@ class Working implements WorkingDocument {
 	}
 
 	release(): void {
-		const [held] = this.trials;
-
-		this.verified = Math.max(
-			this.verified,
-			held === undefined ? this.seq : Math.min(this.seq, held.seq - 1),
-		);
+		this.verified = Math.max(this.verified, this.cap(this.seq));
 		this.pump();
+	}
+
+	sendable(): string {
+		return this.pendingWithout(new Set(this.trials.map(({ seq }) => seq))).doc.toString();
 	}
 
 	settled(ms: number): Promise<"confirmed" | "unconfirmed"> {
@@ -760,8 +785,9 @@ class Working implements WorkingDocument {
 		});
 
 		this.seq += 1;
-		// A drawing edit parses by construction (the patch's guarantee), and so does what came before.
-		this.verified = this.seq;
+		// A drawing edit parses by construction (the patch's guarantee), and so does what came before,
+		// but for an Undo or Redo on trial, which only Mermaid's answer on it sends.
+		this.verified = Math.max(this.verified, this.cap(this.seq));
 		this.made.set(
 			transaction,
 			remake === undefined ? { seq: this.seq, says } : { seq: this.seq, says, remake },
@@ -791,7 +817,8 @@ class Working implements WorkingDocument {
 		}
 
 		const says = side === "undo" ? "undid an edit" : "redid an edit";
-		const base = (side === "undo" ? this.steps.done : this.steps.undone).at(-1)?.base ?? 0;
+		const top = (side === "undo" ? this.steps.done : this.steps.undone).at(-1);
+		const base = top?.base ?? 0;
 
 		// Past the room's caps it could never be sent, so it is dropped, as one that clashes is.
 		if (this.tooLarge(changesOf(transaction.changes), says, transaction.state.doc)) {
@@ -813,20 +840,11 @@ class Working implements WorkingDocument {
 
 		this.seq += 1;
 
-		const trial: Trial = { seq: this.seq, side, base };
-
 		this.made.set(transaction, { seq: this.seq, says });
-		this.trials.push(trial);
+		this.trials.push({ seq: this.seq, side, base, took: top?.seq ?? -1 });
 		this.take(transaction, side);
 		this.changedNow();
-		this.parses(this.source()).then(
-			(ok) => {
-				this.judged(trial, ok);
-			},
-			() => {
-				// Mermaid didn't answer: the result stays held until a later source parses.
-			},
-		);
+		this.judgeNext();
 
 		return "applied";
 	}
@@ -874,112 +892,313 @@ class Working implements WorkingDocument {
 	}
 
 	/**
-	 * Mermaid's answer on an Undo or Redo. What parses may be sent. What doesn't is never sent: it
-	 * clashed with someone's change, and the person is told. Where nothing of the tab's came after
-	 * it, it is taken back, and its step dropped; otherwise it is held until a later source parses.
+	 * Judges the oldest Undo or Redo on trial, one at a time and in order, so each is judged on what
+	 * it alone left: Mermaid parses the source the room would hold with the tab's edits up to it. An
+	 * Undo with the Redo of it after it (or the other way about) is no change at all: both go, unjudged.
 	 */
-	private judged(trial: Trial, ok: boolean): void {
-		if (!this.trials.includes(trial)) {
+	private judgeNext(): void {
+		const [head] = this.trials;
+
+		if (head === undefined || this.judging !== undefined) {
 			return;
 		}
 
-		if (ok) {
-			this.passed(trial.seq);
+		const reverse = this.trials.find((each) => each.took === head.seq && each.side !== head.side);
+
+		if (reverse !== undefined) {
+			this.cancel(head, reverse);
 
 			return;
 		}
 
-		this.tell({ kind: "undo-clashed", by: this.lastSince(trial.base) });
+		const source = this.through(head.seq);
 
-		if (this.seq === trial.seq && this.retract(trial)) {
-			this.trials = this.trials.filter((each) => each !== trial);
-			this.changedNow();
-			this.pump();
-		}
-	}
-
-	/** Everything of the tab's up to `seq` parses: it may be sent, and no Undo up to it is on trial. */
-	private passed(seq: number): void {
-		this.verified = Math.max(this.verified, seq);
-		this.trials = this.trials.filter((each) => each.seq > seq);
-		this.pump();
+		this.judging = head;
+		this.parses(source).then(
+			(ok) => {
+				this.judged(head, source, ok);
+			},
+			() => {
+				// Mermaid didn't answer: the next change heard asks again.
+				if (this.judging === head) {
+					this.judging = undefined;
+				}
+			},
+		);
 	}
 
 	/**
-	 * An Undo or Redo taken back, with nothing of the tab's after it: the step it took is dropped,
-	 * as `forget` drops one, and the edit it made is no longer pending. The history holds what was
-	 * heard since a step on the step alone, so each branch is taken from a scratch copy on which it
-	 * stays in line with the source: on one the other command takes the step back out of the history
-	 * (an Undo's step off the Redo branch, a Redo's off the Undo branch); on the other its change is
-	 * made out of the history, and the remaining branch mapped over it. False where the source and
-	 * the history don't line up so, and nothing is changed.
+	 * Mermaid's answer on the oldest Undo or Redo on trial, on `source`. One whose source has moved
+	 * since (someone's change came) is judged again. What parses may be sent. What doesn't is never
+	 * sent: it clashed with someone's change, the person is told, and it is taken back whatever came
+	 * after it, its step dropped.
 	 */
-	private retract(trial: Trial): boolean {
-		const pending = sendableUpdates(this.current);
-		const last = pending.at(-1);
-		const top = (trial.side === "undo" ? this.steps.undone : this.steps.done).at(-1);
+	private judged(trial: Trial, source: string, ok: boolean): void {
+		if (this.judging === trial) {
+			this.judging = undefined;
+		}
+
+		// Taken back by the person since, or its source moved: judged again, or not at all.
+		if (
+			this.trials[0] !== trial ||
+			this.trials.some((each) => each.took === trial.seq && each.side !== trial.side) ||
+			this.through(trial.seq) !== source
+		) {
+			this.judgeNext();
+
+			return;
+		}
+
+		this.trials.shift();
+
+		if (ok) {
+			this.verified = Math.max(this.verified, this.cap(trial.seq));
+		} else {
+			this.tell({ kind: "undo-clashed", by: this.lastSince(trial.base) });
+			this.takeBack(new Set([trial.seq]), (history) => this.historyWithout(trial, history));
+			this.check();
+		}
+
+		this.changedNow();
+		this.pump();
+		this.judgeNext();
+	}
+
+	/** An Undo and the Redo of it (or a Redo and the Undo of it) both gone: together they changed nothing. */
+	private cancel(first: Trial, second: Trial): void {
+		this.trials = this.trials.filter((each) => each !== first && each !== second);
+		this.takeBack(new Set([first.seq, second.seq]), (history) => {
+			const kept = this.mapHistory(history);
+
+			if (kept === undefined) {
+				return undefined;
+			}
+
+			// The step the second put back is the step the first took: it holds what that one held.
+			const branch = second.side === "undo" ? "undone" : "done";
+
+			const steps = kept.steps[branch].map((each) =>
+				each.seq === second.seq ? { base: each.base, seq: first.took } : each,
+			);
+
+			return {
+				state: kept.state,
+				steps:
+					branch === "done" ? { ...kept.steps, done: steps } : { ...kept.steps, undone: steps },
+			};
+		});
+
+		this.changedNow();
+		this.pump();
+		this.judgeNext();
+	}
+
+	/** The most of the tab's transactions up to `seq` that may be sent: none from an Undo or Redo on trial on. */
+	private cap(seq: number): number {
+		const [held] = this.trials;
+
+		return held === undefined ? seq : Math.min(seq, held.seq - 1);
+	}
+
+	/** The source the room would hold with the tab's pending edits up to `seq`, in order. */
+	private through(seq: number): string {
+		let doc = this.confirmed;
+
+		for (const update of sendableUpdates(this.current)) {
+			if ((this.made.get(update.origin)?.seq ?? 0) > seq) {
+				break;
+			}
+
+			doc = update.changes.apply(doc);
+		}
+
+		return doc.toString();
+	}
+
+	/**
+	 * The tab's pending edits without those of `dropped`, each of the rest made on what is left
+	 * before it, as collab rebases an edit over another's; the source they leave; and the change from
+	 * the source as it is to that one.
+	 */
+	private pendingWithout(dropped: ReadonlySet<number>): Without {
+		const updates: Array<Pending> = [];
+		let actual = this.confirmed;
+		let doc = this.confirmed;
+		let change = ChangeSet.empty(actual.length);
+
+		for (const update of sendableUpdates(this.current)) {
+			if (dropped.has(this.made.get(update.origin)?.seq ?? -1)) {
+				change = update.changes.invert(actual).compose(change);
+			} else {
+				const changes = update.changes.map(change);
+
+				updates.push({ changes, origin: update.origin });
+				doc = changes.apply(doc);
+				change = change.map(update.changes, true);
+			}
+
+			actual = update.changes.apply(actual);
+		}
+
+		return { updates, doc, change };
+	}
+
+	/**
+	 * The tab's pending edits of `dropped` taken out, the rest made on what is left, and the history
+	 * as `history` keeps it given the change from the source as it is. Where the history can't be
+	 * kept so, it starts again: the source is what matters.
+	 */
+	private takeBack(
+		dropped: ReadonlySet<number>,
+		history: (
+			change: ChangeSet,
+		) => { readonly state: EditorState; readonly steps: Steps } | undefined,
+	): void {
+		const without = this.pendingWithout(dropped);
+		const kept = history(without.change);
+		const selection = this.current.selection.map(without.change);
+
+		if (kept !== undefined && kept.state.doc.toString() === without.doc.toString()) {
+			this.current = this.rebuilt(kept.state, without.updates, selection);
+			this.steps = kept.steps;
+		} else {
+			this.current = this.rebuilt(
+				EditorState.create({ doc: without.doc, extensions: SCRATCH.extensions }),
+				without.updates,
+				selection,
+			);
+			this.steps = { done: [], undone: [] };
+		}
+	}
+
+	/**
+	 * The history mapped over a change made out of it (from the source as it is), each branch's
+	 * steps as many as it keeps.
+	 */
+	private mapHistory(
+		change: ChangeSet,
+	): { readonly state: EditorState; readonly steps: Steps } | undefined {
 		const saved = this.saved();
 
 		if (
 			saved === undefined ||
-			last === undefined ||
-			this.made.get(last.origin)?.seq !== trial.seq ||
-			top?.seq !== trial.seq
+			this.steps.done.length !== undoDepth(this.current) ||
+			this.steps.undone.length !== redoDepth(this.current)
 		) {
-			return false;
+			return undefined;
 		}
 
-		const scratch = () => EditorState.fromJSON(saved, SCRATCH, HISTORY_FIELDS);
-		const opposite = this.stepped(scratch(), trial.side === "undo" ? "redo" : "undo");
-
-		if (opposite === undefined) {
-			return false;
-		}
-
-		const remapped = scratch().update({
-			changes: opposite.changes,
+		// By the lines it changes: a change that takes text out and puts the same back is none, and
+		// mapping a step over it would empty the step.
+		const state = EditorState.fromJSON(saved, SCRATCH, HISTORY_FIELDS).update({
+			changes: diffOf(this.source(), change.apply(this.current.doc).toString()),
 			annotations: Transaction.addToHistory.of(false),
 		}).state;
 
-		const popped = this.savedOf(opposite.state);
-		const mapped = this.savedOf(remapped);
+		return {
+			state,
+			steps: {
+				done: this.steps.done.slice(0, undoDepth(state)),
+				undone: this.steps.undone.slice(0, redoDepth(state)),
+			},
+		};
+	}
 
-		if (popped === undefined || mapped === undefined) {
-			return false;
+	/**
+	 * The history with a refused Undo's or Redo's step dropped and its change taken out (`change`,
+	 * from the source as it is). Its step is where the Undo put it on the Redo branch (or the Redo
+	 * on the Undo branch), under any steps since. On a scratch copy those are lifted off, as Redo
+	 * (or Undo) takes them, until its step is on top; that step is taken off the same way, which
+	 * makes its change out of the history, and the other branch is mapped over that change; then the
+	 * steps lifted off are put back, as Undo (or Redo) puts them. Where its step is gone (typing
+	 * cleared the Redo branch, or a Redo took it), the history is only mapped over the change.
+	 */
+	private historyWithout(
+		trial: Trial,
+		change: ChangeSet,
+	): { readonly state: EditorState; readonly steps: Steps } | undefined {
+		const branch = trial.side === "undo" ? "undone" : "done";
+		const lift = trial.side === "undo" ? "redo" : "undo";
+		const steps = this.steps[branch];
+		const index = steps.findLastIndex((each) => each.seq === trial.seq);
+		const saved = this.saved();
+
+		if (index === -1) {
+			return this.mapHistory(change);
 		}
 
-		const kept = EditorState.fromJSON(
+		if (
+			saved === undefined ||
+			this.steps.done.length !== undoDepth(this.current) ||
+			this.steps.undone.length !== redoDepth(this.current)
+		) {
+			return undefined;
+		}
+
+		let state = EditorState.fromJSON(saved, SCRATCH, HISTORY_FIELDS);
+		const above = steps.length - 1 - index;
+
+		for (let lifted = 0; lifted < above; lifted += 1) {
+			const taken = this.stepped(state, lift);
+
+			if (taken === undefined) {
+				return undefined;
+			}
+
+			state = taken.state;
+		}
+
+		const taken = this.stepped(state, lift);
+
+		if (taken === undefined) {
+			return undefined;
+		}
+
+		const mapped = state.update({
+			changes: taken.changes,
+			annotations: Transaction.addToHistory.of(false),
+		}).state;
+
+		const off = this.savedOf(taken.state);
+		const over = this.savedOf(mapped);
+
+		if (off === undefined || over === undefined) {
+			return undefined;
+		}
+
+		let joined = EditorState.fromJSON(
 			{
-				...popped,
+				...off,
 				history:
-					trial.side === "undo"
-						? { done: mapped.history.done, undone: popped.history.undone }
-						: { done: popped.history.done, undone: mapped.history.undone },
+					branch === "undone"
+						? { done: over.history.done, undone: off.history.undone }
+						: { done: off.history.done, undone: over.history.undone },
 			},
 			SCRATCH,
 			HISTORY_FIELDS,
 		);
 
-		const rebuilt = this.rebuilt(kept, pending.slice(0, -1));
-		const doc = opposite.state.doc.toString();
+		for (let put = 0; put < above; put += 1) {
+			const back = this.stepped(joined, trial.side);
 
-		if (rebuilt.doc.toString() !== doc || remapped.doc.toString() !== doc) {
-			return false;
+			if (back === undefined) {
+				return undefined;
+			}
+
+			joined = back.state;
 		}
 
-		this.current = rebuilt;
-		this.steps =
-			trial.side === "undo"
-				? {
-						done: this.steps.done.slice(0, undoDepth(remapped)),
-						undone: this.steps.undone.slice(0, redoDepth(opposite.state)),
-					}
-				: {
-						done: this.steps.done.slice(0, undoDepth(opposite.state)),
-						undone: this.steps.undone.slice(0, redoDepth(remapped)),
-					};
+		const kept = { ...this.steps, [branch]: steps.filter((_, at) => at !== index) };
 
-		return true;
+		if (
+			kept.done.length !== undoDepth(joined) ||
+			kept.undone.length !== redoDepth(joined) ||
+			joined.doc.toString() !== change.apply(this.current.doc).toString()
+		) {
+			return undefined;
+		}
+
+		return { state: joined, steps: kept };
 	}
 
 	/**
@@ -1032,11 +1251,13 @@ class Working implements WorkingDocument {
 
 	/**
 	 * A state at the room's source with `pending` made on it again in order (so collab holds them),
-	 * the selection as it is, and the history `kept` holds.
+	 * `selection` (the selection as it is, where the source doesn't change), and the history `kept`
+	 * holds.
 	 */
 	private rebuilt(
 		kept: EditorState,
-		pending: ReadonlyArray<{ readonly changes: ChangeSet; readonly origin: Transaction }>,
+		pending: ReadonlyArray<Pending>,
+		selection: EditorSelection = this.current.selection,
 	): EditorState {
 		let state = EditorState.create({
 			doc: this.confirmed,
@@ -1055,7 +1276,7 @@ class Working implements WorkingDocument {
 		}
 
 		return state.update({
-			selection: this.current.selection.map(ChangeSet.empty(state.doc.length)),
+			selection,
 			effects: StateEffect.reconfigure.of([
 				...this.extensions(),
 				historyField.init(() => kept.field(historyField)),
@@ -1086,7 +1307,8 @@ class Working implements WorkingDocument {
 			this.checking = false;
 
 			if (ok && seq > this.verified) {
-				this.passed(seq);
+				this.verified = Math.max(this.verified, this.cap(seq));
+				this.pump();
 			}
 
 			if (this.checkAgain) {
@@ -1170,6 +1392,7 @@ class Working implements WorkingDocument {
 		this.changedNow();
 		this.check();
 		this.pump();
+		this.judgeNext();
 	}
 
 	/** The room's source, its marks and what others changed of it, moved on by an edit it ordered. */
@@ -1434,6 +1657,7 @@ class Working implements WorkingDocument {
 		}
 
 		this.trials = [];
+		this.judging = undefined;
 		this.verified = this.seq;
 	}
 
@@ -1578,13 +1802,17 @@ export const editedDiagrams = (
 	workings: ReadonlyMap<number, WorkingDocument>,
 ): Array<EditedDiagram> =>
 	[...workings]
-		.flatMap(([block, working]) => (working.changed() ? [{ block, source: working.source() }] : []))
+		.flatMap(([block, working]) => {
+			const source = working.sendable();
+
+			return source === working.sent ? [] : [{ block, source }];
+		})
 		.sort((a, b) => a.block - b.block);
 
 /** Everyone's edits to the diagrams, as the dock counts them and the agent is told (§7.7). */
 export const editCount = (workings: ReadonlyMap<number, WorkingDocument>): number =>
 	[...workings.values()].reduce(
-		(sum, working) => sum + diagramEdits(working.sent, working.source()).count,
+		(sum, working) => sum + diagramEdits(working.sent, working.sendable()).count,
 		0,
 	);
 

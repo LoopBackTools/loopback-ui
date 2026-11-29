@@ -859,6 +859,48 @@ describe("the working document across a reconnect", () => {
 		expect(sent.map(({ at }) => at.rev)).toEqual([0]);
 	});
 
+	it("sends nothing on a connection the room hasn't admitted it on yet, so its own echo isn't taken for another's", () => {
+		const sent: Array<EditIn> = [];
+		const ana = document();
+
+		ana.admitted("c1", "ana");
+
+		const detach = ana.attach((frame) => {
+			sent.push(frame);
+		});
+
+		detach();
+		// Back, and attached again before the new connection is admitted.
+		ana.attach((frame) => {
+			sent.push(frame);
+		});
+		edit(ana, addAfter(ana.source(), 7, '  alert["Alert"]'));
+
+		expect(sent).toHaveLength(0);
+
+		ana.admitted("c2", "ana");
+
+		const [frame] = sent;
+
+		if (frame === undefined) {
+			throw new Error("Nothing was sent once admitted.");
+		}
+
+		ana.receive({
+			v: 1,
+			t: "edited",
+			at: { ...frame.at, rev: 1 },
+			changes: frame.changes,
+			says: frame.says,
+			by: "ana",
+			client: "c2",
+		});
+
+		expect(sent).toHaveLength(1);
+		expect(ana.rev()).toBe(1);
+		expect(ana.source().split("alert[")).toHaveLength(2);
+	});
+
 	it("applies an edited frame heard twice around a connect once, and none that skips a rev", () => {
 		const room = new Room(BOARD);
 		const sam = document();
@@ -1166,6 +1208,206 @@ describe("the one history", () => {
 		}
 
 		expect(ana.source().split("\n")).toHaveLength(BOARD.split("\n").length + 30);
+	});
+});
+
+describe("an Undo or Redo waiting on Mermaid", () => {
+	it("takes back a refused Undo under three more pressed before Mermaid answered, and judges each of those on its own", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, replaceLine(ana.source(), 2, "  service api(server)[Gateway]"));
+		room.flush();
+		edit(ana, replaceLine(ana.source(), 3, "  service db(database)[Store]"));
+		room.flush();
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"));
+		room.flush();
+		edit(ana, addAfter(ana.source(), 1, "  service queue(disk)[Queue]"));
+		room.flush();
+		edit(sam, addAfter(sam.source(), 6, "  api:B --> T:cache"));
+		room.flush();
+
+		// Held down: four Undos before Mermaid answers the first. Only the one of Cache, which Sam's
+		// arrow names, is refused.
+		expect([ana.undo(), ana.undo(), ana.undo(), ana.undo()]).toEqual([
+			"undone",
+			"undone",
+			"undone",
+			"undone",
+		]);
+
+		const expected = [
+			"architecture-beta",
+			"  service api(server)[API]",
+			"  service db(database)[DB]",
+			"  service cache(disk)[Cache]",
+			"  api:R --> L:db",
+			"  api:B --> T:cache",
+			"",
+		].join("\n");
+
+		await vi.waitFor(() => {
+			room.flush();
+			expect(room.source).toBe(expected);
+		}, MERMAID_WAIT);
+
+		expect(ana.source()).toBe(expected);
+		expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]);
+		// The refused step is gone; the three taken are each still Ana's to redo, in order.
+		expect(ana.undo()).toBe("nothing");
+		expect(ana.redo()).toBe("redone");
+		expect(lineOf(ana.source(), 2)).toBe("  service api(server)[Gateway]");
+		expect(ana.redo()).toBe("redone");
+		expect(lineOf(ana.source(), 3)).toBe("  service db(database)[Store]");
+		expect(ana.redo()).toBe("redone");
+		expect(lineOf(ana.source(), 2)).toBe("  service queue(disk)[Queue]");
+		expect(ana.redo()).toBe("nothing");
+	}, 30_000);
+
+	it("takes back a refused Undo with a key typed after it, and keeps the key", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"));
+		room.flush();
+		edit(sam, addAfter(sam.source(), 5, "  api:B --> T:cache"));
+		room.flush();
+
+		expect(ana.undo()).toBe("undone");
+		type(ana, ana.source().indexOf("[API]") + 4, "s");
+
+		await vi.waitFor(() => {
+			room.flush();
+			expect(room.rev).toBe(3);
+		}, MERMAID_WAIT);
+
+		expect(room.source).toBe(ana.source());
+		expect(ana.source()).toContain("service cache(disk)[Cache]");
+		expect(ana.source()).toContain("[APIs]");
+		expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]);
+		// The key is Ana's to undo and redo; the refused step is gone.
+		expect(ana.undo()).toBe("undone");
+		expect(ana.source()).toContain("[API]");
+		expect(ana.undo()).toBe("nothing");
+		expect(ana.redo()).toBe("redone");
+		expect(ana.source()).toContain("[APIs]");
+	}, 30_000);
+
+	it("judges an Undo again when someone's change comes while Mermaid answers, and sends none that doesn't parse", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"));
+		room.flush();
+		await parses(ana.source());
+
+		// Passed on the source without Sam's arrow, refused with it.
+		expect(ana.undo()).toBe("undone");
+		edit(sam, addAfter(sam.source(), 5, "  api:B --> T:cache"));
+		room.flush();
+
+		await vi.waitFor(
+			() => expect(anaHeard).toEqual([{ kind: "undo-clashed", by: "sam" }]),
+			MERMAID_WAIT,
+		);
+		room.flush();
+
+		expect(room.rev).toBe(2);
+		expect(room.source).toBe(ana.source());
+		expect(await parses(room.source)).toBe(true);
+	}, 30_000);
+
+	it("sends no drawing edit made after an Undo Mermaid hasn't passed until the Undo is judged", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"));
+		room.flush();
+		edit(sam, addAfter(sam.source(), 5, "  api:B --> T:cache"));
+		room.flush();
+
+		expect(ana.undo()).toBe("undone");
+		edit(ana, replaceLine(ana.source(), 3, "  service db(database)[Store]"));
+		room.flush();
+
+		expect(room.rev).toBe(2);
+
+		await vi.waitFor(() => {
+			room.flush();
+			expect(room.rev).toBe(3);
+		}, MERMAID_WAIT);
+
+		expect(room.source).toBe(ana.source());
+		expect(room.source).toContain("service cache(disk)[Cache]");
+		expect(room.source).toContain("service db(database)[Store]");
+		expect(await parses(room.source)).toBe(true);
+	}, 30_000);
+
+	it("drops an Undo and the Redo of it made before Mermaid answered, as nothing done", async () => {
+		const room = new Room(ARCH);
+		const sam = document(ARCH);
+		const ana = document(ARCH);
+		const anaHeard = heard(ana);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, addAfter(ana.source(), 3, "  service cache(disk)[Cache]"));
+		room.flush();
+		edit(sam, addAfter(sam.source(), 5, "  api:B --> T:cache"));
+		room.flush();
+
+		const before = ana.source();
+
+		expect(ana.undo()).toBe("undone");
+		expect(ana.redo()).toBe("redone");
+		expect(await ana.settled(10_000)).toBe("confirmed");
+		room.flush();
+
+		expect(anaHeard).toEqual([]);
+		expect(ana.source()).toBe(before);
+		expect(room.rev).toBe(2);
+		// The step is still Ana's.
+		expect(ana.undo()).toBe("undone");
+	}, 30_000);
+
+	it("carries no Undo Mermaid hasn't passed in a verdict", () => {
+		const ana = workingDocument({
+			version: 1,
+			block: 1,
+			source: BOARD,
+			family: "canvas",
+			parses: () =>
+				new Promise<boolean>(() => {
+					// Mermaid never answers.
+				}),
+		});
+
+		edit(ana, replaceLine(ana.source(), 2, '  stripe["Stripe API"]'));
+		edit(ana, replaceLine(ana.source(), 6, '  retrier["Retrier"]'));
+
+		const both = ana.source();
+
+		expect(ana.undo()).toBe("undone");
+
+		const workings = new Map([[1, ana]]);
+
+		expect(editedDiagrams(workings)).toEqual([{ block: 1, source: both }]);
+		expect(editCount(workings)).toBe(2);
 	});
 });
 
