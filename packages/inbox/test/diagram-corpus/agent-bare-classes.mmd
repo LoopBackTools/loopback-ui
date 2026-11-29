@@ -1,0 +1,7 @@
+flowchart LR
+  %% Boxes an agent styles with a class or a shape alone, no label of their own
+  Stripe --> Ledger:::db
+  retry:::hot --> Ledger
+  check@{ shape: diamond } --> retry
+  classDef db fill:#1c1d22
+  classDef hot fill:#f96

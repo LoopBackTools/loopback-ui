@@ -545,13 +545,21 @@ const endFrom = (model: GanttModel, start: number, duration: string): number => 
 		throw new Error(`Not a length: ${duration}.`);
 	}
 
-	let end = start + Number(found[1]) * (UNITS.get(found[2] ?? "d") ?? DAY);
+	return pastExcluded(model, start, start + Number(found[1]) * (UNITS.get(found[2] ?? "d") ?? DAY));
+};
+
+/**
+ * An end that isn't a date the source gives (a length's, an `until`'s) moved on past the days the
+ * chart excludes, as Mermaid's checkTaskDates does: from the day after the start, each excluded day
+ * up to the end adds one.
+ */
+const pastExcluded = (model: GanttModel, start: number, until: number): number => {
+	let end = until;
 
 	if (model.excludes.length === 0) {
 		return end;
 	}
 
-	// Mermaid's checkTaskDates: from the day after the start, each excluded day up to the end adds one.
 	for (let at = start + DAY; at <= end; at += DAY) {
 		if (excluded(model, at)) {
 			end += DAY;
@@ -629,15 +637,17 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 		}));
 	};
 
-	// How each task's end is given: a length, or a date, kept from before.
-	const ends = new Map(
-		all().map(
-			(task) =>
-				[
-					task.id,
-					task.duration === undefined ? { date: task.end } : { length: task.duration },
-				] as const,
-		),
+	// How each task's end is given: a length, the start of the tasks it ends `until`, or a date, kept
+	// from before.
+	const ends = new Map<string, { date: string } | { length: string } | { until: string }>(
+		all().map((task) => [
+			task.id,
+			task.duration !== undefined
+				? { length: task.duration }
+				: task.endsUntil === undefined
+					? { date: task.end }
+					: { until: task.endsUntil },
+		]),
 	);
 
 	switch (edit.kind) {
@@ -739,9 +749,11 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 	}
 
 	// The dates, worked out again as Mermaid does, in order: a start given, after the ids named (the
-	// latest of their ends), or after the task before; an end as a length on, or as the date given.
-	// An `after` may name a task further down, so the order is gone over until nothing moves.
+	// latest of their ends), or after the task before; an end as a length on, at the start of the ids
+	// `until` names (the earliest), or as the date given. An `after` or an `until` may name a task
+	// further down, so the order is gone over until nothing moves.
 	const done = new Map<string, number>();
+	const began = new Map<string, number>();
 	const flat = all();
 	const unworked = sections;
 	let worked = sections;
@@ -791,15 +803,36 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 
 				if (end !== undefined && "length" in end) {
 					finish = endFrom(model, start, end.length);
+				} else if (end !== undefined && "until" in end) {
+					// Where the first of the tasks it names starts, as worked out so far.
+					const starts = end.until
+						.split(" ")
+						.filter(Boolean)
+						.flatMap((id) => {
+							const at = began.get(id);
+
+							return at === undefined ? [] : [at];
+						});
+
+					finish =
+						starts.length === 0
+							? millisOf(task.end)
+							: pastExcluded(model, start, Math.min(...starts));
 				} else {
 					finish = millisOf(end?.date ?? task.end);
 				}
 
+				began.set(task.id, start);
 				done.set(task.id, finish);
 				previous = finish;
 
-				const rest = withoutKey(withoutKey(task, "startsAfter"), "duration");
+				const rest = withoutKey(
+					withoutKey(withoutKey(task, "startsAfter"), "duration"),
+					"endsUntil",
+				);
+
 				const length = end !== undefined && "length" in end ? end.length : undefined;
+				const until = end !== undefined && "until" in end ? end.until : undefined;
 
 				const made: Types.Mutable<GanttTask> = {
 					...rest,
@@ -813,6 +846,10 @@ const ganttAfter = (before: Before, model: GanttModel, edit: GanttEdit): GanttMo
 
 				if (length !== undefined) {
 					made.duration = length;
+				}
+
+				if (until !== undefined) {
+					made.endsUntil = until;
 				}
 
 				return made;

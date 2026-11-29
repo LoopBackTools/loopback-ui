@@ -156,7 +156,10 @@ const startOf = ({ task, dateFormat }: TaskDeclared): string =>
 	task.startsAfter === undefined ? formatted(task.start, dateFormat) : `after ${task.startsAfter}`;
 
 const endOf = ({ task, dateFormat, inclusiveEndDates }: TaskDeclared): string =>
-	task.duration ?? formatted(inclusiveEndDates ? dayBefore(task.end) : task.end, dateFormat);
+	task.duration ??
+	(task.endsUntil === undefined
+		? formatted(inclusiveEndDates ? dayBefore(task.end) : task.end, dateFormat)
+		: `until ${task.endsUntil}`);
 
 const named = (name: string, what: string): string => {
 	if (name.trim() === "") {
@@ -169,7 +172,8 @@ const named = (name: string, what: string): string => {
 /**
  * One statement for what it declares: a section heading, or a task as
  * `Name :done, active, id, start, end` where the start is a date in the source's `dateFormat` or
- * `after` its tasks, and the end is the duration where the task has one. The writer of a NEW part;
+ * `after` its tasks, and the end is the duration where the task has one, or `until` its tasks. The
+ * writer of a NEW part;
  * an edit to a task that exists goes through `editStatement`.
  */
 export const writeStatement = (declared: GanttDeclared, indent: string): string => {
@@ -254,7 +258,11 @@ export const editStatement = (
 	const startChanged =
 		was.task.start !== now.task.start || was.task.startsAfter !== now.task.startsAfter;
 
-	const endChanged = was.task.end !== now.task.end || was.task.duration !== now.task.duration;
+	const endChanged =
+		was.task.end !== now.task.end ||
+		was.task.duration !== now.task.duration ||
+		was.task.endsUntil !== now.task.endsUntil;
+
 	const end = rest.at(-1);
 	const start = rest.length >= 2 ? rest.at(-2) : undefined;
 

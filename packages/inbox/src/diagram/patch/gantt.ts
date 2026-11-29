@@ -198,10 +198,11 @@ export const patchGantt = (text: Text, edit: GanttEdit): string => {
 			const task = taskOf(model, edit.id);
 			const delta = millisOf(edit.start) - millisOf(task.start);
 
+			// Its length is kept, or its end where it ends `until` another task, which stays as it is.
 			editTask(edit.id, (was) => {
 				const { startsAfter: _after, ...rest } = was;
 
-				return was.duration === undefined
+				return was.duration === undefined && was.endsUntil === undefined
 					? { ...rest, start: edit.start, end: shifted(was.end, delta) }
 					: { ...rest, start: edit.start };
 			});
@@ -212,15 +213,18 @@ export const patchGantt = (text: Text, edit: GanttEdit): string => {
 		case "move-end": {
 			const task = taskOf(model, edit.id);
 
-			editTask(edit.id, (was) =>
-				was.duration === undefined
-					? { ...was, end: edit.end }
+			// An end given `until` another task is a date once dragged.
+			editTask(edit.id, (was) => {
+				const { endsUntil: _until, ...rest } = was;
+
+				return was.duration === undefined
+					? { ...rest, end: edit.end }
 					: {
-							...was,
+							...rest,
 							end: edit.end,
 							duration: durationBetween(model, was.start, edit.end, was.duration),
-						},
-			);
+						};
+			});
 
 			return `changed the end of ${said(task.name)}`;
 		}
@@ -364,6 +368,11 @@ export const patchGantt = (text: Text, edit: GanttEdit): string => {
 				)
 			) {
 				return refuse(`Another task starts after ${said(task.name)}: change it first.`);
+			}
+
+			// One that ends `until` it would end nowhere, as one that starts after it would start nowhere.
+			if (tasksOf(model).some((each) => (each.endsUntil ?? "").split(" ").includes(edit.id))) {
+				return refuse(`Another task ends when ${said(task.name)} starts: change it first.`);
 			}
 
 			text.remove(statementOf(text, { kind: "task", id: edit.id }));

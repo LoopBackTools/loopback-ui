@@ -29,8 +29,12 @@ const Tasks = Schema.Array(
 
 type Task = (typeof Tasks)["Type"][number];
 
-/** Mermaid's own patterns for a start after other tasks and for a length (its `getStartDate`, `parseDuration`). */
+/**
+ * Mermaid's own patterns for a start after other tasks, an end at the start of others, and a length
+ * (its `getStartDate`, `getEndDate`, `parseDuration`).
+ */
 const AFTER = /^after\s+(?<ids>[\d\w- ]+)/;
+const UNTIL = /^until\s+(?<ids>[\d\w- ]+)/;
 const DURATION = /^(\d+(?:\.\d+)?)([Mdhmswy]|ms)$/;
 
 const TAGS = ["done", "active", "crit", "milestone"] as const;
@@ -93,6 +97,12 @@ const taskOf = (task: Task, withTime: boolean): GanttTask => {
 	// A task that gives no start starts where the one before it ends.
 	if (start.type === "prevTaskEnd" && start.id !== undefined && start.id !== null) {
 		read.startsAfter = start.id;
+	}
+
+	const until = UNTIL.exec(length)?.groups?.["ids"];
+
+	if (until !== undefined) {
+		read.endsUntil = until.split(" ").filter(Boolean).join(" ");
 	}
 
 	if (DURATION.test(length)) {

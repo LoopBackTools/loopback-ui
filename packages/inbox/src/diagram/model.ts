@@ -137,6 +137,8 @@ export interface GanttTask {
 	readonly end: string;
 	/** The ids it starts after, as `after` names them, or the task before it where it gives no start. */
 	readonly startsAfter?: string;
+	/** The ids it ends at, as `until` names them: it ends where the first of them starts. */
+	readonly endsUntil?: string;
 	/** Its length where the source gives one (`2d`), not an end date. */
 	readonly duration?: string;
 	readonly tags: ReadonlyArray<"done" | "active" | "crit" | "milestone">;
@@ -272,6 +274,9 @@ const canonical = (model: DiagramModel) => {
 						task.startsAfter === undefined
 							? null
 							: task.startsAfter.split(" ").filter(Boolean).map(key),
+						task.endsUntil === undefined
+							? null
+							: task.endsUntil.split(" ").filter(Boolean).map(key),
 						task.duration ?? null,
 						[...task.tags].sort(),
 					]),

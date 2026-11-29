@@ -376,9 +376,14 @@ export const ungroup = (canvas: Canvas, id: string): void => {
 	}
 
 	// Mermaid names a class namespace in another by its path (`Billing.Retries`), which keeps it there.
-	if (canvas.type === "classDiagram" && canvas.model.groups.some((each) => each.parent === id)) {
+	const held =
+		canvas.type === "classDiagram"
+			? canvas.model.groups.find((each) => each.parent === id)
+			: undefined;
+
+	if (held !== undefined) {
 		return refuse(
-			`${said(group.name)} holds another namespace, which Mermaid names by its path through it: ungroup that one first.`,
+			`${said(group.name)} holds ${said(held.name)}, which can't leave it: ungroup ${said(held.name)} first.`,
 		);
 	}
 
@@ -451,13 +456,22 @@ export const ungroup = (canvas: Canvas, id: string): void => {
 
 	// A box another block names too would go to that block's group once this one's lines go.
 	for (const box of canvas.model.boxes.filter((each) => each.group === id)) {
-		const elsewhere = statementsOf(canvas.text.map, { kind: "box", id: box.id }).some(
+		const elsewhere = statementsOf(canvas.text.map, { kind: "box", id: box.id }).find(
 			(each) => each.kind !== "close" && each.parent !== null && each.parent !== open,
 		);
 
-		if (elsewhere) {
+		const other = canvas.statements[elsewhere?.parent ?? -1]?.declares.find(
+			(part) => part.kind === "group",
+		);
+
+		if (elsewhere !== undefined) {
+			const there =
+				other?.kind === "group"
+					? (canvas.model.groups.find((each) => each.id === other.id)?.name ?? other.id)
+					: "another group";
+
 			return refuse(
-				`${said(box.name)} is named in another group's block too, which it would move to: move it out first.`,
+				`Ungrouping ${said(group.name)} would put ${said(box.name)} in ${said(there)}: move ${said(box.name)} out of ${said(group.name)} first.`,
 			);
 		}
 	}

@@ -1783,6 +1783,62 @@ describe("a gantt chart", () => {
 		).toMatch(/starts after/);
 	});
 
+	describe("a task another ends `until` (N6)", () => {
+		const UNTIL =
+			"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-05, 3d\n  Second :a2, 2024-01-01, until a1\n  Third :a3, 2024-01-02, 2d\n";
+
+		it("refuses to delete the task another ends at, as one another starts after", async () => {
+			expect(
+				await refusal(UNTIL, (model) => ({ kind: "delete-task", model: gantt(model), id: "a1" })),
+			).toBe("Another task ends when First starts: change it first.");
+		});
+
+		it("drags the task's start, the other's end moving with it", async () => {
+			const done = await check(UNTIL, (model) => ({
+				kind: "move-start",
+				model: gantt(model),
+				id: "a1",
+				start: "2024-01-08",
+			}));
+
+			expect(done.touched).toEqual(["First :a1, 2024-01-05, 3d"]);
+		});
+
+		it("drags the start of the task that ends until another, its until kept", async () => {
+			const done = await check(UNTIL, (model) => ({
+				kind: "move-start",
+				model: gantt(model),
+				id: "a2",
+				start: "2024-01-02",
+			}));
+
+			expect(done.after).toContain("  Second :a2, 2024-01-02, until a1\n");
+		});
+
+		it("drags its end, which is then a date", async () => {
+			const done = await check(UNTIL, (model) => ({
+				kind: "move-end",
+				model: gantt(model),
+				id: "a2",
+				end: "2024-01-04",
+			}));
+
+			expect(done.after).toContain("  Second :a2, 2024-01-01, 2024-01-04\n");
+		});
+
+		it("duplicates it, until and all", async () => {
+			const done = await check(UNTIL, (model) => ({
+				kind: "duplicate-task",
+				model: gantt(model),
+				id: "a2",
+			}));
+
+			expect(done.after).toContain(
+				"  Second :a2, 2024-01-01, until a1\n  Second :t4, 2024-01-01, until a1\n",
+			);
+		});
+	});
+
 	it("reads a task's after field for the id as written, not as a pattern", () => {
 		expect(startsAfter("Next :n1, after ab1, 1d", "a.1")).toBe(false);
 		expect(startsAfter("Next :n1, after ab1 a.1, 1d", "a.1")).toBe(true);
@@ -2778,7 +2834,7 @@ describe("ungroup (M6, ruling U6-R9)", () => {
 				"flowchart LR\n  subgraph A [GA]\n    x\n  end\n  subgraph B [GB]\n    x\n    y\n  end\n",
 				(model) => ({ kind: "ungroup", model: canvas(model), id: "A" }),
 			),
-		).toBe("x is named in another group's block too, which it would move to: move it out first.");
+		).toBe("Ungrouping GA would put x in GB: move x out of GA first.");
 	});
 
 	it("takes the subgraph's own direction away with its block", async () => {
@@ -3064,8 +3120,49 @@ describe("a group inside a group Mermaid reads", () => {
 				"classDiagram\n  namespace Billing {\n    class Ledger\n  }\n  namespace Billing.Retries {\n    class Retrier\n  }\n",
 				(model) => ({ kind: "ungroup", model: canvas(model), id: "Billing" }),
 			),
-		).toBe(
-			"Billing holds another namespace, which Mermaid names by its path through it: ungroup that one first.",
-		);
+		).toBe("Billing holds Retries, which can't leave it: ungroup Retries first.");
+	});
+});
+
+describe("a duplicate of a box whose own text gives no label (N5)", () => {
+	it.each([
+		[
+			"a class alone",
+			"flowchart LR\n  a:::hot --> b\n  classDef hot fill:#f96\n",
+			"a",
+			'  a_2["a"]:::hot\n',
+		],
+		[
+			"a class alone, an agent's way",
+			"flowchart LR\n  Stripe --> Ledger:::db\n  classDef db fill:#9cf\n",
+			"Ledger",
+			'  ledger["Ledger"]:::db\n',
+		],
+		[
+			"a class alone, the label in an earlier line",
+			"flowchart LR\n  a[A] --> b\n  a:::hot\n  classDef hot fill:#f96\n",
+			"a",
+			'  a_2["A"]:::hot\n',
+		],
+		[
+			"a shape alone",
+			"flowchart LR\n  a@{ shape: circle } --> b\n",
+			"a",
+			'  a_2@{ shape: circle, label: "a" }\n',
+		],
+		[
+			"a shape alone, the label in an earlier line",
+			"flowchart LR\n  a[A]:::hot --> b\n  a@{ shape: circle }\n  classDef hot fill:#f96\n",
+			"a",
+			'  a_2@{ shape: circle, label: "A" }\n',
+		],
+	])("copies %s, with the name the box shows", async (_name, source, id, copy) => {
+		const done = await check(source, (model) => ({
+			kind: "duplicate-box",
+			model: canvas(model),
+			id,
+		}));
+
+		expect(done.after).toContain(copy);
 	});
 });

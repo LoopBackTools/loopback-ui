@@ -70,6 +70,10 @@ const HONEST: ReadonlyArray<readonly [RegExp, string]> = [
 		"Deleting a task another starts `after` leaves that task's start unreadable.",
 	],
 	[
+		/^Another task ends when .+ starts: change it first\.$/,
+		"Deleting a task another ends `until` leaves that task's end unreadable.",
+	],
+	[
 		/^Participants in boxes keep their order on the drawing\.$/,
 		"Mermaid orders a box's participants with the box, not by their lines.",
 	],
@@ -82,11 +86,11 @@ const HONEST: ReadonlyArray<readonly [RegExp, string]> = [
 		"The same, where an edit would move the participants round one made with `create`.",
 	],
 	[
-		/^.+ holds another namespace, which Mermaid names by its path through it: ungroup that one first\.$/,
+		/^.+ holds .+, which can't leave it: ungroup .+ first\.$/,
 		"Mermaid names a class namespace in another by its path, which puts it back in the outer one.",
 	],
 	[
-		/^.+ is named in another group's block too, which it would move to: move it out first\.$/,
+		/^Ungrouping .+ would put .+ in .+: move .+ out of .+ first\.$/,
 		"Mermaid puts a box two blocks name in one of them: ungrouping the other would move it.",
 	],
 ];

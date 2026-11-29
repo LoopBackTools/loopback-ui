@@ -1016,6 +1016,21 @@ describe("a gantt chart", () => {
 		]);
 	});
 
+	it("reads the ids a task ends `until`, as it reads those it starts `after` (N6)", async () => {
+		const model = await gantt(
+			"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  First :a1, 2024-01-05, 3d\n  Later :a3, 2024-01-03, 1d\n  Second :a2, 2024-01-01, until a1  a3\n",
+		);
+
+		expect(model.sections[0]?.tasks[2]).toEqual({
+			id: "a2",
+			name: "Second",
+			start: "2024-01-01",
+			end: "2024-01-03",
+			endsUntil: "a1 a3",
+			tags: [],
+		});
+	});
+
 	it("reads tags, excludes and a milestone", async () => {
 		const model = await gantt(source("agent-gantt.mmd"));
 

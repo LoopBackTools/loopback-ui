@@ -63,6 +63,8 @@ export type CanvasEdit = { readonly model: CanvasModel } & (
 /**
  * A flowchart box's copy from its own text, with a new id: where a statement names it with more than
  * its id (its outline, label, `:::name` and `@{…}`), the last such text, as Mermaid draws the last.
+ * Where that text gives no label (`a:::hot`, `a@{ shape: circle }`), Mermaid would label the copy
+ * with its new id, so the name the box shows goes in it, as its writer puts a label on a box.
  * Undefined where none does, or for another type, whose writer prints the copy.
  */
 const copyOf = (canvas: Canvas, id: string, to: string): string | undefined => {
@@ -83,7 +85,20 @@ const copyOf = (canvas: Canvas, id: string, to: string): string | undefined => {
 
 	const last = texts.at(-1);
 
-	return last === undefined ? undefined : `${canvas.writer.end(to)}${last.slice(id.length)}`;
+	if (last === undefined) {
+		return undefined;
+	}
+
+	const copy = `${canvas.writer.end(to)}${last.slice(id.length)}`;
+	const { second: _second, ...box } = { ...canvas.box(id), id: to };
+
+	return (
+		canvas.writer.editStatement(
+			copy,
+			{ kind: "box", box: { ...box, name: to } },
+			{ kind: "box", box: { ...canvas.box(id), id: to } },
+		) ?? copy
+	);
 };
 
 const addBox = (canvas: Canvas, box: NewBox, id: string, copy?: string): void => {
