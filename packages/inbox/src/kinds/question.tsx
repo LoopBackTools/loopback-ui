@@ -869,7 +869,7 @@ function Answering({
 
 	/** Sends answers that fit the questions; of any that don't, says why, as Loopback would refuse them. */
 	const sendAnswers = async (key: string, answering: ReadonlyArray<QuestionAnswer>) => {
-		if (await reply.send(answeredWith(answering), key)) {
+		if (await reply.send(() => answeredWith(answering), key)) {
 			clear();
 		}
 	};

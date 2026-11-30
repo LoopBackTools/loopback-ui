@@ -28,7 +28,10 @@ import type {
 	SourceOut,
 } from "@loopbacktools/client";
 import { Option, Schema } from "effect";
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { carriedOn } from "../asks.ts";
+import type { NotedAsk } from "../review/place.ts";
+import type { Edits } from "../review/reply.ts";
 import { parsed, read } from "./mermaid.ts";
 import { cut } from "./statements.ts";
 import type { Statement } from "./statements.ts";
@@ -1821,9 +1824,20 @@ export const editCount = (workings: ReadonlyMap<number, WorkingDocument>): numbe
 // One document per Mermaid diagram of the version shown, for the tab's life.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Edits a new round replaced: the diagrams, by block, whose working source differed from the round
+ * before's and no reply carried, and that round.
+ */
+export interface Replaced {
+	readonly round: number;
+	readonly blocks: ReadonlyArray<number>;
+}
+
 interface Held {
 	readonly version: number;
 	readonly documents: ReadonlyMap<number, WorkingDocument>;
+	/** What this version replaced of the one the tab held before it, if anything. */
+	readonly replaced?: Replaced;
 }
 
 const NONE: ReadonlyMap<number, WorkingDocument> = new Map();
@@ -1851,17 +1865,41 @@ const heldChanged = () => {
 const mermaidTakes = async (source: string): Promise<boolean> => (await read(source)).ok;
 
 /**
+ * The diagrams of the version the tab held whose working source differs from what the agent sent
+ * and from what the person's last reply on that version carried of it (spec §7.7): the edits a new
+ * round replaces, which no verdict took to the agent.
+ */
+const unsent = (ask: ReviewAsk, was: Held): Array<number> => {
+	const carried = carriedOn(ask.thread, was.version);
+
+	return [...was.documents].flatMap(([block, working]) => {
+		const source = working.sendable();
+
+		return source !== working.sent && source !== carried.get(block) ? [block] : [];
+	});
+};
+
+/**
  * The documents of an ask's version: made once, each when Mermaid has said what type its diagram is
- * (its family says how its source is cut), and kept until the ask shows another version.
+ * (its family says how its source is cut), and kept until the ask shows another version. A later
+ * version keeps which diagrams' edits it replaced (`Replaced`).
  */
 const open = (ask: ReviewAsk): void => {
 	const key = askKey(ask);
+	const was = held.get(key);
 
-	if (held.get(key)?.version === ask.version) {
+	if (was?.version === ask.version) {
 		return;
 	}
 
-	held.set(key, { version: ask.version, documents: NONE });
+	const lost = was === undefined || was.version > ask.version ? [] : unsent(ask, was);
+
+	held.set(
+		key,
+		was === undefined || lost.length === 0
+			? { version: ask.version, documents: NONE }
+			: { version: ask.version, documents: NONE, replaced: { round: was.version, blocks: lost } },
+	);
 	heldChanged();
 
 	for (const [index, block] of ask.prompt.content.entries()) {
@@ -1891,10 +1929,7 @@ const open = (ask: ReviewAsk): void => {
 				}),
 			);
 
-			held.set(key, {
-				version: ask.version,
-				documents: new Map([...documents].sort(([a], [b]) => a - b)),
-			});
+			held.set(key, { ...now, documents: new Map([...documents].sort(([a], [b]) => a - b)) });
 			heldChanged();
 		});
 	}
@@ -1917,4 +1952,75 @@ export const useWorkings = (ask: ReviewAsk): ReadonlyMap<number, WorkingDocument
 
 		return now?.version === ask.version ? now.documents : NONE;
 	});
+};
+
+/**
+ * The edits a new round of a review replaced in this tab (`Replaced`), while the ask shows that
+ * round: `null` for any other ask, and where none were lost.
+ */
+export const useReplaced = (ask: NotedAsk): Replaced | null => {
+	const key = askKey(ask);
+
+	return useSyncExternalStore(watch, () => {
+		const now = held.get(key);
+
+		return ask.kind === "review" && now?.version === ask.version ? (now.replaced ?? null) : null;
+	});
+};
+
+/** How long Send waits for the tab's own edits to be the room's (spec §11.7). */
+const SETTLING_MS = 2000;
+
+/** What the dock reads of a review's edited diagrams, and what it was read from. */
+interface Read {
+	/** The diagrams' sources as read, which say whether anything changed since. */
+	readonly key: string;
+	readonly diagrams: ReadonlyArray<EditedDiagram>;
+	readonly count: number;
+}
+
+/**
+ * A review's edited diagrams, as its dock reads them (`Edits`): each diagram of the version shown
+ * whose working source differs from the agent's (`editedDiagrams`), and the edits in them, everyone's
+ * (`editCount`), read again as any of them changes, and counted again only when a source has. What is
+ * read is the documents' own sources, so an edit heard before the dock listens is read too. `settle`
+ * waits up to 2 seconds for the room to order the tab's own edits, its typing held included, and
+ * gives the diagrams then: the room's source at the tab's rev, or with the room out of reach, the
+ * source the tab shows.
+ */
+export const useEdits = (ask: ReviewAsk): Edits => {
+	const workings = useWorkings(ask);
+	const last = useRef<Read | null>(null);
+
+	const subscribe = useCallback(
+		(changed: () => void) => {
+			const stops = [...workings.values()].map((working) => working.subscribe(changed));
+
+			return () => {
+				for (const stop of stops) {
+					stop();
+				}
+			};
+		},
+		[workings],
+	);
+
+	const { diagrams, count } = useSyncExternalStore(subscribe, () => {
+		const now = editedDiagrams(workings);
+		const key = JSON.stringify(now);
+
+		if (last.current?.key !== key) {
+			last.current = { key, diagrams: now, count: editCount(workings) };
+		}
+
+		return last.current;
+	});
+
+	const settle = useCallback(async () => {
+		await Promise.all([...workings.values()].map((working) => working.settled(SETTLING_MS)));
+
+		return editedDiagrams(workings);
+	}, [workings]);
+
+	return useMemo(() => ({ diagrams, count, settle }), [diagrams, count, settle]);
 };

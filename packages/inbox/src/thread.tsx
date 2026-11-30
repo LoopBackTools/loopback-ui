@@ -1,10 +1,12 @@
-import { hasWords } from "@loopbacktools/client";
-import type { Entry, QuestionAnswer, Reply } from "@loopbacktools/client";
+import { contentAt, diagramEdits, hasWords } from "@loopbacktools/client";
+import type { Block, DiagramHunk, Entry, QuestionAnswer, Reply } from "@loopbacktools/client";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
-import { isPlan } from "./asks.ts";
+import { diagramsOf, editsWords, isPlan } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import type { BlockHooks } from "./content.tsx";
+import { EditLines } from "./diff-view.tsx";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow } from "./hooks.ts";
@@ -70,18 +72,113 @@ function AgentSaid({
 	);
 }
 
-/** A turn the person took in a thread: what they did, and their words when they gave any. */
+/** A diagram a reply edited, by its block, and the hunks of its edits. */
+interface DiagramChanged {
+	readonly block: number;
+	readonly hunks: ReadonlyArray<DiagramHunk>;
+}
+
+/**
+ * What a reply's edited diagrams changed, as the agent is told it (`diagramEdits`): the edits in them
+ * all, one for each changed statement, and each diagram's hunks; `named` where the version shows more
+ * than one diagram, so each is said by its number.
+ */
+interface DiagramsChanged {
+	readonly count: number;
+	readonly diagrams: ReadonlyArray<DiagramChanged>;
+	readonly named: boolean;
+}
+
+/** A hunk's lines, as an edit draws them: what it took out, then what it put in. */
+const hunkLines = ({ removed, added }: DiagramHunk) => [
+	...removed.map((text) => ({ kind: "removed" as const, text })),
+	...added.map((text) => ({ kind: "added" as const, text })),
+];
+
+/**
+ * The edits a reply carried to a review's diagrams, against the version it is on: `undefined` where it
+ * carried none, or only boxes moved, which are no edit.
+ */
+const diagramsChanged = (ask: KnownAsk, reply: Reply): DiagramsChanged | undefined => {
+	const diagrams = diagramsOf(reply);
+	const version = "version" in reply ? reply.version : undefined;
+
+	if (diagrams.length === 0 || ask.kind !== "review" || version === undefined) {
+		return undefined;
+	}
+
+	const content: ReadonlyArray<Block> = contentAt(ask, version) ?? [];
+
+	const changed = diagrams.flatMap(({ block, source }) => {
+		const was = content[block - 1];
+
+		return was?.type === "diagram" ? [{ block, edits: diagramEdits(was.source, source) }] : [];
+	});
+
+	const count = changed.reduce((sum, { edits }) => sum + edits.count, 0);
+
+	return count === 0
+		? undefined
+		: {
+				count,
+				diagrams: changed.flatMap(({ block, edits }) =>
+					edits.hunks.length === 0 ? [] : [{ block, hunks: edits.hunks }],
+				),
+				named: content.filter((block) => block.type === "diagram").length > 1,
+			};
+};
+
+/**
+ * What a reply's edited diagrams changed, folded open: each diagram's hunks, each under the line it
+ * starts at in the source the person left, with the lines it took out and put in, as an edit is drawn.
+ */
+function DiagramsDiff({ changed, id }: { readonly changed: DiagramsChanged; readonly id: string }) {
+	return (
+		<div id={id} className="flex flex-col gap-3 pt-1">
+			{changed.diagrams.map(({ block, hunks }) => (
+				<section
+					key={block}
+					aria-label={changed.named ? `Diagram ${block}` : "The diagram"}
+					className="flex flex-col gap-2"
+				>
+					{changed.named ? (
+						<h3 className="text-[15px] leading-[22px] font-semibold text-kumo-default">
+							Diagram {block}
+						</h3>
+					) : null}
+					{hunks.map((hunk) => (
+						<div key={hunk.line} className="flex flex-col gap-1">
+							<p className="text-[14px] leading-5 text-kumo-subtle">Line {hunk.line}</p>
+							<EditLines lines={hunkLines(hunk)} />
+						</div>
+					))}
+				</section>
+			))}
+		</div>
+	);
+}
+
+/**
+ * A turn the person took in a thread: what they did, and their words when they gave any. A verdict
+ * or a question back that edited a review's diagrams says how many edits went with it ("You asked
+ * for changes · 2 edits"), which folds open to what they changed.
+ */
 function PersonSaid({
 	title,
 	body,
+	changed,
 	at,
 	now,
 }: {
 	readonly title: string;
 	readonly body?: string | undefined;
+	readonly changed?: DiagramsChanged | undefined;
 	readonly at: string;
 	readonly now: number;
 }) {
+	const [open, setOpen] = useState(false);
+	const diff = useId();
+
 	return (
 		<div
 			data-turn=""
@@ -89,8 +186,23 @@ function PersonSaid({
 		>
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
 				<Characters words={title} />{" "}
+				{changed === undefined ? null : (
+					<>
+						<span className="font-normal text-kumo-subtle">· </span>
+						<button
+							type="button"
+							aria-expanded={open}
+							aria-controls={open ? diff : undefined}
+							onClick={() => setOpen(!open)}
+							className="rounded-sm font-normal text-kumo-subtle hover:text-kumo-default"
+						>
+							{editsWords(changed.count)}
+						</button>{" "}
+					</>
+				)}
 				<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
 			</p>
+			{changed !== undefined && open ? <DiagramsDiff changed={changed} id={diff} /> : null}
 			{body === undefined ? null : <Prose text={body} className={SAID} />}
 		</div>
 	);
@@ -202,12 +314,24 @@ function Turn({
 
 	const { title, body } = said(entry.reply, whoIs(entry.by, me));
 
-	return <PersonSaid title={title} body={body} at={entry.at} now={now} />;
+	return (
+		<PersonSaid
+			title={title}
+			body={body}
+			changed={diagramsChanged(ask, entry.reply)}
+			at={entry.at}
+			now={now}
+		/>
+	);
 }
 
-/** Whether a turn is a request for changes, or a question back, that said nothing beyond its comments. */
+/**
+ * Whether a turn is a request for changes, or a question back, that said nothing beyond its comments:
+ * no words, and no diagram edited.
+ */
 const onlyComments = (entry: Entry): boolean =>
 	entry.author === "human" &&
+	diagramsOf(entry.reply).length === 0 &&
 	((entry.reply.outcome === "changes_requested" && !hasWords(entry.reply.comment)) ||
 		(entry.reply.outcome === "follow_up" && !hasWords(entry.reply.question)));
 

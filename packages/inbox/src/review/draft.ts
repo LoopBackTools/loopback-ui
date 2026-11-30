@@ -4,6 +4,7 @@ import type {
 	Approved,
 	Block,
 	ChangesRequested,
+	EditedDiagram,
 	FollowUp,
 	NewNote,
 	NoteReply,
@@ -53,7 +54,8 @@ export interface DraftReply {
 /**
  * Everything the person has written on an ask that takes comments and not yet sent: the version they
  * wrote it on, a comment on the whole of it (the dock's box), their new comments, and their replies.
- * A review's, and a plan's, is its draft verdict.
+ * A review's, and a plan's, is its draft verdict. A review's edited diagrams are not in it: they are
+ * the room's working sources (`diagram/working.ts`), which a verdict is given as it goes.
  */
 export interface ReviewDraft {
 	readonly version: number;
@@ -130,32 +132,54 @@ export const draftedOf = (draft: ReviewDraft): Drafted => {
 
 /**
  * The verdict the draft makes with `outcome`, or the question back: what the draft says (`draftedOf`),
- * the box's words being a verdict's comment, or a question back's question. An approval closes the
- * review, every comment done with it. A question back names the version only with notes or replies,
- * which are on it, as the contract has it.
+ * the box's words being a verdict's comment, or a question back's question, and the diagrams edited
+ * on the review (`diagrams`, each as it was left, in a list of its own). An approval closes the review,
+ * every comment done with it. A question back names the version only with notes, replies or diagrams,
+ * which are on it, as the contract has it. Only a review's dock passes diagrams; every other kind's
+ * reply carries none.
  */
-export function verdictOf(draft: ReviewDraft, outcome: "approved"): Approved;
-export function verdictOf(draft: ReviewDraft, outcome: "changes_requested"): ChangesRequested;
-export function verdictOf(draft: ReviewDraft, outcome: "follow_up"): FollowUp;
+export function verdictOf(
+	draft: ReviewDraft,
+	outcome: "approved",
+	diagrams?: ReadonlyArray<EditedDiagram>,
+): Approved;
+export function verdictOf(
+	draft: ReviewDraft,
+	outcome: "changes_requested",
+	diagrams?: ReadonlyArray<EditedDiagram>,
+): ChangesRequested;
+export function verdictOf(
+	draft: ReviewDraft,
+	outcome: "follow_up",
+	diagrams?: ReadonlyArray<EditedDiagram>,
+): FollowUp;
 export function verdictOf(
 	draft: ReviewDraft,
 	outcome: "approved" | "changes_requested" | "follow_up",
+	diagrams: ReadonlyArray<EditedDiagram> = [],
 ): Approved | ChangesRequested | FollowUp {
 	const said = draftedOf(draft);
 
 	if (outcome === "follow_up") {
-		return askedOf(said, draft.comment);
+		return askedOf(said, draft.comment, diagrams);
 	}
 
-	return outcome === "approved" ? { outcome, ...said } : { outcome, ...said };
+	const edited = diagrams.length === 0 ? {} : { diagrams: [...diagrams] };
+
+	return outcome === "approved" ? { outcome, ...said, ...edited } : { outcome, ...said, ...edited };
 }
 
 /**
  * A question back carrying what is drafted (`draftedOf`), on any ask that takes comments: `question`,
- * trimmed, as its question where it has words, its notes and its replies, and the version only with
- * notes or replies, which are on it, as the contract has it.
+ * trimmed, as its question where it has words, its notes and its replies, a review's edited diagrams
+ * in a list of their own, and the version only with notes, replies or diagrams, which are on it, as
+ * the contract has it.
  */
-export const askedOf = ({ version, notes, replies }: Drafted, question: string): FollowUp => {
+export const askedOf = (
+	{ version, notes, replies }: Drafted,
+	question: string,
+	diagrams: ReadonlyArray<EditedDiagram> = [],
+): FollowUp => {
 	const words = question.trim();
 	const asked: Types.Mutable<FollowUp> = { outcome: "follow_up" };
 
@@ -163,7 +187,7 @@ export const askedOf = ({ version, notes, replies }: Drafted, question: string):
 		asked.question = words;
 	}
 
-	if (notes !== undefined || replies !== undefined) {
+	if (notes !== undefined || replies !== undefined || diagrams.length > 0) {
 		asked.version = version;
 	}
 
@@ -173,6 +197,10 @@ export const askedOf = ({ version, notes, replies }: Drafted, question: string):
 
 	if (replies !== undefined) {
 		asked.replies = replies;
+	}
+
+	if (diagrams.length > 0) {
+		asked.diagrams = [...diagrams];
 	}
 
 	return asked;

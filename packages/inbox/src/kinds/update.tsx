@@ -210,7 +210,9 @@ function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 	};
 
 	const gotIt = () =>
-		void reply.send(readOf(ask, words.trim(), draftedOf(notes.draft.draft)), "got-it").then(clear);
+		void reply
+			.send(() => readOf(ask, words.trim(), draftedOf(notes.draft.draft)), "got-it")
+			.then(clear);
 
 	useSendKey(decide ? gotIt : null, busy);
 
@@ -331,7 +333,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// hear them, it goes alone.
 	const read = () =>
 		void reply
-			.send(readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined), "got-it")
+			.send(() => readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined), "got-it")
 			.then(clear);
 
 	// Got it closes the update, what is written going with it to the agent that follows. A note no

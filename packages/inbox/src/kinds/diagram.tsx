@@ -11,7 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { PointerEvent, RefObject } from "react";
-import { endingOf, ownerOf } from "../asks.ts";
+import { carriedDiagrams, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
 import { parsed } from "../diagram/mermaid.ts";
@@ -60,19 +60,11 @@ const diagramOf = (ask: ReviewAsk): DiagramBlock => {
 };
 
 /**
- * What a closed review's diagram shows: the source its approval carried, where the person approved
- * it with edits; else the last round's, as the agent sent it (spec §7.7).
+ * The source the person's reply carried for the diagram, read only (spec §7.7): their verdict's, while
+ * it has handed the move to the agent, and their approval's once it closed the review. `undefined`
+ * while the review is theirs to answer, and where the reply left the diagram as it was.
  */
-const closedSource = (ask: ReviewAsk): string => {
-	const ending = endingOf(ask);
-
-	const carried =
-		ending?.by === "person" && ending.reply.outcome === "approved"
-			? ending.reply.diagrams?.find((each) => each.block === BLOCK)?.source
-			: undefined;
-
-	return carried ?? diagramOf(ask).source;
-};
+const carriedSource = (ask: ReviewAsk): string | undefined => carriedDiagrams(ask).get(BLOCK);
 
 /**
  * Why the person can't change the diagram, as each greyed editing tool says it, or `null` while they
@@ -417,8 +409,10 @@ function FoldButton({
  * `DIAGRAM_LAYOUT` says: inline, with no Side to fold the list for.
  *
  * Until each family's editor is drawn, the stage shows Mermaid's own drawing of the working source
- * (`useWorkings`), drawn again as it changes, with no change of it ever drawing the view afresh: a
- * closed review shows the source it closed with (`closedSource`).
+ * (`useWorkings`), drawn again as it changes, with no change of it ever drawing the view afresh. Once
+ * the person's reply carried their edits, the diagram is the source it carried, read only
+ * (`carriedSource`): while the move is the agent's, and once an approval closed the review; a review
+ * the agent closed shows its last round as sent.
  */
 export function DiagramReviewView({
 	ask,
@@ -433,15 +427,25 @@ export function DiagramReviewView({
 	return closed === undefined ? (
 		<Working ask={ask} onReplied={onReplied} />
 	) : (
-		<Mode ask={ask} onReplied={onReplied} closed={closed} source={closedSource(ask)} />
+		<Mode
+			ask={ask}
+			onReplied={onReplied}
+			closed={closed}
+			source={carriedSource(ask) ?? diagramOf(ask).source}
+		/>
 	);
 }
 
-/** An open review's diagram mode, on the diagram's working document. */
+/**
+ * An open review's diagram mode, on the diagram's working document; once the person's reply carried
+ * their edits to the agent, on the source it carried, read only.
+ */
 function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
-	const working = useWorkings(ask).get(BLOCK);
+	const held = useWorkings(ask).get(BLOCK);
+	const carried = carriedSource(ask);
+	const working = carried === undefined ? held : undefined;
 	const state = useWorkingState(working);
-	const source = working === undefined ? diagramOf(ask).source : working.source();
+	const source = carried ?? (working === undefined ? diagramOf(ask).source : working.source());
 	// The state is read for its history; its document is the source above.
 	const undoable = state !== undefined && undoDepth(state) > 0;
 	const redoable = state !== undefined && redoDepth(state) > 0;
@@ -470,9 +474,12 @@ function Mode({
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 	readonly closed?: ClosedParts;
-	/** The source the stage draws: the working one, or the one a closed review closed with. */
+	/** The source the stage draws: the working one, or the one a reply carried, or the last round's. */
 	readonly source: string;
-	/** The diagram's working document, which the source panel types in: none for a closed review. */
+	/**
+	 * The diagram's working document, which the source panel types in: none for a closed review, or
+	 * once a reply carried the source shown.
+	 */
 	readonly working?: WorkingDocument | undefined;
 	readonly onUndo?: (() => void) | null;
 	readonly onRedo?: (() => void) | null;
@@ -708,10 +715,10 @@ function Mode({
 		/>
 	);
 
-	// The source panel types in the working document; a closed review's shows what it closed with.
+	// The source panel types in the working document; without one, it shows the source drawn.
 	const panel = (place: "card" | "sheet") => (
 		<SourcePanel
-			document={closed === undefined ? (working ?? block.source) : source}
+			document={working ?? source}
 			readOnly={readOnly !== null}
 			settled={settled}
 			selected={selected}

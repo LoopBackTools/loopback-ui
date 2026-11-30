@@ -9,13 +9,16 @@ import type {
 import { Check } from "@phosphor-icons/react";
 import { useId, useRef } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
+import { carriedDiagrams } from "../asks.ts";
 import { BODY, Prose, QuotedLine } from "../content.tsx";
+import { useEdits } from "../diagram/working.ts";
 import {
 	AskBackButton,
 	DismissButton,
 	Dock,
 	DockButton,
 	DockField,
+	DockRow,
 	Keyless,
 	SeeOnlyLine,
 	answersThis,
@@ -37,12 +40,13 @@ import { Thread } from "../thread.tsx";
 
 /**
  * The verdict ⌘↵ makes: approving, the box's words going with it as its comment, and replies and
- * resolves too; or with a new comment drafted, asking for changes. With a new comment drafted and words
- * in the box, none: the keys never ask for changes with words in the box, which only Request changes'
- * own button sends that way, and Approve isn't the main move then.
+ * resolves too; or with a change asked for (`changes`: a new comment drafted, or an edit to a
+ * diagram), asking for changes. With a change asked for and words in the box, none: the keys never
+ * ask for changes with words in the box, which only Request changes' own button sends that way, and
+ * Approve isn't the main move then.
  */
-const keyedOf = (notes: number, comment: string | undefined): "approve" | "changes" | null => {
-	if (notes === 0) {
+const keyedOf = (changes: number, comment: string | undefined): "approve" | "changes" | null => {
+	if (changes === 0) {
 		return "approve";
 	}
 
@@ -51,20 +55,20 @@ const keyedOf = (notes: number, comment: string | undefined): "approve" | "chang
 
 /**
  * How a verdict's button carries ⌘↵ (`Keycaps`): its keycaps on the verdict the keys make, Approve's
- * staying as words are typed; with a new comment drafted and words in the box, which leave them
+ * staying as words are typed; with a change asked for and words in the box, which leave them
  * pressing neither, kept hidden in their room on asking for changes, which they made before the
  * words, so no move changes width as the person types.
  */
 const keycapsOf = (
 	verdict: "approve" | "changes",
-	notes: number,
+	changes: number,
 	comment: string | undefined,
 ): Keycaps => {
-	if (keyedOf(notes, comment) === verdict) {
+	if (keyedOf(changes, comment) === verdict) {
 		return true;
 	}
 
-	return keyedOf(notes, undefined) === verdict ? "held" : false;
+	return keyedOf(changes, undefined) === verdict ? "held" : false;
 };
 
 /**
@@ -82,14 +86,19 @@ export interface VerdictDockProps extends CommentsDockProps {
 /**
  * The moves of a dock that sends a verdict on what is drafted: a review's, and a plan's. Each verdict
  * is checked before it goes, and what stops it is the dock's error for as long as the draft is as it
- * was (`useDraftedReply`). `changing` says whether a new comment is drafted, which makes asking for
- * changes the main move, as A48-0 draws it; replies and resolves alone don't, as an approval carries
- * them, and nor do words in the box, which go with an approval as well. `count` is
- * how many comments and replies are drafted, and `drafted` says whether there is any of these or words
- * in the box. `keyed` is the verdict ⌘↵ makes, approving with the box's words as its comment, none with
- * a new comment drafted and words in the box (`keyedOf`), and `keycaps` how each verdict's button
- * carries them (`keycapsOf`). Ask back sends the same, with the box's words as a question, or with
- * nothing drafted goes to the box. After a move that went, the draft is let go.
+ * was (`useDraftedReply`). `changing` says whether a change is asked for, a new comment drafted or an
+ * edit made to a diagram (everyone's, as `edits` counts them), which makes asking for changes the main
+ * move, as A48-0 and d1 draw it; replies and resolves alone don't, as an approval carries them,
+ * and nor do words in the box, which go with an approval as well, or boxes only moved,
+ * which an approval carries too. `count` is how many comments and replies are drafted, and `drafted`
+ * says whether there is any of these or words in the box. `keyed` is the verdict ⌘↵ makes, approving
+ * with the box's words as its comment, none with a change asked for and words in the box (`keyedOf`),
+ * and `keycaps` how each verdict's button carries them (`keycapsOf`). Each verdict, and Ask back,
+ * carries the review's edited diagrams as everyone left them, once the tab's own edits are the room's
+ * (`useEdits`), where the person may decide; someone who can only ask back sends none (spec §5.4).
+ * Ask back sends the same, with the box's words as a question, or with nothing drafted or edited goes
+ * to the box. After a move that went, the draft is let go; the diagrams' working sources stay the
+ * room's.
  */
 export const useVerdicts = (
 	{ ask, draft, onReplied }: Pick<VerdictDockProps, "ask" | "draft" | "onReplied">,
@@ -100,30 +109,44 @@ export const useVerdicts = (
 		readonly box: RefObject<HTMLTextAreaElement | null>;
 	},
 ) => {
+	const all = useEdits(ask);
+	// Edits go only from someone who may decide: someone who can only ask back sends none.
+	const { decide } = useMoves(ask);
+	const edits = decide ? all : undefined;
+
 	const reply = useDraftedReply<Approved | ChangesRequested>(
 		{ ask, draft, onReplied },
 		{
 			box,
 			words: draft.draft.comment,
 			problem: (verdict) => verdictProblem(ask, ask.thread, verdict),
+			edits,
 		},
 	);
 
 	const { notes, comment } = reply;
+	const edited = edits?.count ?? 0;
+	const changes = notes + edited;
 
 	return {
 		sending: reply.sending,
 		busy: reply.busy,
 		error: reply.error,
-		changing: notes > 0,
+		changing: changes > 0,
 		drafted: reply.drafted,
-		keyed: keyedOf(notes, comment),
-		keycaps: (verdict: "approve" | "changes") => keycapsOf(verdict, notes, comment),
+		keyed: keyedOf(changes, comment),
+		keycaps: (verdict: "approve" | "changes") => keycapsOf(verdict, changes, comment),
 		count: reply.count,
+		/** Everyone's edits to the review's diagrams, as the agent is told them. */
+		edits: edited,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
-			void reply.send({ ...verdictOf(draft.draft, "approved"), ...extra }),
-		requestChanges: () => void reply.send(verdictOf(draft.draft, "changes_requested")),
+			void reply.send((diagrams) => ({
+				...verdictOf(draft.draft, "approved", diagrams),
+				...extra,
+			})),
+		requestChanges: () =>
+			void reply.send((diagrams) => verdictOf(draft.draft, "changes_requested", diagrams)),
 		askBack: () => void reply.askBack(),
 		dismiss: () => void reply.dismiss(),
 	};
@@ -132,19 +155,24 @@ export const useVerdicts = (
 /**
  * The reply docked over a review: the dock's box, a comment on the whole review or a question back;
  * then Approve and Request changes, Ask back and Dismiss, always in that order, so none moves from under
- * the person. Approve is the main move, with ⌘↵, until they draft a new comment, when Request changes
- * is, where it stands; replies and resolves go with either, so they leave Approve the main move. Words
- * in the box go with the approval ⌘↵ makes, as its comment, as they go with a click on Approve; with a
- * new comment drafted they leave the keys pressing neither, which is said, as the keys never ask for
- * changes with words in the box. Someone the review is shared with gives a verdict only where its
- * audience lets them decide, and never dismisses it (`useMoves`). Diagram mode docks the same
- * (`kinds/diagram.tsx`).
+ * the person. Approve is the main move, with ⌘↵, until they draft a new comment or anyone edits a
+ * diagram, when Request changes is, where it stands; replies and resolves go with either, so they
+ * leave Approve the main move. Words in the box go with the approval ⌘↵ makes, as its comment, as they
+ * go with a click on Approve; with a change asked for they leave the keys pressing neither, which is
+ * said, as the keys never ask for changes with words in the box. Beside the moves, what goes with the
+ * reply: "2 edits, 1 comment" (`dockAside`). On a phone, once a diagram is edited, Request changes and
+ * Approve share the first row, the main move first, and Ask back and Dismiss the one under them (d5).
+ * Someone the review is shared with gives a verdict only where its audience lets them decide, and never
+ * dismisses it (`useMoves`). Diagram mode docks the same (`kinds/diagram.tsx`).
  */
 export function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });
-	const { sending, busy, changing, drafted, keyed, keycaps, approve, requestChanges } = verdicts;
+
+	const { sending, busy, changing, drafted, keyed, keycaps, approve, requestChanges, edits } =
+		verdicts;
+
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	const sharee = useSharee(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've drafted something to ask, and
@@ -181,6 +209,19 @@ export function ReviewDock(props: VerdictDockProps) {
 		</DockButton>
 	);
 
+	const askBackButton = (
+		<AskBackButton
+			main={asking}
+			loading={sending === "ask"}
+			disabled={busy || !mayAskBack}
+			onClick={verdicts.askBack}
+		/>
+	);
+
+	const dismissButton = dismiss ? (
+		<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
+	) : null;
+
 	if (sharee !== null && !sharee.canAsk) {
 		return <SeeOnlyLine owner={sharee.owner} />;
 	}
@@ -189,7 +230,7 @@ export function ReviewDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			{...dockAside({ ...props, count: verdicts.count })}
+			{...dockAside({ ...props, count: verdicts.count, edits })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
 				<>
@@ -207,21 +248,32 @@ export function ReviewDock(props: VerdictDockProps) {
 				</>
 			}
 		>
-			{decide ? (
+			{mode === "phone" && edits > 0 ? (
+				// d5: with edits, the main move leads its row.
 				<>
-					{approveButton}
-					{changesButton}
+					{decide ? (
+						<DockRow>
+							{changesButton}
+							{approveButton}
+						</DockRow>
+					) : null}
+					<DockRow>
+						{askBackButton}
+						{dismissButton}
+					</DockRow>
 				</>
-			) : null}
-			<AskBackButton
-				main={asking}
-				loading={sending === "ask"}
-				disabled={busy || !mayAskBack}
-				onClick={verdicts.askBack}
-			/>
-			{dismiss ? (
-				<DismissButton loading={sending === "dismiss"} disabled={busy} onClick={verdicts.dismiss} />
-			) : null}
+			) : (
+				<>
+					{decide ? (
+						<>
+							{approveButton}
+							{changesButton}
+						</>
+					) : null}
+					{askBackButton}
+					{dismissButton}
+				</>
+			)}
 		</Dock>
 	);
 }
@@ -252,6 +304,9 @@ export function ReviewDock(props: VerdictDockProps) {
  * When the agent answers, the latest of its turns in the thread, where the review opens, says what
  * came back on the comments (`cameBack`): each it replied on with the reply under it, each it
  * resolved folded to one line, and how many are still open, under its message and its round.
+ *
+ * Once the person's verdict carried edits to its diagrams, each shows the source it carried, while
+ * the move is the agent's and once an approval closed it (`carriedDiagrams`).
  */
 export function ReviewView({
 	ask,
@@ -349,6 +404,18 @@ export function Commented({
 
 	const { mode, openLine } = notes;
 
+	// Once the person's verdict is in, each diagram it edited shows the source it carried.
+	const carried = carriedDiagrams(ask);
+
+	const content =
+		carried.size === 0
+			? ask.prompt.content
+			: ask.prompt.content.map((block, index) => {
+					const source = carried.get(index + 1);
+
+					return source !== undefined && block.type === "diagram" ? { ...block, source } : block;
+				});
+
 	// Where the agent didn't close it, the line sits over the content, as Inline counts open comments.
 	const lineOver = closed?.snapshot === undefined && mode !== "phone" && notes.countsComments;
 
@@ -362,7 +429,7 @@ export function Commented({
 						: "pt-6 md:pt-7"
 			}`}
 		>
-			{ask.prompt.content.map((block, index) =>
+			{content.map((block, index) =>
 				notes.block(block, index, { written: asWritten?.(block, index + 1), plan }),
 			)}
 		</div>

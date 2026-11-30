@@ -1,7 +1,8 @@
-import { hasWords } from "@loopbacktools/client";
+import { hasWords, listNotes } from "@loopbacktools/client";
 import type { Actor, Block, NoteNode, NoteTurn, Spot } from "@loopbacktools/client";
 import { createContext, Fragment, use, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import type { Replaced } from "../diagram/working.ts";
 import { fit } from "../dock.tsx";
 import { age, useNow, useWide } from "../hooks.ts";
 import {
@@ -961,18 +962,30 @@ export function Pin({
 }
 
 /**
- * The person's draft comments a new version of the review couldn't hold, as they wrote them: what
- * each was on, and their words, to write again where they still apply. Nothing is said while there
- * are none.
+ * What a review's new round replaced of the person's diagram edits, unsent (spec §7.7): "Edits to
+ * diagram 1 were on round 1. Round 2 replaces them."
+ */
+const replacedWords = ({ round, blocks }: Replaced, now: number): string =>
+	`Edits to ${blocks.length === 1 ? "diagram" : "diagrams"} ${listNotes(
+		blocks.map(String),
+	)} were on round ${round}. Round ${now} replaces them.`;
+
+/**
+ * What a new version of the ask took from the person's draft: a review's diagram edits a new round
+ * replaced, which no verdict carried (`replaced`), and the draft comments it couldn't hold, as they
+ * wrote them: what each was on, and their words, to write again where they still apply. Nothing is
+ * said while there is neither.
  */
 export function DroppedNotice({
 	ask,
 	notes,
+	replaced = null,
 }: {
 	readonly ask: NotedAsk;
 	readonly notes: ReadonlyArray<DraftNote>;
+	readonly replaced?: Replaced | null;
 }) {
-	if (notes.length === 0) {
+	if (notes.length === 0 && replaced === null) {
 		return null;
 	}
 
@@ -983,11 +996,18 @@ export function DroppedNotice({
 			role="status"
 			className="flex flex-col gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5"
 		>
-			<p className="text-[16px] leading-[26px] font-semibold text-kumo-default">
-				{notes.length === 1
-					? `The agent changed what your comment was on, so it's no longer on the ${ask.kind}.`
-					: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the ${ask.kind}.`}
-			</p>
+			{replaced === null ? null : (
+				<p className="text-[16px] leading-[26px] font-semibold text-kumo-default">
+					{replacedWords(replaced, ask.version)}
+				</p>
+			)}
+			{notes.length === 0 ? null : (
+				<p className="text-[16px] leading-[26px] font-semibold text-kumo-default">
+					{notes.length === 1
+						? `The agent changed what your comment was on, so it's no longer on the ${ask.kind}.`
+						: `The agent changed what ${notes.length} of your comments were on, so they're no longer on the ${ask.kind}.`}
+				</p>
+			)}
 			{notes.map((note) => {
 				const words = anchorWords(blockAt(contentOf(ask.prompt), note.on), note.on);
 

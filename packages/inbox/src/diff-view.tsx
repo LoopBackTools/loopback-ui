@@ -288,11 +288,9 @@ const wordsTag = Match.type<DiffLine["kind"]>().pipe(
  * in a 44-wide column, then its words at 15/22, wrapping where they run past the box, as nothing of a
  * tool call is cut, and each character that draws nothing shows as its code point. A removed line
  * is a deletion and an added one an insertion, to a screen reader. A line no line break ends says
- * so under it, as git does.
+ * so under it, as git does. A diagram's edits, in the thread, are drawn the same.
  */
-function EditLines({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
-	const lines = files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines));
-
+export function EditLines({ lines }: { readonly lines: ReadonlyArray<DiffLine> }) {
 	return (
 		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
 			{lines.map((line, at) => {
@@ -346,7 +344,7 @@ export const DiffBlock = memo(function DiffBlock({
 	const files = diffFiles(block.diff, block.filename);
 
 	if (edit) {
-		return <EditLines files={files} />;
+		return <EditLines lines={files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines))} />;
 	}
 
 	if (files.length === 0) {

@@ -1,6 +1,6 @@
 import { anchorProblem, diffFiles, foldNotes, hasWords, regionAt } from "@loopbacktools/client";
 import type { Anchor, Block, Entry, NoteTree } from "@loopbacktools/client";
-import { ChatText, WarningCircle } from "@phosphor-icons/react";
+import { ChatText, PencilSimple, WarningCircle } from "@phosphor-icons/react";
 import {
 	use,
 	useCallback,
@@ -13,9 +13,11 @@ import {
 } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { Types } from "effect";
+import { editsWords } from "../asks.ts";
 import { BlockView } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
+import { useReplaced } from "../diagram/working.ts";
 import type { DockAside } from "../dock.tsx";
 import { usePageDraft } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
@@ -330,11 +332,32 @@ export interface CommentsDockProps {
 	readonly onComments: () => void;
 }
 
+/** "2 comments", "1 comment". */
+const commentsWords = (count: number): string => (count === 1 ? "1 comment" : `${count} comments`);
+
+/**
+ * What goes with a review's verdict of its diagrams, as d1 says it beside the moves: a pencil and the
+ * edits, everyone's, with the comments drafted after them. Plain, as every count in the dock is: no
+ * orange, which is a waiting agent's alone.
+ */
+function EditsCount({ children }: { readonly children: string }) {
+	return (
+		<span
+			data-edits=""
+			className="inline-flex min-h-8 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] text-(--loopback-body,var(--text-color-kumo-default))"
+		>
+			<PencilSimple aria-hidden size={16} className="shrink-0" />
+			{children}
+		</span>
+	);
+}
+
 /**
  * What the dock says on the left of its moves (`Dock`'s `aside`): what goes with the reply ("2
- * comments"); in Side, with nothing drafted, the comments still open ("2 open comments", B6C-0). A
- * phone's has "2 comments" there as the way to the ask's comments, in their sheet (ASS-0), which
- * stays while the workspace is walled (`Dock`'s `comments`).
+ * comments"; with a review's diagrams edited, "2 edits, 1 comment" with a pencil, d1); in Side, with
+ * nothing drafted, the comments still open ("2 open comments", B6C-0). A phone's has "2 comments"
+ * there as the way to the ask's comments, in their sheet (ASS-0), which stays while the workspace is
+ * walled (`Dock`'s `comments`), and after the edits where there are any ("3 edits", d5).
  */
 export const dockAside = ({
 	mode,
@@ -342,19 +365,44 @@ export const dockAside = ({
 	comments,
 	onComments,
 	count,
+	edits = 0,
 }: Pick<CommentsDockProps, "mode" | "tree" | "comments" | "onComments"> & {
 	readonly count: number;
+	/** Everyone's edits to a review's diagrams, which go with its verdict. */
+	readonly edits?: number;
 }): DockAside => {
 	const open = tree.open.length;
 
 	if (mode === "phone") {
-		return comments === 0
-			? {}
-			: { comments: <CommentsButton count={comments} onClick={onComments} /> };
+		const button =
+			comments === 0 ? undefined : <CommentsButton count={comments} onClick={onComments} />;
+
+		if (edits === 0) {
+			return button === undefined ? {} : { comments: button };
+		}
+
+		const aside = (
+			<span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+				<EditsCount>{editsWords(edits)}</EditsCount>
+				{button}
+			</span>
+		);
+
+		return button === undefined ? { aside } : { aside, comments: button };
+	}
+
+	if (edits > 0) {
+		return {
+			aside: (
+				<EditsCount>
+					{count > 0 ? `${editsWords(edits)}, ${commentsWords(count)}` : editsWords(edits)}
+				</EditsCount>
+			),
+		};
 	}
 
 	if (count > 0) {
-		return { aside: count === 1 ? "1 comment" : `${count} comments` };
+		return { aside: commentsWords(count) };
 	}
 
 	if (mode === "side" && open > 0) {
@@ -477,7 +525,10 @@ export interface Commenting {
 	readonly part: (on: On, name: string, draw: (hooks: PartHooks) => ReactNode) => ReactNode;
 	/** A block, the `index`th from 0, with what takes a comment on it and the comments on it. */
 	readonly block: (block: Block, index: number, drawn?: BlockDrawn) => ReactNode;
-	/** The person's draft comments a new version couldn't hold, while the ask is theirs: `null` with none. */
+	/**
+	 * What a new version took from the person's draft while the ask is theirs: the comments it couldn't
+	 * hold, and a review's diagram edits it replaced, unsent (`useReplaced`). `null` with none.
+	 */
 	readonly dropped: ReactNode;
 	/** Inline, how many comments are open ("2 open comments"), to say above the content; `null` else. */
 	readonly openLine: string | null;
@@ -547,6 +598,8 @@ export const useCommenting = (
 	const [layout, setLayout] = useReviewLayout(layouts);
 	const tree = useMemo(() => foldNotes(ask.thread), [ask.thread]);
 	const draft = useReviewDraft(ask);
+	// A review's diagram edits a new round replaced, unsent.
+	const replaced = useReplaced(ask);
 
 	// The comment being written, kept for the page while the ask is at this turn, so going to another
 	// ask and back finds it open; on the next, its words are a draft like any other.
@@ -1070,7 +1123,9 @@ export const useCommenting = (
 		part: partAt,
 		block: blockAt,
 		dropped:
-			live && draft.dropped.length > 0 ? <DroppedNotice ask={ask} notes={draft.dropped} /> : null,
+			live && (draft.dropped.length > 0 || replaced !== null) ? (
+				<DroppedNotice ask={ask} notes={draft.dropped} replaced={replaced} />
+			) : null,
 		openLine:
 			mode === "inline" && open > 0
 				? open === 1

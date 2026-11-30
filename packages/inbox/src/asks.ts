@@ -11,6 +11,8 @@ import type {
 	Actor,
 	Ask,
 	AskRef,
+	EditedDiagram,
+	Entry,
 	InboxState,
 	PermissionRequest,
 	QuestionAsk,
@@ -387,3 +389,72 @@ export const isDiagramReview = (ask: Ask): ask is ReviewAsk =>
 	ask.prompt.content.length === 1 &&
 	ask.prompt.content[0]?.type === "diagram" &&
 	ask.prompt.content[0].syntax === "mermaid";
+
+/** How many edits to a review's diagrams go with a reply, or went: "2 edits", "1 edit". */
+export const editsWords = (count: number): string => (count === 1 ? "1 edit" : `${count} edits`);
+
+/** A reply's edited diagrams: a review's verdict's or its question back's, none on any other. */
+export const diagramsOf = (reply: Reply): ReadonlyArray<EditedDiagram> =>
+	reply.outcome === "approved" ||
+	reply.outcome === "changes_requested" ||
+	reply.outcome === "follow_up"
+		? (reply.diagrams ?? [])
+		: [];
+
+/** The version a reply is on, where it names one. */
+const versionOf = (reply: Reply): number | undefined =>
+	reply.outcome === "dismissed" || reply.outcome === "unknown" ? undefined : reply.version;
+
+const NO_SOURCES: ReadonlyMap<number, string> = new Map();
+
+/** The sources a reply carried, by the diagram's block. */
+const sourcesOf = (reply: Reply): ReadonlyMap<number, string> => {
+	const diagrams = diagramsOf(reply);
+
+	return diagrams.length === 0
+		? NO_SOURCES
+		: new Map(diagrams.map(({ block, source }) => [block, source]));
+};
+
+/**
+ * The sources the person's last reply on `version` that edited any diagram carried, by block: what a
+ * diagram's working source on that version was last sent as.
+ */
+export const carriedOn = (
+	thread: ReadonlyArray<Entry>,
+	version: number,
+): ReadonlyMap<number, string> => {
+	const last = thread.findLast(
+		(entry) =>
+			entry.author === "human" &&
+			versionOf(entry.reply) === version &&
+			diagramsOf(entry.reply).length > 0,
+	);
+
+	return last?.author === "human" ? sourcesOf(last.reply) : NO_SOURCES;
+};
+
+/**
+ * What a review's diagrams show once the person has replied, by block: the sources their last reply
+ * on the version shown carried, while that reply has handed the move to the agent; and once their
+ * approval closed it, the sources the approval carried. None while the review is theirs to answer,
+ * when each diagram is the room's working source, and none once the agent closed it, when the last
+ * round shows as it was sent.
+ */
+export const carriedDiagrams = (ask: ReviewAsk): ReadonlyMap<number, string> => {
+	if (ask.status === "awaiting_human") {
+		return NO_SOURCES;
+	}
+
+	const last = ask.thread.findLast((entry) => entry.author === "human");
+
+	if (
+		last?.author !== "human" ||
+		versionOf(last.reply) !== ask.version ||
+		(ask.status === "closed" && (last !== ask.thread.at(-1) || last.reply.outcome !== "approved"))
+	) {
+		return NO_SOURCES;
+	}
+
+	return sourcesOf(last.reply);
+};

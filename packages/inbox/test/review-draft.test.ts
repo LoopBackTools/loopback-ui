@@ -1,8 +1,11 @@
 import type { Block, ReviewAsk } from "@loopbacktools/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { pointOf } from "../src/review/anchor.ts";
-import { keptOnVersion, verdictOf } from "../src/review/draft.ts";
+import { askedOf, keptOnVersion, verdictOf } from "../src/review/draft.ts";
 import type { DraftNote, ReviewDraft } from "../src/review/draft.ts";
+
+/** A diagram as the person left it: board 1 with the box they added. */
+const EDITED = 'flowchart LR\n  stripe --> webhooks\n  alert_on_call["Alert on-call"]\n';
 
 /** A draft on version 1 of a review, with `parts` written. */
 const draft = (parts: Partial<ReviewDraft> = {}): ReviewDraft => ({
@@ -116,6 +119,68 @@ describe("a review's verdict, from the draft", () => {
 		expect(
 			verdictOf(draft({ replies: [{ note: "n2", text: "Why?", resolved: false }] }), "follow_up"),
 		).toEqual({ outcome: "follow_up", version: 1, replies: [{ note: "n2", text: "Why?" }] });
+	});
+
+	it("holds the person's words and notes, and no diagrams: edits are the room's", () => {
+		expectTypeOf<keyof ReviewDraft>().toEqualTypeOf<"version" | "comment" | "notes" | "replies">();
+		expect(Object.keys(draft())).toEqual(["version", "comment", "notes", "replies"]);
+	});
+
+	it("carries the edited diagrams it is given in each verdict, in a list of their own", () => {
+		const edited = [{ block: 1, source: EDITED }];
+
+		const approved = verdictOf(draft({ comment: "Ship it" }), "approved", edited);
+		const changes = verdictOf(draft({ notes: [n1] }), "changes_requested", edited);
+
+		expect(approved).toEqual({
+			outcome: "approved",
+			version: 1,
+			comment: "Ship it",
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+		expect(changes).toEqual({
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: n1.on, text: n1.text }],
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+		expect(approved.diagrams).not.toBe(edited);
+		expect(changes.diagrams).not.toBe(edited);
+	});
+
+	it("asks back with edited diagrams alone, naming the version they are on", () => {
+		const edited = [{ block: 1, source: EDITED }];
+		const asked = verdictOf(draft({}), "follow_up", edited);
+
+		expect(asked).toEqual({
+			outcome: "follow_up",
+			version: 1,
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+		expect(asked.diagrams).not.toBe(edited);
+		expect(askedOf({ version: 2 }, " Why a queue? ", edited)).toEqual({
+			outcome: "follow_up",
+			question: "Why a queue?",
+			version: 2,
+			diagrams: [{ block: 1, source: EDITED }],
+		});
+	});
+
+	it("carries no diagrams where none is edited, or none is given", () => {
+		const words = draft({ comment: "Why?" });
+
+		for (const verdict of [
+			verdictOf(words, "approved", []),
+			verdictOf(words, "approved"),
+			verdictOf(words, "changes_requested", []),
+			verdictOf(words, "changes_requested"),
+			verdictOf(words, "follow_up", []),
+			verdictOf(words, "follow_up"),
+		]) {
+			expect(verdict).not.toHaveProperty("diagrams");
+		}
+
+		expect(askedOf({ version: 1 }, "Why?")).toEqual({ outcome: "follow_up", question: "Why?" });
 	});
 
 	it("leaves out a note, a reply and a comment with nothing in them", () =>
