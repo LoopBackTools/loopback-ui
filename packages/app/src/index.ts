@@ -41,11 +41,13 @@ export type {
 	ExtensionPage,
 	Extensions,
 	LoopbackAppOptions,
+	MakeWorkspace,
 	MenuItem,
 	NewWorkspace,
 	Session,
 	SignedIn,
 	WorkspaceChoice,
+	WorkspacePage,
 	Workspaces,
 	WorkspaceSummary,
 } from "./ports.ts";

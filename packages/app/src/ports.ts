@@ -97,12 +97,24 @@ export interface NewWorkspace {
 	readonly choices: Readonly<Record<string, string>>;
 }
 
-/** Making workspaces, where the deployment lets people: the app asks for a name and any choices. */
-export interface CreateWorkspace {
+/** Making a workspace in the app's own dialog, which asks for a name and any choices. */
+export interface MakeWorkspace {
 	/** Makes the workspace: its id, or `undefined` when none was made. */
 	readonly make: (request: NewWorkspace) => Promise<string | undefined>;
 	readonly choices?: ReadonlyArray<WorkspaceChoice>;
 }
+
+/** Making a workspace on a page of the deployment's own, which New workspace goes to. */
+export interface WorkspacePage {
+	/** The page's address in the app. */
+	readonly to: string;
+}
+
+/**
+ * Making workspaces, where the deployment lets people: in the app's dialog (`make`), or on a page of
+ * the deployment's own (`to`).
+ */
+export type CreateWorkspace = MakeWorkspace | WorkspacePage;
 
 export interface Workspaces {
 	/** The workspaces the person signed in can open: `undefined` while loading. A React hook. */

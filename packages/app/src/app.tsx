@@ -382,12 +382,16 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 					}
 				>
 					{create === undefined ? null : (
-						<Action tone="primary" wide onClick={() => setMaking(true)}>
+						<Action
+							tone="primary"
+							wide
+							onClick={() => ("to" in create ? void navigate(create.to) : setMaking(true))}
+						>
 							New workspace
 						</Action>
 					)}
 				</CardPage>
-				{create === undefined ? null : (
+				{create === undefined || !("make" in create) ? null : (
 					<NewWorkspaceDialog
 						create={create}
 						open={making}

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLoopbackApp } from "../src/index.ts";
 import type {
 	CreateWorkspace,
+	MakeWorkspace,
 	Extensions,
 	LoopbackAppOptions,
 	SignedIn,
@@ -379,7 +380,7 @@ describe("the app", () => {
 
 	it("offers a new workspace to someone in none, named and with the deployment's choices", async () => {
 		const user = userEvent.setup();
-		const make = vi.fn<CreateWorkspace["make"]>(async () => "acme");
+		const make = vi.fn<MakeWorkspace["make"]>(async () => "acme");
 
 		const create: CreateWorkspace = {
 			make,
@@ -723,7 +724,7 @@ describe("the workspace switcher", () => {
 
 	it("opens from the rail as well, and makes a workspace from the menu", async () => {
 		const user = userEvent.setup();
-		const make = vi.fn<CreateWorkspace["make"]>(async () => "gamma");
+		const make = vi.fn<MakeWorkspace["make"]>(async () => "gamma");
 		const { options } = deployment({ workspaces: [ACME, BETA], create: { make } });
 		open(options, "/w/acme");
 		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));

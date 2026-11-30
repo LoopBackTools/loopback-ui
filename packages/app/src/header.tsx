@@ -187,13 +187,16 @@ function WorkspaceSwitcher({
 						</DropdownMenu.Item>
 					))}
 					{create === undefined ? null : (
-						<DropdownMenu.Item icon={Plus} onClick={() => setMaking(true)}>
+						<DropdownMenu.Item
+							icon={Plus}
+							onClick={() => ("to" in create ? void navigate(create.to) : setMaking(true))}
+						>
 							New workspace
 						</DropdownMenu.Item>
 					)}
 				</DropdownMenu.Content>
 			</DropdownMenu>
-			{create === undefined ? null : (
+			{create === undefined || !("make" in create) ? null : (
 				<NewWorkspaceDialog
 					create={create}
 					open={making}
