@@ -20,6 +20,7 @@ import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
 import { DiagramRail, ZOOM_LEVELS } from "../diagram/rail.tsx";
+import { Sequence } from "../diagram/sequence/view.tsx";
 import type { Tool, Zoom } from "../diagram/rail.tsx";
 import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
 import type { Part } from "../diagram/statements.ts";
@@ -405,8 +406,9 @@ function FoldButton({
  *
  * The stage draws the working source (`useWorkings`), again as it changes, with no change of it ever
  * drawing the view afresh: a box-and-arrow diagram on the canvas (`Canvas`), where the selection
- * follows the source panel's; a gantt chart as its bars on their dates (`GanttView`); every other
- * type as Mermaid draws it, until its family's editor. Once
+ * follows the source panel's; a gantt chart as its bars on their dates (`GanttView`); a sequence as
+ * columns and message rows (`Sequence`), edited there; every other type as Mermaid draws it, until
+ * its family's editor. Once
  * the person's reply carried their edits, the diagram is the source it carried, read only
  * (`carriedSource`): while the move is the agent's, and once an approval closed the review; a review
  * the agent closed shows its last round as sent.
@@ -709,7 +711,25 @@ function Mode({
 
 	// Nothing until Mermaid has said the type, then the family's own drawing.
 	const drawing =
-		family === undefined ? null : canvas ? (
+		family === undefined ? null : family === "sequence" ? (
+			<Sequence
+				source={settled?.good ?? source}
+				working={working}
+				editable={readOnly === null && !faded}
+				caption={block.caption}
+				faded={faded}
+				insets={insets}
+				tool={tool}
+				onTool={setTool}
+				selected={selected}
+				onSelect={setSelected}
+				zoom={zoom}
+				onDrawn={onDrawn}
+				stage={stage}
+				dotted={!wide}
+				phone={!wide}
+			/>
+		) : canvas ? (
 			<Canvas
 				source={settled?.good ?? source}
 				caption={block.caption}
