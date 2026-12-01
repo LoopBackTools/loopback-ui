@@ -14,13 +14,14 @@ import type { PointerEvent, RefObject } from "react";
 import { carriedDiagrams, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
+import { isTyping, railKey } from "../diagram/canvas/keys.ts";
 import { Canvas } from "../diagram/canvas/view.tsx";
 import type { CanvasControls, Insets } from "../diagram/canvas/view.tsx";
 import { ChartStage } from "../diagram/chart/view.tsx";
 import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
-import { DiagramRail, ZOOM_LEVELS } from "../diagram/rail.tsx";
+import { DiagramRail, TOOLS, ZOOM_LEVELS } from "../diagram/rail.tsx";
 import { Sequence } from "../diagram/sequence/view.tsx";
 import type { Tool, Zoom } from "../diagram/rail.tsx";
 import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
@@ -53,6 +54,9 @@ const CLOSED_LINE = "This thread is closed";
 
 /** What the drawing's tools say while the source doesn't parse (spec §4.7). */
 const HELD_LINE = "Fix the source to edit the drawing";
+
+/** What Group says where the diagram's type has no groups (spec §7.3), in the patch's words. */
+const NO_GROUPS = "An er diagram has no groups";
 
 /** The review's one diagram (`isDiagramReview`). */
 const diagramOf = (ask: ReviewAsk): DiagramBlock => {
@@ -98,24 +102,31 @@ const useReadOnly = (ask: ReviewAsk, closed: boolean): string | null => {
 };
 
 /**
- * The family of a source's editor, once Mermaid has said its type: `undefined` until then. A source
- * Mermaid refuses has the source panel's alone.
+ * The family of a source's editor, and its type, once Mermaid has said it: `undefined` until then.
+ * A source Mermaid refuses has the source panel's alone.
  */
-const useFamily = (source: string): Family | undefined => {
-	const [known, setKnown] = useState<{ readonly of: string; readonly family: Family } | null>(null);
+const useFamily = (
+	source: string,
+): { readonly family: Family; readonly type: string | undefined } | undefined => {
+	const [known, setKnown] = useState<{
+		readonly of: string;
+		readonly family: Family;
+		readonly type: string | undefined;
+	} | null>(null);
 
 	useEffect(() => {
 		let current = true;
 
-		const take = (family: Family) => {
+		const take = (family: Family, type: string | undefined) => {
 			if (current) {
-				setKnown({ of: source, family });
+				setKnown({ of: source, family, type });
 			}
 		};
 
 		parsed(source, () => undefined).then(
-			(answer) => take(answer.ok ? familyOf(answer.type) : "source"),
-			() => take("source"),
+			(answer) =>
+				answer.ok ? take(familyOf(answer.type), answer.type) : take("source", undefined),
+			() => take("source", undefined),
 		);
 
 		return () => {
@@ -123,7 +134,7 @@ const useFamily = (source: string): Family | undefined => {
 		};
 	}, [source]);
 
-	return known?.of === source ? known.family : undefined;
+	return known?.of === source ? { family: known.family, type: known.type } : undefined;
 };
 
 const unheard = () => {};
@@ -492,7 +503,8 @@ function Mode({
 	const readOnly = useReadOnly(ask, closed !== undefined);
 	const block = diagramOf(ask);
 	// The family is the type's, which the agent's source says; a closed one's, the source it shows.
-	const family = useFamily(closed === undefined ? block.source : source);
+	const typed = useFamily(closed === undefined ? block.source : source);
+	const family = typed?.family;
 
 	const notes = useCommenting(ask, {
 		commenting: live && decide,
@@ -537,33 +549,6 @@ function Mode({
 		},
 		[railed],
 	);
-
-	// S opens and closes the source, where a tool key works: the stage or the rail has focus, or
-	// nothing has. Never while a field or the source is typed in.
-	useInboxKeys((event) => {
-		if (
-			event.key.toLowerCase() !== "s" ||
-			event.metaKey ||
-			event.ctrlKey ||
-			event.altKey ||
-			event.repeat
-		) {
-			return;
-		}
-
-		const target = event.target;
-		const onPage = target === document.body || target === document.documentElement;
-
-		const within =
-			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-			target instanceof Node &&
-			(stage.current?.contains(target) === true || railBox.current?.contains(target) === true);
-
-		if (onPage || within) {
-			event.preventDefault();
-			toggleSource();
-		}
-	});
 
 	const onDrawn = useCallback((size: { readonly width: number; readonly height: number }) => {
 		drawn.current = size;
@@ -615,6 +600,86 @@ function Mode({
 			setZoom(Math.min(1, Math.max(LEAST, room)));
 		}
 	};
+
+	// The rail's keys (spec §7.3, §7.8), where a tool key works: the stage or the rail has focus, or
+	// nothing has. Never while a field or the source is typed in. A tool the person can't use now,
+	// greyed on the rail, does nothing; the view's keys and the source always work.
+	useInboxKeys((event) => {
+		const key = railKey(event);
+		const target = event.target;
+
+		if (key === undefined || event.repeat || isTyping(target)) {
+			return;
+		}
+
+		const onPage = target === document.body || target === document.documentElement;
+
+		const within =
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+			target instanceof Node &&
+			(stage.current?.contains(target) === true || railBox.current?.contains(target) === true);
+
+		if (!onPage && !within) {
+			return;
+		}
+
+		const stopped = readOnly ?? (faded ? HELD_LINE : null);
+
+		switch (key.kind) {
+			case "tool": {
+				const spec = TOOLS[family ?? "source"].flat().find((each) => each.tool === key.tool);
+				const groupless = key.tool === "group" && typed?.type === "er";
+
+				if (spec === undefined || (spec.edits && (stopped !== null || groupless))) {
+					return;
+				}
+
+				setTool(key.tool);
+				break;
+			}
+
+			case "source":
+				toggleSource();
+				break;
+			case "undo":
+				if (readOnly !== null || onUndo === null) {
+					return;
+				}
+
+				onUndo();
+				break;
+			case "redo":
+				if (readOnly !== null || onRedo === null) {
+					return;
+				}
+
+				onRedo();
+				break;
+			case "zoom":
+				zoomTo(key.to);
+				break;
+			case "group":
+				canvasControls.current?.group();
+				break;
+			case "ungroup":
+				canvasControls.current?.ungroup();
+				break;
+			case "escape":
+				if (canvasControls.current?.escape() === true) {
+					break;
+				}
+
+				if (tool === "select") {
+					setSelected([]);
+				} else {
+					setTool("select");
+				}
+
+				break;
+		}
+
+		event.preventDefault();
+	});
 
 	const dock =
 		closed !== undefined ? null : live ? (
@@ -697,6 +762,7 @@ function Mode({
 		<DiagramRail
 			family={family}
 			readOnly={readOnly}
+			noGroups={typed?.type === "er" ? NO_GROUPS : null}
 			tool={tool}
 			onTool={setTool}
 			held={faded ? HELD_LINE : null}
@@ -763,6 +829,10 @@ function Mode({
 				controls={canvasControls}
 				stage={stage}
 				dotted={!wide}
+				working={readOnly === null ? working : undefined}
+				sent={working?.sent}
+				onTool={setTool}
+				phone={!wide}
 			/>
 		) : gantt ? (
 			<GanttView

@@ -1,10 +1,12 @@
-import { Handle } from "@xyflow/react";
+import { Handle, Position } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Side } from "../model.ts";
+import type { Mark } from "./edits.ts";
 import type { BoxNode, EndNode, FrameNode } from "./flow.ts";
-import { POSITIONS } from "./flow.ts";
+import { COVER, POSITIONS } from "./flow.ts";
 import { GLYPHS, tileFill } from "./icons.ts";
+import { PartChrome, useEditing } from "./toolbar.tsx";
 
 /**
  * How a box, a group's frame and a state's start and end are drawn on the canvas (spec §7.9): a box
@@ -21,23 +23,66 @@ const SHADOW = "0 4px 14px #00000066";
 const CHOSEN_EDGE = "#FFFFFF99";
 const CHOSEN_RING = "#FFFFFF26";
 
+/** The person's own edits' white (`--loopback-avatar-me`): an added or changed box's edge (spec §7.9). */
+const MINE = "#F5F5F5";
+
 const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
 
 /**
  * A node's handles: a ring at the middle of each side, shown where an arrow joins it. Each is
- * drawn, shown or not, so the page measures every side an arrow may name.
+ * drawn, shown or not, so the page measures every side an arrow may name. While the person may
+ * edit, a drag from a ring to another node's connects them; with the Connect tool, a handle covers
+ * a box (`cover`), so a drag from anywhere on it does.
  */
-function Rings({ joined }: { readonly joined: ReadonlyArray<Side> }) {
-	return SIDES.map((side) => (
-		<Handle
-			key={side}
-			id={side}
-			type="source"
-			position={POSITIONS[side]}
-			isConnectable={false}
-			className={joined.includes(side) ? "" : "opacity-0"}
-		/>
-	));
+function Rings({
+	joined,
+	cover = false,
+	ends = true,
+}: {
+	readonly joined: ReadonlyArray<Side>;
+	readonly cover?: boolean;
+	/** Whether an arrow may start or end here: a state's start or end dot is no box to join. */
+	readonly ends?: boolean;
+}) {
+	const editing = useEditing();
+	const editable = editing.editable && ends;
+	const { covered } = editing;
+
+	return (
+		<>
+			{SIDES.map((side) => (
+				<Handle
+					key={side}
+					id={side}
+					type="source"
+					position={POSITIONS[side]}
+					isConnectable={editable}
+					className={joined.includes(side) ? "" : "opacity-0"}
+				/>
+			))}
+			{cover && covered && editable ? (
+				<Handle
+					id={COVER}
+					type="source"
+					position={Position.Top}
+					isConnectable
+					className="loopback-cover"
+				/>
+			) : null}
+		</>
+	);
+}
+
+/**
+ * The "You added" badge at an added box's bottom left (spec §7.3, d1): 14px, 600, `#0A0A0A` on the
+ * person's white, 22 high, over the box's lower edge.
+ */
+function Added() {
+	return (
+		<span className="pointer-events-none absolute -bottom-[11px] left-3 z-[1] h-[22px] rounded-md bg-[#F5F5F5] px-1.5 text-[14px] leading-[22px] font-semibold whitespace-nowrap text-[#0A0A0A]">
+			You added
+		</span>
+	);
 }
 
 /** Mermaid's outlines whose ends are round, drawn as a pill at the box's size. */
@@ -59,14 +104,19 @@ const POLYGONS: ReadonlyMap<string, string> = new Map([
 function Outline({
 	outline,
 	chosen,
+	mark,
 	children,
 }: {
 	readonly outline: string;
 	readonly chosen: boolean;
+	/** The person's own edit of it: an added box's white edge and ring, a changed one's white edge. */
+	readonly mark: Mark | undefined;
 	readonly children: ReactNode;
 }) {
 	const polygon = POLYGONS.get(outline);
-	const edge = chosen ? CHOSEN_EDGE : HAIRLINE;
+	const edge = mark === undefined ? (chosen ? CHOSEN_EDGE : HAIRLINE) : MINE;
+	const width = mark === undefined ? 1 : 1.5;
+	const ringed = chosen || mark === "added";
 
 	if (polygon !== undefined) {
 		return (
@@ -82,11 +132,12 @@ function Outline({
 						points={polygon}
 						fill={FILL}
 						stroke={edge}
-						strokeWidth={1}
+						strokeWidth={width}
 						vectorEffect="non-scaling-stroke"
 					/>
 				</svg>
 				<div className="relative h-full w-full">{children}</div>
+				{mark === "added" ? <Added /> : null}
 			</div>
 		);
 	}
@@ -94,14 +145,15 @@ function Outline({
 	const style: CSSProperties = {
 		backgroundColor: FILL,
 		borderRadius: ROUND.has(outline) ? 9999 : 12,
-		boxShadow: chosen
-			? `inset 0 0 0 1px ${edge}, 0 0 0 3px ${CHOSEN_RING}, ${SHADOW}`
-			: `inset 0 0 0 1px ${edge}, ${SHADOW}`,
+		boxShadow: ringed
+			? `inset 0 0 0 ${width}px ${edge}, 0 0 0 3px ${CHOSEN_RING}, ${SHADOW}`
+			: `inset 0 0 0 ${width}px ${edge}, ${SHADOW}`,
 	};
 
 	return (
-		<div className="h-full w-full" style={style}>
+		<div className="relative h-full w-full" style={style}>
 			{children}
+			{mark === "added" ? <Added /> : null}
 		</div>
 	);
 }
@@ -111,14 +163,15 @@ function Outline({
  * its lines under them, a line each (a class's members, an entity's attributes). A word too long
  * for the box is cut short, the whole of it in its title.
  */
-export function BoxView({ data, selected }: NodeProps<BoxNode>) {
-	const { box, rows, tile, sides } = data;
+export function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
+	const { box, rows, tile, sides, mark, part } = data;
 
 	if (box.shape === "junction") {
 		return (
-			<div className="flex h-full w-full items-center justify-center">
-				<Rings joined={sides} />
+			<div className="relative flex h-full w-full items-center justify-center">
+				<Rings joined={sides} cover />
 				<span aria-hidden className="size-2.5 rounded-full bg-[#6B6B75]" />
+				<PartChrome id={id} part={part} />
 			</div>
 		);
 	}
@@ -126,8 +179,9 @@ export function BoxView({ data, selected }: NodeProps<BoxNode>) {
 	const Glyph = tile === undefined ? undefined : GLYPHS[tile.tile];
 
 	return (
-		<Outline outline={box.shape} chosen={selected}>
-			<Rings joined={sides} />
+		<Outline outline={box.shape} chosen={selected} mark={mark}>
+			<Rings joined={sides} cover />
+			<PartChrome id={id} part={part} />
 			<div className="flex h-full w-full flex-col justify-center py-3 pr-3 pl-3.5">
 				<div className="flex min-w-0 items-center gap-3">
 					{tile === undefined || Glyph === undefined ? null : (
@@ -173,15 +227,16 @@ export function BoxView({ data, selected }: NodeProps<BoxNode>) {
 }
 
 /** A group's frame: a hairline round what it holds, its name at the top left. */
-export function FrameView({ data, selected }: NodeProps<FrameNode>) {
-	const { group, sides } = data;
+export function FrameView({ id, data, selected }: NodeProps<FrameNode>) {
+	const { group, sides, part } = data;
 
 	return (
 		<div
-			className="h-full w-full rounded-2xl bg-[#FFFFFF05]"
+			className="relative h-full w-full rounded-2xl bg-[#FFFFFF05]"
 			style={{ boxShadow: `inset 0 0 0 1px ${selected ? CHOSEN_EDGE : HAIRLINE}` }}
 		>
-			<Rings joined={sides} />
+			<Rings joined={sides} ends={false} />
+			<PartChrome id={id} part={part} />
 			<p
 				title={group.name}
 				className="truncate px-3 pt-2.5 text-[14px] leading-5 font-semibold text-kumo-subtle"
@@ -196,7 +251,7 @@ export function FrameView({ data, selected }: NodeProps<FrameNode>) {
 export function EndView({ data }: NodeProps<EndNode>) {
 	return (
 		<div className="flex h-full w-full items-center justify-center">
-			<Rings joined={[]} />
+			<Rings joined={[]} ends={false} />
 			{data.kind === "start" ? (
 				<span aria-hidden className="size-4 rounded-full bg-[#C4C4C8]" />
 			) : (

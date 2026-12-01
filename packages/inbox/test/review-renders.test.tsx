@@ -161,7 +161,12 @@ it("draws diagram mode afresh for a new turn, and not for a change to the workin
 
 	// The canvas draws the edited source, in the same view.
 	const canvas = await screen.findByRole("application", { name: "A diagram" }, { timeout: 15_000 });
-	await within(canvas).findByRole("group", { name: "webhooks to retries" }, { timeout: 15_000 });
+	// The person's own edit: the arrow they added says so.
+	await within(canvas).findByRole(
+		"group",
+		{ name: "webhooks to retries, you added" },
+		{ timeout: 15_000 },
+	);
 	expect(screen.getByRole("toolbar", { name: "Diagram tools" })).toBe(rail);
 	expect(screen.getByRole("application", { name: "A diagram" })).toBe(canvas);
 

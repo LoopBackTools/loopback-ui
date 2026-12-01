@@ -2,9 +2,13 @@ import { EdgeLabelRenderer, getBezierPath } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
 import type { ArrowEdge } from "./flow.ts";
 import { ARROW_GREY, SELECTED_WHITE } from "./flow.ts";
+import { PartChrome } from "./toolbar.tsx";
 
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
 const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
+
+/** An arrow the person added: white, 1.75px (spec §7.9), or wider where Mermaid's stroke is thick. */
+const ADDED_WIDTH = 1.75;
 const DOTTED = "6 4";
 
 /** How far from its line a pointer still takes an arrow. */
@@ -19,7 +23,9 @@ const OVER_ALL = 1001;
 /**
  * An arrow (spec §7.9): a bezier from side to side, `#6B6B75` at 1.5px, dashed 6/4 where Mermaid's
  * stroke is dotted and 2.5px where it is thick, white once selected, its heads closed. Its label sits
- * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge.
+ * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge. One the person added is
+ * white at 1.75px; a label they changed has a white edge. Its toolbar and editor float over and
+ * under its label.
  */
 export function ArrowView({
 	id,
@@ -45,6 +51,8 @@ export function ArrowView({
 
 	const stroke = data?.stroke ?? "normal";
 	const label = data?.label;
+	const mark = data?.mark;
+	const added = mark === "added";
 
 	return (
 		<>
@@ -56,8 +64,8 @@ export function ArrowView({
 				markerStart={markerStart}
 				markerEnd={markerEnd}
 				style={{
-					stroke: selected === true ? SELECTED_WHITE : ARROW_GREY,
-					strokeWidth: WIDTHS[stroke],
+					stroke: selected === true || added ? SELECTED_WHITE : ARROW_GREY,
+					strokeWidth: added ? Math.max(ADDED_WIDTH, WIDTHS[stroke]) : WIDTHS[stroke],
 					strokeDasharray: stroke === "dotted" ? DOTTED : "none",
 				}}
 			/>
@@ -68,10 +76,12 @@ export function ArrowView({
 				strokeWidth={REACH}
 				className="react-flow__edge-interaction"
 			/>
-			{label === undefined ? null : (
-				<EdgeLabelRenderer>
+			<EdgeLabelRenderer>
+				{label === undefined ? null : (
 					<span
-						className="absolute h-6 rounded-md border border-[#FFFFFF1F] bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body)"
+						className={`absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body) ${
+							mark === undefined ? "border-[#FFFFFF1F]" : "border-[#F5F5F5]"
+						}`}
 						style={{
 							transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
 							zIndex: OVER_ALL,
@@ -79,8 +89,11 @@ export function ArrowView({
 					>
 						{label}
 					</span>
-				</EdgeLabelRenderer>
-			)}
+				)}
+				{data === undefined ? null : (
+					<PartChrome id={id} part={data.part} arrow={{ x: labelX, y: labelY }} />
+				)}
+			</EdgeLabelRenderer>
 		</>
 	);
 }

@@ -1,19 +1,26 @@
 import { diagramPositions } from "@loopbacktools/client";
+import type { Change, DiagramPosition } from "@loopbacktools/client";
 import {
 	ConnectionMode,
 	getViewportForBounds,
 	ReactFlow,
 	ReactFlowProvider,
 	useReactFlow,
+	useViewportStore,
+	ViewportPortal,
 } from "@xyflow/react";
 import type {
+	Connection,
 	EdgeChangeset,
+	EdgeMouseHandler,
 	FitViewOptions,
 	NodeChangeset,
+	NodeMouseHandler,
 	OnMove,
 	ReactFlowProps,
 	SelectionChange,
 	Viewport,
+	XYPosition,
 } from "@xyflow/react";
 import { Predicate } from "effect";
 import {
@@ -26,18 +33,46 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { Ref, RefObject } from "react";
+import type {
+	FocusEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+	PointerEvent as ReactPointerEvent,
+	ReactNode,
+	Ref,
+	RefObject,
+} from "react";
 import { read } from "../mermaid.ts";
-import type { CanvasModel } from "../model.ts";
+import type { CanvasModel, Side } from "../model.ts";
+import { groupId, newBoxId } from "../patch.ts";
+import { movePositions } from "../positions.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
 import type { Part } from "../statements.ts";
 import { ArrowView } from "./arrow.tsx";
 import { BoxView, EndView, FrameView } from "./box.tsx";
-import { flowOf, idOfPart } from "./flow.ts";
-import type { ArrowEdge, CanvasNode } from "./flow.ts";
-import { extentOf, place } from "./layout.ts";
+import { PartEditor } from "./editor.tsx";
+import {
+	boxFields,
+	boxSteps,
+	deleteGroupSteps,
+	framed,
+	groupAt,
+	HELD,
+	patchSteps,
+	marksOf,
+	middleOf,
+	newBox,
+	plainArrow,
+	spoken,
+} from "./edits.ts";
+import type { Field, Made, Marks, Step, Values } from "./edits.ts";
+import { flowOf, idOfPart, positionsOf } from "./flow.ts";
+import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
+import { directionOf, isTyping, partKey } from "./keys.ts";
+import { boxNode, extentOf, groupNode, place } from "./layout.ts";
 import type { Placed, Rect, Size } from "./layout.ts";
+import { EditingContext } from "./toolbar.tsx";
+import type { Editing, PartActions } from "./toolbar.tsx";
 
 /** The room each part floating over the stage takes, in pixels, for the diagram to sit clear of. */
 export interface Insets {
@@ -87,7 +122,7 @@ export const fitOptions = (insets: Insets): FitViewOptions<CanvasNode> => ({
 
 /**
  * What a screen reader is told a box or an arrow takes: React Flow's own words offer Delete, which a
- * read-only canvas doesn't.
+ * read-only canvas doesn't. While the person may edit, what each key does to it (spec §7.8).
  */
 const SELECTS = "Press Enter or Space to select it.";
 
@@ -97,38 +132,59 @@ const READ_ONLY_WORDS = {
 	"edge.a11yDescription.default": SELECTS,
 };
 
+const EDITS_BOX =
+	"Press Enter to edit it, the arrow keys to move it, Delete to delete it, or A to connect it to another box.";
+
+const EDITING_WORDS = {
+	"node.a11yDescription.default": EDITS_BOX,
+	"node.a11yDescription.keyboardDisabled": EDITS_BOX,
+	"edge.a11yDescription.default": "Press Enter to edit its label, or Delete to delete it.",
+};
+
+/** Adding to the selection: ⌘ or Ctrl, or Shift, as design tools have it. */
+const ADDING = ["Meta", "Control", "Shift"];
+
 /**
- * React Flow's settings for the canvas, by the tool in use and the pointer (spec §7.3, §7.9; the
- * 2026-11-28 reading of React Flow 13). Always dark, whatever the system's mode. Read only: nothing
- * is dragged, joined or deleted, while boxes and arrows are selected; a selected arrow is drawn over
- * what it crosses. 50% to 200%. A tap never moves a box: a drag starts past 3px with a mouse or
- * trackpad and past 8px with a finger, and a pan past 1px and 8px. With Select and a fine pointer, a
- * drag on the empty stage selects what it frames and the middle button or Space pans, as two
- * fingers scrolling do; with Pan, or a finger, a drag pans and a pinch zooms.
+ * React Flow's settings for the canvas, by the tool in use, the pointer, and whether the person may
+ * edit (spec §7.3, §7.9; the 2026-11-28 reading of React Flow 13). Always dark, whatever the system's
+ * mode. Boxes and arrows are selected, ⌘ or Shift adding to what is; a selected arrow is drawn over
+ * what it crosses. 50% to 200%. While the person may edit, Select drags boxes and frames, and Select
+ * and Connect join a handle to a handle; read only, nothing is dragged or joined. Nothing is deleted
+ * by React Flow's own key. A tap never moves a box: a drag starts past 3px with a mouse or trackpad
+ * and past 8px with a finger, and a pan past 1px and 8px. With Select and a fine pointer, a drag on
+ * the empty stage selects what it frames and the middle button or Space pans, as two fingers
+ * scrolling do; with Pan, or a finger, a drag pans and a pinch zooms. Adding a box and drawing a
+ * group's frame take the drag on the empty stage for themselves.
  */
-export const flowProps = (tool: Tool, coarse: boolean): ReactFlowProps<CanvasNode, ArrowEdge> => {
-	const panning = coarse || tool === "pan";
+export const flowProps = (
+	tool: Tool,
+	coarse: boolean,
+	editable = false,
+): ReactFlowProps<CanvasNode, ArrowEdge> => {
+	const drawing = editable && (tool === "box" || tool === "group");
+	const panning = !drawing && (coarse || tool === "pan");
 
 	return {
 		forceColorMode: "dark",
-		nodesDraggable: false,
-		nodesConnectable: false,
+		nodesDraggable: editable && tool === "select",
+		nodesConnectable: editable && (tool === "select" || tool === "connect"),
 		edgesReconnectable: false,
 		elementsSelectable: true,
 		deleteKeyCode: null,
+		multiSelectionKeyCode: ADDING,
 		minZoom: LEAST,
 		maxZoom: MOST,
 		elevateEdgesOnSelect: true,
 		zoomOnDoubleClick: false,
 		nodeDragThreshold: coarse ? 8 : 3,
 		paneDragThreshold: coarse ? 8 : 1,
-		panOnDrag: panning ? true : [1],
-		selectionOnDrag: !panning,
+		panOnDrag: panning ? true : drawing ? false : [1],
+		selectionOnDrag: !panning && !drawing,
 		panOnScroll: !coarse,
 		connectionMode: ConnectionMode.Loose,
 		// React Flow's attribution link is hidden, as decided on 2026-12-01, without a Pro subscription.
 		proOptions: { hideAttribution: true },
-		ariaLabelConfig: READ_ONLY_WORDS,
+		ariaLabelConfig: editable ? EDITING_WORDS : READ_ONLY_WORDS,
 	};
 };
 
@@ -155,31 +211,45 @@ const useCoarse = (): boolean =>
 		() => false,
 	);
 
-/** A diagram's model and where each part of it is drawn. */
+/** A diagram's model, where each part of it is drawn, and what the person changed of it. */
 interface Laid {
 	readonly model: CanvasModel;
 	readonly placed: Placed;
+	readonly marks: Marks;
 }
 
+/** A source's canvas model, or undefined for one Mermaid refuses or that is drawn otherwise. */
+const canvasOf = async (source: string): Promise<CanvasModel | undefined> => {
+	const answer = await read(source);
+
+	return answer.ok && answer.value.family === "canvas" ? answer.value : undefined;
+};
+
 /**
- * What `source` draws, once Mermaid has read it and its boxes are placed: `undefined` until then.
- * While a changed source is read and placed, the last one stays; one Mermaid refuses, or that
- * isn't a box-and-arrow diagram, leaves it.
+ * What `source` draws, once Mermaid has read it and its boxes are placed, with what changed since
+ * the agent sent `sent`: `undefined` until then. While a changed source is read and placed, the last
+ * one stays; one Mermaid refuses, or that isn't a box-and-arrow diagram, leaves it.
  */
-const useLaid = (source: string): Laid | undefined => {
+const useLaid = (source: string, sent: string | undefined): Laid | undefined => {
 	const [laid, setLaid] = useState<Laid | undefined>(undefined);
 
 	useEffect(() => {
 		let current = true;
 
 		const run = async (): Promise<Laid | undefined> => {
-			const answer = await read(source);
+			const model = await canvasOf(source);
 
-			if (!answer.ok || answer.value.family !== "canvas") {
+			if (model === undefined) {
 				return undefined;
 			}
 
-			return { model: answer.value, placed: await place(answer.value, diagramPositions(source)) };
+			const was = sent === undefined || sent === source ? model : await canvasOf(sent);
+
+			return {
+				model,
+				placed: await place(model, diagramPositions(source)),
+				marks: sent === undefined ? marksOf(undefined, model) : marksOf(was, model),
+			};
 		};
 
 		run().then(
@@ -196,16 +266,23 @@ const useLaid = (source: string): Laid | undefined => {
 		return () => {
 			current = false;
 		};
-	}, [source]);
+	}, [source, sent]);
 
 	return laid;
 };
 
 const UNMEASURED = { width: 0, height: 0 } as const;
 
-/** What the canvas's rail asks of it: a step in or out, back to 100%, or to fit. */
+/** What the canvas's rail and keys ask of it. */
 export interface CanvasControls {
+	/** A step in or out, back to 100%, or to fit. */
 	readonly zoom: (to: Zoom) => void;
+	/** ⌘G: the selected boxes become a group named "Group". */
+	readonly group: () => void;
+	/** ⇧⌘G: the selected group is taken away, what it holds kept. */
+	readonly ungroup: () => void;
+	/** Esc: what the canvas is in the middle of is left (an editor, a frame, a connection); false where nothing was. */
+	readonly escape: () => boolean;
 }
 
 export interface CanvasProps {
@@ -225,20 +302,195 @@ export interface CanvasProps {
 	readonly stage: RefObject<HTMLDivElement | null>;
 	/** Whether the canvas draws the dots itself: a phone's, whose stage has none of its own. */
 	readonly dotted: boolean;
+	/** The working document the person edits on the canvas: none while they can't change it. */
+	readonly working?: WorkingEdits | undefined;
+	/** The agent's source, which what the person changed is drawn against. */
+	readonly sent?: string | undefined;
+	/** Puts the person back on a tool: Select, once a box is added, a frame grouped or two boxes joined. */
+	readonly onTool?: ((tool: Tool) => void) | undefined;
+	/** Opens the composer for a note on a part; without it, the toolbars have no Comment. */
+	readonly onComment?: ((part: Part) => void) | undefined;
+	/** Whether the editor opens as a sheet, a phone's, rather than a popover. */
+	readonly phone?: boolean;
+}
+
+/** What the canvas edits: the working document's source, and its edits as steps of the one history. */
+export interface WorkingEdits {
+	readonly source: () => string;
+	readonly edit: (edit: {
+		readonly changes: ReadonlyArray<Change>;
+		readonly says: string;
+		readonly remake?: (source: string) => ReadonlyArray<Change> | null;
+	}) => "applied" | "too-large";
 }
 
 /**
- * A box-and-arrow diagram on React Flow (spec §7.3), read only: its boxes where the source puts
- * them, else laid out (`place`), its arrows between them, its groups framing theirs. The person
- * selects boxes, frames and arrows, and the source panel follows (`selected`, `onSelect`); they pan
- * and zoom, and the rail steps the zoom and fits (`controls`). It opens at 100%, centred in the room
- * the floating parts leave.
+ * A box-and-arrow diagram on React Flow (spec §7.3): its boxes where the source puts them, else laid
+ * out (`place`), its arrows between them, its groups framing theirs. The person selects boxes,
+ * frames and arrows, and the source panel follows (`selected`, `onSelect`); they pan and zoom, and
+ * the rail steps the zoom and fits (`controls`). It opens at 100%, centred in the room the floating
+ * parts leave.
+ *
+ * While the person may change it (`working`), every move on it is an edit of the working source
+ * through `patch`, one step of the one history: they add a box (Add a box, then a click), drag
+ * boxes and frames, drop a box into a group or out of it, join two boxes (from a handle in Select,
+ * from anywhere on a box with Connect, or by keys), group what a frame holds (Group) or what is
+ * selected (⌘G), and edit a part's words (its toolbar's Edit, Enter, or a click with Text). What
+ * they added and changed is drawn in their white, and each edit is said in a polite live region.
  */
 export function Canvas(props: CanvasProps) {
 	return (
 		<ReactFlowProvider>
 			<Flow {...props} />
 		</ReactFlowProvider>
+	);
+}
+
+/** The editor the canvas has open: on a part, or on a box or a group not made yet. */
+type Open =
+	| { readonly kind: "part"; readonly part: Part; readonly refused?: string }
+	| {
+			readonly kind: "new-box";
+			readonly at: DiagramPosition;
+			readonly group: string | undefined;
+			readonly refused?: string;
+	  }
+	| {
+			readonly kind: "new-group";
+			readonly ids: ReadonlyArray<string>;
+			readonly frame: Rect;
+			readonly refused?: string;
+	  };
+
+/** A box added by a click: its size, centred on where the click was. */
+const NEW_BOX = { width: 200, height: 64 } as const;
+
+/** How far a pointer may move for its press to count as a click. */
+const CLICK = 8;
+
+const NO_MOVES: ReadonlyMap<string, XYPosition> = new Map();
+
+/** Where boxes are being moved to, on the placing they were moved on. */
+interface Moves {
+	readonly on: unknown;
+	readonly at: ReadonlyMap<string, XYPosition>;
+}
+
+const STILL: Moves = { on: undefined, at: NO_MOVES };
+
+/** The words of an edit the room can't take whole. */
+const TOO_LARGE = "That edit makes the diagram larger than a reply can hold.";
+
+/** The words of an edit made while someone else's kept changing the source under it. */
+const MOVING = "The diagram kept changing: try that again.";
+
+/** A box's id, from its React Flow node's. */
+const boxOf = (node: string): string | undefined =>
+	node.startsWith("box:") ? node.slice("box:".length) : undefined;
+
+const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
+
+/** The side a handle is on, by its id, or undefined for the handle that covers a box. */
+const sideOf = (handle: string | null | undefined): Side | undefined =>
+	SIDES.find((side) => side === handle);
+
+/** The sides two boxes face each other by: across their gap, the wider one where there are two. */
+const facing = (from: Rect, to: Rect): { readonly from: Side; readonly to: Side } => {
+	const a = middleOf(from);
+	const b = middleOf(to);
+
+	return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+		? b.x >= a.x
+			? { from: "R", to: "L" }
+			: { from: "L", to: "R" }
+		: b.y >= a.y
+			? { from: "B", to: "T" }
+			: { from: "T", to: "B" };
+};
+
+/** The box nearest `from` the way an arrow key points, for moving between boxes while connecting. */
+const nearest = (
+	placed: Placed,
+	from: string,
+	way: { readonly x: number; readonly y: number },
+): string | undefined => {
+	const start = placed.boxes.get(from);
+
+	if (start === undefined) {
+		return undefined;
+	}
+
+	const here = middleOf(start);
+	let found: { readonly id: string; readonly score: number } | undefined;
+
+	for (const [id, rect] of placed.boxes) {
+		const there = middleOf(rect);
+		const along = (there.x - here.x) * way.x + (there.y - here.y) * way.y;
+		const across = Math.abs((there.x - here.x) * way.y) + Math.abs((there.y - here.y) * way.x);
+
+		if (id !== from && along > 0) {
+			const score = along + 2 * across;
+
+			if (found === undefined || score < found.score) {
+				found = { id, score };
+			}
+		}
+	}
+
+	return found?.id;
+};
+
+/** A node's element on the canvas, by its React Flow id. */
+const nodeElement = (root: HTMLElement | null, id: string): HTMLElement | undefined =>
+	[...(root?.querySelectorAll<HTMLElement>(".react-flow__node") ?? [])].find(
+		(element) => element.dataset.id === id,
+	);
+
+/** Whether a press is on the empty stage: on the pane, and on no box, frame or arrow. */
+const onEmpty = (event: ReactPointerEvent<HTMLDivElement>): boolean =>
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	event.target instanceof Element &&
+	event.target.closest(".react-flow__pane") !== null &&
+	event.target.closest(".react-flow__node, .react-flow__edge") === null;
+
+/** Where a popover is in the canvas's stack: over the labels, which are over every arrow and box. */
+const OVER_EVERYTHING = 1003;
+
+/** What is drawn at a part not made yet, a box's outline or a group's frame, and its editor under it. */
+function Draft({
+	rect,
+	outlined = true,
+	children,
+}: {
+	readonly rect: Rect;
+	/** Whether the part is drawn here, not made yet: a dashed outline. A part made has its own. */
+	readonly outlined?: boolean;
+	readonly children?: ReactNode;
+}) {
+	const zoom = useViewportStore((state) => state.transform[2]);
+
+	return (
+		<div
+			className={`pointer-events-none absolute ${
+				outlined ? "rounded-xl border-[1.5px] border-dashed border-[#F5F5F5]" : ""
+			}`}
+			style={{
+				transform: `translate(${rect.x}px, ${rect.y}px)`,
+				width: rect.width,
+				height: rect.height,
+				// Over every box, arrow and label, a selected one too (React Flow lifts it to 1000).
+				zIndex: OVER_EVERYTHING,
+			}}
+		>
+			{children === undefined ? null : (
+				<div
+					className="pointer-events-auto absolute top-full left-0 pt-4"
+					style={{ transform: `scale(${1 / zoom})`, transformOrigin: "top left" }}
+				>
+					{children}
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -254,27 +506,38 @@ function Flow({
 	controls,
 	stage: stageRef,
 	dotted,
+	working,
+	sent,
+	onTool,
+	onComment,
+	phone = false,
 }: CanvasProps) {
-	const laid = useLaid(source);
+	const laid = useLaid(source, sent);
 	const coarse = useCoarse();
 	const flow = useReactFlow<CanvasNode, ArrowEdge>();
 	const [stage, setStage] = useState<Size>(UNMEASURED);
+	const editable = working !== undefined && !faded;
 
 	const [first, setFirst] = useState<Viewport | undefined>(undefined);
-	// What Fit reads when it is pressed: the room left now, what is drawn, and the stage's size.
+	// What Fit and the edits read when they are made: the room left now, what is drawn, the stage's
+	// size, and the document edited.
 	const insetsNow = useRef(insets);
 	const laidNow = useRef(laid);
 	const stageNow = useRef(stage);
+	const workingNow = useRef(editable ? working : undefined);
+	const root = useRef<HTMLDivElement | null>(null);
 
 	useLayoutEffect(() => {
 		insetsNow.current = insets;
 		laidNow.current = laid;
 		stageNow.current = stage;
-	}, [insets, laid, stage]);
+		workingNow.current = editable ? working : undefined;
+	}, [insets, laid, stage, editable, working]);
 
 	const measured = useCallback(
 		(element: HTMLDivElement | null) => {
 			stageRef.current = element;
+			root.current = element;
 
 			if (element === null) {
 				return undefined;
@@ -292,6 +555,7 @@ function Flow({
 			return () => {
 				observer.disconnect();
 				stageRef.current = null;
+				root.current = null;
 			};
 		},
 		[stageRef],
@@ -331,6 +595,456 @@ function Flow({
 		);
 	}, [flow]);
 
+	// ---------------------------------------------------------------------------------------------
+	// What is drawn: the diagram as placed, boxes being moved where they are being moved to.
+	// ---------------------------------------------------------------------------------------------
+
+	// Where boxes and frames are being dragged or moved by keys, on the placing they were moved on,
+	// until the source places them there: a new placing has every box where the source puts it.
+	const [held, setHeld] = useState<Moves>(STILL);
+	const heldNow = useRef(held);
+	const moving = held.on === laid ? held.at : NO_MOVES;
+
+	/** Where boxes are being moved to now, on what is placed now. */
+	const movingNow = useCallback(
+		(): ReadonlyMap<string, XYPosition> =>
+			heldNow.current.on === laidNow.current ? heldNow.current.at : NO_MOVES,
+		[],
+	);
+
+	const moveTo = useCallback((next: ReadonlyMap<string, XYPosition>) => {
+		heldNow.current = { on: laidNow.current, at: next };
+		setHeld(heldNow.current);
+	}, []);
+
+	const covered = editable && tool === "connect";
+
+	const base = useMemo(
+		() =>
+			laid === undefined
+				? undefined
+				: flowOf(laid.model, laid.placed, selected, { marks: laid.marks, covered }),
+		[laid, selected, covered],
+	);
+
+	const drawn = useMemo((): Drawn | undefined => {
+		if (base === undefined || moving.size === 0) {
+			return base;
+		}
+
+		return {
+			...base,
+			nodes: base.nodes.map((node) => {
+				const at = moving.get(node.id);
+
+				return at === undefined ? node : { ...node, position: at };
+			}),
+		};
+	}, [base, moving]);
+
+	// What is selected as React Flow last said it, by its ids: a click selects a node and clears
+	// the edges at once, in two calls before the next draw.
+	const chosen = useRef<ReadonlySet<string>>(new Set());
+	const baseNow = useRef(base);
+
+	useLayoutEffect(() => {
+		chosen.current = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
+		baseNow.current = base;
+	}, [selected, base]);
+
+	/** The nodes as they are drawn this moment, boxes being moved where they are being moved to. */
+	const nodesNow = useCallback((): Array<CanvasNode> => {
+		const over = movingNow();
+
+		return (baseNow.current?.nodes ?? []).map((node) => {
+			const at = over.get(node.id);
+
+			return at === undefined ? node : { ...node, position: at };
+		});
+	}, [movingNow]);
+
+	/** Every box's top left on the canvas this moment, in whole pixels, as a positions line has it. */
+	const positionsNow = useCallback(
+		(): Map<string, DiagramPosition> =>
+			new Map(
+				[...positionsOf(nodesNow())].map(([id, at]) => [
+					id,
+					{ x: Math.round(at.x), y: Math.round(at.y) },
+				]),
+			),
+		[nodesNow],
+	);
+
+	// ---------------------------------------------------------------------------------------------
+	// Edits: each move a step of the history, said in the live region.
+	// ---------------------------------------------------------------------------------------------
+
+	const [said, setSaid] = useState("");
+
+	/**
+	 * Makes a move's steps on the working source as it is, and adds them to it as one edit: again on
+	 * the newer source where someone else's edit came while they were made. A refusal is said.
+	 */
+	const run = useCallback(
+		async (
+			steps: ReadonlyArray<Step>,
+			options: {
+				readonly drawn?: ReadonlyMap<string, DiagramPosition>;
+				readonly remake?: (source: string) => ReadonlyArray<Change> | null;
+			} = {},
+		): Promise<Made> => {
+			const document = workingNow.current;
+
+			if (document === undefined) {
+				return { refused: HELD };
+			}
+
+			const at = options.drawn ?? positionsNow();
+
+			for (let tries = 0; tries < 3; tries += 1) {
+				const before = document.source();
+				let made: Made;
+
+				try {
+					made = await patchSteps(before, steps, at);
+				} catch {
+					// Mermaid didn't answer (its chunk didn't load).
+					made = { refused: HELD };
+				}
+
+				if (document.source() !== before) {
+					continue;
+				}
+
+				if ("refused" in made) {
+					setSaid(made.refused);
+
+					return made;
+				}
+
+				if (made.changes.length === 0) {
+					return made;
+				}
+
+				const answer = document.edit(
+					options.remake === undefined
+						? { changes: made.changes, says: made.says }
+						: { changes: made.changes, says: made.says, remake: options.remake },
+				);
+
+				if (answer === "too-large") {
+					setSaid(TOO_LARGE);
+
+					return { refused: TOO_LARGE };
+				}
+
+				setSaid(spoken(made.says));
+
+				return made;
+			}
+
+			setSaid(MOVING);
+
+			return { refused: MOVING };
+		},
+		[positionsNow],
+	);
+
+	/**
+	 * Writes where the moved boxes went (spec §4.6), from where they are drawn now: the boxes whose
+	 * place changed, a frame's every box with it. One box dropped on a group's frame goes into the
+	 * group, and one dragged off its group's frame comes out of it, in the same step.
+	 */
+	const settle = useCallback(
+		async (dragged: ReadonlyArray<string>) => {
+			const now = laidNow.current;
+
+			if (now === undefined) {
+				return;
+			}
+
+			const at = positionsNow();
+
+			const moved = new Map(
+				[...at].filter(([id, where]) => {
+					const was = now.placed.boxes.get(id);
+
+					return (
+						was !== undefined && (Math.round(was.x) !== where.x || Math.round(was.y) !== where.y)
+					);
+				}),
+			);
+
+			if (moved.size === 0) {
+				moveTo(NO_MOVES);
+
+				return;
+			}
+
+			const steps: Array<Step> = [];
+			const [only] = dragged;
+			const id = dragged.length === 1 && only !== undefined ? boxOf(only) : undefined;
+			const box = id === undefined ? undefined : now.model.boxes.find((each) => each.id === id);
+			const where = id === undefined ? undefined : at.get(id);
+			const size = id === undefined ? undefined : now.placed.boxes.get(id);
+
+			if (box !== undefined && where !== undefined && size !== undefined) {
+				const into = groupAt(now.model, now.placed, middleOf({ ...size, ...where }));
+
+				if (into !== box.group) {
+					steps.push(({ model }) =>
+						into === undefined
+							? { kind: "regroup", model, id: box.id }
+							: { kind: "regroup", model, id: box.id, group: into },
+					);
+				}
+			}
+
+			steps.push(({ model }) => ({ kind: "move-boxes", model, moved }));
+
+			// A move alone is made again on a newer source where someone else's edit to its lines came first.
+			const remake = (newer: string) => [...movePositions(newer, moved, at)];
+			const made = await run(steps, steps.length === 1 ? { drawn: at, remake } : { drawn: at });
+
+			if ("refused" in made || made.changes.length === 0) {
+				moveTo(NO_MOVES);
+			}
+		},
+		[positionsNow, run, moveTo],
+	);
+
+	// ---------------------------------------------------------------------------------------------
+	// The editor, the toolbars' actions, and joining two boxes.
+	// ---------------------------------------------------------------------------------------------
+
+	const [open, setOpen] = useState<Open | undefined>(undefined);
+	const [focused, setFocused] = useState<string | undefined>(undefined);
+
+	// The box an arrow is being joined from by keys: read at each key, whatever has been drawn since.
+	const [linking, setLinkingState] = useState<string | undefined>(undefined);
+	const linkingNow = useRef<string | undefined>(undefined);
+
+	const setLinking = useCallback((from: string | undefined) => {
+		linkingNow.current = from;
+		setLinkingState(from);
+	}, []);
+
+	/** Closes the editor, giving the keyboard back to the part it was open on. */
+	const close = useCallback(() => {
+		setOpen((was) => {
+			if (was?.kind === "part") {
+				const id = idOfPart(was.part);
+
+				queueMicrotask(() => {
+					if (id !== undefined) {
+						nodeElement(root.current, id)?.focus();
+					}
+				});
+			}
+
+			return undefined;
+		});
+	}, []);
+
+	/** Saves what an open editor holds: one step of the history, or its refusal said in it. */
+	const save = useCallback(
+		async (values: Values) => {
+			const now = laidNow.current;
+			const editing = open;
+
+			if (now === undefined || editing === undefined) {
+				return;
+			}
+
+			let steps: Array<Step> = [];
+			let picked: (() => Part | undefined) | undefined;
+
+			if (editing.kind === "new-box") {
+				const name = (values.name ?? "").trim();
+				let made: string | undefined;
+
+				steps = [
+					({ source: text, model }) => {
+						made = newBoxId(text, model, name);
+
+						return {
+							kind: "add-box",
+							model,
+							box: newBox(model, { name, second: values.second?.trim() }, editing.group),
+							at: editing.at,
+						};
+					},
+				];
+				picked = () => (made === undefined ? undefined : { kind: "box", id: made });
+			} else if (editing.kind === "new-group") {
+				const name = (values.name ?? "").trim();
+				let made: string | undefined;
+
+				steps = [
+					({ source: text, model }) => {
+						const parent = model.boxes.find((each) => each.id === editing.ids[0])?.group;
+						made = groupId(model.type, model, text, name, parent);
+
+						return { kind: "group", model, ids: editing.ids, name };
+					},
+				];
+				picked = () => (made === undefined ? undefined : { kind: "group", id: made });
+			} else {
+				const { part } = editing;
+
+				if (part.kind === "box") {
+					const box = now.model.boxes.find((each) => each.id === part.id);
+					steps = box === undefined ? [] : boxSteps(part.id, box, values);
+				} else if (part.kind === "group") {
+					const group = now.model.groups.find((each) => each.id === part.id);
+					const name = (values.name ?? "").trim();
+
+					steps =
+						group === undefined || name === group.name
+							? []
+							: [({ model }) => ({ kind: "rename-group", model, id: part.id, name })];
+				} else if (part.kind === "arrow") {
+					const arrow = now.model.arrows.find(
+						(each) => each.from === part.from && each.to === part.to && each.nth === part.nth,
+					);
+
+					const label = (values.label ?? "").trim();
+					const ref = { from: part.from, to: part.to, nth: part.nth };
+
+					steps =
+						arrow === undefined || label === (arrow.label ?? "")
+							? []
+							: [
+									({ model }) =>
+										label === ""
+											? { kind: "relabel-arrow", model, arrow: ref }
+											: { kind: "relabel-arrow", model, arrow: ref, label },
+								];
+				}
+			}
+
+			if (steps.length === 0) {
+				close();
+
+				return;
+			}
+
+			const made = await run(steps);
+
+			if ("refused" in made) {
+				setOpen({ ...editing, refused: made.refused });
+
+				return;
+			}
+
+			if (editing.kind === "part") {
+				close();
+
+				return;
+			}
+
+			setOpen(undefined);
+			const next = picked?.();
+
+			if (next !== undefined) {
+				onSelect([next]);
+			}
+
+			onTool?.("select");
+		},
+		[open, run, close, onSelect, onTool],
+	);
+
+	/** Joins two boxes with the type's plain arrow, between the sides of the handles used. */
+	const join = useCallback(
+		async (from: string, to: string, sides?: { readonly from: Side; readonly to: Side }) => {
+			const now = laidNow.current;
+			const a = now?.placed.boxes.get(from);
+			const b = now?.placed.boxes.get(to);
+
+			if (now === undefined || a === undefined || b === undefined) {
+				return;
+			}
+
+			const joins = sides ?? facing(a, b);
+
+			await run([
+				({ model }) => ({
+					kind: "connect",
+					model,
+					arrow: plainArrow(model.type, from, to, joins),
+				}),
+			]);
+		},
+		[run],
+	);
+
+	const actions = useMemo((): PartActions | undefined => {
+		if (!editable) {
+			return undefined;
+		}
+
+		return {
+			edit: (part) => setOpen({ kind: "part", part }),
+			duplicate: (part) => {
+				if (part.kind !== "box") {
+					return;
+				}
+
+				let made: string | undefined;
+
+				void run([
+					({ source: text, model }) => {
+						const box = model.boxes.find((each) => each.id === part.id);
+						made = box === undefined ? undefined : newBoxId(text, model, box.name);
+
+						return { kind: "duplicate-box", model, id: part.id };
+					},
+				]).then((done) => {
+					if (!("refused" in done) && made !== undefined) {
+						onSelect([{ kind: "box", id: made }]);
+					}
+				});
+			},
+			ungroup: (part) => {
+				if (part.kind === "group") {
+					void run([({ model }) => ({ kind: "ungroup", model, id: part.id })]).then((done) => {
+						if (!("refused" in done)) {
+							onSelect([]);
+						}
+					});
+				}
+			},
+			remove: (part) => {
+				const now = laidNow.current;
+
+				const steps: Array<Step> =
+					part.kind === "box"
+						? [({ model }) => ({ kind: "delete-box", model, id: part.id })]
+						: part.kind === "arrow"
+							? [
+									({ model }) => ({
+										kind: "delete-arrow",
+										model,
+										arrow: { from: part.from, to: part.to, nth: part.nth },
+									}),
+								]
+							: part.kind === "group" && now !== undefined
+								? deleteGroupSteps(now.model, part.id)
+								: [];
+
+				if (steps.length > 0) {
+					void run(steps).then((done) => {
+						if (!("refused" in done)) {
+							onSelect([]);
+						}
+					});
+				}
+			},
+			comment: onComment,
+		};
+	}, [editable, run, onSelect, onComment]);
+
 	useImperativeHandle(
 		controls,
 		() => ({
@@ -347,24 +1061,58 @@ function Flow({
 					void flow.zoomTo(ZOOM_LEVELS.findLast((level) => level < now - 0.001) ?? now);
 				}
 			},
+			group: () => {
+				const ids = selected.flatMap((part) => (part.kind === "box" ? [part.id] : []));
+
+				if (!editable || ids.length === 0) {
+					return;
+				}
+
+				let made: string | undefined;
+
+				void run([
+					({ source: text, model }) => {
+						const parent = model.boxes.find((each) => each.id === ids[0])?.group;
+						made = groupId(model.type, model, text, "Group", parent);
+
+						return { kind: "group", model, ids, name: "Group" };
+					},
+				]).then((done) => {
+					if (!("refused" in done) && made !== undefined) {
+						onSelect([{ kind: "group", id: made }]);
+					}
+				});
+			},
+			ungroup: () => {
+				const [group, ...others] = selected.filter((part) => part.kind === "group");
+
+				if (editable && group !== undefined && others.length === 0) {
+					actions?.ungroup(group);
+				}
+			},
+			escape: () => {
+				if (linking !== undefined) {
+					setLinking(undefined);
+					setSaid("Not connected.");
+
+					return true;
+				}
+
+				if (open !== undefined) {
+					close();
+
+					return true;
+				}
+
+				return false;
+			},
 		}),
-		[flow, fit],
+		[flow, fit, selected, editable, run, onSelect, actions, linking, setLinking, open, close],
 	);
 
-	const drawn = useMemo(
-		() => (laid === undefined ? undefined : flowOf(laid.model, laid.placed, selected)),
-		[laid, selected],
-	);
-
-	// What is selected as React Flow last said it, by its ids: a click selects a node and clears
-	// the edges at once, in two calls before the next draw.
-	const chosen = useRef<ReadonlySet<string>>(new Set());
-	const drawnNow = useRef(drawn);
-
-	useLayoutEffect(() => {
-		chosen.current = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
-		drawnNow.current = drawn;
-	}, [selected, drawn]);
+	// ---------------------------------------------------------------------------------------------
+	// React Flow's events.
+	// ---------------------------------------------------------------------------------------------
 
 	const choose = useCallback(
 		(changes: ReadonlyArray<SelectionChange>) => {
@@ -385,10 +1133,10 @@ function Flow({
 			chosen.current = next;
 
 			const parts = [
-				...(drawnNow.current?.nodes ?? []).flatMap((node) =>
+				...(baseNow.current?.nodes ?? []).flatMap((node) =>
 					node.type !== "end" && next.has(node.id) ? [node.data.part] : [],
 				),
-				...(drawnNow.current?.edges ?? []).flatMap((edge) =>
+				...(baseNow.current?.edges ?? []).flatMap((edge) =>
 					next.has(edge.id) && edge.data !== undefined ? [edge.data.part] : [],
 				),
 			];
@@ -399,8 +1147,24 @@ function Flow({
 	);
 
 	const onNodesChange = useCallback(
-		(changes: NodeChangeset<CanvasNode>) => choose(changes.getByType("select")),
-		[choose],
+		(changes: NodeChangeset<CanvasNode>) => {
+			choose(changes.getByType("select"));
+
+			const moves = changes.getByType("position");
+
+			if (moves.length > 0 && workingNow.current !== undefined) {
+				const next = new Map(movingNow());
+
+				for (const change of moves) {
+					if (change.position !== undefined) {
+						next.set(change.id, change.position);
+					}
+				}
+
+				moveTo(next);
+			}
+		},
+		[choose, moveTo, movingNow],
 	);
 
 	const onEdgesChange = useCallback(
@@ -408,29 +1172,507 @@ function Flow({
 		[choose],
 	);
 
+	const onNodeDragStop = useCallback(
+		(_event: MouseEvent | TouchEvent, _node: CanvasNode, nodes: Array<CanvasNode>) => {
+			void settle(nodes.map((node) => node.id));
+		},
+		[settle],
+	);
+
+	const onConnect = useCallback(
+		(connection: Connection) => {
+			const from = boxOf(connection.source);
+			const to = boxOf(connection.target);
+
+			if (from === undefined || to === undefined) {
+				return;
+			}
+
+			const a = sideOf(connection.sourceHandle);
+			const b = sideOf(connection.targetHandle);
+
+			void join(from, to, a === undefined || b === undefined ? undefined : { from: a, to: b });
+
+			if (tool === "connect") {
+				onTool?.("select");
+			}
+		},
+		[join, tool, onTool],
+	);
+
+	/** With Text, a click on a box, a frame or an arrow edits its words; a double click does with any tool. */
+	const onNodeClick: NodeMouseHandler<CanvasNode> = useCallback(
+		(_event, node) => {
+			if (editable && tool === "text" && node.type !== "end") {
+				setOpen({ kind: "part", part: node.data.part });
+			}
+		},
+		[editable, tool],
+	);
+
+	const onNodeDoubleClick: NodeMouseHandler<CanvasNode> = useCallback(
+		(_event, node) => {
+			if (editable && node.type !== "end") {
+				setOpen({ kind: "part", part: node.data.part });
+			}
+		},
+		[editable],
+	);
+
+	const onEdgeClick: EdgeMouseHandler<ArrowEdge> = useCallback(
+		(_event, edge) => {
+			if (editable && tool === "text" && edge.data !== undefined) {
+				setOpen({ kind: "part", part: edge.data.part });
+			}
+		},
+		[editable, tool],
+	);
+
+	const onEdgeDoubleClick: EdgeMouseHandler<ArrowEdge> = useCallback(
+		(_event, edge) => {
+			if (editable && edge.data !== undefined) {
+				setOpen({ kind: "part", part: edge.data.part });
+			}
+		},
+		[editable],
+	);
+
+	// ---------------------------------------------------------------------------------------------
+	// Adding a box and drawing a group's frame, on the empty stage.
+	// ---------------------------------------------------------------------------------------------
+
+	const [frame, setFrame] = useState<{ readonly from: XYPosition; readonly to: XYPosition }>();
+
+	const pressed = useRef<{ readonly x: number; readonly y: number; readonly at: XYPosition }>(
+		undefined,
+	);
+
+	const drawing = editable && open === undefined && (tool === "box" || tool === "group");
+
+	const onPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (!drawing || event.button !== 0 || !onEmpty(event)) {
+			return;
+		}
+
+		event.stopPropagation();
+		event.preventDefault();
+		const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+		pressed.current = { x: event.clientX, y: event.clientY, at };
+		event.currentTarget.setPointerCapture?.(event.pointerId);
+
+		if (tool === "group") {
+			setFrame({ from: at, to: at });
+		}
+	};
+
+	const onPointerMoveCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (pressed.current === undefined) {
+			return;
+		}
+
+		event.stopPropagation();
+
+		if (tool === "group") {
+			const from = pressed.current.at;
+			setFrame({ from, to: flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
+		}
+	};
+
+	const onPointerUpCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		const down = pressed.current;
+		const now = laidNow.current;
+
+		if (down === undefined) {
+			return;
+		}
+
+		event.stopPropagation();
+		pressed.current = undefined;
+		setFrame(undefined);
+
+		if (now === undefined) {
+			return;
+		}
+
+		const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+
+		if (tool === "box") {
+			if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK) {
+				return;
+			}
+
+			setOpen({
+				kind: "new-box",
+				at: {
+					x: Math.round(at.x - NEW_BOX.width / 2),
+					y: Math.round(at.y - NEW_BOX.height / 2),
+				},
+				group: groupAt(now.model, now.placed, at),
+			});
+
+			return;
+		}
+
+		const rect: Rect = {
+			x: Math.min(down.at.x, at.x),
+			y: Math.min(down.at.y, at.y),
+			width: Math.abs(at.x - down.at.x),
+			height: Math.abs(at.y - down.at.y),
+		};
+
+		const ids = framed(now.model, now.placed, rect);
+
+		if (ids.length === 0) {
+			setSaid("Draw the frame round the boxes to group.");
+
+			return;
+		}
+
+		setOpen({ kind: "new-group", ids, frame: rect });
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Keys on a focused box or arrow (spec §7.8).
+	// ---------------------------------------------------------------------------------------------
+
+	/** Moves a focused box, or a frame and what it holds, by a key: one step, as a drag would be. */
+	const nudge = (node: CanvasNode, by: { readonly x: number; readonly y: number }) => {
+		const was = movingNow().get(node.id) ?? node.position;
+		moveTo(new Map([...movingNow(), [node.id, { x: was.x + by.x, y: was.y + by.y }]]));
+		void settle([node.id]);
+	};
+
+	const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		if (isTyping(event.target) || !(event.target instanceof Element)) {
+			return;
+		}
+
+		const element = event.target.closest(".react-flow__node, .react-flow__edge");
+		const id = element?.getAttribute("data-id") ?? undefined;
+		const key = partKey(event.nativeEvent);
+		const now = laidNow.current;
+
+		if (id === undefined || key === undefined || now === undefined) {
+			return;
+		}
+
+		const node = baseNow.current?.nodes.find((each) => each.id === id);
+		const edge = baseNow.current?.edges.find((each) => each.id === id);
+		const part = node !== undefined && node.type !== "end" ? node.data.part : edge?.data?.part;
+		const box = boxOf(id);
+
+		const stop = () => {
+			event.preventDefault();
+			event.stopPropagation();
+		};
+
+		// Connecting: the arrow keys go from box to box, Enter joins, Esc leaves it.
+		const from = linkingNow.current;
+
+		if (from !== undefined) {
+			if (key.kind === "move") {
+				stop();
+				const way = directionOf(event.key);
+
+				const next =
+					box === undefined || way === undefined ? undefined : nearest(now.placed, box, way);
+
+				if (next !== undefined) {
+					nodeElement(root.current, boxNode(next))?.focus();
+				}
+			} else if (key.kind === "edit") {
+				stop();
+				setLinking(undefined);
+
+				if (box !== undefined) {
+					void join(from, box);
+				}
+			} else if (key.kind === "cancel") {
+				stop();
+				setLinking(undefined);
+				setSaid("Not connected.");
+			}
+
+			return;
+		}
+
+		if (!editable || part === undefined) {
+			return;
+		}
+
+		switch (key.kind) {
+			case "edit":
+				stop();
+				setOpen({ kind: "part", part });
+				break;
+			case "move":
+				if (node !== undefined && node.type !== "end") {
+					stop();
+					nudge(node, key);
+				}
+
+				break;
+			case "delete":
+				stop();
+				actions?.remove(part);
+				break;
+			case "duplicate":
+				stop();
+				actions?.duplicate(part);
+				break;
+			case "connect":
+				if (box !== undefined) {
+					stop();
+					setLinking(box);
+					const name = now.model.boxes.find((each) => each.id === box)?.name || box;
+					setSaid(`Connecting from ${name}. Go to a box and press Enter, or Escape.`);
+				}
+
+				break;
+			case "cancel":
+				break;
+		}
+	};
+
+	/** Which node has the keyboard: its toolbar shows, next in the tab order after it. */
+	const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		const node = event.target instanceof Element ? event.target.closest(".react-flow__node") : null;
+		setFocused(node?.getAttribute("data-id") ?? undefined);
+	};
+
+	const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+		const next = event.relatedTarget;
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		const node = next instanceof Element ? next.closest(".react-flow__node") : null;
+		setFocused(node?.getAttribute("data-id") ?? undefined);
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// The editor, and what the parts read of editing.
+	// ---------------------------------------------------------------------------------------------
+
+	/** The open editor's title, its fields and where it is, for what it edits. */
+	const editorOf = (
+		editing: Open,
+		model: CanvasModel,
+	): { title: string; fields: ReadonlyArray<Field>; on?: string | undefined } | undefined => {
+		switch (editing.kind) {
+			case "new-box":
+				return {
+					title: "New box",
+					fields: boxFields(model.type, { name: "New box", lines: [] }, true),
+				};
+			case "new-group":
+				return {
+					title: "New group",
+					fields: [{ key: "name", label: "Name", value: "Group", many: false }],
+				};
+			case "part": {
+				const { part } = editing;
+
+				if (part.kind === "box") {
+					const box = model.boxes.find((each) => each.id === part.id);
+
+					return box === undefined
+						? undefined
+						: {
+								title: "Edit box",
+								fields: boxFields(model.type, box, false),
+								on: boxNode(part.id),
+							};
+				}
+
+				if (part.kind === "group") {
+					const group = model.groups.find((each) => each.id === part.id);
+
+					return group === undefined
+						? undefined
+						: {
+								title: "Edit group",
+								fields: [{ key: "name", label: "Name", value: group.name, many: false }],
+								on: groupNode(part.id),
+							};
+				}
+
+				if (part.kind === "arrow") {
+					const arrow = model.arrows.find(
+						(each) => each.from === part.from && each.to === part.to && each.nth === part.nth,
+					);
+
+					return arrow === undefined
+						? undefined
+						: {
+								title: "Edit label",
+								fields: [{ key: "label", label: "Label", value: arrow.label ?? "", many: false }],
+								on: idOfPart(part),
+							};
+				}
+
+				return undefined;
+			}
+		}
+	};
+
+	const shown =
+		open !== undefined && laid !== undefined && editable ? editorOf(open, laid.model) : undefined;
+
+	const editor =
+		open === undefined || shown === undefined ? null : (
+			<PartEditor
+				key={JSON.stringify(open.kind === "part" ? open.part : open.kind)}
+				title={shown.title}
+				fields={shown.fields}
+				phone={phone}
+				refused={open.refused}
+				onSave={(values) => void save(values)}
+				onCancel={close}
+			/>
+		);
+
+	// A popover that opens past the room the card and the dock leave is brought into it: the view
+	// moves by as much as it is out, as the person would scroll it, and no more.
+	const opened = open === undefined || phone ? undefined : JSON.stringify(open);
+
+	useEffect(() => {
+		if (opened === undefined) {
+			return undefined;
+		}
+
+		const frame = requestAnimationFrame(() => {
+			const stageBox = root.current?.getBoundingClientRect();
+			const popover = root.current?.querySelector("[data-canvas-editor]")?.getBoundingClientRect();
+
+			if (stageBox === undefined || popover === undefined) {
+				return;
+			}
+
+			const room = insetsNow.current;
+			const below = popover.bottom - (stageBox.bottom - room.bottom);
+			const above = stageBox.top + room.top - popover.top;
+			const by = below > 0 ? -Math.min(below, Math.max(0, -above)) : 0;
+
+			if (by !== 0) {
+				const view = flow.getViewport();
+				void flow.setViewport({ ...view, y: view.y + by });
+			}
+		});
+
+		return () => cancelAnimationFrame(frame);
+	}, [opened, flow]);
+
+	const single = selected.length === 1 ? selected[0] : undefined;
+	const settling = moving.size > 0;
+
+	const editing: Editing = {
+		editable,
+		covered,
+		toolbar:
+			!editable || settling || linking !== undefined
+				? undefined
+				: (focused ?? (single === undefined ? undefined : idOfPart(single))),
+		// A box's and a frame's editor are drawn over everything (`Draft`); an arrow's under its label.
+		editing: phone || open?.kind !== "part" || open.part.kind !== "arrow" ? undefined : shown?.on,
+		editor: phone ? null : editor,
+		actions,
+	};
+
 	const onMove: OnMove = useCallback((_event, viewport) => onZoomed(viewport.zoom), [onZoomed]);
-	const settings = useMemo(() => flowProps(tool, coarse), [tool, coarse]);
+	const settings = useMemo(() => flowProps(tool, coarse, editable), [tool, coarse, editable]);
+
+	/** Where a box's or a frame's editor goes: under it, as drawn now. An arrow's goes under its label. */
+	const partRect = (part: Part): Rect | undefined => {
+		if (laid === undefined) {
+			return undefined;
+		}
+
+		if (part.kind === "group") {
+			return laid.placed.groups.get(part.id);
+		}
+
+		const size = part.kind === "box" ? laid.placed.boxes.get(part.id) : undefined;
+		const at = part.kind === "box" ? positionsOf(drawn?.nodes ?? []).get(part.id) : undefined;
+
+		return size === undefined || at === undefined ? size : { ...size, x: at.x, y: at.y };
+	};
+
+	const draft =
+		open === undefined || phone || editor === null
+			? null
+			: open.kind === "new-box"
+				? { rect: { ...open.at, ...NEW_BOX }, outlined: true }
+				: open.kind === "new-group"
+					? { rect: open.frame, outlined: true }
+					: open.part.kind === "box" || open.part.kind === "group"
+						? (() => {
+								const rect = partRect(open.part);
+
+								return rect === undefined ? null : { rect, outlined: false };
+							})()
+						: null;
+
+	const framing =
+		frame === undefined
+			? null
+			: {
+					x: Math.min(frame.from.x, frame.to.x),
+					y: Math.min(frame.from.y, frame.to.y),
+					width: Math.abs(frame.to.x - frame.from.x),
+					height: Math.abs(frame.to.y - frame.from.y),
+				};
 
 	return (
 		<div
 			ref={measured}
 			className={`absolute inset-0 ${dotted ? "canvas-dots" : ""} ${faded ? "opacity-50" : ""}`}
+			onKeyDownCapture={onKeyDownCapture}
+			onPointerDownCapture={onPointerDownCapture}
+			onPointerMoveCapture={onPointerMoveCapture}
+			onPointerUpCapture={onPointerUpCapture}
+			onFocus={onFocus}
+			onBlur={onBlur}
 		>
 			{drawn === undefined || first === undefined ? null : (
-				<ReactFlow<CanvasNode, ArrowEdge>
-					{...settings}
-					className="loopback-canvas"
-					aria-label={caption ?? "A diagram"}
-					nodes={drawn.nodes}
-					edges={drawn.edges}
-					nodeTypes={NODE_TYPES}
-					edgeTypes={EDGE_TYPES}
-					defaultViewport={first}
-					onNodesChange={onNodesChange}
-					onEdgesChange={onEdgesChange}
-					onMove={onMove}
-				/>
+				<EditingContext value={editing}>
+					<ReactFlow<CanvasNode, ArrowEdge>
+						{...settings}
+						className={`loopback-canvas ${drawing ? "loopback-canvas-adding" : ""} ${
+							linking === undefined ? "" : "loopback-canvas-linking"
+						}`}
+						aria-label={caption ?? "A diagram"}
+						nodes={drawn.nodes}
+						edges={drawn.edges}
+						nodeTypes={NODE_TYPES}
+						edgeTypes={EDGE_TYPES}
+						defaultViewport={first}
+						onNodesChange={onNodesChange}
+						onEdgesChange={onEdgesChange}
+						onNodeDragStop={onNodeDragStop}
+						onConnect={onConnect}
+						onNodeClick={onNodeClick}
+						onNodeDoubleClick={onNodeDoubleClick}
+						onEdgeClick={onEdgeClick}
+						onEdgeDoubleClick={onEdgeDoubleClick}
+						onMove={onMove}
+					>
+						{draft === null && framing === null ? null : (
+							<ViewportPortal>
+								{framing === null ? null : <Draft rect={framing} />}
+								{draft === null ? null : (
+									<Draft rect={draft.rect} outlined={draft.outlined}>
+										{editor}
+									</Draft>
+								)}
+							</ViewportPortal>
+						)}
+					</ReactFlow>
+				</EditingContext>
 			)}
+			{phone ? editor : null}
+			<div aria-live="polite" aria-atomic className="sr-only">
+				{said}
+			</div>
 		</div>
 	);
 }

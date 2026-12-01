@@ -3,6 +3,8 @@ import { MarkerType, Position } from "@xyflow/react";
 import type { Edge, EdgeMarker, Node, NodeHandle } from "@xyflow/react";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
 import type { Part } from "../statements.ts";
+import { arrowKey, NO_MARKS } from "./edits.ts";
+import type { Mark, Marks } from "./edits.ts";
 import { tileOf } from "./icons.ts";
 import type { TileOf } from "./icons.ts";
 import { boxNode, groupNode, rowsOf } from "./layout.ts";
@@ -23,6 +25,8 @@ export type BoxNode = Node<
 		readonly rows: Rows;
 		readonly tile: TileOf | undefined;
 		readonly sides: ReadonlyArray<Side>;
+		/** What the person changed of it since the agent sent it. */
+		readonly mark?: Mark | undefined;
 	},
 	"box"
 >;
@@ -47,6 +51,8 @@ export type ArrowEdge = Edge<
 		readonly part: Part;
 		readonly label: string | undefined;
 		readonly stroke: Arrow["stroke"];
+		/** What the person changed of it since the agent sent it. */
+		readonly mark?: Mark | undefined;
 	},
 	"arrow"
 >;
@@ -78,13 +84,18 @@ const MIDDLES: Readonly<Record<Side, { readonly x: number; readonly y: number }>
 	B: { x: 0.5, y: 1 },
 };
 
+/** The handle that covers a whole box while the Connect tool is in use: an arrow starts anywhere on it. */
+export const COVER = "all";
+
 /**
  * A node's four handles, a ring centred on the middle of each side, where its arrows join it. Each
  * is given, as is the node's size (`measured`), so an arrow is drawn, and Fit frames the diagram,
  * from where the layout put each node, whether or not the page has measured it since it changed.
+ * While the Connect tool is in use (`covered`), a fifth covers the node, from which a drag
+ * anywhere on it connects.
  */
-const handlesOf = (width: number, height: number): Array<NodeHandle> =>
-	SIDES.map((side) => ({
+const handlesOf = (width: number, height: number, covered = false): Array<NodeHandle> => [
+	...SIDES.map((side): NodeHandle => ({
 		id: side,
 		type: "source",
 		position: POSITIONS[side],
@@ -92,7 +103,11 @@ const handlesOf = (width: number, height: number): Array<NodeHandle> =>
 		height: RING,
 		x: width * MIDDLES[side].x - RING / 2,
 		y: height * MIDDLES[side].y - RING / 2,
-	}));
+	})),
+	...(covered
+		? [{ id: COVER, type: "source", position: Position.Top, width, height, x: 0, y: 0 } as const]
+		: []),
+];
 
 /** The sides an arrow leaves and meets its two ends by. */
 export interface Joins {
@@ -184,9 +199,9 @@ const headsOf = (type: string, arrow: Arrow): Heads => {
 export const ARROW_GREY = "#6B6B75";
 export const SELECTED_WHITE = "#F5F5F5";
 
-const head = (selected: boolean): EdgeMarker => ({
+const head = (white: boolean): EdgeMarker => ({
 	type: MarkerType.ArrowClosed,
-	color: selected ? SELECTED_WHITE : ARROW_GREY,
+	color: white ? SELECTED_WHITE : ARROW_GREY,
 	width: 22,
 	height: 22,
 	markerUnits: "userSpaceOnUse",
@@ -210,16 +225,35 @@ export const idOfPart = (part: Part): string | undefined => {
 	}
 };
 
+/** "1 arrow", "2 arrows". */
+const arrowsOf = (count: number): string => `${count} ${count === 1 ? "arrow" : "arrows"}`;
+
+/** "2 arrows out, 1 in": what a box's arrows are, for a screen reader, or nothing where it has none. */
+const arrowWords = (out: number, into: number): Array<string> => [
+	...(out === 0 ? [] : [`${arrowsOf(out)} out`]),
+	...(into === 0 ? [] : [out === 0 ? `${arrowsOf(into)} in` : `${into} in`]),
+];
+
+/** How the canvas draws a diagram beyond where its parts are: what changed, and the tool in use. */
+export interface FlowOptions {
+	/** What the person changed since the agent sent it. */
+	readonly marks?: Marks;
+	/** Whether the Connect tool is in use: a drag from anywhere on a box connects. */
+	readonly covered?: boolean;
+}
+
 /**
  * The nodes and edges React Flow draws for a diagram placed as `placed` says, with what `selected`
  * names selected. A parent comes before what it holds. An arrow is drawn between the sides of its
  * ends that face each other; one between parts the canvas doesn't draw is left out, and an invisible
- * one (`~~~`) is kept but hidden.
+ * one (`~~~`) is kept but hidden. A screen reader hears a box with its arrows, and whether the
+ * person added it: "webhooks, Worker, 2 arrows out, 1 in, you added" (spec §7.8).
  */
 export const flowOf = (
 	model: CanvasModel,
 	placed: Placed,
 	selected: ReadonlyArray<Part> = [],
+	{ marks = NO_MARKS, covered = false }: FlowOptions = {},
 ): Flow => {
 	const chosen = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
 	const groups = new Map(model.groups.map((group) => [group.id, group]));
@@ -262,6 +296,8 @@ export const flowOf = (
 
 		const id = arrowEdge(arrow);
 		const on = chosen.has(id);
+		const mark = marks.arrows.get(arrowKey(arrow));
+		const white = on || mark === "added";
 		const heads = headsOf(model.type, arrow);
 		const sides = sidesFor(arrow, from.rect, to.rect, model.direction);
 
@@ -274,20 +310,25 @@ export const flowOf = (
 			targetHandle: sides.to,
 			selected: on,
 			hidden: arrow.kind === "invisible",
-			ariaLabel: `${from.name} to ${to.name}${arrow.label === undefined ? "" : `, ${arrow.label}`}`,
+			ariaLabel: [
+				`${from.name} to ${to.name}`,
+				...(arrow.label === undefined ? [] : [arrow.label]),
+				...(mark === "added" ? ["you added"] : []),
+			].join(", "),
 			data: {
 				part: { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth },
 				label: arrow.label,
 				stroke: arrow.stroke,
+				mark,
 			},
 		};
 
 		if (heads.start) {
-			edge.markerStart = head(on);
+			edge.markerStart = head(white);
 		}
 
 		if (heads.end) {
-			edge.markerEnd = head(on);
+			edge.markerEnd = head(white);
 		}
 
 		return [edge];
@@ -367,6 +408,17 @@ export const flowOf = (
 			];
 		});
 
+	// Each box's arrows out and in, as drawn: an invisible one is no arrow to a reader.
+	const outs = new Map<string, number>();
+	const ins = new Map<string, number>();
+
+	for (const arrow of model.arrows) {
+		if (arrow.kind !== "invisible") {
+			outs.set(arrow.from, (outs.get(arrow.from) ?? 0) + 1);
+			ins.set(arrow.to, (ins.get(arrow.to) ?? 0) + 1);
+		}
+	}
+
 	const drawn = model.boxes.flatMap((box): Array<BoxNode> => {
 		const rect = placed.boxes.get(box.id);
 
@@ -376,6 +428,7 @@ export const flowOf = (
 
 		const id = boxNode(box.id);
 		const rows = rowsOf(model.type, box);
+		const mark = marks.boxes.get(box.id);
 
 		return [
 			{
@@ -385,15 +438,21 @@ export const flowOf = (
 				width: rect.width,
 				height: rect.height,
 				measured: { width: rect.width, height: rect.height },
-				handles: handlesOf(rect.width, rect.height),
+				handles: handlesOf(rect.width, rect.height, covered),
 				selected: chosen.has(id),
-				ariaLabel: rows.second === undefined ? rows.name || box.id : `${rows.name}, ${rows.second}`,
+				ariaLabel: [
+					rows.name || box.id,
+					...(rows.second === undefined ? [] : [rows.second]),
+					...arrowWords(outs.get(box.id) ?? 0, ins.get(box.id) ?? 0),
+					...(mark === "added" ? ["you added"] : []),
+				].join(", "),
 				data: {
 					part: { kind: "box", id: box.id },
 					box,
 					rows,
 					tile: tileOf(model.type, box),
 					sides: sidesOf(id),
+					mark,
 				},
 			},
 		];

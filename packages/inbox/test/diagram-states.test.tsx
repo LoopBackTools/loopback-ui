@@ -394,7 +394,7 @@ describe("the source panel in diagram mode", () => {
 		pressS();
 		const { view } = await sourceEditor();
 		const canvas = await screen.findByRole("application", { name: "A diagram" }, PARSED);
-		await within(canvas).findByRole("group", { name: "RETRIES, Queue" }, PARSED);
+		await within(canvas).findByRole("group", { name: "RETRIES, Queue, 1 arrow in" }, PARSED);
 
 		const first = `${FLOW}\n  oncall[Alert on-call]`;
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -404,11 +404,11 @@ describe("the source panel in diagram mode", () => {
 			await act(() => vi.advanceTimersByTimeAsync(200));
 			typeInto(view, first.length, "\n  retries --> oncall");
 			await act(() => vi.advanceTimersByTimeAsync(299));
-			expect(within(canvas).queryByRole("group", { name: "Alert on-call" })).toBeNull();
+			expect(within(canvas).queryByRole("group", { name: /^Alert on-call/ })).toBeNull();
 			await act(() => vi.advanceTimersByTimeAsync(1));
 
 			// Mermaid reads it, and ELK lays it out, answering on a timer of its own.
-			const box = () => within(canvas).queryByRole("group", { name: "Alert on-call" });
+			const box = () => within(canvas).queryByRole("group", { name: /^Alert on-call/ });
 
 			for (let step = 0; step < 300 && box() === null; step += 1) {
 				await act(() => vi.advanceTimersByTimeAsync(50));
@@ -418,8 +418,8 @@ describe("the source panel in diagram mode", () => {
 		}
 
 		// The box comes with its arrow: the source with the box alone was never drawn.
-		await within(canvas).findByRole("group", { name: "Alert on-call" }, PARSED);
-		expect(within(canvas).getByRole("group", { name: "RETRIES to Alert on-call" })).toBeVisible();
+		await within(canvas).findByRole("group", { name: /^Alert on-call/ }, PARSED);
+		expect(within(canvas).getByRole("group", { name: /^RETRIES to Alert on-call/ })).toBeVisible();
 	}, 30_000);
 
 	it("is read only, with no caret, for someone who can only ask back", async () => {
@@ -510,7 +510,11 @@ describe("the canvas in diagram mode", () => {
 			pressS();
 			const { view } = await sourceEditor();
 
-			const box = await within(canvas).findByRole("group", { name: "webhooks, Worker" }, PARSED);
+			const box = await within(canvas).findByRole(
+				"group",
+				{ name: "webhooks, Worker, 1 arrow out, 1 in" },
+				PARSED,
+			);
 
 			fireEvent.click(box);
 			await waitFor(() => expect(box).toHaveClass("selected"));

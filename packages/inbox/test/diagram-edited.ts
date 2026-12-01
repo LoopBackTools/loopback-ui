@@ -266,6 +266,13 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 			};
 		}
 
+		case "rename-group":
+			return {
+				...model,
+				groups: model.groups.map((each) =>
+					each.id === edit.id ? { ...each, name: edit.name } : each,
+				),
+			};
 		case "relabel-arrow":
 			return {
 				...model,

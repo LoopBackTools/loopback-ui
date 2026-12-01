@@ -186,6 +186,39 @@ export class Text {
 		for (const each of sorted) {
 			const last = result.at(-1);
 
+			// Two lines taken away side by side share a line break where the second is the source's
+			// last, unended line, which goes with the line break before it: both go, with every line
+			// taken away just before them, and so does the line break before them all, so the source
+			// still ends unended.
+			if (last !== undefined && each.from < last.to && last.insert === "" && each.insert === "") {
+				result.pop();
+				let from = last.from;
+
+				for (let before = result.at(-1); before !== undefined && from <= before.to;) {
+					if (before.insert !== "" || before.from === before.to) {
+						break;
+					}
+
+					result.pop();
+					from = before.from;
+					before = result.at(-1);
+				}
+
+				const ending = each.to === this.source.length && !this.source.endsWith("\n");
+				const lineBreak = ending && this.source.charAt(from - 1) === "\n";
+
+				if (lineBreak && from - 1 < (result.at(-1)?.to ?? 0)) {
+					return refuse("The edit would change one statement twice.");
+				}
+
+				result.push({
+					from: lineBreak ? from - 1 : from,
+					to: Math.max(last.to, each.to),
+					insert: "",
+				});
+				continue;
+			}
+
 			if (last !== undefined && each.from < last.to) {
 				return refuse("The edit would change one statement twice.");
 			}

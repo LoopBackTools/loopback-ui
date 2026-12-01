@@ -21,6 +21,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { RailDivider, railItem } from "../list.tsx";
+import { RAIL_SHORTCUTS, TOOL_KEYS } from "./canvas/keys.ts";
 import type { Family } from "./types.ts";
 
 /** What the person is doing on the stage: one tool is in use at a time, Select until they pick another. */
@@ -96,6 +97,8 @@ export interface RailProps {
 	 * `null` while they can be used.
 	 */
 	readonly held: string | null;
+	/** Why Group can't be used, where the diagram's type has no groups (er): `null` where it has. */
+	readonly noGroups?: string | null;
 	readonly tool: Tool;
 	readonly onTool: (tool: Tool) => void;
 	/** Whether the source panel is open. */
@@ -117,11 +120,14 @@ function RailButton({
 	on,
 	greyed,
 	why,
+	keys,
 	onClick,
 	children,
 }: {
 	readonly name: string;
 	readonly phone: boolean;
+	/** Its key, as `aria-keyshortcuts` says it (spec §7.3's table). */
+	readonly keys?: string | undefined;
 	/** Whether it is a switch, and on: the tool in use, or the source panel open. */
 	readonly on?: boolean;
 	/** Whether it does nothing now. */
@@ -151,6 +157,7 @@ function RailButton({
 				<button
 					type="button"
 					aria-label={name}
+					{...(keys === undefined ? {} : { "aria-keyshortcuts": keys })}
 					{...(on === undefined ? {} : { "aria-pressed": on })}
 					{...(greyed ? { "aria-disabled": true } : {})}
 					{...(greyed && why !== undefined ? { "aria-describedby": why.id } : {})}
@@ -229,6 +236,7 @@ export function DiagramRail({
 	family,
 	readOnly,
 	held,
+	noGroups = null,
 	tool,
 	onTool,
 	source,
@@ -241,6 +249,7 @@ export function DiagramRail({
 }: RailProps) {
 	const rail = useRef<HTMLDivElement>(null);
 	const why = useId();
+	const whyGroups = useId();
 	const tools = TOOLS[family ?? "source"];
 	const greyed = readOnly !== null;
 	const stopped = readOnly ?? held;
@@ -249,15 +258,17 @@ export function DiagramRail({
 	const tooled = tools.map((group) =>
 		group.map((each) => {
 			const ToolIcon = each.icon;
+			const groupless = each.tool === "group" && stopped === null && noGroups !== null;
 
 			return (
 				<RailButton
 					key={each.tool}
 					name={each.name}
 					phone={phone}
+					keys={TOOL_KEYS.get(each.tool)}
 					on={tool === each.tool}
-					greyed={each.edits && stopped !== null}
-					why={whyOf}
+					greyed={each.edits && (stopped !== null || groupless)}
+					why={groupless ? { id: whyGroups, words: noGroups } : whyOf}
 					onClick={() => onTool(each.tool)}
 				>
 					<ToolIcon size={20} weight={each.tool === "select" ? "fill" : "regular"} />
@@ -271,6 +282,7 @@ export function DiagramRail({
 			key="undo"
 			name="Undo"
 			phone={phone}
+			keys={RAIL_SHORTCUTS.undo}
 			greyed={greyed || onUndo === null}
 			why={greyed ? whyOf : undefined}
 			onClick={() => onUndo?.()}
@@ -281,6 +293,7 @@ export function DiagramRail({
 			key="redo"
 			name="Redo"
 			phone={phone}
+			keys={RAIL_SHORTCUTS.redo}
 			greyed={greyed || onRedo === null}
 			why={greyed ? whyOf : undefined}
 			onClick={() => onRedo?.()}
@@ -290,13 +303,21 @@ export function DiagramRail({
 	];
 
 	const views = [
-		<RailButton key="in" name="Zoom in" phone={phone} greyed={false} onClick={() => onZoom("in")}>
+		<RailButton
+			key="in"
+			name="Zoom in"
+			phone={phone}
+			keys={RAIL_SHORTCUTS.in}
+			greyed={false}
+			onClick={() => onZoom("in")}
+		>
 			<Plus size={20} />
 		</RailButton>,
 		<RailButton
 			key="level"
 			name="Zoom to 100%"
 			phone={phone}
+			keys={RAIL_SHORTCUTS.reset}
 			greyed={false}
 			onClick={() => onZoom("reset")}
 		>
@@ -308,12 +329,20 @@ export function DiagramRail({
 			key="out"
 			name="Zoom out"
 			phone={phone}
+			keys={RAIL_SHORTCUTS.out}
 			greyed={false}
 			onClick={() => onZoom("out")}
 		>
 			<Minus size={20} />
 		</RailButton>,
-		<RailButton key="fit" name="Fit" phone={phone} greyed={false} onClick={() => onZoom("fit")}>
+		<RailButton
+			key="fit"
+			name="Fit"
+			phone={phone}
+			keys={RAIL_SHORTCUTS.fit}
+			greyed={false}
+			onClick={() => onZoom("fit")}
+		>
 			<CornersOut size={20} />
 		</RailButton>,
 	];
@@ -323,6 +352,7 @@ export function DiagramRail({
 			key="source"
 			name="Source"
 			phone={phone}
+			keys={RAIL_SHORTCUTS.source}
 			on={source}
 			greyed={false}
 			onClick={onSource}
@@ -377,6 +407,11 @@ export function DiagramRail({
 			{stopped === null ? null : (
 				<span id={why} hidden>
 					{stopped}
+				</span>
+			)}
+			{noGroups === null ? null : (
+				<span id={whyGroups} hidden>
+					{noGroups}
 				</span>
 			)}
 		</div>

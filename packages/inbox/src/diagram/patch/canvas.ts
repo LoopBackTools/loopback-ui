@@ -51,6 +51,8 @@ export type CanvasEdit = { readonly model: CanvasModel } & (
 	| { readonly kind: "group"; readonly ids: ReadonlyArray<string>; readonly name: string }
 	/** A group taken away: what is in it goes to the group it is in. */
 	| { readonly kind: "ungroup"; readonly id: string }
+	/** A group's name changed, its id kept. */
+	| { readonly kind: "rename-group"; readonly id: string; readonly name: string }
 	/** A box moved into a group, or out of every group where `group` is undefined. */
 	| { readonly kind: "regroup"; readonly id: string; readonly group?: string }
 	| { readonly kind: "connect"; readonly arrow: NewArrow }
@@ -174,6 +176,38 @@ const renameBox = (canvas: Canvas, id: string, name: string, second: string | un
 		canvas.containerOf(canvas.type === "architecture" ? undefined : box.group),
 		(indent) => canvas.writer.writeStatement({ kind: "box", box: statement }, indent),
 	);
+};
+
+/**
+ * A group's name, rewritten in the statement that opens it (a subgraph's title, a composite state's,
+ * an architecture group's, a c4 boundary's). A class namespace's name is its id, which no edit on
+ * the drawing changes.
+ */
+const renameGroup = (canvas: Canvas, id: string, name: string): void => {
+	const group = canvas.groupOf(id);
+
+	if (canvas.type === "classDiagram") {
+		return refuse(`A namespace's name is its id: rename ${said(group.name || id)} in the source.`);
+	}
+
+	const [opening] = statementsOf(canvas.text.map, { kind: "group", id }).filter(
+		(each) => each.kind !== "close",
+	);
+
+	const edited =
+		opening === undefined
+			? null
+			: canvas.writer.editStatement(
+					canvas.text.textOf(opening),
+					{ kind: "group", group },
+					{ kind: "group", group: { ...group, name } },
+				);
+
+	if (opening === undefined || edited === null) {
+		return refuse(`The name of ${said(group.name || id)} can't change on the drawing.`);
+	}
+
+	canvas.text.replace(opening, edited);
 };
 
 /** The statements a box is in: those declaring it, and those declaring an arrow of it. */
@@ -831,6 +865,14 @@ export const patchCanvas = (
 
 			ungroup(canvas, edit.id);
 			says = `ungrouped ${said(group.name)}`;
+			break;
+		}
+
+		case "rename-group": {
+			const group = canvas.groupOf(edit.id);
+
+			renameGroup(canvas, edit.id, edit.name);
+			says = `renamed group ${said(group.name || edit.id)} to ${said(edit.name)}`;
 			break;
 		}
 

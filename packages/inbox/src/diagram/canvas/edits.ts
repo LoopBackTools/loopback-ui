@@ -1,0 +1,416 @@
+import { ChangeSet } from "@codemirror/state";
+import type { Change, DiagramPosition } from "@loopbacktools/client";
+import type { Types } from "effect";
+import { read } from "../mermaid.ts";
+import type { Arrow, Box, CanvasModel, Side } from "../model.ts";
+import { applyChanges, patch } from "../patch.ts";
+import type { CanvasEdit, NewArrow, NewBox } from "../patch.ts";
+import { statementMap } from "../statements.ts";
+import type { StatementMap } from "../statements.ts";
+import type { Placed, Rect } from "./layout.ts";
+
+/**
+ * What the canvas makes of the person's moves (spec §7.3): each one an edit of U6's `patch`, or a
+ * few made in turn and sent as one change, so that one move is one step of the history (§4.7). The
+ * rest is what the canvas reads off the diagram to make them: the type's plain arrow, a new box,
+ * the group a box is dropped in, the boxes a frame holds, and what the person changed since the
+ * agent sent it.
+ */
+
+/** What the canvas says of an edit it can't make while the source doesn't parse. */
+export const HELD = "Fix the source to edit the drawing";
+
+/** The arrow the person draws, by type (spec §7.3): every other kind is changed in the source. */
+const PLAIN = new Map([
+	["flowchart-v2", "arrow_point"],
+	["flowchart-elk", "arrow_point"],
+	["swimlane", "arrow_point"],
+	["classDiagram", "-->"],
+	["stateDiagram", "transition"],
+	["er", "||--o{"],
+	["c4", "rel"],
+	["architecture", "--"],
+]);
+
+/**
+ * A type's plain arrow from `from` to `to`: flowchart and class `-->`, state `-->`, er `||--o{`, c4
+ * `Rel`, and architecture an edge between the sides of the handles used (`sides`), the facing ones
+ * where none were.
+ */
+export const plainArrow = (
+	type: string,
+	from: string,
+	to: string,
+	sides?: { readonly from: Side; readonly to: Side },
+): NewArrow => {
+	const arrow = { from, to, stroke: "normal", kind: PLAIN.get(type) ?? "arrow_point" } as const;
+
+	return type === "architecture" ? { ...arrow, sides: sides ?? { from: "R", to: "L" } } : arrow;
+};
+
+/** A plain box's outline, by type, as Mermaid reads the one its writer prints. */
+const OUTLINES = new Map([
+	["flowchart-v2", "squareRect"],
+	["flowchart-elk", "squareRect"],
+	["swimlane", "squareRect"],
+	["classDiagram", "classBox"],
+	["stateDiagram", "rect"],
+	["er", "erBox"],
+	["architecture", "service"],
+]);
+
+/**
+ * A c4 element's kind for a new one: the kind most of the diagram's own elements are (a person
+ * aside), so a new box in a container diagram is a container; a system where there is none.
+ */
+const c4Kind = (model: CanvasModel): string => {
+	const counted = new Map<string, number>();
+
+	for (const box of model.boxes) {
+		if (box.external !== true && box.kind !== undefined && box.kind !== "person") {
+			counted.set(box.kind, (counted.get(box.kind) ?? 0) + 1);
+		}
+	}
+
+	return [...counted].toSorted(([, a], [, b]) => b - a).at(0)?.[0] ?? "system";
+};
+
+/** What a new box of a diagram shows, and the group it is put in. */
+export const newBox = (
+	model: CanvasModel,
+	words: { readonly name: string; readonly second?: string | undefined },
+	group: string | undefined,
+): NewBox => {
+	const c4 = model.type === "c4" ? c4Kind(model) : undefined;
+	const outline = c4 ?? OUTLINES.get(model.type) ?? "squareRect";
+	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+	const box: Types.Mutable<NewBox> = { name: words.name, lines: [], shape: outline };
+
+	if (words.second !== undefined && words.second !== "") {
+		box.second = words.second;
+	}
+
+	if (c4 !== undefined) {
+		box.kind = c4;
+	}
+
+	if (group !== undefined) {
+		box.group = group;
+	}
+
+	return box;
+};
+
+/** A field of a part's editor: what it holds, its label, and whether it holds a line each. */
+export interface Field {
+	readonly key: "name" | "second" | "lines" | "label";
+	readonly label: string;
+	readonly value: string;
+	readonly many: boolean;
+}
+
+const FLOWCHARTS = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+
+/** What each type's lines are called in its editor. */
+const LINES = new Map([
+	["classDiagram", "Members"],
+	["stateDiagram", "Description"],
+	["er", "Attributes"],
+	["c4", "Technology"],
+]);
+
+/**
+ * A box's editor's fields, by type (spec §7.3, what a box shows): its name; a flowchart's second
+ * line, or a c4 element's description; and the lines a class, a state, an entity or a c4 element
+ * has, a line each. A new box has its name and second line only.
+ */
+export const boxFields = (
+	type: string,
+	box: Pick<Box, "name" | "second" | "lines">,
+	fresh: boolean,
+): ReadonlyArray<Field> => {
+	const fields: Array<Field> = [{ key: "name", label: "Name", value: box.name, many: false }];
+
+	if (FLOWCHARTS.has(type) || type === "c4") {
+		fields.push({
+			key: "second",
+			label: type === "c4" ? "Description" : "Second line",
+			value: box.second ?? "",
+			many: false,
+		});
+	}
+
+	const lines = LINES.get(type);
+
+	if (!fresh && lines !== undefined) {
+		fields.push({ key: "lines", label: lines, value: box.lines.join("\n"), many: type !== "c4" });
+	}
+
+	return fields;
+};
+
+/** What an editor's fields hold once the person saves them. */
+export type Values = Readonly<Partial<Record<Field["key"], string>>>;
+
+/** A value's lines, without the blank ones. */
+const linesOf = (value: string): Array<string> =>
+	value
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line !== "");
+
+/** What the canvas's model gives a step: the source as it is, its model and its statement map. */
+export interface Now {
+	readonly source: string;
+	readonly model: CanvasModel;
+	readonly map: StatementMap;
+}
+
+/** One edit of a move, made on the source as the steps before it left it. */
+export type Step = (now: Now) => CanvasEdit;
+
+/**
+ * The steps that save a box's editor: its name and second line renamed where either changed, then
+ * its lines where they changed. None where nothing did.
+ */
+export const boxSteps = (id: string, box: Box, values: Values): Array<Step> => {
+	const steps: Array<Step> = [];
+	const name = (values.name ?? box.name).trim();
+	const second = values.second === undefined ? box.second : values.second.trim() || undefined;
+
+	if (name !== box.name || second !== box.second) {
+		steps.push(({ model }) =>
+			second === undefined
+				? { kind: "rename-box", model, id, name }
+				: { kind: "rename-box", model, id, name, second },
+		);
+	}
+
+	if (values.lines !== undefined) {
+		const lines = linesOf(values.lines);
+
+		if (lines.join("\n") !== box.lines.join("\n")) {
+			steps.push(({ model }) => ({ kind: "edit-lines", model, id, lines }));
+		}
+	}
+
+	return steps;
+};
+
+/** What a move made: its change to the source and what it says, or why it can't be made. */
+export type Made =
+	| { readonly changes: ReadonlyArray<Change>; readonly says: string; readonly move: boolean }
+	| { readonly refused: string };
+
+/**
+ * Changes made one after another, each on the source the ones before it left, as one change to
+ * `source`: offsets into it, sorted, not overlapping.
+ */
+export const composeChanges = (
+	source: string,
+	sets: ReadonlyArray<ReadonlyArray<Change>>,
+): Array<Change> => {
+	const [only, ...rest] = sets;
+
+	if (only === undefined) {
+		return [];
+	}
+
+	if (rest.length === 0) {
+		return [...only];
+	}
+
+	let composed = ChangeSet.empty(source.length);
+	let text = source;
+
+	for (const changes of sets) {
+		const next = ChangeSet.of(
+			changes.map(({ from, to, insert }) => ({ from, to, insert })),
+			text.length,
+			"\n",
+		);
+
+		composed = composed.compose(next);
+		text = applyChanges(text, changes);
+	}
+
+	const made: Array<Change> = [];
+
+	composed.iterChanges((from, to, _fromB, _toB, inserted) => {
+		made.push({ from, to, insert: inserted.toString() });
+	});
+
+	return made;
+};
+
+/**
+ * A move as one change to `source`: each step made in turn by `patch`, on the source, the model and
+ * the statement map the steps before it left, with the boxes `drawn` where they are now; what it
+ * says is its first step's. The first step a patch refuses refuses the whole.
+ */
+export const patchSteps = async (
+	source: string,
+	steps: ReadonlyArray<Step>,
+	drawn: ReadonlyMap<string, DiagramPosition>,
+): Promise<Made> => {
+	let current = source;
+	const sets: Array<ReadonlyArray<Change>> = [];
+	let says: string | undefined;
+	let move = true;
+
+	for (const step of steps) {
+		const answer = await read(current);
+
+		if (!answer.ok || answer.value.family !== "canvas") {
+			return { refused: HELD };
+		}
+
+		const map = await statementMap(current, answer.type);
+		const patched = patch(current, map, step({ source: current, model: answer.value, map }), drawn);
+
+		if ("refused" in patched) {
+			return patched;
+		}
+
+		sets.push(patched.changes);
+		says ??= patched.says;
+		move &&= patched.move;
+		current = applyChanges(current, patched.changes);
+	}
+
+	return { changes: composeChanges(source, sets), says: says ?? "", move };
+};
+
+/** An edit's phrase as the live region says it: "Added box Alert on-call". */
+export const spoken = (says: string): string =>
+	says === "" ? says : `${says.charAt(0).toUpperCase()}${says.slice(1)}`;
+
+/** What the person changed of a part since the agent sent it: added it, or changed its words. */
+export type Mark = "added" | "changed";
+
+export interface Marks {
+	/** Each box by its id. */
+	readonly boxes: ReadonlyMap<string, Mark>;
+	/** Each arrow by `arrowKey`. */
+	readonly arrows: ReadonlyMap<string, Mark>;
+}
+
+export const NO_MARKS: Marks = { boxes: new Map(), arrows: new Map() };
+
+/** An arrow by its ends and its place among those between them. */
+export const arrowKey = (arrow: Pick<Arrow, "from" | "to" | "nth">): string =>
+	JSON.stringify([arrow.from, arrow.to, arrow.nth]);
+
+/**
+ * What changed of a diagram since the agent sent it (`sent`): each box and arrow added, and each
+ * whose words changed, a box's name, second line or lines, an arrow's label.
+ */
+export const marksOf = (sent: CanvasModel | undefined, now: CanvasModel): Marks => {
+	if (sent === undefined) {
+		return NO_MARKS;
+	}
+
+	const boxes = new Map(sent.boxes.map((box) => [box.id, box]));
+	const arrows = new Map(sent.arrows.map((arrow) => [arrowKey(arrow), arrow]));
+	const marked = { boxes: new Map<string, Mark>(), arrows: new Map<string, Mark>() };
+
+	for (const box of now.boxes) {
+		const was = boxes.get(box.id);
+
+		if (was === undefined) {
+			marked.boxes.set(box.id, "added");
+		} else if (
+			was.name !== box.name ||
+			was.second !== box.second ||
+			was.lines.join("\n") !== box.lines.join("\n")
+		) {
+			marked.boxes.set(box.id, "changed");
+		}
+	}
+
+	for (const arrow of now.arrows) {
+		const was = arrows.get(arrowKey(arrow));
+
+		if (was === undefined) {
+			marked.arrows.set(arrowKey(arrow), "added");
+		} else if (was.label !== arrow.label) {
+			marked.arrows.set(arrowKey(arrow), "changed");
+		}
+	}
+
+	return marked;
+};
+
+const holds = (rect: Rect, point: { readonly x: number; readonly y: number }): boolean =>
+	point.x >= rect.x &&
+	point.x <= rect.x + rect.width &&
+	point.y >= rect.y &&
+	point.y <= rect.y + rect.height;
+
+/** The middle of a rectangle. */
+export const middleOf = (rect: Rect) => ({
+	x: rect.x + rect.width / 2,
+	y: rect.y + rect.height / 2,
+});
+
+/** The group whose frame holds `point`, the innermost where frames nest, or undefined for none. */
+export const groupAt = (
+	model: CanvasModel,
+	placed: Placed,
+	point: { readonly x: number; readonly y: number },
+): string | undefined => {
+	let found: { readonly id: string; readonly area: number } | undefined;
+
+	for (const group of model.groups) {
+		const frame = placed.groups.get(group.id);
+
+		if (frame !== undefined && holds(frame, point)) {
+			const area = frame.width * frame.height;
+
+			if (found === undefined || area < found.area) {
+				found = { id: group.id, area };
+			}
+		}
+	}
+
+	return found?.id;
+};
+
+/** The boxes a frame drawn on the canvas holds whole, in the model's order. */
+export const framed = (model: CanvasModel, placed: Placed, frame: Rect): Array<string> =>
+	model.boxes.flatMap((box) => {
+		const rect = placed.boxes.get(box.id);
+
+		return rect !== undefined &&
+			holds(frame, rect) &&
+			holds(frame, { x: rect.x + rect.width, y: rect.y + rect.height })
+			? [box.id]
+			: [];
+	});
+
+/** Every group within `id`, and it, the innermost first. */
+export const groupsWithin = (model: CanvasModel, id: string): Array<string> => {
+	const inner = model.groups.filter((group) => group.parent === id);
+
+	return [...inner.flatMap((group) => groupsWithin(model, group.id)), id];
+};
+
+/** The steps that take a group away with what it holds: its groups undone, then its boxes deleted. */
+export const deleteGroupSteps = (model: CanvasModel, id: string): Array<Step> => {
+	const groups = groupsWithin(model, id);
+	const within = new Set(groups);
+	const boxes = model.boxes.filter((box) => box.group !== undefined && within.has(box.group));
+
+	return [
+		...groups.map((group): Step => ({ model: now }) => ({
+			kind: "ungroup",
+			model: now,
+			id: group,
+		})),
+		...boxes.map((box): Step => ({ model: now }) => ({
+			kind: "delete-box",
+			model: now,
+			id: box.id,
+		})),
+	];
+};
