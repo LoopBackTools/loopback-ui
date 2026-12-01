@@ -7,7 +7,7 @@ import type {
 	ReviewAsk,
 } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
-import { useId, useRef } from "react";
+import { useId, useMemo, useRef } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
 import { carriedDiagrams } from "../asks.ts";
 import { BODY, Prose, QuotedLine } from "../content.tsx";
@@ -35,7 +35,7 @@ import type { CommentsDockProps } from "../review/commenting.tsx";
 import { verdictOf } from "../review/draft.ts";
 import { REVIEW_LAYOUT } from "../review/notes.tsx";
 import type { Layouts } from "../review/notes.tsx";
-import { useDraftedReply } from "../review/reply.ts";
+import { oversize, sizeWarning, useDraftedReply } from "../review/reply.ts";
 import { Thread } from "../thread.tsx";
 
 /**
@@ -99,6 +99,11 @@ export interface VerdictDockProps extends CommentsDockProps {
  * Ask back sends the same, with the box's words as a question, or with nothing drafted or edited goes
  * to the box. After a move that went, the draft is let go; the diagrams' working sources stay the
  * room's.
+ *
+ * With edited diagrams, the replies the three moves would send are measured as the draft changes and
+ * as edits arrive, everyone's: `tooLarge` is the largest in bytes where it is larger than a reply may
+ * be (`oversize`), so no move the dock leaves on can send what the server refuses, and `null` where
+ * all three fit.
  */
 export const useVerdicts = (
 	{ ask, draft, onReplied }: Pick<VerdictDockProps, "ask" | "draft" | "onReplied">,
@@ -127,6 +132,20 @@ export const useVerdicts = (
 	const { notes, comment } = reply;
 	const edited = edits?.count ?? 0;
 	const changes = notes + edited;
+	const diagrams = edits?.diagrams;
+
+	const tooLarge = useMemo(
+		() =>
+			diagrams === undefined || diagrams.length === 0
+				? null
+				: // What Approve, Request changes and Ask back would each send now.
+					oversize([
+						verdictOf(draft.draft, "approved", diagrams),
+						verdictOf(draft.draft, "changes_requested", diagrams),
+						verdictOf(draft.draft, "follow_up", diagrams),
+					]),
+		[draft.draft, diagrams],
+	);
 
 	return {
 		sending: reply.sending,
@@ -139,6 +158,7 @@ export const useVerdicts = (
 		count: reply.count,
 		/** Everyone's edits to the review's diagrams, as the agent is told them. */
 		edits: edited,
+		tooLarge,
 		/** Approves, with what goes with an approval beyond the draft: the mode a plan is worked in. */
 		approve: (extra?: { readonly mode: PermissionMode }) =>
 			void reply.send((diagrams) => ({
@@ -164,6 +184,10 @@ export const useVerdicts = (
  * Approve share the first row, the main move first, and Ask back and Dismiss the one under them (d5).
  * Someone the review is shared with gives a verdict only where its audience lets them decide, and never
  * dismisses it (`useMoves`). Diagram mode docks the same (`kinds/diagram.tsx`).
+ *
+ * While the reply the edits go with is larger than a reply may be (`tooLarge`), the warning takes the
+ * hint's place (`sizeWarning`), and Approve, Request changes and Ask back are held, with ⌘↵, until
+ * edits are undone; each names the warning as why. Dismiss stays.
  */
 export function ReviewDock(props: VerdictDockProps) {
 	const { draft, mode } = props;
@@ -173,24 +197,44 @@ export function ReviewDock(props: VerdictDockProps) {
 	const { sending, busy, changing, drafted, keyed, keycaps, approve, requestChanges, edits } =
 		verdicts;
 
+	const warned = useId();
+	const held = verdicts.tooLarge !== null;
+	const why = held ? { describedBy: warned } : {};
+
+	// While the moves are held, ⌘↵ presses none: the main move's keycaps keep their room, hidden.
+	const capsOf = (verdict: "approve" | "changes"): Keycaps => {
+		const caps = keycaps(verdict);
+
+		return held && caps === true ? "held" : caps;
+	};
+
+	const warning =
+		verdicts.tooLarge === null ? undefined : (
+			<span id={warned} role="status">
+				{sizeWarning(verdicts.tooLarge)}
+			</span>
+		);
+
 	const { askBack: mayAskBack, decide, dismiss } = useMoves(props.ask);
 	const sharee = useSharee(props.ask);
 	// Someone who can't give a verdict asks back with ⌘↵ once they've drafted something to ask, and
 	// someone it is shared with who can ask back does from the first, as on every ask.
 	const asking = mayAskBack && !decide && (drafted || sharee !== null);
 	const keys = { approve: () => approve(), changes: requestChanges };
+	// While the moves are held, ⌘↵ makes none of them, as while one is on its way.
 	useSendKey(
 		decide ? (keyed === null ? takeKeys : keys[keyed]) : asking ? verdicts.askBack : null,
-		busy,
+		busy || held,
 	);
 
 	const approveButton = (
 		<DockButton
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
-			keys={keycaps("approve")}
+			keys={capsOf("approve")}
 			loading={sending === "approved"}
-			disabled={busy}
+			disabled={busy || held}
+			{...why}
 			onClick={() => approve()}
 		>
 			Approve
@@ -200,9 +244,10 @@ export function ReviewDock(props: VerdictDockProps) {
 	const changesButton = (
 		<DockButton
 			tone={changing ? "primary" : "secondary"}
-			keys={keycaps("changes")}
+			keys={capsOf("changes")}
 			loading={sending === "changes_requested"}
-			disabled={busy}
+			disabled={busy || held}
+			{...why}
 			onClick={requestChanges}
 		>
 			Request changes
@@ -213,7 +258,8 @@ export function ReviewDock(props: VerdictDockProps) {
 		<AskBackButton
 			main={asking}
 			loading={sending === "ask"}
-			disabled={busy || !mayAskBack}
+			disabled={busy || !mayAskBack || held}
+			{...why}
 			onClick={verdicts.askBack}
 		/>
 	);
@@ -230,7 +276,7 @@ export function ReviewDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			{...dockAside({ ...props, count: verdicts.count, edits })}
+			{...dockAside({ ...props, count: verdicts.count, edits, warning })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
 				<>
@@ -244,7 +290,7 @@ export function ReviewDock(props: VerdictDockProps) {
 						onChange={draft.comment}
 						disabled={busy}
 					/>
-					<Keyless said={decide && keyed === null && mode !== "phone"} />
+					<Keyless said={decide && keyed === null && mode !== "phone" && !held} />
 				</>
 			}
 		>

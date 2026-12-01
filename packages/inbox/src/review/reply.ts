@@ -1,3 +1,4 @@
+import { bytesOf, MAX_ASK_BYTES } from "@loopbacktools/client";
 import type {
 	Answered,
 	Approved,
@@ -55,6 +56,24 @@ export const bodyOf = (reply: NotedReply): ReplyBody => {
 };
 
 /**
+ * How large the largest of `replies` is as each is sent, where it is larger than a reply may be, as
+ * the core measures a reply (`checkReplySize`: its body as JSON, UTF-8, against `MAX_ASK_BYTES`), so no
+ * move sends what the server refuses; `null` where every one fits.
+ */
+export const oversize = (replies: ReadonlyArray<NotedReply>): number | null => {
+	const bytes = Math.max(...replies.map((reply) => bytesOf(bodyOf(reply))));
+
+	return bytes > MAX_ASK_BYTES ? bytes : null;
+};
+
+/**
+ * What a review's dock says, in place of its hint, while the reply its edited diagrams go with is
+ * `bytes` long, more than a reply may be: its KiB rounded up, as the server rounds them.
+ */
+export const sizeWarning = (bytes: number): string =>
+	`With the edited diagrams this reply is ${Math.ceil(bytes / 1024)} KiB, and a reply holds at most ${MAX_ASK_BYTES / 1024} KiB. Undo some edits to send it.`;
+
+/**
  * A review's edited diagrams, as its dock sends them (`useEdits`): those edited now, and how many
  * edits are in them, everyone's; and `settle`, which waits for the tab's own edits to be the room's
  * and gives the diagrams then.
@@ -67,6 +86,10 @@ export interface Edits {
 
 /** No diagrams: what every reply but a review's carries. */
 const NO_DIAGRAMS: ReadonlyArray<EditedDiagram> = [];
+
+/** Whether `reply`, built with `diagrams`, carries edited diagrams and is too large to send. */
+const tooLarge = (reply: NotedReply, diagrams: ReadonlyArray<EditedDiagram>): boolean =>
+	diagrams.length > 0 && oversize([reply]) !== null;
 
 /**
  * The moves of a dock whose reply carries what is drafted on an ask's parts, whatever the reply is: a
@@ -84,6 +107,11 @@ const NO_DIAGRAMS: ReadonlyArray<EditedDiagram> = [];
  * can't go as they stand is refused at once; any other waits, its move busy, for the tab's own edits
  * to be the room's (`settle`, at most 2 seconds), and is built again with the diagrams then and checked
  * again before it goes. An edit is something to ask back on, as words or a comment are.
+ *
+ * A reply carrying edited diagrams that is larger than a reply may be (`oversize`) never goes, before
+ * the wait or after it, as when a peer's edit grew it while it settled: the dock measures the same
+ * diagrams as they arrive and says why in place of its hint (`sizeWarning`), its moves held until
+ * edits are undone, so it is said there, once, and lifts as the edits do.
  */
 export const useDraftedReply = <R extends NotedReply>(
 	{
@@ -130,8 +158,14 @@ export const useDraftedReply = <R extends NotedReply>(
 		build: (diagrams: ReadonlyArray<EditedDiagram>) => R | FollowUp,
 		as: string | undefined,
 	): Promise<boolean> => {
-		const now = build(edits?.diagrams ?? NO_DIAGRAMS);
+		const shown = edits?.diagrams ?? NO_DIAGRAMS;
+		const now = build(shown);
 		const key = as ?? now.outcome;
+
+		if (tooLarge(now, shown)) {
+			return false;
+		}
+
 		const stopped = problem(now);
 
 		if (stopped !== null) {
@@ -147,6 +181,11 @@ export const useDraftedReply = <R extends NotedReply>(
 			const diagrams = await edits.settle();
 			setSettling(null);
 			reply = build(diagrams);
+
+			if (tooLarge(reply, diagrams)) {
+				return false;
+			}
+
 			const then = problem(reply);
 
 			if (then !== null) {

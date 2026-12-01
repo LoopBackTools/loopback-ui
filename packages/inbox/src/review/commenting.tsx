@@ -357,7 +357,9 @@ function EditsCount({ children }: { readonly children: string }) {
  * comments"; with a review's diagrams edited, "2 edits, 1 comment" with a pencil, d1); in Side, with
  * nothing drafted, the comments still open ("2 open comments", B6C-0). A phone's has "2 comments"
  * there as the way to the ask's comments, in their sheet (ASS-0), which stays while the workspace is
- * walled (`Dock`'s `comments`), and after the edits where there are any ("3 edits", d5).
+ * walled (`Dock`'s `comments`), and after the edits where there are any ("3 edits", d5). While the
+ * reply is too large to send, its `warning` takes the place of all that but a phone's way to the
+ * comments, which still follows it.
  */
 export const dockAside = ({
 	mode,
@@ -366,10 +368,13 @@ export const dockAside = ({
 	onComments,
 	count,
 	edits = 0,
+	warning,
 }: Pick<CommentsDockProps, "mode" | "tree" | "comments" | "onComments"> & {
 	readonly count: number;
 	/** Everyone's edits to a review's diagrams, which go with its verdict. */
 	readonly edits?: number;
+	/** Why the reply can't be sent as it is, said in place of the hint (`sizeWarning`). */
+	readonly warning?: ReactNode;
 }): DockAside => {
 	const open = tree.open.length;
 
@@ -377,18 +382,25 @@ export const dockAside = ({
 		const button =
 			comments === 0 ? undefined : <CommentsButton count={comments} onClick={onComments} />;
 
-		if (edits === 0) {
+		const lead =
+			warning ?? (edits === 0 ? undefined : <EditsCount>{editsWords(edits)}</EditsCount>);
+
+		if (lead === undefined) {
 			return button === undefined ? {} : { comments: button };
 		}
 
 		const aside = (
 			<span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-				<EditsCount>{editsWords(edits)}</EditsCount>
+				{lead}
 				{button}
 			</span>
 		);
 
 		return button === undefined ? { aside } : { aside, comments: button };
+	}
+
+	if (warning !== undefined) {
+		return { aside: warning };
 	}
 
 	if (edits > 0) {
