@@ -6,6 +6,7 @@ import type { MouseEvent } from "react";
 import { render } from "../diagram/mermaid.ts";
 import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
+import { markedText, UNSEEN } from "../unseen.tsx";
 import { CodeLines } from "./code.tsx";
 import { Caption } from "./media.tsx";
 
@@ -207,7 +208,15 @@ const clean = (element: Element, namespace: string | null) => {
 	}
 
 	for (const child of Array.from(element.childNodes)) {
+		// A label's text draws each character that draws nothing as its code point, as the rest of the
+		// inbox marks it: a right-to-left override would otherwise reorder what the person approves.
 		if (child.nodeType === child.TEXT_NODE) {
+			const text = child.textContent ?? "";
+
+			if (UNSEEN.test(text)) {
+				child.textContent = markedText(text);
+			}
+
 			continue;
 		}
 
