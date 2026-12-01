@@ -3,7 +3,10 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WalledContext } from "../src/context.tsx";
 import type { Walled } from "../src/context.tsx";
+import { foldNotes } from "@loopbacktools/client";
+import type { ReactNode } from "react";
 import { AskBackButton, DismissButton, Dock, DockButton } from "../src/dock.tsx";
+import { dockAside } from "../src/review/commenting.tsx";
 
 /**
  * A review's moves as Chrome lays them out, by how the dock draws them: as they are, keycaps and
@@ -18,6 +21,9 @@ const WIDTHS = {
 
 /** The gap between two moves: 8 as they are, 6 in a dock that draws them closer. */
 const gapOf = (fit: keyof typeof WIDTHS) => (fit === "full" ? 8 : 6);
+
+/** A count of edits beside the moves, "✎ 7 edits", or in a short dock "✎ 7", and the gap after it. */
+const CHIP = { full: 118, short: 54, gap: 8 } as const;
 
 /** How wide the dock's moves may run, as the window gives it room. */
 let room = 800;
@@ -41,8 +47,16 @@ function layOut(this: Element): DOMRect {
 		return new DOMRect();
 	}
 
+	const drawn = dock.dataset.fit;
+
 	const fit =
-		dock.dataset.fit === "compact" || dock.dataset.fit === "bare" ? dock.dataset.fit : "full";
+		drawn === "bare" ? "bare" : drawn === "compact" || drawn === "short" ? "compact" : "full";
+
+	// A count of edits keeps its own width at the row's left: the moves have what is left.
+	const chip =
+		dock.querySelector("[data-edits]") === null
+			? 0
+			: (drawn === "short" || drawn === "bare" ? CHIP.short : CHIP.full) + CHIP.gap;
 
 	const widths: Readonly<Record<string, number>> = WIDTHS[fit];
 	let line = 0;
@@ -51,7 +65,7 @@ function layOut(this: Element): DOMRect {
 	for (const move of row.children) {
 		const width = widths[nameOf(move)] ?? 100;
 
-		if (used > 0 && used + gapOf(fit) + width > room) {
+		if (used > 0 && used + gapOf(fit) + width > room - chip) {
 			line += 1;
 			used = 0;
 		}
@@ -101,9 +115,20 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-/** A review's dock, as a wide screen draws it, or a phone's. */
-const reviewDock = (phone = false) => (
-	<Dock phone={phone} error={null} aside="1 open comment">
+/** A count of edits beside a review's moves: "✎ 7 edits". */
+const edits = () =>
+	dockAside({
+		mode: "inline",
+		tree: foldNotes([]),
+		comments: 0,
+		onComments: () => {},
+		count: 0,
+		edits: 7,
+	}).aside;
+
+/** A review's dock, as a wide screen draws it, or a phone's; beside its moves a hint, or a count of edits. */
+const reviewDock = (phone = false, aside: ReactNode = "1 open comment") => (
+	<Dock phone={phone} error={null} aside={aside}>
 		<DockButton tone="primary" icon={<Check size={16} />} keys onClick={() => {}}>
 			Approve
 		</DockButton>
@@ -166,7 +191,40 @@ describe("a wide dock's moves in the room it has", () => {
 	it("wraps onto two rows only where no way of drawing them fits one, keeping the icons where that takes no more rows", () => {
 		room = 300;
 		render(reviewDock());
-		expect(dock().dataset.fit).toBe("compact");
+		// Short draws the moves as compact does: only a count of edits beside them is shorter.
+		expect(dock().dataset.fit).toBe("short");
+	});
+
+	describe("with a count of edits beside them, which never wraps", () => {
+		it("leaves the keycaps out first", () => {
+			room = 640;
+			render(reviewDock(false, edits()));
+			expect(dock().dataset.fit).toBe("compact");
+		});
+
+		it("then shortens the count to its pencil and its number, before the icons go", () => {
+			room = 590;
+			render(reviewDock(false, edits()));
+			expect(dock().dataset.fit).toBe("short");
+			expect(screen.getByText("7 edits")).toHaveClass("group-data-[fit=short]/dock:sr-only");
+			expect(screen.getByText("7")).toHaveAttribute("aria-hidden", "true");
+		});
+
+		it("then leaves the icons out", () => {
+			room = 500;
+			render(reviewDock(false, edits()));
+			expect(dock().dataset.fit).toBe("bare");
+		});
+
+		it("keeps the count on the moves' row, never above them", () => {
+			render(reviewDock(false, edits()));
+
+			const row = dock()
+				.querySelector("[data-edits]")
+				?.closest(String.raw`.has-\[\[data-edits\]\]\:flex-nowrap`);
+
+			expect(row).not.toBeNull();
+		});
 	});
 
 	it("wraps them bare where the icons would take another row", () => {

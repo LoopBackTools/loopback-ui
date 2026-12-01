@@ -344,17 +344,32 @@ const commentsWords = (count: number): string => (count === 1 ? "1 comment" : `$
 
 /**
  * What goes with a review's verdict of its diagrams, as d1 says it beside the moves: a pencil and the
- * edits, everyone's, with the comments drafted after them. Plain, as every count in the dock is: no
- * orange, which is a waiting agent's alone.
+ * edits, everyone's, with the comments drafted after them ("7 edits, 2 comments"). Plain, as every
+ * count in the dock is: no orange, which is a waiting agent's alone. Where a wide dock is short of
+ * room (`fitMoves`), it is the pencil and the numbers alone ("✎ 7", "✎ 7, 2"), its words still said.
  */
-function EditsCount({ children }: { readonly children: string }) {
+function EditsCount({
+	edits,
+	comments = 0,
+}: {
+	readonly edits: number;
+	readonly comments?: number;
+}) {
+	const short = "group-data-[fit=bare]/dock:sr-only group-data-[fit=short]/dock:sr-only";
+	const shown = "hidden group-data-[fit=bare]/dock:inline group-data-[fit=short]/dock:inline";
+
 	return (
 		<span
 			data-edits=""
-			className="inline-flex min-h-8 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] text-(--loopback-body,var(--text-color-kumo-default))"
+			className="inline-flex min-h-8 shrink-0 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] whitespace-nowrap text-(--loopback-body,var(--text-color-kumo-default))"
 		>
 			<PencilSimple aria-hidden size={16} className="shrink-0" />
-			{children}
+			<span className={short}>
+				{comments > 0 ? `${editsWords(edits)}, ${commentsWords(comments)}` : editsWords(edits)}
+			</span>
+			<span aria-hidden className={shown}>
+				{comments > 0 ? `${edits}, ${comments}` : edits}
+			</span>
 		</span>
 	);
 }
@@ -389,8 +404,7 @@ export const dockAside = ({
 		const button =
 			comments === 0 ? undefined : <CommentsButton count={comments} onClick={onComments} />;
 
-		const lead =
-			warning ?? (edits === 0 ? undefined : <EditsCount>{editsWords(edits)}</EditsCount>);
+		const lead = warning ?? (edits === 0 ? undefined : <EditsCount edits={edits} />);
 
 		if (lead === undefined) {
 			return button === undefined ? {} : { comments: button };
@@ -412,11 +426,7 @@ export const dockAside = ({
 
 	if (edits > 0) {
 		return {
-			aside: (
-				<EditsCount>
-					{count > 0 ? `${editsWords(edits)}, ${commentsWords(count)}` : editsWords(edits)}
-				</EditsCount>
-			),
+			aside: <EditsCount edits={edits} comments={count} />,
 		};
 	}
 

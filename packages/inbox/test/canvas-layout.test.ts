@@ -690,6 +690,27 @@ describe("React Flow's props", () => {
 		}
 	});
 
+	it("starts an arrow only by a drag, never by a click on a handle, and never joins a box to itself", () => {
+		const props = flowProps("select", false, true);
+		expect(props.connectOnClick).toBe(false);
+		expect(
+			props.isValidConnection?.({
+				source: "box:a",
+				target: "box:a",
+				sourceHandle: null,
+				targetHandle: null,
+			}),
+		).toBe(false);
+		expect(
+			props.isValidConnection?.({
+				source: "box:a",
+				target: "box:b",
+				sourceHandle: null,
+				targetHandle: null,
+			}),
+		).toBe(true);
+	});
+
 	it("pans with Pan or a finger, and marquee-selects with Select and a fine pointer", () => {
 		expect(flowProps("select", false)).toMatchObject({ panOnDrag: [1], selectionOnDrag: true });
 		expect(flowProps("pan", false)).toMatchObject({ panOnDrag: true, selectionOnDrag: false });

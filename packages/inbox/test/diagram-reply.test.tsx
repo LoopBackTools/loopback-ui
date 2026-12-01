@@ -448,15 +448,23 @@ describe("the dock with edits", () => {
 	it("says the edits with the comments drafted beside them", () => {
 		const tree = foldNotes([]);
 
-		const aside = (count: number, edits: number) =>
-			render(
+		// What is said: a short dock's numbers alone ("✎ 2, 1") are drawn, not said.
+		const aside = (count: number, edits: number) => {
+			const { container } = render(
 				<>
 					{
 						dockAside({ mode: "inline", tree, comments: 0, onComments: () => {}, count, edits })
 							.aside
 					}
 				</>,
-			).container.textContent;
+			);
+
+			for (const drawn of container.querySelectorAll('[aria-hidden="true"]')) {
+				drawn.remove();
+			}
+
+			return container.textContent;
+		};
 
 		expect(aside(1, 2)).toBe("2 edits, 1 comment");
 		expect(aside(0, 2)).toBe("2 edits");

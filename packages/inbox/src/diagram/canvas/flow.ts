@@ -1,6 +1,6 @@
 import type { DiagramPosition } from "@loopbacktools/client";
 import { MarkerType, Position } from "@xyflow/react";
-import type { Edge, EdgeMarker, Node, NodeHandle } from "@xyflow/react";
+import type { Edge, EdgeMarker, Node, NodeHandle, XYPosition } from "@xyflow/react";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
 import { hexOf } from "../presence.tsx";
 import type { Who } from "../room.ts";
@@ -86,17 +86,34 @@ const MIDDLES: Readonly<Record<Side, { readonly x: number; readonly y: number }>
 	B: { x: 0.5, y: 1 },
 };
 
-/** The handle that covers a whole box while the Connect tool is in use: an arrow starts anywhere on it. */
+/**
+ * The handle that covers a whole box: with the Connect tool an arrow starts anywhere on it, and while
+ * an arrow is being drawn it is dropped anywhere on it.
+ */
 export const COVER = "all";
 
+/** A grip's handle: a dot just outside the middle of a side, which an arrow is dragged from. */
+export const gripOf = (side: Side): string => `grip-${side}`;
+
+/** A grip's reach: 22px, from its side's edge outwards, the dot at its middle (spec §7.9). */
+const GRIP = 22;
+
+/** Where each side's grip sits, outside the node, by the node's width and height. */
+const OUTSIDE: Readonly<Record<Side, (width: number, height: number) => XYPosition>> = {
+	L: (_width, height) => ({ x: -GRIP, y: height / 2 - GRIP / 2 }),
+	R: (width, height) => ({ x: width, y: height / 2 - GRIP / 2 }),
+	T: (width) => ({ x: width / 2 - GRIP / 2, y: -GRIP }),
+	B: (width, height) => ({ x: width / 2 - GRIP / 2, y: height }),
+};
+
 /**
- * A node's four handles, a ring centred on the middle of each side, where its arrows join it. Each
- * is given, as is the node's size (`measured`), so an arrow is drawn, and Fit frames the diagram,
- * from where the layout put each node, whether or not the page has measured it since it changed.
- * While the Connect tool is in use (`covered`), a fifth covers the node, from which a drag
- * anywhere on it connects.
+ * A node's handles: a ring centred on the middle of each side, where its arrows join it, which takes
+ * no pointer; a grip outside each side, which an arrow is dragged from; and one covering the node.
+ * Each is given, as is the node's size (`measured`), so an arrow is drawn, and Fit frames the
+ * diagram, from where the layout put each node, whether or not the page has measured it since it
+ * changed.
  */
-const handlesOf = (width: number, height: number, covered = false): Array<NodeHandle> => [
+const handlesOf = (width: number, height: number): Array<NodeHandle> => [
 	...SIDES.map((side): NodeHandle => ({
 		id: side,
 		type: "source",
@@ -106,9 +123,15 @@ const handlesOf = (width: number, height: number, covered = false): Array<NodeHa
 		x: width * MIDDLES[side].x - RING / 2,
 		y: height * MIDDLES[side].y - RING / 2,
 	})),
-	...(covered
-		? [{ id: COVER, type: "source", position: Position.Top, width, height, x: 0, y: 0 } as const]
-		: []),
+	...SIDES.map((side): NodeHandle => ({
+		id: gripOf(side),
+		type: "source",
+		position: POSITIONS[side],
+		width: GRIP,
+		height: GRIP,
+		...OUTSIDE[side](width, height),
+	})),
+	{ id: COVER, type: "source", position: Position.Top, width, height, x: 0, y: 0 },
 ];
 
 /** The sides an arrow leaves and meets its two ends by. */
@@ -255,8 +278,6 @@ const arrowWords = (out: number, into: number): Array<string> => [
 export interface FlowOptions {
 	/** What the person changed since the agent sent it. */
 	readonly marks?: Marks;
-	/** Whether the Connect tool is in use: a drag from anywhere on a box connects. */
-	readonly covered?: boolean;
 }
 
 /**
@@ -270,7 +291,7 @@ export const flowOf = (
 	model: CanvasModel,
 	placed: Placed,
 	selected: ReadonlyArray<Part> = [],
-	{ marks = NO_MARKS, covered = false }: FlowOptions = {},
+	{ marks = NO_MARKS }: FlowOptions = {},
 ): Flow => {
 	const chosen = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
 	const groups = new Map(model.groups.map((group) => [group.id, group]));
@@ -456,7 +477,7 @@ export const flowOf = (
 				width: rect.width,
 				height: rect.height,
 				measured: { width: rect.width, height: rect.height },
-				handles: handlesOf(rect.width, rect.height, covered),
+				handles: handlesOf(rect.width, rect.height),
 				selected: chosen.has(id),
 				ariaLabel: [
 					rows.name || box.id,

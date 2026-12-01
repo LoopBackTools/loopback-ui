@@ -12,7 +12,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { PointerEvent, ReactNode, RefObject } from "react";
-import { carriedDiagrams, ownerOf } from "../asks.ts";
+import { askKey, carriedDiagrams, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
 import { isTyping, railKey } from "../diagram/canvas/keys.ts";
@@ -823,7 +823,7 @@ function Mode({
 		? {
 				top: 24 + cardSize.height + 12,
 				right: 72 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
-				bottom: (dockSize.height === 0 ? 0 : 28 + dockSize.height) + 12,
+				bottom: (dockSize.height === 0 ? 0 : 12 + dockSize.height) + 12,
 				left: 12,
 			}
 		: {
@@ -1127,6 +1127,7 @@ function Mode({
 				onComment={noting ? commentOn : undefined}
 				pins={partPins}
 				onPin={showPin}
+				keep={`${askKey(ask)}:${ask.version}:${number}`}
 			/>
 		) : gantt ? (
 			<GanttView
@@ -1235,7 +1236,7 @@ function Mode({
 						// show) to 12 above the dock.
 						<div
 							className={`absolute right-[84px] z-10 w-[360px] ${present(seen) ? "top-16" : "top-3"}`}
-							style={{ bottom: dock === null ? 12 : 28 + dockSize.height + 12 }}
+							style={{ bottom: dock === null ? 12 : 12 + dockSize.height + 12 }}
 						>
 							{panel("card")}
 						</div>
@@ -1245,8 +1246,9 @@ function Mode({
 						{rail}
 					</div>
 					{dock === null ? null : (
-						// Centred from the list's edge to 12 short of the rail, 24 in from each side: 820 at most.
-						<div className="pointer-events-none absolute right-[84px] bottom-7 left-0 z-10 flex justify-center px-6">
+						// Centred from the list's edge to 12 short of the rail, 24 in from each side: 820 at most;
+						// 12 from the bottom, as the rail is.
+						<div className="pointer-events-none absolute right-[84px] bottom-3 left-0 z-10 flex justify-center px-6">
 							<div ref={docked} className="pointer-events-auto w-full max-w-[820px]">
 								{dock}
 							</div>

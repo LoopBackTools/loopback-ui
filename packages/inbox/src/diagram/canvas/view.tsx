@@ -74,7 +74,7 @@ import {
 	spoken,
 } from "./edits.ts";
 import type { Field, Made, Marks, Step, Values } from "./edits.ts";
-import { flowOf, idOfPart, positionsOf } from "./flow.ts";
+import { flowOf, gripOf, idOfPart, positionsOf } from "./flow.ts";
 import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
 import { directionOf, isTyping, partKey } from "./keys.ts";
 import { boxNode, extentOf, groupNode, place } from "./layout.ts";
@@ -156,8 +156,10 @@ const ADDING = ["Meta", "Control", "Shift"];
  * React Flow's settings for the canvas, by the tool in use, the pointer, and whether the person may
  * edit (spec §7.3, §7.9; the 2026-11-28 reading of React Flow 13). Always dark, whatever the system's
  * mode. Boxes and arrows are selected, ⌘ or Shift adding to what is; a selected arrow is drawn over
- * what it crosses. 50% to 200%. While the person may edit, Select drags boxes and frames, and Select
- * and Connect join a handle to a handle; read only, nothing is dragged or joined. Nothing is deleted
+ * what it crosses. 50% to 200%. While the person may edit, Select drags a box or a frame from
+ * anywhere on it, and an arrow is drawn from a grip outside a box (Select) or anywhere on it
+ * (Connect) to anywhere on another box, never to itself and never by a click on a handle; read
+ * only, nothing is dragged or joined. Nothing is deleted
  * by React Flow's own key. A tap never moves a box: a drag starts past 3px with a mouse or trackpad
  * and past 8px with a finger, and a pan past 1px and 8px. With Select and a fine pointer, a drag on
  * the empty stage selects what it frames and the middle button or Space pans, as two fingers
@@ -176,6 +178,8 @@ export const flowProps = (
 		forceColorMode: "dark",
 		nodesDraggable: editable && tool === "select",
 		nodesConnectable: editable && (tool === "select" || tool === "connect"),
+		connectOnClick: false,
+		isValidConnection: (connection) => connection.source !== connection.target,
 		edgesReconnectable: false,
 		elementsSelectable: true,
 		deleteKeyCode: null,
@@ -238,13 +242,23 @@ const canvasOf = async (source: string): Promise<CanvasModel | undefined> => {
 	return answer.ok && answer.value.family === "canvas" ? answer.value : undefined;
 };
 
+/** What each kept diagram (`keep`) last drew: drawn again at once, while what it draws now is placed. */
+const keptLaid = new Map<string, Laid>();
+
 /**
  * What `source` draws, once Mermaid has read it and its boxes are placed, with what changed since
  * the agent sent `sent`: `undefined` until then. While a changed source is read and placed, the last
- * one stays; one Mermaid refuses, or that isn't a box-and-arrow diagram, leaves it.
+ * one stays, as does what a kept diagram drawn again (`keep`) last drew; one Mermaid refuses, or that
+ * isn't a box-and-arrow diagram, leaves it.
  */
-const useLaid = (source: string, sent: string | undefined): Laid | undefined => {
-	const [laid, setLaid] = useState<Laid | undefined>(undefined);
+const useLaid = (
+	source: string,
+	sent: string | undefined,
+	keep: string | undefined,
+): Laid | undefined => {
+	const [laid, setLaid] = useState<Laid | undefined>(() =>
+		keep === undefined ? undefined : keptLaid.get(keep),
+	);
 
 	useEffect(() => {
 		let current = true;
@@ -275,6 +289,10 @@ const useLaid = (source: string, sent: string | undefined): Laid | undefined => 
 			(next) => {
 				if (current && next !== undefined) {
 					setLaid(next);
+
+					if (keep !== undefined) {
+						keptLaid.set(keep, next);
+					}
 				}
 			},
 			() => {
@@ -285,7 +303,7 @@ const useLaid = (source: string, sent: string | undefined): Laid | undefined => 
 		return () => {
 			current = false;
 		};
-	}, [source, sent]);
+	}, [source, sent, keep]);
 
 	return laid;
 };
@@ -344,7 +362,19 @@ export interface CanvasProps {
 	readonly onPin?: (id: string) => void;
 	/** Whether the editor opens as a sheet, a phone's, rather than a popover. */
 	readonly phone?: boolean;
+	/**
+	 * What the person's view of the diagram is kept under while the page is open: a canvas drawn again
+	 * under the same name, as a new turn of the thread draws it, opens where they left it, not at the
+	 * first view. A diagram's own name, by its thread, version and block.
+	 */
+	readonly keep?: string | undefined;
 }
+
+/**
+ * The view the person left each kept diagram at (`keep`): where they panned and zoomed it, or where
+ * Fit or the zoom buttons put it.
+ */
+const kept = new Map<string, Viewport>();
 
 /** What the canvas edits: the working document's source, and its edits as steps of the one history. */
 export interface WorkingEdits {
@@ -429,9 +459,9 @@ const boxOf = (node: string): string | undefined =>
 
 const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
 
-/** The side a handle is on, by its id, or undefined for the handle that covers a box. */
+/** The side a ring or a grip is on, by its handle's id, or undefined for the handle that covers a box. */
 const sideOf = (handle: string | null | undefined): Side | undefined =>
-	SIDES.find((side) => side === handle);
+	SIDES.find((side) => side === handle || gripOf(side) === handle);
 
 /** The sides two boxes face each other by: across their gap, the wider one where there are two. */
 const facing = (from: Rect, to: Rect): { readonly from: Side; readonly to: Side } => {
@@ -551,8 +581,9 @@ function Flow({
 	onTool,
 	onComment,
 	phone = false,
+	keep,
 }: CanvasProps) {
-	const laid = useLaid(source, sent);
+	const laid = useLaid(source, sent, keep);
 	const who = useWho();
 	const acts = useStageActs();
 	const coarse = useCoarse();
@@ -560,7 +591,11 @@ function Flow({
 	const [stage, setStage] = useState<Size>(UNMEASURED);
 	const editable = working !== undefined && !faded;
 
-	const [first, setFirst] = useState<Viewport | undefined>(undefined);
+	// Where a kept diagram drawn again opens: where the person left it.
+	const [first, setFirst] = useState<Viewport | undefined>(() =>
+		keep === undefined ? undefined : kept.get(keep),
+	);
+
 	// What Fit and the edits read when they are made: the room left now, what is drawn, the stage's
 	// size, and the document edited.
 	const insetsNow = useRef(insets);
@@ -659,7 +694,13 @@ function Flow({
 		setHeld(heldNow.current);
 	}, []);
 
-	const covered = editable && tool === "connect";
+	const arrowsFrom = !editable
+		? undefined
+		: tool === "connect"
+			? "anywhere"
+			: tool === "select"
+				? "grips"
+				: undefined;
 
 	// Each mark in the colour of who made the last change to what it marks.
 	const marks = useMemo(
@@ -677,11 +718,8 @@ function Flow({
 	);
 
 	const base = useMemo(
-		() =>
-			laid === undefined
-				? undefined
-				: flowOf(laid.model, laid.placed, selected, { marks, covered }),
-		[laid, selected, covered, marks],
+		() => (laid === undefined ? undefined : flowOf(laid.model, laid.placed, selected, { marks })),
+		[laid, selected, marks],
 	);
 
 	const drawn = useMemo((): Drawn | undefined => {
@@ -1017,9 +1055,12 @@ function Flow({
 		[open, run, close, onSelect, onTool],
 	);
 
-	/** Joins two boxes with the type's plain arrow, between the sides of the handles used. */
+	/**
+	 * Joins two boxes with the type's plain arrow: from the side of the grip used, or the side facing
+	 * the other box where none was, to the side of `to` that faces `from`.
+	 */
 	const join = useCallback(
-		async (from: string, to: string, sides?: { readonly from: Side; readonly to: Side }) => {
+		async (from: string, to: string, side?: Side) => {
 			const now = laidNow.current;
 			const a = now?.placed.boxes.get(from);
 			const b = now?.placed.boxes.get(to);
@@ -1028,7 +1069,8 @@ function Flow({
 				return;
 			}
 
-			const joins = sides ?? facing(a, b);
+			const faced = facing(a, b);
+			const joins = { from: side ?? faced.from, to: faced.to };
 
 			await run([
 				({ model }) => ({
@@ -1254,14 +1296,11 @@ function Flow({
 			const from = boxOf(connection.source);
 			const to = boxOf(connection.target);
 
-			if (from === undefined || to === undefined) {
+			if (from === undefined || to === undefined || from === to) {
 				return;
 			}
 
-			const a = sideOf(connection.sourceHandle);
-			const b = sideOf(connection.targetHandle);
-
-			void join(from, to, a === undefined || b === undefined ? undefined : { from: a, to: b });
+			void join(from, to, sideOf(connection.sourceHandle));
 
 			if (tool === "connect") {
 				onTool?.("select");
@@ -1641,7 +1680,7 @@ function Flow({
 
 	const editing: Editing = {
 		editable,
-		covered,
+		arrowsFrom,
 		toolbar:
 			!editable || settling || linking !== undefined
 				? undefined
@@ -1652,7 +1691,17 @@ function Flow({
 		actions,
 	};
 
-	const onMove: OnMove = useCallback((_event, viewport) => onZoomed(viewport.zoom), [onZoomed]);
+	const onMove: OnMove = useCallback(
+		(_event, viewport) => {
+			onZoomed(viewport.zoom);
+
+			if (keep !== undefined) {
+				kept.set(keep, viewport);
+			}
+		},
+		[onZoomed, keep],
+	);
+
 	const settings = useMemo(() => flowProps(tool, coarse, editable), [tool, coarse, editable]);
 
 	/** Where a box's or a frame's editor goes: under it, as drawn now. An arrow's goes under its label. */

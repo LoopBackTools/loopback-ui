@@ -60,10 +60,11 @@ function Keys({ held }: { readonly held: boolean }) {
 
 /**
  * How a wide dock draws its moves where its width can't take them as they are, keycaps and all:
- * `compact` without the keycaps, at a tighter padding; `bare` without the icons beside their words
- * too, Dismiss's × kept as part of its name. Every move keeps its words.
+ * `compact` without the keycaps, at a tighter padding; `short` with a count of edits beside them
+ * down to its pencil and its numbers too ("✎ 7"); `bare` without the icons beside their words as
+ * well, Dismiss's × kept as part of its name. Every move keeps its words.
  */
-type Fit = "compact" | "bare";
+type Fit = "compact" | "short" | "bare";
 
 /** How many rows a dock's moves take as they are laid out now: one for each line they sit on. */
 const rowsOf = (row: HTMLElement): number =>
@@ -76,11 +77,11 @@ const rowsOf = (row: HTMLElement): number =>
 	).size;
 
 /**
- * Draws a wide dock's moves as fully as one row lets them be: as they are, then compact, then bare,
- * the first of them that sits on one row (`dock`'s `data-fit`, which their classes read). Where none
- * does, they wrap: compact or bare, whichever takes fewer rows, and compact where they take as many.
- * Each is laid out and measured in turn before the screen is drawn, so the person sees only the one
- * that fits.
+ * Draws a wide dock's moves as fully as one row lets them be: as they are, then compact, then short,
+ * then bare, the first of them that sits on one row (`dock`'s `data-fit`, which their classes read).
+ * Where none does, they wrap: short or bare, whichever takes fewer rows, and short where they take as
+ * many. Each is laid out and measured in turn before the screen is drawn, so the person sees only
+ * the one that fits. A count of edits beside them never wraps: it keeps the row's left.
  */
 export const fitMoves = (dock: HTMLElement, row: HTMLElement): void => {
 	const draw = (fit: Fit | undefined) => {
@@ -91,7 +92,7 @@ export const fitMoves = (dock: HTMLElement, row: HTMLElement): void => {
 		}
 	};
 
-	for (const fit of [undefined, "compact", "bare"] as const) {
+	for (const fit of [undefined, "compact", "short", "bare"] as const) {
 		draw(fit);
 
 		if (rowsOf(row) <= 1) {
@@ -100,7 +101,7 @@ export const fitMoves = (dock: HTMLElement, row: HTMLElement): void => {
 	}
 
 	const bare = rowsOf(row);
-	draw("compact");
+	draw("short");
 
 	if (rowsOf(row) > bare) {
 		draw("bare");
@@ -739,11 +740,12 @@ const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3";
 
 /**
  * What is beside a dock's moves: beside them while it has room to read on a line or two; above them,
- * on a line of its own, where they would squeeze it narrower than that.
+ * on a line of its own, where they would squeeze it narrower than that. A count of edits (`data-edits`)
+ * is never moved above them: it keeps its own width at the row's left, and the dock is fitted round it.
  */
 function Hint({ children }: { readonly children: ReactNode }) {
 	return (
-		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit">
 			{children}
 		</div>
 	);
@@ -847,7 +849,7 @@ function MovesDock({
 					<div className="flex flex-wrap gap-2">{children}</div>
 				</>
 			) : (
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2 has-[[data-edits]]:flex-nowrap">
 					{hint ?? <div className="flex-1" />}
 					<div
 						ref={row}

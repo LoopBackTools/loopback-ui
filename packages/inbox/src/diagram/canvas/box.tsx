@@ -1,4 +1,4 @@
-import { Handle, Position } from "@xyflow/react";
+import { Handle, Position, useConnection } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Side } from "../model.ts";
@@ -6,7 +6,7 @@ import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import type { Marked } from "./edits.ts";
 import type { BoxNode, EndNode, FrameNode } from "./flow.ts";
-import { COVER, POSITIONS } from "./flow.ts";
+import { COVER, gripOf, POSITIONS } from "./flow.ts";
 import { GLYPHS, tileFill } from "./icons.ts";
 import { PartChrome, useEditing } from "./toolbar.tsx";
 
@@ -32,10 +32,12 @@ const ringOf = (who: Who): string =>
 const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
 
 /**
- * A node's handles: a ring at the middle of each side, shown where an arrow joins it. Each is
- * drawn, shown or not, so the page measures every side an arrow may name. While the person may
- * edit, a drag from a ring to another node's connects them; with the Connect tool, a handle covers
- * a box (`cover`), so a drag from anywhere on it does.
+ * A node's handles. A ring at the middle of each side, shown where an arrow joins it, drawn shown or
+ * not so the page measures every side an arrow may name; it takes no pointer, so a drag anywhere on
+ * a box moves it. While the person may edit with Select, a grip outside each side shows on hover, a
+ * dot to drag an arrow from; with Connect, a handle covers the box (`cover`), so a drag from
+ * anywhere on it starts one. While an arrow is being drawn, the cover takes its drop anywhere on the
+ * box.
  */
 function Rings({
 	joined,
@@ -47,9 +49,9 @@ function Rings({
 	/** Whether an arrow may start or end here: a state's start or end dot is no box to join. */
 	readonly ends?: boolean;
 }) {
-	const editing = useEditing();
-	const editable = editing.editable && ends;
-	const { covered } = editing;
+	const { editable, arrowsFrom } = useEditing();
+	const joinable = editable && ends;
+	const drawing = useConnection((connection) => connection.inProgress);
 
 	return (
 		<>
@@ -59,17 +61,29 @@ function Rings({
 					id={side}
 					type="source"
 					position={POSITIONS[side]}
-					isConnectable={editable}
+					isConnectable={false}
 					className={joined.includes(side) ? "" : "opacity-0"}
 				/>
 			))}
-			{cover && covered && editable ? (
+			{joinable && arrowsFrom === "grips"
+				? SIDES.map((side) => (
+						<Handle
+							key={gripOf(side)}
+							id={gripOf(side)}
+							type="source"
+							position={POSITIONS[side]}
+							isConnectable
+							className="loopback-grip"
+						/>
+					))
+				: null}
+			{cover && joinable && (arrowsFrom === "anywhere" || drawing) ? (
 				<Handle
 					id={COVER}
 					type="source"
 					position={Position.Top}
 					isConnectable
-					className="loopback-cover"
+					className={drawing ? "loopback-cover loopback-target" : "loopback-cover"}
 				/>
 			) : null}
 		</>

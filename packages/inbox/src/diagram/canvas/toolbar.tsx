@@ -133,13 +133,14 @@ export interface PartActions {
 }
 
 /**
- * What the canvas tells its boxes, frames and arrows of editing: whether the person may edit, the
- * Connect tool's covering handle, which part's toolbar shows and which part's editor is open (by
- * React Flow id), the editor itself, and what each toolbar's buttons do.
+ * What the canvas tells its boxes, frames and arrows of editing: whether the person may edit, where
+ * an arrow is dragged from, which part's toolbar shows and which part's editor is open (by React Flow
+ * id), the editor itself, and what each toolbar's buttons do.
  */
 export interface Editing {
 	readonly editable: boolean;
-	readonly covered: boolean;
+	/** Where an arrow is dragged from: a grip outside a box (Select), anywhere on it (Connect), or nowhere. */
+	readonly arrowsFrom: "grips" | "anywhere" | undefined;
 	readonly toolbar: string | undefined;
 	readonly editing: string | undefined;
 	readonly editor: ReactNode;
@@ -148,7 +149,7 @@ export interface Editing {
 
 export const EditingContext = createContext<Editing>({
 	editable: false,
-	covered: false,
+	arrowsFrom: undefined,
 	toolbar: undefined,
 	editing: undefined,
 	editor: null,

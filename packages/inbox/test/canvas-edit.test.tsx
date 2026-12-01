@@ -134,15 +134,16 @@ afterEach(() => {
 	Reflect.deleteProperty(document, "elementFromPoint");
 });
 
-const show = (ask: ReviewAsk, wall: Walled | null = null) =>
-	render(
-		<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
-			<WallsContext value={() => wall}>
-				<AskDetail ask={ask} />
-				<Peek ask={ask} />
-			</WallsContext>
-		</Host>,
-	);
+const page = (ask: ReviewAsk, wall: Walled | null = null) => (
+	<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+		<WallsContext value={() => wall}>
+			<AskDetail ask={ask} />
+			<Peek ask={ask} />
+		</WallsContext>
+	</Host>
+);
+
+const show = (ask: ReviewAsk, wall: Walled | null = null) => render(page(ask, wall));
 
 /** Diagram mode on a source, once its canvas is drawn and its working document is made. */
 const open = async (id: string, source: string, wall: Walled | null = null) => {
@@ -229,13 +230,20 @@ const dragBy = (element: Element, by: { readonly x: number; readonly y: number }
 	fireEvent(element, mouse("mouseup", point(9 + by.x, 9 + by.y)));
 };
 
-/** A connection dragged from one handle and let go over another (jsdom finds no element at a point). */
-const connect = (from: Element, to: Element) => {
-	Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => to });
+/**
+ * A connection dragged from a handle and let go over what `to` finds once it is being drawn: a box's
+ * cover only shows then (jsdom finds no element at a point).
+ */
+const connect = (from: Element, to: () => Element | null) => {
+	Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => to() });
 	fireEvent.mouseDown(from, { clientX: 10, clientY: 10, button: 0 });
 	fireEvent.mouseMove(document, { clientX: 80, clientY: 80 });
-	fireEvent.mouseUp(document, { clientX: 80, clientY: 80 });
+	fireEvent.mouseMove(document, { clientX: 90, clientY: 90 });
+	fireEvent.mouseUp(document, { clientX: 90, clientY: 90 });
 };
+
+/** The handle covering a box, which shows while an arrow is drawn, or with Connect. */
+const coverOf = (node: Element) => node.querySelector('.react-flow__handle[data-handleid="all"]');
 
 const handle = (node: Element, id: string) => {
 	const found = node.querySelector(`.react-flow__handle[data-handleid="${id}"]`);
@@ -363,12 +371,16 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		expect(model.arrows).toEqual([]);
 	}, 30_000);
 
-	it("connects two boxes by dragging from a handle to a handle, as the type's plain arrow", async () => {
+	it("connects two boxes by dragging from a grip outside one to anywhere on the other, as the type's plain arrow", async () => {
 		const canvas = await open("e-connect-drag", PLACED);
 		const before = sourceNow();
 		const stripe = await box(canvas, "Stripe, Outside");
 		const retries = await box(canvas, "RETRIES, Queue");
-		connect(handle(stripe, "B"), handle(retries, "L"));
+
+		// The rings where arrows join take no drag: a drag on the box moves it.
+		expect(handle(stripe, "R").classList.contains("connectable")).toBe(false);
+		expect(coverOf(retries)).toBeNull();
+		connect(handle(stripe, "grip-B"), () => coverOf(retries));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({
@@ -380,6 +392,28 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		expect(sourceNow()).toContain("stripe --> retries");
 	}, 30_000);
 
+	it("keeps the person's view of the diagram when a new turn of the thread comes in", async () => {
+		const ask = review("e-view-kept", PLACED);
+		const shown = show(ask);
+		const canvas = await screen.findByRole("application", { name: "A diagram" }, PARSED);
+		const first = viewport(canvas);
+		fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+		await waitFor(() => expect(viewport(canvas).zoom).toBeGreaterThan(first.zoom), PARSED);
+		const left = viewport(canvas);
+
+		shown.rerender(
+			page({
+				...ask,
+				thread: [{ author: "agent", message: "A queue outlives a deploy; a cron doesn't.", at }],
+			}),
+		);
+
+		// The new turn draws the review afresh; the diagram opens where the person left it.
+		const again = await screen.findByRole("application", { name: "A diagram" }, PARSED);
+		expect(again).not.toBe(canvas);
+		expect(viewport(again)).toEqual(left);
+	}, 30_000);
+
 	it("connects with the Connect tool from anywhere on a box to anywhere on another", async () => {
 		const canvas = await open("e-connect-tool", PLACED);
 		const before = sourceNow();
@@ -387,7 +421,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		expect(pressed("Connect")).toBe(true);
 		const stripe = await box(canvas, "Stripe, Outside");
 		const retries = await box(canvas, "RETRIES, Queue");
-		connect(handle(stripe, "all"), handle(retries, "all"));
+		connect(handle(stripe, "all"), () => coverOf(retries));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({ from: "stripe", to: "retries" });
@@ -1043,24 +1077,51 @@ describe("one edit on each other type", () => {
 		]);
 	}, 30_000);
 
-	it("connects two architecture services between the sides of the handles used", async () => {
+	it("connects two architecture services from the grip's side to the side facing it", async () => {
 		const canvas = await open(
 			"y-architecture",
-			"architecture-beta\n  service api(server)[API]\n  service db(database)[DB]\n  service queue(disk)[Queue]\n  api:R -- L:db",
+			[
+				"---",
+				"positions:",
+				"  api: [0, 0]",
+				"  db: [300, 0]",
+				"  queue: [0, 250]",
+				"---",
+				"architecture-beta",
+				"  service api(server)[API]",
+				"  service db(database)[DB]",
+				"  service queue(disk)[Queue]",
+				"  api:R -- L:db",
+			].join("\n"),
 		);
 
 		const before = sourceNow();
 		const api = await box(canvas, "API");
 		const queue = await box(canvas, "Queue");
-		connect(handle(api, "B"), handle(queue, "T"));
+
+		// Dragged from API's right, let go on Queue, below it: Queue's top, which faces API, takes it.
+		connect(handle(api, "grip-R"), () => coverOf(queue));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({
 			from: "api",
 			to: "queue",
 			kind: "--",
-			sides: { from: "B", to: "T" },
+			sides: { from: "R", to: "T" },
 		});
+	}, 30_000);
+
+	it("joins nothing when an arrow is let go on the box it was drawn from", async () => {
+		const canvas = await open("e-connect-self", PLACED);
+		const before = sourceNow();
+		const stripe = await box(canvas, "Stripe, Outside");
+		connect(handle(stripe, "grip-R"), () => coverOf(stripe));
+
+		await new Promise((resolve) => {
+			setTimeout(resolve, 500);
+		});
+
+		expect(sourceNow()).toBe(before);
 	}, 30_000);
 
 	it("connects two c4 elements as a Rel", async () => {

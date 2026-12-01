@@ -16,12 +16,12 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
- * its rail alike, with the reply docked over the bottom of the screen at the card's width and aligned
- * with it: it rides 28px off the bottom while the ask scrolls under it, and rests below the card once
- * the ask ends. On a phone, the full width, with the phone's bar at the top and the reply's dock at
- * the bottom, over a fade. In a window too short for a docked reply to leave room to read, as a
- * desktop browser zoomed to 200% or more makes it (`short`), the reply rests at the end of the ask
- * instead, on either.
+ * its rail alike, with the reply docked over the bottom of the screen at the card's width and
+ * aligned with it: it rides 12px off the bottom, as the rail does, while the ask scrolls under it,
+ * and rests below the card once the ask ends. On a phone, the full width, with the phone's bar at
+ * the top and the reply's dock at the bottom, over a fade. In a window too short for a docked reply
+ * to leave room to read, as a desktop browser zoomed to 200% or more makes it (`short`), the reply
+ * rests at the end of the ask instead, on either.
  *
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
@@ -48,9 +48,7 @@ export function Frame({
 
 	if (wide) {
 		const card = (
-			<div
-				className={`flex flex-1 flex-col items-center pt-3 ${dock === undefined ? "pb-3" : "pb-7"}`}
-			>
+			<div className="flex flex-1 flex-col items-center pt-3 pb-3">
 				{notices.map(({ key, node }) => (
 					<div key={key} className={`w-full ${width} pb-3 empty:hidden`}>
 						{node}
@@ -62,7 +60,7 @@ export function Frame({
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className={`sticky bottom-7 z-10 w-full short:static ${width}`}>{dock}</div>
+						<div className={`sticky bottom-3 z-10 w-full short:static ${width}`}>{dock}</div>
 					</>
 				)}
 			</div>
