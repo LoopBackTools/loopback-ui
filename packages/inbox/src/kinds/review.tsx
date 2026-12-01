@@ -360,7 +360,8 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
  * diagram mode on it (spec §7.1), while the review is open: the review's dock, draft and notes go with
  * it, and come back with it. Edited there, it is drawn here as everyone left it. Once the person's
  * verdict carried edits to its diagrams, each shows the source it carried, while the move is the
- * agent's and once an approval closed it (`carriedDiagrams`).
+ * agent's and once an approval closed it (`carriedDiagrams`). Where it has no Edit, a closed review's
+ * among them, it has Source there, opening its source read only, as an update's diagram does.
  */
 export function ReviewView({
 	ask,
@@ -445,7 +446,11 @@ export function Commented({
 	 * their sheet.
 	 */
 	readonly closed?: ClosedParts;
-	/** A Mermaid diagram's Edit, opening diagram mode on block `block` (`ReviewView`). */
+	/**
+	 * A Mermaid diagram's Edit, opening diagram mode on block `block` (`ReviewView`). Every Mermaid
+	 * diagram is given Source on its figure as well, opening its source read only (`withSource`), so
+	 * one with no Edit, a closed review's or plan's, still has its source a press away.
+	 */
 	readonly onEdit?: (block: number) => void;
 }) {
 	const live = ask.status === "awaiting_human";
@@ -499,6 +504,7 @@ export function Commented({
 				notes.block(block, index, {
 					written: asWritten?.(block, index + 1),
 					plan,
+					withSource: true,
 					onEdit:
 						onEdit !== undefined && block.type === "diagram" && block.syntax === "mermaid"
 							? () => onEdit(index + 1)

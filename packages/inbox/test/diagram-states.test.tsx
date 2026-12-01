@@ -466,8 +466,14 @@ const update: UpdateAsk = {
 };
 
 describe("a diagram in an update", () => {
-	it("has Source on its figure, which opens its source read only", async () => {
+	it("has Edit on its figure while it is the person's, as a review's", async () => {
 		show(update);
+		expect(await screen.findByRole("button", { name: /^Edit/ }, PARSED)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
+	}, 20_000);
+
+	it("has Source on its figure once closed, which opens its source read only", async () => {
+		show({ ...update, status: "closed", waiting: false });
 		const source = await screen.findByRole("button", { name: "Source" }, PARSED);
 		expect(source).toHaveAttribute("aria-pressed", "false");
 		fireEvent.click(source);

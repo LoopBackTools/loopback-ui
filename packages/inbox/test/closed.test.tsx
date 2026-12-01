@@ -434,6 +434,33 @@ describe("a closed ask", () => {
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 
+	it("gives a closed review's Mermaid diagram Source, opening it read only, and no Edit", async () => {
+		const user = userEvent.setup();
+		const source = "flowchart LR\n  stripe --> webhooks";
+		show({
+			...approvedReview,
+			id: "r-approved-diagram",
+			prompt: {
+				...approvedReview.prompt,
+				content: [
+					...approvedReview.prompt.content,
+					{ type: "diagram", syntax: "mermaid", source, caption: "Where a webhook goes" },
+				],
+			},
+		});
+
+		expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Source" }));
+
+		const panel = await screen.findByRole(
+			"textbox",
+			{ name: "Mermaid source" },
+			{ timeout: 15_000 },
+		);
+
+		expect(panel).toHaveAttribute("contenteditable", "false");
+	}, 20_000);
+
 	it("opens a closed review's comments, the done ones included, from its button on a phone", async () => {
 		phone();
 		const user = userEvent.setup();

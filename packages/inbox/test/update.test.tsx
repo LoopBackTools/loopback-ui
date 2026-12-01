@@ -603,6 +603,21 @@ describe("a live checklist", () => {
 		expect(own.parentElement).toBe(said.parentElement);
 	});
 
+	it("draws a checklist in one of the update's parts live, as in its body", () => {
+		show({
+			...progress,
+			prompt: {
+				title: "Moving dead letters to R2",
+				content: [
+					{ type: "markdown", text: "- [x] Copy the queue\n- [ ] Point the worker at R2\n" },
+				],
+			},
+		});
+
+		expect(item("Copy the queue")).toHaveAttribute("data-progress", "done");
+		expect(item("Point the worker at R2")).toHaveAttribute("data-progress", "current");
+	});
+
 	it("marks nothing in progress once the update is read", () => {
 		show({ ...progress, status: "closed", closedAt: minutesAgo(0) });
 		expect(document.querySelector("[data-progress]")).toBeNull();

@@ -567,6 +567,8 @@ export interface BlockDrawn {
 	readonly written?: ReactNode;
 	/** Whether its markdown is a plan's, and the plan's title: drawn as `Prose`'s `plan` draws it. */
 	readonly plan?: { readonly title: string } | undefined;
+	/** Whether its markdown's task lists are live checklists, as an open update's are. */
+	readonly live?: boolean;
 	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
 	readonly withSource?: boolean;
 	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
@@ -1130,6 +1132,7 @@ export const useCommenting = (
 						block={block}
 						hooks={hooks}
 						plan={drawn?.plan}
+						live={drawn?.live === true}
 						withSource={drawn?.withSource === true}
 						onEdit={drawn?.onEdit}
 					/>

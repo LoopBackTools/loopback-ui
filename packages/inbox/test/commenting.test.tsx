@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { QuotedLine } from "../src/content.tsx";
 import { CardHeader, Frame } from "../src/frame.tsx";
 import { CommentingLayer, useCommenting } from "../src/review/commenting.tsx";
+import type { BlockDrawn } from "../src/review/commenting.tsx";
 import { PLAN_LAYOUT, THREAD_LAYOUT } from "../src/review/notes.tsx";
 import { Thread } from "../src/thread.tsx";
 import { Host, READER, stamped } from "./host.tsx";
@@ -52,10 +53,12 @@ function Card({
 	ask,
 	commenting,
 	sideOnceCommented,
+	drawn,
 }: {
 	readonly ask: ReviewAsk;
 	readonly commenting: boolean;
 	readonly sideOnceCommented: boolean;
+	readonly drawn?: BlockDrawn;
 }) {
 	const notes = useCommenting(ask, {
 		commenting,
@@ -75,17 +78,29 @@ function Card({
 						<QuotedLine text={ask.prompt.title} {...hooks} line={(words) => <h1>{words}</h1>} />
 					))}
 				</header>
-				{ask.prompt.content.map((block, index) => notes.block(block, index))}
+				{ask.prompt.content.map((block, index) => notes.block(block, index, drawn))}
 				<Thread ask={ask} {...notes.thread} />
 			</Frame>
 		</CommentingLayer>
 	);
 }
 
-const show = (ask: ReviewAsk, { commenting = true, sideOnceCommented = false } = {}) =>
+const show = (
+	ask: ReviewAsk,
+	{
+		commenting = true,
+		sideOnceCommented = false,
+		drawn,
+	}: { commenting?: boolean; sideOnceCommented?: boolean; drawn?: BlockDrawn } = {},
+) =>
 	render(
 		<Host reader={READER}>
-			<Card ask={ask} commenting={commenting} sideOnceCommented={sideOnceCommented} />
+			<Card
+				ask={ask}
+				commenting={commenting}
+				sideOnceCommented={sideOnceCommented}
+				{...(drawn === undefined ? {} : { drawn })}
+			/>
 		</Host>,
 	);
 
@@ -246,5 +261,32 @@ describe("an ask the person may not comment on now", () => {
 		expect(await screen.findByText("Why 30?")).toBeVisible();
 		expect(document.querySelector("[data-block='title']")).not.toBeNull();
 		expect(document.querySelector("[data-block='1']")).not.toBeNull();
+	});
+});
+
+describe("a checklist in a part", () => {
+	const listed: ReviewAsk = {
+		...fresh,
+		prompt: {
+			title: "Moving dead letters",
+			content: [{ type: "markdown", text: "- [x] Queue\n- [ ] Retries\n- [ ] Alerts\n" }],
+		},
+	};
+
+	it("is live where the kind draws its parts live, the first open item in progress", async () => {
+		show(listed, { drawn: { live: true } });
+
+		expect((await screen.findByText("Retries")).closest("li")).toHaveAttribute(
+			"data-progress",
+			"current",
+		);
+		expect(screen.getByText("Queue").closest("li")).toHaveAttribute("data-progress", "done");
+	});
+
+	it("stays static where it doesn't", async () => {
+		show(listed);
+
+		expect(await screen.findByText("Retries")).toBeVisible();
+		expect(document.querySelector("[data-progress]")).toBeNull();
 	});
 });

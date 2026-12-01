@@ -25,7 +25,7 @@ import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
 import { CommentingLayer, CommentsSaid, dockAside, useCommenting } from "../review/commenting.tsx";
-import type { BlockDrawn, Commenting } from "../review/commenting.tsx";
+import type { Commenting } from "../review/commenting.tsx";
 import { draftedOf } from "../review/draft.ts";
 import type { Drafted } from "../review/draft.ts";
 import { THREAD_LAYOUT } from "../review/notes.tsx";
@@ -46,9 +46,6 @@ type EditedRead = Read & { diagrams?: ReadonlyArray<EditedDiagram> };
 
 /** No diagrams: what a read after the agent's answer carries, its turn over. */
 const NO_DIAGRAMS: ReadonlyArray<EditedDiagram> = [];
-
-/** An update's diagram has Source on its figure, which opens its source read only (spec §7.7). */
-const WITH_SOURCE: BlockDrawn = { withSource: true };
 
 /**
  * What the update says: who sent it and when (edited since, and Live, while the agent edits it), its
@@ -75,6 +72,9 @@ export function Said({
 	readonly onEdit?: ((block: number) => void) | undefined;
 }) {
 	const { title, body, content = [] } = ask.prompt;
+	// Its checklists are live while it is open, in its parts as in its words; a diagram has Source on
+	// its figure, which opens its source read only (spec §7.7), and, while it is the person's, Edit.
+	const live = ask.status !== "closed";
 	const right = actions ?? notes.layoutSwitch;
 
 	return (
@@ -111,8 +111,8 @@ export function Said({
 							block,
 							index,
 							onEdit !== undefined && block.type === "diagram" && block.syntax === "mermaid"
-								? { withSource: true, onEdit: () => onEdit(index + 1) }
-								: WITH_SOURCE,
+								? { withSource: true, live, onEdit: () => onEdit(index + 1) }
+								: { withSource: true, live },
 						),
 					)}
 				</div>

@@ -17,7 +17,7 @@ const agent = {
 	...stamped("person-1"),
 };
 
-/** Each ask the agent's words reach the person in, with a quote in those words. */
+/** Each place in an ask a quote is a message to pass on: all the agent's words, and the person's. */
 const COPIED: ReadonlyArray<readonly [string, Ask]> = [
 	[
 		"a question's context",
@@ -43,10 +43,6 @@ const COPIED: ReadonlyArray<readonly [string, Ask]> = [
 			thread: [{ author: "agent", message: SAID, at: common.createdAt }],
 		},
 	],
-];
-
-/** Where a quote stays words: a document up for review, a plan, and the person's own words. */
-const NOT_COPIED: ReadonlyArray<readonly [string, Ask]> = [
 	[
 		"a review's document",
 		{
@@ -58,17 +54,12 @@ const NOT_COPIED: ReadonlyArray<readonly [string, Ask]> = [
 		},
 	],
 	[
-		"a plan",
+		"an update's part",
 		{
 			...agent,
-			id: "p",
-			kind: "review",
-			plan: true,
-			...stamped("person-1", undefined, "person-1", true),
-			prompt: {
-				title: "Plan: the key",
-				content: [{ type: "markdown", text: `# Plan\n\n${SAID}` }],
-			},
+			id: "up",
+			kind: "update",
+			prompt: { title: "Waiting on the key", content: [{ type: "markdown", text: SAID }] },
 		},
 	],
 	[
@@ -90,6 +81,24 @@ const NOT_COPIED: ReadonlyArray<readonly [string, Ask]> = [
 	],
 ];
 
+/** Where a quote stays words: a plan, whose quotes are part of what it hands Claude Code. */
+const NOT_COPIED: ReadonlyArray<readonly [string, Ask]> = [
+	[
+		"a plan",
+		{
+			...agent,
+			id: "p",
+			kind: "review",
+			plan: true,
+			...stamped("person-1", undefined, "person-1", true),
+			prompt: {
+				title: "Plan: the key",
+				content: [{ type: "markdown", text: `# Plan\n\n${SAID}` }],
+			},
+		},
+	],
+];
+
 beforeEach(() => {
 	vi.stubGlobal("fetch", async () => Response.json({}));
 });
@@ -106,7 +115,7 @@ const show = (ask: Ask) =>
 		</Host>,
 	);
 
-describe("a quote in what an agent says", () => {
+describe("a quote in an ask's words", () => {
 	it.each(COPIED)("in %s is a message, with Copy, which copies it", async (_, ask) => {
 		const user = userEvent.setup();
 		show(ask);

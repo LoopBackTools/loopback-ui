@@ -594,13 +594,9 @@ describe("an update's diagram", () => {
 		await waitFor(() => expect(drafted(ask)).toHaveLength(1));
 		expect(drafted(ask)[0]?.on).toEqual({ block: 1, region: "retrier" });
 
-		await user.click(screen.getByRole("button", { name: "Source" }));
-		const line = await waitFor(() => numbered(3), PARSED);
-		fireEvent.mouseDown(line);
-		await user.keyboard("On the third line.");
-		await user.click(screen.getByRole("button", { name: "Comment" }));
-		await waitFor(() => expect(drafted(ask)).toHaveLength(2));
-		expect(drafted(ask)[1]?.on).toEqual({ block: 1, lines: { start: 3, end: 3 } });
+		// Its source's lines take notes in diagram mode, as a review's do: its figure has Edit, not Source.
+		expect(screen.getAllByRole("button", { name: /^Edit/ }).length).toBeGreaterThan(0);
+		expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
 	}, 30_000);
 });
 

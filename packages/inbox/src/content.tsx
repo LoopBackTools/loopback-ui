@@ -574,6 +574,38 @@ const QUOTES_COPIED = new Map(
 	),
 );
 
+/**
+ * A fenced block that names Mermaid drawn as the diagram it is, with Source on its figure opening its
+ * source read only, as an update's diagram has; any other fence is code, as ever.
+ */
+const fencedDiagram: Components["pre"] = ({ node }) => {
+	const code = fencedOf(node);
+	const language = fenceLanguage(node);
+
+	return language === "mermaid" ? (
+		<Diagram block={{ type: "diagram", syntax: "mermaid", source: code }} withSource />
+	) : (
+		<PlainCode code={code} language={language} />
+	);
+};
+
+/** Each set of elements words are drawn with, beside the same with their Mermaid fences drawn. */
+const DIAGRAMS_DRAWN = new WeakMap<Components, Components>();
+
+/** `components` with a Mermaid fence drawn as a diagram, made once for each set. */
+const drawingDiagrams = (components: Components): Components => {
+	const made = DIAGRAMS_DRAWN.get(components);
+
+	if (made !== undefined) {
+		return made;
+	}
+
+	const drawing: Components = { ...components, pre: fencedDiagram };
+	DIAGRAMS_DRAWN.set(components, drawing);
+
+	return drawing;
+};
+
 const NO_MARKS: ReadonlyArray<Mark> = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
@@ -590,8 +622,9 @@ const CHECKING = [checking];
  * with `planMarkdown`: an HTML comment in it draws as nothing, the heading its title was taken from
  * is left out, and each link keeps the href its URL transform leaves, exactly as `hiddenLines`
  * measures; its fenced code wraps, so none of it scrolls out of view. With `copyQuotes`, each quote
- * is a message to pass on, with Copy, as in an action's steps: an agent's reply, an update's body, a
- * question's context. In an ask opened from search, the words it looked for are bold (`useHits`), outside
+ * is a message to pass on, with Copy, as in an action's steps: anywhere but a plan's. With
+ * `diagrams`, a fence naming Mermaid is drawn as a diagram, its source read only behind Source, as an
+ * update's diagram is: a question's context, which has no parts to hold one. In an ask opened from search, the words it looked for are bold (`useHits`), outside
  * code, as a last step `planMarkdown` never takes. Last of all, and always, each character that
  * draws nothing, in its words or its inline code, is marked by its code point (`markingUnseen`).
  */
@@ -604,6 +637,7 @@ export function Prose({
 	live = false,
 	plan,
 	copyQuotes = false,
+	diagrams = false,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
@@ -623,6 +657,8 @@ export function Prose({
 	readonly plan?: { readonly title: string } | undefined;
 	/** Whether each quote in it is a message to pass on, with Copy (never in a plan's). */
 	readonly copyQuotes?: boolean;
+	/** Whether a fence naming Mermaid is drawn as a diagram, with Source, rather than as code. */
+	readonly diagrams?: boolean;
 }) {
 	// What the parse depends on: the text, the words its comments quote, whether it is steps, whether
 	// its checklists are live, and whether its quotes are to copy. A comment being written, a tick, or anything else the person
@@ -680,18 +716,20 @@ export function Prose({
 						? markdownComponents
 						: markedComponents;
 
+		const quoting = (copyQuotes ? QUOTES_COPIED.get(components) : undefined) ?? components;
+
 		return (
 			<Markdown
 				remarkPlugins={pipeline?.remarkPlugins ?? REMARK}
 				urlTransform={keepingUploads(pipeline?.urlTransform ?? defaultUrlTransform)}
 				{...(pipeline === undefined ? {} : { remarkRehypeOptions: pipeline.remarkRehypeOptions })}
 				rehypePlugins={pipeline === undefined ? rehype : [...pipeline.rehypePlugins, ...rehype]}
-				components={(copyQuotes ? QUOTES_COPIED.get(components) : undefined) ?? components}
+				components={diagrams ? drawingDiagrams(quoting) : quoting}
 			>
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted, steps, checklists, title, looked, copyQuotes]);
+	}, [text, quoted, steps, checklists, title, looked, copyQuotes, diagrams]);
 
 	return (
 		<div className={`loopback-markdown ${title === undefined ? "" : "loopback-plan"} ${className}`}>
@@ -851,12 +889,14 @@ const NO_HOOKS: BlockHooks = {};
 
 /**
  * One block of what an agent put up for review. `hooks` are a review's comments on it, where the
- * person can comment.
+ * person can comment. Its markdown's quotes are messages to pass on, with Copy, as in all an agent's
+ * words, but in a plan's.
  */
 export function BlockView({
 	block,
 	hooks = NO_HOOKS,
 	plan,
+	live = false,
 	withSource = false,
 	onEdit,
 }: {
@@ -864,6 +904,8 @@ export function BlockView({
 	readonly hooks?: BlockHooks;
 	/** Whether its markdown is a plan's, and the plan's title (`Prose`'s `plan`). */
 	readonly plan?: { readonly title: string } | undefined;
+	/** Whether its markdown's task lists are live checklists (`Prose`'s `live`): an open update's. */
+	readonly live?: boolean;
 	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
 	readonly withSource?: boolean;
 	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
@@ -893,7 +935,14 @@ export function BlockView({
 	switch (block.type) {
 		case "markdown":
 			return block.filename === undefined ? (
-				<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
+				<Prose
+					text={block.text}
+					className={BODY}
+					plan={plan}
+					live={live}
+					copyQuotes={plan === undefined}
+					{...quoted}
+				/>
 			) : (
 				// A file's document, as A48-0 sets a plan: under a rule, 24 above its first line, or a
 				// plan's on a phone 20, as DDL-0 sets it. The file is named to a screen reader, not on screen.
@@ -904,7 +953,14 @@ export function BlockView({
 					<hr
 						className={`${plan === undefined ? "mb-2" : "mb-1.5 md:mb-2"} border-0 border-t border-(--loopback-rule,var(--color-kumo-hairline))`}
 					/>
-					<Prose text={block.text} className={BODY} plan={plan} {...quoted} />
+					<Prose
+						text={block.text}
+						className={BODY}
+						plan={plan}
+						live={live}
+						copyQuotes={plan === undefined}
+						{...quoted}
+					/>
 				</section>
 			);
 		case "code":

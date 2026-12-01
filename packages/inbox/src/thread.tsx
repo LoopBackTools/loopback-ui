@@ -203,7 +203,7 @@ function PersonSaid({
 				<span className="font-normal text-kumo-subtle">· {age(at, now)}</span>
 			</p>
 			{changed !== undefined && open ? <DiagramsDiff changed={changed} id={diff} /> : null}
-			{body === undefined ? null : <Prose text={body} className={SAID} />}
+			{body === undefined ? null : <Prose text={body} className={SAID} copyQuotes />}
 		</div>
 	);
 }
