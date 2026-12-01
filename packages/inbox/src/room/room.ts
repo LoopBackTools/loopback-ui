@@ -1,0 +1,305 @@
+import type {
+	AskRef,
+	ClientFrame,
+	LoopbackApi,
+	Peer,
+	RoomConnection,
+	RoomState,
+	ServerFrame,
+	SourceAt,
+} from "@loopbacktools/client";
+
+/**
+ * A thread's room: one connection a thread, which each part of it the room speaks of registers on,
+ * a diagram's working document or an app, and which the thread's presence reads. It knows nothing of
+ * any part. It opens as the first part registers and closes as the last leaves, so a thread no part
+ * registers on opens none; a part that leaves as another registers, as a new turn's view takes the
+ * last one's place, keeps it open. Each hello names every part that has a document, where its `at`
+ * says as the hello goes out; each admission admits every part and attaches it again; and each frame
+ * that names an `at` goes to the part whose key is that `at`'s version and block, whatever its type.
+ */
+
+/** Which part of a thread a frame is for: a block of a version, as a frame's `at` names it. */
+export interface PartKey {
+	readonly version: number;
+	readonly block: number;
+}
+
+/** A part of a thread the room speaks of, as it registers on the thread's room. */
+export interface RoomPart {
+	readonly key: PartKey;
+	/** Where the part's document stands, for a part with one: read as each hello goes out. */
+	at?(): SourceAt;
+	/** The room admitted this tab: `client` is the connection's id, a new one each time; `you` the person. */
+	admitted?(client: string, you: string): void;
+	/**
+	 * Sends through `send` from now: called after each `admitted`, once the function the last call
+	 * answered has been called.
+	 */
+	attach?(send: (frame: ClientFrame) => void): () => void;
+	/** A frame whose `at` names this part's key. */
+	receive(frame: ServerFrame): void;
+}
+
+/** What each part of a thread, and its presence, has of the thread's room. */
+export interface Room {
+	/**
+	 * Registers `part` until the function it answers is called, opening the connection if none is
+	 * open. On a connection the room has admitted, the part is admitted and attached at once, and a
+	 * hello names it, so the room catches it up.
+	 */
+	register(part: RoomPart): () => void;
+	/** Sends a frame while the room has admitted the connection, and drops it otherwise. */
+	send(frame: ClientFrame): void;
+	/** Calls `fn` with each frame of type `t` the room sends, until the function it answers is called. */
+	on<T extends ServerFrame["t"]>(
+		t: T,
+		fn: (frame: Extract<ServerFrame, { t: T }>) => void,
+	): () => void;
+	/**
+	 * Calls `fn` with each state the room moves to, until the function it answers is called: the
+	 * connection's, and `connecting` again as a connection opens after the last closed.
+	 */
+	onState(fn: (state: RoomState) => void): () => void;
+	/** Who is in the room, as the connection last heard; no one while none is open. */
+	peers(): ReadonlyArray<Peer>;
+	/** The connection's id while the room has admitted it. */
+	client(): string | undefined;
+	/** Whom the room admitted the connection as, once it has. */
+	you(): string | undefined;
+	/** Where the connection stands: `ended` `closed` while none is open. */
+	state(): RoomState;
+}
+
+/** A thread's room as the view that holds it has it: what its parts have, and when it lets it go. */
+export interface HeldRoom extends Room {
+	/** Holds the room again, as the view holding it is drawn again before its letting go is carried out. */
+	hold(): void;
+	/** Lets the room go, as its thread is no longer drawn: its connection closes unless it is held again. */
+	letGo(): void;
+}
+
+/** Where a room with no connection open stands: as one closed by its caller. */
+const NONE_OPEN: RoomState = { status: "ended", reason: "closed" };
+
+/**
+ * The type of each frame a room sends, as the newest contract has them, every one of which the room
+ * hears, to hand on by its `at`. A client from an older contract knows fewer, and never sends the
+ * others, as it passes over a frame it can't read; one that knows a frame not named here fails the
+ * check in the room's test.
+ */
+export const FRAMES = [
+	"admitted",
+	"peers",
+	"pointer",
+	"select",
+	"edited",
+	"source",
+	"refused",
+	"app-changed",
+	"app-state",
+	"app-presence",
+	"app-result",
+	"app-refused",
+] as const;
+
+/**
+ * Hears each frame of type `t` on `connection`, a type a client from an older contract may not know,
+ * and so never sends.
+ */
+const hearType = (connection: RoomConnection, t: string, fn: (frame: ServerFrame) => void) =>
+	// SAFETY: a frame of a type this client doesn't know never comes, as the client passes over a
+	// frame it can't read, so hearing that type hears nothing.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the client gives no list of the frame types it knows to check against, and one from an older contract knows fewer
+	connection.on(t as ServerFrame["t"], fn);
+
+/** The connection open, and what the room hears on it of its own, to stop hearing as it closes. */
+interface Open {
+	readonly connection: RoomConnection;
+	readonly send: (frame: ClientFrame) => void;
+	readonly heard: ReadonlyArray<() => void>;
+}
+
+/** The room of the thread `thread` names, joined through `client` as its first part registers. */
+export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): HeldRoom => {
+	/** Each part registered, in the order it registered, with how to detach it from its last attach. */
+	const parts = new Map<RoomPart, (() => void) | undefined>();
+	/** What the room's own `on` hears, each with how to stop hearing it on the connection open. */
+	const hearing = new Map<(connection: RoomConnection) => () => void, (() => void) | undefined>();
+	const watching = new Set<(state: RoomState) => void>();
+	let open: Open | undefined;
+	let held = true;
+	let helloDue = false;
+
+	const tell = (state: RoomState) => {
+		for (const watch of watching) {
+			watch(state);
+		}
+	};
+
+	/** Each part's `at`, as they stand now: what a hello names. */
+	const revs = () =>
+		[...parts.keys()].flatMap((part) => (part.at === undefined ? [] : [{ at: part.at() }]));
+
+	/** Admits `part` on the connection open, and attaches it to send on it again. */
+	const join = (part: RoomPart, send: (frame: ClientFrame) => void, id: string, you: string) => {
+		parts.get(part)?.();
+		part.admitted?.(id, you);
+		parts.set(part, part.attach?.(send));
+	};
+
+	/** Hands a frame that names an `at` to each part whose key it names; any other goes to no part. */
+	const route = (frame: ServerFrame) => {
+		const at = "at" in frame ? frame.at : undefined;
+
+		if (at === undefined) {
+			return;
+		}
+
+		for (const part of parts.keys()) {
+			if (part.key.version === at.version && part.key.block === at.block) {
+				part.receive(frame);
+			}
+		}
+	};
+
+	/** Opens a connection, which the room's own `on` and `onState` hear from now. */
+	const start = (): Open => {
+		const connection = client.room(thread, { revs });
+		const send = (frame: ClientFrame) => connection.send(frame);
+
+		const heard = [
+			connection.on("admitted", (frame) => {
+				helloDue = false;
+
+				for (const part of parts.keys()) {
+					join(part, send, frame.client, frame.you);
+				}
+			}),
+			...FRAMES.map((t) => hearType(connection, t, route)),
+			connection.onState(tell),
+		];
+
+		const opened = { connection, send, heard };
+		open = opened;
+
+		for (const hear of hearing.keys()) {
+			hearing.set(hear, hear(connection));
+		}
+
+		tell(connection.state());
+
+		return opened;
+	};
+
+	/** Closes the connection open, and detaches every part still registered from it. */
+	const shut = () => {
+		if (open === undefined) {
+			return;
+		}
+
+		const { connection, heard } = open;
+		open = undefined;
+		helloDue = false;
+		// Closed first, so the room's watchers hear it end.
+		connection.close();
+
+		for (const stop of heard) {
+			stop();
+		}
+
+		for (const [hear, stop] of hearing) {
+			stop?.();
+			hearing.set(hear, undefined);
+		}
+
+		for (const [part, detach] of parts) {
+			detach?.();
+			parts.set(part, undefined);
+		}
+	};
+
+	/**
+	 * Closes the connection once this tick is over if no part is registered then, or the room was let
+	 * go: a view drawn afresh registers its parts as the last one's leave, in the same tick.
+	 */
+	const settleSoon = () => {
+		queueMicrotask(() => {
+			if (parts.size === 0 || !held) {
+				shut();
+			}
+		});
+	};
+
+	/** Says hello once this tick is over, naming every part, unless an admission says it first. */
+	const helloSoon = () => {
+		if (helloDue) {
+			return;
+		}
+
+		helloDue = true;
+
+		queueMicrotask(() => {
+			if (helloDue) {
+				helloDue = false;
+				open?.connection.send({ v: 1, t: "hello", docs: revs() });
+			}
+		});
+	};
+
+	return {
+		register: (part) => {
+			if (parts.has(part)) {
+				return () => {};
+			}
+
+			parts.set(part, undefined);
+			const { connection, send } = open ?? start();
+			const id = connection.client();
+			const you = connection.you();
+
+			if (id !== undefined && you !== undefined) {
+				join(part, send, id, you);
+				helloSoon();
+			}
+
+			return () => {
+				if (!parts.has(part)) {
+					return;
+				}
+
+				parts.get(part)?.();
+				parts.delete(part);
+				settleSoon();
+			};
+		},
+		send: (frame) => open?.connection.send(frame),
+		on: (t, fn) => {
+			const hear = (connection: RoomConnection) => connection.on(t, fn);
+			hearing.set(hear, open === undefined ? undefined : hear(open.connection));
+
+			return () => {
+				hearing.get(hear)?.();
+				hearing.delete(hear);
+			};
+		},
+		onState: (fn) => {
+			watching.add(fn);
+
+			return () => {
+				watching.delete(fn);
+			};
+		},
+		peers: () => open?.connection.peers() ?? [],
+		client: () => open?.connection.client(),
+		you: () => open?.connection.you(),
+		state: () => open?.connection.state() ?? NONE_OPEN,
+		hold: () => {
+			held = true;
+		},
+		letGo: () => {
+			held = false;
+			settleSoon();
+		},
+	};
+};

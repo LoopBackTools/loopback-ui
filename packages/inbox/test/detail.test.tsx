@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { clientName } from "../src/people.tsx";
+import { fakeRooms } from "./fake-room.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const base = {
@@ -633,6 +634,41 @@ describe("moving on", () => {
 		expect(alert).toHaveTextContent("the agent still has nothing");
 		expect(screen.getByRole("textbox")).toHaveValue("Ship it");
 		expect(replied).not.toHaveBeenCalled();
+	});
+});
+
+describe("a thread's room", () => {
+	it("is opened by none of a thread's views until a part of it registers, through a new turn and another thread", async () => {
+		const rooms = fakeRooms();
+
+		const drawn = (ask: Ask) => (
+			<Host reader={READER} room={rooms.room}>
+				<AskDetail ask={ask} />
+			</Host>
+		);
+
+		const view = render(drawn(review));
+		view.rerender(
+			drawn({
+				...review,
+				version: 3,
+				thread: [
+					{
+						author: "human",
+						reply: { outcome: "changes_requested", version: 2, comment: "Shorter." },
+						at: "2026-10-27T10:01:00.000Z",
+					},
+				],
+			}),
+		);
+		view.rerender(drawn(question));
+		await act(
+			() =>
+				new Promise<void>((done) => {
+					setTimeout(done, 0);
+				}),
+		);
+		expect(rooms.opened).toEqual([]);
 	});
 });
 

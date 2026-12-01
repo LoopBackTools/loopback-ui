@@ -78,6 +78,7 @@ export const READER: Whoami = { space: "acme", actor: { id: "person-1" }, creden
  * with its URL as a string, which is what each test's `fetch` takes. With
  * `inbox`, the client's inbox is that stream, as a test moves it, in place of the event socket's.
  * With `signInAgain`, changes the server may refuse for a stale sign-in run through it, as a host's.
+ * With `room`, a thread's room is joined through it, in place of a ticket and a socket.
  */
 export function Host({
 	children,
@@ -85,6 +86,7 @@ export function Host({
 	inbox,
 	reader,
 	signInAgain,
+	room,
 }: {
 	readonly children: ReactNode;
 	readonly navigation?: InboxNavigation;
@@ -92,12 +94,14 @@ export function Host({
 	/** Who `whoami` says is reading, at once; left out, the test's own Loopback is asked. */
 	readonly reader?: Whoami;
 	readonly signInAgain?: SignInAgain;
+	readonly room?: LoopbackApi["room"];
 }) {
 	const [client] = useState(() => {
 		const made = make({ baseUrl: "http://loopback.test", token: "token" });
 		const read = reader === undefined ? made : { ...made, whoami: Effect.succeed(reader) };
+		const joined = room === undefined ? read : { ...read, room };
 
-		return inbox === undefined ? read : { ...read, inbox };
+		return inbox === undefined ? joined : { ...joined, inbox };
 	});
 
 	return (

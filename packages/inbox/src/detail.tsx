@@ -34,6 +34,7 @@ import { UpdateView } from "./kinds/update.tsx";
 import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
 import { useMoves } from "./people.tsx";
+import { ThreadRoom } from "./room/provider.tsx";
 import { FailureContext } from "./send.ts";
 import type { Shown } from "./send.ts";
 
@@ -622,7 +623,9 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 
 	return (
 		<KeepsFocus askAt={askKey(ask)} turn={turn}>
-			<Turn ask={ask} turn={turn} onReplied={onReplied} />
+			<ThreadRoom key={askKey(ask)} thread={ask}>
+				<Turn ask={ask} turn={turn} onReplied={onReplied} />
+			</ThreadRoom>
 		</KeepsFocus>
 	);
 }
