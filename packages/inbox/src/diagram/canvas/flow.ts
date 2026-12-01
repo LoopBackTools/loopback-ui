@@ -2,9 +2,11 @@ import type { DiagramPosition } from "@loopbacktools/client";
 import { MarkerType, Position } from "@xyflow/react";
 import type { Edge, EdgeMarker, Node, NodeHandle } from "@xyflow/react";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
+import { hexOf } from "../presence.tsx";
+import type { Who } from "../room.ts";
 import type { Part } from "../statements.ts";
 import { arrowKey, NO_MARKS } from "./edits.ts";
-import type { Mark, Marks } from "./edits.ts";
+import type { Marked, Marks } from "./edits.ts";
 import { tileOf } from "./icons.ts";
 import type { TileOf } from "./icons.ts";
 import { boxNode, groupNode, rowsOf } from "./layout.ts";
@@ -25,8 +27,8 @@ export type BoxNode = Node<
 		readonly rows: Rows;
 		readonly tile: TileOf | undefined;
 		readonly sides: ReadonlyArray<Side>;
-		/** What the person changed of it since the agent sent it. */
-		readonly mark?: Mark | undefined;
+		/** What was changed of it since the agent sent it, and by whom. */
+		readonly mark?: Marked | undefined;
 	},
 	"box"
 >;
@@ -51,8 +53,8 @@ export type ArrowEdge = Edge<
 		readonly part: Part;
 		readonly label: string | undefined;
 		readonly stroke: Arrow["stroke"];
-		/** What the person changed of it since the agent sent it. */
-		readonly mark?: Mark | undefined;
+		/** What was changed of it since the agent sent it, and by whom. */
+		readonly mark?: Marked | undefined;
 	},
 	"arrow"
 >;
@@ -199,9 +201,9 @@ const headsOf = (type: string, arrow: Arrow): Heads => {
 export const ARROW_GREY = "#6B6B75";
 export const SELECTED_WHITE = "#F5F5F5";
 
-const head = (white: boolean): EdgeMarker => ({
+const head = (color: string): EdgeMarker => ({
 	type: MarkerType.ArrowClosed,
-	color: white ? SELECTED_WHITE : ARROW_GREY,
+	color,
 	width: 22,
 	height: 22,
 	markerUnits: "userSpaceOnUse",
@@ -222,6 +224,21 @@ export const idOfPart = (part: Part): string | undefined => {
 			return arrowEdge(part);
 		default:
 			return undefined;
+	}
+};
+
+/**
+ * Whose added part a screen reader hears: "you added", "Sam Rivera added", or that no one present
+ * changed it.
+ */
+export const addedWords = (who: Who): string => {
+	switch (who.kind) {
+		case "me":
+			return "you added";
+		case "peer":
+			return `${who.name} added`;
+		case "unknown":
+			return "changed before you opened it";
 	}
 };
 
@@ -247,7 +264,7 @@ export interface FlowOptions {
  * names selected. A parent comes before what it holds. An arrow is drawn between the sides of its
  * ends that face each other; one between parts the canvas doesn't draw is left out, and an invisible
  * one (`~~~`) is kept but hidden. A screen reader hears a box with its arrows, and whether the
- * person added it: "webhooks, Worker, 2 arrows out, 1 in, you added" (spec §7.8).
+ * person added it, or who did: "webhooks, Worker, 2 arrows out, 1 in, you added" (spec §7.8).
  */
 export const flowOf = (
 	model: CanvasModel,
@@ -297,7 +314,8 @@ export const flowOf = (
 		const id = arrowEdge(arrow);
 		const on = chosen.has(id);
 		const mark = marks.arrows.get(arrowKey(arrow));
-		const white = on || mark === "added";
+		// The heads name their colour: a plain hex, as the token holds.
+		const color = on ? SELECTED_WHITE : mark?.how === "added" ? hexOf(mark.who) : ARROW_GREY;
 		const heads = headsOf(model.type, arrow);
 		const sides = sidesFor(arrow, from.rect, to.rect, model.direction);
 
@@ -313,7 +331,7 @@ export const flowOf = (
 			ariaLabel: [
 				`${from.name} to ${to.name}`,
 				...(arrow.label === undefined ? [] : [arrow.label]),
-				...(mark === "added" ? ["you added"] : []),
+				...(mark?.how === "added" ? [addedWords(mark.who)] : []),
 			].join(", "),
 			data: {
 				part: { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth },
@@ -324,11 +342,11 @@ export const flowOf = (
 		};
 
 		if (heads.start) {
-			edge.markerStart = head(white);
+			edge.markerStart = head(color);
 		}
 
 		if (heads.end) {
-			edge.markerEnd = head(white);
+			edge.markerEnd = head(color);
 		}
 
 		return [edge];
@@ -444,7 +462,7 @@ export const flowOf = (
 					rows.name || box.id,
 					...(rows.second === undefined ? [] : [rows.second]),
 					...arrowWords(outs.get(box.id) ?? 0, ins.get(box.id) ?? 0),
-					...(mark === "added" ? ["you added"] : []),
+					...(mark?.how === "added" ? [addedWords(mark.who)] : []),
 				].join(", "),
 				data: {
 					part: { kind: "box", id: box.id },

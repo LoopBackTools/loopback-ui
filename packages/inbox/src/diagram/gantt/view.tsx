@@ -16,6 +16,8 @@ import { read } from "../mermaid.ts";
 import type { GanttModel, GanttTask } from "../model.ts";
 import { newTaskId, patch } from "../patch.ts";
 import type { GanttEdit } from "../patch.ts";
+import { colorOf, UNKNOWN_WORDS, useWho } from "../presence.tsx";
+import type { Who } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
 import { statementMap, statementsOf } from "../statements.ts";
@@ -142,18 +144,13 @@ const useSent = (sent: string | undefined): GanttModel | undefined => {
 };
 
 /**
- * Whose edit a mark shows. Only the person's own are drawn here, in white; U15 draws another
- * person's in their tone, and a change no one present made in grey, from the same `Author`.
+ * What someone's edits did to a task, added it, or moved or resized its bar, and who made the last
+ * change to its statement: drawn in their colour, the person's white, another's tone, or grey for no
+ * one present.
  */
-type Marked = "me";
-
-const markedBy = (author: Author | undefined): Marked | undefined =>
-	author?.kind === "me" ? "me" : undefined;
-
-/** What the person's edits did to a task: added it, or moved or resized its bar. */
 interface Mark {
 	readonly how: "added" | "changed";
-	readonly by: Marked;
+	readonly author: Author;
 }
 
 /** Mermaid's made-up id for a task that gives none: such a task is known by its name. */
@@ -197,18 +194,25 @@ const marksOf = (
 				? undefined
 				: authors.findLast((run) => run.from < statement.to && run.to > statement.from)?.author;
 
-		const by = markedBy(author);
-
-		if (by !== undefined) {
-			marks.set(task.id, { how: before === undefined ? "added" : "changed", by });
+		if (author !== undefined) {
+			marks.set(task.id, { how: before === undefined ? "added" : "changed", author });
 		}
 	}
 
 	return marks;
 };
 
-/** What a screen reader is told of the person's edit of a task. */
-const MARK_WORDS = { added: "You added it.", changed: "You changed it." } as const;
+/** What a screen reader is told of an edit of a task, and whose it was: "Sam Rivera changed it." */
+const markWords = (how: Mark["how"], by: Who): string => {
+	switch (by.kind) {
+		case "me":
+			return how === "added" ? "You added it." : "You changed it.";
+		case "peer":
+			return `${by.name} ${how} it.`;
+		case "unknown":
+			return `${UNKNOWN_WORDS}.`;
+	}
+};
 
 /** The person's own marks: white (spec §7.9). */
 const WHITE = "var(--loopback-avatar-me)";
@@ -235,17 +239,16 @@ const CHOSEN_RING = "#FFFFFF26";
 
 /**
  * A bar's edges, inside out: `crit`'s red; a hairline on a bar that is neither done nor active; the
- * edit's white; the selection's faint ring.
+ * edit's, in the colour of who changed it (`changed`); the selection's faint ring.
  */
-const edgesOf = (task: GanttTask, mark: Mark | undefined, chosen: boolean): string => {
+const edgesOf = (task: GanttTask, changed: string | undefined, chosen: boolean): string => {
 	const crit = task.tags.includes("crit");
 	const plain = !task.tags.includes("done") && !task.tags.includes("active");
-	const changed = mark?.how === "changed";
 
 	return [
 		crit ? `inset 0 0 0 1.5px ${CRIT}` : plain ? "inset 0 0 0 1px #FFFFFF1F" : "",
-		changed ? `0 0 0 2px ${WHITE}` : "",
-		chosen ? `0 0 0 ${changed ? 5 : 3}px ${CHOSEN_RING}` : "",
+		changed === undefined ? "" : `0 0 0 2px ${changed}`,
+		chosen ? `0 0 0 ${changed === undefined ? 3 : 5}px ${CHOSEN_RING}` : "",
 	]
 		.filter(Boolean)
 		.join(", ");
@@ -402,6 +405,9 @@ export function GanttView({
 	const [hovered, setHovered] = useState<string | null>(null);
 	const [naming, setNaming] = useState<Naming | null>(null);
 	const [said, setSaid] = useState<Said>({ words: "", refused: false });
+
+	// Who each author is in the room: what their marks are drawn in.
+	const who = useWho();
 
 	const [marked, setMarked] = useState<{
 		readonly of: Laid | undefined;
@@ -1051,6 +1057,10 @@ export function GanttView({
 		const { task } = line;
 		const on = chosen.has(task.id);
 		const mark = marks.get(task.id);
+		// Who made the edit, and the colour it is drawn in.
+		const by = mark === undefined ? undefined : who(mark.author);
+		const edited = by === undefined ? undefined : colorOf(by);
+		const changed = mark?.how === "changed" ? edited : undefined;
 		const bar = barOf(task);
 		const after = afterWords(model, task);
 		const draggable = editable && tool === "select";
@@ -1063,7 +1073,7 @@ export function GanttView({
 			task.tags.includes("active") ? "Active." : "",
 			task.tags.includes("crit") ? "Critical." : "",
 			after === undefined ? "" : `${after}.`,
-			mark === undefined ? "" : MARK_WORDS[mark.how],
+			mark === undefined || by === undefined ? "" : markWords(mark.how, by),
 		]
 			.filter(Boolean)
 			.join(" ");
@@ -1077,7 +1087,7 @@ export function GanttView({
 				aria-describedby={status === "" ? undefined : hint}
 				tabIndex={0}
 				data-task={task.id}
-				{...(mark?.how === "added" ? { "data-added": mark.by } : {})}
+				{...(mark?.how === "added" && by !== undefined ? { "data-added": by.kind } : {})}
 				onKeyDown={(event) => onTaskKey(event, task)}
 				onPointerDown={(event) => {
 					if (tool === "select" && event.button === 0) {
@@ -1104,7 +1114,7 @@ export function GanttView({
 					style={{
 						width: names,
 						background: on ? GROUND_ON : GROUND,
-						boxShadow: mark?.how === "added" ? `inset 3px 0 0 ${WHITE}` : undefined,
+						boxShadow: mark?.how === "added" ? `inset 3px 0 0 ${edited}` : undefined,
 					}}
 					onDoubleClick={() => {
 						if (editable) {
@@ -1176,14 +1186,14 @@ export function GanttView({
 						>
 							<span
 								className="absolute -top-2 -left-2 size-4 rotate-45 rounded-[2px] bg-[#BEBEC2]"
-								style={{ boxShadow: edgesOf(task, mark, on) || undefined }}
+								style={{ boxShadow: edgesOf(task, changed, on) || undefined }}
 							/>
 						</span>
 					) : (
 						<span
 							data-bar=""
 							data-tags={task.tags.filter((tag) => tag !== "milestone").join(" ")}
-							{...(mark?.how === "changed" ? { "data-edited": mark.by } : {})}
+							{...(mark?.how === "changed" && by !== undefined ? { "data-edited": by.kind } : {})}
 							aria-hidden
 							onPointerDown={(event) => {
 								if (tool !== "select" || event.button !== 0) {
@@ -1212,7 +1222,7 @@ export function GanttView({
 								left: bar.left,
 								width: bar.width,
 								background: fillOf(task),
-								boxShadow: edgesOf(task, mark, on) || undefined,
+								boxShadow: edgesOf(task, changed, on) || undefined,
 							}}
 						>
 							{draggable ? (

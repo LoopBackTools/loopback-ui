@@ -1,0 +1,1393 @@
+/// <reference types="node" />
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type {
+	Actor,
+	AskRef,
+	Change,
+	Peer,
+	ReviewAsk,
+	RoomOptions,
+	RoomState,
+	ServerFrame,
+	SourceAt,
+	Target,
+} from "@loopbacktools/client";
+import { ApiError } from "@loopbacktools/client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskDetail } from "../src/detail.tsx";
+import { toneColor } from "../src/diagram/presence.tsx";
+import { DiagramRoom } from "../src/diagram/room.ts";
+import { useWorkings, workingDocument } from "../src/diagram/working.ts";
+import type { WorkingDocument } from "../src/diagram/working.ts";
+import { threadRoom } from "../src/room/room.ts";
+import { fakeRooms } from "./fake-room.ts";
+import type { FakeRoom } from "./fake-room.ts";
+import { Host, stamped } from "./host.tsx";
+
+/**
+ * Presence on a diagram's stage (spec §11.6, §7.9): the diagram's working document as a part of the
+ * thread's room, the pointers and selections it sends at the room's rate, and who else is in the
+ * room, where they point and what they change, in their own tone. The room is the fake the room's
+ * own tests drive (`fake-room.ts`), joined through the inbox's thread room as diagram mode opens.
+ */
+
+const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
+
+const at = new Date(Date.now() - 5 * 60_000).toISOString();
+
+/** Long enough for Mermaid to load and read the diagram, and ELK to lay it out. */
+const PARSED = { timeout: 15_000 };
+
+const SLOW = 30_000;
+
+/** Ada in the room, as the room lists her. */
+const ADA_PEER: Peer = {
+	id: "ada",
+	name: "Ada Lovelace",
+	kind: "person",
+	tone: 0,
+	canEdit: true,
+	clients: ["c1"],
+};
+
+/** Sam in the room, in slot 2, from one tab. */
+const SAM: Peer = {
+	id: "sam",
+	name: "Sam Rivera",
+	kind: "person",
+	tone: 2,
+	canEdit: true,
+	clients: ["c-sam"],
+};
+
+/** The agent waiting on the thread: no tone of its own, no cursor. */
+const AGENT: Peer = {
+	id: "agent-1",
+	name: "Claude Code",
+	kind: "agent",
+	tone: 0,
+	canEdit: false,
+	clients: [],
+};
+
+/** Three boxes, each where the source puts it. */
+const PLACED = [
+	"---",
+	"positions:",
+	"  stripe: [0, 0]",
+	"  webhooks: [300, 0]",
+	"  retries: [300, 150]",
+	"---",
+	"flowchart TD",
+	'  stripe["Stripe<br>Outside"] -->|POST| webhooks["webhooks<br>Worker"]',
+	'  webhooks -->|on failure| retries["RETRIES<br>Queue"]',
+].join("\n");
+
+/** A class in a namespace of its own, which it can't be dragged out of: Mermaid refuses an empty one. */
+const NAMESPACED = [
+	"---",
+	"positions:",
+	"  Ledger: [0, 0]",
+	"  Queue: [400, 0]",
+	"---",
+	"classDiagram",
+	"  namespace Billing {",
+	"    class Ledger",
+	"  }",
+	"  class Queue",
+].join("\n");
+
+const SEQUENCE = [
+	"sequenceDiagram",
+	"  participant Stripe",
+	"  participant webhooks",
+	"  participant RETRIES",
+	"  Stripe->>webhooks: POST /webhook",
+	"  webhooks->>RETRIES: send event",
+	"  webhooks-->>Stripe: 200",
+].join("\n");
+
+const GANTT = [
+	"gantt",
+	"  dateFormat YYYY-MM-DD",
+	"  section Build",
+	"  Contract :s1, 2026-12-01, 2d",
+	"  Server :s2, after s1, 3d",
+].join("\n");
+
+const PIE = ["pie title Retries", '  "Applied" : 70', '  "Lost" : 30'].join("\n");
+
+/** A review of one diagram, Ada's own, waiting on her, under an id no other test uses. */
+const review = (id: string, source: string, version = 1): ReviewAsk => ({
+	id,
+	kind: "review",
+	plan: false,
+	version,
+	status: "awaiting_human",
+	waiting: true,
+	project: "billing-api",
+	client: "claude-code 2.0.31",
+	owner: ADA.id,
+	...stamped(ADA.id),
+	raisedBy: ADA,
+	thread: [],
+	createdAt: at,
+	updatedAt: at,
+	prompt: {
+		title: "Webhook retries: proposed architecture",
+		summary: "Failed webhooks go to a queue and retry with backoff.",
+		content: [{ type: "diagram", syntax: "mermaid", source }],
+	},
+});
+
+/** The working document diagram mode shows, as the dock and the reply read it. */
+let working: WorkingDocument | undefined;
+
+function Peek({ ask }: { readonly ask: ReviewAsk }) {
+	const held = useWorkings(ask).get(1);
+
+	useEffect(() => {
+		working = held;
+	}, [held]);
+
+	return null;
+}
+
+/** A value a test has found, or the test's failure saying it hasn't. */
+const found = <T,>(value: T | null | undefined, what = "It"): T => {
+	if (value === null || value === undefined) {
+		throw new Error(`${what} isn't there.`);
+	}
+
+	return value;
+};
+
+const doc = (): WorkingDocument => {
+	if (working === undefined) {
+		throw new Error("No working document yet.");
+	}
+
+	return working;
+};
+
+const REFUSED: RoomState = {
+	status: "ended",
+	reason: "refused",
+	error: new ApiError({ status: 404, code: "not_found", message: "No such thread." }),
+};
+
+/**
+ * The fake rooms, each one the room may also refuse for good (`refuse`), as a ticket refused 404
+ * ends a connection: the fake itself has no way to say so.
+ */
+const refusable = () => {
+	const rooms = fakeRooms();
+	const refusals: Array<() => void> = [];
+
+	const room = (thread: AskRef, options: RoomOptions) => {
+		const fake = rooms.room(thread, options);
+		const watching = new Set<(state: RoomState) => void>();
+		let refused = false;
+
+		refusals.push(() => {
+			refused = true;
+
+			for (const watch of watching) {
+				watch(REFUSED);
+			}
+		});
+
+		return {
+			...fake,
+			state: () => (refused ? REFUSED : fake.state()),
+			onState: (fn: (state: RoomState) => void) => {
+				watching.add(fn);
+				const stop = fake.onState(fn);
+
+				return () => {
+					watching.delete(fn);
+					stop();
+				};
+			},
+		};
+	};
+
+	return { opened: rooms.opened, room, refuse: () => refusals.at(-1)?.() };
+};
+
+type Rooms = ReturnType<typeof refusable>;
+
+beforeEach(() => {
+	vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+	working = undefined;
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	cleanup();
+	Reflect.deleteProperty(Range.prototype, "getClientRects");
+	localStorage.clear();
+	vi.unstubAllGlobals();
+});
+
+const show = (ask: ReviewAsk, rooms: Rooms) =>
+	render(
+		<Host reader={{ space: "acme", actor: ADA, credential: "person" }} room={rooms.room}>
+			<AskDetail ask={ask} />
+			<Peek ask={ask} />
+		</Host>,
+	);
+
+/** The one connection diagram mode opened. */
+const only = (rooms: Rooms): FakeRoom => {
+	expect(rooms.opened).toHaveLength(1);
+	const [open] = rooms.opened;
+
+	if (open === undefined) {
+		throw new Error("No room was opened.");
+	}
+
+	return open;
+};
+
+/** Diagram mode on a canvas source, once it is drawn and its working document is made. */
+const openCanvas = async (id: string, source: string, rooms: Rooms) => {
+	show(review(id, source), rooms);
+	const canvas = await screen.findByRole("application", { name: "A diagram" }, PARSED);
+	await waitFor(() => expect(working).toBeDefined(), PARSED);
+
+	return canvas;
+};
+
+/** Diagram mode on any source, once its working document is made and has registered. */
+const openAny = async (id: string, source: string, rooms: Rooms) => {
+	show(review(id, source), rooms);
+	await waitFor(() => expect(working).toBeDefined(), PARSED);
+	await waitFor(() => expect(rooms.opened).toHaveLength(1), PARSED);
+};
+
+/** The room admits Ada's tab as `client`, with `peers` in the room, at `hz`. */
+const admit = (room: FakeRoom, peers: ReadonlyArray<Peer>, hz = 20, client = "c1") =>
+	act(() => room.admit(client, "ada", peers, hz));
+
+const hear = (room: FakeRoom, frame: ServerFrame) => act(() => room.hear(frame));
+
+/** Where block 1 of the version stands, at `rev`. */
+const atRev = (rev: number, version = 1): SourceAt => ({ block: 1, version, rev });
+
+/** One replacement of `was` by `now` in `source`, at its first place. */
+const replacing = (source: string, was: string, now: string): Change => {
+	const from = source.indexOf(was);
+
+	if (from === -1) {
+		throw new Error(`No ${was} in the source.`);
+	}
+
+	return { from, to: from + was.length, insert: now };
+};
+
+/** Sam's edit, as the room relays it, ordered at `rev`: of block 1 unless `where` says. */
+const samEdited = (
+	rev: number,
+	changes: ReadonlyArray<Change>,
+	says: string,
+	where: SourceAt = atRev(rev),
+): ServerFrame => ({
+	v: 1,
+	t: "edited",
+	at: where,
+	changes,
+	says,
+	by: "sam",
+	client: "c-sam",
+});
+
+/** The edit frames Ada's tab sent. */
+const editsSent = (room: FakeRoom) => room.sent.filter((frame) => frame.t === "edit");
+
+const pointersSent = (room: FakeRoom) => room.sent.filter((frame) => frame.t === "pointer");
+
+const selectsSent = (room: FakeRoom) => room.sent.filter((frame) => frame.t === "select");
+
+/** Ada's own edit, made on the drawing: one step of her history, sent as one frame. */
+const adaEdits = (was: string, now: string, says = "renamed box webhooks") =>
+	act(() => {
+		doc().edit({ changes: [replacing(doc().source(), was, now)], says });
+	});
+
+/** The room orders the edit Ada's tab last sent, as its own. */
+const echo = (room: FakeRoom, rev: number) => {
+	const last = editsSent(room).at(-1);
+
+	if (last?.t !== "edit") {
+		throw new Error("Nothing was sent to echo.");
+	}
+
+	return hear(room, {
+		v: 1,
+		t: "edited",
+		at: atRev(rev, last.at.version),
+		changes: last.changes,
+		says: last.says,
+		by: "ada",
+		client: "c1",
+	});
+};
+
+/** Where a peer's pointer is, as a pointer frame says it. */
+type Pointing =
+	| { readonly gone: true }
+	| {
+			readonly x?: number;
+			readonly y?: number;
+			readonly over?: { readonly target: Target; readonly x: number; readonly y: number };
+			readonly dragging?: boolean;
+	  };
+
+/** A peer's pointer or selection, as the room relays it from `client`. */
+const pointer = (body: Pointing, client = "c-sam", by = "sam"): ServerFrame => ({
+	v: 1,
+	t: "pointer",
+	at: atRev(0),
+	by,
+	client,
+	...body,
+});
+
+const selection = (
+	body: { readonly targets: ReadonlyArray<Target>; readonly caret?: number },
+	client = "c-sam",
+): ServerFrame => ({ v: 1, t: "select", at: atRev(0), by: "sam", client, ...body });
+
+/** Everything the polite live regions say. */
+const announced = () =>
+	[...document.querySelectorAll('[aria-live="polite"]')].map((each) => each.textContent).join("|");
+
+/** Once `ms` have passed, in the room's own time: past its pacing. */
+const past = (ms: number) =>
+	new Promise<void>((done) => {
+		setTimeout(done, ms);
+	});
+
+/** The line under the stage that tells the person of their own edits, once it says anything. */
+const noticeLine = () =>
+	waitFor(() => {
+		const line = document.querySelector<HTMLElement>("[data-notice]");
+		expect(line).not.toBeNull();
+
+		return found(line, "The notice line");
+	}, PARSED);
+
+/** The avatars of who is in the room, if shown. */
+const avatars = () => screen.queryByRole("list", { name: "Who is here" });
+
+/** A box by the start of its name. */
+const box = (canvas: HTMLElement, name: string) =>
+	within(canvas).findByRole("group", { name: new RegExp(`^${name}(,|$)`) }, PARSED);
+
+/** The canvas's view, as React Flow draws it: where canvas pixels are on the screen. */
+const viewport = (canvas: HTMLElement) => {
+	const transform = canvas.querySelector<HTMLElement>(".react-flow__viewport")?.style.transform;
+	const found = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([\d.]+)\)/.exec(transform ?? "");
+
+	return { x: Number(found?.[1] ?? 0), y: Number(found?.[2] ?? 0), zoom: Number(found?.[3] ?? 1) };
+};
+
+/** Where an element is translated to, in its own layer. */
+const translated = (element: Element) => {
+	const found = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(element.getAttribute("style") ?? "");
+
+	return { x: Number(found?.[1]), y: Number(found?.[2]) };
+};
+
+/** A cursor drawn on the canvas, where it is on the screen: canvas pixels through the view. */
+const onScreen = (canvas: HTMLElement, element: Element) => {
+	const view = viewport(canvas);
+	const at = translated(element);
+
+	return { x: at.x * view.zoom + view.x, y: at.y * view.zoom + view.y };
+};
+
+const cursors = () => [...document.querySelectorAll<HTMLElement>("[data-peer-cursor]")];
+
+/** A key pressed with nothing focused, as a tool key is. */
+const press = (key: string, init: Omit<KeyboardEventInit, "key"> = {}) =>
+	fireEvent.keyDown(document.body, { key, ...init });
+
+/**
+ * A mouse event as a browser makes one, its window with it, which React Flow's drag reads. Testing
+ * Library's events can't carry jsdom's window.
+ */
+const mouse = (type: string, init: MouseEventInit) => {
+	const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init });
+	Object.defineProperty(event, "view", { value: window });
+
+	return event;
+};
+
+const spot = (x: number, y: number) => ({ clientX: 100 + x, clientY: 100 + y });
+
+/** A mouse drag of `element` by `by`, past React Flow's threshold. */
+const dragBy = (element: Element, by: { readonly x: number; readonly y: number }) => {
+	fireEvent(element, mouse("mousedown", spot(0, 0)));
+	fireEvent(element, mouse("mousemove", spot(9, 9)));
+	fireEvent(element, mouse("mousemove", spot(9 + by.x, 9 + by.y)));
+	fireEvent(element, mouse("mouseup", spot(9 + by.x, 9 + by.y)));
+};
+
+/** An element's box, as a browser would lay it out: jsdom lays nothing out. */
+const laidOut = (element: Element, rect: { x: number; y: number; width: number; height: number }) =>
+	vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+		...rect,
+		left: rect.x,
+		top: rect.y,
+		right: rect.x + rect.width,
+		bottom: rect.y + rect.height,
+		toJSON: () => rect,
+	});
+
+describe("the diagram's working document as a part of the thread's room", () => {
+	it(
+		"opens the thread's room, and names the document in each hello where it stands then",
+		async () => {
+			const rooms = refusable();
+			const ask = review("p-hello", PLACED);
+			show(ask, rooms);
+			await waitFor(() => expect(working).toBeDefined(), PARSED);
+			const room = only(rooms);
+			expect(room.thread).toEqual({ id: ask.id, owner: ask.owner });
+
+			admit(room, [ADA_PEER]);
+			expect(room.hellos).toEqual([[{ at: atRev(0) }]]);
+
+			hear(room, samEdited(1, [replacing(PLACED, "Outside", "External")], "renamed box Stripe"));
+			expect(doc().rev()).toBe(1);
+			act(() => room.drop());
+			admit(room, [ADA_PEER], 20, "c2");
+			expect(room.hellos.at(-1)).toEqual([{ at: atRev(1) }]);
+		},
+		SLOW,
+	);
+
+	it(
+		"admits the document on each admission, then attaches it to send again",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-attach", PLACED, rooms);
+			const room = only(rooms);
+
+			// Made before the room admits the tab: held, then sent on the admission.
+			adaEdits("Worker", "Edge worker");
+			expect(editsSent(room)).toEqual([]);
+			admit(room, [ADA_PEER]);
+			expect(editsSent(room)).toHaveLength(1);
+
+			// The room never answered it on that connection: the next one sends it again.
+			act(() => room.drop());
+			admit(room, [ADA_PEER], 20, "c2");
+			expect(editsSent(room)).toHaveLength(2);
+			expect(editsSent(room)[1]).toEqual(editsSent(room)[0]);
+		},
+		SLOW,
+	);
+
+	it(
+		"takes the frames whose `at` names its block, and none that name another",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-route", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			hear(
+				room,
+				samEdited(1, [replacing(PLACED, "Outside", "External")], "renamed box Stripe", {
+					block: 2,
+					version: 1,
+					rev: 1,
+				}),
+			);
+			expect(doc().source()).toBe(PLACED);
+
+			hear(room, samEdited(1, [replacing(PLACED, "Outside", "External")], "renamed box Stripe"));
+			expect(doc().source()).toContain("Stripe<br>External");
+
+			const replaced = PLACED.replace("Queue", "Queue · 2s");
+			hear(room, { v: 1, t: "source", at: atRev(4), source: replaced });
+			expect(doc().source()).toBe(replaced);
+			expect(doc().rev()).toBe(4);
+		},
+		SLOW,
+	);
+
+	it(
+		"hands a refusal that names no document to the one whose edit is in flight",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-refused", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER]);
+			adaEdits("Worker", "Edge worker");
+			expect(editsSent(room)).toHaveLength(1);
+
+			hear(room, { v: 1, t: "refused", reason: "too-large" });
+			expect(doc().source()).toBe(PLACED);
+			expect(await noticeLine()).toHaveTextContent(
+				"That edit makes the diagram larger than a reply can hold.",
+			);
+		},
+		SLOW,
+	);
+
+	it(
+		"registers the next round's document on the same connection, which says hello for it",
+		async () => {
+			const rooms = refusable();
+			const first = review("p-round", PLACED);
+			const view = show(first, rooms);
+			await waitFor(() => expect(working).toBeDefined(), PARSED);
+			const room = only(rooms);
+			admit(room, [ADA_PEER]);
+
+			const next = review("p-round", PLACED.replace("Queue", "Queue · 2s"), 2);
+			view.rerender(
+				<Host reader={{ space: "acme", actor: ADA, credential: "person" }} room={rooms.room}>
+					<AskDetail ask={next} />
+					<Peek ask={next} />
+				</Host>,
+			);
+
+			await waitFor(() => expect(working?.version).toBe(2), PARSED);
+			await waitFor(
+				() => expect(room.sent).toContainEqual({ v: 1, t: "hello", docs: [{ at: atRev(0, 2) }] }),
+				PARSED,
+			);
+			expect(rooms.opened).toHaveLength(1);
+			expect(room.closed()).toBe(false);
+		},
+		SLOW,
+	);
+});
+
+describe("what the tab sends of where the person points and what they select", () => {
+	it(
+		"sends at most `hz` pointer frames a second, the latest last, and never holds an edit back",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-pace", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM], 20);
+			const pane = canvas.querySelector(".react-flow__pane") ?? canvas;
+
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+			// 200 moves in one second, 5 ms apart.
+			for (let move = 0; move < 200; move += 1) {
+				if (move > 0) {
+					vi.advanceTimersByTime(5);
+				}
+
+				fireEvent.pointerMove(pane, { clientX: 100 + move, clientY: 200, pointerId: 1 });
+			}
+
+			expect(pointersSent(room).length).toBeGreaterThan(10);
+			expect(pointersSent(room).length).toBeLessThanOrEqual(20);
+
+			// The latest is sent once its turn comes, in canvas pixels.
+			vi.advanceTimersByTime(50);
+			const view = viewport(canvas);
+			const last = pointersSent(room).at(-1);
+			expect(last).toMatchObject({
+				at: atRev(0),
+				x: (100 + 199 - view.x) / view.zoom,
+				y: (200 - view.y) / view.zoom,
+			});
+			expect(last).not.toHaveProperty("saying");
+
+			// Edits are never paced: each goes as the room answers the last, at once.
+			for (const [rev, word] of ["One", "Two", "Three", "Four", "Five"].entries()) {
+				adaEdits(rev === 0 ? "Worker" : (["One", "Two", "Three", "Four"][rev - 1] ?? ""), word);
+				expect(editsSent(room)).toHaveLength(rev + 1);
+				echo(room, rev + 1);
+			}
+		},
+		SLOW,
+	);
+
+	it(
+		"paces at the rate each admission names",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-rate", PLACED, rooms);
+			const room = only(rooms);
+			const pane = canvas.querySelector(".react-flow__pane") ?? canvas;
+			admit(room, [ADA_PEER, SAM], 20);
+			act(() => room.drop());
+			admit(room, [ADA_PEER, SAM], 10, "c2");
+
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+			for (let move = 0; move < 200; move += 1) {
+				if (move > 0) {
+					vi.advanceTimersByTime(5);
+				}
+
+				fireEvent.pointerMove(pane, { clientX: 100 + move, clientY: 200, pointerId: 1 });
+			}
+
+			expect(pointersSent(room).length).toBeGreaterThan(5);
+			expect(pointersSent(room).length).toBeLessThanOrEqual(10);
+		},
+		SLOW,
+	);
+
+	it("paces selections too, the latest only, at most 200 targets each", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const rooms = fakeRooms();
+		const room = threadRoom(rooms, { id: "p-select", owner: "ada" });
+
+		const document = workingDocument({
+			version: 1,
+			block: 1,
+			source: PLACED,
+			parses: async () => true,
+			family: "canvas",
+		});
+
+		const diagram = new DiagramRoom(document);
+		const leave = diagram.join(room);
+		const [open] = rooms.opened;
+		open?.admit("c1", "ada", [ADA_PEER, SAM], 10);
+
+		const many = Array.from({ length: 250 }, (_, index) => ({
+			kind: "box" as const,
+			id: `box_${index}`,
+		}));
+
+		// 100 changes in one second, 10 ms apart.
+		for (let change = 0; change < 100; change += 1) {
+			if (change > 0) {
+				vi.advanceTimersByTime(10);
+			}
+
+			diagram.select(change === 99 ? many : [{ kind: "box", id: `box_${change}` }]);
+		}
+
+		const sent = open?.sent.filter((frame) => frame.t === "select") ?? [];
+		expect(sent.length).toBeLessThanOrEqual(10);
+		vi.advanceTimersByTime(100);
+		const last = open?.sent.filter((frame) => frame.t === "select").at(-1);
+		expect(last).toMatchObject({ t: "select", at: atRev(0) });
+		expect(last?.t === "select" ? last.targets : []).toEqual(many.slice(0, 200));
+
+		// Edits go at once, as the room answers each.
+		for (let edit = 0; edit < 5; edit += 1) {
+			document.edit({
+				changes: [{ from: 0, to: 0, insert: "%% note\n" }],
+				says: "added a note",
+			});
+			const frames = open?.sent.filter((frame) => frame.t === "edit") ?? [];
+			expect(frames).toHaveLength(edit + 1);
+			const frame = frames.at(-1);
+			open?.hear({
+				v: 1,
+				t: "edited",
+				at: atRev(edit + 1),
+				changes: frame?.t === "edit" ? frame.changes : [],
+				says: "added a note",
+				by: "ada",
+				client: "c1",
+			});
+		}
+
+		leave();
+	});
+
+	it(
+		"sends a selection on every change, its targets from the statement map, and the caret while the source has focus",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-select-canvas", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			fireEvent.click(await box(canvas, "RETRIES"));
+			await waitFor(() =>
+				expect(selectsSent(room).at(-1)).toMatchObject({
+					t: "select",
+					targets: [{ kind: "box", id: "retries" }],
+				}),
+			);
+			expect(selectsSent(room).at(-1)).not.toHaveProperty("caret");
+
+			// jsdom measures no text, which the source panel does from its first frame on, to draw
+			// its caret: provided before the panel opens, so no frame measures without it.
+			Object.defineProperty(Range.prototype, "getClientRects", {
+				configurable: true,
+				value: () => [],
+			});
+
+			press("s");
+			const source = await screen.findByRole("textbox", { name: "Mermaid source" }, PARSED);
+
+			fireEvent.focus(source);
+			source.focus();
+			await waitFor(() => expect(selectsSent(room).at(-1)).toHaveProperty("caret"), PARSED);
+		},
+		SLOW,
+	);
+
+	it(
+		"sends the canvas's pointer in canvas pixels, dragging while a box is dragged, and gone as it leaves the stage",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-drag", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const stripe = await box(canvas, "Stripe, Outside");
+
+			fireEvent(stripe, mouse("mousedown", spot(0, 0)));
+			fireEvent(stripe, mouse("mousemove", spot(9, 9)));
+			fireEvent.pointerMove(stripe, { ...spot(20, 20), pointerId: 1 });
+			await waitFor(() => expect(pointersSent(room).at(-1)).toMatchObject({ dragging: true }));
+			fireEvent(stripe, mouse("mouseup", spot(20, 20)));
+
+			// Past the pacing, the pointer as it is now: no longer dragging.
+			await past(60);
+			fireEvent.pointerMove(stripe, { ...spot(30, 30), pointerId: 1 });
+			await waitFor(() => {
+				const last = pointersSent(room).at(-1);
+				expect(last).toHaveProperty("x");
+				expect(last).not.toHaveProperty("dragging");
+			});
+
+			await past(60);
+			const stage = document.querySelector("[data-presence-stage]");
+			expect(stage).not.toBeNull();
+			fireEvent.pointerLeave(stage ?? canvas);
+			await waitFor(() => expect(pointersSent(room).at(-1)).toMatchObject({ gone: true }));
+		},
+		SLOW,
+	);
+
+	it(
+		"sends where the pointer is over a sequence's row, as a fraction of its box",
+		async () => {
+			const rooms = refusable();
+			await openAny("p-over", SEQUENCE, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const row = await screen.findByRole("group", { name: /send event/ }, PARSED);
+			laidOut(row, { x: 100, y: 200, width: 400, height: 48 });
+
+			fireEvent.pointerMove(row, { clientX: 200, clientY: 212, pointerId: 1 });
+			await waitFor(() =>
+				expect(pointersSent(room).at(-1)).toMatchObject({
+					over: { target: { kind: "row", nth: 1 }, x: 0.25, y: 0.25 },
+				}),
+			);
+		},
+		SLOW,
+	);
+});
+
+describe("who is in the room", () => {
+	it(
+		"shows the avatars only while another person is in the room: the person, then each other in their tone, then the agent",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-avatars", PLACED, rooms);
+			const room = only(rooms);
+
+			admit(room, [ADA_PEER, AGENT]);
+			expect(avatars()).toBeNull();
+
+			hear(room, { v: 1, t: "peers", peers: [ADA_PEER, SAM, AGENT] });
+
+			const list = await waitFor(() => {
+				const shown = avatars();
+				expect(shown).not.toBeNull();
+
+				return found(shown, "The avatars");
+			});
+
+			const people = within(list).getAllByRole("img");
+			expect(people.map((each) => each.getAttribute("aria-label"))).toEqual([
+				"Ada Lovelace",
+				"Sam Rivera",
+				"Claude Code",
+			]);
+			expect(people.map((each) => each.getAttribute("title"))).toEqual([
+				"Ada Lovelace",
+				"Sam Rivera",
+				"Claude Code",
+			]);
+			expect(people[0]).toHaveTextContent("AL");
+			expect(people[1]).toHaveTextContent("SR");
+			expect(people[1]?.getAttribute("style")).toContain("--loopback-tone-2");
+			expect(people[0]?.getAttribute("style") ?? "").not.toContain("--loopback-tone");
+
+			// At the stage's top right, 12 left of the rail and 12 from the top.
+			const placed = list.closest("[data-avatars]");
+			expect(placed).toHaveClass("top-3", "right-[84px]");
+			expect(list.closest("[data-phone-bar]")).toBeNull();
+
+			hear(room, { v: 1, t: "peers", peers: [ADA_PEER, AGENT] });
+			await waitFor(() => expect(avatars()).toBeNull());
+		},
+		SLOW,
+	);
+
+	it(
+		"puts the avatars in the phone's bar",
+		async () => {
+			vi.stubGlobal("matchMedia", (query: string) => ({
+				matches: false,
+				media: query,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+			}));
+
+			const rooms = refusable();
+			await openAny("p-phone", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM, AGENT]);
+			const list = await screen.findByRole("list", { name: "Who is here" }, PARSED);
+			expect(list.closest("[data-phone-bar]")).not.toBeNull();
+		},
+		SLOW,
+	);
+});
+
+describe("where the others point and what they select", () => {
+	it(
+		"draws a peer's cursor at the same canvas pixels under any pan and zoom, named in full, until it is gone",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-cursor", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			hear(room, pointer({ x: 120, y: 40 }));
+			const [cursor] = cursors();
+			expect(cursor).toBeDefined();
+			expect(within(found(cursor, "Sam's cursor")).getByText("Sam Rivera")).toBeVisible();
+			expect(cursor?.getAttribute("style")).toContain("transition");
+			const pill = within(found(cursor, "Sam's cursor")).getByText("Sam Rivera");
+			expect(pill.getAttribute("style")).toContain("--loopback-tone-2");
+			expect(pill).toHaveClass("text-[14px]", "font-semibold", "text-[#0A0A0A]", "rounded-md");
+
+			const before = viewport(canvas);
+			expect(onScreen(canvas, found(cursor, "Sam's cursor"))).toEqual({
+				x: 120 * before.zoom + before.x,
+				y: 40 * before.zoom + before.y,
+			});
+
+			// Zoomed in, the cursor is still on the same canvas pixels.
+			press("=", { metaKey: true });
+			await waitFor(() => expect(viewport(canvas).zoom).not.toBe(before.zoom));
+			const after = viewport(canvas);
+			const [moved] = cursors();
+			expect(onScreen(canvas, found(moved, "Sam's cursor"))).toEqual({
+				x: 120 * after.zoom + after.x,
+				y: 40 * after.zoom + after.y,
+			});
+
+			hear(room, pointer({ gone: true }));
+			expect(cursors()).toEqual([]);
+
+			// Back again, then gone with Sam.
+			hear(room, pointer({ x: 10, y: 10 }));
+			expect(cursors()).toHaveLength(1);
+			hear(room, { v: 1, t: "peers", peers: [ADA_PEER] });
+			expect(cursors()).toEqual([]);
+		},
+		SLOW,
+	);
+
+	it(
+		"draws two tabs of one person as two cursors in one tone",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-tabs", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, { ...SAM, clients: ["c-sam", "c-sam-2"] }]);
+
+			hear(room, pointer({ x: 10, y: 10 }));
+			hear(room, pointer({ x: 300, y: 200 }, "c-sam-2"));
+			const drawn = cursors();
+			expect(drawn).toHaveLength(2);
+
+			for (const each of drawn) {
+				expect(within(each).getByText("Sam Rivera").getAttribute("style")).toContain(
+					"--loopback-tone-2",
+				);
+			}
+
+			// Ada's own other tab is not another person.
+			hear(room, pointer({ x: 50, y: 50 }, "c-ada-2", "ada"));
+			expect(cursors()).toHaveLength(2);
+		},
+		SLOW,
+	);
+
+	it(
+		"rings a peer's selection in their tone, and draws their drag as ghosts offset by the pointer's travel",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-ghost", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			hear(room, selection({ targets: [{ kind: "box", id: "webhooks" }] }));
+			const ring = document.querySelector<HTMLElement>('[data-peer-ring="box:webhooks"]');
+			expect(ring).not.toBeNull();
+			expect(translated(found(ring, "Sam's ring"))).toEqual({ x: 300, y: 0 });
+			expect(ring?.getAttribute("style")).toContain("--loopback-tone-2");
+			expect(ring?.getAttribute("style")).toContain("1.5px");
+
+			hear(room, pointer({ x: 400, y: 30 }));
+			expect(document.querySelector("[data-peer-ghost]")).toBeNull();
+			hear(room, pointer({ x: 440, y: 60, dragging: true }));
+			hear(room, pointer({ x: 460, y: 90, dragging: true }));
+			const ghost = document.querySelector<HTMLElement>('[data-peer-ghost="box:webhooks"]');
+			expect(ghost).not.toBeNull();
+			expect(translated(found(ghost, "Sam's ghost"))).toEqual({ x: 360, y: 60 });
+			expect(ghost).toHaveClass("opacity-50");
+			expect(ghost?.getAttribute("style")).toContain("--loopback-tone-2");
+
+			// Dropped: the ghosts go, the edit lands as an edit.
+			hear(room, pointer({ x: 460, y: 90 }));
+			expect(document.querySelector("[data-peer-ghost]")).toBeNull();
+		},
+		SLOW,
+	);
+
+	it(
+		"draws a peer's caret in the source panel, in their tone",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-caret", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			press("s");
+			await screen.findByRole("textbox", { name: "Mermaid source" }, PARSED);
+
+			hear(room, selection({ targets: [], caret: PLACED.indexOf("flowchart") }));
+
+			const caret = await waitFor(() => {
+				const drawn = document.querySelector<HTMLElement>(".cm-content [data-peer-caret]");
+				expect(drawn).not.toBeNull();
+
+				return found(drawn, "Sam's caret");
+			});
+
+			expect(caret.getAttribute("title")).toBe("Sam Rivera");
+			expect(caret.getAttribute("style")).toContain("--loopback-tone-2");
+		},
+		SLOW,
+	);
+
+	it(
+		"draws a peer's cursor over a sequence's row at the fraction of its box",
+		async () => {
+			const rooms = refusable();
+			await openAny("p-over-drawn", SEQUENCE, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const row = await screen.findByRole("group", { name: /send event/ }, PARSED);
+			laidOut(row, { x: 100, y: 200, width: 400, height: 48 });
+
+			hear(room, pointer({ over: { target: { kind: "row", nth: 1 }, x: 0.5, y: 0.5 } }));
+			const [cursor] = cursors();
+			expect(cursor).toBeDefined();
+			expect(translated(found(cursor, "Sam's cursor"))).toEqual({ x: 300, y: 224 });
+			expect(within(found(cursor, "Sam's cursor")).getByText("Sam Rivera")).toBeVisible();
+
+			hear(room, selection({ targets: [{ kind: "row", nth: 1 }] }));
+			const ring = document.querySelector<HTMLElement>('[data-peer-ring="row:1"]');
+			expect(ring?.getAttribute("style")).toContain("--loopback-tone-2");
+		},
+		SLOW,
+	);
+});
+
+describe("what the others change, in their tone", () => {
+	it(
+		"marks a peer's added box in their tone, named in full, and says what they did",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-added", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			hear(
+				room,
+				samEdited(
+					1,
+					[
+						{
+							from: PLACED.length,
+							to: PLACED.length,
+							insert: '\n  retries --> alert["Alert on-call"]',
+						},
+					],
+					"added box Alert on-call",
+				),
+			);
+
+			const added = await box(canvas, "Alert on-call");
+			expect(added).toHaveAccessibleName(/, Sam Rivera added$/);
+			const badge = within(added).getByText("Sam Rivera added");
+			expect(badge.getAttribute("style")).toContain("--loopback-tone-2");
+			await waitFor(() => expect(announced()).toContain("Sam Rivera added box Alert on-call"));
+
+			// Its arrow in their tone too.
+			const arrow = canvas.querySelector<SVGPathElement>(
+				String.raw`[data-id="arrow:[\"retries\",\"alert\",0]"] path.react-flow__edge-path`,
+			);
+
+			expect(arrow?.getAttribute("style")).toContain("--loopback-tone-2");
+		},
+		SLOW,
+	);
+
+	it(
+		"marks a change no one present made in grey, saying it was changed before the person opened it",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-unknown", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER]);
+
+			hear(room, {
+				v: 1,
+				t: "source",
+				at: atRev(3),
+				source: `${PLACED}\n  retries --> alert["Alert on-call"]`,
+			});
+
+			const added = await box(canvas, "Alert on-call");
+			expect(added).toHaveAccessibleName(/, changed before you opened it$/);
+			expect(within(added).queryByText(/added$/)).toBeNull();
+			expect(added.querySelector('[title="Changed before you opened it"]')).not.toBeNull();
+		},
+		SLOW,
+	);
+
+	it(
+		"edges a peer's moved row in their tone, and says the move in their whole name",
+		async () => {
+			const rooms = refusable();
+			await openAny("p-row", SEQUENCE, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const line = "\n  webhooks-->>Stripe: 200";
+			const first = SEQUENCE.indexOf("  Stripe->>webhooks");
+
+			hear(
+				room,
+				samEdited(
+					1,
+					[
+						{ from: first, to: first, insert: "  webhooks-->>Stripe: 200\n" },
+						{ from: SEQUENCE.indexOf(line), to: SEQUENCE.length, insert: "" },
+					],
+					"moved row 3 to row 1",
+				),
+			);
+
+			await waitFor(() => expect(announced()).toContain("Sam Rivera moved row 3 to row 1"));
+
+			const row = await screen.findByRole(
+				"group",
+				{ name: /^webhooks to Stripe, 200, row 1/ },
+				PARSED,
+			);
+
+			await waitFor(() => expect(row).toHaveAttribute("data-mark", "peer"));
+			const edge = row.querySelector<HTMLElement>("[data-edge]");
+			expect(edge?.getAttribute("style")).toContain("--loopback-tone-2");
+		},
+		SLOW,
+	);
+
+	it(
+		"edges a peer's resized bar in their tone",
+		async () => {
+			const rooms = refusable();
+			await openAny("p-bar", GANTT, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			await screen.findByRole("group", { name: /^Contract, / }, PARSED);
+
+			hear(room, samEdited(1, [replacing(GANTT, "2d", "4d")], "resized bar Contract"));
+
+			const bar = await waitFor(() => {
+				const drawn = document.querySelector<HTMLElement>('[data-task="s1"] [data-bar]');
+				expect(drawn).toHaveAttribute("data-edited", "peer");
+
+				return found(drawn, "Contract's bar");
+			}, PARSED);
+
+			expect(bar.getAttribute("style")).toContain("--loopback-tone-2");
+		},
+		SLOW,
+	);
+
+	it(
+		"edges a peer's changed cell in their tone",
+		async () => {
+			const rooms = refusable();
+			await openAny("p-cell", PIE, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			await screen.findByRole("table", { name: "Numbers" }, PARSED);
+
+			hear(room, samEdited(1, [replacing(PIE, "70", "80")], "changed Applied to 80"));
+			const cell = await screen.findByLabelText("Value, Applied", {}, PARSED);
+			await waitFor(() => expect(cell).toHaveAttribute("data-edit", "peer"), PARSED);
+			expect(cell).toHaveClass("border-(--loopback-tone-2,#2dd4bf)");
+		},
+		SLOW,
+	);
+
+	it(
+		"edges a peer's source lines in their tone",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-lines", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			press("s");
+			await screen.findByRole("textbox", { name: "Mermaid source" }, PARSED);
+
+			hear(
+				room,
+				samEdited(1, [replacing(PLACED, "on failure", "on error")], "relabelled an arrow"),
+			);
+			await waitFor(() => {
+				const edge = document.querySelector('.cm-authors [data-line="9"]');
+				expect(edge).toHaveClass("bg-(--loopback-tone-2,#2dd4bf)");
+			});
+		},
+		SLOW,
+	);
+});
+
+describe("what the person is told of their own edits", () => {
+	it(
+		"says whose change to a line came first, and that the person's there was undone",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-dropped", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			adaEdits("Worker", "Edge worker");
+
+			hear(room, samEdited(1, [replacing(PLACED, "Outside", "External")], "renamed box Stripe"));
+			const words = "Sam Rivera changed line 8 first. Your edit there was undone.";
+			expect(await noticeLine()).toHaveTextContent(words);
+			expect(announced()).toContain(words);
+		},
+		SLOW,
+	);
+
+	it(
+		"says an Undo clashed with whose change",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-clashed", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			adaEdits("on failure", "on error", "relabelled an arrow");
+			echo(room, 1);
+			const now = doc().source();
+			hear(room, samEdited(2, [replacing(now, "RETRIES", "Retries")], "renamed box RETRIES"));
+
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			expect(await noticeLine()).toHaveTextContent("Undo clashed with Sam Rivera's change");
+		},
+		SLOW,
+	);
+
+	it(
+		"says the person's last change may not have reached the others when the room's source passes it",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-lost", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			adaEdits("Worker", "Edge worker");
+
+			hear(room, {
+				v: 1,
+				t: "source",
+				at: atRev(5),
+				source: PLACED.replace("Queue", "Queue · 2s"),
+			});
+			expect(await noticeLine()).toHaveTextContent(
+				"Your last change may not have reached the others. Check the diagram.",
+			);
+		},
+		SLOW,
+	);
+
+	it(
+		"shows why a box dragged went back, in the patch's words, on the same line",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-drop", NAMESPACED, rooms);
+			const before = doc().source();
+			const ledger = await box(canvas, "Ledger");
+
+			dragBy(ledger, { x: 0, y: 400 });
+			expect(await noticeLine()).toHaveTextContent(/would leave its group empty/);
+			expect(doc().source()).toBe(before);
+		},
+		SLOW,
+	);
+});
+
+describe("the room's states", () => {
+	it(
+		"hides every peer's cursor, selection and avatar while it reconnects, and the person keeps editing",
+		async () => {
+			const rooms = refusable();
+			const canvas = await openCanvas("p-connecting", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			hear(room, pointer({ x: 10, y: 10 }));
+			hear(room, selection({ targets: [{ kind: "box", id: "retries" }] }));
+			await waitFor(() => expect(avatars()).not.toBeNull());
+
+			act(() => room.drop());
+			expect(avatars()).toBeNull();
+			expect(cursors()).toEqual([]);
+			expect(document.querySelector("[data-peer-ring]")).toBeNull();
+
+			// Editing stays on.
+			expect(screen.getByRole("button", { name: "Add a box" })).not.toHaveAttribute(
+				"aria-disabled",
+				"true",
+			);
+			adaEdits("Worker", "Edge worker");
+			expect(doc().source()).toContain("Edge worker");
+			expect(
+				await within(canvas).findByRole("group", { name: /^webhooks, Edge worker/ }, PARSED),
+			).toBeVisible();
+
+			admit(room, [ADA_PEER, SAM], 20, "c2");
+			await waitFor(() => expect(avatars()).not.toBeNull());
+		},
+		SLOW,
+	);
+
+	it(
+		"turns the stage read only once the room has finished, and says a change left unsent may not have reached the others",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-finished", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			adaEdits("Worker", "Edge worker");
+
+			act(() => room.finish());
+			const add = screen.getByRole("button", { name: "Add a box" });
+			await waitFor(() => expect(add).toHaveAttribute("aria-disabled", "true"));
+			expect(add).toHaveAccessibleDescription("This thread is closed");
+			expect(await noticeLine()).toHaveTextContent(
+				"Your last change may not have reached the others. Check the diagram.",
+			);
+		},
+		SLOW,
+	);
+
+	it(
+		"turns the stage read only once the room refuses the person for good, with no words of its own",
+		async () => {
+			const rooms = refusable();
+			await openCanvas("p-refused-for-good", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			act(() => rooms.refuse());
+			const add = screen.getByRole("button", { name: "Add a box" });
+			await waitFor(() => expect(add).toHaveAttribute("aria-disabled", "true"));
+			expect(avatars()).toBeNull();
+			expect(screen.queryByText(/may not have reached/)).toBeNull();
+		},
+		SLOW,
+	);
+
+	it(
+		"closes the connection as the person leaves diagram mode",
+		async () => {
+			const rooms = refusable();
+			const view = show(review("p-leave", PLACED), rooms);
+			await waitFor(() => expect(working).toBeDefined(), PARSED);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			view.unmount();
+			await waitFor(() => expect(room.closed()).toBe(true));
+		},
+		SLOW,
+	);
+});
+
+/** The room's tones, by slot, as spec §7.9 gives them. */
+const SPEC = [
+	"#4DA3FF",
+	"#F472B6",
+	"#2DD4BF",
+	"#A78BFA",
+	"#A3E635",
+	"#E879F9",
+	"#FACC15",
+	"#67E8F9",
+];
+
+/** A mode block's declarations, by name. */
+const tokensOf = (block: string): ReadonlyMap<string, string> =>
+	new Map(
+		[...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [
+			name ?? "",
+			(value ?? "").trim().toUpperCase(),
+		]),
+	);
+
+describe("the room's tones", () => {
+	it("maps each slot to its own tone, the same in both modes, never the waiting orange, the person's white, danger's red or done's green", async () => {
+		const css = await readFile(join(import.meta.dirname, "../../app/styles.css"), "utf8");
+		const light = /:root,\s*:root\[data-mode="light"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+		const dark = /:root\[data-mode="dark"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+		for (const block of [light, dark]) {
+			const tokens = tokensOf(block);
+
+			const kept = [
+				"--loopback-waiting",
+				"--loopback-avatar-me",
+				"--loopback-danger",
+				"--loopback-done",
+			];
+
+			for (const [slot, hex] of SPEC.entries()) {
+				expect(tokens.get(`--loopback-tone-${slot}`)).toBe(hex);
+				expect(kept.map((name) => tokens.get(name))).not.toContain(hex);
+			}
+		}
+
+		for (const [slot, hex] of SPEC.entries()) {
+			expect(toneColor(slot)).toBe(`var(--loopback-tone-${slot}, ${hex})`);
+			expect(toneColor(slot)).not.toMatch(/waiting|avatar-me|danger|done/);
+		}
+
+		// A slot past the palette wraps round it.
+		expect(toneColor(8)).toBe(toneColor(0));
+	});
+});

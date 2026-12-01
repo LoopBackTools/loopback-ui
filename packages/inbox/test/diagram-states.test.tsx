@@ -19,6 +19,7 @@ import type { Walled } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
+import { fakeRooms } from "./fake-room.ts";
 import { Host, noAudience, stamped } from "./host.tsx";
 
 /** The sources Mermaid is asked to draw, in order. */
@@ -202,9 +203,8 @@ const space = (open: Array<Ask>): InboxClient => {
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
-		room: () => {
-			throw new Error("Not in this test.");
-		},
+		// A room that never admits the tab, as one out of reach.
+		room: fakeRooms().room,
 		events: Stream.empty,
 		inbox: Stream.make(state).pipe(Stream.concat(Stream.never)),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),

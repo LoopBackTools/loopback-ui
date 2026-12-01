@@ -1,5 +1,6 @@
 import { EdgeLabelRenderer, getBezierPath } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
+import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
 import { ARROW_GREY, SELECTED_WHITE } from "./flow.ts";
 import { PartChrome } from "./toolbar.tsx";
@@ -7,7 +8,10 @@ import { PartChrome } from "./toolbar.tsx";
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
 const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
 
-/** An arrow the person added: white, 1.75px (spec §7.9), or wider where Mermaid's stroke is thick. */
+/**
+ * An added arrow: in the colour of who added it, the person's white or another's tone, 1.75px (spec
+ * §7.9), or wider where Mermaid's stroke is thick.
+ */
 const ADDED_WIDTH = 1.75;
 const DOTTED = "6 4";
 
@@ -23,9 +27,10 @@ const OVER_ALL = 1001;
 /**
  * An arrow (spec §7.9): a bezier from side to side, `#6B6B75` at 1.5px, dashed 6/4 where Mermaid's
  * stroke is dotted and 2.5px where it is thick, white once selected, its heads closed. Its label sits
- * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge. One the person added is
- * white at 1.75px; a label they changed has a white edge. Its toolbar and editor float over and
- * under its label.
+ * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge. One added is drawn at
+ * 1.75px in the colour of who added it, the person's white or another person's tone; a changed
+ * label's edge is in the colour of who changed it. Its toolbar and editor float over and under its
+ * label.
  */
 export function ArrowView({
 	id,
@@ -52,7 +57,8 @@ export function ArrowView({
 	const stroke = data?.stroke ?? "normal";
 	const label = data?.label;
 	const mark = data?.mark;
-	const added = mark === "added";
+	const added = mark?.how === "added";
+	const marked = mark === undefined ? undefined : colorOf(mark.who);
 
 	return (
 		<>
@@ -64,7 +70,7 @@ export function ArrowView({
 				markerStart={markerStart}
 				markerEnd={markerEnd}
 				style={{
-					stroke: selected === true || added ? SELECTED_WHITE : ARROW_GREY,
+					stroke: selected === true ? SELECTED_WHITE : added ? marked : ARROW_GREY,
 					strokeWidth: added ? Math.max(ADDED_WIDTH, WIDTHS[stroke]) : WIDTHS[stroke],
 					strokeDasharray: stroke === "dotted" ? DOTTED : "none",
 				}}
@@ -79,12 +85,11 @@ export function ArrowView({
 			<EdgeLabelRenderer>
 				{label === undefined ? null : (
 					<span
-						className={`absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body) ${
-							mark === undefined ? "border-[#FFFFFF1F]" : "border-[#F5F5F5]"
-						}`}
+						className="absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body)"
 						style={{
 							transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
 							zIndex: OVER_ALL,
+							borderColor: marked ?? "#FFFFFF1F",
 						}}
 					>
 						{label}

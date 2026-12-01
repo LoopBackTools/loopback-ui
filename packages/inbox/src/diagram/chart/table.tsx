@@ -5,6 +5,8 @@ import type { FocusEvent, KeyboardEvent } from "react";
 import { MERMAID } from "../mermaid.ts";
 import type { ChartModel } from "../model.ts";
 import type { ChartEdit } from "../patch.ts";
+import { toneBorder, toneFill, UNKNOWN_WORDS, useWho } from "../presence.tsx";
+import type { Who } from "../room.ts";
 import type { Author } from "../working.ts";
 
 /**
@@ -537,24 +539,31 @@ export interface Marks {
 
 export const NO_MARKS: Marks = { added: new Map(), cells: new Map(), range: null };
 
-/** What a change before the person opened the diagram says, edged in grey (spec §7.9). */
-const UNKNOWN_WORDS = "Changed before you opened it";
-
 /**
- * A changed cell's edge by who changed it: the person's white, a change no one present made grey.
- * Another person's edit has no edge of its own yet: their tone comes with the room's presence.
+ * A changed cell's edge by who changed it (spec §7.9): the person's white, another person's tone, a
+ * change no one present made grey, titled as such.
  */
-const EDGES: Readonly<Record<Author["kind"], string | null>> = {
-	me: "border-(--loopback-avatar-me)",
-	unknown: "border-[#a1a1a6]",
-	peer: null,
+const edgeBy = (by: Who): string => {
+	switch (by.kind) {
+		case "me":
+			return "border-(--loopback-avatar-me)";
+		case "peer":
+			return toneBorder(by.tone);
+		case "unknown":
+			return "border-[#a1a1a6]";
+	}
 };
 
-/** An added row's edge on its left, by who added it, as `EDGES` colours a cell's. */
-const ROW_EDGES: Readonly<Record<Author["kind"], string | null>> = {
-	me: "bg-(--loopback-avatar-me)",
-	unknown: "bg-[#a1a1a6]",
-	peer: null,
+/** An added row's edge on its left, by who added it, as `edgeBy` colours a cell's. */
+const rowEdgeBy = (by: Who): string => {
+	switch (by.kind) {
+		case "me":
+			return "bg-(--loopback-avatar-me)";
+		case "peer":
+			return toneFill(by.tone);
+		case "unknown":
+			return "bg-[#a1a1a6]";
+	}
 };
 
 /** The colours Mermaid draws an xychart's series in, by their order (`MERMAID`'s palette). */
@@ -610,15 +619,13 @@ const NAME =
  * A field's edge: a refusal, the person's or someone else's edit, focus, or the hairline. A `quiet`
  * field (a row's name, what can't be changed) has none until it is focused.
  */
-const edgeOf = (author: Author | undefined, invalid: boolean, quiet: boolean): string => {
+const edgeOf = (by: Who | undefined, invalid: boolean, quiet: boolean): string => {
 	if (invalid) {
 		return "border-(--loopback-danger,#ff6b5e)";
 	}
 
-	const edited = author === undefined ? null : EDGES[author.kind];
-
-	if (edited !== null) {
-		return edited;
+	if (by !== undefined) {
+		return edgeBy(by);
 	}
 
 	return quiet
@@ -686,6 +693,8 @@ interface Adding {
 }
 
 export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: ChartTableProps) {
+	// Who each author is in the room: what their marks are drawn in.
+	const who = useWho();
 	const columns = columnsOf(model);
 	const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
 	const [said, setSaid] = useState<Said | null>(null);
@@ -950,10 +959,11 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		const fresh = isAdding(row);
 		const fixed = column.fixed === true || (fresh && model.type === "packet" && column.key === 0);
 		const author = fresh ? undefined : marks.cells.get(row)?.get(column.key);
+		const by = author === undefined ? undefined : who(author);
 		const invalid = said?.id === id;
 		const shown = shownOf(row, column.key);
 		const readOnly = !editable || fixed;
-		const edge = edgeOf(author, invalid, column.key === "label" || fixed);
+		const edge = edgeOf(by, invalid, column.key === "label" || fixed);
 		const look = column.key === "label" ? NAME : column.kind === "number" ? NUMBER : WORDS;
 		const bound = column.bound;
 		const describedBy = invalid ? status : stopped === null ? undefined : why;
@@ -982,12 +992,12 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 				) : null}
 				<input
 					data-cell={id}
-					{...(author === undefined ? {} : { "data-edit": author.kind })}
+					{...(by === undefined ? {} : { "data-edit": by.kind })}
 					aria-label={`${column.title}, ${name}`}
 					{...(invalid ? { "aria-invalid": true } : {})}
 					{...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
 					title={
-						author?.kind === "unknown" ? UNKNOWN_WORDS : column.key === "label" ? shown : undefined
+						by?.kind === "unknown" ? UNKNOWN_WORDS : column.key === "label" ? shown : undefined
 					}
 					type={column.kind === "number" ? "number" : "text"}
 					inputMode={
@@ -1061,8 +1071,9 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 	const rowOf = (row: number) => {
 		const fresh = isAdding(row);
 		const name = fresh ? NEW_ROW : rowName(model, row);
-		const added = fresh ? undefined : marks.added.get(row);
-		const edge = added === undefined ? null : ROW_EDGES[added.kind];
+		const author = fresh ? undefined : marks.added.get(row);
+		const added = author === undefined ? undefined : who(author);
+		const edge = added === undefined ? null : rowEdgeBy(added);
 
 		return (
 			<div
@@ -1094,7 +1105,8 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 		const typed = range ?? { min: String(shown.min), max: String(shown.max) };
 		const invalid = said?.id === "range";
-		const edge = edgeOf(marks.range ?? undefined, invalid, false);
+		const rangeBy = marks.range === null ? undefined : who(marks.range);
+		const edge = edgeOf(rangeBy, invalid, false);
 
 		const write = async () => {
 			if (range === null) {
@@ -1127,7 +1139,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		const field = (end: "min" | "max", name: string) => (
 			<input
 				aria-label={name}
-				{...(marks.range === null ? {} : { "data-edit": marks.range.kind })}
+				{...(rangeBy === undefined ? {} : { "data-edit": rangeBy.kind })}
 				{...(invalid ? { "aria-invalid": true, "aria-describedby": status } : {})}
 				type="number"
 				inputMode="decimal"

@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { InboxProvider, NavigationContext } from "../src/context.tsx";
 import type { InboxNavigation, SignInAgain } from "../src/context.tsx";
+import { fakeRooms } from "./fake-room.ts";
 
 /**
  * What a test's own client answers of the lists' further pages and of groups and sharing: no page
@@ -78,7 +79,8 @@ export const READER: Whoami = { space: "acme", actor: { id: "person-1" }, creden
  * with its URL as a string, which is what each test's `fetch` takes. With
  * `inbox`, the client's inbox is that stream, as a test moves it, in place of the event socket's.
  * With `signInAgain`, changes the server may refuse for a stale sign-in run through it, as a host's.
- * With `room`, a thread's room is joined through it, in place of a ticket and a socket.
+ * With `room`, a thread's room is joined through it, in place of a ticket and a socket; without, a
+ * thread's room never admits the tab, as one out of reach, and no socket is opened.
  */
 export function Host({
 	children,
@@ -99,7 +101,7 @@ export function Host({
 	const [client] = useState(() => {
 		const made = make({ baseUrl: "http://loopback.test", token: "token" });
 		const read = reader === undefined ? made : { ...made, whoami: Effect.succeed(reader) };
-		const joined = room === undefined ? read : { ...read, room };
+		const joined = { ...read, room: room ?? fakeRooms().room };
 
 		return inbox === undefined ? joined : { ...joined, inbox };
 	});

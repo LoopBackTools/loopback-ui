@@ -45,13 +45,17 @@ import { read } from "../mermaid.ts";
 import type { CanvasModel, Side } from "../model.ts";
 import { groupId, newBoxId } from "../patch.ts";
 import { movePositions } from "../positions.ts";
+import { CanvasPresence, useStageActs, useWho } from "../presence.tsx";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
-import type { Part } from "../statements.ts";
+import { statementMap } from "../statements.ts";
+import type { Part, StatementMap } from "../statements.ts";
+import type { WorkingDocument } from "../working.ts";
 import { ArrowView } from "./arrow.tsx";
 import { BoxView, EndView, FrameView } from "./box.tsx";
 import { PartEditor } from "./editor.tsx";
 import {
+	attributed,
 	boxFields,
 	boxSteps,
 	deleteGroupSteps,
@@ -62,7 +66,9 @@ import {
 	marksOf,
 	middleOf,
 	newBox,
+	NO_MARKS,
 	plainArrow,
+	runsIn,
 	spoken,
 } from "./edits.ts";
 import type { Field, Made, Marks, Step, Values } from "./edits.ts";
@@ -211,9 +217,14 @@ const useCoarse = (): boolean =>
 		() => false,
 	);
 
-/** A diagram's model, where each part of it is drawn, and what the person changed of it. */
+/**
+ * A diagram's source, its model and statement map, where each part of it is drawn, and what was
+ * changed of it since the agent sent it.
+ */
 interface Laid {
+	readonly source: string;
 	readonly model: CanvasModel;
+	readonly map: StatementMap | undefined;
 	readonly placed: Placed;
 	readonly marks: Marks;
 }
@@ -246,7 +257,13 @@ const useLaid = (source: string, sent: string | undefined): Laid | undefined => 
 			const was = sent === undefined || sent === source ? model : await canvasOf(sent);
 
 			return {
+				source,
 				model,
+				// Whose each mark is, by the statements of what it marks.
+				map:
+					sent === undefined || sent === source
+						? undefined
+						: await statementMap(source, model.type),
 				placed: await place(model, diagramPositions(source)),
 				marks: sent === undefined ? marksOf(undefined, model) : marksOf(was, model),
 			};
@@ -272,6 +289,9 @@ const useLaid = (source: string, sent: string | undefined): Laid | undefined => 
 };
 
 const UNMEASURED = { width: 0, height: 0 } as const;
+
+/** Nothing placed: what the others are drawn on before the diagram is. */
+const EMPTY_PLACED: Placed = { boxes: new Map(), groups: new Map(), ends: [] };
 
 /** What the canvas's rail and keys ask of it. */
 export interface CanvasControls {
@@ -304,8 +324,14 @@ export interface CanvasProps {
 	readonly dotted: boolean;
 	/** The working document the person edits on the canvas: none while they can't change it. */
 	readonly working?: WorkingEdits | undefined;
-	/** The agent's source, which what the person changed is drawn against. */
+	/** The agent's source, which what was changed is drawn against. */
 	readonly sent?: string | undefined;
+	/**
+	 * Who changed what of the working source, which each change is drawn in the colour of: the
+	 * person's white, another person's tone, grey for no one present. Without it, every change is
+	 * the person's.
+	 */
+	readonly authors?: Pick<WorkingDocument, "source" | "authors"> | undefined;
 	/** Puts the person back on a tool: Select, once a box is added, a frame grouped or two boxes joined. */
 	readonly onTool?: ((tool: Tool) => void) | undefined;
 	/** Opens the composer for a note on a part; without it, the toolbars have no Comment. */
@@ -336,7 +362,10 @@ export interface WorkingEdits {
  * boxes and frames, drop a box into a group or out of it, join two boxes (from a handle in Select,
  * from anywhere on a box with Connect, or by keys), group what a frame holds (Group) or what is
  * selected (⌘G), and edit a part's words (its toolbar's Edit, Enter, or a click with Text). What
- * they added and changed is drawn in their white, and each edit is said in a polite live region.
+ * they added and changed is drawn in their white, another person's in their tone (`authors`), and
+ * each edit is said in a polite live region. A drag or drop the patch refuses goes back, and the
+ * notice line says why. Where the person points is said to the room in canvas pixels, and the others'
+ * cursors, selections and drags are drawn in the canvas's view (`CanvasPresence`).
  */
 export function Canvas(props: CanvasProps) {
 	return (
@@ -508,11 +537,14 @@ function Flow({
 	dotted,
 	working,
 	sent,
+	authors,
 	onTool,
 	onComment,
 	phone = false,
 }: CanvasProps) {
 	const laid = useLaid(source, sent);
+	const who = useWho();
+	const acts = useStageActs();
 	const coarse = useCoarse();
 	const flow = useReactFlow<CanvasNode, ArrowEdge>();
 	const [stage, setStage] = useState<Size>(UNMEASURED);
@@ -619,12 +651,27 @@ function Flow({
 
 	const covered = editable && tool === "connect";
 
+	// Each mark in the colour of who made the last change to what it marks.
+	const marks = useMemo(
+		() =>
+			laid === undefined
+				? NO_MARKS
+				: attributed(
+						laid.marks,
+						laid.model,
+						laid.map,
+						authors === undefined ? [] : runsIn(authors.authors(), authors.source(), laid.source),
+						who,
+					),
+		[laid, authors, who],
+	);
+
 	const base = useMemo(
 		() =>
 			laid === undefined
 				? undefined
-				: flowOf(laid.model, laid.placed, selected, { marks: laid.marks, covered }),
-		[laid, selected, covered],
+				: flowOf(laid.model, laid.placed, selected, { marks, covered }),
+		[laid, selected, covered, marks],
 	);
 
 	const drawn = useMemo((): Drawn | undefined => {
@@ -806,11 +853,16 @@ function Flow({
 			const remake = (newer: string) => [...movePositions(newer, moved, at)];
 			const made = await run(steps, steps.length === 1 ? { drawn: at, remake } : { drawn: at });
 
+			if ("refused" in made) {
+				// The box goes back, and the notice line says why, in the patch's words.
+				acts.notify(made.refused);
+			}
+
 			if ("refused" in made || made.changes.length === 0) {
 				moveTo(NO_MOVES);
 			}
 		},
-		[positionsNow, run, moveTo],
+		[positionsNow, run, moveTo, acts],
 	);
 
 	// ---------------------------------------------------------------------------------------------
@@ -1172,8 +1224,16 @@ function Flow({
 		[choose],
 	);
 
+	// Whether a box or a frame is being dragged: the room hears the pointer as dragging meanwhile.
+	const dragging = useRef(false);
+
+	const onNodeDragStart = useCallback(() => {
+		dragging.current = true;
+	}, []);
+
 	const onNodeDragStop = useCallback(
 		(_event: MouseEvent | TouchEvent, _node: CanvasNode, nodes: Array<CanvasNode>) => {
+			dragging.current = false;
 			void settle(nodes.map((node) => node.id));
 		},
 		[settle],
@@ -1266,6 +1326,10 @@ function Flow({
 	};
 
 	const onPointerMoveCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		// Where the person points, in canvas pixels, which any pan and zoom of another's agree on.
+		const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+		acts.point(dragging.current ? { x: at.x, y: at.y, dragging: true } : { x: at.x, y: at.y });
+
 		if (pressed.current === undefined) {
 			return;
 		}
@@ -1648,6 +1712,7 @@ function Flow({
 						defaultViewport={first}
 						onNodesChange={onNodesChange}
 						onEdgesChange={onEdgesChange}
+						onNodeDragStart={onNodeDragStart}
 						onNodeDragStop={onNodeDragStop}
 						onConnect={onConnect}
 						onNodeClick={onNodeClick}
@@ -1656,16 +1721,15 @@ function Flow({
 						onEdgeDoubleClick={onEdgeDoubleClick}
 						onMove={onMove}
 					>
-						{draft === null && framing === null ? null : (
-							<ViewportPortal>
-								{framing === null ? null : <Draft rect={framing} />}
-								{draft === null ? null : (
-									<Draft rect={draft.rect} outlined={draft.outlined}>
-										{editor}
-									</Draft>
-								)}
-							</ViewportPortal>
-						)}
+						<ViewportPortal>
+							<CanvasPresence placed={laid?.placed ?? EMPTY_PLACED} />
+							{framing === null ? null : <Draft rect={framing} />}
+							{draft === null ? null : (
+								<Draft rect={draft.rect} outlined={draft.outlined}>
+									{editor}
+								</Draft>
+							)}
+						</ViewportPortal>
 					</ReactFlow>
 				</EditingContext>
 			)}

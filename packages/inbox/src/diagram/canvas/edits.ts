@@ -5,8 +5,11 @@ import { read } from "../mermaid.ts";
 import type { Arrow, Box, CanvasModel, Side } from "../model.ts";
 import { applyChanges, patch } from "../patch.ts";
 import type { CanvasEdit, NewArrow, NewBox } from "../patch.ts";
-import { statementMap } from "../statements.ts";
-import type { StatementMap } from "../statements.ts";
+import type { Who } from "../room.ts";
+import { statementMap, statementsOf } from "../statements.ts";
+import type { Part, StatementMap } from "../statements.ts";
+import { diffOf } from "../working.ts";
+import type { Author } from "../working.ts";
 import type { Placed, Rect } from "./layout.ts";
 
 /**
@@ -285,17 +288,25 @@ export const patchSteps = async (
 export const spoken = (says: string): string =>
 	says === "" ? says : `${says.charAt(0).toUpperCase()}${says.slice(1)}`;
 
-/** What the person changed of a part since the agent sent it: added it, or changed its words. */
+/** What someone changed of a part since the agent sent it: added it, or changed its words. */
 export type Mark = "added" | "changed";
+
+/** A part's mark, and who made the last change to its statements, as the canvas draws it. */
+export interface Marked {
+	readonly how: Mark;
+	readonly who: Who;
+}
 
 export interface Marks {
 	/** Each box by its id. */
-	readonly boxes: ReadonlyMap<string, Mark>;
+	readonly boxes: ReadonlyMap<string, Marked>;
 	/** Each arrow by `arrowKey`. */
-	readonly arrows: ReadonlyMap<string, Mark>;
+	readonly arrows: ReadonlyMap<string, Marked>;
 }
 
 export const NO_MARKS: Marks = { boxes: new Map(), arrows: new Map() };
+
+const ME: Who = { kind: "me" };
 
 /** An arrow by its ends and its place among those between them. */
 export const arrowKey = (arrow: Pick<Arrow, "from" | "to" | "nth">): string =>
@@ -303,7 +314,8 @@ export const arrowKey = (arrow: Pick<Arrow, "from" | "to" | "nth">): string =>
 
 /**
  * What changed of a diagram since the agent sent it (`sent`): each box and arrow added, and each
- * whose words changed, a box's name, second line or lines, an arrow's label.
+ * whose words changed, a box's name, second line or lines, an arrow's label. Each is the person's
+ * until `attributed` says whose it is.
  */
 export const marksOf = (sent: CanvasModel | undefined, now: CanvasModel): Marks => {
 	if (sent === undefined) {
@@ -312,19 +324,19 @@ export const marksOf = (sent: CanvasModel | undefined, now: CanvasModel): Marks 
 
 	const boxes = new Map(sent.boxes.map((box) => [box.id, box]));
 	const arrows = new Map(sent.arrows.map((arrow) => [arrowKey(arrow), arrow]));
-	const marked = { boxes: new Map<string, Mark>(), arrows: new Map<string, Mark>() };
+	const marked = { boxes: new Map<string, Marked>(), arrows: new Map<string, Marked>() };
 
 	for (const box of now.boxes) {
 		const was = boxes.get(box.id);
 
 		if (was === undefined) {
-			marked.boxes.set(box.id, "added");
+			marked.boxes.set(box.id, { how: "added", who: ME });
 		} else if (
 			was.name !== box.name ||
 			was.second !== box.second ||
 			was.lines.join("\n") !== box.lines.join("\n")
 		) {
-			marked.boxes.set(box.id, "changed");
+			marked.boxes.set(box.id, { how: "changed", who: ME });
 		}
 	}
 
@@ -332,13 +344,104 @@ export const marksOf = (sent: CanvasModel | undefined, now: CanvasModel): Marks 
 		const was = arrows.get(arrowKey(arrow));
 
 		if (was === undefined) {
-			marked.arrows.set(arrowKey(arrow), "added");
+			marked.arrows.set(arrowKey(arrow), { how: "added", who: ME });
 		} else if (was.label !== arrow.label) {
-			marked.arrows.set(arrowKey(arrow), "changed");
+			marked.arrows.set(arrowKey(arrow), { how: "changed", who: ME });
 		}
 	}
 
 	return marked;
+};
+
+/** Who changed what of a source: the working document's runs, as offsets into it. */
+export type Runs = ReadonlyArray<{
+	readonly from: number;
+	readonly to: number;
+	readonly author: Author;
+}>;
+
+/** Where several changed a part, another's shows before the person's own (spec §7.9). */
+const RANK: Readonly<Record<Author["kind"], number>> = { me: 0, unknown: 1, peer: 2 };
+
+/**
+ * The working document's runs as offsets into the source drawn: the same where it is the working
+ * source; mapped back to it while typing is drawn only after its pause. A run typing since has taken
+ * away goes.
+ */
+export const runsIn = (runs: Runs, live: string, drawn: string): Runs => {
+	if (live === drawn) {
+		return runs;
+	}
+
+	const back = diffOf(live, drawn);
+
+	return runs.flatMap((run) => {
+		const from = back.mapPos(run.from, 1);
+		const to = back.mapPos(run.to, -1);
+
+		return from < to ? [{ ...run, from, to }] : [];
+	});
+};
+
+/** What joins boxes: a statement of one names its ends too, which are not its own. */
+const joins = (part: Part): boolean => part.kind === "arrow";
+
+/**
+ * Each mark by who made the last change to its part's statements (spec §11.6): a box's own (those
+ * that join nothing, else the first that names it), an arrow's. Who that was is the room's to say
+ * (`who`); a mark none of whose statements a run covers stays as it was.
+ */
+export const attributed = (
+	marks: Marks,
+	model: CanvasModel,
+	map: StatementMap | undefined,
+	runs: Runs,
+	who: (author: Author) => Who,
+): Marks => {
+	if (map === undefined || runs.length === 0) {
+		return marks;
+	}
+
+	const authorOf = (part: Part): Author | undefined => {
+		const all = statementsOf(map, part);
+		const own = joins(part) ? all : all.filter((each) => !each.declares.some(joins));
+		let found: Author | undefined;
+
+		for (const statement of own.length > 0 ? own : all.slice(0, 1)) {
+			for (const run of runs) {
+				if (
+					run.from < statement.to &&
+					run.to > statement.from &&
+					(found === undefined || RANK[run.author.kind] > RANK[found.kind])
+				) {
+					found = run.author;
+				}
+			}
+		}
+
+		return found;
+	};
+
+	const by = (mark: Marked, part: Part): Marked => {
+		const author = authorOf(part);
+
+		return author === undefined ? mark : { how: mark.how, who: who(author) };
+	};
+
+	return {
+		boxes: new Map(
+			[...marks.boxes].map(([id, mark]) => [id, by(mark, { kind: "box", id })] as const),
+		),
+		arrows: new Map(
+			model.arrows.flatMap((arrow) => {
+				const key = arrowKey(arrow);
+				const mark = marks.arrows.get(key);
+				const part: Part = { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth };
+
+				return mark === undefined ? [] : [[key, by(mark, part)] as const];
+			}),
+		),
+	};
 };
 
 const holds = (rect: Rect, point: { readonly x: number; readonly y: number }): boolean =>

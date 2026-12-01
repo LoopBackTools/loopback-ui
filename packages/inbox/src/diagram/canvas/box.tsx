@@ -2,7 +2,9 @@ import { Handle, Position } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Side } from "../model.ts";
-import type { Mark } from "./edits.ts";
+import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
+import type { Who } from "../room.ts";
+import type { Marked } from "./edits.ts";
 import type { BoxNode, EndNode, FrameNode } from "./flow.ts";
 import { COVER, POSITIONS } from "./flow.ts";
 import { GLYPHS, tileFill } from "./icons.ts";
@@ -23,8 +25,9 @@ const SHADOW = "0 4px 14px #00000066";
 const CHOSEN_EDGE = "#FFFFFF99";
 const CHOSEN_RING = "#FFFFFF26";
 
-/** The person's own edits' white (`--loopback-avatar-me`): an added or changed box's edge (spec §7.9). */
-const MINE = "#F5F5F5";
+/** The faint ring round an added box, in the colour of who added it: the person's white at 15%. */
+const ringOf = (who: Who): string =>
+	who.kind === "me" ? CHOSEN_RING : `color-mix(in srgb, ${colorOf(who)} 15%, transparent)`;
 
 const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
 
@@ -74,13 +77,21 @@ function Rings({
 }
 
 /**
- * The "You added" badge at an added box's bottom left (spec §7.3, d1): 14px, 600, `#0A0A0A` on the
- * person's white, 22 high, over the box's lower edge.
+ * The badge at an added box's bottom left (spec §7.3, d1, §11.6): "You added" on the person's white,
+ * or "Sam Rivera added", in another person's whole name, on their tone; 14px, 600, `#0A0A0A`, 22
+ * high, over the box's lower edge. A box no one present added has none: its grey edge says so.
  */
-function Added() {
+function Added({ who }: { readonly who: Who }) {
+	if (who.kind === "unknown") {
+		return null;
+	}
+
 	return (
-		<span className="pointer-events-none absolute -bottom-[11px] left-3 z-[1] h-[22px] rounded-md bg-[#F5F5F5] px-1.5 text-[14px] leading-[22px] font-semibold whitespace-nowrap text-[#0A0A0A]">
-			You added
+		<span
+			className="pointer-events-none absolute -bottom-[11px] left-3 z-[1] h-[22px] rounded-md px-1.5 text-[14px] leading-[22px] font-semibold whitespace-nowrap text-[#0A0A0A]"
+			style={{ backgroundColor: who.kind === "me" ? "#F5F5F5" : colorOf(who) }}
+		>
+			{who.kind === "me" ? "You added" : `${who.name} added`}
 		</span>
 	);
 }
@@ -109,18 +120,24 @@ function Outline({
 }: {
 	readonly outline: string;
 	readonly chosen: boolean;
-	/** The person's own edit of it: an added box's white edge and ring, a changed one's white edge. */
-	readonly mark: Mark | undefined;
+	/**
+	 * Who changed it, and how: an added box's edge and ring and a changed one's edge, in the person's
+	 * white, another person's tone, or grey for no one present.
+	 */
+	readonly mark: Marked | undefined;
 	readonly children: ReactNode;
 }) {
 	const polygon = POLYGONS.get(outline);
-	const edge = mark === undefined ? (chosen ? CHOSEN_EDGE : HAIRLINE) : MINE;
+	const edge = mark === undefined ? (chosen ? CHOSEN_EDGE : HAIRLINE) : colorOf(mark.who);
 	const width = mark === undefined ? 1 : 1.5;
-	const ringed = chosen || mark === "added";
+	const added = mark?.how === "added";
+	const ring = mark !== undefined && added ? ringOf(mark.who) : CHOSEN_RING;
+	const ringed = chosen || added;
+	const titled = mark?.who.kind === "unknown" ? { title: UNKNOWN_WORDS } : {};
 
 	if (polygon !== undefined) {
 		return (
-			<div className="relative h-full w-full">
+			<div className="relative h-full w-full" {...titled}>
 				<svg
 					aria-hidden
 					viewBox="0 0 100 100"
@@ -137,7 +154,7 @@ function Outline({
 					/>
 				</svg>
 				<div className="relative h-full w-full">{children}</div>
-				{mark === "added" ? <Added /> : null}
+				{added ? <Added who={mark.who} /> : null}
 			</div>
 		);
 	}
@@ -146,14 +163,14 @@ function Outline({
 		backgroundColor: FILL,
 		borderRadius: ROUND.has(outline) ? 9999 : 12,
 		boxShadow: ringed
-			? `inset 0 0 0 ${width}px ${edge}, 0 0 0 3px ${CHOSEN_RING}, ${SHADOW}`
+			? `inset 0 0 0 ${width}px ${edge}, 0 0 0 3px ${ring}, ${SHADOW}`
 			: `inset 0 0 0 ${width}px ${edge}, ${SHADOW}`,
 	};
 
 	return (
-		<div className="relative h-full w-full" style={style}>
+		<div className="relative h-full w-full" style={style} {...titled}>
 			{children}
-			{mark === "added" ? <Added /> : null}
+			{added ? <Added who={mark.who} /> : null}
 		</div>
 	);
 }

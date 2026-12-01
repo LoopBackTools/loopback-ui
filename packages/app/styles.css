@@ -59,8 +59,13 @@
  * (`--loopback-avatar`, `--loopback-avatar-text`), the agent on a quiet circle
  * (`--loopback-avatar-agent`); a comment's pin on an image takes its author's colours, edged in
  * `--loopback-pin-me-edge` or `--loopback-pin-edge`. A comment the person is replying on in the
- * Comments column is edged in `--loopback-comment-on-edge`. The card's Side | Inline switch, and the
- * column's Open | Resolved tabs, are `--loopback-switch`, the choice `--loopback-switch-on`. A phone's
+ * Comments column is edged in `--loopback-comment-on-edge`. In a diagram's room, each person has a
+ * tone of their own, a slot from 0 to 7 the room gives them (`--loopback-tone-0` to
+ * `--loopback-tone-7`, the same in both modes, with `#0a0a0a` text on them): their avatar, their
+ * cursor and its name, their selection and their edits are drawn in it, the person's own in white.
+ * No tone is the waiting orange, the person's white, danger's red or done's green. The card's Side |
+ * Inline switch, and the column's Open | Resolved tabs, are `--loopback-switch`, the choice
+ * `--loopback-switch-on`. A phone's
  * sheet of comments rises over a scrim (`--loopback-scrim`), with a handle (`--loopback-handle`) and
  * its own shadow (`--loopback-sheet-shadow`).
  *
@@ -181,6 +186,14 @@
 	--loopback-avatar-me: #0a0a0a;
 	--loopback-avatar-me-text: #ffffff;
 	--loopback-avatar-agent: #0000000f;
+	--loopback-tone-0: #4da3ff;
+	--loopback-tone-1: #f472b6;
+	--loopback-tone-2: #2dd4bf;
+	--loopback-tone-3: #a78bfa;
+	--loopback-tone-4: #a3e635;
+	--loopback-tone-5: #e879f9;
+	--loopback-tone-6: #facc15;
+	--loopback-tone-7: #67e8f9;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #ffffff;
 	--loopback-comment-on-edge: #adadad;
@@ -321,6 +334,14 @@
 	--loopback-avatar-me: #f5f5f5;
 	--loopback-avatar-me-text: #0a0a0a;
 	--loopback-avatar-agent: #ffffff1a;
+	--loopback-tone-0: #4da3ff;
+	--loopback-tone-1: #f472b6;
+	--loopback-tone-2: #2dd4bf;
+	--loopback-tone-3: #a78bfa;
+	--loopback-tone-4: #a3e635;
+	--loopback-tone-5: #e879f9;
+	--loopback-tone-6: #facc15;
+	--loopback-tone-7: #67e8f9;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #1c1d22;
 	--loopback-comment-on-edge: #ffffff40;

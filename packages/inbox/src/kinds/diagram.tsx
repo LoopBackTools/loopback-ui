@@ -6,11 +6,12 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { PointerEvent, RefObject } from "react";
+import type { PointerEvent, ReactNode, RefObject } from "react";
 import { carriedDiagrams, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
@@ -21,15 +22,30 @@ import { ChartStage } from "../diagram/chart/view.tsx";
 import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
+import {
+	ActsContext,
+	Avatars,
+	NoticeLine,
+	PresenceStage,
+	present,
+	SeenContext,
+	toneColor,
+	useNotices,
+	WhoContext,
+} from "../diagram/presence.tsx";
+import type { StageActs } from "../diagram/presence.tsx";
 import { DiagramRail, TOOLS, ZOOM_LEVELS } from "../diagram/rail.tsx";
+import { NOBODY, useDiagramRoom, useSeen, whoOf } from "../diagram/room.ts";
+import type { DiagramRoom, Seen } from "../diagram/room.ts";
 import { Sequence } from "../diagram/sequence/view.tsx";
 import type { Tool, Zoom } from "../diagram/rail.tsx";
 import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
+import type { PeerCaret } from "../diagram/source.tsx";
 import type { Part } from "../diagram/statements.ts";
 import { familyOf } from "../diagram/types.ts";
 import type { Family } from "../diagram/types.ts";
 import { useWorkings } from "../diagram/working.ts";
-import type { WorkingDocument } from "../diagram/working.ts";
+import type { Author, WorkingDocument } from "../diagram/working.ts";
 import { CardHeader } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
@@ -80,11 +96,14 @@ const carriedSource = (ask: ReviewAsk): string | undefined => carriedDiagrams(as
  * Why the person can't change the diagram, as each greyed editing tool says it, or `null` while they
  * can: it is closed; the owner's asks are paused or the workspace walled, as the dock's line says it;
  * the person can't decide it (`permissionsOf(ask, me).decide`), naming its owner as the dock does;
- * or it is the agent's move.
+ * the thread's room ended for good under them, in those same words and none of its own (finished, or
+ * refused for a thread closed, as closed; refused the person, as one who can't decide); or it is the
+ * agent's move.
  */
-const useReadOnly = (ask: ReviewAsk, closed: boolean): string | null => {
+const useReadOnly = (ask: ReviewAsk, closed: boolean, seen: Seen): string | null => {
 	const { decide } = useMoves(ask);
 	const wall = useWallOver(ask);
+	const undecided = `Only ${ownerOf(ask)} and those they let decide can change it`;
 
 	if (closed || ask.status === "closed") {
 		return CLOSED_LINE;
@@ -95,7 +114,11 @@ const useReadOnly = (ask: ReviewAsk, closed: boolean): string | null => {
 	}
 
 	if (!decide) {
-		return `Only ${ownerOf(ask)} and those they let decide can change it`;
+		return undecided;
+	}
+
+	if (seen.ended) {
+		return seen.refused === 403 || seen.refused === 404 ? undecided : CLOSED_LINE;
 	}
 
 	return ask.status === "awaiting_human" ? null : "It's the agent's move";
@@ -424,6 +447,13 @@ function FoldButton({
  * the person's reply carried their edits, the diagram is the source it carried, read only
  * (`carriedSource`): while the move is the agent's, and once an approval closed the review; a review
  * the agent closed shows its last round as sent.
+ *
+ * While it is open, the diagram's working document is a part of the thread's room
+ * (`useDiagramRoom`, spec §11): who else is in the room shows at the stage's top right, or in a
+ * phone's bar (`Avatars`); where they point, what they select and what they drag is drawn in their
+ * tone over the stage (`PresenceStage`, `CanvasPresence`), and every family draws each change in the
+ * colour of who made it (`WhoContext`). What the person is told of their own edits shows on one line
+ * above the dock (`NoticeLine`). A room that ends for good turns the stage read only.
  */
 export function DiagramReviewView({
 	ask,
@@ -453,6 +483,8 @@ export function DiagramReviewView({
  */
 function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
 	const held = useWorkings(ask).get(BLOCK);
+	// A part of the thread's room while diagram mode shows it, whether or not a reply carried it.
+	const diagram = useDiagramRoom(held, { version: ask.version, block: BLOCK });
 	const carried = carriedSource(ask);
 	const working = carried === undefined ? held : undefined;
 	const state = useWorkingState(working);
@@ -467,6 +499,7 @@ function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onRepli
 			onReplied={onReplied}
 			source={source}
 			working={working}
+			diagram={diagram}
 			onUndo={working === undefined || !undoable ? null : () => void working.undo()}
 			onRedo={working === undefined || !redoable ? null : () => void working.redo()}
 		/>
@@ -479,6 +512,7 @@ function Mode({
 	closed,
 	source,
 	working,
+	diagram,
 	onUndo = null,
 	onRedo = null,
 }: {
@@ -492,6 +526,8 @@ function Mode({
 	 * once a reply carried the source shown.
 	 */
 	readonly working?: WorkingDocument | undefined;
+	/** The diagram's part of the thread's room: who else is in it, where they point, what they change. */
+	readonly diagram?: DiagramRoom | undefined;
 	readonly onUndo?: (() => void) | null;
 	readonly onRedo?: (() => void) | null;
 }) {
@@ -500,7 +536,8 @@ function Mode({
 	const { decide } = useMoves(ask);
 	// While it is the agent's move: Dismiss, for a review whose agent has gone.
 	const waitingDock = useWaitingDock(ask, onReplied);
-	const readOnly = useReadOnly(ask, closed !== undefined);
+	const seen = useSeen(diagram);
+	const readOnly = useReadOnly(ask, closed !== undefined, seen);
 	const block = diagramOf(ask);
 	// The family is the type's, which the agent's source says; a closed one's, the source it shows.
 	const typed = useFamily(closed === undefined ? block.source : source);
@@ -524,6 +561,60 @@ function Mode({
 
 	// What is selected, on the drawing or by the caret in a statement.
 	const [selected, setSelected] = useState<ReadonlyArray<Part>>([]);
+	// Where the caret is in the source while the panel has focus: the room hears it with the selection.
+	const [caret, setCaret] = useState<number | undefined>(undefined);
+	const notices = useNotices(diagram, seen);
+	const { known, you, selections, shown } = seen;
+
+	// Who made a change, as every family's marks draw it, by who the tab has seen in the room.
+	const who = useMemo(() => {
+		const basis = { ...NOBODY, you, known };
+
+		return (author: Author) => whoOf(basis, author);
+	}, [you, known]);
+
+	const acts = useMemo(
+		(): StageActs => ({ point: (pointing) => diagram?.point(pointing), notify: notices.notify }),
+		[diagram, notices.notify],
+	);
+
+	// The room hears each change of what is selected, and of the caret while the source has focus.
+	useEffect(() => {
+		diagram?.select(selected, caret);
+	}, [diagram, selected, caret]);
+
+	// A person's room tone, for the edge of the lines they changed: none for no one present.
+	const toneOf = useCallback(
+		(person: string) => {
+			const by = who({ kind: "peer", id: person });
+
+			return by.kind === "peer" ? by.tone : undefined;
+		},
+		[who],
+	);
+
+	// Each peer's caret in the source, while their panel has focus.
+	const carets = useMemo(
+		(): ReadonlyArray<PeerCaret> =>
+			shown
+				? [...selections.values()].flatMap((selection) => {
+						const person = known.get(selection.by);
+
+						return person === undefined || selection.caret === undefined
+							? []
+							: [
+									{
+										key: selection.client,
+										offset: selection.caret,
+										name: person.name,
+										color: toneColor(person.tone),
+									},
+								];
+					})
+				: [],
+		[shown, selections, known],
+	);
+
 	// A phone's card opens folded, to leave the stage the screen.
 	const [folded, setFolded] = useState(!wide);
 	const [zoom, setZoom] = useState(1);
@@ -818,6 +909,7 @@ function Mode({
 			/>
 		) : canvas ? (
 			<Canvas
+				authors={working}
 				source={settled?.good ?? source}
 				caption={block.caption}
 				faded={faded}
@@ -874,17 +966,37 @@ function Mode({
 			settled={settled}
 			selected={selected}
 			onSelect={setSelected}
+			toneOf={toneOf}
+			carets={carets}
+			onCaret={setCaret}
 			onClose={toggleSource}
 			onLeave={() => railBox.current?.querySelector<HTMLElement>('[aria-label="Source"]')?.focus()}
 			place={place}
 		/>
 	);
 
+	// The stage, the others on it, and what the person is told of their own edits.
+	const staged = (
+		<>
+			<PresenceStage family={family}>{drawing}</PresenceStage>
+			<NoticeLine notices={notices} insets={insets} />
+		</>
+	);
+
+	// What every part of diagram mode reads of the room: who changed what, and where to say pointing.
+	const inRoom = (children: ReactNode) => (
+		<WhoContext value={who}>
+			<ActsContext value={acts}>
+				<SeenContext value={seen}>{children}</SeenContext>
+			</ActsContext>
+		</WhoContext>
+	);
+
 	if (wide) {
-		return (
+		return inRoom(
 			<CommentingLayer notes={notes}>
 				<div className="relative flex min-h-0 flex-1">
-					{drawing}
+					{staged}
 					{/*
 					 * 24 from the list's edge, past the canvas's 16 between them, and 24 from the top; 24
 					 * short of the source panel where it is open, else of the rail.
@@ -899,10 +1011,17 @@ function Mode({
 						{title}
 						{opened}
 					</article>
+					{present(seen) ? (
+						// Who is in the room: 12 left of the rail and 12 from the top.
+						<div data-avatars="" className="absolute top-3 right-[84px] z-10">
+							<Avatars seen={seen} />
+						</div>
+					) : null}
 					{sourceOpen ? (
-						// 360 wide, 12 left of the rail, from 12 under the top to 12 above the dock.
+						// 360 wide, 12 left of the rail, from 12 under the top (under the avatars, while they
+						// show) to 12 above the dock.
 						<div
-							className="absolute top-3 right-[84px] z-10 w-[360px]"
+							className={`absolute right-[84px] z-10 w-[360px] ${present(seen) ? "top-16" : "top-3"}`}
 							style={{ bottom: dock === null ? 12 : 28 + dockSize.height + 12 }}
 						>
 							{panel("card")}
@@ -921,14 +1040,14 @@ function Mode({
 						</div>
 					)}
 				</div>
-			</CommentingLayer>
+			</CommentingLayer>,
 		);
 	}
 
-	return (
+	return inRoom(
 		<CommentingLayer notes={notes}>
 			<div className="relative flex min-h-0 flex-1 flex-col">
-				{drawing}
+				{staged}
 				<div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col">
 					<div className="pointer-events-auto px-5">
 						<PhoneBar
@@ -937,6 +1056,7 @@ function Mode({
 									<SharedWith ask={ask} />
 								) : (
 									<>
+										<Avatars seen={seen} />
 										<SnoozeButton ask={ask} />
 										<ShareButton ask={ask} />
 									</>
@@ -975,6 +1095,6 @@ function Mode({
 				</div>
 				{sourceOpen ? panel("sheet") : null}
 			</div>
-		</CommentingLayer>
+		</CommentingLayer>,
 	);
 }

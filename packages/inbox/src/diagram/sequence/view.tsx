@@ -6,6 +6,7 @@ import { read } from "../mermaid.ts";
 import type { SequenceModel } from "../model.ts";
 import { newId, patch } from "../patch.ts";
 import type { SequenceEdit } from "../patch.ts";
+import { colorOf, useWho } from "../presence.tsx";
 import type { Tool } from "../rail.tsx";
 import { statementMap, statementsOf } from "../statements.ts";
 import type { Part, StatementMap } from "../statements.ts";
@@ -30,7 +31,6 @@ import {
 	MINE_WIDTH,
 	movable,
 	RowDrawing,
-	UNKNOWN,
 	UNKNOWN_WORDS,
 	wordsOf,
 } from "./row.tsx";
@@ -153,9 +153,9 @@ const useSentColumns = (sent: string | undefined): ReadonlySet<string> | undefin
  * Who changed a part: the person, another person in the room, or no one present. Where a part holds
  * changes by several, another's shows before the person's own, as the source panel's edges do.
  */
-export type Mark = Author["kind"];
+export type Mark = Author;
 
-const RANK: Readonly<Record<Mark, number>> = { me: 0, unknown: 1, peer: 2 };
+const RANK: Readonly<Record<Author["kind"], number>> = { me: 0, unknown: 1, peer: 2 };
 
 interface Marks {
 	readonly rows: ReadonlyMap<number, Mark>;
@@ -194,9 +194,9 @@ const markIn = (runs: Runs, from: number, to: number): Mark | undefined => {
 		if (
 			run.from < to &&
 			run.to > from &&
-			(found === undefined || RANK[run.author.kind] > RANK[found])
+			(found === undefined || RANK[run.author.kind] > RANK[found.kind])
 		) {
-			found = run.author.kind;
+			found = run.author;
 		}
 	}
 
@@ -219,7 +219,7 @@ const marksOf = (laid: Laid, runs: Runs, sent: ReadonlySet<string> | undefined):
 		for (const statement of statementsOf(laid.map, part)) {
 			const mark = markIn(runs, statement.from, statement.to);
 
-			if (mark !== undefined && (found === undefined || RANK[mark] > RANK[found])) {
+			if (mark !== undefined && (found === undefined || RANK[mark.kind] > RANK[found.kind])) {
 				found = mark;
 			}
 		}
@@ -251,7 +251,7 @@ const marksOf = (laid: Laid, runs: Runs, sent: ReadonlySet<string> | undefined):
 		].flatMap((mark) => (mark === undefined ? [] : [mark]));
 
 		const mark = named.reduce<Mark | undefined>(
-			(found, each) => (found === undefined || RANK[each] > RANK[found] ? each : found),
+			(found, each) => (found === undefined || RANK[each.kind] > RANK[found.kind] ? each : found),
 			undefined,
 		);
 
@@ -431,6 +431,9 @@ export function Sequence({
 			columnElements.current.get(part.id)?.focus();
 		}
 	};
+
+	// Who each author is in the room: what their marks are drawn in.
+	const who = useWho();
 
 	// Who changed what, as of the source drawn: the working source's authors, mapped back to it
 	// while typing is drawn after its pause.
@@ -1153,8 +1156,10 @@ export function Sequence({
 		}
 
 		const chosen = selectedRow === nth;
-		const mark = marks.rows.get(nth);
-		const mine = mark === "me";
+		const author = marks.rows.get(nth);
+		// Who changed it, in their colour: the person's white, another person's tone, grey for no one present.
+		const mark = author === undefined ? undefined : who(author);
+		const mine = mark?.kind === "me";
 		const grip = editable && movable(row);
 		const dragged = drag?.kind === "row" && drag.nth === nth ? drag : null;
 
@@ -1173,7 +1178,7 @@ export function Sequence({
 				aria-label={rowWords(model, nth)}
 				data-row={nth}
 				{...(chosen ? { "data-selected": "" } : {})}
-				{...(mark === undefined ? {} : { "data-mark": mark })}
+				{...(mark === undefined ? {} : { "data-mark": mark.kind })}
 				className={`group/row absolute left-0 outline-none focus-visible:ring-2 focus-visible:ring-(--loopback-avatar-me) focus-visible:ring-inset ${
 					chosen ? "bg-[#ffffff0a]" : "hover:bg-[#ffffff05]"
 				} ${dragged === null ? "" : "z-[3] opacity-80"}`}
@@ -1217,15 +1222,22 @@ export function Sequence({
 					})
 				}
 			>
-				{mark === "me" || mark === "unknown" ? (
+				{mark === undefined ? null : (
 					<span
 						aria-hidden
+						data-edge=""
 						className="absolute top-0 left-0 h-full w-[3px]"
-						style={{ background: mark === "me" ? MINE : UNKNOWN }}
-						{...(mark === "unknown" ? { title: UNKNOWN_WORDS } : {})}
+						style={{ background: colorOf(mark) }}
+						{...(mark.kind === "unknown" ? { title: UNKNOWN_WORDS } : {})}
 					/>
-				) : null}
-				<RowDrawing place={{ ...place, top: 0 }} band={bandOf(nth)} strong={chosen} mine={mine} />
+				)}
+				<RowDrawing
+					place={{ ...place, top: 0 }}
+					band={bandOf(nth)}
+					strong={chosen}
+					mine={mine}
+					tone={mark?.kind === "peer" ? colorOf(mark) : undefined}
+				/>
 				{grip ? (
 					<span
 						data-grip=""
@@ -1284,7 +1296,8 @@ export function Sequence({
 
 	const header = (column: ColumnPlace) => {
 		const chosen = selectedColumn === column.id;
-		const mark = marks.columns.get(column.id);
+		const author = marks.columns.get(column.id);
+		const mark = author === undefined ? undefined : who(author);
 		const dragged = drag?.kind === "column" && drag.id === column.id ? drag : null;
 
 		return (
@@ -1302,7 +1315,8 @@ export function Sequence({
 				aria-label={columnWords(column)}
 				data-column={column.id}
 				{...(chosen ? { "data-selected": "" } : {})}
-				{...(mark === undefined ? {} : { "data-mark": mark })}
+				{...(mark === undefined ? {} : { "data-mark": mark.kind })}
+				{...(mark?.kind === "unknown" ? { title: UNKNOWN_WORDS } : {})}
 				className={`absolute flex flex-col items-center justify-center rounded-[10px] border bg-[#18191d] px-3 outline-none focus-visible:ring-2 focus-visible:ring-(--loopback-avatar-me) ${
 					chosen ? "border-[#ffffff99]" : "border-[#ffffff1f]"
 				} ${editable && tool === "select" ? "cursor-grab active:cursor-grabbing" : ""} ${
@@ -1315,7 +1329,7 @@ export function Sequence({
 					height: layout.header,
 					boxShadow: [
 						"0 4px 14px #00000066",
-						...(mark === "me" ? [`0 0 0 2px ${MINE}`] : []),
+						...(mark === undefined ? [] : [`0 0 0 2px ${colorOf(mark)}`]),
 						...(chosen ? ["0 0 0 5px #ffffff26"] : []),
 					].join(", "),
 					transform: dragged === null ? undefined : `translateX(${dragged.by}px)`,

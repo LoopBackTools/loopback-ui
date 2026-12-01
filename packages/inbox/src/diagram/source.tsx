@@ -28,6 +28,7 @@ import {
 	gutterLineClass,
 	keymap,
 	lineNumbers,
+	WidgetType,
 } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
 import { MAX_ASK_BYTES, MAX_EDIT_INSERT_BYTES } from "@loopbacktools/client";
@@ -632,19 +633,31 @@ const edges = StateField.define<ReadonlyMap<number, Edge>>({
 const RANK: Readonly<Record<Edge["kind"], number>> = { peer: 2, unknown: 1, me: 0 };
 
 /**
+ * Who changed a line, as its edge draws it: a person the room has no tone for is no one present.
+ */
+const edgeOf = (author: Author, toneOf: (person: string) => number | undefined): Edge => {
+	if (author.kind !== "peer") {
+		return { kind: author.kind };
+	}
+
+	const tone = toneOf(author.id);
+
+	return tone === undefined ? { kind: "unknown" } : { kind: "peer", tone };
+};
+
+/**
  * The edge of each changed line, by number: the lines each run of the working document's `authors`
  * covers. A run that starts at a line's end, as a new line put after it does, leaves that line be.
  */
 const edgesOf = (
 	runs: ReadonlyArray<{ readonly from: number; readonly to: number; readonly author: Author }>,
 	doc: Text,
-	toneOf: (person: string) => number,
+	toneOf: (person: string) => number | undefined,
 ): ReadonlyMap<number, Edge> => {
 	const found = new Map<number, Edge>();
 
 	for (const { from, to, author } of runs) {
-		const edge: Edge =
-			author.kind === "peer" ? { kind: "peer", tone: toneOf(author.id) } : { kind: author.kind };
+		const edge = edgeOf(author, toneOf);
 
 		const start = doc.lineAt(Math.min(from, doc.length));
 		const end = doc.lineAt(Math.min(to, doc.length));
@@ -820,11 +833,84 @@ const messageOf = (message: string): string => {
 /** Whether the panel's source can be typed in: a compartment, so a change of move retypes none of it. */
 const EDITING = new Compartment();
 
+/** Another person's caret in the source, while their source panel has focus (spec §11.6). */
+export interface PeerCaret {
+	/** Their connection's id: two tabs of one person are two carets. */
+	readonly key: string;
+	/** An offset into the source, as their tab had it. */
+	readonly offset: number;
+	readonly name: string;
+	/** Their room tone. */
+	readonly color: string;
+}
+
+/** A peer's caret: a bar in their tone, named in full on hover. */
+class CaretWidget extends WidgetType {
+	readonly caret: PeerCaret;
+
+	constructor(caret: PeerCaret) {
+		super();
+		this.caret = caret;
+	}
+
+	override eq(other: WidgetType): boolean {
+		return (
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a widget is this module's own class
+			other instanceof CaretWidget && JSON.stringify(other.caret) === JSON.stringify(this.caret)
+		);
+	}
+
+	override toDOM(): HTMLElement {
+		const bar = document.createElement("span");
+		bar.dataset.peerCaret = this.caret.key;
+		bar.title = this.caret.name;
+		bar.setAttribute("aria-hidden", "true");
+		bar.className = "pointer-events-none relative -mx-px inline-block h-5 align-text-bottom";
+		bar.style.borderLeft = `2px solid ${this.caret.color}`;
+
+		return bar;
+	}
+
+	override ignoreEvent(): boolean {
+		return true;
+	}
+}
+
+const setCarets = StateEffect.define<ReadonlyArray<PeerCaret>>();
+
+/** The others' carets, kept where their text is as the source changes. */
+const peerCarets = StateField.define<DecorationSet>({
+	create: () => Decoration.none,
+	update(value, transaction) {
+		let next = value.map(transaction.changes);
+
+		for (const effect of transaction.effects) {
+			if (effect.is(setCarets)) {
+				const length = transaction.state.doc.length;
+
+				next = Decoration.set(
+					effect.value.map((caret) =>
+						Decoration.widget({ widget: new CaretWidget(caret), side: 1 }).range(
+							Math.max(0, Math.min(caret.offset, length)),
+						),
+					),
+					true,
+				);
+			}
+		}
+
+		return next;
+	},
+	provide: (field) => EditorView.decorations.from(field),
+});
+
 /** What the editor reads of the panel as it is drawn now. */
 interface Now {
 	readonly settled: Settled | undefined;
 	readonly onSelect: (parts: ReadonlyArray<Part>) => void;
-	readonly toneOf: (person: string) => number;
+	readonly toneOf: (person: string) => number | undefined;
+	/** Hears where the caret is while the panel has focus, and `undefined` as it loses it. */
+	readonly onCaret: ((offset: number | undefined) => void) | undefined;
 	readonly onLeave: (() => void) | undefined;
 	/** Whether nothing can be typed: read only, or no working document. */
 	readonly fixed: boolean;
@@ -985,6 +1071,7 @@ const openEditor = (
 				statementLines,
 				errorLine,
 				lineCells,
+				peerCarets,
 				FOLDING,
 				Prec.high(
 					keymap.of([
@@ -996,11 +1083,14 @@ const openEditor = (
 					]),
 				),
 				keymap.of([...defaultKeymap, ...foldKeymap]),
-				EditorView.focusChangeEffect.of((_state, focusing) => {
+				EditorView.focusChangeEffect.of((state, focusing) => {
 					// Typing held while it doesn't parse goes as it stands once the panel is left.
 					if (!focusing) {
 						working?.release();
 					}
+
+					// The room hears the caret while the panel has focus, and that it has none once it is left.
+					now().onCaret?.(focusing ? state.selection.main.head : undefined);
 
 					return null;
 				}),
@@ -1020,6 +1110,10 @@ const openEditor = (
 					typed(target, transaction);
 				}
 			}
+
+			if (target.hasFocus) {
+				now().onCaret?.(target.state.selection.main.head);
+			}
 		},
 	});
 
@@ -1038,7 +1132,8 @@ const openEditor = (
 	};
 };
 
-const FIRST_TONE = () => 0;
+const FIRST_TONE = (): number | undefined => 0;
+const NO_CARETS: ReadonlyArray<PeerCaret> = [];
 const NO_PARTS: ReadonlyArray<Part> = [];
 const unheard = () => {};
 
@@ -1056,8 +1151,15 @@ export interface SourcePanelProps {
 	readonly selected?: ReadonlyArray<Part>;
 	/** The caret put in a statement selects on the drawing what it declares. */
 	readonly onSelect?: (parts: ReadonlyArray<Part>) => void;
-	/** A person's room tone, a slot 0 to 7, for the edge of the lines they changed. */
-	readonly toneOf?: (person: string) => number;
+	/**
+	 * A person's room tone, a slot 0 to 7, for the edge of the lines they changed; none for someone
+	 * no one present, whose lines are edged grey.
+	 */
+	readonly toneOf?: (person: string) => number | undefined;
+	/** The others' carets, while their source panels have focus. */
+	readonly carets?: ReadonlyArray<PeerCaret>;
+	/** Hears where the person's caret is while the panel has focus, and `undefined` once it hasn't. */
+	readonly onCaret?: (offset: number | undefined) => void;
 	readonly onClose: () => void;
 	/** Escape in the source: focus goes back to the rail. */
 	readonly onLeave?: () => void;
@@ -1080,7 +1182,10 @@ export interface SourcePanelProps {
  * - **`positions`** folds to one chip, and stays folded as boxes move or come, until the person
  *   unfolds it: a click, or Enter with the caret at it.
  * - **Selection** follows both ways through the statement map of the source as it stands.
- * - **Changed lines** are edged by who changed them (spec §7.2, §11.4).
+ * - **Changed lines** are edged by who changed them (spec §7.2, §11.4): the person white, another
+ *   person in their tone, grey for no one present.
+ * - **The others' carets** show in their tone while their panels have focus, and the person's caret
+ *   is told to the room while this one has it (`onCaret`, spec §11.6).
  * - **Read only** where the person can't change the diagram, and for a source with no working
  *   document: no caret, but read, and reached with Tab.
  */
@@ -1091,6 +1196,8 @@ export function SourcePanel({
 	selected = NO_PARTS,
 	onSelect = unheard,
 	toneOf = FIRST_TONE,
+	carets = NO_CARETS,
+	onCaret,
 	onClose,
 	onLeave,
 	place,
@@ -1101,7 +1208,7 @@ export function SourcePanel({
 	const [refused, setRefused] = useState<string | null>(null);
 	const fixed = readOnly || isString(shown);
 
-	const now: Now = { settled, onSelect, toneOf, onLeave, fixed, onRefused: setRefused };
+	const now: Now = { settled, onSelect, toneOf, onCaret, onLeave, fixed, onRefused: setRefused };
 	const latest = useRef(now);
 
 	// What the editor reads, as of the last render: kept before the editor is made, on the first.
@@ -1128,6 +1235,19 @@ export function SourcePanel({
 	useEffect(() => {
 		editor.current?.dispatch({ effects: EDITING.reconfigure(editability(fixed)) });
 	}, [fixed]);
+
+	// The others' carets, as they move; and the edges again as who is in the room changes.
+	useEffect(() => {
+		editor.current?.dispatch({ effects: setCarets.of(carets) });
+	}, [carets, shown, place]);
+
+	useEffect(() => {
+		const view = editor.current;
+
+		if (view !== null && !isString(shown)) {
+			view.dispatch({ effects: setEdges.of(edgesOf(shown.authors(), shown.state().doc, toneOf)) });
+		}
+	}, [toneOf, shown, place]);
 
 	// The marks Mermaid's answer and the drawing's selection put on lines.
 	useEffect(() => {

@@ -588,19 +588,16 @@ export const playgroundClient = (
 			});
 		},
 		agentSignIn: Effect.succeed("token"),
-		// The playground holds no rooms: a thread's room refuses it at once, as one the person can't join.
+		// The playground holds no rooms: a thread's room never admits it, as one out of reach, so a
+		// diagram is edited in the tab alone. One that refused it would leave every diagram read only.
 		room: () => {
-			const refused: RoomState = {
-				status: "ended",
-				reason: "refused",
-				error: new ApiError({ status: 404, ...problem("not_found", "No room in the playground.") }),
-			};
+			const waiting: RoomState = { status: "connecting" };
 
 			return {
 				client: () => undefined,
 				you: () => undefined,
 				peers: () => [],
-				state: () => refused,
+				state: () => waiting,
 				on: () => () => undefined,
 				onState: () => () => undefined,
 				send: () => undefined,

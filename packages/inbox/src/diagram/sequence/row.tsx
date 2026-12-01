@@ -8,9 +8,11 @@ import type { BandPlace, RowPlace } from "./layout.ts";
  * heads as its Mermaid arrow says them, a loop where it goes to itself; a note's card; a band's chip.
  */
 
-/** What the person's own changes are drawn in, and a change no one present made (spec §7.9). */
+/**
+ * What the person's own changes are drawn in, and what a change no one present made is titled (spec
+ * §7.9); every colour of a change is presence's (`colorOf`).
+ */
 export const MINE = "var(--loopback-avatar-me, #f5f5f5)";
-export const UNKNOWN = "#a1a1a6";
 export const UNKNOWN_WORDS = "Changed before you opened it";
 
 /** An arrow's grey, and its width; the person's own a little wider (spec §7.9). */
@@ -183,6 +185,22 @@ function Chip({ word }: { readonly word: string }) {
 	);
 }
 
+/** A note's card's place, edged in the tone of another person who changed it last, where one did. */
+const noteStyle = (
+	left: number,
+	width: number,
+	height: number,
+	tone: string | undefined,
+): CSSProperties => {
+	const style: CSSProperties = { left, width, height };
+
+	if (tone !== undefined) {
+		style.borderColor = tone;
+	}
+
+	return style;
+};
+
 /**
  * What a row draws, from its top: a message's words over its arrow (a loop where it goes to itself);
  * a note's card over its columns; a band's chip and words.
@@ -192,20 +210,23 @@ export function RowDrawing({
 	band,
 	strong,
 	mine,
+	tone,
 }: {
 	readonly place: RowPlace;
 	readonly band: BandPlace | undefined;
 	/** Whether its arrow is white: it is selected, or the person's own. */
 	readonly strong: boolean;
 	readonly mine: boolean;
+	/** The tone of another person who changed it last: their arrow is drawn in it (spec §7.9). */
+	readonly tone?: string | undefined;
 }) {
 	const { row } = place;
 
 	if (row.kind === "message") {
 		const from = place.from ?? 0;
 		const to = place.to ?? 0;
-		const colour = strong || mine ? MINE : ARROW_GREY;
-		const width = mine ? MINE_WIDTH : ARROW_WIDTH;
+		const colour = strong || mine ? MINE : (tone ?? ARROW_GREY);
+		const width = mine || tone !== undefined ? MINE_WIDTH : ARROW_WIDTH;
 		const drawn = arrowOf(row.arrow);
 		const extra = LINE_HEIGHT * (place.lines - 1);
 		const dash = drawn.dotted ? DOTTED : undefined;
@@ -304,7 +325,7 @@ export function RowDrawing({
 				className={`absolute top-2 flex items-center justify-center rounded-lg border bg-[#18191d] px-3 shadow-[0_4px_14px_#00000066] ${
 					strong || mine ? "border-[#ffffff99]" : "border-[#ffffff1f]"
 				}`}
-				style={{ left, width: right - left, height: place.height - 16 }}
+				style={noteStyle(left, right - left, place.height - 16, strong || mine ? undefined : tone)}
 			>
 				<Words text={row.text} className="max-w-full items-center text-(--loopback-body)" />
 			</div>
