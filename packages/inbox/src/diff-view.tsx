@@ -1,9 +1,11 @@
 import { diffFiles } from "@loopbacktools/client";
 import type { Block, DiffFile, DiffLine } from "@loopbacktools/client";
 import { Match } from "effect";
-import { Fragment, memo, useState } from "react";
+import { Fragment, memo, useMemo, useRef, useState } from "react";
 import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
+import { useColouredDiff } from "./review/paint.ts";
+import { languageOfPath } from "./review/syntax.ts";
 import { Characters, markedText } from "./unseen.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
@@ -34,8 +36,8 @@ const SIGN_TONE = {
 } as const;
 
 /**
- * A line's code, plain in AYI-0's greys, with no syntax colours: an added line's a shade brighter
- * than the rest.
+ * A line's code, in AYI-0's greys, an added line's a shade brighter than the rest; the colours of its
+ * language, where its file's name says one, are laid over them (`useColouredDiff`).
  */
 const CODE_TONE = {
 	context: "text-(--loopback-diff-text)",
@@ -87,15 +89,28 @@ const MARKED_GUTTER =
 
 const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
 
+/**
+ * Whether a comment is on a line of the block's file `file`, by the number its side gives it: a
+ * removed line its old number, every other its new.
+ */
+const isMarked = (line: DiffLine, file: number, marked: LinePicks["marked"]): boolean => {
+	const number = line.kind === "removed" ? line.old : line.new;
+
+	return (
+		number !== undefined && marked?.(number, line.kind === "removed" ? "old" : "new", file) === true
+	);
+};
+
 /** How a line is named to a screen reader, by what happened to it: "Removed line 40", "Line 42". */
 const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line" } as const;
 
 /**
  * A file's lines in one column, as AYI-0 draws them: each numbered as the side it is on numbers it
  * (a removed line by the old file, every other by the new), the numbers held still as code scrolls,
- * each character that draws nothing as its code point. Where `onLine` is given, a line's number is a
- * button that picks it for a comment, by that number and side; a line `marked` is white, as a line a
- * comment is on.
+ * each character that draws nothing as its code point, the code in its language's colours where the
+ * file's name says one. Where `onLine` is given, a line's number is a button that picks it for a
+ * comment, by that number and side; a line `marked`, as a line a comment is on, is tinted and edged in
+ * white, its code in colour, a comment in it in the noted grey.
  */
 function Lines({
 	file,
@@ -103,8 +118,26 @@ function Lines({
 	onLine,
 	marked,
 }: { readonly file: DiffFile; readonly at: number } & LinePicks) {
+	const box = useRef<HTMLDivElement>(null);
+	const lines = useMemo(() => file.hunks.flatMap((hunk) => hunk.lines), [file]);
+	const parts = useMemo(() => [{ language: languageOfPath(file.path), lines }], [file.path, lines]);
+
+	const noted = useMemo(
+		() =>
+			marked === undefined
+				? undefined
+				: (at: number) => {
+						const line = lines[at];
+
+						return line !== undefined && isMarked(line, fileAt, marked);
+					},
+		[lines, fileAt, marked],
+	);
+
+	useColouredDiff(box, parts, noted);
+
 	return (
-		<div className="overflow-x-auto">
+		<div ref={box} className="overflow-x-auto">
 			<div className="inline-block min-w-full align-top">
 				{file.hunks.map((hunk, at) => (
 					// Hunks never move within a file: their place is their identity.
@@ -113,7 +146,7 @@ function Lines({
 						{hunk.lines.map((line, index) => {
 							const side = line.kind === "removed" ? "old" : "new";
 							const number = line.kind === "removed" ? line.old : line.new;
-							const on = number !== undefined && marked?.(number, side, fileAt) === true;
+							const on = isMarked(line, fileAt, marked);
 
 							return (
 								<div
@@ -282,17 +315,45 @@ const wordsTag = Match.type<DiffLine["kind"]>().pipe(
 	Match.orElse(() => "span" as const),
 );
 
+/** Lines of an edit, and the language they are in, if any: a file's, by its name. */
+export interface EditPart {
+	readonly language: string | undefined;
+	readonly lines: ReadonlyArray<DiffLine>;
+}
+
+/** An edit's diff, each file's lines a part in the language its name says. */
+function FileEdits({ files }: { readonly files: ReadonlyArray<DiffFile> }) {
+	const parts = useMemo(
+		() =>
+			files.map((file) => ({
+				language: languageOfPath(file.path),
+				lines: file.hunks.flatMap((hunk) => hunk.lines),
+			})),
+		[files],
+	);
+
+	return <EditLines parts={parts} />;
+}
+
 /**
  * An edit's lines, as DLN-0 draws a permission prompt's Edit: in one quiet box, with no file heading
  * and no numbers, as an edit's strings carry no place in their file. Each line is 30 high, its sign
  * in a 44-wide column, then its words at 15/22, wrapping where they run past the box, as nothing of a
- * tool call is cut, and each character that draws nothing shows as its code point. A removed line
- * is a deletion and an added one an insertion, to a screen reader. A line no line break ends says
- * so under it, as git does. A diagram's edits, in the thread, are drawn the same.
+ * tool call is cut, in the colours of its part's language where it has one, and each character
+ * that draws nothing shows as its code point. A removed line is a deletion and an added one an
+ * insertion, to a screen reader. A line no line break ends says so under it, as git does. A
+ * diagram's edits, in the thread, are drawn the same, as one part with no language.
  */
-export function EditLines({ lines }: { readonly lines: ReadonlyArray<DiffLine> }) {
+export function EditLines({ parts }: { readonly parts: ReadonlyArray<EditPart> }) {
+	const box = useRef<HTMLDivElement>(null);
+	const lines = parts.flatMap((part) => part.lines);
+	useColouredDiff(box, parts, undefined);
+
 	return (
-		<div className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2">
+		<div
+			ref={box}
+			className="flex flex-col rounded-xl border border-(--loopback-lines-edge,#ffffff14) bg-(--loopback-lines,#ffffff05) py-2"
+		>
 			{lines.map((line, at) => {
 				const Words = wordsTag(line.kind);
 
@@ -341,10 +402,10 @@ export const DiffBlock = memo(function DiffBlock({
 	/** Whether it is an edit's diff, drawn as DLN-0 draws one (`EditLines`), with no picks. */
 	readonly edit?: boolean;
 } & LinePicks) {
-	const files = diffFiles(block.diff, block.filename);
+	const files = useMemo(() => diffFiles(block.diff, block.filename), [block.diff, block.filename]);
 
 	if (edit) {
-		return <EditLines lines={files.flatMap((file) => file.hunks.flatMap((hunk) => hunk.lines))} />;
+		return <FileEdits files={files} />;
 	}
 
 	if (files.length === 0) {

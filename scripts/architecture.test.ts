@@ -53,7 +53,8 @@ const ALLOWED = {
  * reads and types the source in, and its language package folds the panel's `positions` to one line.
  * React Flow draws a box-and-arrow diagram's boxes and arrows, pans and zooms it, and selects what
  * the person points at; ELK lays out a diagram whose source places none of its boxes, from its
- * bundled build, which runs in the page with no worker of its own.
+ * bundled build, which runs in the page with no worker of its own. lowlight reads code by
+ * highlight.js's grammars, for the colours the inbox lays over it.
  */
 const SHARED = new Set([
 	"react",
@@ -82,6 +83,7 @@ const SHARED = new Set([
 	"@codemirror/language",
 	"@xyflow/react",
 	"elkjs/lib/elk.bundled.js",
+	"lowlight",
 ]);
 
 const OURS = "@loopbacktools/";

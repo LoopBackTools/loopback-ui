@@ -63,9 +63,9 @@ function AgentSaid({
 				)}
 			</p>
 			{message === "" ? null : draw === undefined ? (
-				<Prose text={message} className={SAID} />
+				<Prose text={message} className={SAID} copyQuotes />
 			) : (
-				draw((hooks) => <Prose text={message} className={SAID} {...hooks} />)
+				draw((hooks) => <Prose text={message} className={SAID} copyQuotes {...hooks} />)
 			)}
 			{children}
 		</div>
@@ -149,7 +149,7 @@ function DiagramsDiff({ changed, id }: { readonly changed: DiagramsChanged; read
 					{hunks.map((hunk) => (
 						<div key={hunk.line} className="flex flex-col gap-1">
 							<p className="text-[14px] leading-5 text-kumo-subtle">Line {hunk.line}</p>
-							<EditLines lines={hunkLines(hunk)} />
+							<EditLines parts={[{ language: undefined, lines: hunkLines(hunk) }]} />
 						</div>
 					))}
 				</section>

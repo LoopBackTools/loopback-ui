@@ -187,13 +187,16 @@ function WorkspaceSwitcher({
 						</DropdownMenu.Item>
 					))}
 					{create === undefined ? null : (
-						<DropdownMenu.Item icon={Plus} onClick={() => setMaking(true)}>
+						<DropdownMenu.Item
+							icon={Plus}
+							onClick={() => ("to" in create ? void navigate(create.to) : setMaking(true))}
+						>
 							New workspace
 						</DropdownMenu.Item>
 					)}
 				</DropdownMenu.Content>
 			</DropdownMenu>
-			{create === undefined ? null : (
+			{create === undefined || !("make" in create) ? null : (
 				<NewWorkspaceDialog
 					create={create}
 					open={making}
@@ -247,15 +250,16 @@ const AccountTrigger = forwardRef<
 AccountTrigger.displayName = "AccountTrigger";
 
 /**
- * The person, at the foot of the list: opening the way to connect an agent, the deployment's own
- * items, and signing out, when there is something to sign out of.
+ * The person, at the foot of the list, and on the page for someone in no workspace: opening the way
+ * to connect an agent to the workspace open, where one is, the deployment's own items, and signing
+ * out, when there is something to sign out of.
  */
 export function Account({
 	workspace,
 	signedIn,
 	items,
 }: {
-	readonly workspace: string;
+	readonly workspace?: string;
 	readonly signedIn: SignedIn;
 	readonly items: ReadonlyArray<MenuItem>;
 }) {
@@ -287,9 +291,11 @@ export function Account({
 						<DropdownMenu.Separator />
 					</>
 				)}
-				<DropdownMenu.Item icon={Plugs} onClick={() => void navigate(connectPath(workspace))}>
-					Connect an agent
-				</DropdownMenu.Item>
+				{workspace === undefined ? null : (
+					<DropdownMenu.Item icon={Plugs} onClick={() => void navigate(connectPath(workspace))}>
+						Connect an agent
+					</DropdownMenu.Item>
+				)}
 				{items.map((item) => (
 					<DropdownMenu.Item key={item.label} icon={item.icon} onClick={() => choose(item)}>
 						{item.label}

@@ -41,7 +41,8 @@ const App = createLoopbackApp({
 				() => make({ baseUrl: location.origin, token: () => tokenFor(workspace) }),
 				[workspace],
 			),
-		// Optional: the app asks for a name, and any choices you list, in a dialog of its own.
+		// Optional: the app asks for a name, and any choices you list, in a dialog of its own. Or
+		// `create: { to: "/new-workspace" }` sends New workspace to a page of yours instead.
 		create: {
 			make: async ({ name, choices }) => createYourWorkspace(name, choices), // the new one's id
 			choices: [

@@ -30,7 +30,7 @@ export { Notice } from "./notice.tsx";
 
 export { Page, Section } from "./page.tsx";
 
-export { PictureControl } from "./picture.tsx";
+export { PictureControl, useFileDrop } from "./picture.tsx";
 
 export { safeNext } from "./paths.ts";
 
@@ -41,11 +41,13 @@ export type {
 	ExtensionPage,
 	Extensions,
 	LoopbackAppOptions,
+	MakeWorkspace,
 	MenuItem,
 	NewWorkspace,
 	Session,
 	SignedIn,
 	WorkspaceChoice,
+	WorkspacePage,
 	Workspaces,
 	WorkspaceSummary,
 } from "./ports.ts";

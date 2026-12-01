@@ -1,6 +1,7 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Characters } from "../unseen.tsx";
+import { useColouredLines, useColouredWhole } from "./paint.ts";
 
 /**
  * A line's row, as AYI-0 draws a diff's: 28 high, its number in a 52-wide column, a 20-wide column
@@ -20,18 +21,19 @@ const CODE_TEXT = "text-(--loopback-line-text,var(--text-color-kumo-default))";
 const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
 
 /**
- * Lines of code, numbered from where they start in their file, plain in AYI-0's greys: code has no
- * syntax colours, as the boards draw it. A line's number takes the person's pick when `onLine` is
- * given: a click picks the line, and with Shift held runs on from the last one picked; each line then
- * says which it is (`data-line`), so words selected on it can be commented on. `marked` says
- * which lines a comment is on. Lines too long for the box scroll it sideways, or with `wrap` wrap
- * inside it, as a permission prompt's Write shows its file: whole, and never wider than the card.
- * Each character that draws nothing shows as its code point (`Characters`). Drawn again only when
- * what it is given changes: thousands of lines aren't drawn again for each key the person types
- * beside them.
+ * Lines of code, numbered from where they start in their file, in AYI-0's greys, and in colour where
+ * `language` names one a grammar knows, as the palette board colours code (`useColouredLines`). A
+ * line's number takes the person's pick when `onLine` is given: a click picks the line, and with
+ * Shift held runs on from the last one picked; each line then says which it is (`data-line`), so
+ * words selected on it can be commented on. `marked` says which lines a comment is on, each drawn
+ * in white, uncoloured. Lines too long for the box scroll it sideways, or with `wrap` wrap inside it,
+ * as a permission prompt's Write shows its file: whole, and never wider than the card. Each
+ * character that draws nothing shows as its code point (`Characters`). Drawn again only when what it
+ * is given changes: thousands of lines aren't drawn again for each key the person types beside them.
  */
 export const CodeLines = memo(function CodeLines({
 	code,
+	language,
 	startLine = 1,
 	gutter,
 	onLine,
@@ -39,6 +41,8 @@ export const CodeLines = memo(function CodeLines({
 	wrap = false,
 }: {
 	readonly code: string;
+	/** The language the code is in, as the agent named it or its file's extension does. */
+	readonly language?: string | undefined;
 	/** The file's line the first of these is, as the agent gave it. */
 	readonly startLine?: number;
 	/** What goes beside a line's number, by the line's number. */
@@ -49,9 +53,18 @@ export const CodeLines = memo(function CodeLines({
 	readonly wrap?: boolean;
 }) {
 	const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
+	const box = useRef<HTMLDivElement>(null);
+
+	const noted = useMemo(
+		() => (marked === undefined ? undefined : (at: number) => marked(startLine + at)),
+		[marked, startLine],
+	);
+
+	useColouredLines(box, lines, language, noted);
 
 	return (
 		<div
+			ref={box}
 			className={`rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 ${
 				wrap ? "" : "overflow-x-auto"
 			}`}
@@ -180,19 +193,25 @@ export function CopyButton({ text }: { readonly text: string }) {
 
 /**
  * Code with no file and no lines to number, shown as it came: a snippet in markdown, or a diff that
- * can't be read as one. Plain, in the code box's greys, each character that draws nothing as its
- * code point, with a Copy button beside it that copies the code as it came. Lines too long for the
- * box scroll it sideways, or with `wrap` wrap inside it, as a plan's must: words scrolled past the
- * box's edge are words the person approving it never sees.
+ * can't be read as one. In the code box's greys, in colour where `language` names one a grammar
+ * knows, each character that draws nothing as its code point, with a Copy button beside it that
+ * copies the code as it came. Lines too long for the box scroll it sideways, or with `wrap` wrap
+ * inside it, as a plan's must: words scrolled past the box's edge are words the person approving it
+ * never sees.
  */
 export function PlainCode({
 	code,
+	language,
 	wrap = false,
 }: {
 	readonly code: string;
+	/** The language the code is in, as its fence names it. */
+	readonly language?: string | undefined;
 	readonly wrap?: boolean;
 }) {
 	const text = code.replace(/\n$/, "");
+	const words = useRef<HTMLElement>(null);
+	useColouredWhole(words, text, language);
 
 	return (
 		<div className="flex items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
@@ -201,7 +220,10 @@ export function PlainCode({
 					wrap ? "whitespace-pre-wrap wrap-anywhere" : "overflow-x-auto"
 				}`}
 			>
-				<code className="loopback-code text-(--loopback-line-text,var(--text-color-kumo-default))">
+				<code
+					ref={words}
+					className="loopback-code text-(--loopback-line-text,var(--text-color-kumo-default))"
+				>
 					<Characters words={text} />
 				</code>
 			</pre>

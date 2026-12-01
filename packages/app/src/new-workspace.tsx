@@ -3,7 +3,7 @@ import { WarningCircle } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Action, Field, Options } from "./controls.tsx";
-import type { CreateWorkspace, WorkspaceChoice } from "./ports.ts";
+import type { MakeWorkspace, WorkspaceChoice } from "./ports.ts";
 
 /** What each choice starts at: the deployment's own pick. */
 const initialChoices = (choices: ReadonlyArray<WorkspaceChoice>) =>
@@ -19,7 +19,7 @@ export function NewWorkspaceDialog({
 	onOpenChange,
 	onMade,
 }: {
-	readonly create: CreateWorkspace;
+	readonly create: MakeWorkspace;
 	readonly open: boolean;
 	readonly onOpenChange: (open: boolean) => void;
 	readonly onMade: (workspace: string) => void;
