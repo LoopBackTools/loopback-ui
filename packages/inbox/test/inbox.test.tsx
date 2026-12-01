@@ -802,35 +802,54 @@ describe("a host's notice over a review", () => {
 	});
 });
 
+/** A space Ada's agent and Bea's have each asked in, as Ada opens it. */
+const twoOwners = () =>
+	space(ADA, [question("q1", "Ada's agent asks?", ADA), question("q2", "Bea's agent asks?", BEA)])
+		.client;
+
 describe("a space several people's agents ask in", () => {
-	it("lets the person narrow the list to their own agents' asks", async () => {
+	it("shows the person's own agents' asks first, and other people's agents' on a switch", async () => {
 		const user = userEvent.setup();
-
-		const { client } = space(ADA, [
-			question("q1", "Ada's agent asks?", ADA),
-			question("q2", "Bea's agent asks?", BEA),
-		]);
-
-		show(client, navigation());
+		show(twoOwners(), navigation());
 		const asks = await screen.findByRole("navigation", { name: "Threads" });
-		await within(asks).findByText("Bea's agent asks?");
+		await within(asks).findByText("Ada's agent asks?");
 
 		const whose = screen.getByRole("group", { name: "Whose asks" });
-		expect(within(whose).getByRole("button", { name: "Everyone's" })).toHaveAttribute(
+		expect(within(whose).getByRole("button", { name: "My agents" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);
-
-		await user.click(within(whose).getByRole("button", { name: "My agents'" }));
-		expect(within(whose).getByRole("button", { name: "My agents'" })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
-		expect(within(asks).getByText("Ada's agent asks?")).toBeInTheDocument();
 		expect(within(asks).queryByText("Bea's agent asks?")).toBeNull();
 
-		await user.click(within(whose).getByRole("button", { name: "Everyone's" }));
+		await user.click(within(whose).getByRole("button", { name: "Other people's agents" }));
+		expect(within(whose).getByRole("button", { name: "Other people's agents" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
 		expect(within(asks).getByText("Bea's agent asks?")).toBeInTheDocument();
+		expect(within(asks).queryByText("Ada's agent asks?")).toBeNull();
+		expect(localStorage.getItem("loopback.filter")).toBe("others");
+	});
+
+	it("shows the person's own agents' asks where the browser remembers everyone's", async () => {
+		localStorage.setItem("loopback.filter", "all");
+		show(twoOwners(), navigation());
+		const asks = await screen.findByRole("navigation", { name: "Threads" });
+		await within(asks).findByText("Ada's agent asks?");
+		expect(within(asks).queryByText("Bea's agent asks?")).toBeNull();
+	});
+
+	it("keeps the switch on the rail, by icon, each way named", async () => {
+		const user = userEvent.setup();
+		localStorage.setItem("loopback.sidebar.collapsed", "yes");
+		show(twoOwners(), navigation());
+		const asks = await screen.findByRole("navigation", { name: "Threads" });
+		await within(asks).findByRole("link", { name: "Ada's agent asks?" });
+
+		const whose = screen.getByRole("group", { name: "Whose asks" });
+		await user.click(within(whose).getByRole("button", { name: "Other people's agents" }));
+		expect(within(asks).getByRole("link", { name: "Bea's agent asks?" })).toBeInTheDocument();
+		expect(within(asks).queryByRole("link", { name: "Ada's agent asks?" })).toBeNull();
 	});
 
 	it("offers no choice where only the person's own agents ask", async () => {

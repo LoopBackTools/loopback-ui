@@ -56,29 +56,35 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 	return top === undefined ? null : refOf(top);
 };
 
-/** The asks the person's own agents raised, which their store holds (`owner`): what "Mine" shows. */
-export const onlyMine = (inbox: InboxState, me: string): InboxState => {
-	const mine = (ask: Ask) => ask.owner === me;
+/**
+ * The asks the person's own agents raised, which their store holds (`owner`), for "My agents"; the
+ * rest, other people's agents', for "Other people's agents".
+ */
+export const whose = (inbox: InboxState, me: string, filter: Filter): InboxState => {
+	const shown = (ask: Ask) => (ask.owner === me) === (filter === "mine");
 
-	return { ...inbox, open: inbox.open.filter(mine), recent: inbox.recent.filter(mine) };
+	return { ...inbox, open: inbox.open.filter(shown), recent: inbox.recent.filter(shown) };
 };
 
-/** Whether anyone else's agents have asked here; only then is there a "Mine" to pick. */
+/** Whether anyone else's agents have asked here; only then is there a choice of whose asks to show. */
 export const shared = (inbox: InboxState, me: string | undefined): boolean =>
 	me !== undefined && [...inbox.open, ...inbox.recent].some((ask) => ask.owner !== me);
 
-/** Which asks the list shows. */
-export type Filter = "all" | "mine";
+/** Which asks the list shows: the person's own agents', or other people's agents'. */
+export type Filter = "mine" | "others";
 
 const FILTER_KEY = "loopback.filter";
 
-/** Everyone's asks, or only the person's own agents', as they last left it in this browser. */
+/**
+ * Whose asks the list shows, as the person last left it in this browser: their own agents' unless
+ * they left it on other people's (a browser that remembers the old "all" starts on their own).
+ */
 export const useFilter = () => {
 	const [filter, setFilter] = useState<Filter>(() => {
 		try {
-			return localStorage.getItem(FILTER_KEY) === "mine" ? "mine" : "all";
+			return localStorage.getItem(FILTER_KEY) === "others" ? "others" : "mine";
 		} catch {
-			return "all";
+			return "mine";
 		}
 	});
 

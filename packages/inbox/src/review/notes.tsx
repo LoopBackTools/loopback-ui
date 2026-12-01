@@ -1,3 +1,4 @@
+import { Tooltip } from "@cloudflare/kumo";
 import { hasWords, listNotes } from "@loopbacktools/client";
 import type { Actor, Block, NoteNode, NoteTurn, Spot } from "@loopbacktools/client";
 import { createContext, Fragment, use, useState } from "react";
@@ -105,68 +106,102 @@ export const useReviewLayout = ({
 
 /**
  * One way of a two-way switch, with its icon where it has one: Side or Inline as BGS-0 draws them,
- * Rendered or Raw as CVB-0 does. A phone's is 30 high, as BCL-0 draws a phone's Open | Resolved.
+ * Rendered or Raw as CVB-0 does. A phone's is 30 high, as BCL-0 draws a phone's Open | Resolved. An
+ * `iconOnly` one, on the folded list's rail, draws its icon alone and gives its words as its name and
+ * its tooltip.
  */
 export function SwitchChoice({
 	on,
 	onClick,
 	icon,
+	iconOnly = false,
 	children,
 }: {
 	readonly on: boolean;
 	readonly onClick: () => void;
 	readonly icon?: ReactNode;
+	readonly iconOnly?: boolean;
 	readonly children: string;
 }) {
 	const wide = useWide();
 
+	const className = `flex items-center justify-center gap-1.5 rounded-[7px] text-[14px] leading-5 ${
+		iconOnly ? "px-0" : "px-2.5"
+	} ${wide ? "h-7" : "h-[30px]"} ${
+		on
+			? "bg-(--loopback-switch-on,#ffffff1a) font-semibold text-kumo-strong"
+			: "font-medium text-kumo-subtle hover:text-kumo-default"
+	}`;
+
+	if (iconOnly) {
+		return (
+			<Tooltip
+				side="right"
+				delay={150}
+				content={<span className="text-[14px] leading-5">{children}</span>}
+				render={
+					<button
+						type="button"
+						aria-pressed={on}
+						aria-label={children}
+						onClick={onClick}
+						className={className}
+					/>
+				}
+			>
+				{icon}
+			</Tooltip>
+		);
+	}
+
 	return (
-		<button
-			type="button"
-			aria-pressed={on}
-			onClick={onClick}
-			className={`flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
-				wide ? "h-7" : "h-[30px]"
-			} ${
-				on
-					? "bg-(--loopback-switch-on,#ffffff1a) font-semibold text-kumo-strong"
-					: "font-medium text-kumo-subtle hover:text-kumo-default"
-			}`}
-		>
-			{icon === undefined ? null : (
-				<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
-					{icon}
-				</svg>
-			)}
+		<button type="button" aria-pressed={on} onClick={onClick} className={className}>
+			{icon}
 			{children}
 		</button>
 	);
 }
 
+/** A 24-square drawing for a switch's way, at the switch's 14. */
+function SwitchIcon({ children }: { readonly children: ReactNode }) {
+	return (
+		<svg aria-hidden width="14" height="14" viewBox="0 0 24 24" className="shrink-0">
+			{children}
+		</svg>
+	);
+}
+
 /**
- * A two-way switch on its track, named for a screen reader by what it switches: "Comments". An
- * `even` one gives each way the width of the widest, as the list's Everyone's | My agents' does.
+ * A two-way switch on its track, named for a screen reader by what it switches: "Comments". A `full`
+ * track spans what holds it, as the list's My agents | Other people's agents does: each way half of it
+ * where both fit their words, otherwise each as wide as its words and the rest shared. A `stacked`
+ * track puts one way over the other, as that switch does on the folded list's rail.
  */
 export function Switch({
 	legend,
-	even = false,
+	track = "fit",
 	children,
 }: {
 	readonly legend: string;
-	readonly even?: boolean;
+	readonly track?: "fit" | "full" | "stacked";
 	readonly children: ReactNode;
 }) {
 	return (
 		<fieldset
-			className={`${
-				even ? "grid w-fit auto-cols-fr grid-flow-col" : "flex"
-			} shrink-0 gap-0.5 rounded-[9px] bg-(--loopback-switch,#ffffff0a) p-[3px]`}
+			className={`${TRACKS[track]} shrink-0 gap-0.5 rounded-[9px] bg-(--loopback-switch,#ffffff0a) p-[3px]`}
 		>
 			<legend className="sr-only">{legend}</legend>
 			{children}
 		</fieldset>
 	);
 }
+
+const TRACKS = {
+	fit: "flex",
+	// Each way's sides are 8, not 10, so both fit the narrowest list (280) at their words' width.
+	full: "grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col [&>button]:px-2",
+	stacked: "grid w-full grid-flow-row",
+} as const;
 
 /** The card header's Side | Inline switch, as A48-0 and BGS-0 draw it. */
 export function LayoutSwitch({
@@ -182,7 +217,7 @@ export function LayoutSwitch({
 				on={layout === "side"}
 				onClick={() => onChange("side")}
 				icon={
-					<>
+					<SwitchIcon>
 						<rect
 							x="3"
 							y="4"
@@ -194,7 +229,7 @@ export function LayoutSwitch({
 							strokeWidth="2"
 						/>
 						<path d="M15 4v16" fill="none" stroke="currentColor" strokeWidth="2" />
-					</>
+					</SwitchIcon>
 				}
 			>
 				Side
@@ -203,7 +238,7 @@ export function LayoutSwitch({
 				on={layout === "inline"}
 				onClick={() => onChange("inline")}
 				icon={
-					<>
+					<SwitchIcon>
 						<path
 							d="M4 5h16M4 19h16"
 							fill="none"
@@ -221,7 +256,7 @@ export function LayoutSwitch({
 							stroke="currentColor"
 							strokeWidth="2"
 						/>
-					</>
+					</SwitchIcon>
 				}
 			>
 				Inline

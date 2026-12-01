@@ -1,7 +1,7 @@
 import { Loader } from "@cloudflare/kumo";
 import { pausedUntil } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
-import { CheckCircle, Tray } from "@phosphor-icons/react";
+import { CheckCircle, Tray, User, Users } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { askKey, needsMe } from "./asks.ts";
@@ -36,7 +36,6 @@ import {
 	focusOf,
 	listWidthIn,
 	nextAfter,
-	onlyMine,
 	resizedTo,
 	shared,
 	useFilter,
@@ -46,6 +45,7 @@ import {
 	useTheirsOpen,
 	useWide,
 	useWidthOf,
+	whose,
 } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
@@ -204,11 +204,10 @@ export function Inbox({
 	const me = useMe();
 	const wide = useWide();
 	const [filter, setFilter] = useFilter();
-	// "Mine" is a choice only where other people's agents ask too.
+	// Whose asks is a choice only where other people's agents ask too.
 	const choosing = shared(everything, me);
 
-	const inbox =
-		choosing && filter === "mine" && me !== undefined ? onlyMine(everything, me) : everything;
+	const inbox = choosing && me !== undefined ? whose(everything, me, filter) : everything;
 
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
 	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
@@ -592,19 +591,29 @@ export function Inbox({
 												) : null}
 												{search !== null ? (
 													<SearchPanel key={search.run} />
-												) : choosing && !rail ? (
-													<div className="shrink-0 px-5 pt-3">
-														<Switch legend="Whose asks" even>
-															<SwitchChoice on={filter === "all"} onClick={() => setFilter("all")}>
-																{"Everyone's"}
-															</SwitchChoice>
+												) : choosing ? (
+													<div
+														className={`shrink-0 ${rail ? "flex w-full flex-col items-center" : "pt-3"}`}
+													>
+														<Switch legend="Whose asks" track={rail ? "stacked" : "full"}>
 															<SwitchChoice
 																on={filter === "mine"}
 																onClick={() => setFilter("mine")}
+																icon={rail ? <User size={16} aria-hidden /> : undefined}
+																iconOnly={rail}
 															>
-																{"My agents'"}
+																My agents
+															</SwitchChoice>
+															<SwitchChoice
+																on={filter === "others"}
+																onClick={() => setFilter("others")}
+																icon={rail ? <Users size={16} aria-hidden /> : undefined}
+																iconOnly={rail}
+															>
+																{"Other people's agents"}
 															</SwitchChoice>
 														</Switch>
+														{rail ? <RailDivider /> : null}
 													</div>
 												) : null}
 												{search !== null ? null : (
