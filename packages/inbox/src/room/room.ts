@@ -67,6 +67,11 @@ export interface Room {
 	client(): string | undefined;
 	/** Whom the room admitted the connection as, once it has. */
 	you(): string | undefined;
+	/**
+	 * How many frames of each rated kind the room takes from the socket each second, as the last
+	 * admission said: none before one, or from one that didn't say.
+	 */
+	hz(): number | undefined;
 	/** Where the connection stands: `ended` `closed` while none is open. */
 	state(): RoomState;
 }
@@ -130,6 +135,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 	let open: Open | undefined;
 	let held = true;
 	let helloDue = false;
+	let rate: number | undefined;
 
 	const tell = (state: RoomState) => {
 		for (const watch of watching) {
@@ -171,6 +177,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		const heard = [
 			connection.on("admitted", (frame) => {
 				helloDue = false;
+				rate = frame.hz;
 
 				for (const part of parts.keys()) {
 					join(part, send, frame.client, frame.you);
@@ -201,6 +208,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		const { connection, heard } = open;
 		open = undefined;
 		helloDue = false;
+		rate = undefined;
 		// Closed first, so the room's watchers hear it end.
 		connection.close();
 
@@ -293,6 +301,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		peers: () => open?.connection.peers() ?? [],
 		client: () => open?.connection.client(),
 		you: () => open?.connection.you(),
+		hz: () => rate,
 		state: () => open?.connection.state() ?? NONE_OPEN,
 		hold: () => {
 			held = true;

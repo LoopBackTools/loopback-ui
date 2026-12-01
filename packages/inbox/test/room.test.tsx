@@ -259,15 +259,17 @@ describe("a thread's room", () => {
 		expect(room.state()).toEqual({ status: "ended", reason: "closed" });
 		expect(room.peers()).toEqual([]);
 		expect(room.client()).toBeUndefined();
+		expect(room.hz()).toBeUndefined();
 
 		const doc = partOf(key(2, 0), () => at(2, 0));
 		const leaves = room.register(doc.part);
 		const first = only(rooms);
-		first.admit("c1", "person-1", [SAM]);
+		first.admit("c1", "person-1", [SAM], 20);
 		expect(room.client()).toBe("c1");
 		expect(room.you()).toBe("person-1");
 		expect(room.peers()).toEqual([SAM]);
 		expect(room.state()).toEqual({ status: "open" });
+		expect(room.hz()).toBe(20);
 
 		const left: ServerFrame = { v: 1, t: "peers", peers: [] };
 		first.hear(left);
@@ -280,6 +282,8 @@ describe("a thread's room", () => {
 		room.register(doc.part);
 		const second = rooms.opened[1];
 		second?.admit("c2");
+		// An admission that names no rate leaves none.
+		expect(room.hz()).toBeUndefined();
 		second?.hear(left);
 		expect(peersHeard).toEqual([left, left]);
 		expect(states).toEqual([

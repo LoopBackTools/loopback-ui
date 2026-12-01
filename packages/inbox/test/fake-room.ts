@@ -23,13 +23,15 @@ export interface FakeRoom extends RoomConnection {
 	/** Whether its caller has closed it. */
 	readonly closed: () => boolean;
 	/**
-	 * The room admits the connection as `client`, and the person as `you`, with `peers` in it: as the
-	 * client does, the hello goes out first, then its watchers hear it open, then everyone hears the
-	 * admission.
+	 * The room admits the connection as `client`, and the person as `you`, with `peers` in it, at `hz`
+	 * where it says one: as the client does, the hello goes out first, then its watchers hear it open,
+	 * then everyone hears the admission.
 	 */
-	admit(client: string, you?: string, peers?: ReadonlyArray<Peer>): void;
+	admit(client: string, you?: string, peers?: ReadonlyArray<Peer>, hz?: number): void;
 	/** The socket closes, and the connection waits to be admitted again. */
 	drop(): void;
+	/** The room closes the connection as its thread closed: it has ended for good. */
+	finish(): void;
 	/** The room sends `frame`. */
 	hear(frame: ServerFrame): void;
 }
@@ -115,17 +117,26 @@ export const fakeRooms = () => {
 				admitted = undefined;
 				become({ status: "ended", reason: "closed" });
 			},
-			admit: (client, you = "person-1", peers = []) => {
+			admit: (client, you = "person-1", peers = [], hz) => {
 				admitted = client;
 				person = you;
 				present = peers;
 				hellos.push(revs().map(({ at }) => ({ at })));
 				become({ status: "open" });
-				hear({ v: 1, t: "admitted", client, you, peers });
+
+				hear(
+					hz === undefined
+						? { v: 1, t: "admitted", client, you, peers }
+						: { v: 1, t: "admitted", client, you, peers, hz },
+				);
 			},
 			drop: () => {
 				admitted = undefined;
 				become({ status: "connecting" });
+			},
+			finish: () => {
+				admitted = undefined;
+				become({ status: "ended", reason: "finished" });
 			},
 			hear,
 		};
