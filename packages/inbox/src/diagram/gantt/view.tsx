@@ -1,0 +1,1612 @@
+import { ChatCircle, Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useImperativeHandle,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
+import type { Insets } from "../canvas/view.tsx";
+import { read } from "../mermaid.ts";
+import type { GanttModel, GanttTask } from "../model.ts";
+import { newTaskId, patch } from "../patch.ts";
+import type { GanttEdit } from "../patch.ts";
+import { ZOOM_LEVELS } from "../rail.tsx";
+import type { Tool, Zoom } from "../rail.tsx";
+import { statementMap, statementsOf } from "../statements.ts";
+import type { Part, StatementMap } from "../statements.ts";
+import type { Author, WorkingDocument } from "../working.ts";
+import {
+	dropped,
+	endDropped,
+	endStepped,
+	ganttKeyOf,
+	movable,
+	rowMoved,
+	startMoved,
+} from "./keys.ts";
+import type { Placing } from "./keys.ts";
+import {
+	afterWords,
+	axisOf,
+	AXIS,
+	hairlinesOf,
+	isoOf,
+	LINE,
+	linesOf,
+	NAMES,
+	PHONE_NAMES,
+	spanOf,
+	taskWords,
+	timeOf,
+	UNIT_WIDTH,
+	unitMs,
+} from "./layout.ts";
+import type { Axis, Line } from "./layout.ts";
+
+/**
+ * The gantt editor (spec §7.5, board d3): a card on the stage with the axis of days across its top,
+ * headed by the months it runs over; each section's heading and its tasks a line each, the names in a
+ * column pinned at the left; each task's bar from Mermaid's own dates, a milestone as a diamond, a
+ * hairline from the end of a task to the start of the one after it, and the days the chart excludes
+ * shaded.
+ *
+ * The person drags a bar whose start is a date to move it in whole days, its length kept; a bar's end
+ * to change its length, or its end date, as the source gives it; a row by its grip, into another
+ * section where it is dropped. They edit a task's or a section's name in place, add a task in a
+ * section's empty row, and use the task's toolbar and keys. Each edit is the family's patch of the
+ * working source, one step of the one history; the chart is then read again, so its dates are
+ * always Mermaid's arithmetic.
+ */
+
+/** The chart's model and statement map, for the source they were read from. */
+interface Laid {
+	readonly source: string;
+	readonly model: GanttModel;
+	readonly map: StatementMap;
+}
+
+/** A source read as a gantt chart, or `undefined` where Mermaid refuses it or it isn't one. */
+const laidOf = async (source: string): Promise<Laid | undefined> => {
+	const answer = await read(source);
+
+	if (!answer.ok || answer.value.family !== "gantt") {
+		return undefined;
+	}
+
+	const map = await statementMap(source, answer.type);
+
+	return map.refused === undefined ? { source, model: answer.value, map } : undefined;
+};
+
+/**
+ * What `source` draws, once Mermaid has read it: `undefined` until then. While a changed source is
+ * read, the last one stays; one Mermaid refuses leaves it.
+ */
+const useLaid = (source: string): Laid | undefined => {
+	const [laid, setLaid] = useState<Laid | undefined>(undefined);
+
+	useEffect(() => {
+		let current = true;
+
+		laidOf(source).then(
+			(next) => {
+				if (current && next !== undefined) {
+					setLaid(next);
+				}
+			},
+			() => {
+				// Mermaid didn't load: the chart stays as it was, and the next change asks again.
+			},
+		);
+
+		return () => {
+			current = false;
+		};
+	}, [source]);
+
+	return laid;
+};
+
+/** The model of the source the agent sent, what each edit is told apart from. */
+const useSent = (sent: string | undefined): GanttModel | undefined => {
+	const [model, setModel] = useState<{ readonly of: string; readonly model: GanttModel }>();
+
+	useEffect(() => {
+		let current = true;
+
+		if (sent === undefined) {
+			return undefined;
+		}
+
+		laidOf(sent).then(
+			(laid) => {
+				if (current && laid !== undefined) {
+					setModel({ of: sent, model: laid.model });
+				}
+			},
+			() => {},
+		);
+
+		return () => {
+			current = false;
+		};
+	}, [sent]);
+
+	return model !== undefined && model.of === sent ? model.model : undefined;
+};
+
+/**
+ * Whose edit a mark shows. Only the person's own are drawn here, in white; U15 draws another
+ * person's in their tone, and a change no one present made in grey, from the same `Author`.
+ */
+type Marked = "me";
+
+const markedBy = (author: Author | undefined): Marked | undefined =>
+	author?.kind === "me" ? "me" : undefined;
+
+/** What the person's edits did to a task: added it, or moved or resized its bar. */
+interface Mark {
+	readonly how: "added" | "changed";
+	readonly by: Marked;
+}
+
+/** Mermaid's made-up id for a task that gives none: such a task is known by its name. */
+const MADE_UP = /^task\d+$/;
+
+const sameTask = (a: GanttTask, b: GanttTask): boolean =>
+	MADE_UP.test(a.id) || MADE_UP.test(b.id) ? a.name === b.name : a.id === b.id;
+
+/** A task's start and end as its statement writes them: `after` its tasks, or a date; a length, `until`, or a date. */
+const written = (task: GanttTask) => [
+	task.startsAfter === undefined ? task.start : `after ${task.startsAfter}`,
+	task.duration ?? (task.endsUntil === undefined ? task.end : `until ${task.endsUntil}`),
+];
+
+/**
+ * Each task the edits since the agent sent the chart added, or whose bar they moved or resized, by
+ * who made the last change to its statement. A task whose dates moved only because the one it starts
+ * after moved isn't marked: a mark means an edit.
+ */
+const marksOf = (
+	laid: Laid,
+	sent: GanttModel,
+	authors: ReadonlyArray<{ readonly from: number; readonly to: number; readonly author: Author }>,
+): ReadonlyMap<string, Mark> => {
+	const was = sent.sections.flatMap((section) => section.tasks);
+	const marks = new Map<string, Mark>();
+
+	for (const task of laid.model.sections.flatMap((section) => section.tasks)) {
+		const before = was.find((each) => sameTask(each, task));
+
+		const changed = before === undefined ? false : written(before).join() !== written(task).join();
+
+		if (before !== undefined && !changed) {
+			continue;
+		}
+
+		const statement = statementsOf(laid.map, { kind: "task", id: task.id })[0];
+
+		const author =
+			statement === undefined
+				? undefined
+				: authors.findLast((run) => run.from < statement.to && run.to > statement.from)?.author;
+
+		const by = markedBy(author);
+
+		if (by !== undefined) {
+			marks.set(task.id, { how: before === undefined ? "added" : "changed", by });
+		}
+	}
+
+	return marks;
+};
+
+/** What a screen reader is told of the person's edit of a task. */
+const MARK_WORDS = { added: "You added it.", changed: "You changed it." } as const;
+
+/** The person's own marks: white (spec §7.9). */
+const WHITE = "var(--loopback-avatar-me)";
+
+/** The card's ground, under the names and the axis, so the bars scroll beneath them. */
+const GROUND = "#0E0E11";
+const GROUND_ON = "#18181B";
+const HAIRLINE = "#FFFFFF0F";
+const COLUMN_EDGE = "#FFFFFF0A";
+const EXCLUDED = "#FFFFFF08";
+const DEPENDENCY = "#FFFFFF38";
+
+/** A bar's fill by its tags (d3): `done` grey, `active` brighter, the rest a blue grey. */
+const fillOf = (task: GanttTask): string => {
+	if (task.tags.includes("active")) {
+		return "#768EBE";
+	}
+
+	return task.tags.includes("done") ? "#34353A" : "#3E4A61";
+};
+
+const CRIT = "#FF6B5E";
+const CHOSEN_RING = "#FFFFFF26";
+
+/**
+ * A bar's edges, inside out: `crit`'s red; a hairline on a bar that is neither done nor active; the
+ * edit's white; the selection's faint ring.
+ */
+const edgesOf = (task: GanttTask, mark: Mark | undefined, chosen: boolean): string => {
+	const crit = task.tags.includes("crit");
+	const plain = !task.tags.includes("done") && !task.tags.includes("active");
+	const changed = mark?.how === "changed";
+
+	return [
+		crit ? `inset 0 0 0 1.5px ${CRIT}` : plain ? "inset 0 0 0 1px #FFFFFF1F" : "",
+		changed ? `0 0 0 2px ${WHITE}` : "",
+		chosen ? `0 0 0 ${changed ? 5 : 3}px ${CHOSEN_RING}` : "",
+	]
+		.filter(Boolean)
+		.join(", ");
+};
+
+/** A drag under way: a bar's body or end, a row by its grip, or the chart panned. */
+type Dragging =
+	| {
+			readonly kind: "start" | "end";
+			readonly id: string;
+			readonly x: number;
+			readonly moved: boolean;
+			readonly by: number;
+	  }
+	| {
+			readonly kind: "row";
+			readonly id: string;
+			readonly line: number;
+			readonly y: number;
+			readonly moved: boolean;
+			readonly to: number;
+	  }
+	| {
+			readonly kind: "pan";
+			readonly x: number;
+			readonly y: number;
+			readonly left: number;
+			readonly top: number;
+	  };
+
+/** A name being edited in place: a task's, or a section's. */
+type Naming =
+	| { readonly kind: "task"; readonly id: string; readonly name: string }
+	| { readonly kind: "section"; readonly section: number; readonly name: string };
+
+/** An edit made on the chart as it is: the edit, or why there is none, which the person is told; or nothing. */
+type Made = GanttEdit | { readonly kind: "say"; readonly words: string } | null;
+
+/** What the live region says: an edit, or why one wasn't made, which shows too. */
+interface Said {
+	readonly words: string;
+	readonly refused: boolean;
+}
+
+const TOO_LARGE = "That change would make the diagram larger than a review can send.";
+
+const capitalised = (words: string): string =>
+	words === "" ? words : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
+
+/** The least and the most the chart zooms its days to, as the rail's levels go. */
+const LEAST = ZOOM_LEVELS[0];
+const MOST = ZOOM_LEVELS.at(-1) ?? 2;
+
+const clamp = (value: number, least: number, most: number) =>
+	Math.min(Math.max(value, least), most);
+
+/** What the rail asks of the chart: a step in or out, back to 100%, or to fit. */
+export interface GanttControls {
+	readonly zoom: (to: Zoom) => void;
+}
+
+export interface GanttViewProps {
+	/** The source to draw: the last one Mermaid took. */
+	readonly source: string;
+	/** The diagram's working document, which every edit goes to: none where nothing can be changed. */
+	readonly working: WorkingDocument | undefined;
+	/** Whether the person can change the chart now: it is theirs to answer, and its source parses. */
+	readonly editable: boolean;
+	readonly caption: string | undefined;
+	/** Whether what is typed doesn't parse: this is its last good drawing, at half opacity. */
+	readonly faded: boolean;
+	readonly insets: Insets;
+	readonly tool: Tool;
+	readonly onTool: (tool: Tool) => void;
+	readonly selected: ReadonlyArray<Part>;
+	readonly onSelect: (parts: ReadonlyArray<Part>) => void;
+	/** Hears the zoom as it changes, 1 for 100%. */
+	readonly onZoomed: (zoom: number) => void;
+	readonly controls: Ref<GanttControls>;
+	/** Takes the stage's element: where the diagram mode's keys work. */
+	readonly stage: RefObject<HTMLDivElement | null>;
+	readonly phone: boolean;
+	/** Starts a note on a task: the toolbar's Comment, drawn only where it is given (U14). */
+	readonly onComment?: ((part: Part) => void) | undefined;
+}
+
+const UNMEASURED = { width: 0, height: 0 } as const;
+
+/** A task's row in the chart, by its id. */
+const rowIn = (chart: HTMLElement | null, id: string): HTMLElement | undefined =>
+	[...(chart?.querySelectorAll<HTMLElement>("[data-task]") ?? [])].find(
+		(row) => row.dataset["task"] === id,
+	);
+
+const noChange = () => () => {};
+
+/**
+ * A gantt chart, drawn from Mermaid's own dates and edited on them (spec §7.5). It opens fitted to
+ * the room the floating parts leave, never above 100%, its days zoomed and its words at 14px; on a
+ * phone its names are 120 wide and the axis scrolls sideways.
+ */
+export function GanttView({
+	source,
+	working,
+	editable: allowed,
+	caption,
+	faded,
+	insets,
+	tool,
+	onTool,
+	selected,
+	onSelect,
+	onZoomed,
+	controls,
+	stage: stageRef,
+	phone,
+	onComment,
+}: GanttViewProps) {
+	const live = useSyncExternalStore(
+		useCallback((changed: () => void) => working?.subscribe(changed) ?? noChange(), [working]),
+		() => working?.source() ?? source,
+	);
+
+	// The source the person's own last edit left: drawn at once, without waiting for typing to settle.
+	const [mine, setMine] = useState<string | undefined>(undefined);
+	const laid = useLaid(mine !== undefined && mine === live ? mine : source);
+	const sent = useSent(working?.sent);
+	const editable = allowed && working !== undefined;
+	const names = phone ? PHONE_NAMES : NAMES;
+	const [zoom, setZoom] = useState(1);
+	const scale = UNIT_WIDTH * zoom;
+	const adding = editable && tool === "task";
+
+	const [stage, setStage] = useState<{ readonly width: number; readonly height: number }>(
+		UNMEASURED,
+	);
+
+	const [dragging, setDraggingState] = useState<Dragging | null>(null);
+	// The drag as the pointer last left it, for the next pointer event, which may come before a draw.
+	const draggingNow = useRef<Dragging | null>(null);
+
+	const setDragging = useCallback((next: Dragging | null) => {
+		draggingNow.current = next;
+		setDraggingState(next);
+	}, []);
+
+	// A drag let go, drawn where it was let go until the chart is read again: while what is drawn is
+	// the chart it was let go on.
+	const [settling, setSettling] = useState<{
+		readonly drag: Dragging;
+		readonly on: Laid | undefined;
+	} | null>(null);
+
+	const [hovered, setHovered] = useState<string | null>(null);
+	const [naming, setNaming] = useState<Naming | null>(null);
+	const [said, setSaid] = useState<Said>({ words: "", refused: false });
+
+	const [marked, setMarked] = useState<{
+		readonly of: Laid | undefined;
+		readonly marks: ReadonlyMap<string, Mark>;
+	}>({ of: undefined, marks: new Map() });
+
+	const scroller = useRef<HTMLDivElement>(null);
+	const queue = useRef<Promise<unknown>>(Promise.resolve());
+	const laidNow = useRef(laid);
+	// The task to focus, and the task to name, once the chart is read again.
+	const focusing = useRef<string | null>(null);
+	const toName = useRef<string | null>(null);
+	const fitted = useRef(false);
+	const chartId = useId();
+
+	useLayoutEffect(() => {
+		laidNow.current = laid;
+	}, [laid]);
+
+	const measured = useCallback(
+		(element: HTMLDivElement | null) => {
+			stageRef.current = element;
+
+			if (element === null) {
+				return undefined;
+			}
+
+			const measure = () => {
+				const next = { width: element.clientWidth, height: element.clientHeight };
+				setStage((was) => (was.width === next.width && was.height === next.height ? was : next));
+			};
+
+			measure();
+			const observer = new ResizeObserver(measure);
+			observer.observe(element);
+
+			return () => {
+				observer.disconnect();
+				stageRef.current = null;
+			};
+		},
+		[stageRef],
+	);
+
+	const axis: Axis | undefined = useMemo(
+		() => (laid === undefined ? undefined : axisOf(laid.model)),
+		[laid],
+	);
+
+	const lines: ReadonlyArray<Line> = useMemo(
+		() => (laid === undefined ? [] : linesOf(laid.model, adding)),
+		[laid, adding],
+	);
+
+	// What the person's own edits marked, worked out as the chart is drawn, while what is drawn is the
+	// working source (the authors' offsets are its); else the last marks stay.
+	if (
+		laid !== undefined &&
+		laid !== marked.of &&
+		sent !== undefined &&
+		working !== undefined &&
+		laid.source === working.source()
+	) {
+		setMarked({ of: laid, marks: marksOf(laid, sent, working.authors()) });
+	}
+
+	const { marks } = marked;
+
+	/** How zoomed the chart's days fit the room left beside the names, between 50% and 100%. */
+	const fitZoom = useCallback(
+		(width: number) => {
+			const units = axis?.ticks.length ?? 0;
+			const room = width - insets.left - insets.right - names - 2;
+
+			return units === 0 ? 1 : clamp(room / (units * UNIT_WIDTH), LEAST, 1);
+		},
+		[axis, insets.left, insets.right, names],
+	);
+
+	// The first view: fitted to the room, at no more than 100% (spec §7.1).
+	useLayoutEffect(() => {
+		if (!fitted.current && axis !== undefined && stage.width > 0) {
+			fitted.current = true;
+			setZoom(fitZoom(stage.width));
+		}
+	}, [axis, stage.width, fitZoom]);
+
+	useEffect(() => {
+		onZoomed(zoom);
+	}, [zoom, onZoomed]);
+
+	useImperativeHandle(
+		controls,
+		() => ({
+			zoom: (to: Zoom) => {
+				if (to === "fit") {
+					setZoom(fitZoom(stage.width));
+				} else if (to === "reset") {
+					setZoom(1);
+				} else if (to === "in") {
+					setZoom(
+						(was) => ZOOM_LEVELS.find((level) => level > was + 0.001) ?? clamp(was, LEAST, MOST),
+					);
+				} else {
+					setZoom(
+						(was) =>
+							ZOOM_LEVELS.findLast((level) => level < was - 0.001) ?? clamp(was, LEAST, MOST),
+					);
+				}
+			},
+		}),
+		[fitZoom, stage.width],
+	);
+
+	const say = useCallback((words: string, refused = false) => {
+		setSaid({ words, refused });
+	}, []);
+
+	/**
+	 * An edit, made on the working source as it is now, read first where the chart drawn is behind
+	 * it; `make` gives the edit on that model, or why there is none. Edits run one at a time, in the
+	 * order they were made.
+	 */
+	const commit = useCallback(
+		(make: (model: GanttModel) => Made): Promise<"applied" | "not"> => {
+			const run = async (): Promise<"applied" | "not"> => {
+				if (working === undefined) {
+					return "not";
+				}
+
+				const now = working.source();
+				const at = laidNow.current?.source === now ? laidNow.current : await laidOf(now);
+
+				if (at === undefined || working.source() !== now) {
+					return "not";
+				}
+
+				const edit = make(at.model);
+
+				if (edit === null) {
+					return "not";
+				}
+
+				if (edit.kind === "say") {
+					say(edit.words, true);
+
+					return "not";
+				}
+
+				const result = patch(now, at.map, edit);
+
+				if ("refused" in result) {
+					say(result.refused, true);
+
+					return "not";
+				}
+
+				if (working.edit({ changes: result.changes, says: result.says }) === "too-large") {
+					say(TOO_LARGE, true);
+
+					return "not";
+				}
+
+				setMine(working.source());
+				say(capitalised(result.says));
+
+				return "applied";
+			};
+
+			const next = queue.current.then(run, run);
+			queue.current = next.catch(() => "not");
+
+			return next.catch(() => "not" as const);
+		},
+		[working, say],
+	);
+
+	// A task added, or moved by a key, is named or focused once the chart is read again.
+	useLayoutEffect(() => {
+		if (laid === undefined) {
+			return;
+		}
+
+		const tasks = laid.model.sections.flatMap((section) => section.tasks);
+		const naming = toName.current;
+		const added = naming === null ? undefined : tasks.find((task) => task.id === naming);
+
+		if (added !== undefined) {
+			toName.current = null;
+			onSelect([{ kind: "task", id: added.id }]);
+			setNaming({ kind: "task", id: added.id, name: added.name });
+		}
+
+		const focus = focusing.current;
+
+		if (focus !== null) {
+			const row = rowIn(scroller.current, focus);
+
+			if (row !== undefined && tasks.some((task) => task.id === focus)) {
+				focusing.current = null;
+
+				if (document.activeElement !== row) {
+					row.focus();
+				}
+			}
+		}
+	}, [laid, onSelect]);
+
+	const chosen = useMemo(
+		() => new Set(selected.flatMap((each) => (each.kind === "task" ? [each.id] : []))),
+		[selected],
+	);
+
+	const only = chosen.size === 1 ? [...chosen][0] : undefined;
+	const drawnYet = laid !== undefined;
+
+	// A task picked, here or by the caret in its statement, is scrolled into view beside the names:
+	// as it is picked, and once the chart is first drawn.
+	useLayoutEffect(() => {
+		const chart = scroller.current;
+
+		const bar =
+			only === undefined
+				? undefined
+				: rowIn(chart, only)?.querySelector<HTMLElement>("[data-bar], [data-milestone]");
+
+		if (chart === null || bar === null || bar === undefined) {
+			return;
+		}
+
+		const left = bar.offsetLeft;
+		const right = left + bar.offsetWidth;
+		const room = chart.clientWidth - names;
+
+		if (left < chart.scrollLeft || right > chart.scrollLeft + room) {
+			chart.scrollLeft = Math.max(left - 24, 0);
+		}
+	}, [only, names, drawnYet]);
+
+	const choose = (id: string) => {
+		if (!(chosen.size === 1 && chosen.has(id))) {
+			onSelect([{ kind: "task", id }]);
+		}
+	};
+
+	if (laid === undefined || axis === undefined) {
+		return <div ref={measured} className="absolute inset-0" />;
+	}
+
+	const { model } = laid;
+	const size = unitMs(axis.unit);
+	const xOf = (time: number) => ((time - axis.from) / size) * scale;
+	const width = axis.ticks.length * scale;
+	const coarse = phone ? 8 : 3;
+
+	// ---------------------------------------------------------------------------------------------
+	// Edits.
+	// ---------------------------------------------------------------------------------------------
+
+	const moveStart = (id: string, by: number) =>
+		commit((now) => {
+			const task = now.sections.flatMap((section) => section.tasks).find((each) => each.id === id);
+
+			if (task === undefined || by === 0) {
+				return null;
+			}
+
+			if (!movable(task)) {
+				const words = afterWords(now, task);
+
+				return words === undefined ? null : { kind: "say", words };
+			}
+
+			return { kind: "move-start", model: now, id, start: startMoved(task, by, axis.unit) };
+		});
+
+	const moveEnd = (id: string, by: number, how: "dropped" | "stepped") =>
+		commit((now) => {
+			const task = now.sections.flatMap((section) => section.tasks).find((each) => each.id === id);
+
+			if (task === undefined || by === 0 || task.tags.includes("milestone")) {
+				return null;
+			}
+
+			const end =
+				how === "dropped"
+					? endDropped(now, task, by, axis.unit)
+					: endStepped(now, task, by, axis.unit);
+
+			return timeOf(end) === timeOf(task.end) ? null : { kind: "move-end", model: now, id, end };
+		});
+
+	const moveRow = (id: string, place: (now: GanttModel) => Placing | null) =>
+		commit((now) => {
+			const to = place(now);
+
+			return to === null ? null : { kind: "move-task", model: now, id, ...to };
+		});
+
+	const rename = (naming: Naming, name: string) =>
+		commit((now) =>
+			naming.kind === "task"
+				? { kind: "rename-task", model: now, id: naming.id, name }
+				: { kind: "rename-section", model: now, section: naming.section, name },
+		);
+
+	const duplicate = (id: string) => {
+		focusing.current = id;
+		void commit((now) => ({ kind: "duplicate-task", model: now, id }));
+	};
+
+	const remove = (id: string) => {
+		void commit((now) => ({ kind: "delete-task", model: now, id })).then((done) => {
+			if (done === "applied") {
+				onSelect([]);
+			}
+		});
+	};
+
+	const add = (section: number, time: number) => {
+		onTool("select");
+		void commit((now) => {
+			toName.current = newTaskId(now);
+
+			return {
+				kind: "add-task",
+				model: now,
+				section,
+				name: "New task",
+				start: isoOf(time, axis.unit === "hour"),
+				duration: axis.unit === "hour" ? "1h" : "1d",
+			};
+		}).then((done) => {
+			if (done !== "applied") {
+				toName.current = null;
+			}
+		});
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Pointers.
+	// ---------------------------------------------------------------------------------------------
+
+	const begin = (event: PointerEvent<HTMLElement>, drag: Dragging) => {
+		event.stopPropagation();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		setDragging(drag);
+	};
+
+	const follow = (event: PointerEvent<HTMLElement>) => {
+		const drag = draggingNow.current;
+
+		if (drag === null || drag.kind === "pan") {
+			return;
+		}
+
+		if (drag.kind === "row") {
+			const dy = event.clientY - drag.y;
+			const moved = drag.moved || Math.abs(dy) > coarse;
+
+			setDragging({ ...drag, moved, to: drag.line + Math.round(dy / LINE) });
+
+			return;
+		}
+
+		const dx = event.clientX - drag.x;
+		const moved = drag.moved || Math.abs(dx) > coarse;
+
+		setDragging({ ...drag, moved, by: Math.round(dx / scale) });
+	};
+
+	const end = (event: PointerEvent<HTMLElement>) => {
+		const drag = draggingNow.current;
+		setDragging(null);
+
+		if (drag === null || drag.kind === "pan" || !drag.moved) {
+			return;
+		}
+
+		event.stopPropagation();
+		setSettling({ drag, on: laid });
+		focusing.current = drag.kind === "row" ? drag.id : null;
+
+		const done = letGo(drag);
+
+		void done.then((answer) => {
+			if (answer !== "applied") {
+				setSettling(null);
+			}
+		});
+	};
+
+	/** The edit a drag let go makes: a row moved, a bar's start or its end. */
+	const letGo = (drag: Exclude<Dragging, { readonly kind: "pan" }>) => {
+		if (drag.kind === "row") {
+			return moveRow(drag.id, (now) => dropped(now, linesOf(now, adding), drag.id, drag.to));
+		}
+
+		return drag.kind === "start"
+			? moveStart(drag.id, drag.by)
+			: moveEnd(drag.id, drag.by, "dropped");
+	};
+
+	const cancel = () => {
+		setDragging(null);
+	};
+
+	const pan = {
+		onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+			if (tool !== "pan") {
+				return;
+			}
+
+			const element = event.currentTarget;
+			element.setPointerCapture(event.pointerId);
+			setDragging({
+				kind: "pan",
+				x: event.clientX,
+				y: event.clientY,
+				left: element.scrollLeft,
+				top: element.scrollTop,
+			});
+		},
+		onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+			const drag = draggingNow.current;
+
+			if (drag?.kind !== "pan") {
+				return;
+			}
+
+			event.currentTarget.scrollLeft = drag.left - (event.clientX - drag.x);
+			event.currentTarget.scrollTop = drag.top - (event.clientY - drag.y);
+		},
+		onPointerUp: () => {
+			if (draggingNow.current?.kind === "pan") {
+				setDragging(null);
+			}
+		},
+	};
+
+	/** The drag drawn now: the one under way, else one let go and waiting for the chart to be read. */
+	const shown = dragging ?? (settling !== null && settling.on === laid ? settling.drag : null);
+
+	// ---------------------------------------------------------------------------------------------
+	// Keys.
+	// ---------------------------------------------------------------------------------------------
+
+	const onTaskKey = (event: KeyboardEvent<HTMLElement>, task: GanttTask) => {
+		if (event.target !== event.currentTarget) {
+			return;
+		}
+
+		if (event.key === "Escape") {
+			event.stopPropagation();
+
+			if (tool !== "select") {
+				onTool("select");
+			} else {
+				onSelect([]);
+			}
+
+			return;
+		}
+
+		if (!editable) {
+			return;
+		}
+
+		const key = ganttKeyOf(event, axis.unit);
+
+		if (key === null) {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		choose(task.id);
+
+		switch (key.kind) {
+			case "edit":
+				setNaming({ kind: "task", id: task.id, name: task.name });
+				break;
+			case "start":
+				void moveStart(task.id, key.by);
+				break;
+			case "end":
+				void moveEnd(task.id, key.by, "stepped");
+				break;
+			case "row":
+				focusing.current = task.id;
+				void moveRow(task.id, (now) => rowMoved(now, task.id, key.by));
+				break;
+			case "delete":
+				remove(task.id);
+				break;
+			case "duplicate":
+				duplicate(task.id);
+				break;
+		}
+	};
+
+	const onSectionKey = (event: KeyboardEvent<HTMLElement>, section: number, name: string) => {
+		if (event.target !== event.currentTarget || !editable || event.key !== "Enter") {
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		setNaming({ kind: "section", section, name });
+	};
+
+	// ---------------------------------------------------------------------------------------------
+	// Drawing.
+	// ---------------------------------------------------------------------------------------------
+
+	/** Where a task's bar is drawn now: from Mermaid's dates, or where a drag has it. */
+	const barOf = (task: GanttTask) => {
+		const span = spanOf(model, task);
+		let left = xOf(span.from);
+		let right = xOf(span.to);
+
+		if (shown !== null && shown.kind !== "pan" && shown.kind !== "row" && shown.id === task.id) {
+			if (shown.kind === "start") {
+				left += shown.by * scale;
+				right += shown.by * scale;
+			} else {
+				right = Math.max(right + shown.by * scale, left + scale);
+			}
+		}
+
+		return { left, width: Math.max(right - left, 0), milestone: span.milestone };
+	};
+
+	const sectionName = (section: number) => model.sections[section]?.name ?? "";
+
+	const rowDrop =
+		shown?.kind === "row" && shown.moved ? clamp(shown.to, 0, lines.length - 1) : null;
+
+	const rowFrom = shown?.kind === "row" ? shown.line : null;
+
+	/** Focus back on the task whose name was being edited, as it was. */
+	const refocus = (target: Naming) => {
+		if (target.kind === "task") {
+			rowIn(scroller.current, target.id)?.focus();
+		}
+	};
+
+	const nameField = (target: Naming) => (
+		<NameField
+			key={target.kind === "task" ? `task:${target.id}` : `section:${target.section}`}
+			kind={target.kind}
+			name={target.name}
+			onDone={(name) => {
+				setNaming(null);
+
+				if (name === target.name) {
+					refocus(target);
+				} else {
+					focusing.current = target.kind === "task" ? target.id : null;
+					void rename(target, name);
+				}
+			}}
+			onCancel={() => {
+				setNaming(null);
+				refocus(target);
+			}}
+		/>
+	);
+
+	/**
+	 * Where something floating by a bar sits along the axis: from the bar's start, or for a bar in the
+	 * axis's right half, back from its end, so it stays in the card.
+	 */
+	const alongside = (bar: { readonly left: number; readonly width: number }) =>
+		bar.left > width / 2
+			? { right: Math.max(width - bar.left - bar.width, 0) }
+			: { left: Math.max(bar.left, 0) };
+
+	const toolbarFor = (
+		task: GanttTask,
+		line: number,
+		bar: { readonly left: number; readonly width: number },
+	) => {
+		if (naming !== null || (dragging !== null && dragging.kind !== "pan")) {
+			return null;
+		}
+
+		const buttons: Array<ReactNode> = [];
+
+		if (editable) {
+			buttons.push(
+				<ToolButton
+					key="edit"
+					name="Edit"
+					onClick={() => setNaming({ kind: "task", id: task.id, name: task.name })}
+				>
+					<PencilSimple size={18} />
+				</ToolButton>,
+				<ToolButton key="duplicate" name="Duplicate" onClick={() => duplicate(task.id)}>
+					<Copy size={18} />
+				</ToolButton>,
+				<ToolButton key="delete" name="Delete" onClick={() => remove(task.id)}>
+					<Trash size={18} />
+				</ToolButton>,
+			);
+		}
+
+		if (onComment !== undefined) {
+			if (buttons.length > 0) {
+				buttons.push(<span key="divider" aria-hidden className="mx-1 h-5 w-px bg-[#FFFFFF1F]" />);
+			}
+
+			buttons.push(
+				<button
+					key="comment"
+					type="button"
+					onClick={() => onComment({ kind: "task", id: task.id })}
+					className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-hover)"
+				>
+					<ChatCircle size={18} />
+					Comment
+				</button>,
+			);
+		}
+
+		if (buttons.length === 0) {
+			return null;
+		}
+
+		// Above the bar, as d3 draws it; under it on the first line, where the axis would cover it.
+		const above = line > 0;
+
+		return (
+			<div
+				role="toolbar"
+				aria-label="Task"
+				onPointerDown={(event) => event.stopPropagation()}
+				className="absolute z-20 flex h-10 items-center gap-0.5 rounded-[10px] bg-[#26272DEB] px-1 shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
+				style={{ ...alongside(bar), ...(above ? { bottom: LINE - 6 } : { top: LINE - 4 }) }}
+			>
+				{buttons}
+			</div>
+		);
+	};
+
+	const taskLine = (line: Extract<Line, { readonly kind: "task" }>, index: number) => {
+		const { task } = line;
+		const on = chosen.has(task.id);
+		const mark = marks.get(task.id);
+		const bar = barOf(task);
+		const after = afterWords(model, task);
+		const draggable = editable && tool === "select";
+		const startDrags = draggable && movable(task) && !bar.milestone;
+		const lifted = shown?.kind === "row" && shown.moved && shown.id === task.id;
+		const hint = `${chartId}-hint-${task.id}`;
+
+		const status = [
+			task.tags.includes("done") ? "Done." : "",
+			task.tags.includes("active") ? "Active." : "",
+			task.tags.includes("crit") ? "Critical." : "",
+			after === undefined ? "" : `${after}.`,
+			mark === undefined ? "" : MARK_WORDS[mark.how],
+		]
+			.filter(Boolean)
+			.join(" ");
+
+		return (
+			<div
+				key={`task:${task.id}`}
+				role="group"
+				aria-roledescription="task"
+				aria-label={taskWords(model, task)}
+				aria-describedby={status === "" ? undefined : hint}
+				tabIndex={0}
+				data-task={task.id}
+				{...(mark?.how === "added" ? { "data-added": mark.by } : {})}
+				onKeyDown={(event) => onTaskKey(event, task)}
+				onPointerDown={(event) => {
+					if (tool === "select" && event.button === 0) {
+						choose(task.id);
+					}
+				}}
+				onDoubleClick={(event) => {
+					if (editable && event.target === event.currentTarget) {
+						setNaming({ kind: "task", id: task.id, name: task.name });
+					}
+				}}
+				className={`group relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset ${
+					lifted ? "opacity-60" : ""
+				}`}
+				style={{ height: LINE, width: names + width, background: on ? "#FFFFFF0B" : undefined }}
+			>
+				{status === "" ? null : (
+					<span id={hint} hidden>
+						{status}
+					</span>
+				)}
+				<div
+					className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+					style={{
+						width: names,
+						background: on ? GROUND_ON : GROUND,
+						boxShadow: mark?.how === "added" ? `inset 3px 0 0 ${WHITE}` : undefined,
+					}}
+					onDoubleClick={() => {
+						if (editable) {
+							setNaming({ kind: "task", id: task.id, name: task.name });
+						}
+					}}
+				>
+					{editable ? (
+						<span
+							data-grip=""
+							aria-hidden
+							onPointerDown={(event) => {
+								if (tool !== "select" || event.button !== 0) {
+									return;
+								}
+
+								choose(task.id);
+								begin(event, {
+									kind: "row",
+									id: task.id,
+									line: index,
+									y: event.clientY,
+									moved: false,
+									to: index,
+								});
+							}}
+							onPointerMove={follow}
+							onPointerUp={end}
+							onPointerCancel={cancel}
+							className={`absolute left-1 flex size-6 cursor-grab touch-none items-center justify-center rounded text-kumo-subtle active:cursor-grabbing ${
+								on ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+							}`}
+						>
+							<DotsSixVertical size={16} weight="bold" />
+						</span>
+					) : null}
+					<span
+						title={task.name}
+						className={`truncate text-[14px] leading-5 text-(--loopback-body) ${phone ? "pr-2 pl-7" : "pr-3 pl-8"}`}
+					>
+						{task.name}
+					</span>
+					{naming?.kind === "task" && naming.id === task.id ? nameField(naming) : null}
+				</div>
+				<div className="relative shrink-0" style={{ width }}>
+					{bar.milestone ? (
+						<span
+							data-milestone=""
+							aria-hidden
+							onPointerDown={(event) => {
+								if (startDrags && event.button === 0) {
+									choose(task.id);
+									begin(event, {
+										kind: "start",
+										id: task.id,
+										x: event.clientX,
+										moved: false,
+										by: 0,
+									});
+								}
+							}}
+							onPointerMove={follow}
+							onPointerUp={end}
+							onPointerCancel={cancel}
+							onPointerEnter={() => setHovered(task.id)}
+							onPointerLeave={() => setHovered(null)}
+							className={`absolute top-1/2 size-0 touch-none ${startDrags ? "cursor-grab" : ""}`}
+							style={{ left: bar.left }}
+						>
+							<span
+								className="absolute -top-2 -left-2 size-4 rotate-45 rounded-[2px] bg-[#BEBEC2]"
+								style={{ boxShadow: edgesOf(task, mark, on) || undefined }}
+							/>
+						</span>
+					) : (
+						<span
+							data-bar=""
+							data-tags={task.tags.filter((tag) => tag !== "milestone").join(" ")}
+							{...(mark?.how === "changed" ? { "data-edited": mark.by } : {})}
+							aria-hidden
+							onPointerDown={(event) => {
+								if (tool !== "select" || event.button !== 0) {
+									return;
+								}
+
+								choose(task.id);
+
+								if (startDrags) {
+									begin(event, {
+										kind: "start",
+										id: task.id,
+										x: event.clientX,
+										moved: false,
+										by: 0,
+									});
+								}
+							}}
+							onPointerMove={follow}
+							onPointerUp={end}
+							onPointerCancel={cancel}
+							onPointerEnter={() => setHovered(task.id)}
+							onPointerLeave={() => setHovered(null)}
+							className={`absolute top-2 h-6 touch-none rounded-md ${startDrags ? "cursor-grab active:cursor-grabbing" : ""}`}
+							style={{
+								left: bar.left,
+								width: bar.width,
+								background: fillOf(task),
+								boxShadow: edgesOf(task, mark, on) || undefined,
+							}}
+						>
+							{draggable ? (
+								<span
+									data-end=""
+									onPointerDown={(event) => {
+										if (event.button !== 0) {
+											return;
+										}
+
+										choose(task.id);
+										begin(event, {
+											kind: "end",
+											id: task.id,
+											x: event.clientX,
+											moved: false,
+											by: 0,
+										});
+									}}
+									onPointerMove={follow}
+									onPointerUp={end}
+									onPointerCancel={cancel}
+									className="absolute top-0 -right-1.5 flex h-6 w-3 cursor-ew-resize items-center justify-center"
+								>
+									{on ? (
+										<span className="h-3.5 w-[3px] rounded-full" style={{ background: WHITE }} />
+									) : null}
+								</span>
+							) : null}
+						</span>
+					)}
+					{hovered === task.id && after !== undefined && dragging === null ? (
+						<span
+							className="pointer-events-none absolute z-20 rounded-lg bg-[#26272DEB] px-2.5 py-1 text-[14px] leading-5 whitespace-nowrap text-kumo-default shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
+							style={{ ...alongside(bar), bottom: LINE - 4 }}
+						>
+							{after}
+						</span>
+					) : null}
+					{on && chosen.size === 1 ? toolbarFor(task, index, bar) : null}
+				</div>
+			</div>
+		);
+	};
+
+	const sectionLine = (line: Extract<Line, { readonly kind: "section" }>, index: number) => (
+		<div
+			key={`section:${line.section}`}
+			role="group"
+			aria-roledescription="section"
+			aria-label={line.name}
+			tabIndex={editable ? 0 : -1}
+			onKeyDown={(event) => onSectionKey(event, line.section, line.name)}
+			className="relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset"
+			style={{
+				height: LINE,
+				width: names + width,
+				borderTop: index === 0 ? undefined : `1px solid ${HAIRLINE}`,
+			}}
+		>
+			<div
+				className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+				style={{ width: names, background: GROUND }}
+				onDoubleClick={() => {
+					if (editable) {
+						setNaming({ kind: "section", section: line.section, name: line.name });
+					}
+				}}
+			>
+				<span
+					title={line.name}
+					className="truncate pr-3 pl-4 text-[15px] leading-[22px] font-semibold text-kumo-strong"
+				>
+					{line.name}
+				</span>
+				{naming?.kind === "section" && naming.section === line.section ? nameField(naming) : null}
+			</div>
+		</div>
+	);
+
+	const emptyLine = (line: Extract<Line, { readonly kind: "empty" }>) => {
+		const section = model.sections[line.section];
+		const last = section?.tasks.at(-1);
+
+		const pick = (event: MouseEvent<HTMLElement>) => {
+			// A click on the row is its day; Enter or Space, the day after the section's last task.
+			if (event.detail === 0) {
+				return last === undefined ? axis.from : spanOf(model, last).to;
+			}
+
+			const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+
+			return axis.from + Math.floor(x / scale) * size;
+		};
+
+		return (
+			<div
+				key={`empty:${line.section}`}
+				className="relative flex shrink-0"
+				style={{ height: LINE, width: names + width }}
+			>
+				<div
+					className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+					style={{ width: names, background: GROUND }}
+				>
+					{adding ? (
+						<span
+							className={`truncate text-[14px] leading-5 text-kumo-subtle ${phone ? "pl-7" : "pl-8"}`}
+						>
+							Add a task
+						</span>
+					) : null}
+				</div>
+				{adding ? (
+					<button
+						type="button"
+						aria-label={`Add a task to ${sectionName(line.section) || "the chart"}`}
+						onClick={(event) => add(line.section, pick(event))}
+						className="relative shrink-0 cursor-copy outline-none hover:bg-[#FFFFFF08] focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset"
+						style={{ width }}
+					/>
+				) : null}
+			</div>
+		);
+	};
+
+	const lineView = (line: Line, index: number) => {
+		switch (line.kind) {
+			case "section":
+				return sectionLine(line, index);
+			case "task":
+				return taskLine(line, index);
+			case "empty":
+				return emptyLine(line);
+		}
+	};
+
+	const drawnLines = lines.map(lineView);
+
+	const hairlines = hairlinesOf(model, lines).map((hairline) => {
+		const x1 = xOf(hairline.from.at);
+		const x2 = xOf(hairline.to.at);
+		const y1 = hairline.from.line * LINE + LINE / 2;
+		const y2 = hairline.to.line * LINE + LINE / 2;
+		const down = y2 >= y1;
+
+		const d =
+			Math.abs(x1 - x2) < 1
+				? `M ${x1} ${y1 + (down ? 12 : -12)} V ${y2 + (down ? -12 : 12)}`
+				: x2 > x1
+					? `M ${x1} ${y1} H ${x1 + (x2 - x1) / 2} V ${y2} H ${x2}`
+					: `M ${x1} ${y1} H ${x1 + 8} V ${y2 + (down ? -16 : 16)} H ${x2 - 8} V ${y2} H ${x2}`;
+
+		return (
+			<path
+				key={hairline.id}
+				data-after={hairline.id}
+				d={d}
+				fill="none"
+				stroke={DEPENDENCY}
+				strokeWidth={1}
+			/>
+		);
+	});
+
+	const labelWidth = Math.max(...axis.ticks.map((tick) => tick.label.length)) * 8 + 12;
+	const every = Math.max(1, Math.ceil(labelWidth / scale));
+
+	const rowIndicator =
+		rowDrop === null || rowFrom === null || rowDrop === rowFrom
+			? null
+			: (rowDrop > rowFrom ? rowDrop + 1 : rowDrop) * LINE;
+
+	return (
+		<div ref={measured} className={`absolute inset-0 ${phone ? "canvas-dots" : ""}`}>
+			<div
+				className="absolute flex items-center-safe justify-center-safe"
+				style={{ top: insets.top, right: insets.right, bottom: insets.bottom, left: insets.left }}
+			>
+				<div
+					ref={scroller}
+					role="figure"
+					aria-label={caption ?? "A gantt chart"}
+					onKeyDown={(event) => {
+						if (event.key === "Escape" && naming === null) {
+							if (tool !== "select") {
+								onTool("select");
+							} else if (chosen.size > 0) {
+								onSelect([]);
+							}
+						}
+					}}
+					{...pan}
+					className={`relative max-h-full max-w-full overflow-auto rounded-xl border border-[#FFFFFF17] shadow-[0_8px_32px_#00000066] select-none ${
+						faded ? "opacity-50" : ""
+					} ${tool === "pan" ? "cursor-grab active:cursor-grabbing" : ""}`}
+					style={{ background: GROUND }}
+				>
+					<div className="relative" style={{ width: names + width }}>
+						<div
+							aria-hidden
+							className="sticky top-0 z-30 flex"
+							style={{ height: AXIS, background: GROUND, borderBottom: `1px solid ${HAIRLINE}` }}
+						>
+							<div
+								className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+								style={{ width: names, background: GROUND }}
+							>
+								<span className="truncate pr-3 pl-4 text-[14px] leading-5 text-kumo-subtle">
+									{axis.heading}
+								</span>
+							</div>
+							<div className="relative shrink-0" style={{ width }}>
+								{axis.ticks.map((tick, index) =>
+									index % every === 0 ? (
+										<span
+											key={tick.at}
+											data-tick=""
+											className="absolute top-0 flex h-full items-center pl-1.5 text-[14px] leading-5 whitespace-nowrap text-(--loopback-body) tabular-nums"
+											style={{ left: index * scale }}
+										>
+											{tick.label}
+										</span>
+									) : null,
+								)}
+							</div>
+						</div>
+						<div className="relative" style={{ height: lines.length * LINE }}>
+							<div aria-hidden className="absolute top-0 bottom-0" style={{ left: names, width }}>
+								{axis.ticks.map((tick, index) => (
+									<span
+										key={tick.at}
+										{...(tick.excluded ? { "data-excluded": isoOf(tick.at, false) } : {})}
+										className="absolute top-0 bottom-0"
+										style={{
+											left: index * scale,
+											width: scale,
+											borderLeft: index === 0 ? undefined : `1px solid ${COLUMN_EDGE}`,
+											background: tick.excluded ? EXCLUDED : undefined,
+										}}
+									/>
+								))}
+							</div>
+							<svg
+								aria-hidden
+								className="pointer-events-none absolute top-0 overflow-visible"
+								style={{ left: names }}
+								width={width}
+								height={lines.length * LINE}
+							>
+								{hairlines}
+							</svg>
+							<div className="relative flex flex-col">{drawnLines}</div>
+							{rowIndicator === null ? null : (
+								<span
+									aria-hidden
+									className="pointer-events-none absolute left-0 z-20 h-0.5"
+									style={{ top: rowIndicator - 1, width: names + width, background: WHITE }}
+								/>
+							)}
+						</div>
+					</div>
+				</div>
+			</div>
+			<p
+				role="status"
+				aria-label="Chart edits"
+				className={
+					said.refused
+						? "pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[min(480px,90%)] -translate-x-1/2 rounded-lg bg-[#26272DEB] px-3 py-1.5 text-center text-[14px] leading-5 text-kumo-default ring-1 ring-[#FFFFFF1F]"
+						: "sr-only"
+				}
+				style={said.refused ? { bottom: insets.bottom + 8 } : undefined}
+			>
+				{said.words}
+			</p>
+		</div>
+	);
+}
+
+/** A button of the task's toolbar: its icon, named. */
+function ToolButton({
+	name,
+	onClick,
+	children,
+}: {
+	readonly name: string;
+	readonly onClick: () => void;
+	readonly children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			aria-label={name}
+			title={name}
+			onClick={onClick}
+			className="flex size-8 items-center justify-center rounded-lg text-kumo-default hover:bg-(--loopback-row-hover)"
+		>
+			{children}
+		</button>
+	);
+}
+
+/**
+ * A name edited in place, over its cell: Enter or Done keeps it, Esc leaves it as it was. An empty
+ * name is refused before anything is written: Done stays disabled, and the field says why.
+ */
+function NameField({
+	kind,
+	name,
+	onDone,
+	onCancel,
+}: {
+	readonly kind: "task" | "section";
+	readonly name: string;
+	readonly onDone: (name: string) => void;
+	readonly onCancel: () => void;
+}) {
+	const [text, setText] = useState(name);
+	const why = useId();
+	const field = useRef<HTMLInputElement>(null);
+	const finished = useRef(false);
+	const empty = text.trim() === "";
+
+	useLayoutEffect(() => {
+		field.current?.focus();
+		field.current?.select();
+	}, []);
+
+	const finish = (keep: boolean) => {
+		if (finished.current) {
+			return;
+		}
+
+		if (keep && empty) {
+			return;
+		}
+
+		finished.current = true;
+
+		if (keep) {
+			onDone(text.trim());
+		} else {
+			onCancel();
+		}
+	};
+
+	return (
+		<div
+			className="absolute top-1 left-2 z-30 flex h-8 items-center gap-1"
+			style={{ width: "max(calc(100% - 16px), 248px)" }}
+			onPointerDown={(event) => event.stopPropagation()}
+			onDoubleClick={(event) => event.stopPropagation()}
+		>
+			<input
+				ref={field}
+				type="text"
+				aria-label={kind === "task" ? "Task name" : "Section name"}
+				aria-invalid={empty}
+				aria-describedby={empty ? why : undefined}
+				value={text}
+				onChange={(event) => setText(event.target.value)}
+				onKeyDown={(event) => {
+					// Typing here is the field's: no key reaches the chart or the diagram mode's shortcuts.
+					event.stopPropagation();
+
+					if (event.key === "Enter") {
+						event.preventDefault();
+						finish(true);
+					} else if (event.key === "Escape") {
+						event.preventDefault();
+						finish(false);
+					}
+				}}
+				onBlur={() => finish(!empty)}
+				className="h-8 min-w-0 flex-1 rounded-lg border border-[#FFFFFF33] bg-[#18191D] px-2 text-[14px] leading-5 text-kumo-strong outline-none focus:border-[#FFFFFF99]"
+			/>
+			<button
+				type="button"
+				disabled={empty}
+				onMouseDown={(event) => event.preventDefault()}
+				onClick={() => finish(true)}
+				className="h-8 shrink-0 rounded-lg bg-(--loopback-avatar-me) px-2.5 text-[14px] leading-5 font-medium text-(--loopback-avatar-me-text) disabled:opacity-40"
+			>
+				Done
+			</button>
+			{empty ? (
+				<span
+					id={why}
+					className="absolute top-9 left-0 rounded-lg bg-[#26272DEB] px-2.5 py-1 text-[14px] leading-5 whitespace-nowrap text-kumo-default ring-1 ring-[#FFFFFF1F]"
+				>
+					{kind === "task" ? "A task needs a name." : "A section needs a name."}
+				</span>
+			) : null}
+		</div>
+	);
+}
