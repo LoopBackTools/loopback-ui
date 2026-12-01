@@ -353,10 +353,12 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 
 	/**
 	 * The app's front door: the workspace the person prefers, or their first. Someone in no workspace
-	 * is offered a new one, where the deployment makes them.
+	 * is offered a new one, where the deployment makes them, and has their account at the card's foot,
+	 * as the list has it, so they can reach it and sign out.
 	 */
 	function Home() {
 		const navigate = useNavigate();
+		const signedIn = useSignedInHere();
 		const list = useList();
 		const preferred = usePreferred();
 		const [making, setMaking] = useState(false);
@@ -390,6 +392,7 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 							New workspace
 						</Action>
 					)}
+					<Account signedIn={signedIn} items={accountMenu} />
 				</CardPage>
 				{create === undefined || !("make" in create) ? null : (
 					<NewWorkspaceDialog
