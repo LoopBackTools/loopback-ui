@@ -13,3 +13,9 @@ export const buttonTone = {
 } as const;
 
 export type ButtonTone = keyof typeof buttonTone;
+
+/**
+ * A count beside the words it counts, plainer than them: how many asks a list's section heading holds,
+ * and how many that need the person each half of the list's My agents | Team agents has.
+ */
+export const countTone = "text-kumo-subtle tabular-nums";

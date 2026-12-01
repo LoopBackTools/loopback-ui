@@ -16,6 +16,7 @@ import {
 	useMoves,
 	useMyself,
 } from "../people.tsx";
+import { countTone } from "../tone.ts";
 import { Characters } from "../unseen.tsx";
 import { anchorWords, fellWords } from "./anchor.ts";
 import { blockAt, contentOf, shownAt } from "./place.ts";
@@ -108,22 +109,28 @@ export const useReviewLayout = ({
  * One way of a two-way switch, with its icon where it has one: Side or Inline as BGS-0 draws them,
  * Rendered or Raw as CVB-0 does. A phone's is 30 high, as BCL-0 draws a phone's Open | Resolved. An
  * `iconOnly` one, on the folded list's rail, draws its icon alone and gives its words as its name and
- * its tooltip.
+ * its tooltip. A `count` above nothing follows its words, or its icon, as a list's section heading
+ * draws how many it holds, and is part of its name: "Team agents 1".
  */
 export function SwitchChoice({
 	on,
 	onClick,
 	icon,
 	iconOnly = false,
+	count = 0,
 	children,
 }: {
 	readonly on: boolean;
 	readonly onClick: () => void;
 	readonly icon?: ReactNode;
 	readonly iconOnly?: boolean;
+	readonly count?: number;
 	readonly children: string;
 }) {
 	const wide = useWide();
+	const counted = count > 0;
+	const counting = counted ? <span className={`font-normal ${countTone}`}>{count}</span> : null;
+	const name = counted ? `${children} ${count}` : children;
 
 	const className = `flex items-center justify-center gap-1.5 rounded-[7px] text-[14px] leading-5 ${
 		iconOnly ? "px-0" : "px-2.5"
@@ -138,26 +145,34 @@ export function SwitchChoice({
 			<Tooltip
 				side="right"
 				delay={150}
-				content={<span className="text-[14px] leading-5">{children}</span>}
+				content={<span className="text-[14px] leading-5">{name}</span>}
 				render={
 					<button
 						type="button"
 						aria-pressed={on}
-						aria-label={children}
+						aria-label={name}
 						onClick={onClick}
 						className={className}
 					/>
 				}
 			>
 				{icon}
+				{counting}
 			</Tooltip>
 		);
 	}
 
 	return (
-		<button type="button" aria-pressed={on} onClick={onClick} className={className}>
+		<button
+			type="button"
+			aria-pressed={on}
+			aria-label={counted ? name : undefined}
+			onClick={onClick}
+			className={className}
+		>
 			{icon}
 			{children}
+			{counting}
 		</button>
 	);
 }

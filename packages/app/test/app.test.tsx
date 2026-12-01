@@ -87,9 +87,18 @@ const clientWith = (
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.succeed(agentSignIn),
-		room: () => {
-			throw new Error("Not in this test.");
-		},
+		// A thread's room that never admits: the thread shows no one else here, as before a room answers.
+		room: (thread) => ({
+			thread,
+			client: () => undefined,
+			you: () => undefined,
+			peers: () => [],
+			state: () => ({ status: "connecting" }),
+			on: () => () => {},
+			onState: () => () => {},
+			send: () => {},
+			close: () => {},
+		}),
 		events: Stream.empty,
 		inbox: paused.pipe(
 			Stream.map((now) => ({ ...state, paused: now })),
@@ -379,6 +388,8 @@ describe("the app", () => {
 
 		open(deployment({ asks }).options, "/w/acme/asks/q1?owner=bea");
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Bea's question?");
+		// The list shows Team agents, which holds Bea's: Ada's own is under My agents.
+		await user.click(screen.getByRole("button", { name: "My agents 1" }));
 		const row = screen.getByRole("link", { name: /Ada's question\?/ });
 		expect(row).toHaveAttribute("href", "/w/acme/asks/q1?owner=ada");
 		await user.click(row);

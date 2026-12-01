@@ -36,6 +36,7 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow, useRecentOpen, useSnoozedOpen } from "./hooks.ts";
 import type { useTheirsOpen } from "./hooks.ts";
 import { untilLabel } from "./time.ts";
+import { countTone } from "./tone.ts";
 
 export function KindIcon({
 	ask,
@@ -295,7 +296,7 @@ function Row({
 }
 
 const TITLE = "text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default";
-const COUNT = "text-[20px] leading-7 text-kumo-subtle tabular-nums";
+const COUNT = `text-[20px] leading-7 ${countTone}`;
 
 /** The fold of a section that opens and closes: down while open, right while closed. */
 function Chevron({ open }: { readonly open: boolean }) {

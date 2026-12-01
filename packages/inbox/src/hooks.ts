@@ -1,7 +1,7 @@
 import { isSnoozed } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { askKey, needsMe, refOf } from "./asks.ts";
 
@@ -56,12 +56,16 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 	return top === undefined ? null : refOf(top);
 };
 
+/** Which side of whose asks an ask is on: the person's own agents', or other people's agents'. */
+export const sideOf = (ask: Pick<Ask, "owner">, me: string): Filter =>
+	ask.owner === me ? "mine" : "others";
+
 /**
  * The asks the person's own agents raised, which their store holds (`owner`), for "My agents"; the
  * rest, other people's agents', for "Team agents".
  */
 export const whose = (inbox: InboxState, me: string, filter: Filter): InboxState => {
-	const shown = (ask: Ask) => (ask.owner === me) === (filter === "mine");
+	const shown = (ask: Ask) => sideOf(ask, me) === filter;
 
 	return { ...inbox, open: inbox.open.filter(shown), recent: inbox.recent.filter(shown) };
 };
@@ -88,7 +92,7 @@ export const useFilter = () => {
 		}
 	});
 
-	const choose = (next: Filter) => {
+	const choose = useCallback((next: Filter) => {
 		setFilter(next);
 
 		try {
@@ -96,7 +100,7 @@ export const useFilter = () => {
 		} catch {
 			// Remembered for this tab only.
 		}
-	};
+	}, []);
 
 	return [filter, choose] as const;
 };

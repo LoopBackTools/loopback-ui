@@ -814,15 +814,16 @@ describe("a space several people's agents ask in", () => {
 		const asks = await screen.findByRole("navigation", { name: "Threads" });
 		await within(asks).findByText("Ada's agent asks?");
 
+		// Each side counts what needs the person there: Ada's own question, and Bea's.
 		const whose = screen.getByRole("group", { name: "Whose asks" });
-		expect(within(whose).getByRole("button", { name: "My agents" })).toHaveAttribute(
+		expect(within(whose).getByRole("button", { name: "My agents 1" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);
 		expect(within(asks).queryByText("Bea's agent asks?")).toBeNull();
 
-		await user.click(within(whose).getByRole("button", { name: "Team agents" }));
-		expect(within(whose).getByRole("button", { name: "Team agents" })).toHaveAttribute(
+		await user.click(within(whose).getByRole("button", { name: "Team agents 1" }));
+		expect(within(whose).getByRole("button", { name: "Team agents 1" })).toHaveAttribute(
 			"aria-pressed",
 			"true",
 		);
@@ -847,7 +848,7 @@ describe("a space several people's agents ask in", () => {
 		await within(asks).findByRole("link", { name: "Ada's agent asks?" });
 
 		const whose = screen.getByRole("group", { name: "Whose asks" });
-		await user.click(within(whose).getByRole("button", { name: "Team agents" }));
+		await user.click(within(whose).getByRole("button", { name: "Team agents 1" }));
 		expect(within(asks).getByRole("link", { name: "Bea's agent asks?" })).toBeInTheDocument();
 		expect(within(asks).queryByRole("link", { name: "Ada's agent asks?" })).toBeNull();
 	});

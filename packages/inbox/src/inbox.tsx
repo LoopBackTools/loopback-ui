@@ -38,6 +38,7 @@ import {
 	nextAfter,
 	resizedTo,
 	shared,
+	sideOf,
 	useFilter,
 	useNow,
 	useSidebarCollapsed,
@@ -47,6 +48,7 @@ import {
 	useWidthOf,
 	whose,
 } from "./hooks.ts";
+import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
@@ -210,8 +212,9 @@ export function Inbox({
 	const inbox = choosing && me !== undefined ? whose(everything, me, filter) : everything;
 
 	// A snoozed ask that wakes needs the person again the moment it does: it may open by itself. This
-	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header.
-	const now = useNow(inbox.open, [...everything.paused.values()]);
+	// ticks the page's clock then for everything drawn with it: the list, the rail, the host's header,
+	// and the count on whose asks of either side.
+	const now = useNow(everything.open, [...everything.paused.values()]);
 	const walls = useWalls(everything, me, now, walled);
 	// What was kept for an ask that has closed, however it closed, is let go.
 	useEffect(() => sweepDrafts(everything.recent), [everything.recent]);
@@ -239,7 +242,7 @@ export function Inbox({
 	);
 
 	const unheard = moved.filter((move) =>
-		inbox.open.some(
+		everything.open.some(
 			(ask) => askKey(ask) === move.key && ask.updatedAt === move.at && needsMe(ask, now),
 		),
 	);
@@ -248,13 +251,22 @@ export function Inbox({
 		setMoved(unheard);
 	}
 
-	const awake =
+	// Every ask, of whichever side, less those the person's moves took off the screen; and those of
+	// the side the list shows.
+	const awakeAll =
 		unheard.length === 0
-			? inbox
+			? everything
 			: {
-					...inbox,
-					open: inbox.open.filter((ask) => !unheard.some((move) => move.key === askKey(ask))),
+					...everything,
+					open: everything.open.filter((ask) => !unheard.some((move) => move.key === askKey(ask))),
 				};
+
+	const awake = choosing && me !== undefined ? whose(awakeAll, me, filter) : awakeAll;
+
+	// How many asks need the person on each side of whose asks, as Your turn would list them there:
+	// together, what the tab's title counts.
+	const needing = (side: Filter) =>
+		me === undefined ? 0 : whose(awakeAll, me, side).open.filter((ask) => needsMe(ask, now)).length;
 
 	// No ask is drawn under the host's cover, so none opens by itself there, but the one that had is still
 	// held for when it goes.
@@ -270,13 +282,30 @@ export function Inbox({
 	}, [covering]);
 	const holding = wide && picked === null && main === undefined;
 	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
-	const focused = drawn ? focusOf(awake, picked ?? held, now) : null;
+
+	// The top ask that needs the person on the side the list shows opens by itself, or, with none there,
+	// the top one on the other side, so nothing that needs them waits behind whose asks.
+	const focused = drawn
+		? (focusOf(awake, picked ?? held, now) ?? focusOf(awakeAll, null, now))
+		: null;
 
 	if (!holding && shownByItself !== null) {
 		setShownByItself(null);
 	} else if (holding && held === null && focused !== null) {
 		setShownByItself({ client, ask: focused });
 	}
+
+	// Whose asks follows the ask that opens, from a notification, a link or by itself, to the side
+	// that holds it, so the ask on screen is in the list beside it. Only as another opens: the person
+	// can still look at the other side with it on screen.
+	const opened = picked ?? held;
+	const openedKey = opened === null ? null : askKey(opened);
+	const openedSide = opened === null || me === undefined ? null : sideOf(opened, me);
+	useLayoutEffect(() => {
+		if (choosing && openedSide !== null) {
+			setFilter(openedSide);
+		}
+	}, [choosing, openedKey, openedSide, setFilter]);
 
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
 	const markedAsk = wide ? focused : drawn ? picked : null;
@@ -489,7 +518,8 @@ export function Inbox({
 	};
 
 	const theirsFold = useTheirsOpen();
-	const allDone = inbox.status === "live" && yours.length === 0;
+	// All done only once nothing needs the person on either side of whose asks.
+	const allDone = inbox.status === "live" && !awakeAll.open.some((ask) => needsMe(ask, now));
 	// On a phone search takes the whole screen, with Cancel as its way back, as ESD-0 draws it.
 	const fullScreen = searching && !wide;
 
@@ -599,6 +629,7 @@ export function Inbox({
 															<SwitchChoice
 																on={filter === "mine"}
 																onClick={() => setFilter("mine")}
+																count={needing("mine")}
 																icon={rail ? <User size={16} aria-hidden /> : undefined}
 																iconOnly={rail}
 															>
@@ -607,6 +638,7 @@ export function Inbox({
 															<SwitchChoice
 																on={filter === "others"}
 																onClick={() => setFilter("others")}
+																count={needing("others")}
 																icon={rail ? <Users size={16} aria-hidden /> : undefined}
 																iconOnly={rail}
 															>
