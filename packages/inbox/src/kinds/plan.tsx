@@ -20,7 +20,9 @@ import {
 import { hiddenLines } from "../hidden.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
+import { useEdits } from "../diagram/working.ts";
 import { dockAside } from "../review/commenting.tsx";
+import type { Fences } from "../review/commenting.tsx";
 import { PLAN_LAYOUT, Switch, SwitchChoice } from "../review/notes.tsx";
 import { Characters, Warning } from "../unseen.tsx";
 import { Commented, takeKeys, useVerdicts } from "./review.tsx";
@@ -388,11 +390,14 @@ export function PlanView({
 	ask,
 	onReplied,
 	closed,
+	onEdit,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 	/** What a closed plan's card adds (`ClosedView`). */
 	readonly closed?: ClosedParts;
+	/** Opens diagram mode on one of the plan's Mermaid fences, by its number (`editableDiagrams`). */
+	readonly onEdit?: (fence: number) => void;
 }) {
 	const { content, title } = ask.prompt;
 
@@ -405,6 +410,18 @@ export function PlanView({
 	);
 
 	const asPlan = useMemo(() => ({ title }), [title]);
+
+	// Its Mermaid fences are diagrams the person edits as a review's, while it is theirs to answer, and
+	// each one edited is drawn as they left it.
+	const { diagrams: edited } = useEdits(ask);
+
+	const fences = useMemo(
+		(): Fences => ({
+			onEdit: closed === undefined ? onEdit : undefined,
+			sourceOf: (fence) => edited.find((diagram) => diagram.fence === fence)?.source,
+		}),
+		[closed, onEdit, edited],
+	);
 
 	// The view the person chose, kept for the page on this turn alone; until they choose, and on every
 	// new version, Raw where a line hides.
@@ -433,6 +450,7 @@ export function PlanView({
 			plan={asPlan}
 			{...(view === "raw" ? { asWritten: written } : {})}
 			dock={PlanDock}
+			fences={fences}
 			{...(closed === undefined ? {} : { closed })}
 		/>
 	);

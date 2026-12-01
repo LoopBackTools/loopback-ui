@@ -26,6 +26,7 @@ import {
 } from "./context.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
+import { editableDiagrams } from "./diagram/working.ts";
 import { DiagramReviewView } from "./kinds/diagram.tsx";
 import { PermissionView } from "./kinds/permission.tsx";
 import { PlanView } from "./kinds/plan.tsx";
@@ -677,9 +678,11 @@ function WithDiagramMode({
 	readonly view: (onEdit: (block: number) => void) => ReactNode;
 }) {
 	const [editing, setEditing] = useState<number | null>(null);
-	const block = editing === null ? undefined : ask.prompt.content?.[editing - 1];
 
-	return editing !== null && block?.type === "diagram" && block.syntax === "mermaid" ? (
+	const shown =
+		editing !== null && editableDiagrams(ask).some((diagram) => diagram.number === editing);
+
+	return editing !== null && shown ? (
 		<OnStage>
 			<DiagramReviewView
 				ask={ask}
@@ -716,7 +719,14 @@ function Turn({
 			);
 		case "review":
 			if (isPlan(ask)) {
-				return <PlanView key={turn} ask={ask} onReplied={onReplied} />;
+				return (
+					<WithDiagramMode
+						key={turn}
+						ask={ask}
+						onReplied={onReplied}
+						view={(onEdit) => <PlanView ask={ask} onReplied={onReplied} onEdit={onEdit} />}
+					/>
+				);
 			}
 
 			// Its working document's changes are not turns: they draw the stage again, never the view.

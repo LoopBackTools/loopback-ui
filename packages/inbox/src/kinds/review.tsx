@@ -31,7 +31,7 @@ import { useWaitingDock } from "../waiting-dock.tsx";
 import { useMoves, useSharee } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
 import { CommentingLayer, dockAside, useCommenting } from "../review/commenting.tsx";
-import type { CommentsDockProps } from "../review/commenting.tsx";
+import type { CommentsDockProps, Fences } from "../review/commenting.tsx";
 import { verdictOf } from "../review/draft.ts";
 import { REVIEW_LAYOUT } from "../review/notes.tsx";
 import type { Layouts } from "../review/notes.tsx";
@@ -423,9 +423,12 @@ export function Commented({
 	dock: VerdictDock,
 	closed,
 	onEdit,
+	fences,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
+	/** A plan's Mermaid fences in its markdown, drawn as diagrams with Source, and Edit (`Fences`). */
+	readonly fences?: Fences | undefined;
 	/** How the comments are laid out: beside a review until the person chooses, inline on a plan. */
 	readonly layout: Layouts;
 	/** Under the title: a plan's file, and its Rendered | Raw switch. */
@@ -505,6 +508,7 @@ export function Commented({
 					written: asWritten?.(block, index + 1),
 					plan,
 					withSource: true,
+					fences: block.type === "markdown" ? fences : undefined,
 					onEdit:
 						onEdit !== undefined && block.type === "diagram" && block.syntax === "mermaid"
 							? () => onEdit(index + 1)

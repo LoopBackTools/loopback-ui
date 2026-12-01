@@ -672,8 +672,10 @@ export const useDiagramRoom = (working: WorkingDocument | undefined): DiagramRoo
 		[working],
 	);
 
+	// A plan's fence isn't a diagram the room holds: it is edited in the tab alone, and its edits go
+	// with the person's answer.
 	useEffect(() => {
-		if (room === null || diagram === undefined) {
+		if (room === null || diagram === undefined || diagram.working.fence !== undefined) {
 			return undefined;
 		}
 

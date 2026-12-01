@@ -573,6 +573,19 @@ export interface BlockDrawn {
 	readonly withSource?: boolean;
 	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
 	readonly onEdit?: (() => void) | undefined;
+	/** A plan's Mermaid fences, drawn as diagrams with Source, and Edit where the plan is the person's. */
+	readonly fences?: Fences | undefined;
+}
+
+/**
+ * A plan's Mermaid fences, by their number among its markdown's Mermaid fences from 1, as the
+ * contract counts them (`mermaidFences`): each drawn as a diagram with Source on its figure, opening
+ * its source read only, and Edit (`onEdit`) while the plan is the person's to answer, opening diagram
+ * mode on it. A fence the person edited is drawn as they left it (`sourceOf`).
+ */
+export interface Fences {
+	readonly onEdit?: ((fence: number) => void) | undefined;
+	readonly sourceOf?: ((fence: number) => string | undefined) | undefined;
 }
 
 /** What draws the comments on words of a part under the passages they are on. */
@@ -1135,6 +1148,7 @@ export const useCommenting = (
 						live={drawn?.live === true}
 						withSource={drawn?.withSource === true}
 						onEdit={drawn?.onEdit}
+						fences={drawn?.fences}
 					/>
 				)}
 				{commenting && block.type === "video" ? (

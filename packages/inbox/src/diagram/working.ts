@@ -26,7 +26,9 @@ import type {
 	Refused,
 	SourceOut,
 } from "@loopbacktools/client";
+import { mermaidFences } from "@loopbacktools/client";
 import { Option, Schema } from "effect";
+import type { Types } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { carriedOn } from "../asks.ts";
 import type { DiagramAsk } from "../asks.ts";
@@ -79,6 +81,8 @@ export interface DrawingEdit {
 export interface WorkingDocument {
 	readonly version: number;
 	readonly block: number;
+	/** Which of the block's Mermaid fences it is, for a plan's fence; none for a diagram block. */
+	readonly fence: number | undefined;
 	/** The source as the agent sent it: rev 0. */
 	readonly sent: string;
 	state(): EditorState;
@@ -147,6 +151,11 @@ export interface WorkingDocument {
 export interface WorkingOptions {
 	readonly version: number;
 	readonly block: number;
+	/**
+	 * Which of the block's Mermaid fences it is, from 1, for a diagram that is a fence in a plan's
+	 * markdown (`mermaidFences`): none for a diagram block.
+	 */
+	readonly fence?: number;
 	/** The source as the agent sent it. */
 	readonly source: string;
 	/** Whether Mermaid takes a source: what typing waits on before the room hears it. */
@@ -536,6 +545,7 @@ const AT_START = { ranges: [{ anchor: 0, head: 0 }], main: 0 };
 class Working implements WorkingDocument {
 	readonly version: number;
 	readonly block: number;
+	readonly fence: number | undefined;
 	readonly sent: string;
 	private readonly family: Family;
 	private readonly parses: (source: string) => Promise<boolean>;
@@ -583,6 +593,7 @@ class Working implements WorkingDocument {
 	constructor(options: WorkingOptions) {
 		this.version = options.version;
 		this.block = options.block;
+		this.fence = options.fence;
 		this.sent = options.source;
 		this.family = options.family;
 		this.parses = options.parses;
@@ -1855,12 +1866,19 @@ export const editedDiagrams = (
 	workings: ReadonlyMap<number, WorkingDocument>,
 ): Array<EditedDiagram> =>
 	[...workings]
-		.flatMap(([block, working]) => {
+		.flatMap(([block, working]): Array<EditedDiagram> => {
 			const source = working.sendable();
 
-			return source === working.sent ? [] : [{ block, source }];
+			if (source === working.sent) {
+				return [];
+			}
+
+			// A plan's fence is named by its markdown block and its number among that block's fences.
+			return working.fence === undefined
+				? [{ block, source }]
+				: [{ block: working.block, fence: working.fence, source }];
 		})
-		.sort((a, b) => a.block - b.block);
+		.sort((a, b) => a.block - b.block || (a.fence ?? 0) - (b.fence ?? 0));
 
 /** Everyone's edits to the diagrams, as the dock counts them and the agent is told (§7.7). */
 export const editCount = (workings: ReadonlyMap<number, WorkingDocument>): number =>
@@ -1966,6 +1984,47 @@ const unsent = (ask: DiagramAsk, was: Held): Array<number> => {
 	});
 };
 
+/** A diagram of an ask the person may edit, by the number its working document is held under. */
+export interface Editable {
+	/** A diagram block's number, or a plan's fence's number among its Mermaid fences, from 1. */
+	readonly number: number;
+	/** The block it is, or is a fence in. */
+	readonly block: number;
+	/** Which of the block's Mermaid fences it is, for a plan's: none for a diagram block. */
+	readonly fence?: number;
+	/** Its source as the agent sent it. */
+	readonly source: string;
+}
+
+/**
+ * The diagrams of an ask's version the person may edit: a review's and an update's Mermaid diagram
+ * blocks, by block number; and a plan's Mermaid fences, numbered as the contract numbers them
+ * (`mermaidFences`), across its markdown in order.
+ */
+export const editableDiagrams = (ask: DiagramAsk): ReadonlyArray<Editable> => {
+	const content = ask.prompt.content ?? [];
+
+	if (ask.kind === "review" && ask.plan) {
+		return content
+			.flatMap((block, index) =>
+				block.type === "markdown"
+					? mermaidFences(block.text).map(({ fence, source }) => ({
+							block: index + 1,
+							fence,
+							source,
+						}))
+					: [],
+			)
+			.map((fenced, at) => ({ ...fenced, number: at + 1 }));
+	}
+
+	return content.flatMap((block, index) =>
+		block.type === "diagram" && block.syntax === "mermaid"
+			? [{ number: index + 1, block: index + 1, source: block.source }]
+			: [],
+	);
+};
+
 /** The diagrams being read for a document now, by `askKey`, version and block number. */
 const reading = new Set<string>();
 
@@ -1992,12 +2051,7 @@ const open = (ask: DiagramAsk): void => {
 		heldChanged();
 	}
 
-	for (const [index, block] of (ask.prompt.content ?? []).entries()) {
-		if (block.type !== "diagram" || block.syntax !== "mermaid") {
-			continue;
-		}
-
-		const number = index + 1;
+	for (const { number, block, fence, source } of editableDiagrams(ask)) {
 		const read = `${key}\u0000${ask.version}\u0000${number}`;
 
 		if (held.get(key)?.documents.has(number) === true || reading.has(read)) {
@@ -2010,7 +2064,7 @@ const open = (ask: DiagramAsk): void => {
 			reading.delete(read);
 		};
 
-		void parsed(block.source, () => undefined).then((answer) => {
+		void parsed(source, () => undefined).then((answer) => {
 			done();
 			const now = held.get(key);
 
@@ -2020,16 +2074,19 @@ const open = (ask: DiagramAsk): void => {
 
 			const documents = new Map(now.documents);
 
-			documents.set(
-				number,
-				workingDocument({
-					version: ask.version,
-					block: number,
-					source: block.source,
-					parses: mermaidTakes,
-					family: answer.ok ? familyOf(answer.type) : "source",
-				}),
-			);
+			const options: Types.Mutable<WorkingOptions> = {
+				version: ask.version,
+				block,
+				source,
+				parses: mermaidTakes,
+				family: answer.ok ? familyOf(answer.type) : "source",
+			};
+
+			if (fence !== undefined) {
+				options.fence = fence;
+			}
+
+			documents.set(number, workingDocument(options));
 
 			held.set(key, { ...now, documents: new Map([...documents].sort(([a], [b]) => a - b)) });
 			heldChanged();

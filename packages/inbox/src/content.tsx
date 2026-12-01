@@ -1,8 +1,9 @@
+import { mermaidFences } from "@loopbacktools/client";
 import type { Block, Spot } from "@loopbacktools/client";
 import { createContext, createElement, Fragment, use, useMemo, useRef } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ComponentProps, ComponentType, MouseEvent, ReactNode } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
-import type { Components, UrlTransform } from "react-markdown";
+import type { Components, ExtraProps, UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Types } from "effect";
 import { checking, ChecklistItem, checklistComponents } from "./checklist.tsx";
@@ -15,6 +16,7 @@ import { planMarkdown } from "./hidden.ts";
 import { Marked, markingWords, useHits } from "./hits.tsx";
 import { marking, notesOf } from "./review/anchor.ts";
 import type { Mark } from "./review/anchor.ts";
+import type { Fences } from "./review/commenting.tsx";
 import { CodeLines, CopyButton, PlainCode } from "./review/code.tsx";
 import { Diagram } from "./review/diagram.tsx";
 import { Picture, Video } from "./review/media.tsx";
@@ -606,6 +608,74 @@ const drawingDiagrams = (components: Components): Components => {
 	return drawing;
 };
 
+/** A plan's Mermaid fences, and the markdown they are numbered in, as `Prose` was given them. */
+const FencesContext = createContext<{ readonly fences: Fences; readonly text: string } | null>(
+	null,
+);
+
+/** What markdown gives the element a fenced block is drawn as. */
+type FenceProps = ComponentProps<"pre"> & ExtraProps;
+
+/**
+ * A plan's fenced block that names Mermaid, drawn as the diagram it is, as an update's or a review's
+ * is: Source on its figure, or Edit while the plan is the person's, and the source the person left it
+ * with where they edited it. It is numbered among the markdown's Mermaid fences as the contract
+ * counts them (`mermaidFences`), by those that open before it. Any other fence is drawn as `drawn`
+ * draws it.
+ */
+function PlanFence({
+	node,
+	drawn,
+	...props
+}: FenceProps & { readonly drawn: ComponentType<FenceProps> | undefined }) {
+	const given = use(FencesContext);
+	const offset = node?.position?.start.offset;
+
+	if (given === null || offset === undefined || fenceLanguage(node) !== "mermaid") {
+		return drawn === undefined ? <pre {...props} /> : createElement(drawn, { node, ...props });
+	}
+
+	const { fences, text } = given;
+	const fence = mermaidFences(text.slice(0, offset)).length + 1;
+	const { onEdit } = fences;
+
+	return (
+		<Diagram
+			block={{
+				type: "diagram",
+				syntax: "mermaid",
+				source: fences.sourceOf?.(fence) ?? fencedOf(node),
+			}}
+			withSource
+			{...(onEdit === undefined ? {} : { onEdit: () => onEdit(fence) })}
+		/>
+	);
+}
+
+/** Each set of elements words are drawn with, beside the same with a plan's Mermaid fences drawn. */
+const FENCES_DRAWN = new WeakMap<Components, Components>();
+
+/** `components` with a plan's Mermaid fence drawn as a diagram (`PlanFence`), made once for each set. */
+const drawingFences = (components: Components): Components => {
+	const made = FENCES_DRAWN.get(components);
+
+	if (made !== undefined) {
+		return made;
+	}
+
+	// The elements drawn here each draw a fenced block with a component of their own.
+	const drawn = isString(components.pre) ? undefined : components.pre;
+
+	const drawing: Components = {
+		...components,
+		pre: (props) => <PlanFence {...props} drawn={drawn} />,
+	};
+
+	FENCES_DRAWN.set(components, drawing);
+
+	return drawing;
+};
+
 const NO_MARKS: ReadonlyArray<Mark> = [];
 const REMARK = [remarkGfm];
 const NO_PLUGINS: [] = [];
@@ -624,7 +694,8 @@ const CHECKING = [checking];
  * measures; its fenced code wraps, so none of it scrolls out of view. With `copyQuotes`, each quote
  * is a message to pass on, with Copy, as in an action's steps: anywhere but a plan's. With
  * `diagrams`, a fence naming Mermaid is drawn as a diagram, its source read only behind Source, as an
- * update's diagram is: a question's context, which has no parts to hold one. In an ask opened from search, the words it looked for are bold (`useHits`), outside
+ * update's diagram is: a question's context, which has no parts to hold one. With `fences`, a plan's
+ * Mermaid fence is drawn as a diagram as an update's or a review's is (`PlanFence`). In an ask opened from search, the words it looked for are bold (`useHits`), outside
  * code, as a last step `planMarkdown` never takes. Last of all, and always, each character that
  * draws nothing, in its words or its inline code, is marked by its code point (`markingUnseen`).
  */
@@ -638,6 +709,7 @@ export function Prose({
 	plan,
 	copyQuotes = false,
 	diagrams = false,
+	fences,
 }: {
 	readonly text: string;
 	/** Size, weight and colour: body text by default, or a headline where the text is the ask. */
@@ -659,6 +731,8 @@ export function Prose({
 	readonly copyQuotes?: boolean;
 	/** Whether a fence naming Mermaid is drawn as a diagram, with Source, rather than as code. */
 	readonly diagrams?: boolean;
+	/** A plan's Mermaid fences, each drawn as a diagram with Source, and Edit where it is the person's. */
+	readonly fences?: Fences | undefined;
 }) {
 	// What the parse depends on: the text, the words its comments quote, whether it is steps, whether
 	// its checklists are live, and whether its quotes are to copy. A comment being written, a tick, or anything else the person
@@ -674,6 +748,11 @@ export function Prose({
 	// The words a search looked for, while the ask was opened from its results.
 	const hits = useHits();
 	const looked = hits === null ? "" : [...hits].join(" ");
+
+	// Whether a plan's Mermaid fences are drawn: what they do is read from context, so a new Edit or an
+	// edited source redraws only the fences.
+	const fenced = fences !== undefined;
+	const numbered = useMemo(() => (fences === undefined ? null : { fences, text }), [fences, text]);
 
 	const drawn = useMemo(() => {
 		// SAFETY: `quoted` is this component's own JSON of each mark's key and quote, both strings.
@@ -717,6 +796,7 @@ export function Prose({
 						: markedComponents;
 
 		const quoting = (copyQuotes ? QUOTES_COPIED.get(components) : undefined) ?? components;
+		const drawing = diagrams ? drawingDiagrams(quoting) : quoting;
 
 		return (
 			<Markdown
@@ -724,17 +804,19 @@ export function Prose({
 				urlTransform={keepingUploads(pipeline?.urlTransform ?? defaultUrlTransform)}
 				{...(pipeline === undefined ? {} : { remarkRehypeOptions: pipeline.remarkRehypeOptions })}
 				rehypePlugins={pipeline === undefined ? rehype : [...pipeline.rehypePlugins, ...rehype]}
-				components={diagrams ? drawingDiagrams(quoting) : quoting}
+				components={fenced ? drawingFences(drawing) : drawing}
 			>
 				{text}
 			</Markdown>
 		);
-	}, [text, quoted, steps, checklists, title, looked, copyQuotes, diagrams]);
+	}, [text, quoted, steps, checklists, title, looked, copyQuotes, diagrams, fenced]);
 
 	return (
 		<div className={`loopback-markdown ${title === undefined ? "" : "loopback-plan"} ${className}`}>
 			<UnderContext value={under ?? null}>
-				<TicksContext value={ticks ?? null}>{drawn}</TicksContext>
+				<TicksContext value={ticks ?? null}>
+					<FencesContext value={numbered}>{drawn}</FencesContext>
+				</TicksContext>
 			</UnderContext>
 		</div>
 	);
@@ -899,6 +981,7 @@ export function BlockView({
 	live = false,
 	withSource = false,
 	onEdit,
+	fences,
 }: {
 	readonly block: Block;
 	readonly hooks?: BlockHooks;
@@ -910,6 +993,8 @@ export function BlockView({
 	readonly withSource?: boolean;
 	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
 	readonly onEdit?: (() => void) | undefined;
+	/** A plan's Mermaid fences (`Prose`'s `fences`). */
+	readonly fences?: Fences | undefined;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
 	const picks: Types.Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
@@ -941,6 +1026,7 @@ export function BlockView({
 					plan={plan}
 					live={live}
 					copyQuotes={plan === undefined}
+					fences={fences}
 					{...quoted}
 				/>
 			) : (
@@ -959,6 +1045,7 @@ export function BlockView({
 						plan={plan}
 						live={live}
 						copyQuotes={plan === undefined}
+						fences={fences}
 						{...quoted}
 					/>
 				</section>

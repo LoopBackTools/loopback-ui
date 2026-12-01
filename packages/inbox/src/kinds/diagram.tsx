@@ -58,7 +58,7 @@ import type { PeerCaret } from "../diagram/source.tsx";
 import type { Part } from "../diagram/statements.ts";
 import { familyOf } from "../diagram/types.ts";
 import type { Family } from "../diagram/types.ts";
-import { useWorkings } from "../diagram/working.ts";
+import { editableDiagrams, useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
 import { CardHeader } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
@@ -103,17 +103,18 @@ const HELD_LINE = "Fix the source to edit the drawing";
 const NO_GROUPS = "An er diagram has no groups";
 
 /**
- * The diagram that is block `number`, from 1: a review of one diagram's only block (`isDiagramReview`),
- * or the one Edit opened on a review's or an update's figure.
+ * The diagram diagram mode shows, by its number (`editableDiagrams`): a review of one diagram's only
+ * block (`isDiagramReview`), the block Edit opened on a review's or an update's figure, or the fence
+ * Edit opened in a plan's markdown.
  */
 const diagramOf = (ask: DiagramAsk, number: number): DiagramBlock => {
-	const block = ask.prompt.content?.[number - 1];
+	const editable = editableDiagrams(ask).find((diagram) => diagram.number === number);
 
-	if (block?.type !== "diagram") {
+	if (editable === undefined) {
 		throw new Error("Diagram mode shows a diagram of the ask.");
 	}
 
-	return block;
+	return { type: "diagram", syntax: "mermaid", source: editable.source };
 };
 
 /**
@@ -122,7 +123,7 @@ const diagramOf = (ask: DiagramAsk, number: number): DiagramBlock => {
  * while the review is theirs to answer, and where the reply left the diagram as it was.
  */
 const carriedSource = (ask: DiagramAsk, number: number): string | undefined =>
-	ask.kind === "review" ? carriedDiagrams(ask).get(number) : undefined;
+	ask.kind === "review" && !ask.plan ? carriedDiagrams(ask).get(number) : undefined;
 
 /**
  * Why the person can't change the diagram, as each greyed editing tool says it, or `null` while they
@@ -613,7 +614,9 @@ function Mode({
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
-	const commenting = live && decide;
+	// A plan's fences take no comments in diagram mode: a comment names a block, and a fence is one
+	// part of a markdown block's text.
+	const commenting = live && decide && !(ask.kind === "review" && ask.plan);
 
 	// The sources the notes on the diagram count their lines in, as Mermaid reads them: the one drawn,
 	// which the person's own count in, and each round's that has notes sent on it.
@@ -952,15 +955,17 @@ function Mode({
 		event.preventDefault();
 	});
 
-	// An update's reply is sent from the update, where Back goes: here the dock says the edits go with it.
+	// An update's reply, and a plan's answer, is sent from the update or the plan, where Back goes: here
+	// the dock says the edits go with it.
 	const dock =
-		closed !== undefined ? null : ask.kind === "update" ? (
+		closed !== undefined ? null : ask.kind === "update" || ask.plan ? (
 			live ? (
 				<p
 					role="status"
 					className="rounded-xl bg-(--loopback-dock,#1c1d22) px-4 py-3 text-[14px] leading-5 text-kumo-subtle"
 				>
-					Your edits go to {agentOf(ask, me)} with your reply on the update.
+					Your edits go to {agentOf(ask, me)} with your{" "}
+					{ask.kind === "update" ? "reply on the update" : "answer on the plan"}.
 				</p>
 			) : null
 		) : live ? (
@@ -985,7 +990,11 @@ function Mode({
 				className="-ml-2 flex h-8 w-fit shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:bg-(--loopback-row-on,#ffffff17) hover:text-kumo-default md:mb-1.5"
 			>
 				<ArrowLeft size={16} aria-hidden />
-				{ask.kind === "update" ? "Back to the update" : "Back to the review"}
+				{ask.kind === "update"
+					? "Back to the update"
+					: ask.plan
+						? "Back to the plan"
+						: "Back to the review"}
 			</button>
 		);
 
