@@ -23,8 +23,9 @@ import type { NotedAsk } from "./place.ts";
 export type NotedReply = Approved | ChangesRequested | Read | Answered | FollowUp;
 
 /**
- * A reply carrying the draft, as a reply's body is written: its notes, its replies, a verdict's or a
- * question back's edited diagrams, and an answer's answers and their choices, in lists of their own.
+ * A reply carrying the draft, as a reply's body is written: its notes, its replies, a verdict's, a
+ * read's or a question back's edited diagrams, and an answer's answers and their choices, in lists of
+ * their own.
  */
 export const bodyOf = (reply: NotedReply): ReplyBody => {
 	const { notes, replies, ...rest } = reply;
@@ -42,14 +43,12 @@ export const bodyOf = (reply: NotedReply): ReplyBody => {
 		};
 	}
 
-	if (rest.outcome === "read") {
-		return { ...rest, ...listed };
-	}
-
-	const { diagrams, ...verdict } = rest;
+	// A verdict's, a question back's or an update's read: each carries its edited diagrams in a list
+	// of its own.
+	const { diagrams, ...sent } = rest;
 
 	return {
-		...verdict,
+		...sent,
 		...(diagrams === undefined ? undefined : { diagrams: [...diagrams] }),
 		...listed,
 	};
