@@ -3,7 +3,6 @@ import type {
 	Edited,
 	Peer,
 	PointerOut,
-	Refused,
 	RoomState,
 	SelectOut,
 	ServerFrame,
@@ -13,7 +12,7 @@ import type {
 import type { Types } from "effect";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRoom } from "../room/provider.tsx";
-import type { PartKey, Room, RoomPart } from "../room/room.ts";
+import type { Room, RoomPart } from "../room/room.ts";
 import type { Part } from "./statements.ts";
 import type { Author, Notice, WorkingDocument } from "./working.ts";
 
@@ -233,29 +232,6 @@ interface Selected {
 	readonly caret: number | undefined;
 }
 
-/** Whose in-flight edit a refusal that names no document answers, by each room. */
-interface Unanswered {
-	/** The documents with an edit the room hasn't answered, in the order they sent them. */
-	readonly order: Array<DiagramRoom>;
-	/** The refusals already handed on: every document hears each one. */
-	readonly handed: WeakSet<Refused>;
-}
-
-const unanswered = new WeakMap<Room, Unanswered>();
-
-const unansweredOf = (room: Room): Unanswered => {
-	const held = unanswered.get(room);
-
-	if (held !== undefined) {
-		return held;
-	}
-
-	const made: Unanswered = { order: [], handed: new WeakSet() };
-	unanswered.set(room, made);
-
-	return made;
-};
-
 /**
  * One diagram's part of its thread's room, and what the stage draws of the room. It registers the
  * working document on the room (`join`): each hello names the document where it stands then, each
@@ -320,25 +296,14 @@ export class DiagramRoom {
 	/** Registers the working document on `room` until the function it answers is called. */
 	join(room: Room): () => void {
 		this.room = room;
-		const held = unansweredOf(room);
 
 		const stops = [
 			room.onState((state) => this.moved(state)),
 			room.on("peers", () => this.heardPeers()),
-			room.on("refused", (frame) => {
-				// A refusal that names no document answers the first edit in flight.
-				if (frame.at !== undefined || held.handed.has(frame) || held.order[0] !== this) {
-					return;
-				}
-
-				held.handed.add(frame);
-				held.order.shift();
-				this.working.receive(frame);
-			}),
 		];
 
 		this.moved(room.state());
-		const leave = room.register(this.part(held));
+		const leave = room.register(this.part());
 
 		return () => {
 			leave();
@@ -347,7 +312,6 @@ export class DiagramRoom {
 				stop();
 			}
 
-			this.answered(held);
 			this.pointers.stop();
 			this.selects.stop();
 			this.room = undefined;
@@ -384,7 +348,9 @@ export class DiagramRoom {
 	// The part.
 	// -------------------------------------------------------------------------------------------
 
-	private part(held: Unanswered): RoomPart {
+	// A refusal that names no document reaches this part when its edit was the room's last: the
+	// room routes it (`room.ts`), and the working document takes it as the answer to that edit.
+	private part(): RoomPart {
 		const { working } = this;
 
 		return {
@@ -392,18 +358,11 @@ export class DiagramRoom {
 			at: () => this.at(),
 			admitted: (client, you) => {
 				this.clients.add(client);
-				// A new connection: what the last one sent is answered by the catch-up, or never.
-				this.answered(held);
 				working.admitted(client, you);
 				this.admitted(you);
 			},
-			attach: (send) =>
-				working.attach((frame) => {
-					this.answered(held);
-					held.order.push(this);
-					send(frame);
-				}),
-			receive: (frame) => this.receive(frame, held),
+			attach: (send) => working.attach(send),
+			receive: (frame) => this.receive(frame),
 		};
 	}
 
@@ -411,17 +370,13 @@ export class DiagramRoom {
 		return { block: this.working.block, version: this.working.version, rev: this.working.rev() };
 	}
 
-	private receive(frame: ServerFrame, held: Unanswered): void {
+	private receive(frame: ServerFrame): void {
 		switch (frame.t) {
 			case "edited":
-				this.edited(frame, held);
+				this.edited(frame);
 				break;
 			case "source":
-				this.answered(held);
-				this.working.receive(frame);
-				break;
 			case "refused":
-				this.answered(held);
 				this.working.receive(frame);
 				break;
 			case "pointer":
@@ -438,14 +393,10 @@ export class DiagramRoom {
 	 * An edit the room ordered: a peer's is said in their whole name, once, as the document takes it
 	 * (only the next rev, so never twice around a connect), before any notice it gives the person.
 	 */
-	private edited(frame: Edited, held: Unanswered): void {
+	private edited(frame: Edited): void {
 		const own = this.clients.has(frame.client);
 		const name = this.seen.known.get(frame.by)?.name;
 		const next = frame.at.rev === this.working.rev() + 1;
-
-		if (own) {
-			this.answered(held);
-		}
 
 		if (next && !own && frame.by !== this.seen.you && name !== undefined) {
 			for (const say of this.sayers) {
@@ -454,15 +405,6 @@ export class DiagramRoom {
 		}
 
 		this.working.receive(frame);
-	}
-
-	/** This document's edit in flight is answered: a refusal that names none is not for it. */
-	private answered(held: Unanswered): void {
-		const index = held.order.indexOf(this);
-
-		if (index !== -1) {
-			held.order.splice(index, 1);
-		}
 	}
 
 	// -------------------------------------------------------------------------------------------
@@ -668,21 +610,14 @@ export class DiagramRoom {
 	}
 }
 
-/** A part that only holds the room open: it has no document, and hears nothing. */
-const unheld = () => {};
-
 /**
  * The diagram's part of the thread's room, registered while it is drawn: its working document once
- * Mermaid has said its type and it is made, and until then, a part at its block that only holds the
- * room open (`holding`), so a new round's document, made a moment after the last one goes, joins the
- * same connection. None outside a thread's room.
+ * Mermaid has said its type and it is made. A new round's document, made a moment after the last
+ * one goes, joins the same connection: the room waits a moment before it closes. None outside a
+ * thread's room.
  */
-export const useDiagramRoom = (
-	working: WorkingDocument | undefined,
-	holding: PartKey,
-): DiagramRoom | undefined => {
+export const useDiagramRoom = (working: WorkingDocument | undefined): DiagramRoom | undefined => {
 	const room = useRoom();
-	const { version, block } = holding;
 
 	const diagram = useMemo(
 		() => (working === undefined ? undefined : new DiagramRoom(working)),
@@ -690,14 +625,12 @@ export const useDiagramRoom = (
 	);
 
 	useEffect(() => {
-		if (room === null) {
+		if (room === null || diagram === undefined) {
 			return undefined;
 		}
 
-		return diagram === undefined
-			? room.register({ key: { version, block }, receive: unheld })
-			: diagram.join(room);
-	}, [room, diagram, version, block]);
+		return diagram.join(room);
+	}, [room, diagram]);
 
 	return diagram;
 };

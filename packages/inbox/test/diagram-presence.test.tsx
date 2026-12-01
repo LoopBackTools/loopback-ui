@@ -3,12 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
 	Actor,
-	AskRef,
 	Change,
 	Peer,
 	ReviewAsk,
-	RoomOptions,
-	RoomState,
 	ServerFrame,
 	SourceAt,
 	Target,
@@ -173,52 +170,10 @@ const doc = (): WorkingDocument => {
 	return working;
 };
 
-const REFUSED: RoomState = {
-	status: "ended",
-	reason: "refused",
-	error: new ApiError({ status: 404, code: "not_found", message: "No such thread." }),
-};
+/** The room's refusal of the person for good: their ticket refused 404. */
+const NOT_FOUND = new ApiError({ status: 404, code: "not_found", message: "No such thread." });
 
-/**
- * The fake rooms, each one the room may also refuse for good (`refuse`), as a ticket refused 404
- * ends a connection: the fake itself has no way to say so.
- */
-const refusable = () => {
-	const rooms = fakeRooms();
-	const refusals: Array<() => void> = [];
-
-	const room = (thread: AskRef, options: RoomOptions) => {
-		const fake = rooms.room(thread, options);
-		const watching = new Set<(state: RoomState) => void>();
-		let refused = false;
-
-		refusals.push(() => {
-			refused = true;
-
-			for (const watch of watching) {
-				watch(REFUSED);
-			}
-		});
-
-		return {
-			...fake,
-			state: () => (refused ? REFUSED : fake.state()),
-			onState: (fn: (state: RoomState) => void) => {
-				watching.add(fn);
-				const stop = fake.onState(fn);
-
-				return () => {
-					watching.delete(fn);
-					stop();
-				};
-			},
-		};
-	};
-
-	return { opened: rooms.opened, room, refuse: () => refusals.at(-1)?.() };
-};
-
-type Rooms = ReturnType<typeof refusable>;
+type Rooms = ReturnType<typeof fakeRooms>;
 
 beforeEach(() => {
 	vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
@@ -453,7 +408,7 @@ describe("the diagram's working document as a part of the thread's room", () => 
 	it(
 		"opens the thread's room, and names the document in each hello where it stands then",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const ask = review("p-hello", PLACED);
 			show(ask, rooms);
 			await waitFor(() => expect(working).toBeDefined(), PARSED);
@@ -475,7 +430,7 @@ describe("the diagram's working document as a part of the thread's room", () => 
 	it(
 		"admits the document on each admission, then attaches it to send again",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-attach", PLACED, rooms);
 			const room = only(rooms);
 
@@ -497,7 +452,7 @@ describe("the diagram's working document as a part of the thread's room", () => 
 	it(
 		"takes the frames whose `at` names its block, and none that name another",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-route", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -526,7 +481,7 @@ describe("the diagram's working document as a part of the thread's room", () => 
 	it(
 		"hands a refusal that names no document to the one whose edit is in flight",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-refused", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER]);
@@ -545,7 +500,7 @@ describe("the diagram's working document as a part of the thread's room", () => 
 	it(
 		"registers the next round's document on the same connection, which says hello for it",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const first = review("p-round", PLACED);
 			const view = show(first, rooms);
 			await waitFor(() => expect(working).toBeDefined(), PARSED);
@@ -576,7 +531,7 @@ describe("what the tab sends of where the person points and what they select", (
 	it(
 		"sends at most `hz` pointer frames a second, the latest last, and never holds an edit back",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-pace", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM], 20);
@@ -620,7 +575,7 @@ describe("what the tab sends of where the person points and what they select", (
 	it(
 		"paces at the rate each admission names",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-rate", PLACED, rooms);
 			const room = only(rooms);
 			const pane = canvas.querySelector(".react-flow__pane") ?? canvas;
@@ -709,7 +664,7 @@ describe("what the tab sends of where the person points and what they select", (
 	it(
 		"sends a selection on every change, its targets from the statement map, and the caret while the source has focus",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-select-canvas", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -743,7 +698,7 @@ describe("what the tab sends of where the person points and what they select", (
 	it(
 		"sends the canvas's pointer in canvas pixels, dragging while a box is dragged, and gone as it leaves the stage",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-drag", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -776,7 +731,7 @@ describe("what the tab sends of where the person points and what they select", (
 	it(
 		"sends where the pointer is over a sequence's row, as a fraction of its box",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-over", SEQUENCE, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -798,7 +753,7 @@ describe("who is in the room", () => {
 	it(
 		"shows the avatars only while another person is in the room: the person, then each other in their tone, then the agent",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-avatars", PLACED, rooms);
 			const room = only(rooms);
 
@@ -851,7 +806,7 @@ describe("who is in the room", () => {
 				removeEventListener: () => {},
 			}));
 
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-phone", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM, AGENT]);
@@ -866,7 +821,7 @@ describe("where the others point and what they select", () => {
 	it(
 		"draws a peer's cursor at the same canvas pixels under any pan and zoom, named in full, until it is gone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-cursor", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -911,7 +866,7 @@ describe("where the others point and what they select", () => {
 	it(
 		"draws two tabs of one person as two cursors in one tone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-tabs", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, { ...SAM, clients: ["c-sam", "c-sam-2"] }]);
@@ -937,7 +892,7 @@ describe("where the others point and what they select", () => {
 	it(
 		"rings a peer's selection in their tone, and draws their drag as ghosts offset by the pointer's travel",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-ghost", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -969,7 +924,7 @@ describe("where the others point and what they select", () => {
 	it(
 		"draws a peer's caret in the source panel, in their tone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-caret", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -994,7 +949,7 @@ describe("where the others point and what they select", () => {
 	it(
 		"draws a peer's cursor over a sequence's row at the fraction of its box",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-over-drawn", SEQUENCE, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1019,7 +974,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"marks a peer's added box in their tone, named in full, and says what they did",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-added", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1058,7 +1013,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"marks a change no one present made in grey, saying it was changed before the person opened it",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-unknown", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER]);
@@ -1081,7 +1036,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"edges a peer's moved row in their tone, and says the move in their whole name",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-row", SEQUENCE, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1118,7 +1073,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"edges a peer's resized bar in their tone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-bar", GANTT, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1141,7 +1096,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"edges a peer's changed cell in their tone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openAny("p-cell", PIE, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1158,7 +1113,7 @@ describe("what the others change, in their tone", () => {
 	it(
 		"edges a peer's source lines in their tone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-lines", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1182,7 +1137,7 @@ describe("what the person is told of their own edits", () => {
 	it(
 		"says whose change to a line came first, and that the person's there was undone",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-dropped", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1199,7 +1154,7 @@ describe("what the person is told of their own edits", () => {
 	it(
 		"says an Undo clashed with whose change",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-clashed", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1217,7 +1172,7 @@ describe("what the person is told of their own edits", () => {
 	it(
 		"says the person's last change may not have reached the others when the room's source passes it",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-lost", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1239,7 +1194,7 @@ describe("what the person is told of their own edits", () => {
 	it(
 		"shows why a box dragged went back, in the patch's words, on the same line",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-drop", NAMESPACED, rooms);
 			const before = doc().source();
 			const ledger = await box(canvas, "Ledger");
@@ -1256,7 +1211,7 @@ describe("the room's states", () => {
 	it(
 		"hides every peer's cursor, selection and avatar while it reconnects, and the person keeps editing",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const canvas = await openCanvas("p-connecting", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1289,7 +1244,7 @@ describe("the room's states", () => {
 	it(
 		"turns the stage read only once the room has finished, and says a change left unsent may not have reached the others",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-finished", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
@@ -1309,12 +1264,12 @@ describe("the room's states", () => {
 	it(
 		"turns the stage read only once the room refuses the person for good, with no words of its own",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			await openCanvas("p-refused-for-good", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
 
-			act(() => rooms.refuse());
+			act(() => only(rooms).refuse(NOT_FOUND));
 			const add = screen.getByRole("button", { name: "Add a box" });
 			await waitFor(() => expect(add).toHaveAttribute("aria-disabled", "true"));
 			expect(avatars()).toBeNull();
@@ -1326,7 +1281,7 @@ describe("the room's states", () => {
 	it(
 		"closes the connection as the person leaves diagram mode",
 		async () => {
-			const rooms = refusable();
+			const rooms = fakeRooms();
 			const view = show(review("p-leave", PLACED), rooms);
 			await waitFor(() => expect(working).toBeDefined(), PARSED);
 			const room = only(rooms);

@@ -501,7 +501,7 @@ export function DiagramReviewView({
 function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
 	const held = useWorkings(ask).get(BLOCK);
 	// A part of the thread's room while diagram mode shows it, whether or not a reply carried it.
-	const diagram = useDiagramRoom(held, { version: ask.version, block: BLOCK });
+	const diagram = useDiagramRoom(held);
 	const carried = carriedSource(ask);
 	const working = carried === undefined ? held : undefined;
 	const state = useWorkingState(working);

@@ -9,7 +9,7 @@ import type {
 } from "@loopbacktools/client";
 import { act, cleanup, render } from "@testing-library/react";
 import { StrictMode, useEffect } from "react";
-import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { askKey } from "../src/asks.ts";
 import { InboxProvider } from "../src/context.tsx";
 import { ThreadRoom, useRoom } from "../src/room/provider.tsx";
@@ -17,7 +17,10 @@ import { threadRoom } from "../src/room/room.ts";
 import type { FRAMES, PartKey, RoomPart } from "../src/room/room.ts";
 import { fakeRooms } from "./fake-room.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.useRealTimers();
+});
 
 const THREAD: AskRef = { id: "r1", owner: "person-1" };
 
@@ -37,7 +40,18 @@ const edited = (where: SourceAt): ServerFrame => ({
 	client: "c-sam",
 });
 
-const EDIT: ClientFrame = { v: 1, t: "edit", at: at(2, 0), changes: [], says: "moved a box" };
+const editOf = (where: SourceAt): ClientFrame => ({
+	v: 1,
+	t: "edit",
+	at: where,
+	changes: [],
+	says: "moved a box",
+});
+
+const EDIT = editOf(at(2, 0));
+
+/** The room's answer to a frame it couldn't read, which names no `at`, as it couldn't read one. */
+const UNREAD: ServerFrame = { v: 1, t: "refused", reason: "invalid" };
 
 /** Who sent a relayed frame, and from which socket. */
 const SENT = { by: "sam", client: "c-sam" };
@@ -51,7 +65,7 @@ const SAM: Peer = {
 	clients: ["c-sam"],
 };
 
-/** Once this tick is over: when a room whose last part left closes, and a late part's hello goes. */
+/** Once this tick is over: when a room let go closes, and a late part's hello goes. */
 const afterTick = () =>
 	new Promise<void>((done) => {
 		setTimeout(done, 0);
@@ -114,13 +128,13 @@ describe("a thread's room", () => {
 		expect(only(rooms).thread).toEqual(THREAD);
 	});
 
-	it("detaches a part that leaves, which hears no more, and closes once the last has left", async () => {
+	it("detaches a part that leaves, which hears no more, and keeps the connection while another is registered", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const rooms = fakeRooms();
 		const room = threadRoom(rooms, THREAD);
 		const doc = partOf(key(2, 0), () => at(2, 0));
-		const app = partOf(key(2, 1));
 		const docLeaves = room.register(doc.part);
-		const appLeaves = room.register(app.part);
+		room.register(partOf(key(2, 1)).part);
 		const open = only(rooms);
 		open.admit("c1");
 
@@ -128,17 +142,8 @@ describe("a thread's room", () => {
 		expect(doc.told.at(-1)).toBe("detach");
 		open.hear(edited(at(2, 0, 1)));
 		expect(doc.heard).toEqual([]);
-		await afterTick();
+		await vi.advanceTimersByTimeAsync(60_000);
 		expect(open.closed()).toBe(false);
-
-		appLeaves();
-		await afterTick();
-		expect(open.closed()).toBe(true);
-		expect(room.state()).toEqual({ status: "ended", reason: "closed" });
-
-		// A part that registers after opens a connection anew.
-		room.register(doc.part);
-		expect(rooms.opened).toHaveLength(2);
 	});
 
 	it("keeps the connection when a part registers in the tick the last one left", async () => {
@@ -223,6 +228,70 @@ describe("a thread's room", () => {
 		expect(app.heard).toEqual([toApp]);
 	});
 
+	it("hands a refusal that names no `at` to the part that sent the last edit, and presence hears it too", () => {
+		const rooms = fakeRooms();
+		const room = threadRoom(rooms, THREAD);
+		const first = partOf(key(2, 0), () => at(2, 0));
+		const second = partOf(key(2, 1), () => at(2, 1));
+		const app = partOf(key(2, 2));
+		const refusals: Array<ServerFrame> = [];
+		room.on("refused", (frame) => {
+			refusals.push(frame);
+		});
+		room.register(first.part);
+		room.register(second.part);
+		room.register(app.part);
+		const open = only(rooms);
+		open.admit("c1");
+
+		first.sends.at(-1)?.(editOf(at(2, 0)));
+		second.sends.at(-1)?.(editOf(at(2, 1)));
+		// Sent after it, and never what such a refusal answers: the last edit is still the second's.
+		first.sends.at(-1)?.({ v: 1, t: "pointer", at: at(2, 0), x: 4, y: 8 });
+		expect(open.sent).toHaveLength(3);
+
+		open.hear(UNREAD);
+		expect(second.heard).toEqual([UNREAD]);
+		expect(first.heard).toEqual([]);
+		expect(app.heard).toEqual([]);
+		expect(refusals).toEqual([UNREAD]);
+	});
+
+	it("hands a refusal that names no `at` to no part where none sent the last edit on the connection open", () => {
+		const rooms = fakeRooms();
+		const room = threadRoom(rooms, THREAD);
+		const doc = partOf(key(2, 0), () => at(2, 0));
+		const other = partOf(key(2, 1), () => at(2, 1));
+		const refusals: Array<ServerFrame> = [];
+		room.on("refused", (frame) => {
+			refusals.push(frame);
+		});
+		room.register(doc.part);
+		const otherLeaves = room.register(other.part);
+		const open = only(rooms);
+		open.admit("c1");
+
+		// No edit yet.
+		open.hear(UNREAD);
+		// The last edit went through the room's own `send`, which no part sent.
+		doc.sends.at(-1)?.(editOf(at(2, 0)));
+		room.send(editOf(at(2, 0)));
+		open.hear(UNREAD);
+		// The part that sent the last edit has left.
+		other.sends.at(-1)?.(editOf(at(2, 1)));
+		otherLeaves();
+		open.hear(UNREAD);
+		// The last edit went on the socket before, which never answers on this one.
+		doc.sends.at(-1)?.(editOf(at(2, 0)));
+		open.drop();
+		open.admit("c2");
+		open.hear(UNREAD);
+
+		expect(doc.heard).toEqual([]);
+		expect(other.heard).toEqual([]);
+		expect(refusals).toEqual([UNREAD, UNREAD, UNREAD, UNREAD]);
+	});
+
 	it("admits and attaches a part that registers once the room has admitted the connection, then says hello once for all", async () => {
 		const rooms = fakeRooms();
 		const room = threadRoom(rooms, THREAD);
@@ -246,6 +315,7 @@ describe("a thread's room", () => {
 	});
 
 	it("gives each part and presence the connection, and keeps what they hear across the connections it opens", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const rooms = fakeRooms();
 		const room = threadRoom(rooms, THREAD);
 		const peersHeard: Array<ServerFrame> = [];
@@ -278,7 +348,7 @@ describe("a thread's room", () => {
 		expect(first.sent).toEqual([EDIT]);
 
 		leaves();
-		await afterTick();
+		await vi.advanceTimersByTimeAsync(3000);
 		room.register(doc.part);
 		const second = rooms.opened[1];
 		second?.admit("c2");
@@ -297,6 +367,58 @@ describe("a thread's room", () => {
 
 	it("hears every type of frame this client knows", () => {
 		expectTypeOf<Exclude<ServerFrame["t"], (typeof FRAMES)[number]>>().toBeNever();
+	});
+});
+
+/** A room whose one part the room has admitted, and how that part leaves. */
+const leftBy = () => {
+	const rooms = fakeRooms();
+	const room = threadRoom(rooms, THREAD);
+	const leaves = room.register(partOf(key(1, 0), () => at(1, 0)).part);
+	const open = only(rooms);
+	open.admit("c1");
+
+	return { rooms, room, leaves, open };
+};
+
+describe("a thread's room once its last part has left", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	});
+
+	it("keeps the open socket for a part that registers within 3 s, which joins it as on any", async () => {
+		const { rooms, room, leaves, open } = leftBy();
+		leaves();
+		await vi.advanceTimersByTimeAsync(2999);
+
+		const late = partOf(key(2, 0), () => at(2, 0));
+		room.register(late.part);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(only(rooms).closed()).toBe(false);
+		expect(late.told).toEqual(["admitted c1 person-1", "attach"]);
+		expect(open.sent).toEqual([{ v: 1, t: "hello", docs: [{ at: at(2, 0) }] }]);
+	});
+
+	it("closes the socket 3 s after the last part leaves, and a part after that opens another", async () => {
+		const { rooms, room, leaves, open } = leftBy();
+		leaves();
+		await vi.advanceTimersByTimeAsync(2999);
+		expect(open.closed()).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(open.closed()).toBe(true);
+		expect(room.state()).toEqual({ status: "ended", reason: "closed" });
+
+		room.register(partOf(key(2, 0)).part);
+		expect(rooms.opened).toHaveLength(2);
+	});
+
+	it("closes at once as it is let go, with no grace for the next part", async () => {
+		const { room, leaves, open } = leftBy();
+		leaves();
+		room.letGo();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(open.closed()).toBe(true);
 	});
 });
 

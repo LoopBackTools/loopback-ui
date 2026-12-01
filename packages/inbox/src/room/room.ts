@@ -12,11 +12,13 @@ import type {
 /**
  * A thread's room: one connection a thread, which each part of it the room speaks of registers on,
  * a diagram's working document or an app, and which the thread's presence reads. It knows nothing of
- * any part. It opens as the first part registers and closes as the last leaves, so a thread no part
- * registers on opens none; a part that leaves as another registers, as a new turn's view takes the
- * last one's place, keeps it open. Each hello names every part that has a document, where its `at`
- * says as the hello goes out; each admission admits every part and attaches it again; and each frame
- * that names an `at` goes to the part whose key is that `at`'s version and block, whatever its type.
+ * any part. It opens as the first part registers, so a thread no part registers on opens none, and
+ * closes `GRACE_MS` after the last leaves: a part that registers by then, as a new turn's view takes
+ * the last one's place or a part is drawn again a moment later, keeps it open. Let go with its
+ * thread, it closes at once. Each hello names every part that has a document, where its `at` says as
+ * the hello goes out; each admission admits every part and attaches it again; each frame that names
+ * an `at` goes to the part whose key is that `at`'s version and block, whatever its type; and a
+ * refusal that names none goes to the part that sent the last edit (`answersUnnamed`).
  */
 
 /** Which part of a thread a frame is for: a block of a version, as a frame's `at` names it. */
@@ -37,7 +39,10 @@ export interface RoomPart {
 	 * answered has been called.
 	 */
 	attach?(send: (frame: ClientFrame) => void): () => void;
-	/** A frame whose `at` names this part's key. */
+	/**
+	 * A frame whose `at` names this part's key, and a refusal that names no `at` where this part sent
+	 * the last edit on the connection, through the `send` it is attached to.
+	 */
 	receive(frame: ServerFrame): void;
 }
 
@@ -46,12 +51,19 @@ export interface Room {
 	/**
 	 * Registers `part` until the function it answers is called, opening the connection if none is
 	 * open. On a connection the room has admitted, the part is admitted and attached at once, and a
-	 * hello names it, so the room catches it up.
+	 * hello names it, so the room catches it up. The connection closes `GRACE_MS` after the last part
+	 * leaves, unless another registers by then.
 	 */
 	register(part: RoomPart): () => void;
-	/** Sends a frame while the room has admitted the connection, and drops it otherwise. */
+	/**
+	 * Sends a frame while the room has admitted the connection, and drops it otherwise. An edit sent so
+	 * is no part's: a refusal that names no `at` after it goes to no part.
+	 */
 	send(frame: ClientFrame): void;
-	/** Calls `fn` with each frame of type `t` the room sends, until the function it answers is called. */
+	/**
+	 * Calls `fn` with each frame of type `t` the room sends, whether or not a part is handed it too,
+	 * until the function it answers is called.
+	 */
 	on<T extends ServerFrame["t"]>(
 		t: T,
 		fn: (frame: Extract<ServerFrame, { t: T }>) => void,
@@ -80,12 +92,30 @@ export interface Room {
 export interface HeldRoom extends Room {
 	/** Holds the room again, as the view holding it is drawn again before its letting go is carried out. */
 	hold(): void;
-	/** Lets the room go, as its thread is no longer drawn: its connection closes unless it is held again. */
+	/**
+	 * Lets the room go, as its thread is no longer drawn: its connection closes once this tick is
+	 * over, with no grace, unless it is held again by then.
+	 */
 	letGo(): void;
 }
 
 /** Where a room with no connection open stands: as one closed by its caller. */
 const NONE_OPEN: RoomState = { status: "ended", reason: "closed" };
+
+/**
+ * How long, in milliseconds, a room's connection stays open once its last part has left, for a part
+ * drawn a moment later to register on it: one rule for every part.
+ */
+const GRACE_MS = 3000;
+
+/**
+ * Whether a refusal that names no `at` is the answer to `frame`: an edit, the one frame a part sends
+ * that waits on `refused`. The room leaves the `at` out only for a frame it couldn't read (`invalid`),
+ * as an edit past `MAX_FRAME_BYTES` is, its changes having no bound of their own. A pointer or a
+ * selection is relayed or dropped, never answered; a hello is the room's own; and an app's frame
+ * waits on `app-refused`, which names its `at`.
+ */
+const answersUnnamed = (frame: ClientFrame): boolean => frame.t === "edit";
 
 /**
  * The type of each frame a room sends, as the newest contract has them, every one of which the room
@@ -136,6 +166,13 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 	let held = true;
 	let helloDue = false;
 	let rate: number | undefined;
+	/**
+	 * The part that sent the last edit on the connection's socket now, while it is registered: whom a
+	 * refusal that names no `at` is for. An edit through the room's own `send` is no part's.
+	 */
+	let editor: RoomPart | undefined;
+	/** What closes the connection `GRACE_MS` after the last part left, until a part registers. */
+	let grace: ReturnType<typeof setTimeout> | undefined;
 
 	const tell = (state: RoomState) => {
 		for (const watch of watching) {
@@ -147,18 +184,38 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 	const revs = () =>
 		[...parts.keys()].flatMap((part) => (part.at === undefined ? [] : [{ at: part.at() }]));
 
-	/** Admits `part` on the connection open, and attaches it to send on it again. */
+	/**
+	 * Admits `part` on the connection open, and attaches it to send on it again, as the sender of each
+	 * edit it sends.
+	 */
 	const join = (part: RoomPart, send: (frame: ClientFrame) => void, id: string, you: string) => {
 		parts.get(part)?.();
 		part.admitted?.(id, you);
-		parts.set(part, part.attach?.(send));
+
+		parts.set(
+			part,
+			part.attach?.((frame) => {
+				if (answersUnnamed(frame)) {
+					editor = part;
+				}
+
+				send(frame);
+			}),
+		);
 	};
 
-	/** Hands a frame that names an `at` to each part whose key it names; any other goes to no part. */
+	/**
+	 * Hands a frame that names an `at` to each part whose key it names, and a refusal that names none
+	 * to the part that sent the last edit; any other goes to no part.
+	 */
 	const route = (frame: ServerFrame) => {
 		const at = "at" in frame ? frame.at : undefined;
 
 		if (at === undefined) {
+			if (frame.t === "refused") {
+				editor?.receive(frame);
+			}
+
 			return;
 		}
 
@@ -178,6 +235,8 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 			connection.on("admitted", (frame) => {
 				helloDue = false;
 				rate = frame.hz;
+				// A new socket answers nothing sent on the last.
+				editor = undefined;
 
 				for (const part of parts.keys()) {
 					join(part, send, frame.client, frame.you);
@@ -201,6 +260,9 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 
 	/** Closes the connection open, and detaches every part still registered from it. */
 	const shut = () => {
+		clearTimeout(grace);
+		grace = undefined;
+
 		if (open === undefined) {
 			return;
 		}
@@ -209,6 +271,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		open = undefined;
 		helloDue = false;
 		rate = undefined;
+		editor = undefined;
 		// Closed first, so the room's watchers hear it end.
 		connection.close();
 
@@ -228,12 +291,28 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 	};
 
 	/**
-	 * Closes the connection once this tick is over if no part is registered then, or the room was let
-	 * go: a view drawn afresh registers its parts as the last one's leave, in the same tick.
+	 * Closes the connection `GRACE_MS` from now, unless a part has registered by then: the last part
+	 * has left, and a view drawn afresh, or a moment later, registers its parts.
 	 */
-	const settleSoon = () => {
+	const settleLater = () => {
+		clearTimeout(grace);
+
+		grace = setTimeout(() => {
+			grace = undefined;
+
+			if (parts.size === 0) {
+				shut();
+			}
+		}, GRACE_MS);
+	};
+
+	/**
+	 * Closes the connection once this tick is over unless the room is held again by then: it was let
+	 * go, and a view drawn twice, as StrictMode draws one, holds it again in the same tick.
+	 */
+	const shutSoon = () => {
 		queueMicrotask(() => {
-			if (parts.size === 0 || !held) {
+			if (!held) {
 				shut();
 			}
 		});
@@ -262,6 +341,8 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 			}
 
 			parts.set(part, undefined);
+			clearTimeout(grace);
+			grace = undefined;
 			const { connection, send } = open ?? start();
 			const id = connection.client();
 			const you = connection.you();
@@ -278,10 +359,23 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 
 				parts.get(part)?.();
 				parts.delete(part);
-				settleSoon();
+
+				if (editor === part) {
+					editor = undefined;
+				}
+
+				if (parts.size === 0) {
+					settleLater();
+				}
 			};
 		},
-		send: (frame) => open?.connection.send(frame),
+		send: (frame) => {
+			if (answersUnnamed(frame)) {
+				editor = undefined;
+			}
+
+			open?.connection.send(frame);
+		},
 		on: (t, fn) => {
 			const hear = (connection: RoomConnection) => connection.on(t, fn);
 			hearing.set(hear, open === undefined ? undefined : hear(open.connection));
@@ -308,7 +402,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		},
 		letGo: () => {
 			held = false;
-			settleSoon();
+			shutSoon();
 		},
 	};
 };

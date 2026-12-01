@@ -1,4 +1,5 @@
 import type {
+	ApiError,
 	AskRef,
 	ClientFrame,
 	Peer,
@@ -32,6 +33,11 @@ export interface FakeRoom extends RoomConnection {
 	drop(): void;
 	/** The room closes the connection as its thread closed: it has ended for good. */
 	finish(): void;
+	/**
+	 * The room refuses the connection's ticket with `error`, as no wait would change (a 404, 409 or
+	 * 403): it has ended for good, refused.
+	 */
+	refuse(error: ApiError): void;
 	/** The room sends `frame`. */
 	hear(frame: ServerFrame): void;
 }
@@ -137,6 +143,10 @@ export const fakeRooms = () => {
 			finish: () => {
 				admitted = undefined;
 				become({ status: "ended", reason: "finished" });
+			},
+			refuse: (error) => {
+				admitted = undefined;
+				become({ status: "ended", reason: "refused", error });
 			},
 			hear,
 		};
