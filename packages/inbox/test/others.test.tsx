@@ -68,6 +68,9 @@ beforeEach(() => {
 	);
 	// The person is looking elsewhere: a new ask that needs them would raise a notification.
 	vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	// Team agents picked, as the person last left it: Bea's shares are listed there, never under
+	// "My agents", which lists the reader's own agents' asks alone.
+	localStorage.setItem("loopback.filter", "others");
 });
 
 afterEach(() => {

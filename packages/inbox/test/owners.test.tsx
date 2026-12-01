@@ -27,6 +27,9 @@ const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
 /** A colleague, whose agent asks in the same workspace and shares its asks with Ada. */
 const BEA: Actor = { id: "bea", name: "Bea Ortiz" };
 
+/** Another colleague, whose agent shares its asks with Ada as Bea's does. */
+const CAL: Actor = { id: "cal", name: "Cal Reyes" };
+
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -156,28 +159,31 @@ const inboxOf = (
 );
 
 describe("asks named by owner and id", () => {
+	// Two colleagues' asks, so both are listed together: Ada's own and a colleague's never are, as
+	// "My agents" and "Team agents" each list one side.
 	it("shows two asks from two owners with one id as two rows, each opening its own", async () => {
 		const user = userEvent.setup();
-		const mine = question(ADA, "Ship the retry queue behind a flag first?");
-		const theirs = question(BEA, "Keep dead letters for 30 days or for good?");
+		const cals = question(CAL, "Ship the retry queue behind a flag first?");
+		const beas = question(BEA, "Keep dead letters for 30 days or for good?");
 		const onSelect = vi.fn<InboxNavigation["onSelect"]>();
-		const { rerender } = render(inboxOf([mine, theirs], null, onSelect));
+		const { rerender } = render(inboxOf([cals, beas], null, onSelect));
 
-		const mineRow = await screen.findByRole("link", { name: /Ship the retry queue/ });
-		const theirRow = screen.getByRole("link", { name: /Keep dead letters/ });
-		expect(mineRow).toHaveAttribute("href", "/w/acme/asks/q1?owner=ada");
-		expect(theirRow).toHaveAttribute("href", "/w/acme/asks/q1?owner=bea");
+		await user.click(await screen.findByRole("button", { name: /^Team agents/ }));
+		const calsRow = await screen.findByRole("link", { name: /Ship the retry queue/ });
+		const beasRow = screen.getByRole("link", { name: /Keep dead letters/ });
+		expect(calsRow).toHaveAttribute("href", "/w/acme/asks/q1?owner=cal");
+		expect(beasRow).toHaveAttribute("href", "/w/acme/asks/q1?owner=bea");
 
-		await user.click(theirRow);
+		await user.click(beasRow);
 		expect(onSelect).toHaveBeenLastCalledWith({ id: "q1", owner: "bea" });
-		await user.click(mineRow);
-		expect(onSelect).toHaveBeenLastCalledWith({ id: "q1", owner: "ada" });
+		await user.click(calsRow);
+		expect(onSelect).toHaveBeenLastCalledWith({ id: "q1", owner: "cal" });
 
-		rerender(inboxOf([mine, theirs], { id: "q1", owner: "bea" }, onSelect));
+		rerender(inboxOf([cals, beas], { id: "q1", owner: "bea" }, onSelect));
 		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
 			"Keep dead letters for 30 days or for good?",
 		);
-		rerender(inboxOf([mine, theirs], { id: "q1", owner: "ada" }, onSelect));
+		rerender(inboxOf([cals, beas], { id: "q1", owner: "cal" }, onSelect));
 		await waitFor(() =>
 			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
 				"Ship the retry queue behind a flag first?",

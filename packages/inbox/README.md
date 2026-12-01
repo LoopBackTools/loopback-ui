@@ -200,6 +200,9 @@ content security policy), so a browser without the API draws code plain.
 - `useSearch()` is that search's state, for controls of your own: `open`, `start(from?)` to open it
   afresh, filtered (`"all"`, `"open"` or `"closed"`, `SearchFilter`) and with words, and `close()`.
   Outside an `Inbox` it is closed and does nothing.
+- `FoldButton` folds the list to a rail, or opens it out: the list's own control, for your header,
+  after Search and notifications in full and under the mark on the rail. It draws nothing on a
+  phone, where the list doesn't fold.
 - `Inbox`'s `main` opens a page of yours beside the list in place of an ask; draw it in a `Sheet`, a
   card at the ask's width that takes the screen on a phone, with the way back to the list. `banner`
   puts a notice of yours above what is open, as wide as it, or on a phone at the top of the list;
