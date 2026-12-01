@@ -17,6 +17,7 @@ import {
 	TellAsk,
 	useClient,
 	useInbox,
+	useSidebar,
 	WallsContext,
 } from "./context.tsx";
 import type {
@@ -111,20 +112,24 @@ function SidebarIcon({ open }: { readonly open: boolean }) {
 	);
 }
 
-/** Folds the list to a rail, or opens it out: the list's own control, beside the host's footer. */
-function FoldButton({
-	collapsed,
-	onToggle,
-}: {
-	readonly collapsed: boolean;
-	readonly onToggle: () => void;
-}) {
+/**
+ * Folds the list to a rail, or opens it out: the list's own control, for the host to place in its
+ * header, after Search and notifications in full and under the mark on the rail. Nothing on a phone,
+ * where the list doesn't fold.
+ */
+export function FoldButton() {
+	const { collapsed, foldable, toggle } = useSidebar();
+
+	if (!foldable) {
+		return null;
+	}
+
 	return (
 		<button
 			type="button"
 			aria-label={collapsed ? "Expand the inbox list" : "Collapse the inbox list"}
 			aria-expanded={!collapsed}
-			onClick={onToggle}
+			onClick={toggle}
 			className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-(--loopback-row-on) text-kumo-default transition-colors hover:bg-kumo-tint"
 		>
 			<SidebarIcon open={!collapsed} />
@@ -141,7 +146,8 @@ function FoldButton({
  * On a wide screen the list and the ask are cards on a canvas. The list can be resized by its edge
  * or folded to a rail of icons. `header` sits at the top of the list and `footer` at its foot: the
  * host's name, notifications and account, say. Both read `useSidebar()` to draw themselves compact
- * on the rail. On a phone the list and the ask take the screen in turn.
+ * on the rail, and the header places `FoldButton`, the list's fold. On a phone the list and the ask
+ * take the screen in turn.
  *
  * While someone's asks are paused, as the feeds say (`InboxState.paused`), each such ask's dock draws a
  * wall's line in place of its box and moves, it offers no snooze or archive, and nothing says an agent
@@ -527,7 +533,7 @@ export function Inbox({
 			<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
 				<RailContext value={askRail}>
 					<RootContext value={root}>
-						<SidebarContext value={{ collapsed: rail, toggle }}>
+						<SidebarContext value={{ collapsed: rail, foldable: wide, toggle }}>
 							<SearchContext value={searchState}>
 								<AskRoom
 									value={
@@ -613,16 +619,8 @@ export function Inbox({
 														{list}
 													</div>
 												)}
-												{fullScreen ? null : rail ? (
-													<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
-														<FoldButton collapsed onToggle={toggle} />
-														{footer}
-													</div>
-												) : (
-													<div className="flex shrink-0 items-center gap-2 pt-3">
-														<div className="min-w-0 flex-1">{footer}</div>
-														{wide ? <FoldButton collapsed={false} onToggle={toggle} /> : null}
-													</div>
+												{fullScreen ? null : (
+													<div className={`shrink-0 ${rail ? "pt-1" : "pt-3"}`}>{footer}</div>
 												)}
 											</aside>
 											{wide && !rail ? (

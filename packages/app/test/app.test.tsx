@@ -649,7 +649,7 @@ describe("the header", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("puts search in the header, before notifications", async () => {
+	it("puts search, notifications and the fold in the header, the fold under the mark on the rail", async () => {
 		const user = userEvent.setup();
 		vi.stubGlobal("Notification", {
 			permission: "default",
@@ -657,10 +657,18 @@ describe("the header", () => {
 		});
 		open(deployment().options, "/w/acme");
 		expect(await screen.findByRole("navigation", { name: "Threads" })).toBeInTheDocument();
-		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
-		// On the rail too, above the bell.
+		expect(headerButtons()).toEqual([
+			"Search",
+			expect.stringMatching(/otif/),
+			"Collapse the inbox list",
+		]);
+		// On the rail the fold is under the mark, and search above the bell.
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
-		expect(headerButtons()).toEqual(["Search", expect.stringMatching(/otif/)]);
+		expect(headerButtons()).toEqual([
+			"Expand the inbox list",
+			"Search",
+			expect.stringMatching(/otif/),
+		]);
 		// It opens search in the list's place.
 		await user.click(screen.getByRole("button", { name: "Search" }));
 		expect(screen.getByRole("searchbox")).toBeVisible();
@@ -717,7 +725,7 @@ describe("the list's foot and the rail", () => {
 });
 
 describe("the workspace switcher", () => {
-	it("says how many people are in each workspace, and what waits in the others", async () => {
+	it("is the workspace's tile at the end of the person's bar, named on hover, and its menu says who is in each and what waits", async () => {
 		const user = userEvent.setup();
 
 		const { options } = deployment({
@@ -729,10 +737,17 @@ describe("the workspace switcher", () => {
 
 		open(options, "/w/acme");
 		const trigger = await screen.findByRole("button", { name: "Workspace: Acme" });
-		// What waits in the workspace open is in its list already.
-		expect(trigger).toHaveTextContent("4 people");
-		expect(trigger).not.toHaveTextContent("waiting");
+		const account = screen.getByRole("button", { name: "Account: Ada" });
+		expect(trigger).toHaveAttribute("title", "Acme");
+		expect(trigger.closest("header")).toBeNull();
+		expect(trigger.parentElement).toContainElement(account);
+		expect(
+			account.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 		await user.click(trigger);
+		// What waits in the workspace open is in its list already.
+		expect(await screen.findByRole("menuitem", { name: /Acme/ })).toHaveTextContent("4 people");
+		expect(screen.getByRole("menuitem", { name: /Acme/ })).not.toHaveTextContent("waiting");
 		expect(await screen.findByRole("menuitem", { name: /Beta/ })).toHaveTextContent(
 			"Just you · 2 waiting",
 		);
@@ -744,7 +759,11 @@ describe("the workspace switcher", () => {
 		const { options } = deployment({ workspaces: [ACME, BETA], create: { make } });
 		open(options, "/w/acme");
 		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));
-		await user.click(screen.getByRole("button", { name: "Workspace: Acme" }));
+		const tile = screen.getByRole("button", { name: "Workspace: Acme" });
+		// Above the person's picture, where the fold was.
+		const account = screen.getByRole("button", { name: "Account: Ada" });
+		expect(account.compareDocumentPosition(tile) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+		await user.click(tile);
 		await user.click(await screen.findByRole("menuitem", { name: "New workspace" }));
 		const dialog = await screen.findByRole("dialog", { name: "New workspace" });
 		await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Gamma{Enter}");

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Inbox, SearchButton } from "../src/index.ts";
+import { FoldButton, Inbox, SearchButton } from "../src/index.ts";
 import { Host } from "./host.tsx";
 import {
 	answeredHost,
@@ -157,7 +157,12 @@ function Navigated({ initial }: { readonly initial: string | null }) {
 				selected={selected}
 				onSelect={setSelected}
 				hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
-				header={<SearchButton />}
+				header={
+					<>
+						<SearchButton />
+						<FoldButton />
+					</>
+				}
 			/>
 		</div>
 	);

@@ -219,11 +219,17 @@ export function AskLink({
 export interface Sidebar {
 	/** Whether the list is a rail: a host's header and footer then draw themselves compact. */
 	readonly collapsed: boolean;
+	/** Whether the list can fold to a rail: on a wide screen, never on a phone. */
+	readonly foldable: boolean;
 	/** Folds the list to a rail, or opens it out again. */
 	readonly toggle: () => void;
 }
 
-export const SidebarContext = createContext<Sidebar>({ collapsed: false, toggle: () => {} });
+export const SidebarContext = createContext<Sidebar>({
+	collapsed: false,
+	foldable: false,
+	toggle: () => {},
+});
 
 /**
  * The list's layout, for a host's header and footer inside it: in full, a wordmark and a person's

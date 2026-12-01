@@ -26,7 +26,7 @@ import {
 	useParams,
 	useSearchParams,
 } from "react-router";
-import { Account, Header } from "./header.tsx";
+import { Account, Foot, Header } from "./header.tsx";
 import { loadPage } from "./location.ts";
 import { CardPage } from "./card-page.tsx";
 import { Action, ActionLink } from "./controls.tsx";
@@ -466,15 +466,17 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 				{...(empty === undefined ? {} : { empty })}
 				{...(covering === undefined ? {} : { cover: covering })}
 				{...(page === undefined ? {} : { main: <InAppContext value>{page}</InAppContext> })}
-				header={
-					<Header
+				header={<Header workspace={workspace} />}
+				footer={
+					<Foot
 						workspace={workspace}
 						workspaces={list}
 						workspaceItems={workspaceMenu?.(workspace) ?? []}
 						create={create}
+						signedIn={signedIn}
+						items={accountMenu}
 					/>
 				}
-				footer={<Account workspace={workspace} signedIn={signedIn} items={accountMenu} />}
 			/>
 		);
 	}

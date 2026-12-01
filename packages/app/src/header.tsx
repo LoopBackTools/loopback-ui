@@ -2,6 +2,7 @@ import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
 import { connectPath, inboxPath } from "@loopbacktools/client";
 import type { AskRef } from "@loopbacktools/client";
 import {
+	FoldButton,
 	SearchButton,
 	useAttention,
 	useInbox,
@@ -78,37 +79,24 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 }
 
 /**
- * The trigger for the workspace menu: the workspace open, its tile, name and people, across the
- * list under the wordmark; on the rail, its tile alone.
+ * The trigger for the workspace menu: the open workspace's tile, at the end of the person's bar at
+ * the foot of the list, and above their picture on the rail. Its name is in the menu, and on hover.
  */
 const SwitcherTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
 		readonly summary: WorkspaceSummary;
-		readonly compact: boolean;
 	}
->(({ summary, compact, className, ...props }, ref) => (
+>(({ summary, className, ...props }, ref) => (
 	<button
 		ref={ref}
 		type="button"
 		aria-label={`Workspace: ${summary.name}`}
+		title={summary.name}
 		{...props}
-		className={`${
-			compact
-				? "size-12 justify-center rounded-xl"
-				: "h-[52px] w-full gap-3 rounded-xl pr-3.5 pl-3 text-left"
-		} flex shrink-0 items-center text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
+		className={`flex size-12 shrink-0 items-center justify-center rounded-xl text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
 	>
 		<WorkspaceTile name={summary.name} picture={summary.picture} />
-		{compact ? null : (
-			<>
-				<span className="flex min-w-0 flex-1 flex-col">
-					<span className="truncate text-[15px] leading-5 font-semibold">{summary.name}</span>
-					<Meta summary={summary} open />
-				</span>
-				<CaretUpDown size={16} weight="bold" className="shrink-0" />
-			</>
-		)}
 	</button>
 ));
 
@@ -147,12 +135,12 @@ function WorkspaceSwitcher({
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} compact={collapsed} />} />
+				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} />} />
 				<DropdownMenu.Content
-					side={collapsed ? "right" : "bottom"}
-					align="start"
-					// As wide as the switcher across the list; on the rail, wide enough to read.
-					className="w-(--anchor-width) min-w-80"
+					side={collapsed ? "right" : "top"}
+					align="end"
+					// Wide enough to read, from a tile.
+					className="min-w-80"
 				>
 					<DropdownMenu.Group>
 						<DropdownMenu.Label>Workspaces</DropdownMenu.Label>
@@ -357,22 +345,11 @@ function Bell({
 }
 
 /**
- * The top of the list: Loopback's wordmark, the workspace where there is a choice, the connection
- * while it's down, then Search and notifications, as EJ6-0 draws them. On the rail, the mark, Search
- * and notifications, one above the other.
+ * The top of the list: Loopback's wordmark, the connection while it's down, then Search,
+ * notifications and the list's fold. On the rail, the mark, the fold, Search and notifications, one
+ * above the other.
  */
-export function Header({
-	workspace,
-	workspaces,
-	workspaceItems,
-	create,
-}: {
-	readonly workspace: string;
-	/** Every workspace the person can open. */
-	readonly workspaces: ReadonlyArray<WorkspaceSummary>;
-	readonly workspaceItems: ReadonlyArray<MenuItem>;
-	readonly create: CreateWorkspace | undefined;
-}) {
+export function Header({ workspace }: { readonly workspace: string }) {
 	const navigate = useNavigate();
 	const inbox = useInbox();
 	const notifications = useNotifications();
@@ -395,15 +372,6 @@ export function Header({
 		/>
 	) : null;
 
-	const switcher = (
-		<WorkspaceSwitcher
-			workspace={workspace}
-			list={workspaces}
-			items={workspaceItems}
-			create={create}
-		/>
-	);
-
 	if (collapsed) {
 		return (
 			<header className="flex flex-col items-center gap-1">
@@ -414,7 +382,7 @@ export function Header({
 				>
 					<Mark />
 				</Link>
-				{switcher}
+				<FoldButton />
 				{connection === null ? null : (
 					<output aria-label={connection} className={`${SQUARE} text-kumo-subtle`}>
 						<ArrowClockwise size={20} />
@@ -445,9 +413,55 @@ export function Header({
 				<span className="ml-auto flex shrink-0 items-center gap-1">
 					<SearchButton />
 					{bell}
+					<FoldButton />
 				</span>
 			</div>
-			{switcher}
 		</header>
+	);
+}
+
+/**
+ * The foot of the list: the person's bar, and the workspace's tile at its end where there is a
+ * choice of workspace; on the rail, the tile above their picture.
+ */
+export function Foot({
+	workspace,
+	workspaces,
+	workspaceItems,
+	create,
+	signedIn,
+	items,
+}: {
+	readonly workspace: string;
+	/** Every workspace the person can open. */
+	readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+	readonly workspaceItems: ReadonlyArray<MenuItem>;
+	readonly create: CreateWorkspace | undefined;
+	readonly signedIn: SignedIn;
+	/** The deployment's own items for the person's menu. */
+	readonly items: ReadonlyArray<MenuItem>;
+}) {
+	const { collapsed } = useSidebar();
+	const account = <Account workspace={workspace} signedIn={signedIn} items={items} />;
+
+	const switcher = (
+		<WorkspaceSwitcher
+			workspace={workspace}
+			list={workspaces}
+			items={workspaceItems}
+			create={create}
+		/>
+	);
+
+	return collapsed ? (
+		<div className="flex flex-col items-center gap-1">
+			{switcher}
+			{account}
+		</div>
+	) : (
+		<div className="flex items-center gap-2">
+			<div className="min-w-0 flex-1">{account}</div>
+			{switcher}
+		</div>
 	);
 }

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WallsContext } from "../src/context.tsx";
 import type { Walled } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
-import { Inbox, InboxProvider } from "../src/index.ts";
+import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
 import { fakeRooms } from "./fake-room.ts";
 import { Host, noAudience, stamped } from "./host.tsx";
@@ -218,7 +218,12 @@ function Routed({ first }: { readonly first: AskRef }) {
 
 	return (
 		<div style={{ height: 800 }}>
-			<Inbox selected={selected} onSelect={select} hrefFor={(ask) => `/asks/${ask.id}`} />
+			<Inbox
+				header={<FoldButton />}
+				selected={selected}
+				onSelect={select}
+				hrefFor={(ask) => `/asks/${ask.id}`}
+			/>
 		</div>
 	);
 }

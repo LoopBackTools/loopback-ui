@@ -15,7 +15,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskRoom } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
-import { Inbox, InboxProvider } from "../src/index.ts";
+import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
 import { Host, noAudience, READER, stamped } from "./host.tsx";
 
@@ -265,7 +265,12 @@ function Routed({ first }: { readonly first: string }) {
 
 	return (
 		<div style={{ height: 600 }}>
-			<Inbox selected={selected} onSelect={select} hrefFor={(ask) => `/asks/${ask.id}`} />
+			<Inbox
+				header={<FoldButton />}
+				selected={selected}
+				onSelect={select}
+				hrefFor={(ask) => `/asks/${ask.id}`}
+			/>
 		</div>
 	);
 }

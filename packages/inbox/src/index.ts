@@ -16,7 +16,7 @@ export { askKey, headline, needsMe, type KnownAsk } from "./asks.ts";
 
 export { forgetDrafts } from "./drafts.ts";
 
-export { Inbox } from "./inbox.tsx";
+export { FoldButton, Inbox } from "./inbox.tsx";
 
 export { type SearchFilter, SearchButton, useSearch } from "./search.tsx";
 

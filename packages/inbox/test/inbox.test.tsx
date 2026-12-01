@@ -16,7 +16,7 @@ import type { Types } from "effect";
 import { useState } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
-import { Inbox, InboxProvider, Sheet } from "../src/index.ts";
+import { FoldButton, Inbox, InboxProvider, Sheet } from "../src/index.ts";
 import type { InboxClient, InboxNavigation } from "../src/index.ts";
 import { reloadPage } from "../src/page.ts";
 import { noAudience, stamped } from "./host.tsx";
@@ -136,7 +136,7 @@ const show = (client: InboxClient, nav: InboxNavigation) =>
 			<InboxProvider client={client}>
 				<button type="button">The host&apos;s own button</button>
 				<div style={{ height: 600 }}>
-					<Inbox {...nav} />
+					<Inbox header={<FoldButton />} {...nav} />
 				</div>
 			</InboxProvider>
 		</RegistryProvider>,
@@ -272,6 +272,7 @@ function Moving({
 	return (
 		<div style={{ height: 600 }}>
 			<Inbox
+				header={<FoldButton />}
 				selected={selected}
 				onSelect={(ask) => {
 					moves.push(ask?.id ?? null);
@@ -658,7 +659,7 @@ describe("the list beside the ask", () => {
 			<RegistryProvider>
 				<InboxProvider client={client}>
 					<div style={{ height: 600 }}>
-						<Inbox {...navigation("q1")} banner={<p>Add a passkey</p>} />
+						<Inbox header={<FoldButton />} {...navigation("q1")} banner={<p>Add a passkey</p>} />
 					</div>
 				</InboxProvider>
 			</RegistryProvider>,
@@ -727,6 +728,7 @@ const page = (client: InboxClient, wideScreen: boolean) => {
 			<InboxProvider client={client}>
 				<div style={{ height: 600 }}>
 					<Inbox
+						header={<FoldButton />}
 						{...navigation()}
 						banner={<p>Add a passkey</p>}
 						main={
@@ -785,7 +787,7 @@ describe("a host's notice over a review", () => {
 			<RegistryProvider>
 				<InboxProvider client={client}>
 					<div style={{ height: 600 }}>
-						<Inbox {...navigation("r1")} banner={<p>Add a passkey</p>} />
+						<Inbox header={<FoldButton />} {...navigation("r1")} banner={<p>Add a passkey</p>} />
 					</div>
 				</InboxProvider>
 			</RegistryProvider>,
@@ -838,7 +840,7 @@ describe("switching spaces", () => {
 		const view = (client: InboxClient) => (
 			<RegistryProvider>
 				<InboxProvider client={client}>
-					<Inbox {...nav} />
+					<Inbox header={<FoldButton />} {...nav} />
 				</InboxProvider>
 			</RegistryProvider>
 		);
