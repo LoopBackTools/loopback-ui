@@ -102,11 +102,14 @@ export function Avatar({
 }
 
 /**
- * How large a workspace's tile is, its corners and its letter: small in the switcher, large heading
- * an invitation, and larger still heading the workspace's settings, where its picture is changed.
+ * How large a workspace's tile is, its corners and its letter: small in the switcher's menu, the
+ * whole 48 square of its button at the foot of the list, with the person's picture's corners, large
+ * heading an invitation, and larger still heading the workspace's settings, where its picture is
+ * changed.
  */
 const TILE_SIZE = {
 	sm: "size-[30px] rounded-lg text-[15px]",
+	foot: "size-12 rounded-lg text-[20px] leading-6",
 	lg: "size-[52px] rounded-[14px] text-[24px] leading-7",
 	xl: "size-[72px] rounded-[18px] text-[32px] leading-[38px]",
 } as const;

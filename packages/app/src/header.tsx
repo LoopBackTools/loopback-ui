@@ -79,37 +79,37 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 }
 
 /**
- * The foot's two buttons, the person's and the workspace's, drawn alike: in the full list, the
- * person's bar and the tile at its end are two pieces of one bar, 48 high on the same surface; on
- * the rail, the picture and the tile are 48 squares that show on hover.
+ * The foot's two buttons: the person's, a 48-high bar in the full list and a 48 square on the rail
+ * that shows on hover; and the workspace's, its picture or letter tile itself, the whole 48 square
+ * with the person's picture's corners and no surface of its own, brightening on hover. Each keeps
+ * the app's focus ring.
  */
 const FOOT = {
 	bar: "h-12 rounded-xl bg-(--loopback-row-on) hover:bg-kumo-tint",
 	rail: "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)",
+	tile: "size-12 rounded-lg hover:brightness-115",
 } as const;
 
 /**
- * The trigger for the workspace menu: the open workspace's tile, at the end of the person's bar at
- * the foot of the list, and above their picture on the rail. Its name is in the menu, and on hover.
+ * The trigger for the workspace menu: the open workspace's tile, filling its 48 square, beside the
+ * person's bar at the foot of the list, and above their picture on the rail. Its name is in the menu,
+ * and on hover.
  */
 const SwitcherTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
 		readonly summary: WorkspaceSummary;
-		readonly compact: boolean;
 	}
->(({ summary, compact, className, ...props }, ref) => (
+>(({ summary, className, ...props }, ref) => (
 	<button
 		ref={ref}
 		type="button"
 		aria-label={`Workspace: ${summary.name}`}
 		title={summary.name}
 		{...props}
-		className={`${
-			compact ? FOOT.rail : `${FOOT.bar} w-12 justify-center`
-		} flex shrink-0 items-center text-kumo-default transition-colors ${className ?? ""}`}
+		className={`${FOOT.tile} flex shrink-0 text-kumo-default transition-[filter] ${className ?? ""}`}
 	>
-		<WorkspaceTile name={summary.name} picture={summary.picture} />
+		<WorkspaceTile name={summary.name} picture={summary.picture} size="foot" />
 	</button>
 ));
 
@@ -148,7 +148,7 @@ function WorkspaceSwitcher({
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} compact={collapsed} />} />
+				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} />} />
 				<DropdownMenu.Content
 					side={collapsed ? "right" : "top"}
 					align="end"
