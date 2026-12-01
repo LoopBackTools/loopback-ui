@@ -126,6 +126,8 @@ export const flowProps = (tool: Tool, coarse: boolean): ReactFlowProps<CanvasNod
 		selectionOnDrag: !panning,
 		panOnScroll: !coarse,
 		connectionMode: ConnectionMode.Loose,
+		// React Flow's attribution link is hidden, as decided on 2026-12-01, without a Pro subscription.
+		proOptions: { hideAttribution: true },
 		ariaLabelConfig: READ_ONLY_WORDS,
 	};
 };
