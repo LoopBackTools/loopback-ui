@@ -22,6 +22,9 @@ const WIDTHS = {
 /** The gap between two moves: 8 as they are, 6 in a dock that draws them closer. */
 const gapOf = (fit: keyof typeof WIDTHS) => (fit === "full" ? 8 : 6);
 
+/** Dismiss as its × alone and Ask back as its icon alone, in a squeezed dock. */
+const ALONE = { Dismiss: 40, "Ask back": 42 } as const;
+
 /** A count of edits beside the moves, "✎ 7 edits", or in a short dock "✎ 7", and the gap after it. */
 const CHIP = { full: 118, short: 54, gap: 8 } as const;
 
@@ -58,12 +61,27 @@ function layOut(this: Element): DOMRect {
 			? 0
 			: (drawn === "short" || drawn === "bare" ? CHIP.short : CHIP.full) + CHIP.gap;
 
+	const { squeeze } = dock.dataset;
 	const widths: Readonly<Record<string, number>> = WIDTHS[fit];
+
+	// A squeezed dock draws Dismiss, then Ask back too, by its icon alone.
+	const widthOf = (name: string): number => {
+		if (squeeze !== undefined && name === "Dismiss") {
+			return ALONE.Dismiss;
+		}
+
+		if (squeeze === "ask" && name === "Ask back") {
+			return ALONE["Ask back"];
+		}
+
+		return widths[name] ?? 100;
+	};
+
 	let line = 0;
 	let used = 0;
 
 	for (const move of row.children) {
-		const width = widths[nameOf(move)] ?? 100;
+		const width = widthOf(nameOf(move));
 
 		if (used > 0 && used + gapOf(fit) + width > room - chip) {
 			line += 1;
@@ -186,6 +204,23 @@ describe("a wide dock's moves in the room it has", () => {
 		room = 432;
 		render(reviewDock());
 		expect(dock().dataset.fit).toBe("bare");
+	});
+
+	it("draws Dismiss as its × alone before they wrap, still named Dismiss", () => {
+		room = 400;
+		render(reviewDock());
+		expect(dock().dataset).toMatchObject({ fit: "bare", squeeze: "dismiss" });
+		const dismiss = screen.getByRole("button", { name: "Dismiss" });
+		expect(dismiss).toHaveAttribute("title", "Dismiss");
+		expect(screen.getByText("Dismiss")).toHaveClass("group-data-squeeze/dock:sr-only");
+	});
+
+	it("then Ask back as its icon alone, Approve and Request changes keeping their words", () => {
+		room = 340;
+		render(reviewDock());
+		expect(dock().dataset).toMatchObject({ fit: "bare", squeeze: "ask" });
+		expect(screen.getByRole("button", { name: "Ask back" })).toHaveAttribute("title", "Ask back");
+		expect(screen.getByRole("button", { name: /Approve/ })).not.toHaveAttribute("title");
 	});
 
 	it("wraps onto two rows only where no way of drawing them fits one, keeping the icons where that takes no more rows", () => {

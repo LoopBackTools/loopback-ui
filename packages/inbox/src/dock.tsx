@@ -62,9 +62,29 @@ function Keys({ held }: { readonly held: boolean }) {
  * How a wide dock draws its moves where its width can't take them as they are, keycaps and all:
  * `compact` without the keycaps, at a tighter padding; `short` with a count of edits beside them
  * down to its pencil and its numbers too ("✎ 7"); `bare` without the icons beside their words as
- * well, Dismiss's × kept as part of its name. Every move keeps its words.
+ * well, Dismiss's × kept as part of its name. Squeezed further (`squeeze`), Dismiss is its × alone,
+ * then Ask back its icon alone, each still named to assistive technology and in its tooltip; the
+ * other moves keep their words.
  */
 type Fit = "compact" | "short" | "bare";
+
+/** Which moves a bare dock draws by their icon alone: Dismiss, then Ask back too. */
+type Squeeze = "dismiss" | "ask";
+
+/** A way of drawing a wide dock's moves, from the fullest to the most squeezed. */
+interface Drawn {
+	readonly fit?: Fit;
+	readonly squeeze?: Squeeze;
+}
+
+const WAYS: ReadonlyArray<Drawn> = [
+	{},
+	{ fit: "compact" },
+	{ fit: "short" },
+	{ fit: "bare" },
+	{ fit: "bare", squeeze: "dismiss" },
+	{ fit: "bare", squeeze: "ask" },
+];
 
 /** How many rows a dock's moves take as they are laid out now: one for each line they sit on. */
 const rowsOf = (row: HTMLElement): number =>
@@ -76,36 +96,50 @@ const rowsOf = (row: HTMLElement): number =>
 		}),
 	).size;
 
+/** Draws a wide dock's moves one way (`dock`'s `data-fit` and `data-squeeze`, which their classes read). */
+const drawMoves = (dock: HTMLElement, { fit, squeeze }: Drawn): void => {
+	if (fit === undefined) {
+		delete dock.dataset.fit;
+	} else {
+		dock.dataset.fit = fit;
+	}
+
+	if (squeeze === undefined) {
+		delete dock.dataset.squeeze;
+	} else {
+		dock.dataset.squeeze = squeeze;
+	}
+};
+
 /**
  * Draws a wide dock's moves as fully as one row lets them be: as they are, then compact, then short,
- * then bare, the first of them that sits on one row (`dock`'s `data-fit`, which their classes read).
- * Where none does, they wrap: short or bare, whichever takes fewer rows, and short where they take as
- * many. Each is laid out and measured in turn before the screen is drawn, so the person sees only
- * the one that fits. A count of edits beside them never wraps: it keeps the row's left.
+ * then bare, then with Dismiss its × alone, then with Ask back its icon alone too, the first of them
+ * that sits on one row. Only where none does do they wrap: the fullest of the ways past compact that
+ * takes the fewest rows. Each is laid out and measured in turn before the screen is drawn, so the
+ * person sees only the one that fits. A count of edits beside them never wraps: it keeps the row's
+ * left.
  */
 export const fitMoves = (dock: HTMLElement, row: HTMLElement): void => {
-	const draw = (fit: Fit | undefined) => {
-		if (fit === undefined) {
-			delete dock.dataset.fit;
-		} else {
-			dock.dataset.fit = fit;
-		}
-	};
-
-	for (const fit of [undefined, "compact", "short", "bare"] as const) {
-		draw(fit);
+	for (const way of WAYS) {
+		drawMoves(dock, way);
 
 		if (rowsOf(row) <= 1) {
 			return;
 		}
 	}
 
-	const bare = rowsOf(row);
-	draw("short");
+	let best: { readonly way: Drawn; readonly rows: number } | undefined;
 
-	if (rowsOf(row) > bare) {
-		draw("bare");
+	for (const way of WAYS.slice(2)) {
+		drawMoves(dock, way);
+		const rows = rowsOf(row);
+
+		if (best === undefined || rows < best.rows) {
+			best = { way, rows };
+		}
 	}
+
+	drawMoves(dock, best?.way ?? {});
 };
 
 /**
@@ -131,7 +165,7 @@ const useFit = (
 		}
 
 		if (!wide) {
-			delete dock.dataset.fit;
+			drawMoves(dock, {});
 			fitted.current = null;
 
 			return;
@@ -226,6 +260,7 @@ export function DockButton({
 	describedBy,
 	ref,
 	onClick,
+	alone,
 	children,
 }: {
 	readonly tone: ButtonTone;
@@ -242,9 +277,32 @@ export function DockButton({
 	/** The button itself, for a move that hands focus to it. */
 	readonly ref?: Ref<HTMLButtonElement>;
 	readonly onClick: () => void;
+	/**
+	 * Where a squeezed wide dock draws this move by its icon alone (`fitMoves`), Dismiss from the first
+	 * squeeze and Ask back from the second, and its name: still said, and its tooltip.
+	 */
+	readonly alone?: { readonly at: Squeeze; readonly name: string };
 	readonly children: ReactNode;
 }) {
 	const phone = use(PhoneContext);
+
+	const named = alone === undefined ? {} : { "aria-label": alone.name, title: alone.name };
+
+	// Its words, hidden from sight, never from assistive technology, where it is drawn by its icon alone.
+	const words =
+		alone === undefined ? (
+			children
+		) : (
+			<span
+				className={
+					alone.at === "dismiss"
+						? "group-data-squeeze/dock:sr-only"
+						: "group-data-[squeeze=ask]/dock:sr-only"
+				}
+			>
+				{children}
+			</span>
+		);
 
 	return (
 		<button
@@ -255,6 +313,7 @@ export function DockButton({
 			aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 			aria-describedby={describedBy}
 			data-tone={tone}
+			{...named}
 			onClick={onClick}
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
 				phone
@@ -274,15 +333,18 @@ export function DockButton({
 			{loading ? (
 				<Loader size="sm" />
 			) : icon === undefined ? null : (
-				// A bare dock's moves go without their icons, but Dismiss's ×, which is part of its name.
+				// A bare dock's moves go without their icons, but Dismiss's ×, which is part of its name, and
+				// Ask back's once it is drawn by its icon alone.
 				<span
 					aria-hidden
-					className={`flex ${tone === "ghost" ? "" : "group-data-[fit=bare]/dock:hidden"}`}
+					className={`flex ${tone === "ghost" ? "" : "group-data-[fit=bare]/dock:hidden"} ${
+						alone?.at === "ask" ? "group-data-[squeeze=ask]/dock:flex!" : ""
+					}`}
 				>
 					{icon}
 				</span>
 			)}
-			{children}
+			{words}
 			{keys === false || phone ? null : <Keys held={keys === "held"} />}
 		</button>
 	);
@@ -318,6 +380,7 @@ export function AskBackButton({
 			disabled={disabled}
 			{...(describedBy === undefined ? {} : { describedBy })}
 			onClick={onClick}
+			alone={{ at: "ask", name: "Ask back" }}
 		>
 			Ask back
 		</DockButton>
@@ -614,6 +677,7 @@ export function DismissButton({
 			loading={loading}
 			disabled={disabled}
 			onClick={onClick}
+			alone={{ at: "dismiss", name: "Dismiss" }}
 		>
 			Dismiss
 		</DockButton>
