@@ -16,6 +16,7 @@ import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
 import { Canvas } from "../diagram/canvas/view.tsx";
 import type { CanvasControls, Insets } from "../diagram/canvas/view.tsx";
+import { ChartStage } from "../diagram/chart/view.tsx";
 import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
@@ -407,8 +408,8 @@ function FoldButton({
  * The stage draws the working source (`useWorkings`), again as it changes, with no change of it ever
  * drawing the view afresh: a box-and-arrow diagram on the canvas (`Canvas`), where the selection
  * follows the source panel's; a gantt chart as its bars on their dates (`GanttView`); a sequence as
- * columns and message rows (`Sequence`), edited there; every other type as Mermaid draws it, until
- * its family's editor. Once
+ * columns and message rows (`Sequence`), edited there; a chart as Mermaid draws it, its numbers in a
+ * table beside it (`ChartStage`); every other type as Mermaid draws it, until its family's editor. Once
  * the person's reply carried their edits, the diagram is the source it carried, read only
  * (`carriedSource`): while the move is the agent's, and once an approval closed the review; a review
  * the agent closed shows its last round as sent.
@@ -728,6 +729,26 @@ function Mode({
 				stage={stage}
 				dotted={!wide}
 				phone={!wide}
+			/>
+		) : family === "chart" ? (
+			<ChartStage
+				source={source}
+				good={settled?.good}
+				faded={faded}
+				working={working}
+				stopped={readOnly ?? (faded ? HELD_LINE : null)}
+				insets={insets}
+				stage={stage}
+				phone={!wide}
+				draw={(drawn) => (
+					<Drawing
+						source={drawn}
+						caption={block.caption}
+						zoom={zoom}
+						faded={faded}
+						onDrawn={onDrawn}
+					/>
+				)}
 			/>
 		) : canvas ? (
 			<Canvas
