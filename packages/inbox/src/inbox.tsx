@@ -1,4 +1,4 @@
-import { Loader, Tabs } from "@cloudflare/kumo";
+import { Loader } from "@cloudflare/kumo";
 import { pausedUntil } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray } from "@phosphor-icons/react";
@@ -47,13 +47,13 @@ import {
 	useWide,
 	useWidthOf,
 } from "./hooks.ts";
-import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe, WhoamiFailed, WhoamiMark } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
+import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { untilLabel } from "./time.ts";
 import { UpdateBanner, UpdateMark, useRecheckOnReturn, useReloadWhenRequired } from "./update.tsx";
@@ -594,18 +594,17 @@ export function Inbox({
 													<SearchPanel key={search.run} />
 												) : choosing && !rail ? (
 													<div className="shrink-0 px-5 pt-3">
-														<Tabs
-															value={filter}
-															onValueChange={(value) => {
-																// SAFETY: the tabs offer only "all" and "mine", each a filter.
-																// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would refuse a tab's value other than those two, which this sets as given
-																setFilter(value as Filter);
-															}}
-															tabs={[
-																{ value: "all", label: "Everyone's" },
-																{ value: "mine", label: "My agents'" },
-															]}
-														/>
+														<Switch legend="Whose asks" even>
+															<SwitchChoice on={filter === "all"} onClick={() => setFilter("all")}>
+																{"Everyone's"}
+															</SwitchChoice>
+															<SwitchChoice
+																on={filter === "mine"}
+																onClick={() => setFilter("mine")}
+															>
+																{"My agents'"}
+															</SwitchChoice>
+														</Switch>
 													</div>
 												) : null}
 												{search !== null ? null : (

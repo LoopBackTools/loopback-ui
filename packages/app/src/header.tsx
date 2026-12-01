@@ -79,6 +79,16 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 }
 
 /**
+ * The foot's two buttons, the person's and the workspace's, drawn alike: in the full list, the
+ * person's bar and the tile at its end are two pieces of one bar, 48 high on the same surface; on
+ * the rail, the picture and the tile are 48 squares that show on hover.
+ */
+const FOOT = {
+	bar: "h-12 rounded-xl bg-(--loopback-row-on) hover:bg-kumo-tint",
+	rail: "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)",
+} as const;
+
+/**
  * The trigger for the workspace menu: the open workspace's tile, at the end of the person's bar at
  * the foot of the list, and above their picture on the rail. Its name is in the menu, and on hover.
  */
@@ -86,15 +96,18 @@ const SwitcherTrigger = forwardRef<
 	HTMLButtonElement,
 	ComponentPropsWithoutRef<"button"> & {
 		readonly summary: WorkspaceSummary;
+		readonly compact: boolean;
 	}
->(({ summary, className, ...props }, ref) => (
+>(({ summary, compact, className, ...props }, ref) => (
 	<button
 		ref={ref}
 		type="button"
 		aria-label={`Workspace: ${summary.name}`}
 		title={summary.name}
 		{...props}
-		className={`flex size-12 shrink-0 items-center justify-center rounded-xl text-kumo-default transition-colors hover:bg-(--loopback-row-hover) data-[popup-open]:bg-(--loopback-row-on) ${className ?? ""}`}
+		className={`${
+			compact ? FOOT.rail : `${FOOT.bar} w-12 justify-center`
+		} flex shrink-0 items-center text-kumo-default transition-colors ${className ?? ""}`}
 	>
 		<WorkspaceTile name={summary.name} picture={summary.picture} />
 	</button>
@@ -135,7 +148,7 @@ function WorkspaceSwitcher({
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} />} />
+				<DropdownMenu.Trigger render={<SwitcherTrigger summary={current} compact={collapsed} />} />
 				<DropdownMenu.Content
 					side={collapsed ? "right" : "top"}
 					align="end"
@@ -218,9 +231,7 @@ const AccountTrigger = forwardRef<
 		aria-label={name === undefined ? "Account" : `Account: ${name}`}
 		{...props}
 		className={`${
-			compact
-				? "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)"
-				: "h-12 w-full gap-2.5 rounded-xl bg-(--loopback-row-on) pr-3.5 pl-3 hover:bg-kumo-tint"
+			compact ? FOOT.rail : `${FOOT.bar} w-full gap-2.5 pr-3.5 pl-3`
 		} flex items-center text-kumo-default transition-colors ${className ?? ""}`}
 	>
 		<Avatar name={name} picture={picture} size="tile" />

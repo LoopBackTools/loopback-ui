@@ -2,6 +2,7 @@
 
 ## Unreleased (0.8.0-dev.0)
 
+- The workspace's tile at the end of the person's bar is the bar's second piece: 48 high, on the bar's surface, radius and hover, the tile centred in it; on the rail it is a 48 square like the person's picture. The list's Everyone's | My agents' choice is the two-way switch the card header's Side | Inline is, its two halves the width of the wider, left-aligned. `Switch` takes `even` for that.
 - The list's fold is the host's to place: the inbox exports `FoldButton`, and draws it nowhere itself. The app's header puts it after Search and notifications, and under the mark on the rail, where the workspace's tile was. `Sidebar` gains `foldable`, true on a wide screen, and `FoldButton` draws nothing where it is false, as on a phone.
 - The person's own account button, at the foot of the list, on the rail and on the "You're not in a workspace" card, draws their picture or initials square, the workspace tile's 30px with 8px corners, lined up under the tile. `Avatar` takes `size="tile"` for that shape; its other sizes, and everyone else's avatars, stay round.
 - A `WorkspaceTile` or `Avatar` with a picture draws nothing behind it: the letter's fill is the letter's own, shown while the picture loads and if it fails, so it no longer shows as a faint ring round the picture's rounded corners.

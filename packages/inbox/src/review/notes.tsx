@@ -125,7 +125,7 @@ export function SwitchChoice({
 			type="button"
 			aria-pressed={on}
 			onClick={onClick}
-			className={`flex items-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
+			className={`flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 text-[14px] leading-5 ${
 				wide ? "h-7" : "h-[30px]"
 			} ${
 				on
@@ -143,16 +143,25 @@ export function SwitchChoice({
 	);
 }
 
-/** A two-way switch on its track, named for a screen reader by what it switches: "Comments". */
+/**
+ * A two-way switch on its track, named for a screen reader by what it switches: "Comments". An
+ * `even` one gives each way the width of the widest, as the list's Everyone's | My agents' does.
+ */
 export function Switch({
 	legend,
+	even = false,
 	children,
 }: {
 	readonly legend: string;
+	readonly even?: boolean;
 	readonly children: ReactNode;
 }) {
 	return (
-		<fieldset className="flex shrink-0 gap-0.5 rounded-[9px] bg-(--loopback-switch,#ffffff0a) p-[3px]">
+		<fieldset
+			className={`${
+				even ? "grid w-fit auto-cols-fr grid-flow-col" : "flex"
+			} shrink-0 gap-0.5 rounded-[9px] bg-(--loopback-switch,#ffffff0a) p-[3px]`}
+		>
 			<legend className="sr-only">{legend}</legend>
 			{children}
 		</fieldset>

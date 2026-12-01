@@ -815,11 +815,21 @@ describe("a space several people's agents ask in", () => {
 		const asks = await screen.findByRole("navigation", { name: "Threads" });
 		await within(asks).findByText("Bea's agent asks?");
 
-		await user.click(screen.getByRole("tab", { name: "My agents'" }));
+		const whose = screen.getByRole("group", { name: "Whose asks" });
+		expect(within(whose).getByRole("button", { name: "Everyone's" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+
+		await user.click(within(whose).getByRole("button", { name: "My agents'" }));
+		expect(within(whose).getByRole("button", { name: "My agents'" })).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
 		expect(within(asks).getByText("Ada's agent asks?")).toBeInTheDocument();
 		expect(within(asks).queryByText("Bea's agent asks?")).toBeNull();
 
-		await user.click(screen.getByRole("tab", { name: "Everyone's" }));
+		await user.click(within(whose).getByRole("button", { name: "Everyone's" }));
 		expect(within(asks).getByText("Bea's agent asks?")).toBeInTheDocument();
 	});
 
@@ -827,7 +837,7 @@ describe("a space several people's agents ask in", () => {
 		const { client } = space(ADA, [question("q1", "Mine?", ADA), question("q2", "Older?")]);
 		show(client, navigation());
 		await screen.findAllByText("Mine?");
-		expect(screen.queryByRole("tab")).toBeNull();
+		expect(screen.queryByRole("group", { name: "Whose asks" })).toBeNull();
 	});
 });
 
