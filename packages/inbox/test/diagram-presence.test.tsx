@@ -11,12 +11,14 @@ import type {
 	SourceAt,
 	Target,
 } from "@loopbacktools/client";
-import { ApiError } from "@loopbacktools/client";
+import { ApiError, make } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InboxProvider } from "../src/context.tsx";
+import type { PictureOf } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
-import { toneColor } from "../src/diagram/presence.tsx";
+import { Avatars, toneColor } from "../src/diagram/presence.tsx";
 import { DiagramRoom } from "../src/diagram/room.ts";
 import { useWorkings, workingDocument } from "../src/diagram/working.ts";
 import type { WorkingDocument } from "../src/diagram/working.ts";
@@ -60,6 +62,10 @@ const SAM: Peer = {
 	canEdit: true,
 	clients: ["c-sam"],
 };
+
+/** The host's pictures: Sam has one, no one else does. */
+const samsPicture: PictureOf = (person) =>
+	person === "sam" ? "https://pictures.test/sam.webp" : undefined;
 
 /** The agent waiting on the thread: no tone of its own, no cursor. */
 const AGENT: Peer = {
@@ -816,6 +822,36 @@ describe("who is in the room", () => {
 		},
 		SLOW,
 	);
+	it("draws a person by their picture where the host has one, and by their initials where it fails to load", () => {
+		render(
+			<InboxProvider
+				client={make({ baseUrl: "http://loopback.test", token: "token" })}
+				pictureOf={samsPicture}
+			>
+				<Avatars seen={{ peers: [ADA_PEER, SAM, AGENT], you: "ada" }} />
+			</InboxProvider>,
+		);
+
+		const [ada, sam] = within(found(avatars(), "The avatars")).getAllByRole("img");
+		const faceOfAda = found(ada, "Ada's face");
+		const faceOfSam = found(sam, "Sam's face");
+
+		// Ada has no picture: her initials, as before.
+		expect(faceOfAda.querySelector("img")).toBeNull();
+		expect(faceOfAda).toHaveTextContent("AL");
+
+		// Sam's picture, in a ring of his tone, named in full on hover.
+		const picture = found(faceOfSam.querySelector("img"), "Sam's picture");
+		expect(picture).toHaveAttribute("src", "https://pictures.test/sam.webp");
+		expect(faceOfSam).not.toHaveTextContent("SR");
+		expect(faceOfSam).toHaveAttribute("title", "Sam Rivera");
+		expect(faceOfSam.getAttribute("style")).toContain("--loopback-tone-2");
+
+		// A picture that fails to load gives way to the initials.
+		fireEvent.error(picture);
+		expect(faceOfSam.querySelector("img")).toBeNull();
+		expect(faceOfSam).toHaveTextContent("SR");
+	});
 });
 
 describe("where the others point and what they select", () => {

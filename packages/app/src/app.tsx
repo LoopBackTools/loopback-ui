@@ -10,7 +10,7 @@ import {
 	useAskWhoamiAgain,
 	useWhoamiResult,
 } from "@loopbacktools/inbox";
-import type { Walled } from "@loopbacktools/inbox";
+import type { PictureOf, Walled } from "@loopbacktools/inbox";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
@@ -255,6 +255,12 @@ interface Opened {
 
 const noPreference = (): string | undefined => undefined;
 
+/** A deployment that remembers nothing of the workspace shown, as a self-hosted Loopback's doesn't. */
+const noShown = (_workspace: string): void => undefined;
+
+/** A deployment with no pictures of people: each is drawn by their initials. */
+const noPictures = (_workspace: string): PictureOf | undefined => undefined;
+
 /** A deployment that covers nothing: the ask opens by itself. */
 const noCover = (): ReactNode | undefined => undefined;
 
@@ -274,6 +280,8 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	const useDeploymentSignedIn = options.session.useSignedIn;
 	const useList = options.workspaces.useList;
 	const usePreferred = options.workspaces.usePreferred ?? noPreference;
+	const useShown = options.workspaces.useShown ?? noShown;
+	const usePictures = options.workspaces.usePictures ?? noPictures;
 	const useClient = options.workspaces.useClient;
 	const { create } = options.workspaces;
 	const { pages = [], workspaceMenu, accountMenu = [], Banner } = options.extensions ?? {};
@@ -409,15 +417,21 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	/**
 	 * One workspace's inbox, live, through the client the deployment gives for it, with an ask or a
 	 * page open beside its list. Another workspace is another client, so switching reconnects to that
-	 * one.
+	 * one. The deployment is told which workspace is shown, and gives the pictures of its people.
 	 */
 	function Shell(opened: Opened) {
 		const signedIn = useSignedInHere();
 		const client = useClient(opened.workspace);
 		const signInAgain = useSignInAgain();
+		const pictureOf = usePictures(opened.workspace);
+		useShown(opened.workspace);
 
 		return (
-			<InboxProvider client={client} signInAgain={signInAgain}>
+			<InboxProvider
+				client={client}
+				signInAgain={signInAgain}
+				{...(pictureOf === undefined ? {} : { pictureOf })}
+			>
 				<PersonOnly signedIn={signedIn} refusal={options.session.agentCredential}>
 					<Beside {...opened} />
 				</PersonOnly>

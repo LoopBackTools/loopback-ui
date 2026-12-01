@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
-import { usePaused } from "@loopbacktools/inbox";
+import { usePaused, usePictureOf } from "@loopbacktools/inbox";
 import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ import type {
 	MakeWorkspace,
 	Extensions,
 	LoopbackAppOptions,
+	PictureOf,
 	SignedIn,
 	WorkspaceSummary,
 } from "../src/index.ts";
@@ -164,7 +165,13 @@ const deployment = ({
 	whoami,
 	edge,
 	paused,
+	useShown,
+	usePictures,
 }: {
+	/** Told which workspace the app shows, as a deployment that remembers the one used last is. */
+	useShown?: (workspace: string) => void;
+	/** The pictures of a workspace's people, as a deployment that has them gives them. */
+	usePictures?: (workspace: string) => PictureOf;
 	/** Whose asks each workspace's feeds say are paused. */
 	paused?: Stream.Stream<InboxState["paused"]>;
 	continueAt?: (search: URLSearchParams) => string | undefined;
@@ -234,6 +241,14 @@ const deployment = ({
 
 	if (create !== undefined) {
 		spaces.create = create;
+	}
+
+	if (useShown !== undefined) {
+		spaces.useShown = useShown;
+	}
+
+	if (usePictures !== undefined) {
+		spaces.usePictures = usePictures;
 	}
 
 	const options: Types.Mutable<LoopbackAppOptions> = { session: signing, workspaces: spaces };
@@ -769,6 +784,84 @@ describe("the workspace switcher", () => {
 		await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Gamma{Enter}");
 		expect(make).toHaveBeenCalledWith({ name: "Gamma", choices: {} });
 		await waitFor(() => expect(here()).toBe("/w/gamma"));
+	});
+});
+
+/** A deployment's pictures of a workspace's people: an address naming the workspace and the person. */
+const picturesIn =
+	(workspace: string): PictureOf =>
+	(person) =>
+		`https://pictures.test/${workspace}/${person}`;
+
+describe("the workspace shown, as the deployment is told it", () => {
+	it("is the one the path names, and the other after a switch on the rail", async () => {
+		const user = userEvent.setup();
+		const shown = vi.fn<(workspace: string) => void>();
+		open(deployment({ workspaces: [ACME, BETA], useShown: shown }).options, "/w/acme");
+		await screen.findByRole("heading", { name: "A question in acme?" });
+		expect(shown).toHaveBeenLastCalledWith("acme");
+		await user.click(await screen.findByRole("button", { name: "Workspace: Acme" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Beta" }));
+		await screen.findByRole("heading", { name: "A question in beta?" });
+		expect(shown).toHaveBeenLastCalledWith("beta");
+	});
+
+	it("is the preferred one, under a page in the app whose path names none", async () => {
+		const shown = vi.fn<(workspace: string) => void>();
+
+		const { options } = deployment({
+			workspaces: [ACME, BETA],
+			preferred: "beta",
+			useShown: shown,
+			extensions: {
+				pages: [
+					{ path: "/account", Page: () => <h1>Your account</h1>, signedIn: true, inApp: true },
+				],
+			},
+		});
+
+		open(options, "/account");
+		await screen.findByRole("heading", { name: "Your account" });
+		expect(new Set(shown.mock.calls.map(([workspace]) => workspace))).toEqual(new Set(["beta"]));
+	});
+
+	it("is nothing for a page standing alone, with no workspace to sit beside", async () => {
+		const shown = vi.fn<(workspace: string) => void>();
+
+		const { options } = deployment({
+			workspaces: [],
+			useShown: shown,
+			extensions: {
+				pages: [
+					{ path: "/account", Page: () => <h1>Your account</h1>, signedIn: true, inApp: true },
+				],
+			},
+		});
+
+		open(options, "/account");
+		await screen.findByRole("heading", { name: "Your account" });
+		expect(shown).not.toHaveBeenCalled();
+	});
+
+	it("is the one whose people's pictures are asked for", async () => {
+		const user = userEvent.setup();
+		const pictures = vi.fn<(workspace: string) => PictureOf>(() => () => undefined);
+		open(deployment({ workspaces: [ACME, BETA], usePictures: pictures }).options, "/w/acme");
+		await screen.findByRole("heading", { name: "A question in acme?" });
+		expect(pictures).toHaveBeenLastCalledWith("acme");
+		await user.click(await screen.findByRole("button", { name: "Workspace: Acme" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Beta" }));
+		await screen.findByRole("heading", { name: "A question in beta?" });
+		expect(pictures).toHaveBeenLastCalledWith("beta");
+	});
+
+	it("gives the inbox the pictures the deployment answers for it", async () => {
+		const extensions: Extensions = {
+			Banner: () => <p>{usePictureOf()("ada") ?? "No picture"}</p>,
+		};
+
+		open(deployment({ usePictures: picturesIn, extensions }).options, "/w/acme");
+		expect(await screen.findByText("https://pictures.test/acme/ada")).toBeInTheDocument();
 	});
 });
 

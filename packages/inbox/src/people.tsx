@@ -4,9 +4,10 @@ import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/c
 import { WarningCircle } from "@phosphor-icons/react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { agentSaid, ownerOf } from "./asks.ts";
-import { useClient } from "./context.tsx";
+import { useClient, usePictureOf } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { NoticeMark } from "./mark.tsx";
 import { whoamiAtom } from "./state.ts";
@@ -194,14 +195,56 @@ export function AgentWords({ ask, className }: { readonly ask: Ask; readonly cla
 	);
 }
 
-/** Initials for an avatar: "Zane Brooks" is ZB, "Sam" is S. */
+/**
+ * Initials for an avatar, from the first letter or digit of each of the first two words that have
+ * one: "Zane Brooks" is ZB, "Sam" is S, "e2 (test)" is ET, "Émile Zola" is ÉZ. A name with no letter
+ * or digit has none, and its avatar draws its figure instead.
+ */
 export const initials = (name: string): string =>
 	name
 		.split(/\s+/)
-		.filter((word) => word !== "")
+		.flatMap((word) => {
+			const first = /[\p{L}\p{N}]/u.exec(word)?.[0];
+
+			return first === undefined ? [] : [first.toUpperCase()];
+		})
 		.slice(0, 2)
-		.map((word) => word.charAt(0).toUpperCase())
 		.join("");
+
+/**
+ * A person's picture, where the host knows one (`usePictureOf`), drawn round in what holds it; until
+ * then, and once it fails to load, what stands in for it (`children`), such as their initials. Their
+ * name is said by what holds it, so the picture itself says nothing to a screen reader.
+ */
+export function Picture({
+	person,
+	className = "size-full",
+	children,
+}: {
+	/** Whose picture, by their id; none for someone the deployment didn't name. */
+	readonly person: string | undefined;
+	readonly className?: string;
+	readonly children: ReactNode;
+}) {
+	const pictureOf = usePictureOf();
+	const address = person === undefined ? undefined : pictureOf(person);
+	// The address that failed, so a new one for the same person is tried afresh.
+	const [failed, setFailed] = useState<string | undefined>(undefined);
+
+	if (address === undefined || address === failed) {
+		return children;
+	}
+
+	return (
+		<img
+			src={address}
+			alt=""
+			draggable={false}
+			className={`${className} shrink-0 rounded-full object-cover`}
+			onError={() => setFailed(address)}
+		/>
+	);
+}
 
 /**
  * Whether someone is the person reading: anyone the deployment didn't name is, as on a single-person
@@ -220,9 +263,9 @@ export const personTone = (mine: boolean): string =>
 		: "bg-(--loopback-avatar,#3b82f6) text-(--loopback-avatar-text,#ffffff)";
 
 /**
- * A person, as a circle of their initials, beside what they wrote: the person reading in white,
- * anyone else in blue, as BGS-0 draws them. A figure stands in where the deployment has no name for
- * them. Who else is looking at the ask is not shown.
+ * A person, beside what they wrote: by their picture where the host knows one, else as a circle of
+ * their initials, the person reading in white, anyone else in blue, as BGS-0 draws them. A figure
+ * stands in where the deployment has no name for them. Who else is looking at the ask is not shown.
  */
 export function Avatar({
 	actor,
@@ -244,20 +287,22 @@ export function Avatar({
 				large ? "size-8 font-semibold" : "size-7 font-bold"
 			} ${personTone(isMe(actor, me))}`}
 		>
-			{name === undefined || initials(name) === "" ? (
-				<svg width="16" height="16" viewBox="0 0 24 24">
-					<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
-					<path
-						d="M4.5 20a7.5 7.5 0 0 1 15 0"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-						strokeLinecap="round"
-					/>
-				</svg>
-			) : (
-				initials(name)
-			)}
+			<Picture person={actor?.id}>
+				{name === undefined || initials(name) === "" ? (
+					<svg width="16" height="16" viewBox="0 0 24 24">
+						<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
+						<path
+							d="M4.5 20a7.5 7.5 0 0 1 15 0"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+						/>
+					</svg>
+				) : (
+					initials(name)
+				)}
+			</Picture>
 		</span>
 	);
 }

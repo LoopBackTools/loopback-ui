@@ -1,5 +1,5 @@
 import type { LoopbackApi } from "@loopbacktools/client";
-import type { Walled } from "@loopbacktools/inbox";
+import type { PictureOf, Walled } from "@loopbacktools/inbox";
 import type { Icon } from "@phosphor-icons/react";
 import type { ComponentType, ReactNode } from "react";
 
@@ -122,10 +122,23 @@ export interface Workspaces {
 	/** Which of them the app opens first: the one they used last, say. A React hook. */
 	readonly usePreferred?: () => string | undefined;
 	/**
+	 * Told which workspace the app is showing, each time that changes, so the deployment can
+	 * remember it as the one used last (and give it back through `usePreferred`). A React hook,
+	 * called by the shell for the workspace it shows.
+	 */
+	readonly useShown?: (workspace: string) => void;
+	/**
 	 * The client for one workspace, carrying a credential for it. A React hook, giving back the same
 	 * client for as long as the workspace stays open.
 	 */
 	readonly useClient: (workspace: string) => LoopbackApi;
+	/**
+	 * The pictures of a workspace's people, by person id (the id the server gives them: in hosted,
+	 * Auth's userId). A React hook, called once per open workspace with its id. Without it, or
+	 * where it answers undefined, people are drawn by their initials. Its answer may change as the
+	 * members load; return a stable function while nothing changed.
+	 */
+	readonly usePictures?: (workspace: string) => PictureOf;
 	/** Making a new workspace, where the deployment lets people. */
 	readonly create?: CreateWorkspace;
 }

@@ -10,10 +10,10 @@ import {
 	useState,
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { AgentAvatar, initials } from "../people.tsx";
+import { AgentAvatar, initials, Picture } from "../people.tsx";
 import type { Insets } from "./canvas/view.tsx";
 import type { Placed, Rect } from "./canvas/layout.ts";
-import { NOBODY, noticeWords, othersIn, whoOf } from "./room.ts";
+import { NOBODY, noticeWords, whoOf } from "./room.ts";
 import type { DiagramRoom, PeerPointer, Pointing, Seen, Who } from "./room.ts";
 import type { Family } from "./types.ts";
 import type { Author } from "./working.ts";
@@ -158,27 +158,55 @@ export const SeenContext = createContext<Seen>(NOBODY);
 // Avatars.
 // ---------------------------------------------------------------------------------------------
 
-/** A person as a circle of their initials, named in full on hover and to a screen reader. */
-function Face({ name, style }: { readonly name: string; readonly style: CSSProperties }) {
+/**
+ * A person as a circle, named in full on hover and to a screen reader: their picture where the host
+ * knows one, ringed in the colour they are drawn in (`style`), so it matches their cursor; else, and
+ * once it fails to load, their initials on that colour.
+ */
+function Face({
+	person,
+	name,
+	style,
+}: {
+	readonly person: string;
+	readonly name: string;
+	readonly style: CSSProperties;
+}) {
 	return (
 		<span
 			role="img"
 			aria-label={name}
 			title={name}
-			className="flex size-7 items-center justify-center rounded-full text-[14px] leading-5 font-semibold shadow-[0_0_0_2px_#1c1d22]"
+			className="flex size-7 items-center justify-center rounded-full p-0.5 text-[14px] leading-5 font-semibold shadow-[0_0_0_2px_#1c1d22]"
 			style={style}
 		>
-			{initials(name)}
+			<Picture person={person}>{initials(name)}</Picture>
 		</span>
 	);
 }
+
+/**
+ * Who is in a room, as its avatars read it: who the room lists and whom it admitted the tab as, and
+ * on a diagram's stage whether presence is drawn at all (`Seen.shown`). Where nothing says, it is.
+ */
+export type InRoom = Pick<Seen, "peers" | "you"> & { readonly shown?: boolean };
+
+/** The other people in the room, not the person and not an agent. */
+const othersIn = (seen: InRoom): ReadonlyArray<Peer> =>
+	seen.peers.filter((peer) => peer.kind === "person" && peer.id !== seen.you);
 
 /**
  * Who is in the room (spec §11.6, d3, d5), while another person is: the person first in white, then
  * each other person in their tone, then each agent with its glyph, named as the room names it. On the
  * stage they sit in a pill of the dock's surface (d3); in a phone's bar, on the bar itself (`bare`, d5).
  */
-export function Avatars({ seen, bare = false }: { readonly seen: Seen; readonly bare?: boolean }) {
+export function Avatars({
+	seen,
+	bare = false,
+}: {
+	readonly seen: InRoom;
+	readonly bare?: boolean;
+}) {
 	if (!present(seen)) {
 		return null;
 	}
@@ -194,6 +222,7 @@ export function Avatars({ seen, bare = false }: { readonly seen: Seen; readonly 
 						peer: me,
 						face: (
 							<Face
+								person={me.id}
 								name={me.name}
 								style={{
 									backgroundColor: ME_COLOR,
@@ -206,7 +235,11 @@ export function Avatars({ seen, bare = false }: { readonly seen: Seen; readonly 
 		...othersIn(seen).map((peer) => ({
 			peer,
 			face: (
-				<Face name={peer.name} style={{ backgroundColor: toneColor(peer.tone), color: ON_TONE }} />
+				<Face
+					person={peer.id}
+					name={peer.name}
+					style={{ backgroundColor: toneColor(peer.tone), color: ON_TONE }}
+				/>
 			),
 		})),
 		...agents.map((peer) => ({
@@ -238,7 +271,7 @@ export function Avatars({ seen, bare = false }: { readonly seen: Seen; readonly 
 }
 
 /** Whether the avatars are drawn: while presence is, and another person is in the room. */
-export const present = (seen: Seen): boolean => seen.shown && othersIn(seen).length > 0;
+export const present = (seen: InRoom): boolean => seen.shown !== false && othersIn(seen).length > 0;
 
 // ---------------------------------------------------------------------------------------------
 // Cursors, rings and ghosts.
@@ -248,22 +281,26 @@ export const present = (seen: Seen): boolean => seen.shown && othersIn(seen).len
 const personOf = (
 	seen: Seen,
 	by: string,
-): { readonly name: string; readonly color: string } | undefined => {
+): { readonly person: string; readonly name: string; readonly color: string } | undefined => {
 	const known = seen.known.get(by);
 
-	return known === undefined ? undefined : { name: known.name, color: toneColor(known.tone) };
+	return known === undefined
+		? undefined
+		: { person: by, name: known.name, color: toneColor(known.tone) };
 };
 
 /**
  * A peer's cursor (spec §11.6, d3, d5): an arrow in their tone, and their whole name in a pill beside
- * it, 14px, 600, `#0A0A0A` on the tone, radius 6. Near the stage's right edge, under the rail, the
- * name goes to the arrow's left (`flipped`).
+ * it, 14px, 600, `#0A0A0A` on the tone, radius 6, led by their picture where the host knows one. Near
+ * the stage's right edge, under the rail, the name goes to the arrow's left (`flipped`).
  */
 function Cursor({
+	person,
 	name,
 	color,
 	flipped = false,
 }: {
+	readonly person: string;
 	readonly name: string;
 	readonly color: string;
 	readonly flipped?: boolean;
@@ -286,11 +323,14 @@ function Cursor({
 				/>
 			</svg>
 			<span
-				className={`absolute top-[18px] rounded-md px-1.5 text-[14px] leading-5 font-semibold whitespace-nowrap text-[#0A0A0A] ${
+				className={`absolute top-[18px] flex items-center gap-1 rounded-md px-1.5 text-[14px] leading-5 font-semibold whitespace-nowrap text-[#0A0A0A] ${
 					flipped ? "right-[4px]" : "left-[14px]"
 				}`}
 				style={{ backgroundColor: color }}
 			>
+				<Picture person={person} className="-ml-1 size-4">
+					{null}
+				</Picture>
 				{name}
 			</span>
 		</>
@@ -433,7 +473,7 @@ export function CanvasPresence({ placed }: { readonly placed: Placed }) {
 						}}
 					>
 						<div style={{ transform: `scale(${1 / zoom})`, transformOrigin: "top left" }}>
-							<Cursor name={person.name} color={person.color} />
+							<Cursor person={person.person} name={person.name} color={person.color} />
 						</div>
 					</div>,
 				];
@@ -535,6 +575,7 @@ interface Laid {
 		readonly client: string;
 		readonly x: number;
 		readonly y: number;
+		readonly person: string;
 		readonly name: string;
 		readonly color: string;
 		readonly flipped: boolean;
@@ -757,7 +798,12 @@ export function PresenceStage({
 							className="absolute top-0 left-0"
 							style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)`, transition: EASED }}
 						>
-							<Cursor name={cursor.name} color={cursor.color} flipped={cursor.flipped} />
+							<Cursor
+								person={cursor.person}
+								name={cursor.name}
+								color={cursor.color}
+								flipped={cursor.flipped}
+							/>
 						</div>
 					))}
 				</div>

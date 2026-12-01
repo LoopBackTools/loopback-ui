@@ -30,26 +30,42 @@ const plainSignInAgain: SignInAgain = (change) => Effect.map(change, Option.some
 const SignInAgainContext = createContext<SignInAgain>(plainSignInAgain);
 
 /**
+ * A person's picture, as an address an <img> can load: undefined where they have none, or aren't
+ * known yet.
+ */
+export type PictureOf = (person: string) => string | undefined;
+
+/** Without a host's own, no one has a picture, and everyone is drawn by their initials. */
+const noPicture: PictureOf = () => undefined;
+
+const PictureOfContext = createContext<PictureOf>(noPicture);
+
+/**
  * Gives everything inside it the client the inbox reads and answers through. Hand over another
  * client, for another space or another person, and the inbox follows that one instead. A host that
  * asks the person to sign in again where the server wants it hands over its `signInAgain`, for the
  * changes the inbox makes that the server may refuse so. It holds what the person drafted and where
  * they were in each ask for as long as it is mounted (`PageMemory`), so going to another ask and back
- * finds them as they left it.
+ * finds them as they left it. A host that knows people's pictures hands over its `pictureOf`, and
+ * the inbox draws each person it can by their picture rather than their initials.
  */
 export function InboxProvider({
 	client,
 	signInAgain = plainSignInAgain,
+	pictureOf = noPicture,
 	children,
 }: {
 	readonly client: InboxClient;
 	readonly signInAgain?: SignInAgain;
+	readonly pictureOf?: PictureOf;
 	readonly children: ReactNode;
 }) {
 	return (
 		<PageMemoryContext value={useHeldMemory()}>
 			<ClientContext value={client}>
-				<SignInAgainContext value={signInAgain}>{children}</SignInAgainContext>
+				<SignInAgainContext value={signInAgain}>
+					<PictureOfContext value={pictureOf}>{children}</PictureOfContext>
+				</SignInAgainContext>
 			</ClientContext>
 		</PageMemoryContext>
 	);
@@ -57,6 +73,9 @@ export function InboxProvider({
 
 /** How the inbox runs a change the server may refuse for a stale sign-in: the host's, or a plain run. */
 export const useSignInAgainPort = (): SignInAgain => use(SignInAgainContext);
+
+/** Where a person's picture is, by their id: the host's, or none for anyone. */
+export const usePictureOf = (): PictureOf => use(PictureOfContext);
 
 /** The client the nearest `InboxProvider` holds. */
 export const useClient = (): InboxClient => {
