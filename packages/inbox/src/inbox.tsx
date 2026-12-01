@@ -610,7 +610,7 @@ export function Inbox({
 																icon={rail ? <Users size={16} aria-hidden /> : undefined}
 																iconOnly={rail}
 															>
-																{"Other people's agents"}
+																Team agents
 															</SwitchChoice>
 														</Switch>
 														{rail ? <RailDivider /> : null}

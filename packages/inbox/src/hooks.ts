@@ -58,7 +58,7 @@ export const focusOf = (inbox: InboxState, picked: AskRef | null, now: number): 
 
 /**
  * The asks the person's own agents raised, which their store holds (`owner`), for "My agents"; the
- * rest, other people's agents', for "Other people's agents".
+ * rest, other people's agents', for "Team agents".
  */
 export const whose = (inbox: InboxState, me: string, filter: Filter): InboxState => {
 	const shown = (ask: Ask) => (ask.owner === me) === (filter === "mine");
