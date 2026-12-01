@@ -61,7 +61,8 @@ const chartSize = (
 
 /**
  * An xychart sized for the stage, by a directive put after its front matter: the agent's own
- * directives come after it, and win. Any other chart is drawn as it is.
+ * directives come after it, and win. Its legend is left to the table's swatches, as d4 draws it.
+ * Any other chart is drawn as it is.
  */
 const sized = (
 	source: string,
@@ -72,7 +73,7 @@ const sized = (
 	}
 
 	const front = FRONT_MATTER.exec(source)?.[0] ?? "";
-	const directive = `%%{init: {"xyChart": {"width": ${size.width}, "height": ${size.height}}}}%%\n`;
+	const directive = `%%{init: {"xyChart": {"width": ${size.width}, "height": ${size.height}, "showLegend": false}}}%%\n`;
 
 	return `${front}${directive}${source.slice(front.length)}`;
 };

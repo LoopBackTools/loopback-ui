@@ -9,8 +9,21 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { ME, OWN, PRICING_REGIONS } from "./fixtures.ts";
-import type { Fixtures } from "./fixtures.ts";
+import {
+	alertAdded,
+	BOARD_1_PLACES,
+	boardOne,
+	D1_PLACES,
+	ME,
+	OWN,
+	PRICING_REGIONS,
+	queueLimitReview,
+	rolloutReview,
+	SAM,
+	SAM_AFTER_ALERT,
+	sequenceReview,
+} from "./fixtures.ts";
+import type { Fixtures, RoomScript, SourceEdit } from "./fixtures.ts";
 
 /** A moment `minutes` before the playground opened. */
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -28,9 +41,6 @@ const nextThursdayAtNine = (): string => {
 };
 
 const CLIENT = "claude-code 2.0.31";
-
-/** Sam Okafor, the teammate whose comments the review boards show. */
-const SAM = { id: "person-sam", name: "Sam Okafor" } as const;
 
 /**
  * A review with Sam's comments on it, sent `minutes` ago and not yet answered: with the agent, as
@@ -710,6 +720,74 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
 	};
 }
 
+/** The person's own edit, made in another tab, on a diagram of one of the d boards. */
+const ownEdit = (says: string, edit: SourceEdit): RoomScript["edits"][number] => ({
+	by: ME,
+	says,
+	changes: [edit],
+});
+
+/**
+ * What each diagram board's room holds as the person opens it: the edits each board draws, the
+ * person's own made in another tab, and Sam's where he is in the room (d3, d5, d6) with his pointer.
+ */
+const DIAGRAM_ROOMS: ReadonlyMap<string, RoomScript> = new Map<string, RoomScript>([
+	// 4IX-0 and d1: Alert on-call added beside DEAD_LETTERS, and its arrow.
+	["b-4ix", { people: [], edits: alertAdded(BOARD_1_PLACES) }],
+	["b-d1", { people: [], edits: alertAdded(D1_PLACES) }],
+	// d2: the self-message the person added under the POST.
+	[
+		"b-d2",
+		{
+			people: [],
+			edits: [
+				ownEdit("added the message webhooks to webhooks", {
+					after: "  Stripe->>webhooks: POST /webhook\n",
+					put: "  webhooks->>webhooks: verify signature\n",
+				}),
+			],
+		},
+	],
+	// d3: the person's bar made two days, then Sam's, his pointer at its end and the bar selected.
+	[
+		"b-d3",
+		{
+			people: [SAM],
+			edits: [
+				ownEdit("resized On for 10% of events", {
+					find: "On for 10% of events :s2, after s1, 1d",
+					put: "On for 10% of events :s2, after s1, 2d",
+				}),
+				{
+					by: SAM,
+					says: "resized On for everyone",
+					changes: [
+						{ find: "On for everyone :s3, after s2, 1d", put: "On for everyone :s3, after s2, 2d" },
+					],
+				},
+			],
+			pointers: [
+				{
+					by: SAM,
+					at: { over: { kind: "task", id: "s3" }, x: 1, y: 0.6 },
+					selected: [{ kind: "task", id: "s3" }],
+				},
+			],
+		},
+	],
+	// d4: April's retries made 140.
+	[
+		"b-d4",
+		{
+			people: [],
+			edits: [ownEdit("changed Apr for Retries", { find: "120]", put: "140]" })],
+		},
+	],
+	// d5 and d6: the person's two edits, and Sam's eight.
+	["b-d5", SAM_AFTER_ALERT],
+	["b-d6", SAM_AFTER_ALERT],
+]);
+
 /**
  * What the playground's Boards workspace opens with: an ask for each approved board, with the id
  * `b-<board id, lower case, without "-0">` (8KZ-0 is `b-8kz`), built from when the playground opened
@@ -720,7 +798,17 @@ function closed<A extends Exclude<Ask, { readonly kind: "unknown" }>>(
  * that draws its kind: until then it shows the sidebar's row.
  */
 export const boardFixtures = (): Fixtures => ({
+	rooms: DIAGRAM_ROOMS,
 	open: [
+		// Diagram mode, 4IX-0 and d1 to d6: each review's room plays the boards' edits as the person
+		// opens it (`DIAGRAM_ROOMS`).
+		boardOne("b-4ix"),
+		boardOne("b-d1"),
+		sequenceReview("b-d2"),
+		rolloutReview("b-d3"),
+		queueLimitReview("b-d4"),
+		boardOne("b-d5"),
+		boardOne("b-d6"),
 		// Permission prompts, DG8-0: a command to run.
 		deploy("b-dg8"),
 		// DLN-0: an edit, as its diff.
@@ -1159,6 +1247,13 @@ const BELOW = ["b-ayi", "s-pricing"] as const;
  * (`boards-index.ts` does for these boards), and every board ask otherwise.
  */
 export const SIDEBARS = {
+	// Diagram mode's boards: Your turn 4 (this ask first, the Space rename last), Waiting on the agent
+	// 1, Recent 12 folded.
+	"4IX-0": ["b-4ix", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+	d1: ["b-d1", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+	d2: ["b-d2", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+	d3: ["b-d3", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
+	d4: ["b-d4", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	// Your turn 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
 	"EDG-0": [...BELOW, "s-v1-routes", "b-edg", ...RECENT],
 	// Your turn 2, Recent 12 open to its first four, with Show all 12.

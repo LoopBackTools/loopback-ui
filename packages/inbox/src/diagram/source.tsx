@@ -680,9 +680,43 @@ const edgeOf = (author: Author, toneOf: (person: string) => number | undefined):
 	return tone === undefined ? { kind: "unknown" } : { kind: "peer", tone };
 };
 
+/** A box's line under `positions`: its id, quoted or not, and where its top left is. */
+const POSITION_LINE = /^\s+(?:"[^"]*"|[\w-]+):\s*\[\s*-?\d+\s*,\s*-?\d+\s*\]\s*$/;
+
+/**
+ * The lines of a source's front matter that only say where boxes sit (spec §4.6): its fences, its
+ * `positions` heading and each box's line under it. Where a box sits is no edit (a move counts as
+ * none), so no edge marks them, as d1 marks none.
+ */
+const placingLines = (doc: Text): ReadonlySet<number> => {
+	const found = new Set<number>();
+
+	if (doc.lines < 2 || doc.line(1).text.trim() !== "---") {
+		return found;
+	}
+
+	for (let number = 2; number <= doc.lines; number += 1) {
+		const text = doc.line(number).text;
+
+		if (text.trim() === "---") {
+			found.add(1);
+			found.add(number);
+
+			return found;
+		}
+
+		if (text.trim() === "positions:" || POSITION_LINE.test(text)) {
+			found.add(number);
+		}
+	}
+
+	return new Set();
+};
+
 /**
  * The edge of each changed line, by number: the lines each run of the working document's `authors`
- * covers. A run that starts at a line's end, as a new line put after it does, leaves that line be.
+ * covers, but for those that only say where boxes sit (`placingLines`). A run that starts at a line's
+ * end, as a new line put after it does, leaves that line be.
  */
 const edgesOf = (
 	runs: ReadonlyArray<{ readonly from: number; readonly to: number; readonly author: Author }>,
@@ -690,6 +724,7 @@ const edgesOf = (
 	toneOf: (person: string) => number | undefined,
 ): ReadonlyMap<number, Edge> => {
 	const found = new Map<number, Edge>();
+	const placing = placingLines(doc);
 
 	for (const { from, to, author } of runs) {
 		const edge = edgeOf(author, toneOf);
@@ -704,6 +739,10 @@ const edgesOf = (
 
 		for (let line = first; line <= last; line += 1) {
 			const was = found.get(line);
+
+			if (placing.has(line)) {
+				continue;
+			}
 
 			if (was === undefined || RANK[edge.kind] > RANK[was.kind]) {
 				found.set(line, edge);

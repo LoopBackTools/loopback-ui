@@ -80,6 +80,22 @@ export const MERMAID: MermaidConfig = {
 			yAxisLineColor: "#ffffff1f",
 			plotColorPalette: "#c4c4c8, #f2b65a, #8b8b93, #e4e4e7, #6b6b72",
 		},
+		// A pie in the same colours, its slices' words dark on them and its edges the page's dark:
+		// Mermaid's own slices are shades of the primary colour, near black here.
+		pie1: "#c4c4c8",
+		pie2: "#f2b65a",
+		pie3: "#8b8b93",
+		pie4: "#e4e4e7",
+		pie5: "#6b6b72",
+		pie6: "#a1a1a6",
+		pie7: "#d4d4d8",
+		pie8: "#52525b",
+		pieOpacity: "1",
+		pieStrokeColor: "#0f1013",
+		pieOuterStrokeColor: "#6b6b72",
+		pieSectionTextColor: "#0a0a0a",
+		pieTitleTextColor: "#e4e4e7",
+		pieLegendTextColor: "#d4d4d8",
 	},
 	// A chart as wide as a card's diagram box (880, less its edges and 24px sides), and as short as
 	// CBS-0's, its title at the board's 15px.

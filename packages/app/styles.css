@@ -63,7 +63,9 @@
  * tone of their own, a slot from 0 to 7 the room gives them (`--loopback-tone-0` to
  * `--loopback-tone-7`, the same in both modes, with `#0a0a0a` text on them): their avatar, their
  * cursor and its name, their selection and their edits are drawn in it, the person's own in white.
- * No tone is the waiting orange, the person's white, danger's red or done's green. The card's Side |
+ * No tone is the waiting orange, the person's white, danger's red or done's green. The agent has no
+ * tone: among them it is a prompt on its own purple (`--loopback-avatar-agent-room*`), as d3 and d5
+ * draw it. The card's Side |
  * Inline switch, and the column's Open | Resolved tabs, are `--loopback-switch`, the choice
  * `--loopback-switch-on`. A phone's
  * sheet of comments rises over a scrim (`--loopback-scrim`), with a handle (`--loopback-handle`) and
@@ -194,6 +196,8 @@
 	--loopback-tone-5: #e879f9;
 	--loopback-tone-6: #facc15;
 	--loopback-tone-7: #67e8f9;
+	--loopback-avatar-agent-room: #b195f8;
+	--loopback-avatar-agent-room-text: #0a0a0a;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #ffffff;
 	--loopback-comment-on-edge: #adadad;
@@ -342,6 +346,8 @@
 	--loopback-tone-5: #e879f9;
 	--loopback-tone-6: #facc15;
 	--loopback-tone-7: #67e8f9;
+	--loopback-avatar-agent-room: #b195f8;
+	--loopback-avatar-agent-room-text: #0a0a0a;
 	--loopback-pin-edge: #ffffff;
 	--loopback-pin-me-edge: #1c1d22;
 	--loopback-comment-on-edge: #ffffff40;

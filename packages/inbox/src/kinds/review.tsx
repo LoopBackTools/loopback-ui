@@ -188,8 +188,11 @@ export const useVerdicts = (
  * While the reply the edits go with is larger than a reply may be (`tooLarge`), the warning takes the
  * hint's place (`sizeWarning`), and Approve, Request changes and Ask back are held, with ⌘↵, until
  * edits are undone; each names the warning as why. Dismiss stays.
+ *
+ * Its box says what it is for (`placeholder`): diagram mode's says "Tell Claude Code what to change",
+ * as d1 to d4 draw it; a review's, "Add a comment, or ask a question back".
  */
-export function ReviewDock(props: VerdictDockProps) {
+export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: string }) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });
@@ -284,7 +287,9 @@ export function ReviewDock(props: VerdictDockProps) {
 						ref={box}
 						label="Comment on the review"
 						placeholder={
-							sharee === null ? "Add a comment, or ask a question back" : askTheAgent(sharee.owner)
+							sharee === null
+								? (props.placeholder ?? "Add a comment, or ask a question back")
+								: askTheAgent(sharee.owner)
 						}
 						value={draft.draft.comment}
 						onChange={draft.comment}
@@ -351,18 +356,24 @@ export function ReviewDock(props: VerdictDockProps) {
  * came back on the comments (`cameBack`): each it replied on with the reply under it, each it
  * resolved folded to one line, and how many are still open, under its message and its round.
  *
- * Once the person's verdict carried edits to its diagrams, each shows the source it carried, while
- * the move is the agent's and once an approval closed it (`carriedDiagrams`).
+ * Each Mermaid diagram is drawn in place with Edit at its figure's top right (`onEdit`), which opens
+ * diagram mode on it (spec §7.1), while the review is open: the review's dock, draft and notes go with
+ * it, and come back with it. Edited there, it is drawn here as everyone left it. Once the person's
+ * verdict carried edits to its diagrams, each shows the source it carried, while the move is the
+ * agent's and once an approval closed it (`carriedDiagrams`).
  */
 export function ReviewView({
 	ask,
 	onReplied,
 	closed,
+	onEdit,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 	/** What a closed review's card adds (`ClosedView`). */
 	readonly closed?: ClosedParts;
+	/** Opens diagram mode on the Mermaid diagram that is block `block`, from 1. */
+	readonly onEdit?: (block: number) => void;
 }) {
 	return (
 		<Commented
@@ -371,6 +382,7 @@ export function ReviewView({
 			layout={REVIEW_LAYOUT}
 			dock={ReviewDock}
 			{...(closed === undefined ? {} : { closed })}
+			{...(closed === undefined && onEdit !== undefined ? { onEdit } : {})}
 		/>
 	);
 }
@@ -409,6 +421,7 @@ export function Commented({
 	asWritten,
 	dock: VerdictDock,
 	closed,
+	onEdit,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
@@ -432,6 +445,8 @@ export function Commented({
 	 * their sheet.
 	 */
 	readonly closed?: ClosedParts;
+	/** A Mermaid diagram's Edit, opening diagram mode on block `block` (`ReviewView`). */
+	readonly onEdit?: (block: number) => void;
 }) {
 	const live = ask.status === "awaiting_human";
 	// While it is the agent's move: Dismiss, for a review whose agent has gone.
@@ -450,17 +465,22 @@ export function Commented({
 
 	const { mode, openLine } = notes;
 
-	// Once the person's verdict is in, each diagram it edited shows the source it carried.
+	// Once the person's verdict is in, each diagram it edited shows the source it carried; until then,
+	// each one edited in diagram mode, its working source, everyone's edits in it.
 	const carried = carriedDiagrams(ask);
+	const { diagrams: edited } = useEdits(ask);
 
-	const content =
-		carried.size === 0
+	const content = useMemo(() => {
+		const working = new Map(live ? edited.map((each) => [each.block, each.source]) : []);
+
+		return carried.size === 0 && working.size === 0
 			? ask.prompt.content
 			: ask.prompt.content.map((block, index) => {
-					const source = carried.get(index + 1);
+					const source = carried.get(index + 1) ?? working.get(index + 1);
 
 					return source !== undefined && block.type === "diagram" ? { ...block, source } : block;
 				});
+	}, [ask.prompt.content, carried, edited, live]);
 
 	// Where the agent didn't close it, the line sits over the content, as Inline counts open comments.
 	const lineOver = closed?.snapshot === undefined && mode !== "phone" && notes.countsComments;
@@ -476,7 +496,14 @@ export function Commented({
 			}`}
 		>
 			{content.map((block, index) =>
-				notes.block(block, index, { written: asWritten?.(block, index + 1), plan }),
+				notes.block(block, index, {
+					written: asWritten?.(block, index + 1),
+					plan,
+					onEdit:
+						onEdit !== undefined && block.type === "diagram" && block.syntax === "mermaid"
+							? () => onEdit(index + 1)
+							: undefined,
+				}),
 			)}
 		</div>
 	);

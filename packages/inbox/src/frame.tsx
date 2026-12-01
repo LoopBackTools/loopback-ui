@@ -2,7 +2,7 @@ import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
 import { use } from "react";
 import type { ReactNode } from "react";
-import { editedAt, endingOf, isPermission, isPlan, lastChange } from "./asks.ts";
+import { editedAt, endingOf, isDiagramReview, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk, useNoticesTaken } from "./context.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
@@ -134,14 +134,18 @@ export const CLOSED_TITLE =
 
 /**
  * What the agent did, in the words the card's header uses: "asked", "asked for permission",
- * "finished a plan".
+ * "finished a plan"; a review of one diagram, "proposed this", as 4IX-0 and d1 to d4 say it.
  */
 export const verbOf = (ask: KnownAsk): string => {
 	switch (ask.kind) {
 		case "question":
 			return isPermission(ask) ? "asked for permission" : "asked";
 		case "review":
-			return isPlan(ask) ? "finished a plan" : "asked for a review";
+			return isPlan(ask)
+				? "finished a plan"
+				: isDiagramReview(ask)
+					? "proposed this"
+					: "asked for a review";
 		case "action":
 			return "asked you to do something";
 		case "update":

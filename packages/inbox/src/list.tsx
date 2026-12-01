@@ -20,6 +20,7 @@ import {
 	askKey,
 	editedAt,
 	headline,
+	isDiagramReview,
 	isPermission,
 	outcomeOf,
 	ownerOf,
@@ -58,7 +59,11 @@ export function KindIcon({
 				<ChatCircleDots size={size} weight={weight} aria-label="Question" />
 			);
 		case "review":
-			return <Eye size={size} weight={weight} aria-label="Review" />;
+			return isDiagramReview(ask) ? (
+				<FlowIcon size={size} weight={weight} />
+			) : (
+				<Eye size={size} weight={weight} aria-label="Review" />
+			);
 		case "action":
 			return <CheckSquare size={size} weight={weight} aria-label="Action" />;
 		case "update":
@@ -66,6 +71,33 @@ export function KindIcon({
 		case "unknown":
 			return <Question size={size} weight={weight} aria-label="Can't be shown" />;
 	}
+}
+
+/**
+ * A review of one Mermaid diagram (`isDiagramReview`), as board 1's list draws it where other reviews
+ * have the eye (4ME-0): two boxes joined by an elbow. Filled faintly while the review is open, as a
+ * duotone Phosphor glyph is, and in outline once it is closed.
+ */
+function FlowIcon({ size, weight }: { readonly size: number; readonly weight: IconWeight }) {
+	const fill = weight === "duotone" ? { fill: "currentColor", fillOpacity: 0.2 } : { fill: "none" };
+
+	return (
+		<svg
+			role="img"
+			aria-label="Diagram"
+			width={size}
+			height={size}
+			viewBox="0 0 24 24"
+			stroke="currentColor"
+			strokeWidth="1.8"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+		>
+			<rect x="3.5" y="3.5" width="7" height="7" rx="1.75" {...fill} />
+			<rect x="13.5" y="13.5" width="7" height="7" rx="1.75" {...fill} />
+			<path d="M7 10.5v4.75a1.75 1.75 0 0 0 1.75 1.75h4.75" fill="none" />
+		</svg>
+	);
 }
 
 /** The clock a snoozed ask is listed with, in place of its kind. */

@@ -285,14 +285,14 @@ describe("a review's blocks", () => {
 
 const DOT_SOURCE = "digraph { Stripe -> Worker }";
 
-/** Every place a dot diagram is asked to be drawn: Mermaid's render, and any worker started. */
-const asked = { mermaid: 0, workers: 0 };
+/** Every place a dot diagram is asked to be drawn: Mermaid's render, with each source, and any worker started. */
+const asked = { mermaid: new Array<string>(), workers: 0 };
 
 beforeEach(() => {
-	asked.mermaid = 0;
+	asked.mermaid = [];
 	asked.workers = 0;
-	vi.spyOn(mermaid, "render").mockImplementation(async () => {
-		asked.mermaid += 1;
+	vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
+		asked.mermaid.push(source);
 
 		return {
 			svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
@@ -309,22 +309,70 @@ beforeEach(() => {
 	);
 });
 
-/** What a dot block must show: its source, drawn nowhere, with nothing to edit. */
-const expectSourceOnly = async () => {
-	expect(screen.getByText(DOT_SOURCE)).toBeVisible();
+/** A Mermaid diagram beside the dot one: what it offers is what the dot one is denied. */
+const BESIDE = {
+	type: "diagram",
+	syntax: "mermaid",
+	source: "flowchart LR\n  Stripe --> Worker",
+	caption: "As Mermaid",
+} as const;
+
+/**
+ * What a dot block must show: its source, drawn nowhere, with nothing to edit. Beside a Mermaid
+ * block, that block offers `offered` (Edit in a review, Source in an update), so the dot block's lack
+ * of it is the dot ruling, not a button nothing offers.
+ */
+const expectSourceOnly = async (offered?: "Edit" | "Source") => {
+	const source = screen.getByText(DOT_SOURCE);
+	expect(source).toBeVisible();
+	const figure = source.closest("figure");
+	expect(figure).not.toBeNull();
+
+	if (offered !== undefined) {
+		const drawn = (await screen.findByRole("img", { name: "As Mermaid" })).closest("figure");
+		expect(drawn).not.toBeNull();
+		expect(within(drawn ?? document.body).getByRole("button", { name: offered })).toBeVisible();
+	}
+
 	await act(
 		async () =>
 			new Promise((done) => {
 				setTimeout(done, 50);
 			}),
 	);
-	expect(document.querySelector("[data-drawn]")).toBeNull();
-	expect(screen.queryByRole("button", { name: /^(Edit|Source)/ })).toBeNull();
-	expect(asked).toEqual({ mermaid: 0, workers: 0 });
+	expect(figure?.querySelector("[data-drawn]")).toBeNull();
+	expect(
+		within(figure ?? document.body).queryByRole("button", { name: /^(Edit|Source)/ }),
+	).toBeNull();
+	// Mermaid draws only the Mermaid block, and only once for its source, however often it is shown.
+	expect(asked.mermaid.filter((each) => each !== BESIDE.source)).toEqual([]);
+	expect(asked.workers).toBe(0);
 };
 
 describe("a dot diagram", () => {
 	const dot = { type: "diagram", syntax: "dot", source: DOT_SOURCE } as const;
+
+	/** An update showing `content`. */
+	const update = (content: ReadonlyArray<typeof dot | typeof BESIDE>) => (
+		<Host>
+			<AskDetail
+				ask={{
+					id: "u-dot",
+					kind: "update",
+					status: "awaiting_human",
+					version: 1,
+					waiting: false,
+					project: "billing-api",
+					owner: "person-1",
+					...stamped("person-1"),
+					thread: [],
+					createdAt: "2026-11-15T10:00:00.000Z",
+					updatedAt: "2026-11-15T10:00:00.000Z",
+					prompt: { title: "Where a failed webhook goes", content: [...content] },
+				}}
+			/>
+		</Host>
+	);
 
 	it("shows its source, asking neither Mermaid nor a worker", async () => {
 		render(<Diagram block={dot} />);
@@ -337,28 +385,19 @@ describe("a dot diagram", () => {
 		expect(screen.getByRole("button", { name: "Ask back" })).toBeVisible();
 	});
 
+	it("offers no Edit in a review, beside a Mermaid diagram that does", async () => {
+		show({ ...review, prompt: { ...review.prompt, content: [dot, BESIDE] } });
+		await expectSourceOnly("Edit");
+	});
+
 	it("shows its source in an update", async () => {
-		render(
-			<Host>
-				<AskDetail
-					ask={{
-						id: "u-dot",
-						kind: "update",
-						status: "awaiting_human",
-						version: 1,
-						waiting: false,
-						project: "billing-api",
-						owner: "person-1",
-						...stamped("person-1"),
-						thread: [],
-						createdAt: "2026-11-15T10:00:00.000Z",
-						updatedAt: "2026-11-15T10:00:00.000Z",
-						prompt: { title: "Where a failed webhook goes", content: [dot] },
-					}}
-				/>
-			</Host>,
-		);
+		render(update([dot]));
 		await expectSourceOnly();
+	});
+
+	it("offers no Source in an update, beside a Mermaid diagram that does", async () => {
+		render(update([dot, BESIDE]));
+		await expectSourceOnly("Source");
 	});
 
 	it("shows its source in a closed ask", async () => {
@@ -385,6 +424,6 @@ describe("a Mermaid diagram", () => {
 		first.unmount();
 		render(<Diagram block={block} />);
 		await screen.findByRole("img", { name: "A diagram" });
-		expect(asked.mermaid).toBe(1);
+		expect(asked.mermaid).toHaveLength(1);
 	});
 });

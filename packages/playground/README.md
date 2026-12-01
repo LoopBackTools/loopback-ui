@@ -14,6 +14,13 @@ pnpm --filter @loopbacktools/playground dev
 Replies move the asks along as a server would: an answer closes its ask, and an ask asked back waits
 on the agent, which answers a few seconds later. Reload to start again.
 
+Bison Labs has a review of one diagram of each kind the editor has (board 1's architecture, a
+sequence, a rollout, a chart, a pie, and a branch graph its source edits), a review of words and
+diagrams with Edit on each, board 1's round 2 with a comment on a box the person added, and board 1
+approved with edits. Each diagram's room is held in memory: it orders the person's edits as a room
+does, and Sam Okafor is in board 1's and the rollout's, with an edit of his own and his pointer. In
+Boards, the diagram boards' rooms play the edits each board draws as it opens.
+
 To see the tab's count and a notification, turn notifications on with the bell, run
 `loopbackPlayground.raise(10)` in the browser's console, and switch to another tab or app: an agent
 asks something new ten seconds later. It's dark, as Loopback is; `?mode=light` shows the light

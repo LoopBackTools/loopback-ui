@@ -1,8 +1,20 @@
 import { permissionsOf, UNSHARED } from "@loopbacktools/client";
-import type { Actor, Ask, Audience, Entry, Group } from "@loopbacktools/client";
+import type {
+	Actor,
+	Ask,
+	Audience,
+	Change,
+	Entry,
+	Group,
+	ReviewAsk,
+	Target,
+} from "@loopbacktools/client";
 
 /** The person signed in to the playground, whose store holds every ask in it. */
 export const ME = { id: "person-1", name: "Sam Rivera" } as const;
+
+/** Sam Okafor, the teammate who comments on the review boards and edits beside the person in a diagram's room. */
+export const SAM = { id: "person-sam", name: "Sam Okafor" } as const;
 
 /** Priya, a teammate, whose agent asks in the playground's workspace too. */
 const PRIYA = { id: "person-priya", name: "Priya Shah" } as const;
@@ -194,14 +206,399 @@ const FLOW = `flowchart LR
   Stripe([Stripe]) --> Worker[billing-api]
   Worker -->|fails| RETRIES[(RETRIES)]`;
 
-const DOT = `digraph retries {
-  rankdir=LR;
-  node [shape=box];
-  Stripe -> Worker [label="webhook"];
-  Worker -> RETRIES [label="fails"];
-  RETRIES -> Retrier;
-  Retrier -> DEAD_LETTERS [label="sixth failure"];
-}`;
+/** Where a dead letter goes once it is kept: a second diagram for the review of words and diagrams. */
+const DEAD_LETTER_FLOW = `flowchart LR
+  retrier[retrier] -->|after 6 attempts| dead_letters[(DEAD_LETTERS)]
+  dead_letters -->|replayed by hand| webhooks[webhooks]`;
+
+/** Board 1's source as the agent sends it (spec §5.3): six boxes and six arrows, no positions. */
+export const BOARD_1 = `flowchart LR
+  stripe["Stripe<br>Outside"]
+  webhooks["webhooks<br>Worker"]
+  ledger[("LEDGER<br>D1 database")]
+  retries["RETRIES<br>Queue · 2s → 64s"]
+  retrier["retrier<br>Worker"]
+  dead_letters["DEAD_LETTERS<br>R2 bucket"]
+  stripe -->|POST| webhooks
+  webhooks -->|apply| ledger
+  webhooks -->|on failure| retries
+  retries --> retrier
+  retrier -.->|retry apply| ledger
+  retrier -->|after 6 attempts| dead_letters
+`;
+
+/** Where board 1's boxes sit as 4IX-0 draws them, top left in canvas pixels (spec §5.4's golden). */
+export const BOARD_1_PLACES = `---
+positions:
+  stripe: [0, 170]
+  webhooks: [250, 170]
+  ledger: [500, 0]
+  retries: [500, 170]
+  retrier: [750, 170]
+  dead_letters: [750, 350]
+  alert_on_call: [500, 350]
+---
+`;
+
+/**
+ * Where board 1's boxes sit as d1, d5 and d6 draw them: two columns, beside the open source panel,
+ * Alert on-call under LEDGER and beside DEAD_LETTERS.
+ */
+export const D1_PLACES = `---
+positions:
+  stripe: [0, 0]
+  webhooks: [280, 0]
+  ledger: [0, 104]
+  retries: [280, 104]
+  retrier: [280, 208]
+  dead_letters: [280, 312]
+  alert_on_call: [0, 312]
+---
+`;
+
+/** The box the person adds to board 1, after DEAD_LETTERS: Alert on-call, which posts to Slack. */
+export const ALERT_BOX = `  alert_on_call["Alert on-call<br>Slack #billing-ops"]\n`;
+
+/** The arrow the person adds to it, last. */
+export const ALERT_ARROW = `  dead_letters --> alert_on_call\n`;
+
+/** Board 1 as the person left it: every box placed, Alert on-call added and its arrow (spec §5.4). */
+export const BOARD_1_EDITED = `${BOARD_1_PLACES}${BOARD_1.replace(
+	'  dead_letters["DEAD_LETTERS<br>R2 bucket"]\n',
+	`  dead_letters["DEAD_LETTERS<br>R2 bucket"]\n${ALERT_BOX}`,
+)}${ALERT_ARROW}`;
+
+/** Board d2's sequence as the agent sends it: four participants, a reply, and an alt band. */
+export const D2_SEQUENCE = `sequenceDiagram
+  participant Stripe
+  participant webhooks
+  participant RETRIES
+  participant retrier
+  Stripe->>webhooks: POST /webhook
+  webhooks-->>Stripe: 200
+  alt apply failed
+    webhooks->>RETRIES: send event
+    RETRIES->>retrier: deliver, 2s → 64s
+    retrier->>retrier: apply, by event id
+  end
+`;
+
+/** Board d3's rollout: two weeks in Build and Ship, weekends excluded, done, active, crit and a milestone. */
+export const D3_GANTT = `gantt
+  title Webhook retries: proposed rollout
+  dateFormat YYYY-MM-DD
+  excludes weekends
+  section Build
+  RETRIES queue and retrier :done, b1, 2026-11-30, 3d
+  DEAD_LETTERS bucket :active, b2, after b1, 2d
+  section Ship
+  Alert on-call :crit, s1, after b2, 1d
+  On for 10% of events :s2, after s1, 1d
+  On for everyone :s3, after s2, 1d
+  Old path deleted :milestone, s4, after s3, 0d
+`;
+
+/** Board d4's chart: retries a day for the first four months, against the queue's limit. */
+export const D4_CHART = `xychart-beta
+  title "Retries a day, by month (thousands)"
+  x-axis [Jan, Feb, Mar, Apr]
+  y-axis 0 --> 200
+  bar "Retries" [40, 65, 90, 120]
+  line "Queue limit" [100, 100, 150, 150]
+`;
+
+/** A pie of where the first week's webhooks ended up. */
+const OUTCOMES_PIE = `pie title Where the first week's webhooks ended up
+  "Landed first time" : 2112
+  "Landed on a retry" : 41
+  "Dead letters" : 3
+`;
+
+/** The retry queue's branch, merged: a type only its source edits. */
+const RETRIES_GIT = `gitGraph
+  commit id: "Webhook handler"
+  branch retries
+  commit id: "RETRIES queue"
+  commit id: "retrier and backoff"
+  checkout main
+  commit id: "Pin the Stripe API version"
+  merge retries id: "Retry failed webhooks"
+  commit id: "DEAD_LETTERS bucket"
+`;
+
+/**
+ * A text change to a diagram's source as the room orders it: what replaces the first `find`; what
+ * goes right after the first `after`, a line added under it; or what goes at the very top
+ * (`at: "start"`). Made against the source as it stands then.
+ */
+export type SourceEdit =
+	| { readonly find: string; readonly put: string }
+	| { readonly after: string; readonly put: string }
+	| { readonly at: "start"; readonly put: string };
+
+/** The change an edit makes to `source`, or none where its words aren't in it. */
+export const changeOf = (source: string, edit: SourceEdit): Change | undefined => {
+	if ("at" in edit) {
+		return { from: 0, to: 0, insert: edit.put };
+	}
+
+	if ("after" in edit) {
+		const at = source.indexOf(edit.after);
+
+		return at === -1
+			? undefined
+			: { from: at + edit.after.length, to: at + edit.after.length, insert: edit.put };
+	}
+
+	const from = source.indexOf(edit.find);
+
+	return from === -1 ? undefined : { from, to: from + edit.find.length, insert: edit.put };
+};
+
+/**
+ * What a diagram's room holds for the playground before the person opens it: who else is in it, the
+ * edits made before they came (each one the room's, in order, by the person in another tab or by
+ * someone else), and where the others point and what they have selected once the person is in. The
+ * agent waiting is in every room. Every diagram's room admits the person and orders their edits.
+ */
+export interface RoomScript {
+	readonly people: ReadonlyArray<Actor>;
+	readonly edits: ReadonlyArray<{
+		readonly by: Actor;
+		readonly block?: number;
+		readonly says: string;
+		readonly changes: ReadonlyArray<SourceEdit>;
+	}>;
+	readonly pointers?: ReadonlyArray<{
+		readonly by: Actor;
+		readonly block?: number;
+		/** Canvas pixels, for a box-and-arrow diagram; or a part and a fraction of its box. */
+		readonly at:
+			| { readonly x: number; readonly y: number }
+			| { readonly over: Target; readonly x: number; readonly y: number };
+		readonly selected?: ReadonlyArray<Target>;
+	}>;
+}
+
+/** Board 1's retries made eight, on the arrow's label (d5, d6). */
+const EIGHT: SourceEdit = { find: "after 6 attempts", put: "after 8 attempts" };
+
+/** Where Sam points on board 1: just past the label he changed, where 4IX-0's boxes sit. */
+const BY_THE_LABEL = { x: 905, y: 300 } as const;
+
+/**
+ * Sam in board 1's room, the first to edit it (d5): his tab placed every box where it drew them, as
+ * the first edit does (spec §4.6), and made the retries eight; and his pointer, by the label.
+ */
+export const SAM_ON_BOARD_1: RoomScript = {
+	people: [SAM],
+	edits: [
+		{
+			by: SAM,
+			says: "relabelled the arrow retrier to dead_letters",
+			changes: [
+				{ at: "start", put: BOARD_1_PLACES.replace("  alert_on_call: [500, 350]\n", "") },
+				EIGHT,
+			],
+		},
+	],
+	pointers: [{ by: SAM, at: BY_THE_LABEL }],
+};
+
+/**
+ * The person's two edits to board 1, made in another tab: every box placed where `places` puts them
+ * and Alert on-call added beside DEAD_LETTERS, then its arrow. With 4IX-0's places, spec §5.4's
+ * golden source.
+ */
+export const alertAdded = (places: string): RoomScript["edits"] => [
+	{
+		by: ME,
+		says: "added the box alert_on_call",
+		changes: [
+			{ at: "start", put: places },
+			{ after: '  dead_letters["DEAD_LETTERS<br>R2 bucket"]\n', put: ALERT_BOX },
+		],
+	},
+	{
+		by: ME,
+		says: "connected dead_letters to alert_on_call",
+		changes: [{ after: "  retrier -->|after 6 attempts| dead_letters\n", put: ALERT_ARROW }],
+	},
+];
+
+/**
+ * d5 and d6: the person's two edits from another tab, the boxes where d1 puts them, then Sam's eight,
+ * and his pointer by the label, right of the arrow from retrier down to DEAD_LETTERS.
+ */
+export const SAM_AFTER_ALERT: RoomScript = {
+	people: [SAM],
+	edits: [
+		...alertAdded(D1_PLACES),
+		{ by: SAM, says: "relabelled the arrow retrier to dead_letters", changes: [EIGHT] },
+	],
+	pointers: [{ by: SAM, at: { x: 455, y: 300 } }],
+};
+
+/** Sam in the rollout's room (d3): "On for everyone" made two days, and his pointer at its end. */
+export const SAM_ON_THE_ROLLOUT: RoomScript = {
+	people: [SAM],
+	edits: [
+		{
+			by: SAM,
+			says: "resized On for everyone",
+			changes: [
+				{ find: "On for everyone :s3, after s2, 1d", put: "On for everyone :s3, after s2, 2d" },
+			],
+		},
+	],
+	pointers: [
+		{
+			by: SAM,
+			at: { over: { kind: "task", id: "s3" }, x: 1, y: 0.6 },
+			selected: [{ kind: "task", id: "s3" }],
+		},
+	],
+};
+
+/** A review of one diagram, sent `minutes` ago and waiting on the person. */
+const diagramReview = (
+	id: string,
+	minutes: number,
+	title: string,
+	summary: string,
+	source: string,
+): ReviewAsk => ({
+	id,
+	kind: "review",
+	plan: false,
+	status: "awaiting_human",
+	version: 1,
+	waiting: true,
+	project: "billing-api",
+	client: CLIENT,
+	owner: ME.id,
+	...OWN,
+	thread: [],
+	createdAt: ago(minutes),
+	updatedAt: ago(minutes),
+	prompt: { title, summary, content: [{ type: "diagram", syntax: "mermaid", source }] },
+});
+
+/** Board 1, as 4IX-0, d1 and d5 show it: the webhook retries as the agent proposes them, round 1. */
+export const boardOne = (id: string, source = BOARD_1): ReviewAsk =>
+	diagramReview(
+		id,
+		5,
+		"Webhook retries: proposed architecture",
+		"Failed webhooks go to a queue and retry with backoff; after six attempts they're kept in R2. Move, rename or add boxes and I'll read the diagram back with your reply.",
+		source,
+	);
+
+/** Board d2's sequence. */
+export const sequenceReview = (id: string): ReviewAsk =>
+	diagramReview(
+		id,
+		5,
+		"Webhook retries: proposed sequence",
+		"Stripe gets its 200 before the apply. A failed apply goes to RETRIES, and the retrier applies it again by event id. Move or reword messages and I'll read the sequence back with your reply.",
+		D2_SEQUENCE,
+	);
+
+/** Board d3's rollout. */
+export const rolloutReview = (id: string): ReviewAsk =>
+	diagramReview(
+		id,
+		5,
+		"Webhook retries: proposed rollout",
+		"Two weeks from the queue to the old path gone, with a day at 10% of events before everyone. Drag bars or rename tasks and I'll read the plan back with your reply.",
+		D3_GANTT,
+	);
+
+/** Board d4's chart. */
+export const queueLimitReview = (id: string): ReviewAsk =>
+	diagramReview(
+		id,
+		5,
+		"Webhook retries: proposed queue limit",
+		"Failed applies a day for the first four months, against the queue's limit. Change any number and I'll redo the limit from yours.",
+		D4_CHART,
+	);
+
+/** The person's note on the box they added, sent with round 1's request for changes. */
+const NOTE_ON_THE_ALERT = "PagerDuty, not Slack, for this one?";
+
+/**
+ * Board 1's round 2: the person asked for changes with their two edits and a note on the box they
+ * added; the agent took both, answered the note, and sent the diagram again as they left it.
+ */
+const boardOneRoundTwo = (id: string): ReviewAsk => {
+	const first = boardOne(id);
+
+	return {
+		...first,
+		version: 2,
+		createdAt: ago(40),
+		updatedAt: ago(6),
+		prompt: {
+			...first.prompt,
+			summary:
+				"Round 2: your Alert on-call box and its arrow are in, where you put them. It posts to Slack first; PagerDuty pages only once dead letters pile up.",
+			content: [{ type: "diagram", syntax: "mermaid", source: BOARD_1_EDITED }],
+		},
+		thread: [
+			{
+				author: "human",
+				by: ME,
+				at: ago(20),
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { block: 1, region: "alert_on_call" }, text: NOTE_ON_THE_ALERT }],
+					diagrams: [{ block: 1, source: BOARD_1_EDITED }],
+				},
+			},
+			{
+				author: "agent",
+				at: ago(6),
+				message: "Kept your box and its arrow as you placed them.",
+				notes: [
+					{
+						id: "n1",
+						reply:
+							"Slack first: billing-ops reads it in hours. A page at 3am for one dead letter is too loud; I'd page past ten an hour.",
+					},
+				],
+				replaced: { kind: "review", version: 1, prompt: first.prompt },
+			},
+		],
+	};
+};
+
+/** Board 1 closed: approved with the person's two edits, as they left it. */
+const boardOneApproved = (id: string, minutes: number): ReviewAsk => {
+	const first = boardOne(id);
+
+	return {
+		...first,
+		status: "closed",
+		waiting: false,
+		createdAt: ago(minutes + 20),
+		updatedAt: ago(minutes),
+		closedAt: ago(minutes),
+		thread: [
+			{
+				author: "human",
+				by: ME,
+				at: ago(minutes),
+				reply: {
+					outcome: "approved",
+					version: 1,
+					diagrams: [{ block: 1, source: BOARD_1_EDITED }],
+				},
+			},
+		],
+	};
+};
 
 /** The agent's own change to the retry settings, written by hand with its hunk under-counted. */
 const HAND_WRITTEN_DIFF = `--- a/src/webhooks/retry.ts
@@ -426,6 +823,8 @@ export interface Fixtures {
 	readonly recent: Array<Ask>;
 	readonly people?: ReadonlyArray<Actor>;
 	readonly groups?: ReadonlyArray<Group>;
+	/** What a diagram's room holds before the person opens it, by the ask's id. */
+	readonly rooms?: ReadonlyMap<string, RoomScript>;
 }
 
 /**
@@ -475,6 +874,10 @@ const longCommandPrompt = (
 export const fixtures = (): Fixtures => ({
 	people: TEAM,
 	groups: GROUPS,
+	rooms: new Map([
+		["d-architecture", SAM_ON_BOARD_1],
+		["d-rollout", SAM_ON_THE_ROLLOUT],
+	]),
 	open: [
 		consoleAnswered(),
 		consoleRoundTwo(),
@@ -841,16 +1244,52 @@ export const fixtures = (): Fixtures => ({
 				},
 			],
 		),
+		// A review of words and diagrams: each diagram is drawn in place, with Edit to open it in
+		// diagram mode.
 		showcase(
 			"x-diagram",
 			50,
 			"Where a failed webhook goes",
-			"Where it starts as Mermaid, and the whole way as dot, shown as its source.",
+			"Where it starts, and where it ends up once it has failed six times.",
 			[
-				{ type: "diagram", syntax: "mermaid", source: FLOW, caption: "As Mermaid" },
-				{ type: "diagram", syntax: "dot", source: DOT, caption: "As dot" },
+				{
+					type: "markdown",
+					text: "A webhook that fails to apply goes to `RETRIES`, and the retrier tries it again with backoff.",
+				},
+				{ type: "diagram", syntax: "mermaid", source: FLOW, caption: "Where it starts" },
+				{
+					type: "markdown",
+					text: "After the sixth attempt it is kept in R2, for replaying by hand.",
+				},
+				{
+					type: "diagram",
+					syntax: "mermaid",
+					source: DEAD_LETTER_FLOW,
+					caption: "Where it ends up",
+				},
 			],
 		),
+		// Diagram mode: a review of one Mermaid diagram, of each family. Board 1 at round 1 has Sam in
+		// its room (d5), as has the rollout (d3).
+		boardOne("d-architecture"),
+		sequenceReview("d-sequence"),
+		rolloutReview("d-rollout"),
+		queueLimitReview("d-queue-limit"),
+		diagramReview(
+			"d-outcomes",
+			25,
+			"Where the first week's webhooks ended up",
+			"Nearly all landed first time. Change any number and I'll check it against the logs.",
+			OUTCOMES_PIE,
+		),
+		diagramReview(
+			"d-branches",
+			30,
+			"How the retry queue lands on main",
+			"Its own branch, merged once the retrier works. Change it in the source and I'll follow yours.",
+			RETRIES_GIT,
+		),
+		boardOneRoundTwo("d-architecture-2"),
 		// A plan with a table of its phases, for the person to approve.
 		{
 			id: "x-table",
@@ -875,6 +1314,7 @@ export const fixtures = (): Fixtures => ({
 		},
 	],
 	recent: [
+		boardOneApproved("c-architecture", 65),
 		expired("c-expired", "Pin the Stripe API version in the webhook handler?", "billing-api", 70),
 		closed("c-1", "Use Workers Cache for the marketing site?", "marketing-site", 95),
 		// Shared with Backend while it was open: its card says so, and offers no Share.

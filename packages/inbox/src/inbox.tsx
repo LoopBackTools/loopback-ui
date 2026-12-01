@@ -534,9 +534,15 @@ export function Inbox({
 										wide && room !== null ? room - CANVAS_AROUND - (rail ? RAIL : width) : null
 									}
 								>
+									{/*
+									 * A diagram's stage (`[data-stage]`, diagram mode) is everything right of the
+									 * list, from its edge to 12 from the right, as the list starts 12 from the left:
+									 * so its rail and its drawing sit where the boards put them, and its dock is as
+									 * wide as they draw it.
+									 */}
 									<div
 										ref={root}
-										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-4 md:pr-4 md:pl-3"
+										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-4 md:pr-4 md:pl-3 md:has-[[data-stage]]:gap-0 md:has-[[data-stage]]:pr-3"
 									>
 										<div
 											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${

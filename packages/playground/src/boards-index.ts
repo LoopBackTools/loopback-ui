@@ -9,8 +9,9 @@ export interface Board {
 	/** The Paper page it is on, for the reviewer: "Agent tools · ask_question". */
 	readonly page: string;
 	/**
-	 * Where the playground shows it: "/w/boards/asks/b-8kz". A board whose sidebar matters adds
-	 * `?sidebar=<its id>`, so the list holds only the asks it draws there (`SIDEBARS` in boards.ts).
+	 * Where the playground shows it: "/w/boards/asks/b-8kz?owner=person-1", an ask named by its id and
+	 * its owner, as the app links one. A board whose sidebar matters adds `sidebar=<its id>`, so the
+	 * list holds only the asks it draws there (`SIDEBARS` in boards.ts).
 	 */
 	readonly path: string;
 	readonly viewport: "desktop" | "phone";
@@ -44,6 +45,7 @@ export interface Board {
 }
 
 const ASK_QUESTION = "Agent tools · ask_question";
+const CANVAS = "Inbox UI · take 4 · canvas";
 const REQUEST_REVIEW = "Agent tools · request_review";
 
 /** On screen once a several-question card has drawn: its context. */
@@ -158,7 +160,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "code",
 		page: "Playground",
-		path: "/w/playground/asks/x-code",
+		path: "/w/playground/asks/x-code?owner=person-1",
 		viewport: "desktop",
 		ready: "export const MAX_ATTEMPTS = 6;",
 	},
@@ -166,25 +168,84 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "video",
 		page: "Playground",
-		path: "/w/playground/asks/x-video",
+		path: "/w/playground/asks/x-video?owner=person-1",
 		viewport: "desktop",
 		ready: "Pricing page prototype, 4 seconds",
 		drawn: "video[src^='blob:']",
 	},
-	// A Mermaid diagram drawn, and a dot one shown as its source.
+	// Words and two Mermaid diagrams, each drawn in place with Edit on its figure.
 	{
 		id: "diagram",
 		page: "Playground",
-		path: "/w/playground/asks/x-diagram",
+		path: "/w/playground/asks/x-diagram?owner=person-1",
 		viewport: "desktop",
-		ready: "Where it starts as Mermaid",
-		drawn: "[aria-label='As Mermaid'][data-drawn]",
+		ready: "Where it starts, and where it ends up",
+		drawn: "[aria-label='Where it ends up'][data-drawn]",
+	},
+	// Diagram mode, as 4IX-0 and d1 to d6 draw it: each review's room plays the board's edits as it
+	// opens (`DIAGRAM_ROOMS` in boards.ts). The canvas's boxes are React Flow's, drawn once its view is.
+	{
+		id: "4IX-0",
+		page: CANVAS,
+		path: "/w/boards/asks/b-4ix?sidebar=4IX-0&owner=person-1",
+		viewport: "desktop",
+		ready: "2 edits",
+		drawn: ".react-flow__viewport",
+	},
+	// d1: the source open beside the boxes.
+	{
+		id: "d1",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d1?sidebar=d1&owner=person-1",
+		viewport: "desktop",
+		ready: "2 edits",
+		drawn: ".react-flow__viewport",
+		steps: [{ click: "Source" }],
+	},
+	{
+		id: "d2",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d2?sidebar=d2&owner=person-1",
+		viewport: "desktop",
+		ready: "1 edit",
+	},
+	{
+		id: "d3",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d3?sidebar=d3&owner=person-1",
+		viewport: "desktop",
+		ready: "2 edits",
+	},
+	{
+		id: "d4",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d4?sidebar=d4&owner=person-1",
+		viewport: "desktop",
+		ready: "1 edit",
+	},
+	{
+		id: "d5",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d5?owner=person-1",
+		viewport: "phone",
+		ready: "3 edits",
+		drawn: ".react-flow__viewport",
+	},
+	// d6: d5 with the source's sheet open.
+	{
+		id: "d6",
+		page: CANVAS,
+		path: "/w/boards/asks/b-d6?owner=person-1",
+		viewport: "phone",
+		ready: "3 edits",
+		drawn: ".react-flow__viewport",
+		steps: [{ click: "Source" }],
 	},
 	// One question, blocking the agent: picking a choice sends it.
 	{
 		id: "8KZ-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8kz",
+		path: "/w/boards/asks/b-8kz?owner=person-1",
 		viewport: "desktop",
 		ready: "narrowed it to three",
 	},
@@ -194,7 +255,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "8FL-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8fl?sidebar=8FL-0",
+		path: "/w/boards/asks/b-8fl?sidebar=8FL-0&owner=person-1",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [
@@ -210,7 +271,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "89Z-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-89z",
+		path: "/w/boards/asks/b-89z?owner=person-1",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [{ click: PICK_NEON }],
@@ -219,7 +280,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "93N-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-93n",
+		path: "/w/boards/asks/b-93n?owner=person-1",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [
@@ -234,7 +295,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "8XE-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8xe",
+		path: "/w/boards/asks/b-8xe?owner=person-1",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [
@@ -248,7 +309,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "8PH-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8ph",
+		path: "/w/boards/asks/b-8ph?owner=person-1",
 		viewport: "desktop",
 		ready: SEVERAL_READY,
 		steps: [{ click: PICK_NEON }],
@@ -257,7 +318,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "8UV-0",
 		page: ASK_QUESTION,
-		path: "/w/boards/asks/b-8uv",
+		path: "/w/boards/asks/b-8uv?owner=person-1",
 		viewport: "phone",
 		ready: SEVERAL_READY,
 		steps: [{ click: "Neon, on the Scale plan" }],
@@ -265,7 +326,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DXI-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-dxi?sidebar=DXI-0",
+		path: "/w/boards/asks/b-dxi?sidebar=DXI-0&owner=person-1",
 		viewport: "desktop",
 		ready: "Keep everything in the EU.",
 		steps: [{ click: "Recent 12" }],
@@ -273,7 +334,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "E40-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-e40?sidebar=E40-0",
+		path: "/w/boards/asks/b-e40?sidebar=E40-0&owner=person-1",
 		viewport: "desktop",
 		ready: "Replaced by a queue-based retry",
 	},
@@ -282,7 +343,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "E8Q-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-e8q",
+		path: "/w/boards/asks/b-e8q?owner=person-1",
 		viewport: "desktop",
 		ready: "narrowed it to three",
 		steps: [{ click: "Snooze" }],
@@ -291,7 +352,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "EDG-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-edg?sidebar=EDG-0",
+		path: "/w/boards/asks/b-edg?sidebar=EDG-0&owner=person-1",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
 	},
@@ -299,7 +360,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "EPD-0",
 		page: CLOSED,
-		path: "/w/boards/asks/b-epd",
+		path: "/w/boards/asks/b-epd?owner=person-1",
 		viewport: "phone",
 		ready: "Production needs point-in-time recovery and a region in the EU.",
 		steps: [{ click: "Snooze" }],
@@ -310,7 +371,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "EJ6-0",
 		page: CLOSED,
-		path: "/w/search/asks/b-ej6",
+		path: "/w/search/asks/b-ej6?owner=person-1",
 		viewport: "desktop",
 		ready: "Which Postgres host should billing-api use in production?",
 		steps: [
@@ -333,7 +394,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "AYI-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-ayi",
+		path: "/w/boards/asks/b-ayi?owner=person-1",
 		viewport: "desktop",
 		ready: "export const MAX_ATTEMPTS = 6;",
 		steps: [
@@ -354,7 +415,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "A48-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-a48",
+		path: "/w/boards/asks/b-a48?owner=person-1",
 		viewport: "desktop",
 		ready: "Delete the old try/catch path in the same change.",
 		steps: [{ click: "Side" }, ...WRITING_ON_THE_PLAN],
@@ -363,7 +424,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "BGS-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-bgs",
+		path: "/w/boards/asks/b-bgs?owner=person-1",
 		viewport: "desktop",
 		ready: "Delete the old try/catch path in the same change.",
 		steps: [{ click: "Inline" }, ...WRITING_ON_THE_PLAN],
@@ -373,7 +434,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "B6C-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-b6c",
+		path: "/w/boards/asks/b-b6c?owner=person-1",
 		viewport: "desktop",
 		ready: "capped at 30 seconds: six attempts in under two minutes.",
 		steps: [{ click: "Side" }, { click: "Reply", nth: 2 }],
@@ -383,7 +444,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "ASS-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-ass",
+		path: "/w/boards/asks/b-ass?owner=person-1",
 		viewport: "phone",
 		ready: "and keep it for 30 days.",
 		steps: WRITING_ON_THE_PHONE,
@@ -392,7 +453,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "BCL-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-bcl",
+		path: "/w/boards/asks/b-bcl?owner=person-1",
 		viewport: "phone",
 		ready: "and keep it for 30 days.",
 		steps: [...WRITING_ON_THE_PHONE, { click: "2 comments" }],
@@ -402,7 +463,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "B2F-0",
 		page: REQUEST_REVIEW,
-		path: "/w/boards/asks/b-b2f",
+		path: "/w/boards/asks/b-b2f?owner=person-1",
 		viewport: "desktop",
 		ready: "Pro now leads",
 		drawn: "img[src^='blob:']",
@@ -420,7 +481,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "BOQ-0",
 		page: REQUEST_ACTION,
-		path: "/w/boards/asks/b-boq",
+		path: "/w/boards/asks/b-boq?owner=person-1",
 		viewport: "desktop",
 		ready: STEPS_READY,
 		steps: TICK_TWO,
@@ -429,7 +490,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "BU8-0",
 		page: REQUEST_ACTION,
-		path: "/w/boards/asks/b-bu8",
+		path: "/w/boards/asks/b-bu8?owner=person-1",
 		viewport: "desktop",
 		ready: STEPS_READY,
 		steps: [
@@ -442,7 +503,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "BYP-0",
 		page: REQUEST_ACTION,
-		path: "/w/boards/asks/b-byp",
+		path: "/w/boards/asks/b-byp?owner=person-1",
 		viewport: "desktop",
 		ready: STEPS_READY,
 		steps: [
@@ -456,7 +517,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "C3K-0",
 		page: REQUEST_ACTION,
-		path: "/w/boards/asks/b-c3k",
+		path: "/w/boards/asks/b-c3k?owner=person-1",
 		viewport: "desktop",
 		ready: "Press Done when she says it's in.",
 	},
@@ -464,7 +525,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "C8S-0",
 		page: REQUEST_ACTION,
-		path: "/w/boards/asks/b-c8s",
+		path: "/w/boards/asks/b-c8s?owner=person-1",
 		viewport: "phone",
 		ready: STEPS_READY,
 		steps: TICK_TWO,
@@ -474,7 +535,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "CBS-0",
 		page: SEND_UPDATE,
-		path: "/w/boards/asks/b-cbs?sidebar=CBS-0",
+		path: "/w/boards/asks/b-cbs?sidebar=CBS-0&owner=person-1",
 		viewport: "desktop",
 		ready: FIRST_HOUR_READY,
 		drawn: "[data-drawn]",
@@ -483,7 +544,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "CH3-0",
 		page: SEND_UPDATE,
-		path: "/w/boards/asks/b-ch3",
+		path: "/w/boards/asks/b-ch3?owner=person-1",
 		viewport: "desktop",
 		ready: "640,000 of 1.2 million",
 	},
@@ -491,7 +552,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "CP7-0",
 		page: SEND_UPDATE,
-		path: "/w/boards/asks/b-cp7",
+		path: "/w/boards/asks/b-cp7?owner=person-1",
 		viewport: "desktop",
 		ready: "You can try it yourself",
 		drawn: "video[src^='blob:']",
@@ -500,7 +561,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "CL3-0",
 		page: SEND_UPDATE,
-		path: "/w/boards/asks/b-cl3",
+		path: "/w/boards/asks/b-cl3?owner=person-1",
 		viewport: "phone",
 		ready: FIRST_HOUR_READY,
 	},
@@ -508,7 +569,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "CVB-0",
 		page: PLAN_APPROVAL,
-		path: "/w/boards/asks/b-cvb",
+		path: "/w/boards/asks/b-cvb?owner=person-1",
 		viewport: "desktop",
 		ready: PLAN_READY,
 		steps: [{ click: "Inline" }],
@@ -517,7 +578,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "D27-0",
 		page: PLAN_APPROVAL,
-		path: "/w/boards/asks/b-d27",
+		path: "/w/boards/asks/b-d27?owner=person-1",
 		viewport: "desktop",
 		ready: PLAN_READY,
 		steps: [{ click: "Inline" }, { click: "Accept edits" }],
@@ -526,7 +587,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "D7B-0",
 		page: PLAN_APPROVAL,
-		path: "/w/boards/asks/b-d7b",
+		path: "/w/boards/asks/b-d7b?owner=person-1",
 		viewport: "desktop",
 		ready: "<!-- Also empty the webhook-archive bucket in R2 to save storage. -->",
 		steps: [{ click: "Inline" }],
@@ -535,7 +596,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DDL-0",
 		page: PLAN_APPROVAL,
-		path: "/w/boards/asks/b-ddl",
+		path: "/w/boards/asks/b-ddl?owner=person-1",
 		viewport: "phone",
 		ready: "Retry with exponential backoff, waiting 2, 4, 8, 16, 32, then 64 seconds.",
 	},
@@ -543,7 +604,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DG8-0",
 		page: PERMISSION,
-		path: "/w/boards/asks/b-dg8?sidebar=DG8-0",
+		path: "/w/boards/asks/b-dg8?sidebar=DG8-0&owner=person-1",
 		viewport: "desktop",
 		ready: DEPLOY_READY,
 	},
@@ -551,7 +612,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DLN-0",
 		page: PERMISSION,
-		path: "/w/boards/asks/b-dln",
+		path: "/w/boards/asks/b-dln?owner=person-1",
 		viewport: "desktop",
 		ready: "Math.min(2 ** attempt, 30) + Math.random();",
 	},
@@ -559,7 +620,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DQ0-0",
 		page: PERMISSION,
-		path: "/w/boards/asks/b-dq0",
+		path: "/w/boards/asks/b-dq0?owner=person-1",
 		viewport: "desktop",
 		ready: DEPLOY_READY,
 		steps: [
@@ -573,7 +634,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 	{
 		id: "DV1-0",
 		page: PERMISSION,
-		path: "/w/boards/asks/b-dv1",
+		path: "/w/boards/asks/b-dv1?owner=person-1",
 		viewport: "phone",
 		ready: DEPLOY_READY,
 	},

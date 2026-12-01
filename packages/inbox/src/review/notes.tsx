@@ -346,8 +346,9 @@ const PLACED_WORDS =
 
 /**
  * A note as d1 and d2 list one in the card, its first line: its pin's number, in its author's
- * colours, where it has a pin; who wrote it; where it is ("on the arrow retrier → DEAD_LETTERS"); what
- * else is known of it, quietly; and its moves at the line's end.
+ * colours, where it has a pin; who wrote it, "You" for the person's own, as d1 and d2 say it; where it
+ * is ("on the arrow retrier → DEAD_LETTERS"); what else is known of it, quietly; and its moves at the
+ * line's end.
  */
 function PlaceLine({
 	number,
@@ -369,7 +370,7 @@ function PlaceLine({
 		<div className="flex items-start gap-2.5">
 			{number === undefined ? null : <PinNumber number={number} mine={mine} />}
 			<p className="min-w-0 flex-1 text-[14px] leading-6">
-				<span className="mr-2.5 font-semibold text-kumo-strong">{name}</span>
+				<span className="mr-2.5 font-semibold text-kumo-strong">{mine ? "You" : name}</span>
 				<span className="text-kumo-subtle">
 					<Characters words={place} />
 				</span>

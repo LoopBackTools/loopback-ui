@@ -1,5 +1,5 @@
 import type { DiagramBlock } from "@loopbacktools/client";
-import { Article } from "@phosphor-icons/react";
+import { Article, PencilSimple } from "@phosphor-icons/react";
 import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
@@ -579,27 +579,39 @@ export const drawOnce = (source: string): Promise<SVGSVGElement> => {
 	return drawing;
 };
 
+/** The figure's one move at its top right, Edit or Source: pressed (`on`) while Source is open. */
+const corner = (on: boolean) =>
+	`absolute top-2.5 right-2.5 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-(--loopback-copy-edge,var(--color-kumo-line)) px-2.5 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-on,var(--color-kumo-tint)) ${
+		on
+			? "bg-(--loopback-row-on,var(--color-kumo-tint))"
+			: "bg-(--loopback-button,var(--color-kumo-base))"
+	}`;
+
 /**
  * A diagram the agent wrote as Mermaid, drawn in place, as CBS-0 sets its chart. While it is
  * drawn, or if it can't be, its source shows instead. A dot diagram is only ever its source: the
  * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person clicks, as the
  * source names it. `withSource` puts Source at the figure's top right, as an update's diagram has
  * it: it opens the source panel under the drawing, read only, where `onLine` takes a line picked by
- * its number for a note on it, Shift running the open one on to it.
+ * its number for a note on it, Shift running the open one on to it. `onEdit` puts Edit there instead,
+ * as a review's diagram has it (spec §7.1): it opens diagram mode on the diagram.
  */
 export function Diagram({
 	block,
 	onNode,
 	onLine,
+	onEdit,
 	withSource = false,
 }: {
 	readonly block: DiagramBlock;
 	readonly onNode?: (id: string) => void;
 	readonly onLine?: (line: number, extend: boolean) => void;
+	readonly onEdit?: () => void;
 	readonly withSource?: boolean;
 }) {
 	const [sourceOpen, setSourceOpen] = useState(false);
-	const sourced = withSource && block.syntax === "mermaid";
+	const mermaid = block.syntax === "mermaid";
+	const sourced = withSource && mermaid && onEdit === undefined;
 
 	const [result, setResult] = useState<{
 		readonly of: string;
@@ -610,7 +622,7 @@ export function Diagram({
 	const { syntax, source } = block;
 	const of = `${syntax}\n${source}`;
 	useEffect(() => {
-		if (syntax !== "mermaid") {
+		if (!mermaid) {
 			return undefined;
 		}
 
@@ -628,7 +640,7 @@ export function Diagram({
 		return () => {
 			current = false;
 		};
-	}, [of, syntax, source]);
+	}, [of, mermaid, source]);
 	// A drawing whose source set a word too small to read at four times its size, or put one in a
 	// definition: its source shows. That is the source's doing, so no box, narrow or wide, draws it.
 	const [unreadable, setUnreadable] = useState<string | null>(null);
@@ -667,21 +679,25 @@ export function Diagram({
 		};
 	}, [svg, pickable, of]);
 
-	const sourceButton = sourced ? (
-		<button
-			type="button"
-			aria-pressed={sourceOpen}
-			onClick={() => setSourceOpen(!sourceOpen)}
-			className={`absolute top-2.5 right-2.5 z-10 flex h-8 items-center gap-1.5 rounded-lg border border-(--loopback-copy-edge,var(--color-kumo-line)) px-2.5 text-[14px] leading-5 font-medium text-kumo-default hover:bg-(--loopback-row-on,var(--color-kumo-tint)) ${
-				sourceOpen
-					? "bg-(--loopback-row-on,var(--color-kumo-tint))"
-					: "bg-(--loopback-button,var(--color-kumo-base))"
-			}`}
-		>
-			<Article size={16} aria-hidden />
-			Source
-		</button>
-	) : null;
+	// The figure's one move, at its top right: Edit in a review, Source in an update; a dot diagram
+	// has neither.
+	const sourceButton =
+		mermaid && onEdit !== undefined ? (
+			<button type="button" onClick={onEdit} className={corner(false)}>
+				<PencilSimple size={16} aria-hidden />
+				Edit
+			</button>
+		) : sourced ? (
+			<button
+				type="button"
+				aria-pressed={sourceOpen}
+				onClick={() => setSourceOpen(!sourceOpen)}
+				className={corner(sourceOpen)}
+			>
+				<Article size={16} aria-hidden />
+				Source
+			</button>
+		) : null;
 
 	return (
 		<figure className="flex flex-col gap-2.5">

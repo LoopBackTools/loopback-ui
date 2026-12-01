@@ -787,6 +787,7 @@ export function BlockView({
 	hooks = NO_HOOKS,
 	plan,
 	withSource = false,
+	onEdit,
 }: {
 	readonly block: Block;
 	readonly hooks?: BlockHooks;
@@ -794,6 +795,8 @@ export function BlockView({
 	readonly plan?: { readonly title: string } | undefined;
 	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
 	readonly withSource?: boolean;
+	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
+	readonly onEdit?: (() => void) | undefined;
 }) {
 	const { onLine, marked, onSpot, pins, onTime, onNode, marks, under } = hooks;
 	const picks: Types.Mutable<Pick<BlockHooks, "onLine" | "marked">> = {};
@@ -852,6 +855,7 @@ export function BlockView({
 				<Diagram
 					block={block}
 					withSource={withSource}
+					{...(onEdit === undefined ? {} : { onEdit })}
 					{...(onNode === undefined ? {} : { onNode })}
 					{...(onLine === undefined
 						? {}

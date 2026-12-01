@@ -1,7 +1,7 @@
 import { redoDepth, undoDepth } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
 import type { DiagramBlock, ReviewAsk } from "@loopbacktools/client";
-import { CaretDown, CaretUp } from "@phosphor-icons/react";
+import { ArrowLeft, CaretDown, CaretUp } from "@phosphor-icons/react";
 import {
 	useCallback,
 	useEffect,
@@ -61,7 +61,7 @@ import { useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
 import { CardHeader } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
-import { useMoves } from "../people.tsx";
+import { asker, useMe, useMoves } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
 import { CodeLines } from "../review/code.tsx";
 import type { Placed } from "../review/comments.tsx";
@@ -79,8 +79,18 @@ import { useWaitingDock } from "../waiting-dock.tsx";
 import { ReviewDock } from "./review.tsx";
 import type { ClosedParts } from "./review.tsx";
 
-/** The block diagram mode shows: a review of one diagram's only block. */
-const BLOCK = 1;
+/** The block diagram mode shows of a review of one diagram: its only block. */
+const ONLY = 1;
+
+/**
+ * The agent the dock's box asks the person to tell, as the card's header names it (`asker`): "Claude
+ * Code", or "your agent" where it gave no name.
+ */
+const agentOf = (ask: ReviewAsk, me: string | undefined): string => {
+	const named = asker(ask, me);
+
+	return named === "Your agent" ? "your agent" : named;
+};
 
 /** What every editing tool says while a closed review's diagram can't be changed. */
 const CLOSED_LINE = "This thread is closed";
@@ -91,12 +101,12 @@ const HELD_LINE = "Fix the source to edit the drawing";
 /** What Group says where the diagram's type has no groups (spec §7.3), in the patch's words. */
 const NO_GROUPS = "An er diagram has no groups";
 
-/** The review's one diagram (`isDiagramReview`). */
-const diagramOf = (ask: ReviewAsk): DiagramBlock => {
-	const block = ask.prompt.content[BLOCK - 1];
+/** The review's diagram that is block `number`, from 1: its one diagram (`isDiagramReview`), or one Edit opened. */
+const diagramOf = (ask: ReviewAsk, number: number): DiagramBlock => {
+	const block = ask.prompt.content[number - 1];
 
 	if (block?.type !== "diagram") {
-		throw new Error("Diagram mode shows a review of one diagram.");
+		throw new Error("Diagram mode shows a review's diagram.");
 	}
 
 	return block;
@@ -107,7 +117,8 @@ const diagramOf = (ask: ReviewAsk): DiagramBlock => {
  * it has handed the move to the agent, and their approval's once it closed the review. `undefined`
  * while the review is theirs to answer, and where the reply left the diagram as it was.
  */
-const carriedSource = (ask: ReviewAsk): string | undefined => carriedDiagrams(ask).get(BLOCK);
+const carriedSource = (ask: ReviewAsk, number: number): string | undefined =>
+	carriedDiagrams(ask).get(number);
 
 /**
  * Why the person can't change the diagram, as each greyed editing tool says it, or `null` while they
@@ -471,25 +482,39 @@ function FoldButton({
  * tone over the stage (`PresenceStage`, `CanvasPresence`), and every family draws each change in the
  * colour of who made it (`WhoContext`). What the person is told of their own edits shows on one line
  * above the dock (`NoticeLine`). A room that ends for good turns the stage read only.
+ *
+ * A review of more than one diagram opens it on one of its Mermaid diagrams, `block`, by its Edit
+ * (`ReviewView`): Back to the review, at the card's top left, and Esc with nothing selected and no
+ * tool to leave, go back to it (`onBack`).
  */
 export function DiagramReviewView({
 	ask,
 	onReplied,
 	closed,
+	block = ONLY,
+	onBack,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 	/** What a closed review's card adds (`ClosedView`). */
 	readonly closed?: ClosedParts;
+	/** The diagram shown, by its block's number from 1: a review of one diagram's only block. */
+	readonly block?: number;
+	/** Back to the review the diagram is one block of, where Edit opened it. */
+	readonly onBack?: () => void;
 }) {
+	const back = onBack === undefined ? {} : { onBack };
+
 	return closed === undefined ? (
-		<Working ask={ask} onReplied={onReplied} />
+		<Working ask={ask} onReplied={onReplied} number={block} {...back} />
 	) : (
 		<Mode
 			ask={ask}
 			onReplied={onReplied}
 			closed={closed}
-			source={carriedSource(ask) ?? diagramOf(ask).source}
+			number={block}
+			source={carriedSource(ask, block) ?? diagramOf(ask, block).source}
+			{...back}
 		/>
 	);
 }
@@ -498,14 +523,27 @@ export function DiagramReviewView({
  * An open review's diagram mode, on the diagram's working document; once the person's reply carried
  * their edits to the agent, on the source it carried, read only.
  */
-function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
-	const held = useWorkings(ask).get(BLOCK);
+function Working({
+	ask,
+	onReplied,
+	number,
+	onBack,
+}: {
+	readonly ask: ReviewAsk;
+	readonly onReplied: () => void;
+	readonly number: number;
+	readonly onBack?: () => void;
+}) {
+	const held = useWorkings(ask).get(number);
 	// A part of the thread's room while diagram mode shows it, whether or not a reply carried it.
 	const diagram = useDiagramRoom(held);
-	const carried = carriedSource(ask);
+	const carried = carriedSource(ask, number);
 	const working = carried === undefined ? held : undefined;
 	const state = useWorkingState(working);
-	const source = carried ?? (working === undefined ? diagramOf(ask).source : working.source());
+
+	const source =
+		carried ?? (working === undefined ? diagramOf(ask, number).source : working.source());
+
 	// The state is read for its history; its document is the source above.
 	const undoable = state !== undefined && undoDepth(state) > 0;
 	const redoable = state !== undefined && redoDepth(state) > 0;
@@ -514,11 +552,13 @@ function Working({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onRepli
 		<Mode
 			ask={ask}
 			onReplied={onReplied}
+			number={number}
 			source={source}
 			working={working}
 			diagram={diagram}
 			onUndo={working === undefined || !undoable ? null : () => void working.undo()}
 			onRedo={working === undefined || !redoable ? null : () => void working.redo()}
+			{...(onBack === undefined ? {} : { onBack })}
 		/>
 	);
 }
@@ -527,15 +567,21 @@ function Mode({
 	ask,
 	onReplied,
 	closed,
+	number,
 	source,
 	working,
 	diagram,
 	onUndo = null,
 	onRedo = null,
+	onBack,
 }: {
 	readonly ask: ReviewAsk;
 	readonly onReplied: () => void;
 	readonly closed?: ClosedParts;
+	/** The diagram's block, by its number from 1. */
+	readonly number: number;
+	/** Back to the review, where Edit opened the diagram from it. */
+	readonly onBack?: (() => void) | undefined;
 	/** The source the stage draws: the working one, or the one a reply carried, or the last round's. */
 	readonly source: string;
 	/**
@@ -549,13 +595,14 @@ function Mode({
 	readonly onRedo?: (() => void) | null;
 }) {
 	const wide = useWide();
+	const me = useMe();
 	const live = ask.status === "awaiting_human";
 	const { decide } = useMoves(ask);
 	// While it is the agent's move: Dismiss, for a review whose agent has gone.
 	const waitingDock = useWaitingDock(ask, onReplied);
 	const seen = useSeen(diagram);
 	const readOnly = useReadOnly(ask, closed !== undefined, seen);
-	const block = diagramOf(ask);
+	const block = diagramOf(ask, number);
 	// The family is the type's, which the agent's source says; a closed one's, the source it shows.
 	const typed = useFamily(closed === undefined ? block.source : source);
 	const family = typed?.family;
@@ -567,21 +614,21 @@ function Mode({
 	// The sources the notes on the diagram count their lines in, as Mermaid reads them: the one drawn,
 	// which the person's own count in, and each round's that has notes sent on it.
 	const drawnSource = settled?.good ?? source;
-	const noted = useMemo(() => notedSources(ask, BLOCK), [ask]);
+	const noted = useMemo(() => notedSources(ask, number), [ask, number]);
 	const readings = useReadings(useMemo(() => [drawnSource, ...noted], [drawnSource, noted]));
 
 	const readingFor = (note: {
 		readonly draft: boolean;
 		readonly round: number;
 	}): Reading | undefined =>
-		readings.get(note.draft ? drawnSource : (linedSource(ask, note.round, BLOCK) ?? drawnSource));
+		readings.get(note.draft ? drawnSource : (linedSource(ask, note.round, number) ?? drawnSource));
 
 	const notes = useCommenting(ask, {
 		commenting,
 		layout: DIAGRAM_LAYOUT,
 		closed: closed !== undefined,
 		diagram: {
-			block: BLOCK,
+			block: number,
 			placeWords: (comment: Placed) => {
 				const on = shownOn(comment.on);
 
@@ -593,7 +640,7 @@ function Mode({
 	});
 
 	// The person's notes on the diagram's lines, kept on their parts as the working source changes.
-	useCarriedNotes(working, notes.draft, BLOCK);
+	useCarriedNotes(working, notes.draft, number);
 
 	const [tool, setTool] = useState<Tool>("select");
 
@@ -689,7 +736,7 @@ function Mode({
 	const panelSource = working?.source() ?? source;
 
 	const linePins = pinned.flatMap((pin): Array<LinePin> =>
-		pin.on.lines !== undefined && (pin.draft || linedSource(ask, pin.round, BLOCK) === panelSource)
+		pin.on.lines !== undefined && (pin.draft || linedSource(ask, pin.round, number) === panelSource)
 			? [{ id: pin.id, number: pin.number, mine: pin.mine, line: pin.on.lines.start }]
 			: [],
 	);
@@ -716,13 +763,13 @@ function Mode({
 		setFolded(false);
 
 		if (byId(part)) {
-			diagramNotes.begin({ block: BLOCK, region: part.id });
+			diagramNotes.begin({ block: number, region: part.id });
 
 			return;
 		}
 
 		void readingOf(working?.source() ?? source).then((reading) => {
-			const on = reading === null ? undefined : anchorOn(BLOCK, part, reading.map);
+			const on = reading === null ? undefined : anchorOn(number, part, reading.map);
 
 			if (on !== undefined) {
 				diagramNotes.begin(on, part);
@@ -737,7 +784,7 @@ function Mode({
 		}
 
 		setFolded(false);
-		const on = { block: BLOCK, lines: { start: lines.start, end: lines.end } };
+		const on = { block: number, lines: { start: lines.start, end: lines.end } };
 
 		void readingOf(working?.source() ?? source).then((reading) => {
 			const row = reading?.map.statements
@@ -770,13 +817,14 @@ function Mode({
 	}, []);
 
 	// The room the card, the dock, the rail and an open source panel leave the drawing, 12 clear of
-	// each (spec §7.1). A phone's source sheet covers the dock.
+	// each and of the list's edge, where the stage starts (spec §7.1): the rail is 72 wide at the
+	// stage's right edge. A phone's source sheet covers the dock.
 	const insets: Insets = wide
 		? {
 				top: 24 + cardSize.height + 12,
-				right: 84 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
+				right: 72 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
 				bottom: (dockSize.height === 0 ? 0 : 28 + dockSize.height) + 12,
-				left: 24,
+				left: 12,
 			}
 		: {
 				// Under the phone's bar (44) and the card.
@@ -880,14 +928,18 @@ function Mode({
 				canvasControls.current?.ungroup();
 				break;
 			case "escape":
+				// What Esc leaves, the first it finds: what the canvas is in the middle of, a tool for
+				// Select, the selection; with none of them, the review Edit opened this from.
 				if (canvasControls.current?.escape() === true) {
 					break;
 				}
 
-				if (tool === "select") {
+				if (tool !== "select") {
+					setTool("select");
+				} else if (selected.length > 0) {
 					setSelected([]);
 				} else {
-					setTool("select");
+					onBack?.();
 				}
 
 				break;
@@ -898,12 +950,30 @@ function Mode({
 
 	const dock =
 		closed !== undefined ? null : live ? (
-			<ReviewDock ask={ask} onReplied={onReplied} {...notes.dock} />
+			<ReviewDock
+				ask={ask}
+				onReplied={onReplied}
+				{...notes.dock}
+				placeholder={`Tell ${agentOf(ask, me)} what to change`}
+			/>
 		) : (
 			(waitingDock ?? null)
 		);
 
 	const fold = <FoldButton folded={folded} onToggle={() => setFolded(!folded)} />;
+
+	// The way back to the review Edit opened this from, at the card's top left.
+	const back =
+		onBack === undefined ? null : (
+			<button
+				type="button"
+				onClick={onBack}
+				className="-ml-2 flex h-8 w-fit shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:bg-(--loopback-row-on,#ffffff17) hover:text-kumo-default md:mb-1.5"
+			>
+				<ArrowLeft size={16} aria-hidden />
+				Back to the review
+			</button>
+		);
 
 	// A phone's fold is at the header's right, as d5 draws it; a wide screen's beside the title, so
 	// the header keeps Snooze and Share on its line in a card 600 wide.
@@ -1133,18 +1203,23 @@ function Mode({
 	if (wide) {
 		return inRoom(
 			<CommentingLayer notes={notes}>
-				<div className="relative flex min-h-0 flex-1">
+				{/*
+				 * The stage: everything right of the list, from its edge to 12 from the window's right, as
+				 * the inbox's canvas gives it (`inbox.tsx`, `[data-stage]`).
+				 */}
+				<div data-stage="" className="relative flex min-h-0 flex-1">
 					{staged}
 					{/*
-					 * 24 from the list's edge, past the canvas's 16 between them, and 24 from the top; 24
-					 * short of the source panel where it is open, else of the rail.
+					 * 24 from the list's edge and from the top; 24 short of the source panel where it is
+					 * open, else of the rail: 512 beside the panel at 1440, as d1 draws it.
 					 */}
 					<article
 						ref={card}
-						className={`surface-card absolute top-6 left-2 z-10 flex max-h-[40dvh] flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
-							sourceOpen ? "w-[min(600px,calc(100%_-_488px))]" : "w-[min(600px,calc(100%_-_116px))]"
+						className={`surface-card absolute top-6 left-6 z-10 flex max-h-[40dvh] flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
+							sourceOpen ? "w-[min(600px,calc(100%_-_504px))]" : "w-[min(600px,calc(100%_-_132px))]"
 						}`}
 					>
+						{back}
 						{header}
 						{title}
 						{opened}
@@ -1171,7 +1246,7 @@ function Mode({
 					</div>
 					{dock === null ? null : (
 						// Centred from the list's edge to 12 short of the rail, 24 in from each side: 820 at most.
-						<div className="pointer-events-none absolute right-[84px] bottom-7 -left-4 z-10 flex justify-center px-6">
+						<div className="pointer-events-none absolute right-[84px] bottom-7 left-0 z-10 flex justify-center px-6">
 							<div ref={docked} className="pointer-events-auto w-full max-w-[820px]">
 								{dock}
 							</div>
@@ -1194,7 +1269,7 @@ function Mode({
 									<SharedWith ask={ask} />
 								) : (
 									<>
-										<Avatars seen={seen} />
+										<Avatars seen={seen} bare />
 										<SnoozeButton ask={ask} />
 										<ShareButton ask={ask} />
 									</>
@@ -1206,6 +1281,7 @@ function Mode({
 						ref={card}
 						className="surface-card pointer-events-auto mx-3 flex max-h-[50dvh] shrink-0 flex-col overflow-y-auto px-4 pt-3 pb-4"
 					>
+						{back}
 						{header}
 						{title}
 						{opened}

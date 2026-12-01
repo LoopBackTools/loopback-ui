@@ -1,5 +1,5 @@
 import { Banner, Button } from "@cloudflare/kumo";
-import type { Ask } from "@loopbacktools/client";
+import type { Ask, ReviewAsk } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import {
@@ -630,6 +630,28 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 	);
 }
 
+/**
+ * A review of more than one diagram, drawn as a review, each Mermaid diagram in it with Edit on its
+ * figure: Edit opens diagram mode on that diagram, and Back to the review, or Esc with nothing
+ * selected, comes back (spec §7.1). Both are the review's, its dock, draft and notes alike. A new turn
+ * draws the review afresh, as every view is.
+ */
+function Reviewed({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
+	const [editing, setEditing] = useState<number | null>(null);
+	const block = editing === null ? undefined : ask.prompt.content[editing - 1];
+
+	return editing !== null && block?.type === "diagram" && block.syntax === "mermaid" ? (
+		<DiagramReviewView
+			ask={ask}
+			onReplied={onReplied}
+			block={editing}
+			onBack={() => setEditing(null)}
+		/>
+	) : (
+		<ReviewView ask={ask} onReplied={onReplied} onEdit={setEditing} />
+	);
+}
+
 /** The ask's view for this turn (`ByKind`). */
 function Turn({
 	ask,
@@ -660,7 +682,7 @@ function Turn({
 			return isDiagramReview(ask) ? (
 				<DiagramReviewView key={turn} ask={ask} onReplied={onReplied} />
 			) : (
-				<ReviewView key={turn} ask={ask} onReplied={onReplied} />
+				<Reviewed key={turn} ask={ask} onReplied={onReplied} />
 			);
 		case "action":
 			return <ActionView key={turn} ask={ask} onReplied={onReplied} />;

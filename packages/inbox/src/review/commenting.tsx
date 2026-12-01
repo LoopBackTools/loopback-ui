@@ -559,6 +559,8 @@ export interface BlockDrawn {
 	readonly plan?: { readonly title: string } | undefined;
 	/** Whether a Mermaid diagram has Source on its figure, opening its source read only: an update's. */
 	readonly withSource?: boolean;
+	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: a review's. */
+	readonly onEdit?: (() => void) | undefined;
 }
 
 /** What draws the comments on words of a part under the passages they are on. */
@@ -1119,6 +1121,7 @@ export const useCommenting = (
 						hooks={hooks}
 						plan={drawn?.plan}
 						withSource={drawn?.withSource === true}
+						onEdit={drawn?.onEdit}
 					/>
 				)}
 				{commenting && block.type === "video" ? (

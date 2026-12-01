@@ -262,14 +262,22 @@ export function Avatar({
 	);
 }
 
-/** The agent, beside what it wrote on a comment: a terminal's prompt on a quiet circle, as B6C-0 draws it. */
-export function AgentAvatar() {
+/**
+ * The agent, beside what it wrote on a comment: a terminal's prompt on a quiet circle, as B6C-0 draws
+ * it. Among who is in a diagram's room (`inRoom`), on its own purple with the prompt dark, as d3 and
+ * d5 draw it beside the people's tones: the agent has no tone of its own.
+ */
+export function AgentAvatar({ inRoom = false }: { readonly inRoom?: boolean }) {
 	return (
 		<span
 			aria-hidden
-			className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--loopback-avatar-agent,var(--color-kumo-tint))"
+			className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
+				inRoom
+					? "bg-(--loopback-avatar-agent-room,#b195f8) text-(--loopback-avatar-agent-room-text,#0a0a0a)"
+					: "bg-(--loopback-avatar-agent,var(--color-kumo-tint)) text-kumo-strong"
+			}`}
 		>
-			<svg width="14" height="14" viewBox="0 0 24 24" className="text-kumo-strong">
+			<svg width="14" height="14" viewBox="0 0 24 24">
 				<path
 					d="m5 8 4 4-4 4M12 17h7"
 					fill="none"

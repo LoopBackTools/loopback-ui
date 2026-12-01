@@ -207,7 +207,8 @@ describe("a box", () => {
 
 		const listed = within(list());
 		expect(listed.getByText("1")).toBeVisible();
-		expect(listed.getByText("Ada Lovelace")).toBeVisible();
+		// The person's own, as d1 and d2 name it.
+		expect(listed.getByText("You")).toBeVisible();
 		expect(listed.getByText("on the box Alert on-call")).toBeVisible();
 		expect(listed.getByRole("button", { name: "Edit" })).toBeVisible();
 		expect(listed.getByRole("button", { name: "Delete" })).toBeVisible();

@@ -9,25 +9,34 @@ import {
 	problem,
 } from "@loopbacktools/client";
 import type {
+	Actor,
 	Ask,
 	AskPage,
 	AskRef,
 	Audience,
+	Change,
+	ClientFrame,
+	Edited,
 	Entry,
 	Group,
 	InboxState,
 	List,
+	Peer,
 	Position,
 	ReplyBody,
+	RoomConnection,
+	RoomOptions,
 	RoomState,
+	ServerFrame,
+	SourceAt,
 } from "@loopbacktools/client";
 import { askPosition } from "@loopbacktools/contract";
 import { needsMe } from "@loopbacktools/inbox";
 import type { InboxClient } from "@loopbacktools/inbox";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Types } from "effect";
-import { ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
-import type { Fixtures } from "./fixtures.ts";
+import { changeOf, ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
+import type { Fixtures, RoomScript } from "./fixtures.ts";
 
 /** How long a sign-in counts as recent, for a change that needs one: changing who may answer an ask. */
 const FRESH = 10 * 60_000;
@@ -150,6 +159,325 @@ const ranked = (
 	);
 };
 
+/** How long the playground's room takes to admit the tab, as a socket's round trip would. */
+const ROOM_ADMITS = 150;
+
+/** A diagram's document as the room holds it: its source, its rev, and every edit it ordered. */
+interface RoomDocument {
+	source: string;
+	rev: number;
+	readonly log: Array<Edited>;
+}
+
+/** Applies the room's changes to a source: offsets into the source before them, last first. */
+const applied = (source: string, changes: ReadonlyArray<Change>): string =>
+	changes
+		.toSorted((a, b) => b.from - a.from)
+		.reduce((text, { from, to, insert }) => text.slice(0, from) + insert + text.slice(to), source);
+
+/** Where a document is, as the room keys it: a block of a version. */
+const keyOf = (at: Pick<SourceAt, "block" | "version">): string => `${at.version}:${at.block}`;
+
+/** The agent in every diagram's room: waiting on the person, with no tone of its own and no edits. */
+const AGENT: Peer = {
+	id: "agent-claude-code",
+	name: "Claude Code",
+	kind: "agent",
+	tone: 0,
+	canEdit: false,
+	clients: [],
+};
+
+/**
+ * A thread's room as the playground holds it, for every ask: it admits the person, orders their
+ * edits as the room would (refusing one made on an earlier rev, which the tab makes again), and keeps
+ * every edit it ordered, so a tab that joins later, or again, is caught up from where it is. Where the
+ * fixtures give the ask a `RoomScript`, the room has those people in it, plays the edits made before
+ * the person came the first time a diagram of it is opened, and has them point where the script says.
+ */
+const playgroundRoom = (
+	askOf: (ref: AskRef) => Ask | undefined,
+	script: RoomScript | undefined,
+) => {
+	const documents = new Map<string, RoomDocument>();
+	let played = false;
+	let connections = 0;
+
+	/** The room's document for a block of a version of the ask, as the agent sent it at first. */
+	const documentOf = (ref: AskRef, at: Pick<SourceAt, "block" | "version">) => {
+		const held = documents.get(keyOf(at));
+
+		if (held !== undefined) {
+			return held;
+		}
+
+		const ask = askOf(ref);
+
+		const block =
+			ask?.kind === "review" && ask.version === at.version
+				? ask.prompt.content[at.block - 1]
+				: undefined;
+
+		if (block?.type !== "diagram" || block.syntax !== "mermaid") {
+			return undefined;
+		}
+
+		const made: RoomDocument = { source: block.source, rev: 0, log: [] };
+
+		documents.set(keyOf(at), made);
+
+		return made;
+	};
+
+	/** An edit the room orders: applied to its document, kept, and given to every connection. */
+	const order = (
+		document: RoomDocument,
+		at: Pick<SourceAt, "block" | "version">,
+		edit: {
+			readonly changes: ReadonlyArray<Change>;
+			readonly says: string;
+			readonly by: string;
+			readonly client: string;
+		},
+	): Edited => {
+		document.source = applied(document.source, edit.changes);
+		document.rev += 1;
+
+		const frame: Edited = {
+			v: 1,
+			t: "edited",
+			at: { block: at.block, version: at.version, rev: document.rev },
+			changes: [...edit.changes],
+			says: edit.says,
+			by: edit.by,
+			client: edit.client,
+		};
+
+		document.log.push(frame);
+
+		return frame;
+	};
+
+	/** The script's edits, played once, the first time a tab names a document of the version shown. */
+	const play = (ref: AskRef, version: number) => {
+		if (played || script === undefined) {
+			return;
+		}
+
+		played = true;
+
+		for (const edit of script.edits) {
+			const at = { block: edit.block ?? 1, version };
+			const document = documentOf(ref, at);
+
+			if (document === undefined) {
+				continue;
+			}
+
+			const changes = edit.changes.flatMap((each) => {
+				const change = changeOf(document.source, each);
+
+				return change === undefined ? [] : [change];
+			});
+
+			order(document, at, {
+				changes,
+				says: edit.says,
+				by: edit.by.id,
+				// The person's own edits were made in another of their tabs.
+				client: edit.by.id === ME.id ? "playground-earlier-tab" : `playground-${edit.by.id}`,
+			});
+		}
+	};
+
+	/** Who is in the room: the person on `client`, the script's people, and the agent. */
+	const peersOn = (client: string): ReadonlyArray<Peer> => [
+		{ id: ME.id, name: ME.name, kind: "person", tone: 1, canEdit: true, clients: [client] },
+		...(script?.people ?? []).map((person: Actor, index): Peer => ({
+			id: person.id,
+			name: person.name ?? person.id,
+			kind: "person",
+			// Sam is blue, as the boards draw him: the first slot no one else holds.
+			tone: index === 0 ? 0 : index + 1,
+			canEdit: true,
+			clients: [`playground-${person.id}`],
+		})),
+		AGENT,
+	];
+
+	/** Where the script's people point, and what they have selected, at the document's rev now. */
+	const pointing = (ref: AskRef, version: number): ReadonlyArray<ServerFrame> =>
+		(script?.pointers ?? []).flatMap((pointer): Array<ServerFrame> => {
+			const at = { block: pointer.block ?? 1, version };
+			const document = documentOf(ref, at);
+
+			if (document === undefined) {
+				return [];
+			}
+
+			const where = { ...at, rev: document.rev };
+			const from = { by: pointer.by.id, client: `playground-${pointer.by.id}` };
+			const place = pointer.at;
+
+			return [
+				"over" in place
+					? {
+							v: 1,
+							t: "pointer",
+							at: where,
+							over: { target: place.over, x: place.x, y: place.y },
+							...from,
+						}
+					: { v: 1, t: "pointer", at: where, x: place.x, y: place.y, ...from },
+				...(pointer.selected === undefined
+					? []
+					: [
+							{
+								v: 1 as const,
+								t: "select" as const,
+								at: where,
+								targets: [...pointer.selected],
+								...from,
+							},
+						]),
+			];
+		});
+
+	return (thread: AskRef, { revs }: RoomOptions): RoomConnection => {
+		const hearing = new Set<(frame: ServerFrame) => void>();
+		const watching = new Set<(state: RoomState) => void>();
+		let state: RoomState = { status: "connecting" };
+		let admitted: string | undefined;
+		connections += 1;
+		const client = `playground-tab-${connections}`;
+
+		const become = (next: RoomState) => {
+			if (state.status === "ended") {
+				return;
+			}
+
+			state = next;
+
+			for (const watch of watching) {
+				watch(next);
+			}
+		};
+
+		const hear = (frame: ServerFrame) => {
+			for (const each of hearing) {
+				each(frame);
+			}
+		};
+
+		/**
+		 * Catches each document a hello names up to the room: the script's edits played first, the
+		 * first time; then every edit the room ordered past the rev the tab holds; then where the
+		 * script's people point.
+		 */
+		const catchUp = (docs: ReadonlyArray<{ readonly at: SourceAt }>) => {
+			for (const { at } of docs) {
+				play(thread, at.version);
+				const document = documentOf(thread, at);
+
+				for (const frame of document?.log ?? []) {
+					if (frame.at.rev > at.rev) {
+						hear(frame);
+					}
+				}
+			}
+
+			for (const version of new Set(docs.map(({ at }) => at.version))) {
+				for (const frame of pointing(thread, version)) {
+					hear(frame);
+				}
+			}
+		};
+
+		const admit = () => {
+			if (state.status === "ended") {
+				return;
+			}
+
+			admitted = client;
+			const docs = revs();
+			become({ status: "open" });
+			hear({ v: 1, t: "admitted", client, you: ME.id, peers: peersOn(client) });
+			catchUp(docs);
+		};
+
+		const take = (frame: ClientFrame) => {
+			switch (frame.t) {
+				case "hello":
+					catchUp(frame.docs);
+					break;
+				case "edit": {
+					const document = documentOf(thread, frame.at);
+
+					if (document === undefined) {
+						hear({ v: 1, t: "refused", at: frame.at, reason: "invalid" });
+					} else if (frame.at.rev === document.rev) {
+						hear(order(document, frame.at, { ...frame, by: ME.id, client }));
+					} else {
+						hear({ v: 1, t: "refused", at: frame.at, reason: "behind", rev: document.rev });
+					}
+
+					break;
+				}
+
+				// The person's pointer and selection reach no one else here.
+				case "pointer":
+				case "select":
+					break;
+			}
+		};
+
+		setTimeout(admit, ROOM_ADMITS);
+
+		return {
+			client: () => admitted,
+			you: () => (admitted === undefined ? undefined : ME.id),
+			peers: () => (admitted === undefined ? [] : peersOn(client)),
+			state: () => state,
+			on: (t, fn) => {
+				const each = (frame: ServerFrame) => {
+					if (frame.t === t) {
+						// SAFETY: a frame of type `t` is the frame `fn` takes, as the client's own `on` hands it on.
+						// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the union narrows by `t` only where `t` is a literal, which it isn't here
+						fn(frame as Extract<ServerFrame, { t: typeof t }>);
+					}
+				};
+
+				hearing.add(each);
+
+				return () => {
+					hearing.delete(each);
+				};
+			},
+			onState: (fn) => {
+				watching.add(fn);
+
+				return () => {
+					watching.delete(fn);
+				};
+			},
+			send: (frame) => {
+				// Taken a moment later, as a socket would carry it: never inside the sender's own call.
+				if (admitted !== undefined) {
+					queueMicrotask(() => {
+						if (state.status === "open") {
+							take(frame);
+						}
+					});
+				}
+			},
+			close: () => {
+				admitted = undefined;
+				become({ status: "ended", reason: "closed" });
+			},
+		};
+	};
+};
+
 /** A playground's client, and what the page asks of it beside a client's own. */
 export interface Playground {
 	readonly client: InboxClient;
@@ -211,9 +539,18 @@ export const playgroundClient = (
 	fixtures: () => Fixtures = teamFixtures,
 	files: Readonly<Record<string, string>> = {},
 ): Playground => {
-	const { open, recent, people = [ME], groups: listed = [] } = fixtures();
+	const {
+		open,
+		recent,
+		people = [ME],
+		groups: listed = [],
+		rooms: scripts = new Map<string, RoomScript>(),
+	} = fixtures();
+
 	/** Every ask, archived ones too, by its owner and id: what `ask` and search read. */
 	const asks = new Map<string, Ask>([...open, ...recent].map((ask) => [askKey(ask), ask]));
+	/** Each thread's room, by its ask's key, made as its first part opens it. */
+	const rooms = new Map<string, ReturnType<typeof playgroundRoom>>();
 
 	/** Whose asks are paused, and until when, as `pause` last said. */
 	let paused: InboxState["paused"] = new Map();
@@ -588,21 +925,17 @@ export const playgroundClient = (
 			});
 		},
 		agentSignIn: Effect.succeed("token"),
-		// The playground holds no rooms: a thread's room never admits it, as one out of reach, so a
-		// diagram is edited in the tab alone. One that refused it would leave every diagram read only.
-		room: () => {
-			const waiting: RoomState = { status: "connecting" };
+		// Each thread's room, held in memory: the person's edits ordered, and the script's people in it.
+		room: (thread, options) => {
+			const key = askKey(thread);
+			let held = rooms.get(key);
 
-			return {
-				client: () => undefined,
-				you: () => undefined,
-				peers: () => [],
-				state: () => waiting,
-				on: () => () => undefined,
-				onState: () => () => undefined,
-				send: () => undefined,
-				close: () => undefined,
-			};
+			if (held === undefined) {
+				held = playgroundRoom((ref) => asks.get(askKey(ref)), scripts.get(thread.id));
+				rooms.set(key, held);
+			}
+
+			return held(thread, options);
 		},
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(state),

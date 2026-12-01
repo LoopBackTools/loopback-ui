@@ -175,9 +175,10 @@ function Face({ name, style }: { readonly name: string; readonly style: CSSPrope
 
 /**
  * Who is in the room (spec §11.6, d3, d5), while another person is: the person first in white, then
- * each other person in their tone, then each agent with its glyph, named as the room names it.
+ * each other person in their tone, then each agent with its glyph, named as the room names it. On the
+ * stage they sit in a pill of the dock's surface (d3); in a phone's bar, on the bar itself (`bare`, d5).
  */
-export function Avatars({ seen }: { readonly seen: Seen }) {
+export function Avatars({ seen, bare = false }: { readonly seen: Seen; readonly bare?: boolean }) {
 	if (!present(seen)) {
 		return null;
 	}
@@ -212,7 +213,7 @@ export function Avatars({ seen }: { readonly seen: Seen }) {
 			peer,
 			face: (
 				<span role="img" aria-label={peer.name} title={peer.name} className="flex rounded-full">
-					<AgentAvatar />
+					<AgentAvatar inRoom />
 				</span>
 			),
 		})),
@@ -221,7 +222,11 @@ export function Avatars({ seen }: { readonly seen: Seen }) {
 	return (
 		<ul
 			aria-label="Who is here"
-			className="flex items-center rounded-xl border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#1c1d22) px-2 py-1.5"
+			className={`flex items-center ${
+				bare
+					? "px-1"
+					: "rounded-xl border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#1c1d22) px-2 py-1.5"
+			}`}
 		>
 			{faces.map(({ peer, face }, index) => (
 				<li key={peer.id} className={index === 0 ? "flex" : "-ml-1.5 flex"}>
@@ -611,7 +616,8 @@ const layOut = (root: HTMLElement, layer: HTMLElement, seen: Seen): Laid => {
  * or a chart's over the part under it, at a fraction of its box; the canvas's own in canvas pixels,
  * from the canvas), and gone as the pointer leaves it. Over a stage whose parts carry their targets,
  * the others' cursors and selections are drawn in a layer of their own, measured off the page again
- * as the stage scrolls.
+ * as the stage scrolls, and as what it draws changes under them: an edit that moves a bar or a row
+ * moves the ring and the cursor on it with it.
  */
 export function PresenceStage({
 	family,
@@ -627,6 +633,41 @@ export function PresenceStage({
 	const [laid, setLaid] = useState<Laid>(NOTHING_LAID);
 	const [scrolled, setScrolled] = useState(0);
 	const drawsOwn = family === "canvas" || family === undefined;
+
+	// What the stage draws, changed under the layer, while others are shown on it: measured again a
+	// frame later, once it is laid out.
+	const shown = seen.shown;
+
+	useEffect(() => {
+		const element = root.current;
+
+		if (drawsOwn || !shown || element === null) {
+			return undefined;
+		}
+
+		let frame = 0;
+
+		const observer = new MutationObserver((records) => {
+			if (records.every((record) => layer.current?.contains(record.target) === true)) {
+				return;
+			}
+
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => setScrolled((was) => was + 1));
+		});
+
+		observer.observe(element, {
+			subtree: true,
+			childList: true,
+			attributes: true,
+			characterData: true,
+		});
+
+		return () => {
+			observer.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	}, [drawsOwn, shown]);
 
 	// The pointer, as the person moves it over the stage and off it.
 	useEffect(() => {

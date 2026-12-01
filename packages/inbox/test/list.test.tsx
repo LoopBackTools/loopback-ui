@@ -57,6 +57,34 @@ describe("a row's headline", () => {
 	});
 });
 
+/** A review of `content`, open and waiting on no one. */
+const review = (id: string, content: ReviewAsk["prompt"]["content"]): ReviewAsk => ({
+	kind: "review",
+	plan: false,
+	prompt: { title: `Review ${id}`, content },
+	id,
+	status: "awaiting_human",
+	version: 1,
+	waiting: false,
+	project: "loopback",
+	owner: "person-1",
+	...stamped("person-1"),
+	thread: [],
+	createdAt: "2026-10-28T10:00:00.000Z",
+	updatedAt: "2026-10-28T10:00:00.000Z",
+});
+
+/** The list's row for an ask, by its title. */
+const rowOf = (id: string) => {
+	const row = screen.getByText(`Review ${id}`).closest("a");
+
+	if (row === null) {
+		throw new Error(`No row for ${id}.`);
+	}
+
+	return row;
+};
+
 /** A Phosphor icon's path, as it draws in the weight given. */
 const pathOf = (icon: ReturnType<typeof render>) =>
 	icon.container.querySelector("svg path:last-of-type")?.getAttribute("d");
@@ -77,6 +105,35 @@ describe("the ask list", () => {
 		const dots = pathOf(render(<ChatCircleDots weight="duotone" />));
 		expect(closed?.querySelector("path:last-of-type")?.getAttribute("d")).toBe(circle);
 		expect(open?.querySelector("path:last-of-type")?.getAttribute("d")).toBe(dots);
+	});
+
+	it("draws a review whose only block is a Mermaid diagram with the board's flow glyph, any other with the eye", () => {
+		const flow = { type: "diagram", syntax: "mermaid", source: "flowchart LR\n  a --> b" } as const;
+		const words = { type: "markdown", text: "Why the queue." } as const;
+
+		render(
+			<List
+				inbox={inbox(
+					[
+						review("diagram", [flow]),
+						review("diagram-and-words", [words, flow]),
+						review("dot", [{ type: "diagram", syntax: "dot", source: "digraph { a -> b }" }]),
+						review("words", [words]),
+					],
+					[],
+				)}
+				selected={null}
+			/>,
+			{ wrapper: Host },
+		);
+
+		expect(within(rowOf("diagram")).getByRole("img", { name: "Diagram" })).toBeVisible();
+		expect(within(rowOf("diagram")).queryByLabelText("Review")).toBeNull();
+
+		for (const id of ["diagram-and-words", "dot", "words"]) {
+			expect(within(rowOf(id)).getByLabelText("Review")).toBeVisible();
+			expect(within(rowOf(id)).queryByRole("img", { name: "Diagram" })).toBeNull();
+		}
 	});
 
 	it("keeps answered asks folded away until asked for", async () => {
