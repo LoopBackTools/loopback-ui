@@ -1377,7 +1377,7 @@ describe("connecting an agent", () => {
 		open(deployment({ agents: "oauth" }).options, "/w/acme/connect");
 		expect(
 			await toCopy(
-				`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
+				`claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=${location.origin}/mcp`,
 			),
 		).toBeInTheDocument();
 		expect(
@@ -1394,7 +1394,7 @@ describe("connecting an agent", () => {
 		const edge = "https://app.loopback.tools";
 		open(deployment({ agents: "oauth", edge }).options, "/w/acme/connect");
 		expect(
-			await toCopy("claude plugin install loopback --marketplace LoopBackTools/loopback"),
+			await toCopy("claude plugin install loopback --marketplace LoopBackTools/claude-plugin"),
 		).toBeInTheDocument();
 		expect(document.body.textContent).not.toContain("mcp_url");
 	});
@@ -1424,7 +1424,7 @@ describe("connecting an agent", () => {
 		const [first] = await screen.findAllByRole("button", { name: "Copy" });
 		await user.click(first!);
 		expect(await navigator.clipboard.readText()).toBe(
-			`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${location.origin}/mcp`,
+			`claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=${location.origin}/mcp`,
 		);
 		expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 	});
@@ -1443,8 +1443,8 @@ describe("connecting an agent", () => {
 			'--header "Authorization: Bearer $LOOPBACK_TOKEN"',
 		]);
 		expect(
-			commandParts("claude plugin install loopback --marketplace LoopBackTools/loopback"),
-		).toEqual(["claude plugin install loopback", "--marketplace LoopBackTools/loopback"]);
+			commandParts("claude plugin install loopback --marketplace LoopBackTools/claude-plugin"),
+		).toEqual(["claude plugin install loopback", "--marketplace LoopBackTools/claude-plugin"]);
 	});
 
 	it.each(["oauth", "token"] as const)(
@@ -1455,7 +1455,7 @@ describe("connecting an agent", () => {
 			expect(
 				await toCopy(
 					agents === "oauth"
-						? `claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${edge}/mcp`
+						? `claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=${edge}/mcp`
 						: `claude mcp add --scope user --transport http loopback ${edge}/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
 				),
 			).toBeInTheDocument();
