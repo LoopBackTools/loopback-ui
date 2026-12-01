@@ -3,7 +3,7 @@ import type { EdgeProps } from "@xyflow/react";
 import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
 import { ARROW_GREY, SELECTED_WHITE } from "./flow.ts";
-import { PartChrome } from "./toolbar.tsx";
+import { ArrowPins, PartChrome } from "./toolbar.tsx";
 
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
 const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
@@ -93,7 +93,11 @@ export function ArrowView({
 						}}
 					>
 						{label}
+						{data === undefined ? null : <ArrowPins part={data.part} />}
 					</span>
+				)}
+				{data === undefined || label !== undefined ? null : (
+					<ArrowPins part={data.part} at={{ x: labelX, y: labelY }} />
 				)}
 				{data === undefined ? null : (
 					<PartChrome id={id} part={data.part} arrow={{ x: labelX, y: labelY }} />

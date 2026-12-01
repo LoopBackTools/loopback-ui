@@ -42,6 +42,8 @@ import type {
 	RefObject,
 } from "react";
 import { read } from "../mermaid.ts";
+import { PinsProvider } from "../pins.tsx";
+import type { PartPin } from "../pins.tsx";
 import type { CanvasModel, Side } from "../model.ts";
 import { groupId, newBoxId } from "../patch.ts";
 import { movePositions } from "../positions.ts";
@@ -336,6 +338,10 @@ export interface CanvasProps {
 	readonly onTool?: ((tool: Tool) => void) | undefined;
 	/** Opens the composer for a note on a part; without it, the toolbars have no Comment. */
 	readonly onComment?: ((part: Part) => void) | undefined;
+	/** The notes' pins: a box's at its top right, an arrow's by its label (d1). */
+	readonly pins?: ReadonlyArray<PartPin>;
+	/** A pin pressed: its note shown. */
+	readonly onPin?: (id: string) => void;
 	/** Whether the editor opens as a sheet, a phone's, rather than a popover. */
 	readonly phone?: boolean;
 }
@@ -370,10 +376,14 @@ export interface WorkingEdits {
 export function Canvas(props: CanvasProps) {
 	return (
 		<ReactFlowProvider>
-			<Flow {...props} />
+			<PinsProvider pins={props.pins ?? NO_PINS} onPress={props.onPin}>
+				<Flow {...props} />
+			</PinsProvider>
 		</ReactFlowProvider>
 	);
 }
+
+const NO_PINS: ReadonlyArray<PartPin> = [];
 
 /** The editor the canvas has open: on a part, or on a box or a group not made yet. */
 type Open =

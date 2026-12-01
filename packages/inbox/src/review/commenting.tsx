@@ -17,7 +17,10 @@ import { editsWords } from "../asks.ts";
 import { BlockView } from "../content.tsx";
 import type { BlockHooks } from "../content.tsx";
 import { AskRoom, useRailWhile } from "../context.tsx";
-import { useReplaced } from "../diagram/working.ts";
+import { sourceKey } from "../diagram/notes.ts";
+import type { Pin as PartsPin } from "../diagram/pins.tsx";
+import type { Part } from "../diagram/statements.ts";
+import { useReplaced, workingSourceOf } from "../diagram/working.ts";
 import type { DockAside } from "../dock.tsx";
 import { usePageDraft } from "../drafts.ts";
 import { isJsonObject, isNumber, isString } from "../guards.ts";
@@ -34,6 +37,7 @@ import {
 	CommentsSheet,
 	commentsOf,
 	countsOf,
+	isDraft,
 	numbered,
 	pinsOf,
 	ResolvedFold,
@@ -41,7 +45,7 @@ import {
 } from "./comments.tsx";
 import type { Counts, Placed } from "./comments.tsx";
 import { useReviewDraft } from "./draft.ts";
-import type { ReviewDrafting } from "./draft.ts";
+import type { Held, ReviewDrafting } from "./draft.ts";
 import {
 	ComposingContext,
 	DroppedNotice,
@@ -51,7 +55,7 @@ import {
 	useReviewLayout,
 } from "./notes.tsx";
 import type { Composing, Layouts } from "./notes.tsx";
-import { contentOf, isSaid, onProblem, placeKey, shownOn } from "./place.ts";
+import { blockNumber, contentOf, isSaid, onProblem, placeKey, shownOn } from "./place.ts";
 import type { NotedAsk, On } from "./place.ts";
 
 /**
@@ -100,6 +104,9 @@ const momentsStore = () => {
  * scroll under the inbox.
  */
 const KEYBOARD = "sr-only top-0 left-0 focus:not-sr-only";
+
+/** How long a note a pin was pressed for stays ringed in the card. */
+const RING_MS = 2000;
 
 /** A quiet move on a block, in words: "Comment at 0:42" under a video. */
 const BLOCK_MOVE =
@@ -491,6 +498,51 @@ export interface CommentingSetup {
 	 * their sheet.
 	 */
 	readonly closed: boolean;
+	/**
+	 * Diagram mode's diagram (`kinds/diagram.tsx`), the `block`th: its notes are listed in the card,
+	 * numbered and pinned on what each is on (`Commenting["diagram"]`), and every card of a note on it
+	 * says where on it it is, in `placeWords`' words ("on the box Alert on-call").
+	 */
+	readonly diagram?: {
+		readonly block: number;
+		readonly placeWords: (comment: Placed) => string;
+	};
+}
+
+/** A note's pin on the diagram, and the anchor it is on, for the family it is drawn on to place. */
+export interface DiagramPin extends PartsPin {
+	readonly on: Anchor;
+	/** The round the note was made on: its lines are counted in that round's source. */
+	readonly round: number;
+	/** Whether it is the person's draft, its lines counted in the working source. */
+	readonly draft: boolean;
+}
+
+/**
+ * Diagram mode's notes on its diagram (spec §7.3, d1, d2): the list it draws in the card under the
+ * summary, the pins its parts and its source's lines draw, and the ways to begin a note and to show
+ * one.
+ */
+export interface DiagramNotes {
+	/**
+	 * The notes on the diagram that sit on it, in the order it reads, each numbered where it has a pin,
+	 * with who wrote it, where it is, its moves and its words; the composer among them while one is
+	 * written; why a part took no note; and for the keyboard, "Comment on the diagram", shown only while
+	 * it has focus. On a phone, only a new note while it is written: the sheet holds the rest.
+	 */
+	readonly list: ReactNode;
+	/** Each open note's pin on a part or on lines, numbered in the list's order. */
+	readonly pins: ReadonlyArray<DiagramPin>;
+	/**
+	 * Opens the composer for a note on `on`, once the diagram can take it there; else says why. `part`
+	 * is the arrow, row, task or chart row whose statement's lines `on` is: the note holds it, and its
+	 * lines follow it (`useCarriedNotes`).
+	 */
+	readonly begin: (on: Anchor, part?: Part) => void;
+	/** A pick of a source's line by its number: a new note on it, or with Shift, the open one run on to it. */
+	readonly onLine: (line: number, extend: boolean) => void;
+	/** A pin pressed: its note scrolled into view in the card and ringed, or on a phone, the sheet opened. */
+	readonly show: (id: string) => void;
 }
 
 /**
@@ -567,6 +619,8 @@ export interface Commenting {
 	};
 	/** A phone's sheet of the comments, for `CommentingLayer` to draw. */
 	readonly sheet: ReactNode;
+	/** Diagram mode's notes on its diagram, where the setup names one (`CommentingSetup["diagram"]`). */
+	readonly diagram: DiagramNotes | null;
 }
 
 /**
@@ -600,7 +654,7 @@ export interface Commenting {
  */
 export const useCommenting = (
 	ask: NotedAsk,
-	{ commenting, layout: layouts, closed }: CommentingSetup,
+	{ commenting, layout: layouts, closed, diagram }: CommentingSetup,
 ): Commenting => {
 	const live = ask.status === "awaiting_human";
 	// Whether a closed ask's comments, folded into the line that counts them, are opened out.
@@ -624,6 +678,9 @@ export const useCommenting = (
 	const [offer, dropOffer] = useSelectionOffer(commenting);
 	const [moments] = useState(momentsStore);
 	const [sheet, setSheet] = useState(false);
+	// The diagram's note a pin was pressed for, ringed for a moment, and the list it is in.
+	const [ringing, setRinging] = useState<{ readonly id: string } | null>(null);
+	const diagramList = useRef<HTMLElement | null>(null);
 	// What the ask shows, read once for it: its blocks' marks and picks below are made again only when
 	// those blocks are.
 	const content = useMemo(() => contentOf(ask.prompt), [ask]);
@@ -695,11 +752,37 @@ export const useCommenting = (
 	};
 
 	/**
-	 * Opens a composer on `on`, once its part can take a comment there; else says why, there. `file` is
-	 * the diff's file a pick of lines is in.
+	 * The working source of the diagram a comment is on, where people edit it: the source the person
+	 * sees, whose lines a comment on them counts, and whose added boxes it may be on (spec §5.2).
 	 */
-	const begin = (on: On, file?: number) => {
-		const stopped = onProblem(ask, on);
+	const editedOn = (on: On): string | undefined => {
+		const number = blockNumber(on);
+
+		return number === undefined ? undefined : workingSourceOf(ask, number);
+	};
+
+	/**
+	 * What holds a comment's lines on a diagram people edit (`Held`): the working source they are
+	 * counted in, and the part they are the statement of, where it was made on one.
+	 */
+	const heldOn = (on: On, part?: Part): Held | undefined => {
+		const edited = editedOn(on);
+
+		if (edited === undefined || shownOn(on)?.lines === undefined) {
+			return undefined;
+		}
+
+		return part === undefined
+			? { counted: sourceKey(edited) }
+			: { counted: sourceKey(edited), part };
+	};
+
+	/**
+	 * Opens a composer on `on`, once its part can take a comment there; else says why, there. `file` is
+	 * the diff's file a pick of lines is in; `part`, a diagram's part whose statement's lines `on` is.
+	 */
+	const begin = (on: On, file?: number, part?: Part) => {
+		const stopped = onProblem(ask, on, editedOn(on));
 
 		leaveComposer();
 
@@ -710,7 +793,7 @@ export const useCommenting = (
 		}
 
 		setProblem(null);
-		const opened: Types.Mutable<Composing> = { key: draft.add(on), was: null };
+		const opened: Types.Mutable<Composing> = { key: draft.add(on, heldOn(on, part)), was: null };
 
 		if (file !== undefined) {
 			opened.file = file;
@@ -729,7 +812,7 @@ export const useCommenting = (
 
 		const { start, end, side, file } = on.lines;
 		const at: Anchor = { block: number, lines: { start, end, ...sidedIn(block, side, file) } };
-		const stopped = anchorProblem(block, at);
+		const stopped = anchorProblem(block, at, workingSourceOf(ask, number));
 
 		if (stopped === null) {
 			begin(at, file);
@@ -767,10 +850,10 @@ export const useCommenting = (
 					lines: { start: Math.min(lines.start, line), end: Math.max(lines.end, line), ...sided },
 				};
 
-				const stopped = anchorProblem(block, on);
+				const stopped = anchorProblem(block, on, workingSourceOf(ask, number));
 
 				if (stopped === null) {
-					draft.place(open.key, on);
+					draft.place(open.key, on, heldOn(on));
 				} else {
 					setProblem({ place: `${number}`, text: stopped });
 				}
@@ -840,6 +923,35 @@ export const useCommenting = (
 		[content],
 	);
 
+	// Diagram mode's diagram, where the setup names one: its open notes that sit on it, each on a
+	// part or on lines numbered for its pin, in the order the list reads.
+	const diagramPlace = diagram === undefined ? undefined : `${diagram.block}`;
+	const onDiagram = diagramPlace === undefined ? [] : openAt(diagramPlace);
+	const diagramNumbers = new Map<string, number>();
+
+	for (const each of onDiagram) {
+		const at = shownOn(each.on);
+
+		if (at?.region !== undefined || at?.lines !== undefined) {
+			diagramNumbers.set(each.id, diagramNumbers.size + 1);
+		}
+	}
+
+	/**
+	 * What a comment's card says of where it is: on diagram mode's diagram, its number where it has a
+	 * pin, and its place in words, whatever round it was made on; nothing more on anything else.
+	 */
+	const describedOn = (comment: Placed): { readonly number?: number; readonly place?: string } => {
+		if (diagram === undefined || blockNumber(comment.on) !== diagram.block) {
+			return numbered(pins, comment.id);
+		}
+
+		const number = comment.sits ? diagramNumbers.get(comment.id) : undefined;
+		const place = diagram.placeWords(comment);
+
+		return number === undefined ? { place } : { number, place };
+	};
+
 	const card = (comment: Placed, placed: boolean) => (
 		<NoteCard
 			key={comment.id}
@@ -847,7 +959,7 @@ export const useCommenting = (
 			note={comment.note}
 			draft={draft}
 			placed={placed}
-			{...numbered(pins, comment.id)}
+			{...describedOn(comment)}
 		/>
 	);
 
@@ -1117,6 +1229,122 @@ export const useCommenting = (
 
 	const all = counts.open + counts.resolved;
 
+	// A pin pressed: its note brought into view in the card, and ringed for a moment.
+	useLayoutEffect(() => {
+		if (ringing === null) {
+			return undefined;
+		}
+
+		const note = [
+			...(diagramList.current?.querySelectorAll<HTMLElement>("[data-note]") ?? []),
+		].find((each) => each.dataset["note"] === ringing.id);
+
+		note?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+		const timer = setTimeout(() => setRinging(null), RING_MS);
+
+		return () => clearTimeout(timer);
+	}, [ringing]);
+
+	const diagramNotes = ((): DiagramNotes | null => {
+		if (diagram === undefined || diagramPlace === undefined) {
+			return null;
+		}
+
+		const number = diagram.block;
+		const block = content[number - 1];
+		const shown = onDiagram.filter(onPage);
+
+		const resolved =
+			mode === "inline" && !closed ? commentsAt(diagramPlace).filter((each) => each.done) : [];
+
+		const refused = problem?.place === diagramPlace ? problem.text : null;
+		const listed = shown.length > 0 || resolved.length > 0 || refused !== null;
+
+		const list =
+			!listed && !commenting ? null : (
+				<section
+					ref={diagramList}
+					aria-label="Comments on the diagram"
+					data-block={diagramPlace}
+					className={`relative flex flex-col gap-3.5 ${
+						listed ? "mt-4 border-t border-(--loopback-rule,var(--color-kumo-hairline)) pt-4" : ""
+					}`}
+				>
+					{commenting ? (
+						// For the keyboard, which can't point at a part: a note on the whole diagram, its button
+						// shown only while it has focus.
+						<button
+							type="button"
+							{...{ [ASIDE]: "" }}
+							onClick={() => begin({ block: number })}
+							className={`${KEYBOARD} ${BLOCK_MOVE}`}
+						>
+							Comment on the diagram
+						</button>
+					) : null}
+					{refused === null ? null : (
+						<p
+							role="alert"
+							className="flex items-center gap-2 text-[14px] leading-5 text-kumo-default"
+						>
+							<WarningCircle aria-hidden size={16} className="shrink-0" />
+							{refused}
+						</p>
+					)}
+					{shown.map((each) => {
+						const rung = ringing?.id === each.id;
+
+						return (
+							<div
+								key={each.id}
+								{...(rung ? { "data-ringed": "" } : {})}
+								className={`rounded-lg outline-2 outline-offset-4 transition-[outline-color] duration-300 ${
+									rung ? "outline-[#F5F5F599]" : "outline-transparent"
+								}`}
+							>
+								{card(each, false)}
+							</div>
+						);
+					})}
+					{folded(resolved)}
+				</section>
+			);
+
+		return {
+			list,
+			pins: onDiagram.flatMap((each): Array<DiagramPin> => {
+				const at = shownOn(each.on);
+				const pinned = diagramNumbers.get(each.id);
+
+				return at === undefined || pinned === undefined
+					? []
+					: [
+							{
+								id: each.id,
+								number: pinned,
+								mine: each.mine,
+								on: at,
+								round: each.round,
+								draft: isDraft(each),
+							},
+						];
+			}),
+			begin: (on, part) => begin(on, undefined, part),
+			onLine: (line, extend) => {
+				if (block !== undefined) {
+					onLine(number, block)(line, "new", extend, 0);
+				}
+			},
+			show: (id) => {
+				if (mode === "phone") {
+					showSheet(true);
+				} else {
+					setRinging({ id });
+				}
+			},
+		};
+	})();
+
 	return {
 		tree,
 		draft,
@@ -1167,8 +1395,10 @@ export const useCommenting = (
 					comments={comments}
 					open={sheet}
 					onClose={() => showSheet(false)}
+					describe={describedOn}
 				/>
 			) : null,
+		diagram: diagramNotes,
 	};
 };
 

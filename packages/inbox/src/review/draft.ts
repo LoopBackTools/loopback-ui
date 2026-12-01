@@ -12,6 +12,8 @@ import type {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Types } from "effect";
 import { editedInPlace } from "../asks.ts";
+import type { Part } from "../diagram/statements.ts";
+import { workingSourceOf } from "../diagram/working.ts";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
@@ -34,6 +36,17 @@ export type Fell = "quote" | "lines" | "spot" | "moment" | "region";
 
 const FELL: ReadonlyArray<Fell> = ["quote", "lines", "spot", "moment", "region"];
 
+/**
+ * What a draft comment on a diagram's lines holds beside them, so they stay on what they were on as
+ * the diagram's working source changes (`useCarriedNotes`): the key of the source they are counted in
+ * (`sourceKey`), and where the comment was made on an arrow, a sequence's row, a gantt's task or a
+ * chart's row, that part, whose statement's lines they are.
+ */
+export interface Held {
+	readonly counted: string;
+	readonly part?: Part;
+}
+
 /** A comment the person is writing on part of what an ask shows, not yet sent. `key` is this draft's own. */
 export interface DraftNote {
 	readonly key: string;
@@ -41,6 +54,8 @@ export interface DraftNote {
 	readonly text: string;
 	/** What it was on before an edit in place took that away, and it fell to the whole part. */
 	readonly fell?: Fell;
+	/** On a diagram's lines, what keeps them on what they were on. */
+	readonly held?: Held;
 }
 
 /** What the person is writing on a comment already sent, or that they resolve it. */
@@ -206,6 +221,11 @@ export const askedOf = (
 	return asked;
 };
 
+/** A diagram's working source on the version shown, by block: `undefined` where no one edits it. */
+type Edited = (block: number) => string | undefined;
+
+const noEdits: Edited = () => undefined;
+
 /** Whether a block is as it was, to the letter: the same part, with the same things in the same places. */
 const unchanged = (before: Block | undefined, now: Block): boolean =>
 	before !== undefined && JSON.stringify(before) === JSON.stringify(now);
@@ -223,17 +243,23 @@ const unchanged = (before: Block | undefined, now: Block): boolean =>
  *   it. Where `before` isn't known, the place can't be checked, and doesn't hold.
  * - A comment on a whole part follows that part where it only moved, and otherwise holds while the
  *   part in its place is still the same kind of part.
+ *
+ * A diagram's lines are counted, and the boxes it names taken, in its working source where people
+ * edit it (`edited`, by block), as the server counts them in the reply's edited source.
  */
 const heldAt = (
 	on: Anchor,
 	block: number,
 	content: ReadonlyArray<Block>,
-	before?: ReadonlyArray<Block>,
+	before: ReadonlyArray<Block> | undefined,
+	edited: Edited,
 ): Anchor | undefined => {
 	const fits = (number: number): boolean => {
 		const now = content[number - 1];
 
-		return now !== undefined && anchorProblem(now, { ...on, block: number }) === null;
+		return (
+			now !== undefined && anchorProblem(now, { ...on, block: number }, edited(number)) === null
+		);
 	};
 
 	const at = (number: number): Anchor | undefined =>
@@ -282,7 +308,12 @@ const heldAt = (
  * (the title, the summary) does while what it is on is there, one on the whole of it while it reads
  * as it did in `before` (`headHolds`).
  */
-const heldOn = (note: DraftNote, ask: Versioned, before?: Shown): On | undefined => {
+const heldOn = (
+	note: DraftNote,
+	ask: Versioned,
+	before: Shown | undefined,
+	edited: Edited,
+): On | undefined => {
 	const { on } = note;
 	const shown = shownOn(on);
 
@@ -295,6 +326,7 @@ const heldOn = (note: DraftNote, ask: Versioned, before?: Shown): On | undefined
 		shown.block,
 		contentOf(ask.prompt),
 		before === undefined ? undefined : contentOf(before),
+		edited,
 	);
 };
 
@@ -349,12 +381,20 @@ const fallen = (note: DraftNote, ask: Versioned): DraftNote | undefined => {
  * word of the draft to one: a comment whose place the edit took away falls to the whole of its part
  * (`fallen`), one on a whole part stays on it however the part reads now, and only one whose part is
  * gone is dropped.
+ *
+ * `edited` gives a diagram's working source on the new version, by block, where people edit it: a
+ * comment's lines are counted there, as the source the person sees.
  */
-export const keptOnVersion = (draft: ReviewDraft, ask: Versioned, before?: Shown): ReviewDraft => ({
+export const keptOnVersion = (
+	draft: ReviewDraft,
+	ask: Versioned,
+	before?: Shown,
+	edited: Edited = noEdits,
+): ReviewDraft => ({
 	...draft,
 	version: ask.version,
 	notes: draft.notes.flatMap((note) => {
-		const on = heldOn(note, ask, before);
+		const on = heldOn(note, ask, before, edited);
 
 		if (on !== undefined) {
 			return [on === note.on ? note : { ...note, on }];
@@ -365,6 +405,43 @@ export const keptOnVersion = (draft: ReviewDraft, ask: Versioned, before?: Shown
 		return fell === undefined ? [] : [fell];
 	}),
 });
+
+/** Whether a JSON value is a whole number, as a part's numbers are. */
+const whole = (value: Json | undefined): value is number =>
+	isNumber(value) && Number.isInteger(value);
+
+/** A diagram's part as a draft kept it (the room's `Target` shape), or `undefined` for one this page can't read. */
+const keptPart = (kept: Json | undefined): Part | undefined => {
+	if (!isJsonObject(kept)) {
+		return undefined;
+	}
+
+	const { kind, id, from, to, nth, row, column } = kept;
+
+	switch (kind) {
+		case "arrow":
+			return isString(from) && isString(to) && whole(nth) ? { kind, from, to, nth } : undefined;
+		case "row":
+			return whole(nth) ? { kind, nth } : undefined;
+		case "task":
+			return isString(id) ? { kind, id } : undefined;
+		case "cell":
+			return whole(row) && isString(column) ? { kind, row, column } : undefined;
+		default:
+			return undefined;
+	}
+};
+
+/** What a draft kept a comment's lines held by (`Held`), or `undefined` where it kept nothing it can read. */
+const keptHeld = (kept: Json | undefined): Held | undefined => {
+	if (!isJsonObject(kept) || !isString(kept.counted)) {
+		return undefined;
+	}
+
+	const part = keptPart(kept.part);
+
+	return part === undefined ? { counted: kept.counted } : { counted: kept.counted, part };
+};
 
 /** Whether a JSON value is an array, of JSON as all of it is. */
 const isList = (value: Json | undefined): value is ReadonlyArray<Json> => Array.isArray(value);
@@ -454,16 +531,23 @@ const keptReview =
 
 			const on = keptAnchor(note.on);
 			const fell = FELL.find((each) => each === note.fell);
+			const held = keptHeld(note.held);
 
 			if (on === undefined || !hasWords(note.text)) {
 				return [];
 			}
 
-			return [
-				fell === undefined
-					? { key: note.key, on, text: note.text }
-					: { key: note.key, on, text: note.text, fell },
-			];
+			const kept: Types.Mutable<DraftNote> = { key: note.key, on, text: note.text };
+
+			if (fell !== undefined) {
+				kept.fell = fell;
+			}
+
+			if (held !== undefined) {
+				kept.held = held;
+			}
+
+			return [kept];
 		});
 
 		const replies = (isList(kept.replies) ? kept.replies : []).flatMap((reply): Array<DraftReply> =>
@@ -516,10 +600,12 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 /** An ask's draft, and the moves that change it (`useReviewDraft`). */
 export interface ReviewDrafting {
 	readonly draft: ReviewDraft;
-	readonly add: (on: On) => string;
+	readonly add: (on: On, held?: Held) => string;
 	readonly write: (key: string, text: string) => void;
 	readonly drop: (key: string) => void;
-	readonly place: (key: string, on: On) => void;
+	readonly place: (key: string, on: On, held?: Held) => void;
+	/** Each note as `carry` leaves it, the draft kept only where one changed: its lines carried with its part. */
+	readonly carry: (carry: (note: DraftNote) => DraftNote) => void;
 	readonly reply: (note: string, text: string) => void;
 	readonly resolve: (note: string) => void;
 	readonly comment: (text: string) => void;
@@ -537,8 +623,9 @@ export interface ReviewDrafting {
  * before they could be made reads the draft without them, and saves it whole, so kept within it they
  * would be lost at its next key.
  *
- * `add` starts a comment on a part of what the ask shows and gives its key; `write` and `drop` change and
- * remove it, and `place` moves it, as a pick of lines runs on. `reply` writes on a comment already
+ * `add` starts a comment on a part of what the ask shows and gives its key, with what holds its lines
+ * on a diagram (`Held`); `write` and `drop` change and remove it, and `place` moves it, as a pick of
+ * lines runs on; `carry` moves any, as a diagram's source changes under them. `reply` writes on a comment already
  * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
  * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
  * what the moves to this version took away, for the person to be told, with their words: on an ask
@@ -562,7 +649,11 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	// The same draft while nothing it is made of changes: what is drawn from it is placed once for it.
 	const draft = useMemo((): ReviewDraft => {
 		const here = (part: ReviewDraft) =>
-			part.version === ask.version ? part : keptOnVersion(part, ask, shownAt(ask, part.version));
+			part.version === ask.version
+				? part
+				: keptOnVersion(part, ask, shownAt(ask, part.version), (block) =>
+						workingSourceOf(ask, block),
+					);
 
 		const blocks = here(kept);
 
@@ -614,9 +705,13 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 
 	return {
 		draft,
-		add: (on) => {
+		add: (on, held) => {
 			const key = nextKey(latest.current.notes, on);
-			change((was) => ({ ...was, notes: [...was.notes, { key, on, text: "" }] }));
+
+			const note: DraftNote =
+				held === undefined ? { key, on, text: "" } : { key, on, text: "", held };
+
+			change((was) => ({ ...was, notes: [...was.notes, note] }));
 
 			return key;
 		},
@@ -627,11 +722,27 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 			})),
 		drop: (key) =>
 			change((was) => ({ ...was, notes: was.notes.filter((note) => note.key !== key) })),
-		place: (key, on) =>
+		place: (key, on, held) =>
 			change((was) => ({
 				...was,
-				notes: was.notes.map((note) => (note.key === key ? { ...note, on } : note)),
+				notes: was.notes.map((note) => {
+					if (note.key !== key) {
+						return note;
+					}
+
+					const { held: _was, ...rest } = note;
+
+					return held === undefined ? { ...rest, on } : { ...rest, on, held };
+				}),
 			})),
+		carry: (carry) => {
+			const was = latest.current;
+			const notes = was.notes.map(carry);
+
+			if (notes.some((note, at) => note !== was.notes[at])) {
+				change(() => ({ ...was, notes }));
+			}
+		},
 		reply: (note, text) =>
 			change((was) =>
 				withReply(was, {

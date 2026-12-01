@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { SequenceRow } from "../model.ts";
 import { dividerOf, keywordOf, LINE_HEIGHT } from "./layout.ts";
 import type { BandPlace, RowPlace } from "./layout.ts";
@@ -155,15 +155,17 @@ function HeadView({
 	}
 }
 
-/** A row's words: a line each, at 14px. */
+/** A row's words: a line each, at 14px; what follows them (its notes' pins) at their right. */
 function Words({
 	text,
 	className,
 	style,
+	after,
 }: {
 	readonly text: string;
 	readonly className: string;
 	readonly style?: CSSProperties;
+	readonly after?: ReactNode;
 }) {
 	return (
 		<span className={`flex flex-col ${className}`} style={style}>
@@ -172,6 +174,9 @@ function Words({
 					{line === "" ? " " : line}
 				</span>
 			))}
+			{after === undefined ? null : (
+				<span className="absolute top-1/2 left-full ml-1.5 flex -translate-y-1/2">{after}</span>
+			)}
 		</span>
 	);
 }
@@ -211,6 +216,7 @@ export function RowDrawing({
 	strong,
 	mine,
 	tone,
+	pins,
 }: {
 	readonly place: RowPlace;
 	readonly band: BandPlace | undefined;
@@ -219,6 +225,8 @@ export function RowDrawing({
 	readonly mine: boolean;
 	/** The tone of another person who changed it last: their arrow is drawn in it (spec §7.9). */
 	readonly tone?: string | undefined;
+	/** Its notes' pins, after its words (d2). */
+	readonly pins?: ReactNode;
 }) {
 	const { row } = place;
 
@@ -242,6 +250,7 @@ export function RowDrawing({
 						className="absolute top-1 -translate-x-1/2 items-center text-(--loopback-body)"
 						// Over the loop's middle.
 						style={{ left: from + LOOP / 2, maxWidth: 320 }}
+						after={pins}
 					/>
 					<svg
 						aria-hidden
@@ -273,6 +282,7 @@ export function RowDrawing({
 					text={row.text}
 					className="absolute top-2 -translate-x-1/2 items-center text-(--loopback-body)"
 					style={{ left: (from + to) / 2, maxWidth: Math.max(span - 8, 160) }}
+					after={pins}
 				/>
 				<svg
 					aria-hidden
@@ -328,6 +338,9 @@ export function RowDrawing({
 				style={noteStyle(left, right - left, place.height - 16, strong || mine ? undefined : tone)}
 			>
 				<Words text={row.text} className="max-w-full items-center text-(--loopback-body)" />
+				{pins === undefined ? null : (
+					<span className="absolute top-0 right-0 translate-x-1/2 -translate-y-1/2">{pins}</span>
+				)}
 			</div>
 		);
 	}
@@ -348,6 +361,7 @@ export function RowDrawing({
 						{row.text.replaceAll("\n", " ")}
 					</span>
 				)}
+				{pins}
 			</span>
 		);
 	}

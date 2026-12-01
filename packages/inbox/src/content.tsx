@@ -853,6 +853,9 @@ export function BlockView({
 					block={block}
 					withSource={withSource}
 					{...(onNode === undefined ? {} : { onNode })}
+					{...(onLine === undefined
+						? {}
+						: { onLine: (line: number, extend: boolean) => onLine(line, "new", extend, 0) })}
 				/>
 			);
 		case "unknown":

@@ -23,6 +23,19 @@ import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
 import {
+	anchorOn,
+	byId,
+	linedSource,
+	notedSources,
+	partOn,
+	placeWords,
+	readingOf,
+	useCarriedNotes,
+	useReadings,
+} from "../diagram/notes.ts";
+import type { Reading } from "../diagram/notes.ts";
+import type { LinePin, PartPin } from "../diagram/pins.tsx";
+import {
 	ActsContext,
 	Avatars,
 	NoticeLine,
@@ -51,9 +64,13 @@ import { useWide } from "../hooks.ts";
 import { useMoves } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
 import { CodeLines } from "../review/code.tsx";
+import type { Placed } from "../review/comments.tsx";
+import { isDraft } from "../review/comments.tsx";
 import { CommentingLayer, useCommenting } from "../review/commenting.tsx";
+import type { DiagramPin } from "../review/commenting.tsx";
 import { drawOnce, legible, mountSvg } from "../review/diagram.tsx";
 import { DIAGRAM_LAYOUT } from "../review/notes.tsx";
+import { shownOn } from "../review/place.ts";
 import { ShareButton, SharedWith } from "../share.tsx";
 import { PhoneBar } from "../sheet.tsx";
 import { SnoozeButton } from "../snooze.tsx";
@@ -542,17 +559,43 @@ function Mode({
 	// The family is the type's, which the agent's source says; a closed one's, the source it shows.
 	const typed = useFamily(closed === undefined ? block.source : source);
 	const family = typed?.family;
-
-	const notes = useCommenting(ask, {
-		commenting: live && decide,
-		layout: DIAGRAM_LAYOUT,
-		closed: closed !== undefined,
-	});
-
-	const [tool, setTool] = useState<Tool>("select");
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
+	const commenting = live && decide;
+
+	// The sources the notes on the diagram count their lines in, as Mermaid reads them: the one drawn,
+	// which the person's own count in, and each round's that has notes sent on it.
+	const drawnSource = settled?.good ?? source;
+	const noted = useMemo(() => notedSources(ask, BLOCK), [ask]);
+	const readings = useReadings(useMemo(() => [drawnSource, ...noted], [drawnSource, noted]));
+
+	const readingFor = (note: {
+		readonly draft: boolean;
+		readonly round: number;
+	}): Reading | undefined =>
+		readings.get(note.draft ? drawnSource : (linedSource(ask, note.round, BLOCK) ?? drawnSource));
+
+	const notes = useCommenting(ask, {
+		commenting,
+		layout: DIAGRAM_LAYOUT,
+		closed: closed !== undefined,
+		diagram: {
+			block: BLOCK,
+			placeWords: (comment: Placed) => {
+				const on = shownOn(comment.on);
+
+				return on === undefined
+					? ""
+					: placeWords(on, readingFor({ draft: isDraft(comment), round: comment.round }));
+			},
+		},
+	});
+
+	// The person's notes on the diagram's lines, kept on their parts as the working source changes.
+	useCarriedNotes(working, notes.draft, BLOCK);
+
+	const [tool, setTool] = useState<Tool>("select");
 
 	// Open at first where the source is the only editor: a type only it edits, or one that won't parse.
 	const [sourceOpen, toggleSource] = useSourceOpen(
@@ -631,6 +674,87 @@ function Mode({
 	const [railed, railSize] = useSize();
 	const [sheeted, sheetSize] = useSize();
 	const railBox = useRef<HTMLDivElement | null>(null);
+
+	// The notes' pins: on the parts of the drawing each is on, and on their first lines in the source
+	// where they are counted in the source it shows.
+	const diagramNotes = notes.diagram;
+	const pinned: ReadonlyArray<DiagramPin> = diagramNotes?.pins ?? [];
+
+	const partPins = pinned.flatMap((pin): Array<PartPin> => {
+		const part = partOn(pin.on, readingFor(pin));
+
+		return part === undefined ? [] : [{ id: pin.id, number: pin.number, mine: pin.mine, part }];
+	});
+
+	const panelSource = working?.source() ?? source;
+
+	const linePins = pinned.flatMap((pin): Array<LinePin> =>
+		pin.on.lines !== undefined && (pin.draft || linedSource(ask, pin.round, BLOCK) === panelSource)
+			? [{ id: pin.id, number: pin.number, mine: pin.mine, line: pin.on.lines.start }]
+			: [],
+	);
+
+	/** A pin pressed: its note shown in the card, opened if folded, or on a phone, in the sheet. */
+	const showPin = (id: string) => {
+		if (wide) {
+			setFolded(false);
+		}
+
+		diagramNotes?.show(id);
+	};
+
+	/**
+	 * Comment on a part's toolbar: the composer opens in the card's list, naming the part. A box, a
+	 * group or a participant is noted by its id; anything else by its statement's lines in the
+	 * working source as it is now (spec §5.2).
+	 */
+	const commentOn = (part: Part) => {
+		if (diagramNotes === null) {
+			return;
+		}
+
+		setFolded(false);
+
+		if (byId(part)) {
+			diagramNotes.begin({ block: BLOCK, region: part.id });
+
+			return;
+		}
+
+		void readingOf(working?.source() ?? source).then((reading) => {
+			const on = reading === null ? undefined : anchorOn(BLOCK, part, reading.map);
+
+			if (on !== undefined) {
+				diagramNotes.begin(on, part);
+			}
+		});
+	};
+
+	/** Comment on a chart's row: a note on its statement's lines, holding the row they are. */
+	const commentOnLines = (lines: { readonly start: number; readonly end: number }) => {
+		if (diagramNotes === null) {
+			return;
+		}
+
+		setFolded(false);
+		const on = { block: BLOCK, lines: { start: lines.start, end: lines.end } };
+
+		void readingOf(working?.source() ?? source).then((reading) => {
+			const row = reading?.map.statements
+				.find((each) => each.line === lines.start && each.endLine === lines.end)
+				?.declares.find((part) => part.kind === "row");
+
+			diagramNotes.begin(on, row);
+		});
+	};
+
+	/** A source's line picked by its number: a note on it, the card opened to write it. */
+	const commentOnLine = (line: number, extend: boolean) => {
+		setFolded(false);
+		diagramNotes?.onLine(line, extend);
+	};
+
+	const noting = commenting && diagramNotes !== null;
 
 	const rails = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -828,6 +952,7 @@ function Mode({
 					))}
 				</div>
 			)}
+			{diagramNotes?.list}
 			{counted ? (
 				<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-4">
 					{closed?.snapshot === undefined ? null : (
@@ -886,6 +1011,9 @@ function Mode({
 				stage={stage}
 				dotted={!wide}
 				phone={!wide}
+				{...(noting ? { onComment: commentOn } : {})}
+				pins={partPins}
+				onPin={showPin}
 			/>
 		) : family === "chart" ? (
 			<ChartStage
@@ -897,6 +1025,7 @@ function Mode({
 				insets={insets}
 				stage={stage}
 				phone={!wide}
+				onComment={noting ? commentOnLines : undefined}
 				draw={(drawn) => (
 					<Drawing
 						source={drawn}
@@ -925,6 +1054,9 @@ function Mode({
 				sent={working?.sent}
 				onTool={setTool}
 				phone={!wide}
+				onComment={noting ? commentOn : undefined}
+				pins={partPins}
+				onPin={showPin}
 			/>
 		) : gantt ? (
 			<GanttView
@@ -942,6 +1074,9 @@ function Mode({
 				controls={ganttControls}
 				stage={stage}
 				phone={!wide}
+				onComment={noting ? commentOn : undefined}
+				pins={partPins}
+				onPin={showPin}
 			/>
 		) : (
 			<Stage
@@ -971,6 +1106,9 @@ function Mode({
 			onCaret={setCaret}
 			onClose={toggleSource}
 			onLeave={() => railBox.current?.querySelector<HTMLElement>('[aria-label="Source"]')?.focus()}
+			onLine={noting ? commentOnLine : undefined}
+			pins={linePins}
+			onPin={showPin}
 			place={place}
 		/>
 	);

@@ -465,7 +465,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 			within(tools)
 				.getAllByRole("button")
 				.map((each) => each.getAttribute("aria-label")),
-		).toEqual(["Edit label", "Delete"]);
+		).toEqual(["Edit label", "Delete", "Comment"]);
 		fireEvent.click(within(tools).getByRole("button", { name: "Delete" }));
 
 		const model = await changedFrom(before);
@@ -530,7 +530,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 			within(tools)
 				.getAllByRole("button")
 				.map((each) => each.getAttribute("aria-label")),
-		).toEqual(["Edit", "Ungroup", "Delete"]);
+		).toEqual(["Edit", "Ungroup", "Delete", "Comment"]);
 
 		fireEvent.click(within(tools).getByRole("button", { name: "Edit" }));
 		const dialog = await editor("Edit group");
@@ -943,12 +943,12 @@ describe("toolbars", () => {
 		).toEqual(["Edit label", "Delete", "Comment"]);
 	});
 
-	it("draws no Comment in diagram mode until it is given a way to comment", async () => {
-		const canvas = await open("t-no-comment", FLOW);
+	it("draws Comment after a divider in diagram mode, where the person may comment", async () => {
+		const canvas = await open("t-comment", FLOW);
 		fireEvent.click(await box(canvas, "webhooks, Worker"));
 		const tools = await screen.findByRole("toolbar", { name: "Box tools" }, PARSED);
-		expect(within(tools).queryByRole("button", { name: "Comment" })).toBeNull();
-		expect(within(tools).queryByRole("separator")).toBeNull();
+		expect(within(tools).getByRole("button", { name: "Comment" })).toBeInTheDocument();
+		expect(within(tools).getByRole("separator")).toBeInTheDocument();
 	}, 30_000);
 });
 

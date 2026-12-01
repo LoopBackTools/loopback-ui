@@ -493,7 +493,7 @@ describe("names, tasks and the toolbar", () => {
 		expect(screen.getByRole("button", { name: "Select" })).toHaveAttribute("aria-pressed", "true");
 	}, 30_000);
 
-	it("holds Edit, Duplicate and Delete in the task's toolbar, and no Comment where nothing takes notes", async () => {
+	it("holds Edit, Duplicate and Delete in the task's toolbar, then Comment, where the person may comment", async () => {
 		const user = userEvent.setup();
 		const working = await opened(PLAIN);
 
@@ -502,8 +502,8 @@ describe("names, tasks and the toolbar", () => {
 		expect(
 			within(toolbar)
 				.getAllByRole("button")
-				.map((button) => button.getAttribute("aria-label")),
-		).toEqual(["Edit", "Duplicate", "Delete"]);
+				.map((button) => button.getAttribute("aria-label") ?? button.textContent),
+		).toEqual(["Edit", "Duplicate", "Delete", "Comment"]);
 
 		await user.click(within(toolbar).getByRole("button", { name: "Duplicate" }));
 		await waitFor(

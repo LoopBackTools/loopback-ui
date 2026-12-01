@@ -9,7 +9,6 @@ import {
 } from "@codemirror/language";
 import {
 	Annotation,
-	ChangeSet,
 	Compartment,
 	EditorState,
 	Prec,
@@ -30,15 +29,17 @@ import {
 	lineNumbers,
 	WidgetType,
 } from "@codemirror/view";
-import type { DecorationSet } from "@codemirror/view";
+import type { BlockInfo, DecorationSet } from "@codemirror/view";
 import { MAX_ASK_BYTES, MAX_EDIT_INSERT_BYTES } from "@loopbacktools/client";
 import { X } from "@phosphor-icons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isNumber, isString } from "../guards.ts";
+import { personTone } from "../people.tsx";
 import { parsed } from "./mermaid.ts";
+import type { LinePin } from "./pins.tsx";
 import { cut, partsAt, statementMap, statementsOf } from "./statements.ts";
 import type { Part, StatementMap } from "./statements.ts";
-import { diffOf } from "./working.ts";
+import { changesBetween } from "./working.ts";
 import type { Author, WorkingDocument } from "./working.ts";
 
 /**
@@ -305,43 +306,6 @@ const capOf = (transaction: Transaction): string | null => {
 		: null;
 };
 
-/**
- * The changes that make `before` into `after`: by lines, as the working document marks a source
- * it is sent, each then narrowed to the characters it changes, so a caret beside a change stays.
- */
-const changesBetween = (before: Text, after: Text): ChangeSet => {
-	const was = before.toString();
-	const specs: Array<{ from: number; to: number; insert: string }> = [];
-
-	diffOf(was, after.toString()).iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-		const removed = was.slice(fromA, toA);
-		const insert = inserted.toString();
-		let head = 0;
-
-		while (head < removed.length && head < insert.length && removed[head] === insert[head]) {
-			head += 1;
-		}
-
-		let tail = 0;
-
-		while (
-			tail < removed.length - head &&
-			tail < insert.length - head &&
-			removed[removed.length - 1 - tail] === insert[insert.length - 1 - tail]
-		) {
-			tail += 1;
-		}
-
-		specs.push({
-			from: fromA + head,
-			to: toA - tail,
-			insert: insert.slice(head, insert.length - tail),
-		});
-	});
-
-	return ChangeSet.of(specs, before.length, "\n");
-};
-
 // The `positions` block (spec §4.6), folded to one chip.
 
 interface Positions {
@@ -543,6 +507,77 @@ const lineCells = gutterLineClass.compute([statementLines, errorLine], (state) =
 	return RangeSet.of(cells, true);
 });
 
+// The notes' pins, each at the right of its first line (spec §7.3, d1).
+
+const showPins = StateEffect.define<ReadonlyArray<LinePin>>();
+
+/** A note's pin on a line: its number, in its author's colours; pressing it shows the note. */
+class PinsWidget extends WidgetType {
+	readonly pins: ReadonlyArray<LinePin>;
+	readonly press: (id: string) => void;
+
+	constructor(pins: ReadonlyArray<LinePin>, press: (id: string) => void) {
+		super();
+		this.pins = pins;
+		this.press = press;
+	}
+
+	override eq(other: PinsWidget): boolean {
+		return JSON.stringify(other.pins) === JSON.stringify(this.pins);
+	}
+
+	override toDOM(): HTMLElement {
+		const holder = document.createElement("span");
+		holder.contentEditable = "false";
+		holder.className = "absolute top-[-2px] right-2 flex items-center gap-1";
+
+		for (const pin of this.pins) {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.setAttribute("aria-label", `Comment ${pin.number}`);
+			button.className = `flex size-6 cursor-pointer items-center justify-center rounded-full text-[14px] leading-5 font-bold shadow-[0_2px_8px_#00000066] ${personTone(pin.mine)}`;
+			button.textContent = String(pin.number);
+			button.addEventListener("mousedown", (event) => event.preventDefault());
+			button.addEventListener("click", () => this.press(pin.id));
+			holder.append(button);
+		}
+
+		return holder;
+	}
+
+	// The pin takes its own presses: the editor neither moves its caret nor selects for them.
+	override ignoreEvent(): boolean {
+		return true;
+	}
+}
+
+/** The pins on the lines, and the room each pinned line keeps at its right for them. */
+const pinMarks = (doc: Text, pins: ReadonlyArray<LinePin>, press: (id: string) => void) => {
+	const byLine = new Map<number, Array<LinePin>>();
+
+	for (const pin of pins) {
+		if (pin.line >= 1 && pin.line <= doc.lines) {
+			byLine.set(pin.line, [...(byLine.get(pin.line) ?? []), pin]);
+		}
+	}
+
+	const pinned = Decoration.line({ class: "cm-pinned" });
+
+	return Decoration.set(
+		[...byLine]
+			.sort(([a], [b]) => a - b)
+			.flatMap(([line, here]) => {
+				const from = doc.line(line).from;
+
+				return [
+					pinned.range(from),
+					Decoration.widget({ widget: new PinsWidget(here, press), side: -1 }).range(from),
+				];
+			}),
+		true,
+	);
+};
+
 // The edge left of a changed line's number, in the colour of who changed it.
 
 /** Who changed a line, as its edge draws it: the person, another person in their room tone, or no one present. */
@@ -737,6 +772,7 @@ const THEME: Extension = EditorView.theme(
 			backgroundColor: "color-mix(in srgb, var(--loopback-danger, #ff6b5e) 14%, transparent)",
 		},
 		".cm-lineNumbers .cm-gutterElement.cm-error": { color: "var(--loopback-danger, #ff6b5e)" },
+		".cm-line.cm-pinned": { position: "relative", paddingRight: "44px" },
 	},
 	{ dark: true },
 );
@@ -916,6 +952,10 @@ interface Now {
 	readonly fixed: boolean;
 	/** Why a typed change didn't go, in the panel's words, or `null` once one did. */
 	readonly onRefused: (words: string | null) => void;
+	/** A line picked by its number, Shift held to run the open note on to it: where notes can be made. */
+	readonly onLine: ((line: number, extend: boolean) => void) | undefined;
+	/** A note's pin pressed. */
+	readonly onPin: (id: string) => void;
 }
 
 /** An editor the panel made, and the way to let it go. */
@@ -1055,6 +1095,43 @@ const openEditor = (
 		}
 	};
 
+	/** A line's number pressed: a note on that line, or with Shift, the open one run on to it. */
+	const picked = (target: EditorView, block: BlockInfo, event: Event): boolean => {
+		const { onLine } = now();
+
+		if (onLine === undefined) {
+			return false;
+		}
+
+		// The number pressed, as its cell shows it; where it shows none, the line the press is level with.
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		const cell = event.target instanceof Element ? event.target.closest(".cm-gutterElement") : null;
+		const shown = Number(cell?.textContent ?? "");
+
+		const line =
+			Number.isInteger(shown) && shown >= 1 ? shown : target.state.doc.lineAt(block.from).number;
+
+		onLine(line, "shiftKey" in event && event.shiftKey === true);
+
+		return true;
+	};
+
+	const pins = StateField.define<DecorationSet>({
+		create: () => Decoration.none,
+		update(marks, transaction) {
+			let next = marks.map(transaction.changes);
+
+			for (const effect of transaction.effects) {
+				if (effect.is(showPins)) {
+					next = pinMarks(transaction.newDoc, effect.value, (id) => now().onPin(id));
+				}
+			}
+
+			return next;
+		},
+		provide: (field) => EditorView.decorations.from(field),
+	});
+
 	const view = new EditorView({
 		parent,
 		state: EditorState.create({
@@ -1066,8 +1143,9 @@ const openEditor = (
 				place === "inline" ? INLINE : FILLING,
 				EditorView.lineWrapping,
 				authorsGutter,
-				lineNumbers(),
+				lineNumbers({ domEventHandlers: { mousedown: picked } }),
 				edges,
+				pins,
 				statementLines,
 				errorLine,
 				lineCells,
@@ -1135,6 +1213,7 @@ const openEditor = (
 const FIRST_TONE = (): number | undefined => 0;
 const NO_CARETS: ReadonlyArray<PeerCaret> = [];
 const NO_PARTS: ReadonlyArray<Part> = [];
+const NO_PINS: ReadonlyArray<LinePin> = [];
 const unheard = () => {};
 
 export interface SourcePanelProps {
@@ -1163,6 +1242,15 @@ export interface SourcePanelProps {
 	readonly onClose: () => void;
 	/** Escape in the source: focus goes back to the rail. */
 	readonly onLeave?: () => void;
+	/**
+	 * A line picked by its number, where notes can be made: a note on it, or with Shift, the open
+	 * note's lines run on to it.
+	 */
+	readonly onLine?: ((line: number, extend: boolean) => void) | undefined;
+	/** The notes' pins, each at the right of its first line. */
+	readonly pins?: ReadonlyArray<LinePin>;
+	/** A pin pressed: its note shown. */
+	readonly onPin?: (id: string) => void;
 	/**
 	 * Where it is drawn: a card beside the rail on a wide screen, a sheet over the dock on a phone,
 	 * or in place under a drawing (an update's).
@@ -1200,6 +1288,9 @@ export function SourcePanel({
 	onCaret,
 	onClose,
 	onLeave,
+	onLine,
+	pins = NO_PINS,
+	onPin = unheard,
 	place,
 }: SourcePanelProps) {
 	const host = useRef<HTMLDivElement>(null);
@@ -1207,8 +1298,22 @@ export function SourcePanel({
 	const heading = useId();
 	const [refused, setRefused] = useState<string | null>(null);
 	const fixed = readOnly || isString(shown);
+	// The pins the editor shows, and how many editors were made: a new one shows none until told.
+	const pinned = useRef<string | undefined>(undefined);
+	const [made, setMade] = useState(0);
 
-	const now: Now = { settled, onSelect, toneOf, onCaret, onLeave, fixed, onRefused: setRefused };
+	const now: Now = {
+		settled,
+		onSelect,
+		toneOf,
+		onCaret,
+		onLeave,
+		fixed,
+		onRefused: setRefused,
+		onLine,
+		onPin,
+	};
+
 	const latest = useRef(now);
 
 	// What the editor reads, as of the last render: kept before the editor is made, on the first.
@@ -1225,12 +1330,28 @@ export function SourcePanel({
 
 		const opened = openEditor(parent, shown, place, () => latest.current);
 		editor.current = opened.view;
+		pinned.current = undefined;
+		setMade((was) => was + 1);
 
 		return () => {
 			opened.close();
 			editor.current = null;
 		};
 	}, [shown, place]);
+
+	// The notes' pins, on the editor as it is made and again whenever they change.
+	const pinsKey = JSON.stringify(pins);
+
+	useEffect(() => {
+		const view = editor.current;
+
+		if (view === null || pinned.current === pinsKey) {
+			return;
+		}
+
+		pinned.current = pinsKey;
+		view.dispatch({ effects: showPins.of(pins) });
+	}, [made, pinsKey, pins]);
 
 	useEffect(() => {
 		editor.current?.dispatch({ effects: EDITING.reconfigure(editability(fixed)) });
@@ -1314,7 +1435,12 @@ export function SourcePanel({
 	const body = (
 		<>
 			{header}
-			<div ref={host} className={place === "inline" ? "min-h-0" : "min-h-0 flex-1"} />
+			<div
+				ref={host}
+				className={`${place === "inline" ? "min-h-0" : "min-h-0 flex-1"} ${
+					onLine === undefined ? "" : "[&_.cm-lineNumbers_.cm-gutterElement]:cursor-pointer"
+				}`}
+			/>
 			{said}
 		</>
 	);

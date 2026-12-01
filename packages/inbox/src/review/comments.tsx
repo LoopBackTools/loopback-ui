@@ -403,6 +403,12 @@ export function Listed({
 
 type Tab = "open" | "resolved";
 
+/**
+ * What a comment's card says of where it is, where its kind says more than its anchor's words: its
+ * pin's number, and its place ("on the box Alert on-call", diagram mode's).
+ */
+export type Describe = (comment: Placed) => { readonly number?: number; readonly place?: string };
+
 /** A review's comment tabs, and the panel of the tab picked. */
 interface CommentTabs {
 	readonly tabs: ReactNode;
@@ -418,6 +424,7 @@ const useCommentTabs = (
 	ask: NotedAsk,
 	draft: ReturnType<typeof useReviewDraft>,
 	comments: ReadonlyArray<Placed>,
+	describe?: Describe,
 ): CommentTabs => {
 	const ids = useId();
 	const { composing } = use(ComposingContext);
@@ -457,7 +464,7 @@ const useCommentTabs = (
 			note={comment.note}
 			draft={draft}
 			column
-			{...numbered(pins, comment.id)}
+			{...(describe === undefined ? numbered(pins, comment.id) : describe(comment))}
 		/>
 	);
 
@@ -586,6 +593,7 @@ export function CommentsSheet({
 	comments,
 	open,
 	onClose,
+	describe,
 }: {
 	readonly ask: NotedAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
@@ -593,8 +601,10 @@ export function CommentsSheet({
 	readonly comments: ReadonlyArray<Placed>;
 	readonly open: boolean;
 	readonly onClose: () => void;
+	/** What each card says of where it is, past its anchor's words (`Describe`). */
+	readonly describe?: Describe;
 }) {
-	const { tabs, panel } = useCommentTabs(ask, draft, comments);
+	const { tabs, panel } = useCommentTabs(ask, draft, comments, describe);
 
 	return (
 		<BottomSheet open={open} onClose={onClose} title="Comments" actions={tabs}>

@@ -15,6 +15,8 @@ import type { Insets } from "../canvas/view.tsx";
 import { read } from "../mermaid.ts";
 import type { GanttModel, GanttTask } from "../model.ts";
 import { newTaskId, patch } from "../patch.ts";
+import { NotePins, pinsOn } from "../pins.tsx";
+import type { PartPin } from "../pins.tsx";
 import type { GanttEdit } from "../patch.ts";
 import { colorOf, UNKNOWN_WORDS, useWho } from "../presence.tsx";
 import type { Who } from "../room.ts";
@@ -331,11 +333,18 @@ export interface GanttViewProps {
 	/** Takes the stage's element: where the diagram mode's keys work. */
 	readonly stage: RefObject<HTMLDivElement | null>;
 	readonly phone: boolean;
-	/** Starts a note on a task: the toolbar's Comment, drawn only where it is given (U14). */
+	/** Starts a note on a task: the toolbar's Comment, drawn only where it is given. */
 	readonly onComment?: ((part: Part) => void) | undefined;
+	/** The notes' pins on tasks, each right of its bar. */
+	readonly pins?: ReadonlyArray<PartPin>;
+	/** A pin pressed: its note shown. */
+	readonly onPin?: (id: string) => void;
 }
 
 const UNMEASURED = { width: 0, height: 0 } as const;
+
+const NO_PINS: ReadonlyArray<PartPin> = [];
+const unpinned = () => {};
 
 /** A task's row in the chart, by its id. */
 const rowIn = (chart: HTMLElement | null, id: string): HTMLElement | undefined =>
@@ -366,6 +375,8 @@ export function GanttView({
 	stage: stageRef,
 	phone,
 	onComment,
+	pins = NO_PINS,
+	onPin = unpinned,
 }: GanttViewProps) {
 	const live = useSyncExternalStore(
 		useCallback((changed: () => void) => working?.subscribe(changed) ?? noChange(), [working]),
@@ -1254,6 +1265,12 @@ export function GanttView({
 							) : null}
 						</span>
 					)}
+					<NotePins
+						pins={pinsOn(pins, { kind: "task", id: task.id })}
+						onPress={onPin}
+						className="absolute top-2 z-10"
+						style={{ left: bar.milestone ? bar.left + 14 : bar.left + bar.width + 6 }}
+					/>
 					{hovered === task.id && after !== undefined && dragging === null ? (
 						<span
 							className="pointer-events-none absolute z-20 rounded-lg bg-[#26272DEB] px-2.5 py-1 text-[14px] leading-5 whitespace-nowrap text-kumo-default shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"

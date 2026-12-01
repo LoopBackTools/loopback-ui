@@ -91,6 +91,12 @@ export interface WorkingDocument {
 	authors(): ReadonlyArray<{ readonly from: number; readonly to: number; readonly author: Author }>;
 	/** Hears every change of the state, the tab's own and the room's. */
 	subscribe(listener: () => void): () => void;
+	/**
+	 * Hears each change of the source as it lands, the person's own, a peer's, an Undo or a Redo: the
+	 * source as it was, and the changes that made it the source now (`changesBetween`), for what is
+	 * held by where it is in the source to follow it.
+	 */
+	changes(listener: (before: Text, change: ChangeSet) => void): () => void;
 	notices(listener: (notice: Notice) => void): () => void;
 	/**
 	 * A drawing edit, as one step of the history. It is refused `too-large` where it would insert more
@@ -566,6 +572,9 @@ class Working implements WorkingDocument {
 	/** The Undo or Redo whose source Mermaid is parsing. */
 	private judging: Trial | undefined;
 	private readonly listeners = new Set<() => void>();
+	// The source as `changes`' listeners last heard it, and those listeners.
+	private heardSource: Text;
+	private readonly movers = new Set<(before: Text, change: ChangeSet) => void>();
 	private readonly hearers = new Set<(notice: Notice) => void>();
 
 	constructor(options: WorkingOptions) {
@@ -577,6 +586,7 @@ class Working implements WorkingDocument {
 		this.insertLimit = options.insertLimit ?? MAX_EDIT_INSERT_BYTES;
 		this.confirmed = Text.of(options.source.split("\n"));
 		this.current = EditorState.create({ doc: this.confirmed, extensions: this.extensions() });
+		this.heardSource = this.confirmed;
 	}
 
 	state(): EditorState {
@@ -608,6 +618,14 @@ class Working implements WorkingDocument {
 
 		return () => {
 			this.listeners.delete(listener);
+		};
+	}
+
+	changes(listener: (before: Text, change: ChangeSet) => void): () => void {
+		this.movers.add(listener);
+
+		return () => {
+			this.movers.delete(listener);
 		};
 	}
 
@@ -1786,6 +1804,22 @@ class Working implements WorkingDocument {
 	}
 
 	private changedNow(): void {
+		const before = this.heardSource;
+		const now = this.current.doc;
+
+		// What moved, told before anything is drawn from the source now.
+		if (before !== now) {
+			this.heardSource = now;
+
+			if (this.movers.size > 0 && !before.eq(now)) {
+				const change = changesBetween(before, now);
+
+				for (const mover of this.movers) {
+					mover(before, change);
+				}
+			}
+		}
+
 		for (const listener of this.listeners) {
 			listener();
 		}
@@ -1819,6 +1853,44 @@ export const editCount = (workings: ReadonlyMap<number, WorkingDocument>): numbe
 		(sum, working) => sum + diagramEdits(working.sent, working.sendable()).count,
 		0,
 	);
+
+/**
+ * The changes that make `before` into `after`: by lines (`diffOf`), each then narrowed to the
+ * characters it changes, so a caret beside a change stays, and what is held by where it is in the
+ * source (a note's statement) follows it through a change of a word beside it.
+ */
+export const changesBetween = (before: Text, after: Text): ChangeSet => {
+	const was = before.toString();
+	const specs: Array<{ from: number; to: number; insert: string }> = [];
+
+	diffOf(was, after.toString()).iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+		const removed = was.slice(fromA, toA);
+		const insert = inserted.toString();
+		let head = 0;
+
+		while (head < removed.length && head < insert.length && removed[head] === insert[head]) {
+			head += 1;
+		}
+
+		let tail = 0;
+
+		while (
+			tail < removed.length - head &&
+			tail < insert.length - head &&
+			removed[removed.length - 1 - tail] === insert[insert.length - 1 - tail]
+		) {
+			tail += 1;
+		}
+
+		specs.push({
+			from: fromA + head,
+			to: toA - tail,
+			insert: insert.slice(head, insert.length - tail),
+		});
+	});
+
+	return ChangeSet.of(specs, before.length, "\n");
+};
 
 // ---------------------------------------------------------------------------------------------
 // One document per Mermaid diagram of the version shown, for the tab's life.
@@ -1952,6 +2024,18 @@ export const useWorkings = (ask: ReviewAsk): ReadonlyMap<number, WorkingDocument
 
 		return now?.version === ask.version ? now.documents : NONE;
 	});
+};
+
+/**
+ * The working source of a review's diagram, block `block` of the version the ask shows, as the tab
+ * holds it now: the source the person sees, which a note on its lines counts in (spec §5.2).
+ * `undefined` for any other ask, a block with no working document, and before the tab made one.
+ * Read only: it opens no document.
+ */
+export const workingSourceOf = (ask: NotedAsk, block: number): string | undefined => {
+	const now = ask.kind === "review" ? held.get(askKey(ask)) : undefined;
+
+	return now?.version === ask.version ? now.documents.get(block)?.source() : undefined;
 };
 
 /**

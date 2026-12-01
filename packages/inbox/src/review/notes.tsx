@@ -302,14 +302,17 @@ function AnchorLine({
 	number,
 	mine,
 	focused = false,
+	place,
 }: {
 	readonly block: Block | undefined;
 	readonly on: On;
 	readonly number: number | undefined;
 	readonly mine: boolean;
 	readonly focused?: boolean;
+	/** Where it is, in its kind's words ("on the box Alert on-call"), in place of its anchor's. */
+	readonly place?: string | undefined;
 }) {
-	const words = anchorWords(block, on);
+	const words = place ?? anchorWords(block, on);
 
 	if (number !== undefined) {
 		return (
@@ -336,6 +339,56 @@ function AnchorLine({
 		</p>
 	);
 }
+
+/** Words under a note's place line: set in from its number, under its author, as d1 sets them. */
+const PLACED_WORDS =
+	"text-[15px] leading-[22px] whitespace-pre-wrap text-(--loopback-comment-text,var(--text-color-kumo-default))";
+
+/**
+ * A note as d1 and d2 list one in the card, its first line: its pin's number, in its author's
+ * colours, where it has a pin; who wrote it; where it is ("on the arrow retrier → DEAD_LETTERS"); what
+ * else is known of it, quietly; and its moves at the line's end.
+ */
+function PlaceLine({
+	number,
+	mine,
+	name,
+	place,
+	states = NOTHING_KNOWN,
+	children,
+}: {
+	readonly number: number | undefined;
+	readonly mine: boolean;
+	readonly name: string;
+	readonly place: string;
+	readonly states?: ReadonlyArray<string>;
+	readonly children?: ReactNode;
+}) {
+	// The moves keep the line's end, however long the place: it wraps under itself.
+	return (
+		<div className="flex items-start gap-2.5">
+			{number === undefined ? null : <PinNumber number={number} mine={mine} />}
+			<p className="min-w-0 flex-1 text-[14px] leading-6">
+				<span className="mr-2.5 font-semibold text-kumo-strong">{name}</span>
+				<span className="text-kumo-subtle">
+					<Characters words={place} />
+				</span>
+				{states.map((state) => (
+					<span key={state} className="text-(--loopback-label,var(--text-color-kumo-subtle))">
+						<span aria-hidden> · </span>
+						{state}
+					</span>
+				))}
+			</p>
+			{children === undefined ? null : (
+				<span className="flex h-6 shrink-0 items-center">{children}</span>
+			)}
+		</div>
+	);
+}
+
+/** How far a note's words are set in under its place line: past its number, where it has one. */
+const placedIn = (number: number | undefined): string => (number === undefined ? "" : "pl-[34px]");
 
 /** A byline that says nothing of its comment past who wrote it and when. */
 const NOTHING_KNOWN: ReadonlyArray<string> = [];
@@ -544,6 +597,7 @@ function Composer({
 	number,
 	placed,
 	column,
+	place,
 }: {
 	readonly ask: NotedAsk;
 	readonly note: DraftNote;
@@ -551,8 +605,10 @@ function Composer({
 	readonly number: number | undefined;
 	readonly placed: boolean;
 	readonly column: boolean;
+	readonly place: string | undefined;
 }) {
 	const { composing, setComposing } = use(ComposingContext);
+	const myself = useMyself();
 	const ready = hasWords(note.text);
 
 	const save = () => {
@@ -579,13 +635,16 @@ function Composer({
 			}`}
 		>
 			<FellLine ask={ask} note={note} />
-			{placed ? null : (
+			{place !== undefined && !column ? (
+				<PlaceLine number={number} mine name={nameOf(myself)} place={place} />
+			) : placed ? null : (
 				<AnchorLine
 					block={blockAt(contentOf(ask.prompt), note.on)}
 					on={note.on}
 					number={number}
 					mine
 					focused={column}
+					place={place}
 				/>
 			)}
 			<CommentBox
@@ -640,6 +699,7 @@ function DraftCard({
 	number,
 	placed,
 	column,
+	place,
 }: {
 	readonly ask: NotedAsk;
 	readonly note: DraftNote;
@@ -647,6 +707,7 @@ function DraftCard({
 	readonly number: number | undefined;
 	readonly placed: boolean;
 	readonly column: boolean;
+	readonly place: string | undefined;
 }) {
 	const { composing, setComposing } = use(ComposingContext);
 	const myself = useMyself();
@@ -660,6 +721,7 @@ function DraftCard({
 				number={number}
 				placed={placed}
 				column={column}
+				place={place}
 			/>
 		);
 	}
@@ -690,8 +752,26 @@ function DraftCard({
 		</Byline>
 	);
 
+	if (place !== undefined && !column) {
+		return (
+			<div data-note={note.key} className="flex flex-col gap-1">
+				<FellLine ask={ask} note={note} />
+				<PlaceLine number={number} mine name={nameOf(myself)} place={place}>
+					<span className="flex items-center gap-3">{moves}</span>
+				</PlaceLine>
+				<p className={`${PLACED_WORDS} ${placedIn(number)}`}>{note.text}</p>
+			</div>
+		);
+	}
+
 	const anchor = placed ? null : (
-		<AnchorLine block={blockAt(contentOf(ask.prompt), note.on)} on={note.on} number={number} mine />
+		<AnchorLine
+			block={blockAt(contentOf(ask.prompt), note.on)}
+			on={note.on}
+			number={number}
+			mine
+			place={place}
+		/>
 	);
 
 	if (column) {
@@ -733,6 +813,7 @@ function SentCard({
 	placed,
 	column,
 	still,
+	place,
 }: {
 	readonly ask: NotedAsk;
 	readonly note: NoteNode;
@@ -741,6 +822,7 @@ function SentCard({
 	readonly placed: boolean;
 	readonly column: boolean;
 	readonly still: boolean;
+	readonly place: string | undefined;
 }) {
 	const me = useMe();
 	const now = useNow();
@@ -764,6 +846,7 @@ function SentCard({
 			number={number}
 			mine={isMe(author, me)}
 			focused={column && writing}
+			place={place}
 		/>
 	);
 
@@ -783,6 +866,58 @@ function SentCard({
 			size="reply"
 		/>
 	) : null;
+
+	const states = [
+		...(note.version < ask.version ? [`Round ${note.version}`] : []),
+		stateOf(ask, note, me),
+	];
+
+	const replyMoves = live ? (
+		<span className="flex items-center gap-4">
+			<button type="button" className={MOVE} onClick={() => setReplying(true)}>
+				Reply
+			</button>
+			{resolvable ? (
+				<button
+					type="button"
+					aria-pressed={resolved}
+					className={`${MOVE} ${resolved ? "text-kumo-strong" : ""}`}
+					onClick={() => draft.resolve(note.id)}
+				>
+					{resolved ? <Tick /> : null}
+					Resolve
+				</button>
+			) : null}
+		</span>
+	) : undefined;
+
+	if (place !== undefined && !column) {
+		return (
+			<div {...(still ? {} : { "data-note": note.id })} className="flex flex-col gap-1">
+				<PlaceLine
+					number={number}
+					mine={isMe(author, me)}
+					name={nameOf(author)}
+					place={place}
+					states={states}
+				>
+					{replyMoves}
+				</PlaceLine>
+				<div className={`flex flex-col gap-1.5 ${placedIn(number)}`}>
+					{first?.author === "human" && hasWords(first.text) ? (
+						<p className={PLACED_WORDS}>
+							<Characters words={first.text ?? ""} />
+						</p>
+					) : null}
+					{turns.map((turn, at) => (
+						// Its place, as in the column below.
+						<Turn key={at} ask={ask} turn={turn} now={now} column />
+					))}
+					{replyBox === null ? null : <div className="pt-1">{replyBox}</div>}
+				</div>
+			</div>
+		);
+	}
 
 	if (column) {
 		const grouped = turns.length > 0;
@@ -856,30 +991,10 @@ function SentCard({
 				avatar={<Avatar actor={author} me={me} />}
 				name={nameOf(author)}
 				when={first === undefined ? "" : age(first.at, now)}
-				states={[
-					...(note.version < ask.version ? [`Round ${note.version}`] : []),
-					stateOf(ask, note, me),
-				]}
+				states={states}
 			>
 				<span className="flex-1" />
-				{live ? (
-					<span className="flex items-center gap-4">
-						<button type="button" className={MOVE} onClick={() => setReplying(true)}>
-							Reply
-						</button>
-						{resolvable ? (
-							<button
-								type="button"
-								aria-pressed={resolved}
-								className={`${MOVE} ${resolved ? "text-kumo-strong" : ""}`}
-								onClick={() => draft.resolve(note.id)}
-							>
-								{resolved ? <Tick /> : null}
-								Resolve
-							</button>
-						) : null}
-					</span>
-				) : null}
+				{replyMoves ?? null}
 			</Byline>
 			{words}
 			{turns.map((turn, place) => (
@@ -906,6 +1021,7 @@ export function NoteCard({
 	placed = false,
 	column = false,
 	still = false,
+	place,
 }: {
 	readonly ask: NotedAsk;
 	readonly note: NoteNode | DraftNote;
@@ -914,6 +1030,12 @@ export function NoteCard({
 	readonly placed?: boolean;
 	readonly column?: boolean;
 	readonly still?: boolean;
+	/**
+	 * Where it is, in its kind's words: diagram mode's "on the box Alert on-call". Under what it is
+	 * on, the card then reads as d1 lists a note: its number, its author and its place on one line, its
+	 * moves at that line's end, its words under it; in a column, its place is what it is on.
+	 */
+	readonly place?: string | undefined;
 }) {
 	return "key" in note ? (
 		<DraftCard
@@ -923,6 +1045,7 @@ export function NoteCard({
 			number={number}
 			placed={placed}
 			column={column}
+			place={place}
 		/>
 	) : (
 		<SentCard
@@ -933,6 +1056,7 @@ export function NoteCard({
 			placed={placed}
 			column={column}
 			still={still}
+			place={place}
 		/>
 	);
 }

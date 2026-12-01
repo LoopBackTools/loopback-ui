@@ -117,9 +117,11 @@ export const placeOrder = (on: On): number => {
 /**
  * Why a comment can't be on a part of what an ask shows as it stands, or null when it can: as the
  * contract checks a note, a field by what the ask's kind shows there, a block it has, or one of the
- * agent's messages.
+ * agent's messages. `edited` is the working source of the diagram the comment is on, where people
+ * edit it: its lines are the ones counted, and the boxes it adds are taken, as the server takes them
+ * from the reply's edited source (spec §5.2).
  */
-export const onProblem = (ask: Versioned, on: On): string | null => {
+export const onProblem = (ask: Versioned, on: On, edited?: string): string | null => {
 	if (isSaid(on)) {
 		return turnProblem(ask.thread, on);
 	}
@@ -132,7 +134,7 @@ export const onProblem = (ask: Versioned, on: On): string | null => {
 
 	return block === undefined
 		? `This ${ask.kind} has no block ${on.block}.`
-		: anchorProblem(block, on);
+		: anchorProblem(block, on, edited);
 };
 
 /**

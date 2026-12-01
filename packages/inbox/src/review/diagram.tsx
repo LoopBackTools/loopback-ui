@@ -584,15 +584,18 @@ export const drawOnce = (source: string): Promise<SVGSVGElement> => {
  * drawn, or if it can't be, its source shows instead. A dot diagram is only ever its source: the
  * inbox draws and edits Mermaid alone. `onNode` takes the id of a node the person clicks, as the
  * source names it. `withSource` puts Source at the figure's top right, as an update's diagram has
- * it: it opens the source panel under the drawing, read only.
+ * it: it opens the source panel under the drawing, read only, where `onLine` takes a line picked by
+ * its number for a note on it, Shift running the open one on to it.
  */
 export function Diagram({
 	block,
 	onNode,
+	onLine,
 	withSource = false,
 }: {
 	readonly block: DiagramBlock;
 	readonly onNode?: (id: string) => void;
+	readonly onLine?: (line: number, extend: boolean) => void;
 	readonly withSource?: boolean;
 }) {
 	const [sourceOpen, setSourceOpen] = useState(false);
@@ -730,6 +733,7 @@ export function Diagram({
 					document={source}
 					readOnly
 					onClose={() => setSourceOpen(false)}
+					onLine={onLine}
 					place="inline"
 				/>
 			) : null}

@@ -5,6 +5,8 @@ import type { Insets } from "../canvas/view.tsx";
 import { read } from "../mermaid.ts";
 import type { SequenceModel } from "../model.ts";
 import { newId, patch } from "../patch.ts";
+import { NotePins, pinsOn } from "../pins.tsx";
+import type { PartPin } from "../pins.tsx";
 import type { SequenceEdit } from "../patch.ts";
 import { colorOf, useWho } from "../presence.tsx";
 import type { Tool } from "../rail.tsx";
@@ -49,6 +51,9 @@ import type { Action } from "./toolbar.tsx";
 
 /** A lifeline's and a band's hairline. */
 const HAIRLINE = "#ffffff1f";
+
+const NO_PINS: ReadonlyArray<PartPin> = [];
+const unpinned = () => {};
 
 /** How far a pointer moves before a press is a drag: a mouse's, and a finger's. */
 const FINE_DRAG = 3;
@@ -373,6 +378,10 @@ export interface SequenceProps {
 	readonly phone: boolean;
 	/** Comments on a part: where notes can be made, each toolbar has Comment. */
 	readonly onComment?: (part: Part) => void;
+	/** The notes' pins: a row's after its words (d2), a participant's on its header's top right. */
+	readonly pins?: ReadonlyArray<PartPin>;
+	/** A pin pressed: its note shown. */
+	readonly onPin?: (id: string) => void;
 }
 
 /**
@@ -397,6 +406,8 @@ export function Sequence({
 	dotted,
 	phone,
 	onComment,
+	pins = NO_PINS,
+	onPin = unpinned,
 }: SequenceProps) {
 	// The source the person's last edit left, drawn at once, rather than after typing's pause.
 	const [own, setOwn] = useState<string | undefined>(undefined);
@@ -1160,6 +1171,7 @@ export function Sequence({
 		// Who changed it, in their colour: the person's white, another person's tone, grey for no one present.
 		const mark = author === undefined ? undefined : who(author);
 		const mine = mark?.kind === "me";
+		const rowPins = pinsOn(pins, { kind: "row", nth });
 		const grip = editable && movable(row);
 		const dragged = drag?.kind === "row" && drag.nth === nth ? drag : null;
 
@@ -1237,6 +1249,7 @@ export function Sequence({
 					strong={chosen}
 					mine={mine}
 					tone={mark?.kind === "peer" ? colorOf(mark) : undefined}
+					pins={rowPins.length === 0 ? undefined : <NotePins pins={rowPins} onPress={onPin} />}
 				/>
 				{grip ? (
 					<span
@@ -1388,6 +1401,11 @@ export function Sequence({
 						{column.second}
 					</span>
 				)}
+				<NotePins
+					pins={pinsOn(pins, { kind: "column", id: column.id })}
+					onPress={onPin}
+					className="absolute top-0 right-0 translate-x-1/2 -translate-y-1/2"
+				/>
 			</div>
 		);
 	};

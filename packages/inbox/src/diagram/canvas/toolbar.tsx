@@ -4,6 +4,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { useViewportStore } from "@xyflow/react";
 import { createContext, use } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { NotePins, usePins } from "../pins.tsx";
 import type { Part } from "../statements.ts";
 
 /**
@@ -161,9 +162,54 @@ export const useEditing = (): Editing => use(EditingContext);
 const useZoom = (): number => useViewportStore((state) => state.transform[2]);
 
 /**
+ * The notes' pins on an arrow (d1): right of its label's pill, or where it has no label, at its
+ * middle, at their own size whatever the zoom.
+ */
+export function ArrowPins({
+	part,
+	at,
+}: {
+	readonly part: Part;
+	/** Its label's middle, on the canvas, where it has no label: the pins sit there. */
+	readonly at?: { readonly x: number; readonly y: number };
+}) {
+	const { pins, onPress } = usePins(part);
+	const zoom = useZoom();
+
+	if (pins.length === 0) {
+		return null;
+	}
+
+	return (
+		<span
+			className="nodrag nopan pointer-events-auto absolute"
+			style={
+				at === undefined
+					? {
+							left: "100%",
+							top: "50%",
+							transform: `translate(6px, -50%) scale(${1 / zoom})`,
+							transformOrigin: "left center",
+						}
+					: {
+							left: 0,
+							top: 0,
+							transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom}) translate(-50%, -50%)`,
+							transformOrigin: "0 0",
+							zIndex: 1001,
+						}
+			}
+		>
+			<NotePins pins={pins} onPress={onPress} />
+		</span>
+	);
+}
+
+/**
  * What floats over a part: its toolbar above it (d1) and its editor under it, at their own size
  * whatever the zoom. A box's and a frame's sit at its left edge, inside it, so they come next in
- * the tab order after it; an arrow's sit over and under its label.
+ * the tab order after it; an arrow's sit over and under its label. A box's and a frame's notes'
+ * pins sit on its top right corner (d1).
  */
 export function PartChrome({
 	id,
@@ -177,15 +223,25 @@ export function PartChrome({
 	readonly arrow?: { readonly x: number; readonly y: number };
 }) {
 	const { toolbar, editing, editor, actions } = useEditing();
+	const { pins, onPress } = usePins(part);
 	const zoom = useZoom();
 	const tools = toolbar === id && actions !== undefined;
 	const editorHere = editing === id && editor !== null;
+	const scale = 1 / zoom;
+
+	const pinned =
+		arrow === undefined && pins.length > 0 ? (
+			<span
+				className="nodrag nopan absolute top-0 right-0 z-10"
+				style={{ transform: `translate(50%, -50%) scale(${scale})` }}
+			>
+				<NotePins pins={pins} onPress={onPress} />
+			</span>
+		) : null;
 
 	if (!tools && !editorHere) {
-		return null;
+		return pinned;
 	}
-
-	const scale = 1 / zoom;
 
 	const above: CSSProperties =
 		arrow === undefined
@@ -205,6 +261,7 @@ export function PartChrome({
 
 	return (
 		<>
+			{pinned}
 			{tools ? (
 				<div
 					className={
