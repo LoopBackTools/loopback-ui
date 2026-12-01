@@ -3,6 +3,11 @@
  * utilities the components use, and styles the Markdown agents write.
  */
 /*
+ * React Flow's own stylesheet, which a box-and-arrow diagram is drawn on (`src/diagram/canvas/`),
+ * and none of its themes. Its rules are in `@layer xyflow`, so the inbox's unlayered ones below win.
+ */
+@import "@xyflow/react/style.css";
+/*
  * Where Tailwind finds the classes: the published build, which is what an installed package holds,
  * and the source, which is what this repository's own builds hold. A deployment's repository ignores
  * node_modules, so Tailwind reads an installed package only where it is told to.
@@ -359,4 +364,35 @@
 }
 .loopback-calendar .rdp-weekday {
 	font-size: 14px;
+}
+
+/*
+ * The canvas a box-and-arrow diagram is drawn on (`src/diagram/canvas/`), in the boards' dark: no
+ * ground of its own over the stage's dots; arrows grey, and white once selected or focused; a
+ * handle a 10px ring; a selection framed as a faint white box; a focused box ringed in white. The
+ * pane keeps the page's arrow while Select frames a selection.
+ */
+.loopback-canvas {
+	--xy-background-color: transparent;
+	--xy-edge-stroke: #6b6b75;
+	--xy-edge-stroke-selected: #f5f5f5;
+	--xy-selection-background-color: #ffffff0d;
+	--xy-selection-border: 1px solid #ffffff40;
+}
+.loopback-canvas .react-flow__handle {
+	width: 10px;
+	height: 10px;
+	min-width: 0;
+	min-height: 0;
+	border: 1.5px solid #6b6b75;
+	background-color: #0b0b0d;
+}
+.loopback-canvas .react-flow__node:focus-visible {
+	outline: 2px solid var(--loopback-avatar-me, #f5f5f5);
+	outline-offset: 3px;
+	border-radius: 12px;
+}
+.loopback-canvas .react-flow__pane.selection,
+.loopback-canvas .react-flow__pane.selection::before {
+	cursor: default;
 }

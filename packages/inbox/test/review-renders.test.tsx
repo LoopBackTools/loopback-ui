@@ -1,7 +1,6 @@
 import type { ReviewAsk } from "@loopbacktools/client";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import mermaid from "mermaid";
 import { Profiler, useEffect } from "react";
 import type Markdown from "react-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -115,19 +114,6 @@ it("doesn't draw the review again for a selection that hasn't changed", () => {
 	expect(commits).toBe(offered);
 });
 
-/** The sources Mermaid is asked to draw. */
-const drawn: Array<string> = [];
-
-// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: an SVG for each source.
-vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
-	drawn.push(source);
-
-	return {
-		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
-		diagramType: "flowchart",
-	};
-});
-
 const FLOW = "flowchart LR\n  stripe --> webhooks";
 
 /** A review of one diagram, which opens in diagram mode. */
@@ -173,11 +159,11 @@ it("draws diagram mode afresh for a new turn, and not for a change to the workin
 		});
 	});
 
-	// The stage draws the edited source, in the same view.
-	await waitFor(() => expect(drawn).toContain(`${FLOW}\n  webhooks --> retries`), {
-		timeout: 15_000,
-	});
+	// The canvas draws the edited source, in the same view.
+	const canvas = await screen.findByRole("application", { name: "A diagram" }, { timeout: 15_000 });
+	await within(canvas).findByRole("group", { name: "webhooks to retries" }, { timeout: 15_000 });
 	expect(screen.getByRole("toolbar", { name: "Diagram tools" })).toBe(rail);
+	expect(screen.getByRole("application", { name: "A diagram" })).toBe(canvas);
 
 	// The agent's next round is a turn: the view is drawn afresh.
 	view.rerender(

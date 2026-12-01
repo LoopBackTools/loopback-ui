@@ -79,6 +79,9 @@ export const TOOLS: Readonly<Record<Family, ReadonlyArray<ReadonlyArray<ToolSpec
 /** How the view tools move the drawing: a step in or out, back to 100%, or to fit the stage. */
 export type Zoom = "in" | "out" | "reset" | "fit";
 
+/** The levels Zoom in and Zoom out step through: 50% to 200% (spec §7.3). */
+export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
 export interface RailProps {
 	/** The diagram's family, once Mermaid has said its type; until then, the tools every family has. */
 	readonly family: Family | undefined;

@@ -29,6 +29,21 @@ globalThis.ResizeObserver ??= class {
 	disconnect() {}
 };
 
+// Nor has it the matrix React Flow reads its viewport's zoom from, stubbed as React Flow's own guide
+// to testing under jsdom does: the scale of a `scale(n)` transform, else 1.
+if (!("DOMMatrixReadOnly" in globalThis)) {
+	Object.defineProperty(globalThis, "DOMMatrixReadOnly", {
+		value: class {
+			readonly m22: number;
+
+			constructor(transform?: string) {
+				const scale = /scale\(([\d.]+)\)/.exec(transform ?? "")?.[1];
+				this.m22 = scale === undefined ? 1 : Number(scale);
+			}
+		},
+	});
+}
+
 // Nor has it pointer capture, which an edge being dragged to resize a column takes (`ResizeHandle`).
 if (!("setPointerCapture" in Element.prototype)) {
 	Object.defineProperty(Element.prototype, "setPointerCapture", { value: () => {} });

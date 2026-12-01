@@ -53,6 +53,8 @@
 		"@codemirror/state": "catalog:",
 		"@codemirror/view": "catalog:",
 		"@phosphor-icons/react": "catalog:",
+		"@xyflow/react": "catalog:",
+		"elkjs": "catalog:",
 		"mermaid": "catalog:",
 		"micromark": "catalog:",
 		"micromark-util-decode-string": "catalog:",

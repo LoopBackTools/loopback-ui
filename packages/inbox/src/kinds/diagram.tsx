@@ -14,8 +14,10 @@ import type { PointerEvent, RefObject } from "react";
 import { carriedDiagrams, ownerOf } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
+import { Canvas } from "../diagram/canvas/view.tsx";
+import type { CanvasControls, Insets } from "../diagram/canvas/view.tsx";
 import { parsed } from "../diagram/mermaid.ts";
-import { DiagramRail } from "../diagram/rail.tsx";
+import { DiagramRail, ZOOM_LEVELS } from "../diagram/rail.tsx";
 import type { Tool, Zoom } from "../diagram/rail.tsx";
 import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
 import type { Part } from "../diagram/statements.ts";
@@ -138,17 +140,8 @@ const useWorkingState = (working: WorkingDocument | undefined): EditorState | un
 /** The room an open source panel takes beside the rail: 360, and 12 between it and the rail. */
 const SOURCE_ROOM = 360 + 12;
 
-/** The levels Zoom in and Zoom out step through: 50% to 200%. */
-const LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
-const LEAST = 0.5;
-
-/** The room each part floating over the stage takes, in pixels, for the drawing to sit clear of. */
-interface Insets {
-	readonly top: number;
-	readonly right: number;
-	readonly bottom: number;
-	readonly left: number;
-}
+/** The least Fit zooms a drawing to: the rail's lowest level. */
+const LEAST = ZOOM_LEVELS[0];
 
 const UNMEASURED = { width: 0, height: 0 } as const;
 
@@ -408,8 +401,9 @@ function FoldButton({
  * The draft, the notes and the dock are the review's (`useCommenting`, `ReviewDock`), laid out as
  * `DIAGRAM_LAYOUT` says: inline, with no Side to fold the list for.
  *
- * Until each family's editor is drawn, the stage shows Mermaid's own drawing of the working source
- * (`useWorkings`), drawn again as it changes, with no change of it ever drawing the view afresh. Once
+ * The stage draws the working source (`useWorkings`), again as it changes, with no change of it ever
+ * drawing the view afresh: a box-and-arrow diagram on the canvas (`Canvas`), where the selection
+ * follows the source panel's; every other type as Mermaid draws it, until its family's editor. Once
  * the person's reply carried their edits, the diagram is the source it carried, read only
  * (`carriedSource`): while the move is the agent's, and once an approval closed the review; a review
  * the agent closed shows its last round as sent.
@@ -516,6 +510,9 @@ function Mode({
 	const [folded, setFolded] = useState(!wide);
 	const [zoom, setZoom] = useState(1);
 	const drawn = useRef({ width: 0, height: 0 });
+	// A box-and-arrow diagram is drawn on the canvas, which zooms and fits itself.
+	const canvas = family === "canvas";
+	const canvasControls = useRef<CanvasControls>(null);
 	const stage = useRef<HTMLDivElement>(null);
 	const [card, cardSize] = useSize();
 	const [docked, dockSize] = useSize();
@@ -582,12 +579,14 @@ function Mode({
 			};
 
 	const zoomTo = (to: Zoom) => {
-		if (to === "reset") {
+		if (canvas) {
+			canvasControls.current?.zoom(to);
+		} else if (to === "reset") {
 			setZoom(1);
 		} else if (to === "in") {
-			setZoom((was) => LEVELS.find((level) => level > was + 0.001) ?? was);
+			setZoom((was) => ZOOM_LEVELS.find((level) => level > was + 0.001) ?? was);
 		} else if (to === "out") {
-			setZoom((was) => LEVELS.findLast((level) => level < was - 0.001) ?? was);
+			setZoom((was) => ZOOM_LEVELS.findLast((level) => level < was - 0.001) ?? was);
 		} else {
 			const scroller = stage.current;
 			const { width, height } = drawn.current;
@@ -700,20 +699,36 @@ function Mode({
 		/>
 	);
 
-	const drawing = (
-		<Stage
-			source={settled?.good ?? source}
-			caption={block.caption}
-			family={family}
-			tool={tool}
-			zoom={zoom}
-			faded={faded}
-			insets={insets}
-			stage={stage}
-			onDrawn={onDrawn}
-			dotted={!wide}
-		/>
-	);
+	// Nothing until Mermaid has said the type, then the family's own drawing.
+	const drawing =
+		family === undefined ? null : canvas ? (
+			<Canvas
+				source={settled?.good ?? source}
+				caption={block.caption}
+				faded={faded}
+				insets={insets}
+				tool={tool}
+				selected={selected}
+				onSelect={setSelected}
+				onZoomed={setZoom}
+				controls={canvasControls}
+				stage={stage}
+				dotted={!wide}
+			/>
+		) : (
+			<Stage
+				source={settled?.good ?? source}
+				caption={block.caption}
+				family={family}
+				tool={tool}
+				zoom={zoom}
+				faded={faded}
+				insets={insets}
+				stage={stage}
+				onDrawn={onDrawn}
+				dotted={!wide}
+			/>
+		);
 
 	// The source panel types in the working document; without one, it shows the source drawn.
 	const panel = (place: "card" | "sheet") => (

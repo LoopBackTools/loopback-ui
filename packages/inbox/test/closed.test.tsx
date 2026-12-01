@@ -11,7 +11,6 @@ import type {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Effect, SubscriptionRef } from "effect";
-import mermaid from "mermaid";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -21,19 +20,6 @@ import { FeedSocket, ticketFor } from "./feed.ts";
 import { Host, stamped } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
-
-/** The sources Mermaid is asked to draw. */
-const drawn: Array<string> = [];
-
-// Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out: an SVG for each source.
-vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
-	drawn.push(source);
-
-	return {
-		svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>drawn</text></svg>',
-		diagramType: "flowchart",
-	};
-});
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const daysAgo = (days: number) => minutesAgo(days * 24 * 60);
@@ -928,6 +914,9 @@ const rail = () => screen.findByRole("toolbar", { name: "Diagram tools" });
 
 describe("a closed review of one diagram", () => {
 	const ROUND = "flowchart LR\n  stripe --> webhooks";
+
+	/** How long the canvas takes to read and lay a diagram out under jsdom, at most. */
+	const DRAWN = { timeout: 15_000 };
 	const EDITED = "flowchart LR\n  stripe --> webhooks\n  webhooks --> retries";
 
 	/** Board 1's review, approved with the person's edits to its diagram. */
@@ -949,19 +938,18 @@ describe("a closed review of one diagram", () => {
 	};
 
 	it("opens in diagram mode, drawing the source the approval carried, with Archive", async () => {
-		drawn.length = 0;
 		show(approvedAsEdited);
 		await rail();
 		expect(await screen.findByRole("button", { name: "Archive" })).toBeVisible();
-		await waitFor(() => expect(drawn).toContain(EDITED), { timeout: 15_000 });
-		expect(drawn).not.toContain(ROUND);
+
+		// The canvas draws the edited source: its arrow to RETRIES is in no round the agent sent.
+		const canvas = await screen.findByRole("application", { name: "A diagram" }, DRAWN);
+		await within(canvas).findByRole("group", { name: "webhooks to retries" }, DRAWN);
 		expect(screen.queryByRole("textbox")).toBeNull();
 	}, 20_000);
 
 	it("draws the last round where the agent closed it, its reason first", async () => {
-		// A source of its own: each is drawn once a page, so one drawn before would draw nothing new.
 		const last = "flowchart LR\n  retrier --> ledger";
-		drawn.length = 0;
 		show({
 			...approvedAsEdited,
 			prompt: {
@@ -972,6 +960,7 @@ describe("a closed review of one diagram", () => {
 		});
 		await rail();
 		expect(screen.getByRole("region", { name: "Claude Code's reason" })).toBeVisible();
-		await waitFor(() => expect(drawn).toContain(last), { timeout: 15_000 });
+		const canvas = await screen.findByRole("application", { name: "A diagram" }, DRAWN);
+		await within(canvas).findByRole("group", { name: "retrier to ledger" }, DRAWN);
 	}, 20_000);
 });

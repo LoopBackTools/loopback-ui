@@ -51,6 +51,9 @@ const ALLOWED = {
  * order of everyone's edits (collab) and the person's own Undo and Redo (commands' history), on one
  * `EditorState` the drawing and the source panel both read. Its view is the source panel the person
  * reads and types the source in, and its language package folds the panel's `positions` to one line.
+ * React Flow draws a box-and-arrow diagram's boxes and arrows, pans and zooms it, and selects what
+ * the person points at; ELK lays out a diagram whose source places none of its boxes, from its
+ * bundled build, which runs in the page with no worker of its own.
  */
 const SHARED = new Set([
 	"react",
@@ -77,6 +80,8 @@ const SHARED = new Set([
 	"@codemirror/commands",
 	"@codemirror/view",
 	"@codemirror/language",
+	"@xyflow/react",
+	"elkjs/lib/elk.bundled.js",
 ]);
 
 const OURS = "@loopbacktools/";

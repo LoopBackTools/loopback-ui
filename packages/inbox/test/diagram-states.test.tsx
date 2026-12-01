@@ -383,7 +383,9 @@ describe("the source panel in diagram mode", () => {
 
 		// Undo is how the source is mended: it stays.
 		expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled");
-		expect(screen.getByRole("img", { name: "A diagram" }).parentElement).toHaveClass("opacity-50");
+		expect(screen.getByRole("application", { name: "A diagram" }).parentElement).toHaveClass(
+			"opacity-50",
+		);
 	}, 30_000);
 
 	it("draws what is typed 300 ms after the last key, and nothing typed before it", async () => {
@@ -391,10 +393,10 @@ describe("the source panel in diagram mode", () => {
 		await tool("Add a box");
 		pressS();
 		const { view } = await sourceEditor();
-		await waitFor(() => expect(drawn).toContain(FLOW), PARSED);
+		const canvas = await screen.findByRole("application", { name: "A diagram" }, PARSED);
+		await within(canvas).findByRole("group", { name: "RETRIES, Queue" }, PARSED);
 
 		const first = `${FLOW}\n  oncall[Alert on-call]`;
-		const last = `${first}\n  retries --> oncall`;
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 		try {
@@ -402,14 +404,22 @@ describe("the source panel in diagram mode", () => {
 			await act(() => vi.advanceTimersByTimeAsync(200));
 			typeInto(view, first.length, "\n  retries --> oncall");
 			await act(() => vi.advanceTimersByTimeAsync(299));
-			expect(drawn).not.toContain(last);
+			expect(within(canvas).queryByRole("group", { name: "Alert on-call" })).toBeNull();
 			await act(() => vi.advanceTimersByTimeAsync(1));
+
+			// Mermaid reads it, and ELK lays it out, answering on a timer of its own.
+			const box = () => within(canvas).queryByRole("group", { name: "Alert on-call" });
+
+			for (let step = 0; step < 300 && box() === null; step += 1) {
+				await act(() => vi.advanceTimersByTimeAsync(50));
+			}
 		} finally {
 			vi.useRealTimers();
 		}
 
-		await waitFor(() => expect(drawn).toContain(last), PARSED);
-		expect(drawn).not.toContain(first);
+		// The box comes with its arrow: the source with the box alone was never drawn.
+		await within(canvas).findByRole("group", { name: "Alert on-call" }, PARSED);
+		expect(within(canvas).getByRole("group", { name: "RETRIES to Alert on-call" })).toBeVisible();
 	}, 30_000);
 
 	it("is read only, with no caret, for someone who can only ask back", async () => {
@@ -461,5 +471,73 @@ describe("a diagram in an update", () => {
 		expect(view.state.doc.toString()).toBe(FLOW);
 		fireEvent.click(screen.getByRole("button", { name: "Close the source" }));
 		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+	}, 20_000);
+});
+
+/** The source's line the selection marks, as the panel draws it. */
+const marked = () => document.querySelector(".cm-line.cm-statement")?.textContent ?? "";
+
+describe("the canvas in diagram mode", () => {
+	it("steps the zoom from the rail, fits at no more than 100%, and goes back to 100%", async () => {
+		show(as("r-canvas-zoom"));
+		await screen.findByRole("application", { name: "A diagram" }, PARSED);
+		const level = screen.getByRole("button", { name: "Zoom to 100%" });
+		expect(level).toHaveTextContent("100%");
+
+		fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+		await waitFor(() => expect(level).toHaveTextContent("75%"));
+		fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+		fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+		await waitFor(() => expect(level).toHaveTextContent("125%"));
+
+		// jsdom's stage has no size, so nothing fits: Fit goes down to 50% and no further.
+		fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+		await waitFor(() => expect(level).toHaveTextContent("50%"));
+		fireEvent.click(level);
+		await waitFor(() => expect(level).toHaveTextContent("100%"));
+	}, 20_000);
+
+	it("selects a box or an arrow, one at a time, and the source panel follows both ways", async () => {
+		// jsdom measures no text, which the source panel does to draw its caret and scroll to a line.
+		Object.defineProperty(Range.prototype, "getClientRects", {
+			configurable: true,
+			value: () => [],
+		});
+
+		try {
+			show(as("r-canvas-select"));
+			const canvas = await screen.findByRole("application", { name: "A diagram" }, PARSED);
+			pressS();
+			const { view } = await sourceEditor();
+
+			const box = await within(canvas).findByRole("group", { name: "webhooks, Worker" }, PARSED);
+
+			fireEvent.click(box);
+			await waitFor(() => expect(box).toHaveClass("selected"));
+			await waitFor(() => expect(marked()).toContain('webhooks["webhooks<br>Worker"]'), PARSED);
+
+			// The arrow takes the selection from the box in the same click.
+			const arrow = within(canvas).getByRole("group", { name: "Stripe to webhooks, POST" });
+			fireEvent.click(arrow);
+			await waitFor(() => expect(arrow).toHaveClass("selected"));
+			expect(box).not.toHaveClass("selected");
+
+			// The caret in a statement selects on the canvas what it joins.
+			act(() => {
+				view.dispatch({
+					selection: { anchor: view.state.doc.line(3).from + 4 },
+					userEvent: "select.pointer",
+				});
+			});
+
+			const failed = within(canvas).getByRole("group", {
+				name: "webhooks to RETRIES, on failure",
+			});
+
+			await waitFor(() => expect(failed).toHaveClass("selected"));
+			expect(arrow).not.toHaveClass("selected");
+		} finally {
+			Reflect.deleteProperty(Range.prototype, "getClientRects");
+		}
 	}, 20_000);
 });
