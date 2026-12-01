@@ -1212,12 +1212,17 @@ function Mode({
 					{staged}
 					{/*
 					 * 24 from the list's edge and from the top; 24 short of the source panel where it is
-					 * open, else of the rail: 512 beside the panel at 1440, as d1 draws it.
+					 * open, else of the rail: 512 beside the panel at 1440, as d1 draws it. Beside the panel
+					 * it is narrower (352 at 1280), so its words take more lines: it may take half the
+					 * stage's height there, where it takes 40% at full width, so a short thread's last reply
+					 * shows whole.
 					 */}
 					<article
 						ref={card}
-						className={`surface-card absolute top-6 left-6 z-10 flex max-h-[40dvh] flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
-							sourceOpen ? "w-[min(600px,calc(100%_-_504px))]" : "w-[min(600px,calc(100%_-_132px))]"
+						className={`surface-card absolute top-6 left-6 z-10 flex flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
+							sourceOpen
+								? "max-h-[50dvh] w-[min(600px,calc(100%_-_504px))]"
+								: "max-h-[40dvh] w-[min(600px,calc(100%_-_132px))]"
 						}`}
 					>
 						{back}

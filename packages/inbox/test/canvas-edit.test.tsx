@@ -799,11 +799,13 @@ describe("keys", () => {
 		press("-", { metaKey: true });
 		press("-", { metaKey: true });
 		await waitFor(() => expect(level).toHaveTextContent("75%"));
+		// jsdom's stage has no size, so it leaves no room to fit to: Fit is 100%.
+		press("!", { code: "Digit1", shiftKey: true });
+		await waitFor(() => expect(level).toHaveTextContent("100%"));
+		press("-", { metaKey: true });
+		await waitFor(() => expect(level).toHaveTextContent("75%"));
 		press(")", { code: "Digit0", shiftKey: true });
 		await waitFor(() => expect(level).toHaveTextContent("100%"));
-		// jsdom's stage has no size, so Fit goes to its floor.
-		press("!", { code: "Digit1", shiftKey: true });
-		await waitFor(() => expect(level).toHaveTextContent("50%"));
 	}, 30_000);
 
 	it("undoes with ⌘Z and redoes with ⇧⌘Z, the person's own steps", async () => {

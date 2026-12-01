@@ -68,10 +68,12 @@ export const oversize = (replies: ReadonlyArray<NotedReply>): number | null => {
 
 /**
  * What a review's dock says, in place of its hint, while the reply its edited diagrams go with is
- * `bytes` long, more than a reply may be: its KiB rounded up, as the server rounds them.
+ * `bytes` long, more than a reply may be: its KiB rounded up, as the server rounds them. When the
+ * person's own words are part of it (`commented`: the box's, or a comment or reply drafted), it
+ * offers shortening them as well as undoing edits.
  */
-export const sizeWarning = (bytes: number): string =>
-	`With the edited diagrams this reply is ${Math.ceil(bytes / 1024)} KiB, and a reply holds at most ${MAX_ASK_BYTES / 1024} KiB. Undo some edits to send it.`;
+export const sizeWarning = (bytes: number, commented: boolean): string =>
+	`With the edited diagrams this reply is ${Math.ceil(bytes / 1024)} KiB, and a reply holds at most ${MAX_ASK_BYTES / 1024} KiB. ${commented ? "Shorten your comment or undo some edits" : "Undo some edits"} to send it.`;
 
 /**
  * A review's edited diagrams, as its dock sends them (`useEdits`): those edited now, and how many

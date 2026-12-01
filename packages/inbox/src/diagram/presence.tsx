@@ -791,20 +791,28 @@ export interface Notices {
  */
 export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notices => {
 	const [shown, setShown] = useState<{ readonly words: string } | null>(null);
-	const [said, setSaid] = useState("");
+	// Counted, so the same words said twice (a second Undo) change the region and are said again.
+	const [said, setSaid] = useState({ words: "", count: 0 });
 	const seenNow = useRef(seen);
 
 	useLayoutEffect(() => {
 		seenNow.current = seen;
 	});
 
-	const show = useCallback((words: string, aloud: boolean) => {
-		setShown({ words });
-
-		if (aloud) {
-			setSaid(words);
-		}
+	const say = useCallback((words: string) => {
+		setSaid((was) => ({ words, count: was.count + 1 }));
 	}, []);
+
+	const show = useCallback(
+		(words: string, aloud: boolean) => {
+			setShown({ words });
+
+			if (aloud) {
+				say(words);
+			}
+		},
+		[say],
+	);
 
 	useEffect(() => {
 		if (diagram === undefined) {
@@ -814,7 +822,10 @@ export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notice
 		const stops = [
 			diagram.working.notices((notice) => show(noticeWords(notice, seenNow.current), true)),
 			diagram.onNotice((notice) => show(noticeWords(notice, seenNow.current), true)),
-			diagram.onSaid(setSaid),
+			diagram.onSaid(say),
+			diagram.working.onStepped((side) =>
+				say(side === "undo" ? "You undid an edit" : "You redid an edit"),
+			),
 		];
 
 		return () => {
@@ -822,7 +833,7 @@ export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notice
 				stop();
 			}
 		};
-	}, [diagram, show]);
+	}, [diagram, show, say]);
 
 	useEffect(() => {
 		if (shown === null) {
@@ -836,7 +847,11 @@ export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notice
 
 	const notify = useCallback((words: string) => show(words, false), [show]);
 
-	return { notify, shown: shown?.words ?? null, said };
+	return {
+		notify,
+		shown: shown?.words ?? null,
+		said: said.count % 2 === 0 ? said.words : `${said.words}\u00A0`,
+	};
 };
 
 /**

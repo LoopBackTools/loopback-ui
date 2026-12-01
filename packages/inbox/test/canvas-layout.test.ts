@@ -2,14 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { diagramPositions } from "@loopbacktools/client";
 import type { DiagramPosition } from "@loopbacktools/client";
-import { getViewportForBounds } from "@xyflow/react";
 import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { flowOf, positionsOf } from "../src/diagram/canvas/flow.ts";
 import { tileFill, tileOf } from "../src/diagram/canvas/icons.ts";
 import { elkGraph, labelWidth, loadElk, place, sizeOf } from "../src/diagram/canvas/layout.ts";
 import type { Elk, Placed, Rect } from "../src/diagram/canvas/layout.ts";
-import { firstView, fitOptions, flowProps } from "../src/diagram/canvas/view.tsx";
+import { fitted, flowProps } from "../src/diagram/canvas/view.tsx";
 import { read } from "../src/diagram/mermaid.ts";
 import type { Arrow, Box, CanvasModel, Group } from "../src/diagram/model.ts";
 
@@ -612,54 +611,49 @@ describe("icons", () => {
 describe("the view", () => {
 	const stage = { width: 1000, height: 800 };
 	const insets = { top: 200, right: 100, bottom: 120, left: 24 };
+	// The room is 876 wide from 24, and 480 tall from 200.
 
-	it("opens at 100%, centred in the stage less the card, the dock, the rail and an open panel", () => {
-		// The room is 876 wide from 24, and 480 tall from 200.
-		expect(firstView({ x: 10, y: 20, width: 400, height: 200 }, stage, insets)).toEqual({
+	it("opens and fits at 100%, centred in the stage less the card, the dock, the rail and an open panel", () => {
+		expect(fitted({ x: 10, y: 20, width: 400, height: 200 }, stage, insets)).toEqual({
 			x: 24 + (876 - 400) / 2 - 10,
 			y: 200 + (480 - 200) / 2 - 20,
 			zoom: 1,
 		});
 	});
 
-	it("opens at 100% at its top left where it is too large for that room", () => {
-		expect(firstView({ x: 10, y: 20, width: 2000, height: 1000 }, stage, insets)).toEqual({
+	it("opens and fits to that room where it is too large for it, every box clear of the floating parts", () => {
+		// Too tall at 100%, and too wide: 876 / 2000 holds it, centred top to bottom.
+		const large = fitted({ x: 10, y: 20, width: 2000, height: 1000 }, stage, insets);
+		expect(large.zoom).toBeCloseTo(876 / 2000);
+		expect(large.x + 10 * large.zoom).toBeCloseTo(24);
+		expect(large.x + 2010 * large.zoom).toBeCloseTo(24 + 876);
+		expect(large.y + 20 * large.zoom).toBeCloseTo(200 + (480 - 1000 * large.zoom) / 2);
+
+		// Too tall only: from the room's top edge to its foot, centred across.
+		const tall = fitted({ x: 10, y: 20, width: 400, height: 960 }, stage, insets);
+		expect(tall.zoom).toBeCloseTo(0.5);
+		expect(tall.y + 20 * tall.zoom).toBeCloseTo(200);
+		expect(tall.y + 980 * tall.zoom).toBeCloseTo(200 + 480);
+		expect(tall.x + 10 * tall.zoom).toBeCloseTo(24 + (876 - 200) / 2);
+	});
+
+	const zoom = (width: number) => fitted({ x: 0, y: 0, width, height: 300 }, stage, insets).zoom;
+
+	it("opens at 100% from the room's top left on a stage that leaves no room, as one not laid out yet", () => {
+		expect(
+			fitted({ x: 10, y: 20, width: 400, height: 200 }, { width: 0, height: 0 }, insets),
+		).toEqual({
 			x: 24 - 10,
 			y: 200 - 20,
 			zoom: 1,
 		});
-
-		// Too wide only: from its left, and centred top to bottom.
-		expect(firstView({ x: 10, y: 20, width: 2000, height: 200 }, stage, insets)).toEqual({
-			x: 24 - 10,
-			y: 200 + (480 - 200) / 2 - 20,
-			zoom: 1,
-		});
 	});
 
-	it("fits at no more than 100%, in the same room, and no less than 50%", () => {
-		const options = fitOptions(insets);
-
-		expect(options).toEqual({
-			maxZoom: 1,
-			minZoom: 0.5,
-			padding: { top: "200px", right: "100px", bottom: "120px", left: "24px" },
-		});
-
-		const fitted = (bounds: Rect) =>
-			getViewportForBounds(
-				bounds,
-				stage.width,
-				stage.height,
-				options.minZoom,
-				options.maxZoom,
-				options.padding,
-			).zoom;
-
-		expect(fitted({ x: 0, y: 0, width: 200, height: 64 })).toBe(1);
-		expect(fitted({ x: 0, y: 0, width: 1752, height: 300 })).toBeCloseTo(0.5);
-		expect(fitted({ x: 0, y: 0, width: 1200, height: 300 })).toBeCloseTo(876 / 1200);
-		expect(fitted({ x: 0, y: 0, width: 9000, height: 9000 })).toBe(0.5);
+	it("goes as far down as every box takes, to 10%", () => {
+		expect(zoom(1200)).toBeCloseTo(876 / 1200);
+		// V's golden room at 1280: wider than the room at 50%, so 50% hid its ends under the list and the rail.
+		expect(zoom(2400)).toBeCloseTo(876 / 2400);
+		expect(zoom(90_000)).toBe(0.1);
 	});
 });
 
@@ -673,7 +667,7 @@ describe("React Flow's props", () => {
 		expect(flowProps("pan", true)).toMatchObject({ nodeDragThreshold: 8, paneDragThreshold: 8 });
 	});
 
-	it("draws dark, read only, from 50% to 200%, a selected arrow over what it crosses", () => {
+	it("draws dark, read only, from 10% (as far as Fit goes) to 200%, a selected arrow over what it crosses", () => {
 		for (const coarse of [false, true]) {
 			expect(flowProps("select", coarse)).toMatchObject({
 				forceColorMode: "dark",
@@ -682,7 +676,7 @@ describe("React Flow's props", () => {
 				edgesReconnectable: false,
 				elementsSelectable: true,
 				deleteKeyCode: null,
-				minZoom: 0.5,
+				minZoom: 0.1,
 				maxZoom: 2,
 				elevateEdgesOnSelect: true,
 				zoomOnDoubleClick: false,

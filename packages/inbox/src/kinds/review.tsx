@@ -214,7 +214,7 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 	const warning =
 		verdicts.tooLarge === null ? undefined : (
 			<span id={warned} role="status">
-				{sizeWarning(verdicts.tooLarge)}
+				{sizeWarning(verdicts.tooLarge, drafted)}
 			</span>
 		);
 

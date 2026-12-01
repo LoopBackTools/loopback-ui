@@ -98,6 +98,8 @@ export interface WorkingDocument {
 	 */
 	changes(listener: (before: Text, change: ChangeSet) => void): () => void;
 	notices(listener: (notice: Notice) => void): () => void;
+	/** Hears each Undo or Redo of the person's that is applied, for it to be said to them. */
+	onStepped(listener: (side: "undo" | "redo") => void): () => void;
 	/**
 	 * A drawing edit, as one step of the history. It is refused `too-large` where it would insert more
 	 * than the insert limit, leave the source larger than a diagram holds, or make a frame larger than
@@ -576,6 +578,7 @@ class Working implements WorkingDocument {
 	private heardSource: Text;
 	private readonly movers = new Set<(before: Text, change: ChangeSet) => void>();
 	private readonly hearers = new Set<(notice: Notice) => void>();
+	private readonly steppers = new Set<(side: "undo" | "redo") => void>();
 
 	constructor(options: WorkingOptions) {
 		this.version = options.version;
@@ -634,6 +637,14 @@ class Working implements WorkingDocument {
 
 		return () => {
 			this.hearers.delete(listener);
+		};
+	}
+
+	onStepped(listener: (side: "undo" | "redo") => void): () => void {
+		this.steppers.add(listener);
+
+		return () => {
+			this.steppers.delete(listener);
 		};
 	}
 
@@ -867,6 +878,10 @@ class Working implements WorkingDocument {
 		this.take(transaction, side);
 		this.changedNow();
 		this.judgeNext();
+
+		for (const listener of this.steppers) {
+			listener(side);
+		}
 
 		return "applied";
 	}

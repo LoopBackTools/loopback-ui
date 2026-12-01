@@ -1,1 +1,1 @@
-loopback-server c7e77e7a09cdcfda312963a503c6b5b55e0b2bcf { version: "0.8.0-dev.0.r4.gc7e77e7", commit: "c7e77e7a09cdcfda312963a503c6b5b55e0b2bcf", manifest: "6e2ea45ce100a1bcfc1eef2bb1b4e588c82d86c699fbd7f0702ce87aed6b76a9" }
+loopback-server 72165c3f02f6fa2abe75b3f86080878862b9a674 { version: "0.8.0-dev.0.r4.g72165c3", commit: "72165c3f02f6fa2abe75b3f86080878862b9a674", manifest: "e415d520702450bff0e101595af7494217b12dcb3f327c0028eb2468eaac8884" }

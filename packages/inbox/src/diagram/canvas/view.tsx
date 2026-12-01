@@ -2,7 +2,6 @@ import { diagramPositions } from "@loopbacktools/client";
 import type { Change, DiagramPosition } from "@loopbacktools/client";
 import {
 	ConnectionMode,
-	getViewportForBounds,
 	ReactFlow,
 	ReactFlowProvider,
 	useReactFlow,
@@ -13,7 +12,6 @@ import type {
 	Connection,
 	EdgeChangeset,
 	EdgeMouseHandler,
-	FitViewOptions,
 	NodeChangeset,
 	NodeMouseHandler,
 	OnMove,
@@ -90,43 +88,39 @@ export interface Insets {
 	readonly left: number;
 }
 
-/** The least and the most a view zooms to, as the rail's levels go: Fit goes no lower. */
-const LEAST = 0.5;
+/**
+ * The least a view zooms to: as far as Fit and the first view go, so that every box shows clear of
+ * the floating parts however wide the diagram is laid out. The rail's levels stop at 50%.
+ */
+const LEAST = 0.1;
 const MOST = 2;
 
 /**
- * Where a diagram `size` long from `from` sits in a room `room` long from `inset`, along one way:
- * centred where it fits, else from the room's start.
+ * How Fit (⇧1) fits, and the first view opens (spec §7.1): the diagram centred in the room the card,
+ * the dock, the rail and an open panel leave (`insets`), at 100% where it fits there, else fitted to
+ * it, so every box shows clear of the floating parts; never above 100% (spec §7.9). React Flow's
+ * `getViewportForBounds` centres in the whole stage, under the parts, so the room is reckoned here.
+ * A stage that leaves no room (not laid out yet) has nothing to fit to: 100%, from the room's top left.
  */
-const along = (from: number, size: number, room: number, inset: number): number =>
-	size <= room ? inset + (room - size) / 2 - from : inset - from;
+export const fitted = (bounds: Rect, stage: Size, insets: Insets): Viewport => {
+	const width = stage.width - insets.left - insets.right;
+	const height = stage.height - insets.top - insets.bottom;
 
-/**
- * The first view (spec §7.1): 100%, the diagram centred in the stage less the card, the dock, the
- * rail and an open panel (`insets`); where it is too large for that room, at its top left there,
- * along each way it doesn't fit. Never a `fitView`: every word stays 14px.
- */
-export const firstView = (bounds: Rect, stage: Size, insets: Insets): Viewport => ({
-	x: along(bounds.x, bounds.width, stage.width - insets.left - insets.right, insets.left),
-	y: along(bounds.y, bounds.height, stage.height - insets.top - insets.bottom, insets.top),
-	zoom: 1,
-});
+	if (width <= 0 || height <= 0) {
+		return { x: insets.left - bounds.x, y: insets.top - bounds.y, zoom: 1 };
+	}
 
-/**
- * How Fit (⇧1) fits: in the same room as the first view, its padding in pixels on each side, never
- * above 100% (spec §7.9) and never below 50%. React Flow 13 reads a bare number as pixels, and fits
- * to 5% without one.
- */
-export const fitOptions = (insets: Insets): FitViewOptions<CanvasNode> => ({
-	maxZoom: 1,
-	minZoom: LEAST,
-	padding: {
-		top: `${Math.round(insets.top)}px`,
-		right: `${Math.round(insets.right)}px`,
-		bottom: `${Math.round(insets.bottom)}px`,
-		left: `${Math.round(insets.left)}px`,
-	},
-});
+	const zoom = Math.max(
+		LEAST,
+		Math.min(1, width / Math.max(bounds.width, 1), height / Math.max(bounds.height, 1)),
+	);
+
+	return {
+		x: insets.left + (width - bounds.width * zoom) / 2 - bounds.x * zoom,
+		y: insets.top + (height - bounds.height * zoom) / 2 - bounds.y * zoom,
+		zoom,
+	};
+};
 
 /**
  * What a screen reader is told a box or an arrow takes: React Flow's own words offer Delete, which a
@@ -641,14 +635,13 @@ function Flow({
 	// The first view, once the diagram is first placed, in the room the stage has then.
 	useLayoutEffect(() => {
 		if (first === undefined && laid !== undefined) {
-			setFirst(firstView(extentOf(laid.placed), stage, insetsNow.current));
+			setFirst(fitted(extentOf(laid.placed), stage, insetsNow.current));
 		}
 	}, [first, laid, stage]);
 
 	/**
-	 * Fits everything drawn, the frames and the starts and ends with the boxes, as `fitView` fits the
-	 * nodes it has measured (`getViewportForBounds`, with `fitOptions`), at once: `fitView` waits for
-	 * the next frame and for every node's measure.
+	 * Fits everything drawn, the frames and the starts and ends with the boxes (`fitted`), at once:
+	 * `fitView` waits for the next frame and for every node's measure.
 	 */
 	const fit = useCallback(() => {
 		const drawnLaid = laidNow.current;
@@ -657,19 +650,7 @@ function Flow({
 			return;
 		}
 
-		const options = fitOptions(insetsNow.current);
-		const { width, height } = stageNow.current;
-
-		void flow.setViewport(
-			getViewportForBounds(
-				extentOf(drawnLaid.placed),
-				width,
-				height,
-				options.minZoom,
-				options.maxZoom,
-				options.padding,
-			),
-		);
+		void flow.setViewport(fitted(extentOf(drawnLaid.placed), stageNow.current, insetsNow.current));
 	}, [flow]);
 
 	// ---------------------------------------------------------------------------------------------

@@ -392,13 +392,14 @@ export class DiagramRoom {
 	/**
 	 * An edit the room ordered: a peer's is said in their whole name, once, as the document takes it
 	 * (only the next rev, so never twice around a connect), before any notice it gives the person.
+	 * One the room replays on hello (`past`) happened while the tab was away: taken, never said.
 	 */
 	private edited(frame: Edited): void {
 		const own = this.clients.has(frame.client);
 		const name = this.seen.known.get(frame.by)?.name;
 		const next = frame.at.rev === this.working.rev() + 1;
 
-		if (next && !own && frame.by !== this.seen.you && name !== undefined) {
+		if (next && frame.past !== true && !own && frame.by !== this.seen.you && name !== undefined) {
 			for (const say of this.sayers) {
 				say(`${name} ${frame.says}`);
 			}

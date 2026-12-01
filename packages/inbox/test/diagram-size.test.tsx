@@ -59,9 +59,9 @@ const padFor = (bytes: number, comment?: string) =>
 /** The box added, and a comment of 30,000 `mark`s under it: an edit near the room's insert cap. */
 const noted = (mark: string) => `${ADDED}\n%% ${mark.repeat(30_000)}`;
 
-/** The warning, for a reply of `kib` KiB. */
-const warningOf = (kib: number) =>
-	`With the edited diagrams this reply is ${kib} KiB, and a reply holds at most 256 KiB. Undo some edits to send it.`;
+/** The warning, for a reply of `kib` KiB; with the person's comment part of it, it offers both ways. */
+const warningOf = (kib: number, commented = false) =>
+	`With the edited diagrams this reply is ${kib} KiB, and a reply holds at most 256 KiB. ${commented ? "Shorten your comment or undo some edits" : "Undo some edits"} to send it.`;
 
 /** A review of `content`, Ada's, waiting on her, under an id of its own: its own working documents. */
 const review = (id: string, ...sources: ReadonlyArray<string>): ReviewAsk => ({
@@ -240,13 +240,13 @@ describe("the size warning", () => {
 		await addTheBox(working);
 
 		// In place of the hint, its KiB rounded up: 262,145 bytes are 257 KiB.
-		const warning = await screen.findByText(warningOf(257));
+		const warning = await screen.findByText(warningOf(257, true));
 		expect(warning).toBeVisible();
 		expect(screen.queryByText(/1 edit/)).toBeNull();
 
 		for (const name of SENDING) {
 			expect(move(name)).toBeDisabled();
-			expect(move(name)).toHaveAccessibleDescription(warningOf(257));
+			expect(move(name)).toHaveAccessibleDescription(warningOf(257, true));
 		}
 
 		expect(move("Dismiss")).toBeEnabled();

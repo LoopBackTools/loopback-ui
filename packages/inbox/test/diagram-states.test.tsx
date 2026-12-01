@@ -490,9 +490,11 @@ describe("the canvas in diagram mode", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
 		await waitFor(() => expect(level).toHaveTextContent("125%"));
 
-		// jsdom's stage has no size, so nothing fits: Fit goes down to 50% and no further.
+		// jsdom's stage has no size, so it leaves no room to fit to: Fit is 100%, never above.
 		fireEvent.click(screen.getByRole("button", { name: "Fit" }));
-		await waitFor(() => expect(level).toHaveTextContent("50%"));
+		await waitFor(() => expect(level).toHaveTextContent("100%"));
+		fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+		await waitFor(() => expect(level).toHaveTextContent("75%"));
 		fireEvent.click(level);
 		await waitFor(() => expect(level).toHaveTextContent("100%"));
 	}, 20_000);

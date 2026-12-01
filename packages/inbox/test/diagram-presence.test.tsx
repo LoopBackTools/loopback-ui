@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type {
 	Actor,
 	Change,
+	Edited,
 	Peer,
 	ReviewAsk,
 	ServerFrame,
@@ -1011,6 +1012,46 @@ describe("what the others change, in their tone", () => {
 	);
 
 	it(
+		"applies an edit the room replays on hello without saying it, and says the next live one",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-past", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const alert = '\n  retries --> alert["Alert on-call"]';
+
+			const replayed: Edited = {
+				v: 1,
+				t: "edited",
+				at: atRev(1),
+				changes: [{ from: PLACED.length, to: PLACED.length, insert: alert }],
+				says: "undid an edit",
+				by: "sam",
+				client: "c-sam",
+				past: true,
+			};
+
+			hear(room, replayed);
+			await box(canvas, "Alert on-call");
+			// The region holds only its latest words: read it before the live edit replaces them.
+			await past(100);
+			expect(announced()).not.toContain("undid an edit");
+
+			const end = PLACED.length + alert.length;
+			hear(
+				room,
+				samEdited(
+					2,
+					[{ from: end, to: end, insert: '\n  alert --> page["Page"]' }],
+					"added box Page",
+				),
+			);
+			await waitFor(() => expect(announced()).toContain("Sam Rivera added box Page"));
+		},
+		SLOW,
+	);
+
+	it(
 		"marks a change no one present made in grey, saying it was changed before the person opened it",
 		async () => {
 			const rooms = fakeRooms();
@@ -1147,6 +1188,34 @@ describe("what the person is told of their own edits", () => {
 			const words = "Sam Rivera changed line 8 first. Your edit there was undone.";
 			expect(await noticeLine()).toHaveTextContent(words);
 			expect(announced()).toContain(words);
+		},
+		SLOW,
+	);
+
+	it(
+		"says the person's own Undo and Redo, and a second Undo as well as the first",
+		async () => {
+			const rooms = fakeRooms();
+			await openCanvas("p-stepped", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			adaEdits("on failure", "on error", "relabelled an arrow");
+			adaEdits("Worker", "Edge worker");
+
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			await waitFor(() => expect(announced()).toContain("You undid an edit"));
+
+			fireEvent.click(await screen.findByRole("button", { name: "Redo" }));
+			await waitFor(() => expect(announced()).toContain("You redid an edit"));
+
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			await waitFor(() => expect(announced()).toContain("You undid an edit"));
+			const first = announced();
+
+			// The same words again must change the region, or a screen reader says nothing.
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			await waitFor(() => expect(announced()).not.toBe(first));
+			expect(announced()).toContain("You undid an edit");
 		},
 		SLOW,
 	);
