@@ -3,6 +3,7 @@ import { ChatCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { markedText } from "../../unseen.tsx";
 
 /**
  * A sequence's toolbars and its editor of words in place (spec §7.4, board d2): a part's actions on
@@ -65,7 +66,7 @@ export function Toolbar({
 	return (
 		<div
 			role="toolbar"
-			aria-label={name}
+			aria-label={markedText(name)}
 			className={`${place} pointer-events-auto z-[4] flex h-10 shrink-0 items-center gap-0.5 rounded-[10px] border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#26272deb) p-1 shadow-[0_8px_24px_#00000066]`}
 			style={style}
 			onDoubleClick={(event) => event.stopPropagation()}

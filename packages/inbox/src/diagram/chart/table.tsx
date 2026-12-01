@@ -2,6 +2,7 @@ import { ChatCircle, Plus, X } from "@phosphor-icons/react";
 import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FocusEvent, KeyboardEvent } from "react";
+import { Characters, markedText } from "../../unseen.tsx";
 import { MERMAID } from "../mermaid.ts";
 import type { ChartModel } from "../model.ts";
 import type { ChartEdit } from "../patch.ts";
@@ -993,11 +994,15 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 				<input
 					data-cell={id}
 					{...(by === undefined ? {} : { "data-edit": by.kind })}
-					aria-label={`${column.title}, ${name}`}
+					aria-label={markedText(`${column.title}, ${name}`)}
 					{...(invalid ? { "aria-invalid": true } : {})}
 					{...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
 					title={
-						by?.kind === "unknown" ? UNKNOWN_WORDS : column.key === "label" ? shown : undefined
+						by?.kind === "unknown"
+							? UNKNOWN_WORDS
+							: column.key === "label"
+								? markedText(shown)
+								: undefined
 					}
 					type={column.kind === "number" ? "number" : "text"}
 					inputMode={
@@ -1207,12 +1212,18 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 							<div
 								key={column.key}
 								role="columnheader"
-								title={column.title}
+								title={markedText(column.title)}
 								className={`text-[14px] leading-5 whitespace-nowrap text-kumo-subtle ${
 									column.kind === "number" ? "px-1.5 text-right" : "truncate text-left"
 								} ${column.kind === "text" && column.key !== "label" ? "px-2" : ""}`}
 							>
-								{column.headed ? column.title : <span className="sr-only">{column.title}</span>}
+								{column.headed ? (
+									<Characters words={column.title} />
+								) : (
+									<span className="sr-only">
+										<Characters words={column.title} />
+									</span>
+								)}
 							</div>
 						))}
 					</div>

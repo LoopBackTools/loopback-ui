@@ -1,6 +1,7 @@
 import type { DiagramPosition } from "@loopbacktools/client";
 import { MarkerType, Position } from "@xyflow/react";
 import type { Edge, EdgeMarker, Node, NodeHandle, XYPosition } from "@xyflow/react";
+import { markedText } from "../../unseen.tsx";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
 import { hexOf } from "../presence.tsx";
 import type { Who } from "../room.ts";
@@ -349,11 +350,13 @@ export const flowOf = (
 			targetHandle: sides.to,
 			selected: on,
 			hidden: arrow.kind === "invisible",
-			ariaLabel: [
-				`${from.name} to ${to.name}`,
-				...(arrow.label === undefined ? [] : [arrow.label]),
-				...(mark?.how === "added" ? [addedWords(mark.who)] : []),
-			].join(", "),
+			ariaLabel: markedText(
+				[
+					`${from.name} to ${to.name}`,
+					...(arrow.label === undefined ? [] : [arrow.label]),
+					...(mark?.how === "added" ? [addedWords(mark.who)] : []),
+				].join(", "),
+			),
 			data: {
 				part: { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth },
 				label: arrow.label,
@@ -441,7 +444,7 @@ export const flowOf = (
 					measured: { width: frame.width, height: frame.height },
 					handles: handlesOf(frame.width, frame.height),
 					selected: chosen.has(id),
-					ariaLabel: group.name || group.id,
+					ariaLabel: markedText(group.name || group.id),
 					data: { part: { kind: "group", id: group.id }, group, sides: sidesOf(id) },
 				},
 			];
@@ -479,12 +482,14 @@ export const flowOf = (
 				measured: { width: rect.width, height: rect.height },
 				handles: handlesOf(rect.width, rect.height),
 				selected: chosen.has(id),
-				ariaLabel: [
-					rows.name || box.id,
-					...(rows.second === undefined ? [] : [rows.second]),
-					...arrowWords(outs.get(box.id) ?? 0, ins.get(box.id) ?? 0),
-					...(mark?.how === "added" ? [addedWords(mark.who)] : []),
-				].join(", "),
+				ariaLabel: markedText(
+					[
+						rows.name || box.id,
+						...(rows.second === undefined ? [] : [rows.second]),
+						...arrowWords(outs.get(box.id) ?? 0, ins.get(box.id) ?? 0),
+						...(mark?.how === "added" ? [addedWords(mark.who)] : []),
+					].join(", "),
+				),
 				data: {
 					part: { kind: "box", id: box.id },
 					box,

@@ -1,6 +1,7 @@
 import { Handle, Position, useConnection } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import type { CSSProperties, ReactNode } from "react";
+import { Characters, markedText } from "../../unseen.tsx";
 import type { Side } from "../model.ts";
 import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
 import type { Who } from "../room.ts";
@@ -105,7 +106,7 @@ function Added({ who }: { readonly who: Who }) {
 			className="pointer-events-none absolute -bottom-[11px] left-3 z-[1] h-[22px] rounded-md px-1.5 text-[14px] leading-[22px] font-semibold whitespace-nowrap text-[#0A0A0A]"
 			style={{ backgroundColor: who.kind === "me" ? "#F5F5F5" : colorOf(who) }}
 		>
-			{who.kind === "me" ? "You added" : `${who.name} added`}
+			{who.kind === "me" ? "You added" : <Characters words={`${who.name} added`} />}
 		</span>
 	);
 }
@@ -226,14 +227,17 @@ export function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
 					)}
 					<div className="min-w-0 flex-1">
 						<p
-							title={rows.name}
+							title={markedText(rows.name)}
 							className="truncate text-[15px] leading-5 font-semibold text-kumo-strong"
 						>
-							{rows.name}
+							<Characters words={rows.name} />
 						</p>
 						{rows.second === undefined ? null : (
-							<p title={rows.second} className="truncate text-[14px] leading-5 text-kumo-subtle">
-								{rows.second}
+							<p
+								title={markedText(rows.second)}
+								className="truncate text-[14px] leading-5 text-kumo-subtle"
+							>
+								<Characters words={rows.second} />
 							</p>
 						)}
 					</div>
@@ -244,10 +248,10 @@ export function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
 							<li
 								// Two members may read the same: a line's place tells them apart.
 								key={index}
-								title={line}
+								title={markedText(line)}
 								className="truncate text-[14px] leading-5 text-(--loopback-body)"
 							>
-								{line}
+								<Characters words={line} />
 							</li>
 						))}
 					</ul>
@@ -269,10 +273,10 @@ export function FrameView({ id, data, selected }: NodeProps<FrameNode>) {
 			<Rings joined={sides} ends={false} />
 			<PartChrome id={id} part={part} />
 			<p
-				title={group.name}
+				title={markedText(group.name)}
 				className="truncate px-3 pt-2.5 text-[14px] leading-5 font-semibold text-kumo-subtle"
 			>
-				{group.name}
+				<Characters words={group.name} />
 			</p>
 		</div>
 	);

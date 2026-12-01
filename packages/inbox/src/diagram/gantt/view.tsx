@@ -11,6 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
+import { Characters, markedText } from "../../unseen.tsx";
 import type { Insets } from "../canvas/view.tsx";
 import { read } from "../mermaid.ts";
 import type { GanttModel, GanttTask } from "../model.ts";
@@ -210,7 +211,7 @@ const markWords = (how: Mark["how"], by: Who): string => {
 		case "me":
 			return how === "added" ? "You added it." : "You changed it.";
 		case "peer":
-			return `${by.name} ${how} it.`;
+			return markedText(`${by.name} ${how} it.`);
 		case "unknown":
 			return `${UNKNOWN_WORDS}.`;
 	}
@@ -1110,7 +1111,7 @@ export function GanttView({
 				key={`task:${task.id}`}
 				role="group"
 				aria-roledescription="task"
-				aria-label={taskWords(model, task)}
+				aria-label={markedText(taskWords(model, task))}
 				aria-describedby={status === "" ? undefined : hint}
 				tabIndex={0}
 				data-task={task.id}
@@ -1179,10 +1180,10 @@ export function GanttView({
 						</span>
 					) : null}
 					<span
-						title={task.name}
+						title={markedText(task.name)}
 						className={`truncate text-[14px] leading-5 text-(--loopback-body) ${phone ? "pr-2 pl-7" : "pr-3 pl-8"}`}
 					>
-						{task.name}
+						<Characters words={task.name} />
 					</span>
 					{naming?.kind === "task" && naming.id === task.id ? nameField(naming) : null}
 				</div>
@@ -1306,7 +1307,7 @@ export function GanttView({
 			key={`section:${line.section}`}
 			role="group"
 			aria-roledescription="section"
-			aria-label={line.name}
+			aria-label={markedText(line.name)}
 			tabIndex={editable ? 0 : -1}
 			onKeyDown={(event) => onSectionKey(event, line.section, line.name)}
 			className="relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset"
@@ -1326,10 +1327,10 @@ export function GanttView({
 				}}
 			>
 				<span
-					title={line.name}
+					title={markedText(line.name)}
 					className="truncate pr-3 pl-4 text-[15px] leading-[22px] font-semibold text-kumo-strong"
 				>
-					{line.name}
+					<Characters words={line.name} />
 				</span>
 				{naming?.kind === "section" && naming.section === line.section ? nameField(naming) : null}
 			</div>

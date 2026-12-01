@@ -25,6 +25,7 @@ import {
 	gutter,
 	GutterMarker,
 	gutterLineClass,
+	highlightSpecialChars,
 	keymap,
 	lineNumbers,
 	WidgetType,
@@ -34,7 +35,9 @@ import { MAX_ASK_BYTES, MAX_EDIT_INSERT_BYTES } from "@loopbacktools/client";
 import { X } from "@phosphor-icons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isNumber, isString } from "../guards.ts";
+import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import { personTone } from "../people.tsx";
+import { codePoint, markedText, UNSEEN } from "../unseen.tsx";
 import { parsed } from "./mermaid.ts";
 import type { LinePin } from "./pins.tsx";
 import { cut, partsAt, statementMap, statementsOf } from "./statements.ts";
@@ -825,6 +828,51 @@ const INLINE: Extension = [
 	EditorView.theme({ ".cm-scroller": { maxHeight: "360px", overflowY: "auto" } }),
 ];
 
+/**
+ * A mark of a character that draws nothing, as `Characters` draws one everywhere else a person reads
+ * what an agent or another person wrote: its code point, in the hidden line's style, named to a
+ * screen reader, standing for the character it marks.
+ */
+const UNSEEN_MARK =
+	"mx-px rounded-[4px] border border-(--loopback-caution-line-edge,#f2b65a59) bg-(--loopback-caution-line,#f2b65a1f) px-1 text-[14px] leading-5 whitespace-nowrap text-(--loopback-caution-text,#f7d8a0)";
+
+const markOf = (character: string): HTMLElement => {
+	const mark = document.createElement("span");
+	mark.setAttribute(STANDS_FOR_ATTRIBUTE, character);
+	mark.setAttribute("role", "img");
+	mark.setAttribute("aria-label", `hidden character ${codePoint(character)}`);
+	mark.className = UNSEEN_MARK;
+	mark.textContent = codePoint(character);
+
+	return mark;
+};
+
+/**
+ * Each character in the source that draws nothing (`UNSEEN`: a bidi control, a zero-width space, a
+ * tag character) drawn as its mark, so the source reads as it runs and nothing in it is reordered.
+ * Only what is drawn changes: the document, and what copies from it, keep the character. Any other
+ * control character is drawn as CodeMirror draws one: its placeholder, named by its description.
+ */
+const UNSEEN_MARKS: Extension = highlightSpecialChars({
+	addSpecialChars: new RegExp(UNSEEN.source, "u"),
+	render: (code, description, placeholder) => {
+		const character = String.fromCodePoint(code);
+
+		if (UNSEEN.test(character)) {
+			return markOf(character);
+		}
+
+		// CodeMirror's own drawing of a control character, which a render given here replaces.
+		const special = document.createElement("span");
+		special.textContent = placeholder;
+		special.title = description ?? "";
+		special.setAttribute("aria-label", description ?? "");
+		special.className = "cm-specialChar";
+
+		return special;
+	},
+});
+
 /** What the panel says it is to a screen reader: not "Source", the rail's button. */
 const NAMED = EditorView.contentAttributes.of({ "aria-label": "Mermaid source" });
 
@@ -938,7 +986,7 @@ class CaretWidget extends WidgetType {
 	override toDOM(): HTMLElement {
 		const bar = document.createElement("span");
 		bar.dataset.peerCaret = this.caret.key;
-		bar.title = this.caret.name;
+		bar.title = markedText(this.caret.name);
 		bar.setAttribute("aria-hidden", "true");
 		bar.className = "pointer-events-none relative -mx-px inline-block h-5 align-text-bottom";
 		bar.style.borderLeft = `2px solid ${this.caret.color}`;
@@ -1181,6 +1229,7 @@ const openEditor = (
 				EDITING.of(editability(now().fixed)),
 				place === "inline" ? INLINE : FILLING,
 				EditorView.lineWrapping,
+				UNSEEN_MARKS,
 				authorsGutter,
 				lineNumbers({ domEventHandlers: { mousedown: picked } }),
 				edges,

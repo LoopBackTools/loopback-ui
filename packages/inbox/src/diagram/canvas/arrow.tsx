@@ -1,5 +1,6 @@
 import { EdgeLabelRenderer, getBezierPath } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
+import { Characters } from "../../unseen.tsx";
 import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
 import { ARROW_GREY, SELECTED_WHITE } from "./flow.ts";
@@ -92,7 +93,7 @@ export function ArrowView({
 							borderColor: marked ?? "#FFFFFF1F",
 						}}
 					>
-						{label}
+						<Characters words={label} />
 						{data === undefined ? null : <ArrowPins part={data.part} />}
 					</span>
 				)}

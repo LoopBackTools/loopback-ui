@@ -1,6 +1,7 @@
 import { Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
+import { Characters, markedText } from "../../unseen.tsx";
 import type { Insets } from "../canvas/view.tsx";
 import { read } from "../mermaid.ts";
 import type { SequenceModel } from "../model.ts";
@@ -1208,7 +1209,7 @@ export function Sequence({
 					key={end}
 					role="button"
 					tabIndex={0}
-					aria-label={`${end === "from" ? "From" : "To"} ${name}`}
+					aria-label={markedText(`${end === "from" ? "From" : "To"} ${name}`)}
 					className="group/end absolute z-[4] flex size-6 cursor-ew-resize touch-none items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-(--loopback-avatar-me)"
 					style={{ left: x - 12 + by, top: y - 12 }}
 					onPointerDown={(event) => {
@@ -1275,7 +1276,7 @@ export function Sequence({
 				}}
 				role="group"
 				tabIndex={0}
-				aria-label={rowWords(model, nth)}
+				aria-label={markedText(rowWords(model, nth))}
 				data-row={nth}
 				{...(chosen ? { "data-selected": "" } : {})}
 				{...(mark === undefined ? {} : { "data-mark": mark.kind })}
@@ -1413,7 +1414,7 @@ export function Sequence({
 				}}
 				role="group"
 				tabIndex={0}
-				aria-label={columnWords(column)}
+				aria-label={markedText(columnWords(column))}
 				data-column={column.id}
 				{...(chosen ? { "data-selected": "" } : {})}
 				{...(mark === undefined ? {} : { "data-mark": mark.kind })}
@@ -1482,11 +1483,11 @@ export function Sequence({
 				}
 			>
 				<span className="max-w-full truncate text-[15px] leading-5 font-semibold text-kumo-strong">
-					{column.name.replaceAll("\n", " ")}
+					<Characters words={column.name.replaceAll("\n", " ")} />
 				</span>
 				{column.second === undefined ? null : (
 					<span className="max-w-full truncate text-[14px] leading-5 text-kumo-subtle">
-						{column.second}
+						<Characters words={column.second} />
 					</span>
 				)}
 				<NotePins
@@ -1581,7 +1582,9 @@ export function Sequence({
 											className="absolute top-0 flex h-6 items-end border-b border-[#ffffff1f] px-2 pb-1 text-[14px] leading-5 font-semibold text-kumo-subtle"
 											style={{ left: box.left, width: box.right - box.left }}
 										>
-											<span className="truncate">{box.name}</span>
+											<span className="truncate">
+												<Characters words={box.name} />
+											</span>
 										</span>
 									))}
 									{layout.columns.map(header)}

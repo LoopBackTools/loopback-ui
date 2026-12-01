@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { AgentAvatar, initials, Picture } from "../people.tsx";
+import { Characters, markedText } from "../unseen.tsx";
 import type { Insets } from "./canvas/view.tsx";
 import type { Placed, Rect } from "./canvas/layout.ts";
 import { NOBODY, noticeWords, whoOf } from "./room.ts";
@@ -175,8 +176,8 @@ function Face({
 	return (
 		<span
 			role="img"
-			aria-label={name}
-			title={name}
+			aria-label={markedText(name)}
+			title={markedText(name)}
 			className="flex size-7 items-center justify-center rounded-full p-0.5 text-[14px] leading-5 font-semibold shadow-[0_0_0_2px_#1c1d22]"
 			style={style}
 		>
@@ -245,7 +246,12 @@ export function Avatars({
 		...agents.map((peer) => ({
 			peer,
 			face: (
-				<span role="img" aria-label={peer.name} title={peer.name} className="flex rounded-full">
+				<span
+					role="img"
+					aria-label={markedText(peer.name)}
+					title={markedText(peer.name)}
+					className="flex rounded-full"
+				>
 					<AgentAvatar inRoom />
 				</span>
 			),
@@ -331,7 +337,7 @@ function Cursor({
 				<Picture person={person} className="-ml-1 size-4">
 					{null}
 				</Picture>
-				{name}
+				<Characters words={name} />
 			</span>
 		</>
 	);
@@ -873,7 +879,7 @@ export function NoticeLine({
 	return (
 		<>
 			<div aria-live="polite" aria-atomic className="sr-only">
-				{notices.said}
+				{markedText(notices.said)}
 			</div>
 			{notices.shown === null ? null : (
 				<div
@@ -885,7 +891,7 @@ export function NoticeLine({
 						data-notice=""
 						className="max-w-[480px] rounded-[10px] border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#26272deb) px-3 py-2 text-[14px] leading-5 text-kumo-default shadow-[0_8px_24px_#00000066]"
 					>
-						{notices.shown}
+						<Characters words={notices.shown} />
 					</p>
 				</div>
 			)}

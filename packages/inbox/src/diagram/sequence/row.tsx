@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { Characters } from "../../unseen.tsx";
 import type { SequenceRow } from "../model.ts";
 import { dividerOf, keywordOf, LINE_HEIGHT } from "./layout.ts";
 import type { BandPlace, RowPlace } from "./layout.ts";
@@ -171,7 +172,7 @@ function Words({
 		<span className={`flex flex-col ${className}`} style={style}>
 			{text.split("\n").map((line, index) => (
 				<span key={index} className="truncate text-[14px] leading-5 whitespace-pre">
-					{line === "" ? " " : line}
+					{line === "" ? " " : <Characters words={line} />}
 				</span>
 			))}
 			{after === undefined ? null : (
@@ -358,7 +359,7 @@ export function RowDrawing({
 				<Chip word={row.kind === "open" ? keywordOf(row.block) : dividerOf(row.block)} />
 				{row.text === "" ? null : (
 					<span className="truncate text-[14px] leading-5 text-(--loopback-body)">
-						{row.text.replaceAll("\n", " ")}
+						<Characters words={row.text.replaceAll("\n", " ")} />
 					</span>
 				)}
 				{pins}
