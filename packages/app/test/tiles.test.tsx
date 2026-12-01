@@ -17,6 +17,11 @@ const imgIn = (container: HTMLElement): HTMLImageElement => {
 
 const PICTURE = "/api/cloud/pictures/ws_1/workspace/abc.webp";
 
+/** Everything in a tile that paints a fill: behind a loaded picture, it shows round its corners. */
+const fillsIn = (container: HTMLElement): Array<Element> => [
+	...container.querySelectorAll('[class*="bg-"]'),
+];
+
 describe("a workspace tile", () => {
 	it("shows the first letter of its name with no picture", () => {
 		const { container } = render(<WorkspaceTile name="bison labs" />);
@@ -34,6 +39,7 @@ describe("a workspace tile", () => {
 		fireEvent.load(imgIn(container));
 		expect(container).not.toHaveTextContent("B");
 		expect(container.querySelector("img")).toHaveAttribute("src", PICTURE);
+		expect(fillsIn(container)).toEqual([]);
 	});
 
 	it("shows the letter again, and no broken image, when the picture fails", () => {
@@ -120,6 +126,7 @@ describe("an avatar", () => {
 
 		fireEvent.load(imgIn(container));
 		expect(container).not.toHaveTextContent("PS");
+		expect(fillsIn(container)).toEqual([]);
 	});
 
 	it("shows the initials again when the picture fails", () => {

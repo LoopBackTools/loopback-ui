@@ -17,27 +17,41 @@ const AVATAR_SIZE = {
 const FIGURE_SIZE = { sm: 30, md: 36, lg: 56 } as const;
 
 /**
- * A tile's face: the picture at `src` filling it, with `fallback` (the letter or initials) showing
- * while the picture loads and for good if it fails. The picture is decorative: the name is beside it.
+ * A tile's face: the picture at `src` filling it, with `fallback` (the letter or initials) on its
+ * `tone` showing while the picture loads and for good if it fails. The picture is decorative: the
+ * name is beside it.
+ *
+ * The tone is the fallback's own, never the tile's: a fill behind the picture shows through the
+ * soft pixels of its rounded corners as a faint ring, so once the picture is in, nothing is drawn
+ * behind or around it.
  */
 function Face({
 	src,
 	fallback,
+	tone,
 }: {
 	readonly src: string | undefined;
 	readonly fallback: ReactNode;
+	/** The fill and the colour of the fallback. */
+	readonly tone: string;
 }) {
 	// Which address has loaded or failed, so a new address starts over rather than inheriting.
 	const [seen, setSeen] = useState<{ readonly src: string; readonly state: "loaded" | "failed" }>();
 	const state = seen !== undefined && seen.src === src ? seen.state : undefined;
 
+	const face = (
+		<span className={`absolute inset-0 flex items-center justify-center rounded-[inherit] ${tone}`}>
+			{fallback}
+		</span>
+	);
+
 	if (src === undefined || state === "failed") {
-		return fallback;
+		return face;
 	}
 
 	return (
 		<>
-			{state === "loaded" ? null : fallback}
+			{state === "loaded" ? null : face}
 			<img
 				alt=""
 				src={src}
@@ -75,11 +89,13 @@ export function Avatar({
 	) : (
 		<span
 			aria-hidden
-			className={`relative flex ${AVATAR_SIZE[size]} shrink-0 items-center justify-center rounded-full font-semibold ${
-				you ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
-			}`}
+			className={`relative flex ${AVATAR_SIZE[size]} shrink-0 rounded-full font-semibold`}
 		>
-			<Face src={picture} fallback={name === undefined ? figure : initials(name)} />
+			<Face
+				src={picture}
+				fallback={name === undefined ? figure : initials(name)}
+				tone={you ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"}
+			/>
 		</span>
 	);
 }
@@ -112,13 +128,14 @@ export function WorkspaceTile({
 	readonly picture?: string | undefined;
 }) {
 	return (
-		<span
-			aria-hidden
-			className={`relative flex ${TILE_SIZE[size]} shrink-0 items-center justify-center font-bold ${
-				current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
-			}`}
-		>
-			<Face src={picture} fallback={name.trim().charAt(0).toUpperCase() || "?"} />
+		<span aria-hidden className={`relative flex ${TILE_SIZE[size]} shrink-0 font-bold`}>
+			<Face
+				src={picture}
+				fallback={name.trim().charAt(0).toUpperCase() || "?"}
+				tone={
+					current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
+				}
+			/>
 		</span>
 	);
 }

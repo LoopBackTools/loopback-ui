@@ -48,6 +48,20 @@ const fileInput = (container: HTMLElement) => {
  * over the control), and the one other part: the column of the buttons and the line under them. The
  * picker, hidden, takes no part.
  */
+/**
+ * The tile or circle whose letters these are: the letters sit on a fill of their own inside it, so
+ * that nothing is filled behind a picture.
+ */
+const faceWith = (letters: string): HTMLElement => {
+	const face = screen.getByText(letters).parentElement;
+
+	if (face === null) {
+		throw new Error(`"${letters}" stands in no face.`);
+	}
+
+	return face;
+};
+
 const besideFace = (face: Element) => {
 	const row = face.closest(".grid");
 
@@ -91,7 +105,7 @@ describe("a workspace's picture control, with no picture", () => {
 
 		// The tile at the boards' size: 72px, its corners 18px and its letter 32px.
 		expect(container.querySelector("img")).toBeNull();
-		expect(screen.getByText("A")).toHaveClass("size-[72px]", "rounded-[18px]", "text-[32px]");
+		expect(faceWith("A")).toHaveClass("size-[72px]", "rounded-[18px]", "text-[32px]");
 
 		// The desk's line, and the phone's below 640px (Tailwind's sm), the other hidden at each.
 		expect(screen.getByText(HINT).className).toBe("max-sm:hidden");
@@ -388,7 +402,7 @@ describe("the picture control's layout, as the boards draw it", () => {
 
 		render(<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />);
 
-		const circle = screen.getByText("SR");
+		const circle = faceWith("SR");
 		const { row, slot, column } = besideFace(circle);
 
 		// Board 5: the circle level with the middle of the button and the line, not their top.
@@ -416,7 +430,7 @@ describe("the picture control's layout, as the boards draw it", () => {
 		await user.upload(fileInput(container), png());
 
 		const said = await screen.findByRole("alert");
-		const { column } = besideFace(screen.getByText("SR"));
+		const { column } = besideFace(faceWith("SR"));
 		expect(column).toContainElement(said);
 		expect(said.parentElement).toHaveClass("col-span-2");
 	});
@@ -430,7 +444,7 @@ describe("a person's picture control", () => {
 			<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />,
 		);
 
-		expect(screen.getByText("SR")).toHaveClass("size-14", "rounded-full", "text-[20px]");
+		expect(faceWith("SR")).toHaveClass("size-14", "rounded-full", "text-[20px]");
 		expect(container.querySelector(String.raw`.size-\[72px\]`)).toBeNull();
 		expect(screen.getByRole("button", { name: "Upload picture" })).toHaveClass("h-[46px]");
 		expect(screen.getByText(HINT).className).toBe("max-sm:hidden");

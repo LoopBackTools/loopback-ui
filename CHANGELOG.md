@@ -2,6 +2,7 @@
 
 ## Unreleased (0.8.0-dev.0)
 
+- A `WorkspaceTile` or `Avatar` with a picture draws nothing behind it: the letter's fill is the letter's own, shown while the picture loads and if it fails, so it no longer shows as a faint ring round the picture's rounded corners.
 - A picture can be dropped on `PictureControl`: the first file dropped is uploaded as one chosen with its buttons is, and the face is ringed while a file is held over it. `useFileDrop(take, disabled?)`, exported, makes any element a place to drop a picture on, as hosted's onboarding panels are: `zone` goes on the element, `over` says a file is held over it, and `take` gets the first file dropped.
 - `Extensions.useEmpty(workspace)`, the inbox's `empty`: a deployment's start for a workspace while it has nothing to show, as hosted's first run for a workspace no agent has connected to. `list` stands in the list in place of "Nothing yet", and `main` beside it in place of "All done"; a phone, with no room beside the list, draws `main` in the list. A thread that needs the person still opens by itself and is listed. `undefined` leaves the inbox's own.
 - A notification choice made through one caller of `useNotifications()`, the bell or a deployment's own button, reaches every other on the page at once, so the bell and what it notifies with follow it.
