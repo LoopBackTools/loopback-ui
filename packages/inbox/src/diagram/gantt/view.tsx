@@ -297,6 +297,9 @@ interface Said {
 
 const TOO_LARGE = "That change would make the diagram larger than a review can send.";
 
+/** Said of an edit that someone's changes kept overtaking while the chart was read for it. */
+const MOVING = "The diagram kept changing: try that again.";
+
 const capitalised = (words: string): string =>
 	words === "" ? words : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
 
@@ -549,10 +552,23 @@ export function GanttView({
 					return "not";
 				}
 
-				const now = working.source();
-				const at = laidNow.current?.source === now ? laidNow.current : await laidOf(now);
+				let now = working.source();
+				let at = laidNow.current?.source === now ? laidNow.current : await laidOf(now);
 
-				if (at === undefined || working.source() !== now) {
+				// Someone's change landed while the chart was read for this edit: read it again, as the
+				// canvas does, and say so if it keeps changing.
+				for (let tries = 1; tries < 3 && at !== undefined && working.source() !== now; tries += 1) {
+					now = working.source();
+					at = await laidOf(now);
+				}
+
+				if (at === undefined) {
+					return "not";
+				}
+
+				if (working.source() !== now) {
+					say(MOVING, true);
+
 					return "not";
 				}
 

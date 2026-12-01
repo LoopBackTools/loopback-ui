@@ -114,7 +114,8 @@ export function Editor({
 	readonly initial: string;
 	readonly required: boolean;
 	readonly style: CSSProperties;
-	readonly onDone: (text: string) => void;
+	/** Whether the words were taken: refused, the editor stays open with them, to try again. */
+	readonly onDone: (text: string) => boolean;
 	readonly onCancel: () => void;
 }) {
 	const [text, setText] = useState(initial);
@@ -136,8 +137,8 @@ export function Editor({
 
 		if (text === initial) {
 			onCancel();
-		} else {
-			onDone(text);
+		} else if (!onDone(text)) {
+			closed.current = false;
 		}
 	};
 

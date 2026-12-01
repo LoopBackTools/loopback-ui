@@ -67,6 +67,12 @@ const NEW_PARTICIPANT = "New";
 /** What the working document's refusal of a large edit is said as. */
 const TOO_LARGE = "A diagram's source holds at most 256 KiB.";
 
+/** Said of an edit made a moment after someone's change, before that change is drawn. */
+const BEHIND = "Someone just changed the diagram: try that again in a moment.";
+
+/** Said when someone's change took away or rewrote what the person was editing in place. */
+const EDITED_AWAY = "Someone changed what you were editing, so its editor closed.";
+
 /** A row's toolbar's width, to keep it in the stage where the columns are few. */
 const FEW_COLUMNS = 3;
 
@@ -310,11 +316,60 @@ type Drag =
 			readonly threshold: number;
 	  };
 
-/** A part the person is editing in place, on the source it was opened on. */
+/**
+ * A part the person is editing in place, on the source it was opened on, and what that part was
+ * once its editor was drawn (`was`), which finds it again after someone else's change.
+ */
 interface Editing {
 	readonly part: Part;
 	readonly of: string;
+	readonly was?: string;
 }
+
+/** What a part is in a sequence, to find it again once someone's change has moved it. */
+const whatIs = (part: Part, model: SequenceModel): string | undefined => {
+	if (part.kind === "row") {
+		const row = model.rows[part.nth];
+
+		return row === undefined ? undefined : JSON.stringify(row);
+	}
+
+	return part.kind === "column" ? part.id : undefined;
+};
+
+/**
+ * Where an editor opened on another source is on the one drawn now: the same part where nothing
+ * moved it, a row found again by what it was, or none where it is gone, was changed, or the editor
+ * was never drawn.
+ */
+const placedOn = (editing: Editing, model: SequenceModel, source: string): Part | null => {
+	if (editing.of === source) {
+		return editing.part;
+	}
+
+	const { part, was } = editing;
+
+	if (was === undefined) {
+		return null;
+	}
+
+	if (part.kind === "column") {
+		return model.columns.some((column) => column.id === part.id) ? part : null;
+	}
+
+	if (part.kind !== "row") {
+		return null;
+	}
+
+	if (whatIs(part, model) === was) {
+		return part;
+	}
+
+	const found = model.rows.flatMap((row, nth) => (JSON.stringify(row) === was ? [nth] : []));
+	const [only] = found;
+
+	return found.length === 1 && only !== undefined ? { kind: "row", nth: only } : null;
+};
 
 /** Where focus goes once the source an edit left is drawn. */
 interface Focusing {
@@ -481,6 +536,22 @@ export function Sequence({
 		}
 	}, [laid]);
 
+	// An editor learns what its part was once it is drawn, to find it again after someone else's
+	// change; one whose part that change took away or rewrote closes, and says so. Both are state
+	// adjusted as the drawing changes, while it renders.
+	if (editing !== null && laid !== undefined) {
+		if (editing.of === laid.source) {
+			const was = editing.was === undefined ? whatIs(editing.part, laid.model) : undefined;
+
+			if (was !== undefined) {
+				setEditing({ ...editing, was });
+			}
+		} else if (editing.was !== undefined && placedOn(editing, laid.model, laid.source) === null) {
+			setEditing(null);
+			setSaid({ words: EDITED_AWAY, refused: true });
+		}
+	}
+
 	// A refusal stays in view a while; what an edit did is only heard.
 	useEffect(() => {
 		if (said === null || !said.refused) {
@@ -504,6 +575,8 @@ export function Sequence({
 		}
 
 		if (working.source() !== laid.source) {
+			setSaid({ words: BEHIND, refused: true });
+
 			return false;
 		}
 
@@ -952,7 +1025,10 @@ export function Sequence({
 			(band) => band.open === nth || band.dividers.some((divider) => divider.nth === nth),
 		);
 
-	const editingNow = editing !== null && editing.of === laid.source ? editing.part : null;
+	const editingNow = editing === null ? null : placedOn(editing, laid.model, laid.source);
+
+	// The editor stays the same field while someone else's change moves its part, its words kept.
+	const editorKey = editing === null ? "" : `${editing.of.length}-${JSON.stringify(editing.part)}`;
 
 	const closeEditor = (part: Part) => {
 		setEditing(null);
@@ -974,15 +1050,22 @@ export function Sequence({
 
 		return (
 			<Editor
-				key={`row-${nth}-${laid.source.length}`}
+				key={`row-${editorKey}`}
 				label={label}
 				initial={row.text}
 				required={required}
 				style={style}
 				onCancel={() => closeEditor(part)}
 				onDone={(text) => {
-					setEditing(null);
-					apply((each) => ({ model: each, kind: "edit-row", row: nth, text }), { focus: part });
+					const landed = apply((each) => ({ model: each, kind: "edit-row", row: nth, text }), {
+						focus: part,
+					});
+
+					if (landed) {
+						setEditing(null);
+					}
+
+					return landed;
 				}}
 			/>
 		);
@@ -1001,13 +1084,18 @@ export function Sequence({
 				style={{ left: column.centre - width / 2, top: layout.boxHeader, width }}
 				onCancel={() => closeEditor(part)}
 				onDone={(text) => {
-					setEditing(null);
-					apply(
+					const landed = apply(
 						(each) => ({ model: each, kind: "rename-participant", id: column.id, alias: text }),
 						{
 							focus: part,
 						},
 					);
+
+					if (landed) {
+						setEditing(null);
+					}
+
+					return landed;
 				}}
 			/>
 		);

@@ -730,3 +730,74 @@ describe("in diagram mode", () => {
 		await waitFor(() => expect(source).toHaveAttribute("aria-pressed", "true"));
 	}, 30_000);
 });
+
+/** Sam's change, as the room orders it: the reply's words "200" made "202". */
+const samChanges = (doc: WorkingDocument) => {
+	const from = D2.indexOf("200");
+
+	act(() => {
+		doc.receive({
+			v: 1,
+			t: "edited",
+			at: { block: 1, version: 1, rev: doc.rev() + 1 },
+			changes: [{ from, to: from + 3, insert: "202" }],
+			says: "changed the reply",
+			by: "sam",
+			client: "c2",
+		});
+	});
+};
+
+const joined = (doc: WorkingDocument) => {
+	act(() => {
+		doc.admitted("c1", "ada");
+		doc.attach(() => {});
+	});
+};
+
+describe("two people in the diagram's room", () => {
+	it("keeps a row's editor and its words open while a peer's change lands, and writes them after", async () => {
+		const { doc } = mount();
+		joined(doc);
+		fireEvent.doubleClick(await row(POST));
+		const field = await screen.findByRole("textbox", { name: "Message" });
+		fireEvent.change(field, { target: { value: "POST /webhooks/stripe" } });
+
+		samChanges(doc);
+		await row("webhooks to Stripe, 202, row 2");
+
+		const still = screen.getByRole("textbox", { name: "Message" });
+		expect(still).toHaveValue("POST /webhooks/stripe");
+		fireEvent.keyDown(still, { key: "Enter" });
+
+		await settles(doc, async (source) =>
+			expect((await rowsOf(source)).slice(0, 2)).toEqual([
+				"Stripe->>webhooks: POST /webhooks/stripe",
+				"webhooks-->>Stripe: 202",
+			]),
+		);
+	}, 30_000);
+
+	it("says an edit made before a peer's change is drawn can't land yet, its editor and words kept", async () => {
+		const { doc } = mount();
+		joined(doc);
+		fireEvent.doubleClick(await row(POST));
+		const field = await screen.findByRole("textbox", { name: "Message" });
+		fireEvent.change(field, { target: { value: "POST /webhooks/stripe" } });
+
+		samChanges(doc);
+		fireEvent.keyDown(field, { key: "Enter" });
+
+		expect(
+			screen.getAllByText("Someone just changed the diagram: try that again in a moment.").length,
+		).toBeGreaterThan(0);
+		expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("POST /webhooks/stripe");
+
+		await row("webhooks to Stripe, 202, row 2");
+		fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), { key: "Enter" });
+
+		await settles(doc, async (source) =>
+			expect((await rowsOf(source))[0]).toBe("Stripe->>webhooks: POST /webhooks/stripe"),
+		);
+	}, 30_000);
+});
