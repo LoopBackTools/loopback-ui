@@ -10,6 +10,7 @@ import { draftKey } from "../src/drafts.ts";
 import { Inbox, InboxProvider, SearchButton } from "../src/index.ts";
 import type { InboxClient, Walled } from "../src/index.ts";
 import { noAudience, stamped } from "./host.tsx";
+import { fakeRooms } from "./fake-room.ts";
 
 const ADA: Actor = { id: "person-1", name: "Ada" };
 
@@ -176,9 +177,8 @@ const space = (open: ReadonlyArray<Ask>, wall: Wall | undefined) => {
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
 		agentSignIn: Effect.die("unused"),
-		room: () => {
-			throw new Error("Not in this test.");
-		},
+		// A colleague's ask is a shared thread, whose room opens: one that never admits anyone.
+		room: fakeRooms().room,
 		events: Stream.empty,
 		inbox: SubscriptionRef.changes(inbox),
 		update: Stream.make("none" as const).pipe(Stream.concat(Stream.never)),

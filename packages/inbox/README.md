@@ -172,6 +172,10 @@ content security policy), so a browser without the API draws code plain.
   server may refuse for a stale sign-in, giving back some of its result, or none once the person is
   asked to sign in again. Without one a change gives back what it gave. `useSignInAgainPort()` is the
   one in hand, for the changes the inbox makes.
+- `InboxProvider` also takes an optional `pictureOf` (a `PictureOf`): a person's picture by their id,
+  as an address an image can load, or none. People are drawn by it in a thread's room, on its
+  cursors and beside what they wrote, and by their initials where it gives none or the image fails.
+  `usePictureOf()` is the one in hand.
 - `useInbox()` is the inbox state, for a header that shows whether it is live.
 - `groupsAtom(client)` and `peopleAtom(client)` are the workspace's groups and the people it lists,
   read once for the Share control and the app's Groups pages alike, and again as the Share menu

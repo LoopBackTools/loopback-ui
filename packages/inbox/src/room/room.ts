@@ -29,7 +29,11 @@ export interface PartKey {
 
 /** A part of a thread the room speaks of, as it registers on the thread's room. */
 export interface RoomPart {
-	readonly key: PartKey;
+	/**
+	 * Which part of the thread it is, for one a frame can name: none for a part with nothing of its own
+	 * in the room, as the thread's presence is, which no frame is handed to.
+	 */
+	readonly key?: PartKey;
 	/** Where the part's document stands, for a part with one: read as each hello goes out. */
 	at?(): SourceAt;
 	/** The room admitted this tab: `client` is the connection's id, a new one each time; `you` the person. */
@@ -220,7 +224,7 @@ export const threadRoom = (client: Pick<LoopbackApi, "room">, thread: AskRef): H
 		}
 
 		for (const part of parts.keys()) {
-			if (part.key.version === at.version && part.key.block === at.block) {
+			if (part.key?.version === at.version && part.key.block === at.block) {
 				part.receive(frame);
 			}
 		}

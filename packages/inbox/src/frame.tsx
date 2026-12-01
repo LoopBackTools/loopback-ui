@@ -5,8 +5,10 @@ import type { ReactNode } from "react";
 import { editedAt, endingOf, isDiagramReview, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk, useNoticesTaken } from "./context.tsx";
+import { Avatars } from "./diagram/presence.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
+import { useHere } from "./room/presence.ts";
 import { ShareButton, SharedWith } from "./share.tsx";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
@@ -44,6 +46,7 @@ export function Frame({
 	const wide = useWide();
 	const width = useSheetWidth();
 	const shown = use(ShownAsk);
+	const here = useHere();
 	const notices = useNoticesTaken(wide && aside !== undefined);
 
 	if (wide) {
@@ -90,6 +93,7 @@ export function Frame({
 									<SharedWith ask={shown} />
 								) : (
 									<>
+										{here === null ? null : <Avatars seen={here} bare />}
 										<SnoozeButton ask={shown} />
 										<ShareButton ask={shown} />
 									</>
@@ -408,12 +412,14 @@ export function CardHeader({
 	const wide = useWide();
 	const live = editedAt(ask) === undefined ? null : <LiveChip />;
 	const open = ask.status !== "closed";
+	const here = useHere();
 
-	// Snooze and Share 12 apart, as EXI-0 sets them.
+	// Who is here, then Snooze and Share, 12 apart, as EXI-0 sets them.
 	const moves = wide ? (
 		<div className="flex shrink-0 items-center gap-3">
 			{open ? (
 				<>
+					{here === null ? null : <Avatars seen={here} bare />}
 					<SnoozeButton ask={ask} />
 					<ShareButton ask={ask} />
 				</>

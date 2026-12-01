@@ -1,4 +1,5 @@
 import { Banner, Button } from "@cloudflare/kumo";
+import { principalsOf } from "@loopbacktools/client";
 import type { Ask, ReviewAsk } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
@@ -33,8 +34,10 @@ import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
-import { useMoves } from "./people.tsx";
+import { useMe, useMoves } from "./people.tsx";
+import { HereContext, useThreadPresence } from "./room/presence.ts";
 import { ThreadRoom } from "./room/provider.tsx";
+import { writableAudience } from "./share.tsx";
 import { FailureContext } from "./send.ts";
 import type { Shown } from "./send.ts";
 
@@ -624,10 +627,38 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 	return (
 		<KeepsFocus askAt={askKey(ask)} turn={turn}>
 			<ThreadRoom key={askKey(ask)} thread={ask}>
-				<Turn ask={ask} turn={turn} onReplied={onReplied} />
+				<WhoIsHere ask={ask}>
+					<Turn ask={ask} turn={turn} onReplied={onReplied} />
+				</WhoIsHere>
 			</ThreadRoom>
 		</KeepsFocus>
 	);
+}
+
+/**
+ * Whether someone other than the person reading can see an ask: it is shared beyond its owner, or the
+ * person reading isn't its owner. Only such a thread's room says who is here.
+ */
+const seenByOthers = (ask: KnownAsk, me: string | undefined): boolean =>
+	principalsOf({ owner: ask.owner, audience: writableAudience(ask.audience) }).length > 1 ||
+	(me !== undefined && me !== ask.owner);
+
+/**
+ * Who is here, on an open thread someone other than the person reading can see: its presence is a
+ * part of the thread's room, which opens it on every such thread, and its header draws everyone in
+ * the room, a waiting agent among them (`HereContext`). A thread only its owner sees opens no room
+ * for it.
+ */
+function WhoIsHere({ ask, children }: { readonly ask: KnownAsk; readonly children: ReactNode }) {
+	const watched = seenByOthers(ask, useMe()) && ask.status !== "closed";
+	const here = useThreadPresence(watched);
+
+	return <HereContext value={watched ? here : null}>{children}</HereContext>;
+}
+
+/** A diagram's stage, which draws who is here itself: the header draws no one beside it. */
+function OnStage({ children }: { readonly children: ReactNode }) {
+	return <HereContext value={null}>{children}</HereContext>;
 }
 
 /**
@@ -641,12 +672,14 @@ function Reviewed({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onRepl
 	const block = editing === null ? undefined : ask.prompt.content[editing - 1];
 
 	return editing !== null && block?.type === "diagram" && block.syntax === "mermaid" ? (
-		<DiagramReviewView
-			ask={ask}
-			onReplied={onReplied}
-			block={editing}
-			onBack={() => setEditing(null)}
-		/>
+		<OnStage>
+			<DiagramReviewView
+				ask={ask}
+				onReplied={onReplied}
+				block={editing}
+				onBack={() => setEditing(null)}
+			/>
+		</OnStage>
 	) : (
 		<ReviewView ask={ask} onReplied={onReplied} onEdit={setEditing} />
 	);
@@ -680,7 +713,9 @@ function Turn({
 
 			// Its working document's changes are not turns: they draw the stage again, never the view.
 			return isDiagramReview(ask) ? (
-				<DiagramReviewView key={turn} ask={ask} onReplied={onReplied} />
+				<OnStage key={turn}>
+					<DiagramReviewView ask={ask} onReplied={onReplied} />
+				</OnStage>
 			) : (
 				<Reviewed key={turn} ask={ask} onReplied={onReplied} />
 			);
