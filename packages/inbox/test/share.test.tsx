@@ -318,7 +318,7 @@ describe("the Share control", () => {
 		expect(who(menu)).toEqual(WHO);
 		expect(within(menu).getByText("They can")).toBeVisible();
 		// Nobody to answer yet: choosing Answer sends nothing until someone is ticked.
-		await user.click(within(menu).getByRole("menuitemradio", { name: "Answer" }));
+		await user.click(within(menu).getByRole("menuitemradio", { name: "Can answer" }));
 		expect(sent).toEqual([]);
 		await user.click(within(menu).getByRole("menuitemcheckbox", { name: "Design 4" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
@@ -331,7 +331,7 @@ describe("the Share control", () => {
 			"Design",
 		);
 		expect(within(menu).getByRole("menuitemcheckbox", { name: "Design 4" })).toBeChecked();
-		expect(within(menu).getByRole("menuitemradio", { name: "Answer" })).toBeChecked();
+		expect(within(menu).getByRole("menuitemradio", { name: "Can answer" })).toBeChecked();
 	});
 
 	it("Everyone shares with the workspace", async () => {
@@ -348,30 +348,30 @@ describe("the Share control", () => {
 		expect(await screen.findByRole("button", { name: "Shared with Everyone" })).toBeVisible();
 	});
 
-	it("See and ask back sends canDecide false", async () => {
+	it("Can comment sends canDecide false", async () => {
 		const user = userEvent.setup();
 		const ask = postgres({ workspace: false, groups: ["g-design"], canDecide: true });
 		answers.set("PUT /asks/q1/audience", sharing(ask));
 		showAsk(ask);
 		const menu = await openMenu(user, "Shared with Design");
-		expect(within(menu).getByRole("menuitemradio", { name: "Answer" })).toBeChecked();
-		await user.click(within(menu).getByRole("menuitemradio", { name: "See and ask back" }));
+		expect(within(menu).getByRole("menuitemradio", { name: "Can answer" })).toBeChecked();
+		await user.click(within(menu).getByRole("menuitemradio", { name: "Can comment" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ workspace: false, groups: ["g-design"], canDecide: false });
 		await waitFor(() =>
-			expect(within(menu).getByRole("menuitemradio", { name: "See and ask back" })).toBeChecked(),
+			expect(within(menu).getByRole("menuitemradio", { name: "Can comment" })).toBeChecked(),
 		);
 	});
 
-	it("a hook's ask offers Can see alone", async () => {
+	it("a hook's ask offers Can view alone", async () => {
 		const user = userEvent.setup();
 		const ask = deploy();
 		answers.set("PUT /asks/q1/audience", sharing(ask));
 		showAsk(ask);
 		const menu = await openMenu(user);
-		expect(within(menu).queryByRole("menuitemradio", { name: "Answer" })).toBeNull();
-		expect(within(menu).queryByRole("menuitemradio", { name: "See and ask back" })).toBeNull();
-		expect(within(menu).getByRole("menuitemradio", { name: "Can see" })).toBeChecked();
+		expect(within(menu).queryByRole("menuitemradio", { name: "Can answer" })).toBeNull();
+		expect(within(menu).queryByRole("menuitemradio", { name: "Can comment" })).toBeNull();
+		expect(within(menu).getByRole("menuitemradio", { name: "Can view" })).toBeChecked();
 		expect(within(menu).getByText("Only you answer what your Claude Code asks.")).toBeVisible();
 		await user.click(within(menu).getByRole("menuitemcheckbox", { name: "Design 4" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
@@ -492,7 +492,7 @@ describe("the Share control", () => {
 
 		showAsk(postgres(DESIGN_SEES), signInAgain);
 		const menu = await openMenu(user, "Shared with Design");
-		await user.click(within(menu).getByRole("menuitemradio", { name: "Answer" }));
+		await user.click(within(menu).getByRole("menuitemradio", { name: "Can answer" }));
 		await waitFor(() => expect(prompted).toHaveBeenCalledOnce());
 		expect(sent).toHaveLength(1);
 		// The menu makes way for the host's prompt.
@@ -500,8 +500,8 @@ describe("the Share control", () => {
 		// Nothing changed: no error, the same label, and the choice as it was.
 		expect(screen.queryByRole("alert")).toBeNull();
 		const again = await openMenu(user, "Shared with Design");
-		expect(within(again).getByRole("menuitemradio", { name: "See and ask back" })).toBeChecked();
-		expect(within(again).getByRole("menuitemradio", { name: "Answer" })).not.toBeChecked();
+		expect(within(again).getByRole("menuitemradio", { name: "Can comment" })).toBeChecked();
+		expect(within(again).getByRole("menuitemradio", { name: "Can answer" })).not.toBeChecked();
 	});
 
 	it("says why a change didn't go, in one line", async () => {
@@ -579,9 +579,9 @@ describe("the Share control", () => {
 			within(sheet)
 				.getAllByRole("radio")
 				.map((choice) => choice.textContent),
-		).toEqual(["Answer", "See and ask back"]);
+		).toEqual(["Can answer", "Can comment"]);
 
-		await user.click(within(sheet).getByRole("radio", { name: "Answer" }));
+		await user.click(within(sheet).getByRole("radio", { name: "Can answer" }));
 		await user.click(within(sheet).getByRole("checkbox", { name: "Design 4" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ workspace: false, groups: ["g-design"], canDecide: true });
@@ -596,7 +596,7 @@ describe("the Share control", () => {
 		const menu = await openMenu(user);
 		expect(who(menu)).toEqual(["Everyone in this workspace"]);
 		expect(within(menu).queryByRole("textbox", { name: "Find a group" })).toBeNull();
-		expect(within(menu).getByRole("menuitemradio", { name: "Answer" })).toBeVisible();
+		expect(within(menu).getByRole("menuitemradio", { name: "Can answer" })).toBeVisible();
 	});
 
 	it("a closed shared ask names who it's shared with as plain text, and an unshared one nothing", async () => {
@@ -694,10 +694,10 @@ describe("the Share control", () => {
 				PEOPLE,
 				false,
 			),
-		).toBe("Shared with Design, Marcus Lee and Priya Shah · they can see and ask back");
+		).toBe("Shared with Design, Marcus Lee and Priya Shah · they can comment");
 
 		expect(sharedLine({ ...both, canDecide: false }, GROUPS, PEOPLE, true)).toBe(
-			"Shared with Design and Priya Shah · they can see",
+			"Shared with Design and Priya Shah · they can view",
 		);
 
 		expect(sharedLine(UNSHARED, GROUPS, PEOPLE, false)).toBeNull();
@@ -874,7 +874,7 @@ describe("the Share control", () => {
 		showAsk(ask);
 		const menu = await openMenu(user, "Shared with Priya Shah");
 		// Shared with Priya alone, it is shared with someone: Answer goes at once.
-		await user.click(within(menu).getByRole("menuitemradio", { name: "Answer" }));
+		await user.click(within(menu).getByRole("menuitemradio", { name: "Can answer" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 
 		expect(sent[0]?.body).toEqual({

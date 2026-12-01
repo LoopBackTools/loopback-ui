@@ -165,7 +165,7 @@ const inLine = (names: ReadonlyArray<string>): string => {
 
 /**
  * Everyone an audience reaches, by name, and what they can do with the thread ("Design and Priya
- * Shah · they can answer"), or `null` for no one. On a hook's ask they can only see it. What the
+ * Shah · they can answer"), or `null` for no one. On a hook's ask they can only view it. What the
  * Share button describes, after its name has said "Shared with" and the first.
  */
 const whoCan = (
@@ -182,7 +182,7 @@ const whoCan = (
 		return null;
 	}
 
-	const can = hook ? "see" : audience.canDecide ? "answer" : "see and ask back";
+	const can = hook ? "view" : audience.canDecide ? "answer" : "comment";
 
 	return `${inLine(names)} · they can ${can}`;
 };
@@ -826,15 +826,18 @@ function Named({ person, phone }: { readonly person: Person; readonly phone: boo
 	);
 }
 
-/** What "They can" offers: Answer or See and ask back; on a hook's ask, Can see alone. */
+/**
+ * What "They can" offers, in the words docs tools share with: Can answer, or Can comment (see it and
+ * ask back); on a hook's ask, Can view alone.
+ */
 const CAN = [
-	{ value: "answer", label: "Answer" },
-	{ value: "ask", label: "See and ask back" },
+	{ value: "answer", label: "Can answer" },
+	{ value: "ask", label: "Can comment" },
 ] as const;
 
-const SEE_ONLY = [{ value: "see", label: "Can see" }] as const;
+const SEE_ONLY = [{ value: "see", label: "Can view" }] as const;
 
-/** The line under "Can see" on a hook's ask. */
+/** The line under "Can view" on a hook's ask. */
 const HOOK_LINE = "Only you answer what your Claude Code asks.";
 
 /** What "They can" is set to, by the value of its choice. */
