@@ -232,10 +232,10 @@ const AccountTrigger = forwardRef<
 		className={`${
 			compact
 				? "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)"
-				: "h-12 w-full gap-2.5 rounded-xl bg-(--loopback-row-on) pr-3.5 pl-2 hover:bg-kumo-tint"
+				: "h-12 w-full gap-2.5 rounded-xl bg-(--loopback-row-on) pr-3.5 pl-3 hover:bg-kumo-tint"
 		} flex items-center text-kumo-default transition-colors ${className ?? ""}`}
 	>
-		<Avatar name={name} picture={picture} />
+		<Avatar name={name} picture={picture} size="tile" />
 		{compact ? null : (
 			<>
 				<span className="min-w-0 flex-1 truncate text-left text-[15px] leading-5 font-semibold">

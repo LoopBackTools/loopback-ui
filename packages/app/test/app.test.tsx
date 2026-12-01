@@ -701,6 +701,19 @@ describe("the list's foot and the rail", () => {
 		await user.click(await screen.findByRole("menuitem", { name: "Connect an agent" }));
 		expect(here()).toBe("/w/acme/connect");
 	});
+
+	it("draws the person square, the workspace tile's shape and size, across the list and on the rail", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		const square = ["size-[30px]", "rounded-lg"];
+		const across = (await screen.findByRole("button", { name: "Account: Ada" })).firstElementChild;
+		expect(across).toHaveClass(...square);
+		expect(across).not.toHaveClass("rounded-full");
+		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
+		const rail = screen.getByRole("button", { name: "Account: Ada" }).firstElementChild;
+		expect(rail).toHaveClass(...square);
+		expect(rail).not.toHaveClass("rounded-full");
+	});
 });
 
 describe("the workspace switcher", () => {

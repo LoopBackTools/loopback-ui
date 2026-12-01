@@ -105,9 +105,9 @@ describe("an avatar's sizes", () => {
 		expect(figure).toHaveAttribute("height", "56");
 	});
 
-	it("keeps 32px with its initials at 14px in the account menu", () => {
+	it("keeps a 32px circle with its initials at 14px picking people", () => {
 		const { container } = render(<Avatar name="Priya Shah" />);
-		expect(container.firstElementChild).toHaveClass("size-8", "text-[14px]");
+		expect(container.firstElementChild).toHaveClass("size-8", "rounded-full", "text-[14px]");
 	});
 });
 
