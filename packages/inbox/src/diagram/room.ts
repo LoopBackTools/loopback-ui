@@ -46,10 +46,22 @@ export interface PeerPointer {
 	readonly y?: number;
 	/** Elsewhere: what it is over, and where, in fractions of that target's box. */
 	readonly over?: { readonly target: Target; readonly x: number; readonly y: number };
-	/** Whether they are dragging, and where on the canvas the drag began, for its ghosts. */
+	/** Whether they are dragging, and where on the canvas the drag began: their boxes move with it. */
 	readonly dragging: boolean;
 	readonly from?: { readonly x: number; readonly y: number };
+	/**
+	 * Where a drag of theirs that just ended left their boxes (`by`, from where it began), on the
+	 * source drawn as they let go (`on`): the boxes stay there while that source is drawn, until
+	 * their edit lands and places them, or a moment passes and it never came.
+	 */
+	readonly held?: {
+		readonly by: { readonly x: number; readonly y: number };
+		readonly on: string;
+	};
 }
+
+/** How long a dropped drag holds its boxes where they were let go, for an edit that never lands. */
+const HELD_MS = 3000;
 
 /** A peer's selection, from one of their connections. */
 export interface PeerSelection {
@@ -117,10 +129,6 @@ export const whoOf = (seen: Seen, author: Author): Who => {
 
 	return known === undefined ? UNKNOWN : { kind: "peer", name: known.name, tone: known.tone };
 };
-
-/** The other people in the room, not the person and not an agent. */
-export const othersIn = (seen: Seen): ReadonlyArray<Peer> =>
-	seen.peers.filter((peer) => peer.kind === "person" && peer.id !== seen.you);
 
 /**
  * What the person is told of their own edits (spec §11.5, §4.7, §11.4, §11.2), naming whoever's
@@ -562,6 +570,31 @@ export class DiagramRoom {
 
 		const pointer: Types.Mutable<PeerPointer> = { client: frame.client, by: frame.by, dragging };
 
+		// Let go: the boxes stay where the drag left them until the peer's edit places them there.
+		const dropped =
+			!dragging && was?.dragging === true && was.from !== undefined
+				? (here ??
+					(was.x === undefined || was.y === undefined ? undefined : { x: was.x, y: was.y }))
+				: undefined;
+
+		const held =
+			dropped !== undefined && was?.from !== undefined
+				? {
+						by: { x: dropped.x - was.from.x, y: dropped.y - was.from.y },
+						on: this.working.source(),
+					}
+				: dragging
+					? undefined
+					: was?.held;
+
+		if (held !== undefined) {
+			pointer.held = held;
+		}
+
+		if (dropped !== undefined && held !== undefined) {
+			this.release(frame.client, held);
+		}
+
 		if (here !== undefined) {
 			pointer.x = here.x;
 			pointer.y = here.y;
@@ -578,6 +611,20 @@ export class DiagramRoom {
 		pointers.set(frame.client, pointer);
 
 		this.update({ ...this.seen, pointers });
+	}
+
+	/** Lets a dropped drag's boxes go after a while, where no edit came to place them. */
+	private release(client: string, held: NonNullable<PeerPointer["held"]>): void {
+		setTimeout(() => {
+			const pointer = this.seen.pointers.get(client);
+
+			if (pointer?.held !== held) {
+				return;
+			}
+
+			const { held: _, ...rest } = pointer;
+			this.update({ ...this.seen, pointers: new Map(this.seen.pointers).set(client, rest) });
+		}, HELD_MS);
 	}
 
 	private chose(frame: SelectOut): void {

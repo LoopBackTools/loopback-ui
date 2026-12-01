@@ -21,7 +21,7 @@ import type { Author } from "./working.ts";
 /**
  * What a diagram's stage draws of its room (spec §11.6, §7.9): who is in it, as avatars; where each
  * other person points, as a cursor in their tone with their whole name; what they select, ringed in
- * their tone; what they drag, as ghosts; and what everyone changed, in their own colour: the person
+ * their tone; what they drag moves with them (the canvas's own boxes); and what everyone changed, in their own colour: the person
  * white, each other person their tone, a change no one present made grey.
  */
 
@@ -274,7 +274,7 @@ export function Avatars({
 export const present = (seen: InRoom): boolean => seen.shown !== false && othersIn(seen).length > 0;
 
 // ---------------------------------------------------------------------------------------------
-// Cursors, rings and ghosts.
+// Cursors and rings.
 // ---------------------------------------------------------------------------------------------
 
 /** The person a connection's pointer or selection is from, as the stage names and colours them. */
@@ -354,7 +354,7 @@ const rectOf = (placed: Placed, target: Target): Rect | undefined => {
 	}
 };
 
-/** A target's name in the page, for a ring or a ghost on it. */
+/** A target's name in the page, for a ring on it. */
 const nameOfTarget = (target: Target): string => {
 	switch (target.kind) {
 		case "box":
@@ -376,8 +376,8 @@ const nameOfTarget = (target: Target): string => {
 /**
  * The others on the canvas, in canvas pixels, drawn in its view so any pan and zoom agree (spec
  * §11.8): each connection's cursor at the same size whatever the zoom, each selection's boxes and
- * frames ringed 1.5px in their tone, and while they drag, their selected boxes as ghosts at half
- * opacity, moved by the pointer's travel since the drag began. Drawn in React Flow's viewport.
+ * frames ringed 1.5px in their tone. What they drag, the canvas moves itself, under their ring.
+ * Drawn in React Flow's viewport.
  */
 export function CanvasPresence({ placed }: { readonly placed: Placed }) {
 	const seen = use(SeenContext);
@@ -415,46 +415,6 @@ export function CanvasPresence({ placed }: { readonly placed: Placed }) {
 				});
 	});
 
-	const ghosts = [...seen.pointers.values()].flatMap((pointer) => {
-		const person = personOf(seen, pointer.by);
-		const selection = seen.selections.get(pointer.client);
-
-		if (
-			person === undefined ||
-			selection === undefined ||
-			!pointer.dragging ||
-			pointer.from === undefined ||
-			pointer.x === undefined ||
-			pointer.y === undefined
-		) {
-			return [];
-		}
-
-		const by = { x: pointer.x - pointer.from.x, y: pointer.y - pointer.from.y };
-
-		return selection.targets.flatMap((target) => {
-			const rect = target.kind === "box" ? placed.boxes.get(target.id) : undefined;
-
-			return rect === undefined
-				? []
-				: [
-						<div
-							key={`${pointer.client}:${nameOfTarget(target)}`}
-							aria-hidden
-							data-peer-ghost={nameOfTarget(target)}
-							className="pointer-events-none absolute top-0 left-0 rounded-xl bg-[#18191D] opacity-50"
-							style={{
-								transform: `translate(${rect.x + by.x}px, ${rect.y + by.y}px)`,
-								width: rect.width,
-								height: rect.height,
-								boxShadow: `inset 0 0 0 ${1.5 / zoom}px ${person.color}`,
-								zIndex: OVER_PARTS,
-							}}
-						/>,
-					];
-		});
-	});
-
 	const drawn = [...seen.pointers.values()].flatMap((pointer) => {
 		const person = personOf(seen, pointer.by);
 
@@ -482,7 +442,6 @@ export function CanvasPresence({ placed }: { readonly placed: Placed }) {
 	return (
 		<>
 			{rings}
-			{ghosts}
 			{drawn}
 		</>
 	);

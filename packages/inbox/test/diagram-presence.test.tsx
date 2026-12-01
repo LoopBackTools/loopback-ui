@@ -927,12 +927,20 @@ describe("where the others point and what they select", () => {
 	);
 
 	it(
-		"rings a peer's selection in their tone, and draws their drag as ghosts offset by the pointer's travel",
+		"rings a peer's selection in their tone, and moves the boxes themselves with their drag",
 		async () => {
 			const rooms = fakeRooms();
-			await openCanvas("p-ghost", PLACED, rooms);
+			await openCanvas("p-drag", PLACED, rooms);
 			const room = only(rooms);
 			admit(room, [ADA_PEER, SAM]);
+
+			const box = () =>
+				found(
+					document.querySelector<HTMLElement>('.react-flow__node[data-id="box:webhooks"]'),
+					"The webhooks box",
+				);
+
+			expect(translated(box())).toEqual({ x: 300, y: 0 });
 
 			hear(room, selection({ targets: [{ kind: "box", id: "webhooks" }] }));
 			const ring = document.querySelector<HTMLElement>('[data-peer-ring="box:webhooks"]');
@@ -941,19 +949,28 @@ describe("where the others point and what they select", () => {
 			expect(ring?.getAttribute("style")).toContain("--loopback-tone-2");
 			expect(ring?.getAttribute("style")).toContain("1.5px");
 
+			// Sam drags: the box itself follows his pointer's travel, and no ghost is drawn.
 			hear(room, pointer({ x: 400, y: 30 }));
-			expect(document.querySelector("[data-peer-ghost]")).toBeNull();
 			hear(room, pointer({ x: 440, y: 60, dragging: true }));
 			hear(room, pointer({ x: 460, y: 90, dragging: true }));
-			const ghost = document.querySelector<HTMLElement>('[data-peer-ghost="box:webhooks"]');
-			expect(ghost).not.toBeNull();
-			expect(translated(found(ghost, "Sam's ghost"))).toEqual({ x: 360, y: 60 });
-			expect(ghost).toHaveClass("opacity-50");
-			expect(ghost?.getAttribute("style")).toContain("--loopback-tone-2");
-
-			// Dropped: the ghosts go, the edit lands as an edit.
-			hear(room, pointer({ x: 460, y: 90 }));
+			expect(translated(box())).toEqual({ x: 360, y: 60 });
 			expect(document.querySelector("[data-peer-ghost]")).toBeNull();
+
+			// He lets go: the box stays where he left it, not back where the source has it...
+			hear(room, pointer({ x: 460, y: 90 }));
+			expect(translated(box())).toEqual({ x: 360, y: 60 });
+
+			// ...until his edit lands and the source places it there.
+			hear(
+				room,
+				samEdited(
+					1,
+					[replacing(PLACED, "webhooks: [300, 0]", "webhooks: [360, 60]")],
+					"moved box webhooks",
+				),
+			);
+			await waitFor(() => expect(box().style.transition).toBe(""), PARSED);
+			expect(translated(box())).toEqual({ x: 360, y: 60 });
 		},
 		SLOW,
 	);

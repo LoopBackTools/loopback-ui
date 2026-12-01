@@ -22,6 +22,7 @@ import type {
 } from "@xyflow/react";
 import { Predicate } from "effect";
 import {
+	use,
 	useCallback,
 	useEffect,
 	useImperativeHandle,
@@ -45,7 +46,8 @@ import type { PartPin } from "../pins.tsx";
 import type { CanvasModel, Side } from "../model.ts";
 import { groupId, newBoxId } from "../patch.ts";
 import { movePositions } from "../positions.ts";
-import { CanvasPresence, useStageActs, useWho } from "../presence.tsx";
+import { CanvasPresence, SeenContext, useStageActs, useWho } from "../presence.tsx";
+import type { Seen } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
 import { statementMap } from "../statements.ts";
@@ -441,6 +443,46 @@ interface Moves {
 
 const STILL: Moves = { on: undefined, at: NO_MOVES };
 
+const NO_PEER_MOVES: ReadonlyMap<string, XYPosition> = new Map();
+
+/** How a box another person moves follows their pointer between its frames, which come at the room's rate. */
+const PEER_MOVE = "transform 100ms linear";
+
+/**
+ * How far each box another person is moving is from where the source drawn puts it: by their
+ * pointer's travel while they drag the boxes they have selected, and, once they let go, by where
+ * they left them while the source they let go on is still the one drawn.
+ */
+const peerMoves = (seen: Seen, source: string): ReadonlyMap<string, XYPosition> => {
+	const moves = new Map<string, XYPosition>();
+
+	for (const pointer of seen.pointers.values()) {
+		const selection = seen.selections.get(pointer.client);
+
+		const by =
+			pointer.dragging &&
+			pointer.from !== undefined &&
+			pointer.x !== undefined &&
+			pointer.y !== undefined
+				? { x: pointer.x - pointer.from.x, y: pointer.y - pointer.from.y }
+				: pointer.held?.on === source
+					? pointer.held.by
+					: undefined;
+
+		if (selection === undefined || by === undefined) {
+			continue;
+		}
+
+		for (const target of selection.targets) {
+			if (target.kind === "box") {
+				moves.set(boxNode(target.id), by);
+			}
+		}
+	}
+
+	return moves;
+};
+
 /** The words of an edit the room can't take whole. */
 const TOO_LARGE = "That edit makes the diagram larger than a reply can hold.";
 
@@ -703,8 +745,17 @@ function Flow({
 		[laid, selected, marks],
 	);
 
+	// Boxes another person is dragging, where their drag has them, and where they let go until their
+	// edit places them there: the boxes themselves move, as they would under the person's own hand.
+	const seen = use(SeenContext);
+
+	const peers = useMemo(
+		() => (laid === undefined ? NO_PEER_MOVES : peerMoves(seen, laid.source)),
+		[seen, laid],
+	);
+
 	const drawn = useMemo((): Drawn | undefined => {
-		if (base === undefined || moving.size === 0) {
+		if (base === undefined || (moving.size === 0 && peers.size === 0)) {
 			return base;
 		}
 
@@ -713,10 +764,22 @@ function Flow({
 			nodes: base.nodes.map((node) => {
 				const at = moving.get(node.id);
 
-				return at === undefined ? node : { ...node, position: at };
+				if (at !== undefined) {
+					return { ...node, position: at };
+				}
+
+				const by = peers.get(node.id);
+
+				return by === undefined
+					? node
+					: {
+							...node,
+							position: { x: node.position.x + by.x, y: node.position.y + by.y },
+							style: { ...node.style, transition: PEER_MOVE },
+						};
 			}),
 		};
-	}, [base, moving]);
+	}, [base, moving, peers]);
 
 	// What is selected as React Flow last said it, by its ids: a click selects a node and clears
 	// the edges at once, in two calls before the next draw.
