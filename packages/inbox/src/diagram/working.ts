@@ -24,12 +24,12 @@ import type {
 	EditedDiagram,
 	EditIn,
 	Refused,
-	ReviewAsk,
 	SourceOut,
 } from "@loopbacktools/client";
 import { Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { carriedOn } from "../asks.ts";
+import type { DiagramAsk } from "../asks.ts";
 import type { NotedAsk } from "../review/place.ts";
 import type { Edits } from "../review/reply.ts";
 import { parsed, read } from "./mermaid.ts";
@@ -1956,7 +1956,7 @@ const mermaidTakes = async (source: string): Promise<boolean> => (await read(sou
  * and from what the person's last reply on that version carried of it (spec §7.7): the edits a new
  * round replaces, which no verdict took to the agent.
  */
-const unsent = (ask: ReviewAsk, was: Held): Array<number> => {
+const unsent = (ask: DiagramAsk, was: Held): Array<number> => {
 	const carried = carriedOn(ask.thread, was.version);
 
 	return [...was.documents].flatMap(([block, working]) => {
@@ -1976,7 +1976,7 @@ const reading = new Set<string>();
  * for (a dropped chunk, a deploy mid-session) has no document yet, and the next open of the same
  * version reads it again, as `loadMermaid` loads again after a failed load.
  */
-const open = (ask: ReviewAsk): void => {
+const open = (ask: DiagramAsk): void => {
 	const key = askKey(ask);
 	const was = held.get(key);
 
@@ -1992,7 +1992,7 @@ const open = (ask: ReviewAsk): void => {
 		heldChanged();
 	}
 
-	for (const [index, block] of ask.prompt.content.entries()) {
+	for (const [index, block] of (ask.prompt.content ?? []).entries()) {
 		if (block.type !== "diagram" || block.syntax !== "mermaid") {
 			continue;
 		}
@@ -2042,7 +2042,7 @@ const open = (ask: ReviewAsk): void => {
  * block gets none). They live for the tab's life with the ask open, whatever is drawn and redrawn,
  * and new ones are made when the ask shows a new version.
  */
-export const useWorkings = (ask: ReviewAsk): ReadonlyMap<number, WorkingDocument> => {
+export const useWorkings = (ask: DiagramAsk): ReadonlyMap<number, WorkingDocument> => {
 	const key = askKey(ask);
 
 	useEffect(() => {
@@ -2102,7 +2102,7 @@ interface Read {
  * gives the diagrams then: the room's source at the tab's rev, or with the room out of reach, the
  * source the tab shows.
  */
-export const useEdits = (ask: ReviewAsk): Edits => {
+export const useEdits = (ask: DiagramAsk): Edits => {
 	const workings = useWorkings(ask);
 	const last = useRef<Read | null>(null);
 

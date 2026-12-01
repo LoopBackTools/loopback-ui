@@ -1,6 +1,6 @@
 import { redoDepth, undoDepth } from "@codemirror/commands";
 import type { EditorState } from "@codemirror/state";
-import type { DiagramBlock, ReviewAsk } from "@loopbacktools/client";
+import type { DiagramBlock } from "@loopbacktools/client";
 import { ArrowLeft, CaretDown, CaretUp } from "@phosphor-icons/react";
 import {
 	useCallback,
@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import { askKey, carriedDiagrams, ownerOf } from "../asks.ts";
+import type { DiagramAsk } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
 import { isTyping, railKey } from "../diagram/canvas/keys.ts";
@@ -86,7 +87,7 @@ const ONLY = 1;
  * The agent the dock's box asks the person to tell, as the card's header names it (`asker`): "Claude
  * Code", or "your agent" where it gave no name.
  */
-const agentOf = (ask: ReviewAsk, me: string | undefined): string => {
+const agentOf = (ask: DiagramAsk, me: string | undefined): string => {
 	const named = asker(ask, me);
 
 	return named === "Your agent" ? "your agent" : named;
@@ -101,12 +102,15 @@ const HELD_LINE = "Fix the source to edit the drawing";
 /** What Group says where the diagram's type has no groups (spec §7.3), in the patch's words. */
 const NO_GROUPS = "An er diagram has no groups";
 
-/** The review's diagram that is block `number`, from 1: its one diagram (`isDiagramReview`), or one Edit opened. */
-const diagramOf = (ask: ReviewAsk, number: number): DiagramBlock => {
-	const block = ask.prompt.content[number - 1];
+/**
+ * The diagram that is block `number`, from 1: a review of one diagram's only block (`isDiagramReview`),
+ * or the one Edit opened on a review's or an update's figure.
+ */
+const diagramOf = (ask: DiagramAsk, number: number): DiagramBlock => {
+	const block = ask.prompt.content?.[number - 1];
 
 	if (block?.type !== "diagram") {
-		throw new Error("Diagram mode shows a review's diagram.");
+		throw new Error("Diagram mode shows a diagram of the ask.");
 	}
 
 	return block;
@@ -117,8 +121,8 @@ const diagramOf = (ask: ReviewAsk, number: number): DiagramBlock => {
  * it has handed the move to the agent, and their approval's once it closed the review. `undefined`
  * while the review is theirs to answer, and where the reply left the diagram as it was.
  */
-const carriedSource = (ask: ReviewAsk, number: number): string | undefined =>
-	carriedDiagrams(ask).get(number);
+const carriedSource = (ask: DiagramAsk, number: number): string | undefined =>
+	ask.kind === "review" ? carriedDiagrams(ask).get(number) : undefined;
 
 /**
  * Why the person can't change the diagram, as each greyed editing tool says it, or `null` while they
@@ -128,7 +132,7 @@ const carriedSource = (ask: ReviewAsk, number: number): string | undefined =>
  * refused for a thread closed, as closed; refused the person, as one who can't decide); or it is the
  * agent's move.
  */
-const useReadOnly = (ask: ReviewAsk, closed: boolean, seen: Seen): string | null => {
+const useReadOnly = (ask: DiagramAsk, closed: boolean, seen: Seen): string | null => {
 	const { decide } = useMoves(ask);
 	const wall = useWallOver(ask);
 	const undecided = `Only ${ownerOf(ask)} and those they let decide can change it`;
@@ -494,7 +498,7 @@ export function DiagramReviewView({
 	block = ONLY,
 	onBack,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: DiagramAsk;
 	readonly onReplied: () => void;
 	/** What a closed review's card adds (`ClosedView`). */
 	readonly closed?: ClosedParts;
@@ -529,7 +533,7 @@ function Working({
 	number,
 	onBack,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: DiagramAsk;
 	readonly onReplied: () => void;
 	readonly number: number;
 	readonly onBack?: () => void;
@@ -575,7 +579,7 @@ function Mode({
 	onRedo = null,
 	onBack,
 }: {
-	readonly ask: ReviewAsk;
+	readonly ask: DiagramAsk;
 	readonly onReplied: () => void;
 	readonly closed?: ClosedParts;
 	/** The diagram's block, by its number from 1. */
@@ -948,8 +952,18 @@ function Mode({
 		event.preventDefault();
 	});
 
+	// An update's reply is sent from the update, where Back goes: here the dock says the edits go with it.
 	const dock =
-		closed !== undefined ? null : live ? (
+		closed !== undefined ? null : ask.kind === "update" ? (
+			live ? (
+				<p
+					role="status"
+					className="rounded-xl bg-(--loopback-dock,#1c1d22) px-4 py-3 text-[14px] leading-5 text-kumo-subtle"
+				>
+					Your edits go to {agentOf(ask, me)} with your reply on the update.
+				</p>
+			) : null
+		) : live ? (
 			<ReviewDock
 				ask={ask}
 				onReplied={onReplied}
@@ -971,7 +985,7 @@ function Mode({
 				className="-ml-2 flex h-8 w-fit shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:bg-(--loopback-row-on,#ffffff17) hover:text-kumo-default md:mb-1.5"
 			>
 				<ArrowLeft size={16} aria-hidden />
-				Back to the review
+				{ask.kind === "update" ? "Back to the update" : "Back to the review"}
 			</button>
 		);
 
@@ -1012,13 +1026,16 @@ function Mode({
 
 	const counted = closed?.snapshot !== undefined || (closed !== undefined && notes.countsComments);
 
+	// A review's summary sits under its title; an update's words are on the update, where Back goes.
+	const summary = ask.kind === "review" ? ask.prompt.summary : undefined;
+
 	const opened = folded ? null : (
 		<>
 			{closed?.reason}
-			{ask.prompt.summary === undefined ? null : (
+			{summary === undefined ? null : (
 				<div className="pt-2.5">
 					{notes.part({ block: "summary" }, FIELD_NAMES.summary, (hooks) => (
-						<Prose text={ask.prompt.summary ?? ""} className={SUMMARY} {...hooks} />
+						<Prose text={summary} className={SUMMARY} {...hooks} />
 					))}
 				</div>
 			)}

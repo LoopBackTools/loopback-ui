@@ -1,6 +1,6 @@
 import { Banner, Button } from "@cloudflare/kumo";
 import { principalsOf } from "@loopbacktools/client";
-import type { Ask, ReviewAsk } from "@loopbacktools/client";
+import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import {
@@ -15,7 +15,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { askKey, isDiagramReview, isPermission, isPlan, turnOf } from "./asks.ts";
-import type { KnownAsk } from "./asks.ts";
+import type { DiagramAsk, KnownAsk } from "./asks.ts";
 import {
 	FocusTaken,
 	ShownAsk,
@@ -662,14 +662,22 @@ function OnStage({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * A review of more than one diagram, drawn as a review, each Mermaid diagram in it with Edit on its
- * figure: Edit opens diagram mode on that diagram, and Back to the review, or Esc with nothing
- * selected, comes back (spec §7.1). Both are the review's, its dock, draft and notes alike. A new turn
- * draws the review afresh, as every view is.
+ * An ask whose Mermaid diagrams each have Edit on their figure, a review's, a plan's and an update's
+ * alike: Edit opens diagram mode on that diagram, and Back, or Esc with nothing selected and no part
+ * being edited, comes back to the ask (`view`). What is edited there goes with the person's reply on
+ * the ask, as the ask's own dock sends it.
  */
-function Reviewed({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onReplied: () => void }) {
+function WithDiagramMode({
+	ask,
+	onReplied,
+	view,
+}: {
+	readonly ask: DiagramAsk;
+	readonly onReplied: () => void;
+	readonly view: (onEdit: (block: number) => void) => ReactNode;
+}) {
 	const [editing, setEditing] = useState<number | null>(null);
-	const block = editing === null ? undefined : ask.prompt.content[editing - 1];
+	const block = editing === null ? undefined : ask.prompt.content?.[editing - 1];
 
 	return editing !== null && block?.type === "diagram" && block.syntax === "mermaid" ? (
 		<OnStage>
@@ -681,7 +689,7 @@ function Reviewed({ ask, onReplied }: { readonly ask: ReviewAsk; readonly onRepl
 			/>
 		</OnStage>
 	) : (
-		<ReviewView ask={ask} onReplied={onReplied} onEdit={setEditing} />
+		view(setEditing)
 	);
 }
 
@@ -717,11 +725,23 @@ function Turn({
 					<DiagramReviewView ask={ask} onReplied={onReplied} />
 				</OnStage>
 			) : (
-				<Reviewed key={turn} ask={ask} onReplied={onReplied} />
+				<WithDiagramMode
+					key={turn}
+					ask={ask}
+					onReplied={onReplied}
+					view={(onEdit) => <ReviewView ask={ask} onReplied={onReplied} onEdit={onEdit} />}
+				/>
 			);
 		case "action":
 			return <ActionView key={turn} ask={ask} onReplied={onReplied} />;
 		case "update":
-			return <UpdateView key={turn} ask={ask} onReplied={onReplied} />;
+			return (
+				<WithDiagramMode
+					key={turn}
+					ask={ask}
+					onReplied={onReplied}
+					view={(onEdit) => <UpdateView ask={ask} onReplied={onReplied} onEdit={onEdit} />}
+				/>
+			);
 	}
 }

@@ -19,6 +19,7 @@ import type {
 	Reply,
 	ReviewAsk,
 	UnknownAsk,
+	UpdateAsk,
 } from "@loopbacktools/client";
 import type { Types } from "effect";
 
@@ -377,6 +378,9 @@ export const editedAt = (ask: Ask): string | undefined =>
 /** Whether a review is a plan the agent finished, for approval before it starts. */
 export const isPlan = (ask: Ask): ask is ReviewAsk & { readonly plan: true } =>
 	ask.kind === "review" && ask.plan;
+
+/** An ask whose Mermaid diagrams the person may edit in diagram mode: a review's, and an update's. */
+export type DiagramAsk = ReviewAsk | UpdateAsk;
 
 /**
  * Whether a review opens in diagram mode: one, not a plan, whose current content is exactly one

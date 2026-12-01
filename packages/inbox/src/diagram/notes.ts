@@ -1,6 +1,7 @@
 import type { ChangeSet, Text } from "@codemirror/state";
 import { foldNotes } from "@loopbacktools/client";
-import type { Anchor, ReviewAsk } from "@loopbacktools/client";
+import type { Anchor } from "@loopbacktools/client";
+import type { DiagramAsk } from "../asks.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { carriedOn } from "../asks.ts";
 import type { DraftNote, ReviewDrafting } from "../review/draft.ts";
@@ -292,7 +293,7 @@ export const useReadings = (sources: ReadonlyArray<string>): ReadonlyMap<string,
  * what the person's reply on that round carried of it, where it edited the diagram, else the round's
  * own (spec §5.2). `undefined` for a round the review no longer shows.
  */
-export const linedSource = (ask: ReviewAsk, round: number, block: number): string | undefined => {
+export const linedSource = (ask: DiagramAsk, round: number, block: number): string | undefined => {
 	const carried = carriedOn(ask.thread, round).get(block);
 
 	if (carried !== undefined) {
@@ -306,7 +307,7 @@ export const linedSource = (ask: ReviewAsk, round: number, block: number): strin
 };
 
 /** The sources the sent notes on a review's diagram `block` count their lines in, a source once. */
-export const notedSources = (ask: ReviewAsk, block: number): ReadonlyArray<string> => {
+export const notedSources = (ask: DiagramAsk, block: number): ReadonlyArray<string> => {
 	const rounds = new Set(
 		foldNotes(ask.thread).notes.flatMap((note) =>
 			blockNumber(note.on) === block ? [note.version] : [],

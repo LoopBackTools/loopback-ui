@@ -1,5 +1,5 @@
 import { verdictProblem } from "@loopbacktools/client";
-import type { Read, UpdateAsk } from "@loopbacktools/client";
+import type { EditedDiagram, Read, UpdateAsk } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
@@ -19,6 +19,8 @@ import {
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
+import { editsWords } from "../asks.ts";
+import { useEdits } from "../diagram/working.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
@@ -34,6 +36,16 @@ import { useAgentWaits } from "../waiting.tsx";
 /** An update's words: 17/28 as CBS-0 sets them, 16/25 on a phone (CL3-0). */
 const WORDS =
 	"text-[16px] text-(--loopback-body,#d4d4d8) [--prose-leading:25px] md:text-[17px] md:[--prose-leading:28px]";
+
+/**
+ * A read that carries the update's diagrams as everyone edited them, as a review's verdict carries a
+ * review's: the contract's read takes them from the server line that follows this one, and until a
+ * client that knows them is vendored, they are not sent.
+ */
+type EditedRead = Read & { diagrams?: ReadonlyArray<EditedDiagram> };
+
+/** No diagrams: what a read after the agent's answer carries, its turn over. */
+const NO_DIAGRAMS: ReadonlyArray<EditedDiagram> = [];
 
 /** An update's diagram has Source on its figure, which opens its source read only (spec §7.7). */
 const WITH_SOURCE: BlockDrawn = { withSource: true };
@@ -53,11 +65,14 @@ export function Said({
 	notes,
 	actions,
 	under,
+	onEdit,
 }: {
 	readonly ask: UpdateAsk;
 	readonly notes: Commenting;
 	readonly actions?: ReactNode;
 	readonly under?: ReactNode;
+	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: an open update's, as a review's. */
+	readonly onEdit?: ((block: number) => void) | undefined;
 }) {
 	const { title, body, content = [] } = ask.prompt;
 	const right = actions ?? notes.layoutSwitch;
@@ -91,7 +106,15 @@ export function Said({
 									{...hooks}
 								/>
 							))}
-					{content.map((block, index) => notes.block(block, index, WITH_SOURCE))}
+					{content.map((block, index) =>
+						notes.block(
+							block,
+							index,
+							onEdit !== undefined && block.type === "diagram" && block.syntax === "mermaid"
+								? { withSource: true, onEdit: () => onEdit(index + 1) }
+								: WITH_SOURCE,
+						),
+					)}
 				</div>
 			)}
 			{notes.earlier}
@@ -119,12 +142,15 @@ export function Said({
 export function UpdateView({
 	ask,
 	onReplied,
+	onEdit,
 }: {
 	readonly ask: UpdateAsk;
 	readonly onReplied: () => void;
+	/** Opens diagram mode on block `block`, a Mermaid diagram of the update, while it is the person's. */
+	readonly onEdit?: (block: number) => void;
 }) {
 	if (ask.status === "awaiting_human") {
-		return <Yours ask={ask} onReplied={onReplied} />;
+		return <Yours ask={ask} onReplied={onReplied} onEdit={onEdit} />;
 	}
 
 	return <Agents ask={ask} onReplied={onReplied} />;
@@ -161,11 +187,17 @@ function GotItButton({
 
 /**
  * The read Got it sends, naming the version: with what the person wrote for the agent to hear, the
- * box's words (`words`, trimmed) as its comment and what is drafted on the update's parts, its
- * comments and replies (`drafted`); with nothing for it to hear, alone.
+ * box's words (`words`, trimmed) as its comment, what is drafted on the update's parts, its
+ * comments and replies (`drafted`), and its diagrams as everyone edited them (`diagrams`), as a
+ * review's verdict carries them; with nothing for it to hear, alone.
  */
-const readOf = (ask: UpdateAsk, words: string, drafted: Drafted | undefined): Read => {
-	const said: Types.Mutable<Read> = { outcome: "read", version: ask.version };
+const readOf = (
+	ask: UpdateAsk,
+	words: string,
+	drafted: Drafted | undefined,
+	diagrams: ReadonlyArray<EditedDiagram>,
+): EditedRead => {
+	const said: Types.Mutable<EditedRead> = { outcome: "read", version: ask.version };
 
 	if (drafted === undefined) {
 		return said;
@@ -181,6 +213,10 @@ const readOf = (ask: UpdateAsk, words: string, drafted: Drafted | undefined): Re
 
 	if (drafted.replies !== undefined) {
 		said.replies = drafted.replies;
+	}
+
+	if (diagrams.length > 0) {
+		said.diagrams = diagrams;
 	}
 
 	return said;
@@ -217,7 +253,7 @@ function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 
 	const gotIt = () =>
 		void reply
-			.send(() => readOf(ask, words.trim(), draftedOf(notes.draft.draft)), "got-it")
+			.send(() => readOf(ask, words.trim(), draftedOf(notes.draft.draft), NO_DIAGRAMS), "got-it")
 			.then(clear);
 
 	useSendKey(decide ? gotIt : null, busy);
@@ -253,7 +289,15 @@ function Agents({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplie
 /** Why Ask back is greyed out where a note is kept for an agent that no longer follows the update. */
 const NO_AGENT = "No agent is following this update now.";
 
-function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied: () => void }) {
+function Yours({
+	ask,
+	onReplied,
+	onEdit,
+}: {
+	readonly ask: UpdateAsk;
+	readonly onReplied: () => void;
+	readonly onEdit?: ((block: number) => void) | undefined;
+}) {
 	// The box's words are kept where they always were, so words written before stay.
 	const [question, setQuestion] = useDraft(useDraftKey(ask, "comment"), keptText, "");
 	// Someone it is shared with presses Got it only where its audience lets them decide, and never
@@ -273,13 +317,18 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	});
 
 	const box = useRef<HTMLTextAreaElement | null>(null);
+	// Its diagrams, edited in diagram mode as a review's are, go with the reply to an agent that
+	// follows, from someone who may decide the update.
+	const all = useEdits(ask);
+	const edits = decide && follows ? all : undefined;
 
-	const reply = useDraftedReply<Read>(
+	const reply = useDraftedReply<EditedRead>(
 		{ ask, draft: notes.draft, onReplied },
-		{ box, words: question, problem: (made) => verdictProblem(ask, ask.thread, made) },
+		{ box, words: question, problem: (made) => verdictProblem(ask, ask.thread, made), edits },
 	);
 
 	const { sending, busy, error, count } = reply;
+	const edited = edits?.count ?? 0;
 	const wide = useWide();
 	const gotItRef = useRef<HTMLButtonElement | null>(null);
 	const cancelRef = useRef<HTMLButtonElement | null>(null);
@@ -339,7 +388,11 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 	// hear them, it goes alone.
 	const read = () =>
 		void reply
-			.send(() => readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined), "got-it")
+			.send(
+				(diagrams) =>
+					readOf(ask, words, follows ? draftedOf(notes.draft.draft) : undefined, diagrams),
+				"got-it",
+			)
 			.then(clear);
 
 	// Got it closes the update, what is written going with it to the agent that follows. A note no
@@ -451,7 +504,11 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 								boxed && !follows ? (
 									<span id={reason}>{NO_AGENT}</span>
 								) : sharee === null ? (
-									(counted.aside ?? null)
+									edited > 0 ? (
+										<span>{`Your diagram edits go with your reply: ${editsWords(edited)}`}</span>
+									) : (
+										(counted.aside ?? null)
+									)
 								) : (
 									answersThis(sharee.owner)
 								)
@@ -481,7 +538,7 @@ function Yours({ ask, onReplied }: { readonly ask: UpdateAsk; readonly onReplied
 					)
 				}
 			>
-				<Said ask={ask} notes={notes} />
+				<Said ask={ask} notes={notes} onEdit={edits === undefined ? undefined : onEdit} />
 				<Thread ask={ask} {...notes.thread} />
 			</Frame>
 		</CommentingLayer>
