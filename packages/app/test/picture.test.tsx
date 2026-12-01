@@ -44,21 +44,24 @@ const fileInput = (container: HTMLElement) => {
 };
 
 /**
- * The row the face stands in, and the one other part of it: the column of the buttons and the line
- * under them. The picker, hidden, takes no part.
+ * The row the face stands in, the part of it that holds the face (its ring while a file is held
+ * over the control), and the one other part: the column of the buttons and the line under them. The
+ * picker, hidden, takes no part.
  */
 const besideFace = (face: Element) => {
-	const row = face.parentElement;
+	const row = face.closest(".grid");
 
 	if (row === null) {
-		throw new Error("The face stands alone.");
+		throw new Error("The face stands in no row.");
 	}
 
-	const others = [...row.children].filter((part) => part !== face && part.tagName !== "INPUT");
+	const slot = [...row.children].find((part) => part.contains(face));
+	const others = [...row.children].filter((part) => part !== slot && part.tagName !== "INPUT");
 
+	expect(slot).toBeDefined();
 	expect(others).toHaveLength(1);
 
-	return { row, column: others[0] };
+	return { row, slot, column: others[0] };
 };
 
 describe("a workspace's picture control, with no picture", () => {
@@ -358,12 +361,13 @@ describe("the picture control's layout, as the boards draw it", () => {
 			throw new Error("The control draws no 72px tile.");
 		}
 
-		const { row, column } = besideFace(tile);
+		const { row, slot, column } = besideFace(tile);
 
 		// At a desk: one row, the tile and the column centred on each other (boards 1 and 3).
 		expect(row).toHaveClass("sm:flex", "items-center");
 		expect(row.className).not.toMatch(/sm:items-(?!center)/);
 		expect(tile.className).not.toMatch(/(^|\s)(sm:)?self-/);
+		expect(slot?.className).not.toMatch(/(^|\s)(sm:)?self-/);
 		expect(column).toHaveClass("sm:flex", "sm:flex-col");
 		expect(column).toContainElement(screen.getByRole("button", { name: "Change picture" }));
 		expect(column).toContainElement(screen.getByRole("button", { name: "Remove" }));
@@ -385,11 +389,12 @@ describe("the picture control's layout, as the boards draw it", () => {
 		render(<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />);
 
 		const circle = screen.getByText("SR");
-		const { row, column } = besideFace(circle);
+		const { row, slot, column } = besideFace(circle);
 
 		// Board 5: the circle level with the middle of the button and the line, not their top.
 		expect(row).toHaveClass("sm:flex", "items-center");
 		expect(circle.className).not.toMatch(/(^|\s)(sm:)?self-/);
+		expect(slot?.className).not.toMatch(/(^|\s)(sm:)?self-/);
 		expect(column).toHaveClass("contents", "sm:flex", "sm:flex-col");
 		expect(column).toContainElement(screen.getByRole("button", { name: "Upload picture" }));
 		expect(column).toContainElement(screen.getByText(HINT));
