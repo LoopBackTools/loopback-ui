@@ -1966,28 +1966,31 @@ const unsent = (ask: ReviewAsk, was: Held): Array<number> => {
 	});
 };
 
+/** The diagrams being read for a document now, by `askKey`, version and block number. */
+const reading = new Set<string>();
+
 /**
  * The documents of an ask's version: made once, each when Mermaid has said what type its diagram is
  * (its family says how its source is cut), and kept until the ask shows another version. A later
- * version keeps which diagrams' edits it replaced (`Replaced`).
+ * version keeps which diagrams' edits it replaced (`Replaced`). A diagram Mermaid couldn't be loaded
+ * for (a dropped chunk, a deploy mid-session) has no document yet, and the next open of the same
+ * version reads it again, as `loadMermaid` loads again after a failed load.
  */
 const open = (ask: ReviewAsk): void => {
 	const key = askKey(ask);
 	const was = held.get(key);
 
-	if (was?.version === ask.version) {
-		return;
+	if (was?.version !== ask.version) {
+		const lost = was === undefined || was.version > ask.version ? [] : unsent(ask, was);
+
+		held.set(
+			key,
+			was === undefined || lost.length === 0
+				? { version: ask.version, documents: NONE }
+				: { version: ask.version, documents: NONE, replaced: { round: was.version, blocks: lost } },
+		);
+		heldChanged();
 	}
-
-	const lost = was === undefined || was.version > ask.version ? [] : unsent(ask, was);
-
-	held.set(
-		key,
-		was === undefined || lost.length === 0
-			? { version: ask.version, documents: NONE }
-			: { version: ask.version, documents: NONE, replaced: { round: was.version, blocks: lost } },
-	);
-	heldChanged();
 
 	for (const [index, block] of ask.prompt.content.entries()) {
 		if (block.type !== "diagram" || block.syntax !== "mermaid") {
@@ -1995,8 +1998,20 @@ const open = (ask: ReviewAsk): void => {
 		}
 
 		const number = index + 1;
+		const read = `${key}\u0000${ask.version}\u0000${number}`;
+
+		if (held.get(key)?.documents.has(number) === true || reading.has(read)) {
+			continue;
+		}
+
+		reading.add(read);
+
+		const done = () => {
+			reading.delete(read);
+		};
 
 		void parsed(block.source, () => undefined).then((answer) => {
+			done();
 			const now = held.get(key);
 
 			if (now?.version !== ask.version) {
@@ -2018,7 +2033,7 @@ const open = (ask: ReviewAsk): void => {
 
 			held.set(key, { ...now, documents: new Map([...documents].sort(([a], [b]) => a - b)) });
 			heldChanged();
-		});
+		}, done);
 	}
 };
 
