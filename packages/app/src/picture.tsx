@@ -1,6 +1,6 @@
 import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES } from "@loopbacktools/client";
 import { useId, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, DragEvent } from "react";
 import { Action } from "./controls.tsx";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
 
@@ -13,6 +13,58 @@ const UNSAID = {
 	upload: "The picture was not uploaded.",
 	remove: "The picture was not removed.",
 } as const;
+
+/** Whether what is dragged carries files, as a picture dragged from the desktop or a folder does. */
+const carriesFiles = (event: DragEvent<HTMLElement>) =>
+	Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+/**
+ * Makes an element a place to drop a picture on: `zone` goes on it, `over` says whether a file is
+ * held over it, and the first file dropped is handed to `take`, any others ignored. Text or a link
+ * dragged over it is left to the browser. While `disabled`, a drop takes nothing.
+ */
+export const useFileDrop = (take: (file: File) => void, disabled = false) => {
+	const [over, setOver] = useState(false);
+	// Entering a child of the element leaves the element itself: it is left only once every element
+	// entered has been.
+	const entered = useRef(0);
+
+	const zone = {
+		onDragEnter: (event: DragEvent<HTMLElement>) => {
+			if (carriesFiles(event)) {
+				event.preventDefault();
+				entered.current += 1;
+				setOver(true);
+			}
+		},
+		onDragOver: (event: DragEvent<HTMLElement>) => {
+			if (carriesFiles(event)) {
+				event.preventDefault();
+				event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+			}
+		},
+		onDragLeave: (event: DragEvent<HTMLElement>) => {
+			if (carriesFiles(event)) {
+				entered.current = Math.max(0, entered.current - 1);
+				setOver(entered.current > 0);
+			}
+		},
+		onDrop: (event: DragEvent<HTMLElement>) => {
+			if (carriesFiles(event)) {
+				event.preventDefault();
+				entered.current = 0;
+				setOver(false);
+				const file = event.dataTransfer.files[0];
+
+				if (file !== undefined && !disabled) {
+					take(file);
+				}
+			}
+		},
+	};
+
+	return { over, zone };
+};
 
 /** The message a change was refused with, where it has one. */
 const refusal = (cause: unknown, change: keyof typeof UNSAID): string =>
@@ -36,7 +88,8 @@ const BESIDE = { workspace: "gap-x-4 sm:gap-x-5", person: "gap-x-4" } as const;
  * Changing a workspace's or a person's picture (boards 1, 3, 5 and 6): its face as everyone sees it,
  * at the size that heads the workspace's settings or the person's account, Upload picture while it
  * has none, else Change picture and Remove, and under them what a picture may be, or in its place
- * what the last change of it was refused with. The buttons open the system's picker, which on a
+ * what the last change of it was refused with. A picture dropped on it is uploaded as one chosen is,
+ * its face ringed while a file is held over it. The buttons open the system's picker, which on a
  * phone offers the camera too, so the line says so there: below 640px, Tailwind's `sm`, where the
  * app's pages change for a phone. At a desk the line goes under the buttons, and the face stands
  * beside the two, centred on them together. On a phone the face is centred on the buttons alone, and
@@ -92,18 +145,30 @@ export function PictureControl(
 		}
 	};
 
+	const drop = useFileDrop(
+		(file) => void change("upload", () => upload(file)),
+		disabled || busy !== null,
+	);
+
 	return (
 		// One row at a desk: the face, and the buttons with the line under them as one column, centred
 		// on each other. On a phone the column gives way to the grid's two rows: the face centred on
 		// the buttons, and the line across both.
 		<div
+			{...drop.zone}
 			className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-y-3 sm:flex ${BESIDE[props.kind]}`}
 		>
-			{props.kind === "workspace" ? (
-				<WorkspaceTile name={props.name} size="xl" picture={picture} />
-			) : (
-				<Avatar name={props.name} size="lg" picture={picture} />
-			)}
+			<span
+				className={`flex shrink-0 ${props.kind === "workspace" ? "rounded-[18px]" : "rounded-full"} ${
+					drop.over ? "ring-2 ring-[#FFFFFF52]" : ""
+				}`}
+			>
+				{props.kind === "workspace" ? (
+					<WorkspaceTile name={props.name} size="xl" picture={picture} />
+				) : (
+					<Avatar name={props.name} size="lg" picture={picture} />
+				)}
+			</span>
 			<div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-2">
 				<div className="flex flex-wrap items-center gap-2">
 					<Action
