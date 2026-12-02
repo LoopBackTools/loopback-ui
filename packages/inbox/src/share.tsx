@@ -17,7 +17,7 @@ import { isPermission, isPlan, refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, useGroupsAgain, useSignInAgainPort } from "./context.tsx";
 import { useWide } from "./hooks.ts";
-import { initials, useMoves } from "./people.tsx";
+import { initials, PictureEdge, useMoves } from "./people.tsx";
 import { BottomSheet } from "./sheet.tsx";
 import { BUTTON, Failed, MENU, MENU_TITLE, OPENED, RULE, SHEET_RULE } from "./snooze.tsx";
 import { groupsAtom, peopleAtom } from "./state.ts";
@@ -778,16 +778,17 @@ const lettersOf = (person: Person): string => {
 	return named === "" ? person.id.slice(0, 2).toUpperCase() : named;
 };
 
-/** Someone to share with, as a round tile of their initials, as J68-0 draws them at 28. */
+/** Someone to share with, as a square tile of their initials, at 28. */
 function Avatar({ person }: { readonly person: Person }) {
 	const tone = AVATAR_TONES[hashOf(person.id) % AVATAR_TONES.length] ?? AVATAR_TONES[0];
 
 	return (
 		<span
 			aria-hidden
-			className={`flex size-7 shrink-0 items-center justify-center rounded-full text-[14px] leading-[18px] font-semibold text-(--loopback-share-avatar-text,#f3f2ef) ${tone}`}
+			className={`relative flex size-7 shrink-0 items-center justify-center rounded-lg text-[14px] leading-[18px] font-semibold text-(--loopback-share-avatar-text,#f3f2ef) ${tone}`}
 		>
 			{lettersOf(person)}
+			<PictureEdge />
 		</span>
 	);
 }

@@ -123,3 +123,64 @@ it("gives an open update's flowchart Edit, and sends the edited source with Got 
 		diagrams: [{ block: 1, source: `${FLOW}${ADDED}` }],
 	});
 }, 30_000);
+
+/** Every word on the page, those drawn in a diagram's own tree among them. */
+const words = (): string =>
+	[
+		document.body.textContent ?? "",
+		...[...document.querySelectorAll("*")].map((each) => each.shadowRoot?.textContent ?? ""),
+	].join(" ");
+
+const shown = (ask: UpdateAsk) =>
+	render(
+		<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+			<AskDetail ask={ask} />
+		</Host>,
+	);
+
+it("draws an open update's diagram as it was edited", async () => {
+	const ask = update("u-drawn");
+	const working = await workingOf(ask);
+	shown(ask);
+	await screen.findByRole("button", { name: /^Edit/ }, PARSED);
+
+	act(() => {
+		working.edit({
+			changes: [{ from: FLOW.length, to: FLOW.length, insert: ADDED }],
+			says: "added box Alert on-call",
+		});
+	});
+
+	await waitFor(() => expect(words()).toContain("Alert on-call"), PARSED);
+}, 30_000);
+
+it.each([
+	["asked back with it", "awaiting_agent", "follow_up"],
+	["read it", "closed", "read"],
+] as const)(
+	"draws the source the person sent once they %s",
+	async (_what, status, outcome) => {
+		const ask = update(`u-${outcome}`);
+
+		shown({
+			...ask,
+			status,
+			waiting: false,
+			thread: [
+				{
+					author: "human",
+					by: ADA,
+					at,
+					reply: {
+						outcome,
+						version: 1,
+						diagrams: [{ block: 1, source: `${FLOW}${ADDED}` }],
+					},
+				},
+			],
+		});
+
+		await waitFor(() => expect(words()).toContain("Alert on-call"), PARSED);
+	},
+	30_000,
+);

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.1] - 2026-12-03
+
+Built on the server line's 0.8.1.
+
+- People's pictures are square everywhere, as a workspace's tile is, their initials too: 8px corners up to 48 across, 14 at 56, and on the ring of a place to drop one. An agent's own mark stays round, and a person in a live room keeps the ring of their colour.
+- A thin line is drawn inside the edge of every person's picture and workspace's tile, over the picture, the initials or the letter, so a dark one has an edge on the dark page. The inbox exports it as `PictureEdge`, for a tile of a host's own.
+- The workspaces' menu and the person's each have one left edge: the heading, the tiles and the icons start together, each icon centred in a slot as wide as the tile or picture, with the names and labels in one lane. The person's menu is headed by their picture beside their name.
+- A diagram's card opens at the latest message, as every other ask does, so a note's words and the agent's answer aren't left below its foot.
+- A diagram's box grows until its longest word fits, so no label breaks inside a word; one the person resized keeps its size.
+- An open update's diagram is drawn as it was edited, and once the person replies, as their reply sent it.
+- Moving the last box out of a flowchart's group takes the group away, unless something else is in it or names it. A swimlane's lane stays.
+- A diagram's view goes back where it was once the editor that moved it closes, unless the person has moved it since.
+
 ## [0.8.0] - 2026-12-02
 
 The first release of the UI line on revision 4 of the contract: `@loopbacktools/inbox`, the inbox's

@@ -238,7 +238,8 @@ content security policy), so a browser without the API draws code plain.
   inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
   the tab's count have it: their move and not snoozed, an update among them but not one that only
   tells them something, and theirs to decide, so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
-  ask and its agent in the inbox's words; `initials(name)` is an avatar's.
+  ask and its agent in the inbox's words; `initials(name)` is an avatar's. `PictureEdge` is the line
+  inside a picture's edge, for a tile of the host's own: it goes last in a positioned tile.
 - `forgetDrafts()` lets go of every unsent reply kept in this browser, and of every draft and
   place a mounted inbox holds for the page. The inbox keeps each draft under the reader `whoami`
   names, so one person never opens another's; the app calls this at sign-out, and a host that signs

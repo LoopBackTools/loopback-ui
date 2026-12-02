@@ -160,7 +160,7 @@ export const SeenContext = createContext<Seen>(NOBODY);
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A person as a circle, named in full on hover and to a screen reader: their picture where the host
+ * A person as a square, named in full on hover and to a screen reader: their picture where the host
  * knows one, ringed in the colour they are drawn in (`style`), so it matches their cursor; else, and
  * once it fails to load, their initials on that colour.
  */
@@ -178,10 +178,12 @@ function Face({
 			role="img"
 			aria-label={markedText(name)}
 			title={markedText(name)}
-			className="flex size-7 items-center justify-center rounded-full p-0.5 text-[14px] leading-5 font-semibold shadow-[0_0_0_2px_#1c1d22]"
+			className="flex size-7 items-center justify-center rounded-lg p-0.5 text-[14px] leading-5 font-semibold shadow-[0_0_0_2px_#1c1d22]"
 			style={style}
 		>
-			<Picture person={person}>{initials(name)}</Picture>
+			<Picture person={person} className="size-full rounded-md">
+				{initials(name)}
+			</Picture>
 		</span>
 	);
 }
@@ -334,7 +336,7 @@ function Cursor({
 				}`}
 				style={{ backgroundColor: color }}
 			>
-				<Picture person={person} className="-ml-1 size-4">
+				<Picture person={person} className="-ml-1 size-4 rounded-sm">
 					{null}
 				</Picture>
 				<Characters words={name} />

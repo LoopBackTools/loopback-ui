@@ -949,6 +949,11 @@ describe("where the others point and what they select", () => {
 			expect(ring?.getAttribute("style")).toContain("--loopback-tone-2");
 			expect(ring?.getAttribute("style")).toContain("1.5px");
 
+			// It is Sam's: on this page the box isn't selected, with no handles and no toolbar.
+			expect(box()).not.toHaveClass("selected");
+			expect(document.querySelector(".loopback-resize-handle")).toBeNull();
+			expect(document.querySelector(".react-flow__node-toolbar")).toBeNull();
+
 			// Sam drags: the box itself follows his pointer's travel, and no ghost is drawn.
 			hear(room, pointer({ x: 400, y: 30 }));
 			hear(room, pointer({ x: 440, y: 60, dragging: true }));

@@ -397,10 +397,11 @@ export const isDiagramReview = (ask: Ask): ask is ReviewAsk =>
 /** How many edits to a review's diagrams go with a reply, or went: "2 edits", "1 edit". */
 export const editsWords = (count: number): string => (count === 1 ? "1 edit" : `${count} edits`);
 
-/** A reply's edited diagrams: a review's verdict's or its question back's, none on any other. */
+/** A reply's edited diagrams: a review's verdict's, an update's read's or a question back's, none on any other. */
 export const diagramsOf = (reply: Reply): ReadonlyArray<EditedDiagram> =>
 	reply.outcome === "approved" ||
 	reply.outcome === "changes_requested" ||
+	reply.outcome === "read" ||
 	reply.outcome === "follow_up"
 		? (reply.diagrams ?? [])
 		: [];
@@ -439,13 +440,13 @@ export const carriedOn = (
 };
 
 /**
- * What a review's diagrams show once the person has replied, by block: the sources their last reply
- * on the version shown carried, while that reply has handed the move to the agent; and once their
- * approval closed it, the sources the approval carried. None while the review is theirs to answer,
+ * What a review's or an update's diagrams show once the person has replied, by block: the sources
+ * their last reply on the version shown carried, while that reply has handed the move to the agent;
+ * and once their approval or their read closed it, the sources it carried. None while it is theirs to answer,
  * when each diagram is the room's working source, and none once the agent closed it, when the last
  * round shows as it was sent.
  */
-export const carriedDiagrams = (ask: ReviewAsk): ReadonlyMap<number, string> => {
+export const carriedDiagrams = (ask: ReviewAsk | UpdateAsk): ReadonlyMap<number, string> => {
 	if (ask.status === "awaiting_human") {
 		return NO_SOURCES;
 	}
@@ -455,7 +456,9 @@ export const carriedDiagrams = (ask: ReviewAsk): ReadonlyMap<number, string> => 
 	if (
 		last?.author !== "human" ||
 		versionOf(last.reply) !== ask.version ||
-		(ask.status === "closed" && (last !== ask.thread.at(-1) || last.reply.outcome !== "approved"))
+		(ask.status === "closed" &&
+			(last !== ask.thread.at(-1) ||
+				(last.reply.outcome !== "approved" && last.reply.outcome !== "read")))
 	) {
 		return NO_SOURCES;
 	}

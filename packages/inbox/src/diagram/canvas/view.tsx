@@ -103,6 +103,12 @@ export interface Insets {
 	readonly left: number;
 }
 
+/** Whether two views are the same, to half a pixel, as React Flow may round one it is given. */
+const sameView = (one: Viewport, other: Viewport): boolean =>
+	Math.abs(one.x - other.x) < 0.5 &&
+	Math.abs(one.y - other.y) < 0.5 &&
+	Math.abs(one.zoom - other.zoom) < 0.001;
+
 /**
  * The least a view zooms to: as far as Fit and the first view go, so that every box shows clear of
  * the floating parts however wide the diagram is laid out. The rail's levels stop at 50%.
@@ -2223,13 +2229,16 @@ function Flow({
 		);
 
 	// A popover that opens past the room the card and the dock leave is brought into it: the view
-	// moves by as much as it is out, as the person would scroll it, and no more.
+	// moves by as much as it is out, as the person would scroll it, and no more. Once it closes, the
+	// view goes back, unless the person has moved it since.
 	const opened = open === undefined || phone ? undefined : JSON.stringify(open);
 
 	useEffect(() => {
 		if (opened === undefined) {
 			return undefined;
 		}
+
+		let brought: { readonly from: Viewport; readonly to: Viewport } | undefined;
 
 		const frame = requestAnimationFrame(() => {
 			const stageBox = root.current?.getBoundingClientRect();
@@ -2245,12 +2254,20 @@ function Flow({
 			const by = below > 0 ? -Math.min(below, Math.max(0, -above)) : 0;
 
 			if (by !== 0) {
-				const view = flow.getViewport();
-				void flow.setViewport({ ...view, y: view.y + by });
+				const from = flow.getViewport();
+				const to = { ...from, y: from.y + by };
+				brought = { from, to };
+				void flow.setViewport(to);
 			}
 		});
 
-		return () => cancelAnimationFrame(frame);
+		return () => {
+			cancelAnimationFrame(frame);
+
+			if (brought !== undefined && sameView(flow.getViewport(), brought.to)) {
+				void flow.setViewport(brought.from);
+			}
+		};
 	}, [opened, flow]);
 
 	const single = selected.length === 1 ? selected[0] : undefined;

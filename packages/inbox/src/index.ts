@@ -33,6 +33,7 @@ export { usePaused } from "./paused.ts";
 export {
 	asker,
 	initials,
+	PictureEdge,
 	useAskWhoamiAgain,
 	useMe,
 	useWhoami,

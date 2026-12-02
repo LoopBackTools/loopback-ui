@@ -187,11 +187,30 @@ const wordsHeight = (type: string, box: Box, width: number): number => {
 	return (tileOf(type, box) === undefined ? words : Math.max(BOX.tile, words)) + lines;
 };
 
+/** How wide a box grows for a word too long for it, and by how much at a time: past it, the word breaks. */
+const GROWN = { widest: 480, by: 8 } as const;
+
+/** How wide the longest word of `text` is, at `letter` pixels a letter. */
+const widestWord = (text: string, letter: number): number =>
+	Math.max(0, ...text.split(/\s+/).map((word) => word.length)) * letter;
+
+/** How wide a box's longest word is, beside its tile where it has one: what its label needs, so none breaks. */
+const longestWord = (type: string, box: Box): number => {
+	const rows = rowsOf(type, box);
+	const beside = tileOf(type, box) === undefined ? 0 : BOX.tile + BOX.beside;
+
+	return Math.max(
+		beside + widestWord(rows.name, LETTER.name),
+		rows.second === undefined ? 0 : beside + widestWord(rows.second, LETTER.rest),
+		...rows.lines.map((line) => widestWord(line, LETTER.rest)),
+	);
+};
+
 /**
  * A box's size. One the source stores (`stored`, once the person resized it) is kept, its words
- * wrapping inside it. Otherwise it is 200 wide and as tall as its words need where its outline puts
- * them (`labelInset`), at least 64: a diamond's words sit in its middle half, so a diamond grows
- * taller for the same words. A circle and a triangle stay square, as wide as tall; a state's dot,
+ * wrapping inside it. Otherwise it is 200 wide, or as wide as its longest word needs (`longestWord`),
+ * and as tall as its words need where its outline puts them (`labelInset`), at least 64: a diamond's
+ * words sit in its middle half, so a diamond grows for the same words. A circle and a triangle stay square, as wide as tall; a state's dot,
  * an hourglass and a bolt are drawn at the size Mermaid draws them, with no words.
  */
 export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
@@ -216,15 +235,36 @@ export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
 		return inset.height >= wordsHeight(type, box, inset.width);
 	};
 
-	for (let side = BOX.least; side < TALLEST; side += 1) {
-		const width = look.square ? side : BOX.width;
+	const longest = longestWord(type, box);
 
-		if (fits(width, side)) {
-			return { width, height: side };
+	/** Whether the label is wide enough that no word of it breaks. */
+	const whole = (width: number, height: number): boolean =>
+		labelInset(outline, width, height).width >= longest;
+
+	if (look.square) {
+		for (let side = BOX.least; side < TALLEST; side += 1) {
+			if (fits(side, side) && (whole(side, side) || side >= GROWN.widest)) {
+				return { width: side, height: side };
+			}
+		}
+
+		return { width: TALLEST, height: TALLEST };
+	}
+
+	for (let width: number = BOX.width; width <= GROWN.widest; width += GROWN.by) {
+		for (let side = BOX.least; side < TALLEST; side += 1) {
+			if (fits(width, side)) {
+				// The last width there is takes the words as they are: one that long breaks.
+				if (whole(width, side) || width + GROWN.by > GROWN.widest) {
+					return { width, height: side };
+				}
+
+				break;
+			}
 		}
 	}
 
-	return { width: look.square ? TALLEST : BOX.width, height: TALLEST };
+	return { width: GROWN.widest, height: TALLEST };
 };
 
 /**

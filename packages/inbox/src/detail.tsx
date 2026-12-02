@@ -272,10 +272,14 @@ interface Place {
 const wordsOf = (element: Element): string =>
 	(element.textContent ?? "").replaceAll(/\s+/g, " ").trim();
 
+/** Whether an element scrolls up and down. */
+const scrolls = (element: Element): boolean =>
+	/^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
+
 /** What scrolls `element`: the nearest element around it that scrolls up and down. */
 const scrollerOf = (element: Element): HTMLElement | null => {
 	for (let around = element.parentElement; around !== null; around = around.parentElement) {
-		if (/^(auto|scroll)$/.test(getComputedStyle(around).overflowY)) {
+		if (scrolls(around)) {
 			return around;
 		}
 	}
@@ -326,12 +330,18 @@ const keepPlace = (within: Element, scroller: HTMLElement, place: Place): void =
 
 /**
  * What scrolls an ask's view: the nearest element around its card that scrolls up and down, the
- * inbox's `main`, or beside a review's comments the card's own column.
+ * inbox's `main`, or beside a review's comments the card's own column. Over a diagram's stage the
+ * card scrolls itself.
  */
 const scrollerFor = (box: Element): HTMLElement | null => {
 	const card = box.querySelector("article") ?? box.firstElementChild;
 
-	return card === null ? null : scrollerOf(card);
+	if (card === null) {
+		return null;
+	}
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	return card instanceof HTMLElement && scrolls(card) ? card : scrollerOf(card);
 };
 
 /** How far from the top of what scrolls an ask, and from its dock, a message is brought to. */
@@ -353,7 +363,8 @@ const latestTop = (box: Element, scroller: HTMLElement): number => {
 
 	const view = scroller.getBoundingClientRect();
 	const dock = box.querySelector(".surface-dock")?.getBoundingClientRect();
-	const bar = box.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
+	// A phone's bar stays over what scrolls it; a diagram's card is under the bar, clear of it.
+	const bar = scroller.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
 	const top = view.top + bar + GAP;
 	const bottom = Math.min(view.bottom, dock?.top ?? view.bottom) - GAP;
 	const head = latest.getBoundingClientRect().top;

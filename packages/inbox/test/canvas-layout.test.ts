@@ -480,7 +480,8 @@ describe("labels", () => {
 		const size = sizeOf("flowchart-v2", box);
 		const inset = labelInset(outlineOf("diamond"), size.width, size.height);
 
-		expect(size.width).toBe(200);
+		// As wide as its longest word needs beside its icon, so none breaks.
+		expect(inset.width).toBeGreaterThanOrEqual("rollout".length * 9 + 44);
 		expect(inset.height).toBeGreaterThanOrEqual(20 * linesOf(LONG, inset.width, 9));
 		expect(size.height).toBeGreaterThan(sizeOf("flowchart-v2", worded(LONG)).height);
 	});

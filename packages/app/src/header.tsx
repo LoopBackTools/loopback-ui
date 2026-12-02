@@ -20,7 +20,7 @@ import {
 	SignOut,
 } from "@phosphor-icons/react";
 import { forwardRef, useCallback, useState } from "react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
@@ -89,6 +89,51 @@ const FOOT = {
 	bar: "h-12 rounded-lg bg-(--loopback-row-on) hover:bg-kumo-tint",
 	tile: "size-12 rounded-lg hover:brightness-115",
 } as const;
+
+/**
+ * How wide the slot leading each row of a menu is: the tile's in the workspaces' menu, the picture's
+ * in the person's.
+ */
+const LEAD = { workspaces: "w-[30px]", account: "w-8" } as const;
+
+/**
+ * What leads a menu's row, centred in its menu's slot, so the pictures and icons share one left edge
+ * and the words one lane. The menus draw their icons here rather than as Kumo's `icon`, which insets
+ * every row without one, its headings among them.
+ */
+function Lead({
+	menu,
+	children,
+}: {
+	readonly menu: keyof typeof LEAD;
+	readonly children?: ReactNode;
+}) {
+	return (
+		<span data-lead="" className={`flex ${LEAD[menu]} shrink-0 justify-center`}>
+			{children}
+		</span>
+	);
+}
+
+/** An entry of a menu: its icon, where it has one, in its slot, and its label. */
+function Entry({
+	menu,
+	icon: Drawn,
+	label,
+	onClick,
+}: {
+	readonly menu: keyof typeof LEAD;
+	readonly icon: MenuItem["icon"];
+	readonly label: string;
+	readonly onClick: () => void;
+}) {
+	return (
+		<DropdownMenu.Item className="gap-3" onClick={onClick}>
+			<Lead menu={menu}>{Drawn === undefined ? null : <Drawn className="size-4" />}</Lead>
+			{label}
+		</DropdownMenu.Item>
+	);
+}
 
 /**
  * The trigger for the workspace menu: the open workspace's tile, filling its 48 square, beside the
@@ -163,11 +208,13 @@ function WorkspaceSwitcher({
 								onClick={() => void navigate(inboxPath(candidate.id))}
 							>
 								<span className="flex w-full items-center gap-3 py-1">
-									<WorkspaceTile
-										name={candidate.name}
-										current={candidate.id === workspace}
-										picture={candidate.picture}
-									/>
+									<Lead menu="workspaces">
+										<WorkspaceTile
+											name={candidate.name}
+											current={candidate.id === workspace}
+											picture={candidate.picture}
+										/>
+									</Lead>
 									<span className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate text-[15px] leading-5 font-semibold">
 											{candidate.name}
@@ -183,17 +230,21 @@ function WorkspaceSwitcher({
 					</DropdownMenu.Group>
 					{items.length > 0 || create !== undefined ? <DropdownMenu.Separator /> : null}
 					{items.map((item) => (
-						<DropdownMenu.Item key={item.label} icon={item.icon} onClick={() => choose(item)}>
-							{item.label}
-						</DropdownMenu.Item>
+						<Entry
+							key={item.label}
+							menu="workspaces"
+							icon={item.icon}
+							label={item.label}
+							onClick={() => choose(item)}
+						/>
 					))}
 					{create === undefined ? null : (
-						<DropdownMenu.Item
+						<Entry
+							menu="workspaces"
 							icon={Plus}
+							label="New workspace"
 							onClick={() => ("to" in create ? void navigate(create.to) : setMaking(true))}
-						>
-							New workspace
-						</DropdownMenu.Item>
+						/>
 					)}
 				</DropdownMenu.Content>
 			</DropdownMenu>
@@ -288,27 +339,39 @@ export function Account({
 				{name === undefined ? null : (
 					<>
 						<DropdownMenu.Group>
-							<DropdownMenu.Label>{name}</DropdownMenu.Label>
+							<DropdownMenu.Label className="flex items-center gap-3">
+								<Lead menu="account">
+									<Avatar name={name} picture={picture} />
+								</Lead>
+								<span data-account-name="" className="min-w-0 truncate">
+									{name}
+								</span>
+							</DropdownMenu.Label>
 						</DropdownMenu.Group>
 						<DropdownMenu.Separator />
 					</>
 				)}
 				{workspace === undefined ? null : (
-					<DropdownMenu.Item icon={Plugs} onClick={() => void navigate(connectPath(workspace))}>
-						Connect an agent
-					</DropdownMenu.Item>
+					<Entry
+						menu="account"
+						icon={Plugs}
+						label="Connect an agent"
+						onClick={() => void navigate(connectPath(workspace))}
+					/>
 				)}
 				{items.map((item) => (
-					<DropdownMenu.Item key={item.label} icon={item.icon} onClick={() => choose(item)}>
-						{item.label}
-					</DropdownMenu.Item>
+					<Entry
+						key={item.label}
+						menu="account"
+						icon={item.icon}
+						label={item.label}
+						onClick={() => choose(item)}
+					/>
 				))}
 				{leave === undefined ? null : (
 					<>
 						<DropdownMenu.Separator />
-						<DropdownMenu.Item icon={SignOut} onClick={() => void leave()}>
-							Sign out
-						</DropdownMenu.Item>
+						<Entry menu="account" icon={SignOut} label="Sign out" onClick={() => void leave()} />
 					</>
 				)}
 			</DropdownMenu.Content>

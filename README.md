@@ -41,3 +41,12 @@ server: `pnpm --filter @loopbacktools/playground dev`.
 pnpm install
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
 ```
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes. Everyone
+taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Licence
+
+[MIT](LICENSE)

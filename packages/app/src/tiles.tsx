@@ -1,18 +1,18 @@
-import { initials } from "@loopbacktools/inbox";
+import { initials, PictureEdge } from "@loopbacktools/inbox";
 import { UserCircle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
 /**
- * How large a person's picture is, its shape, and their initials in it: a small circle picking
- * people, a little larger in a row, and large heading their account, where they change their
- * picture. On their own account button, at the foot of the list and on the rail, it is the
- * workspace's tile beside it, the whole 48 square with its corners (`TILE_SIZE.foot`).
+ * How large a person's picture is, its corners, and their initials in it: small picking people, a
+ * little larger in a row, and large heading their account, where they change their picture. Square
+ * at every size, as a workspace's tile is. On their own account button, at the foot of the list and
+ * on the rail, it is the workspace's tile beside it, the whole 48 square (`TILE_SIZE.foot`).
  */
 const AVATAR_SIZE = {
-	sm: "size-8 rounded-full text-[14px]",
-	md: "size-9 rounded-full text-[14px]",
-	lg: "size-14 rounded-full text-[20px]",
+	sm: "size-8 rounded-lg text-[14px]",
+	md: "size-9 rounded-lg text-[14px]",
+	lg: "size-14 rounded-[14px] text-[20px]",
 	foot: "size-12 rounded-lg text-[18px] leading-6",
 } as const;
 
@@ -26,7 +26,7 @@ const FIGURE_SIZE = { sm: 30, md: 36, lg: 56, foot: 48 } as const;
  *
  * The tone is the fallback's own, never the tile's: a fill behind the picture shows through the
  * soft pixels of its rounded corners as a faint ring, so once the picture is in, nothing is drawn
- * behind or around it.
+ * behind or around it. The line inside its edge is over it (`PictureEdge`).
  */
 function Face({
 	src,
@@ -69,8 +69,8 @@ function Face({
 }
 
 /**
- * A person, as their picture or their initials, round, or square on their own account button: filled
- * for the person reading, plain for anyone else. A figure stands in where the deployment has no name
+ * A person, as their picture or their initials, square: filled for the person reading, plain for
+ * anyone else. A figure stands in where the deployment has no name
  * for them.
  */
 export function Avatar({
@@ -97,6 +97,7 @@ export function Avatar({
 				fallback={name === undefined ? figure : initials(name)}
 				tone={you ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"}
 			/>
+			<PictureEdge />
 		</span>
 	);
 }
@@ -140,6 +141,7 @@ export function WorkspaceTile({
 					current ? "bg-kumo-brand text-kumo-inverse" : "bg-(--loopback-row-on) text-kumo-default"
 				}
 			/>
+			<PictureEdge />
 		</span>
 	);
 }

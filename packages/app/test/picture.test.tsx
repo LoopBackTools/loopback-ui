@@ -444,7 +444,7 @@ describe("a person's picture control", () => {
 			<PictureControl kind="person" name="Sam Rivera" upload={upload} remove={remove} />,
 		);
 
-		expect(faceWith("SR")).toHaveClass("size-14", "rounded-full", "text-[20px]");
+		expect(faceWith("SR")).toHaveClass("size-14", "rounded-[14px]", "text-[20px]");
 		expect(container.querySelector(String.raw`.size-\[72px\]`)).toBeNull();
 		expect(screen.getByRole("button", { name: "Upload picture" })).toHaveClass("h-[46px]");
 		expect(screen.getByText(HINT).className).toBe("max-sm:hidden");
@@ -470,7 +470,7 @@ describe("a person's picture control", () => {
 			"src",
 			"/api/cloud/pictures/w1/people/u1/BBBBBBBBBBBBBBBBBBBBBB.webp",
 		);
-		expect(img?.parentElement).toHaveClass("size-14", "rounded-full");
+		expect(img?.parentElement).toHaveClass("size-14", "rounded-[14px]");
 
 		const file = png();
 		await user.upload(fileInput(container), file);

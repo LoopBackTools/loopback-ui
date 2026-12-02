@@ -212,13 +212,28 @@ export const initials = (name: string): string =>
 		.join("");
 
 /**
- * A person's picture, where the host knows one (`usePictureOf`), drawn round in what holds it; until
+ * The line inside the edge of a person's picture or a workspace's tile, drawn over it, so a dark one
+ * has an edge on a dark page. Over, and never behind or around: a fill behind a picture shows through
+ * the soft pixels of its rounded corners as a faint ring. It goes last in a positioned tile, whose
+ * corners it takes.
+ */
+export function PictureEdge() {
+	return (
+		<span
+			aria-hidden
+			className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+		/>
+	);
+}
+
+/**
+ * A person's picture, where the host knows one (`usePictureOf`), with the corners of what holds it; until
  * then, and once it fails to load, what stands in for it (`children`), such as their initials. Their
  * name is said by what holds it, so the picture itself says nothing to a screen reader.
  */
 export function Picture({
 	person,
-	className = "size-full",
+	className = "size-full rounded-[inherit]",
 	children,
 }: {
 	/** Whose picture, by their id; none for someone the deployment didn't name. */
@@ -240,7 +255,7 @@ export function Picture({
 			src={address}
 			alt=""
 			draggable={false}
-			className={`${className} shrink-0 rounded-full object-cover`}
+			className={`${className} shrink-0 object-cover`}
 			onError={() => setFailed(address)}
 		/>
 	);
@@ -263,9 +278,10 @@ export const personTone = (mine: boolean): string =>
 		: "bg-(--loopback-avatar,#3b82f6) text-(--loopback-avatar-text,#ffffff)";
 
 /**
- * A person, beside what they wrote: by their picture where the host knows one, else as a circle of
- * their initials, the person reading in white, anyone else in blue, as BGS-0 draws them. A figure
- * stands in where the deployment has no name for them. Who else is looking at the ask is not shown.
+ * A person, beside what they wrote: by their picture where the host knows one, else as a square of
+ * their initials, the person reading in white, anyone else in blue. A figure stands in where the
+ * deployment has no name for them. The fill is the initials' own, never drawn behind a picture. Who
+ * else is looking at the ask is not shown.
  */
 export function Avatar({
 	actor,
@@ -283,26 +299,31 @@ export function Avatar({
 	return (
 		<span
 			aria-hidden
-			className={`flex shrink-0 items-center justify-center rounded-full text-[14px] leading-5 ${
+			className={`relative flex shrink-0 rounded-lg text-[14px] leading-5 ${
 				large ? "size-8 font-semibold" : "size-7 font-bold"
-			} ${personTone(isMe(actor, me))}`}
+			}`}
 		>
 			<Picture person={actor?.id}>
-				{name === undefined || initials(name) === "" ? (
-					<svg width="16" height="16" viewBox="0 0 24 24">
-						<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
-						<path
-							d="M4.5 20a7.5 7.5 0 0 1 15 0"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="2"
-							strokeLinecap="round"
-						/>
-					</svg>
-				) : (
-					initials(name)
-				)}
+				<span
+					className={`flex size-full items-center justify-center rounded-[inherit] ${personTone(isMe(actor, me))}`}
+				>
+					{name === undefined || initials(name) === "" ? (
+						<svg width="16" height="16" viewBox="0 0 24 24">
+							<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" strokeWidth="2" />
+							<path
+								d="M4.5 20a7.5 7.5 0 0 1 15 0"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="2"
+								strokeLinecap="round"
+							/>
+						</svg>
+					) : (
+						initials(name)
+					)}
+				</span>
 			</Picture>
+			<PictureEdge />
 		</span>
 	);
 }

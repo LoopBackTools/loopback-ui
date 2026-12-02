@@ -159,7 +159,7 @@ export function PictureControl(
 			className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-y-3 sm:flex ${BESIDE[props.kind]}`}
 		>
 			<span
-				className={`flex shrink-0 ${props.kind === "workspace" ? "rounded-[18px]" : "rounded-full"} ${
+				className={`flex shrink-0 ${props.kind === "workspace" ? "rounded-[18px]" : "rounded-[14px]"} ${
 					drop.over ? "ring-2 ring-[#FFFFFF52]" : ""
 				}`}
 			>

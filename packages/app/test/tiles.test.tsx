@@ -87,7 +87,7 @@ describe("an avatar's sizes", () => {
 	it("is 56px with its initials at 20px, heading a person's account", () => {
 		const { container } = render(<Avatar name="Priya Shah" size="lg" />);
 		const avatar = container.firstElementChild;
-		expect(avatar).toHaveClass("size-14", "rounded-full", "text-[20px]");
+		expect(avatar).toHaveClass("size-14", "rounded-[14px]", "text-[20px]");
 		expect(avatar).not.toHaveClass("text-[14px]");
 		expect(container).toHaveTextContent("PS");
 	});
@@ -105,9 +105,47 @@ describe("an avatar's sizes", () => {
 		expect(figure).toHaveAttribute("height", "56");
 	});
 
-	it("keeps a 32px circle with its initials at 14px picking people", () => {
+	it("is a 32px square, its corners 8px and its initials 14px, picking people", () => {
 		const { container } = render(<Avatar name="Priya Shah" />);
-		expect(container.firstElementChild).toHaveClass("size-8", "rounded-full", "text-[14px]");
+		expect(container.firstElementChild).toHaveClass("size-8", "rounded-lg", "text-[14px]");
+	});
+
+	it("is square, with a workspace tile's corners, at every size", () => {
+		for (const size of ["sm", "md", "lg", "foot"] as const) {
+			const { container } = render(<Avatar name="Priya Shah" size={size} />);
+			expect(container.firstElementChild).not.toHaveClass("rounded-full");
+			cleanup();
+		}
+	});
+});
+
+/** The line drawn on a tile: last in it, so over the picture or the letter, and nothing to press. */
+const lineOn = (container: HTMLElement) => container.firstElementChild?.lastElementChild;
+
+describe("the line inside a tile's edge", () => {
+	const LINE = [
+		"pointer-events-none",
+		"absolute",
+		"inset-0",
+		"rounded-[inherit]",
+		"shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]",
+	];
+
+	it.each([
+		["a person's initials", <Avatar key="a" name="Priya Shah" />],
+		["a person's picture", <Avatar key="b" name="Priya Shah" picture={PICTURE} />],
+		["a workspace's letter", <WorkspaceTile key="c" name="Bison Labs" />],
+		["a workspace's picture", <WorkspaceTile key="d" name="Bison Labs" picture={PICTURE} />],
+	])("is over %s", (_what, tile) => {
+		const { container } = render(tile);
+		expect(lineOn(container)).toHaveClass(...LINE);
+	});
+
+	it("stays over a picture once it has loaded, with no fill behind it", () => {
+		const { container } = render(<Avatar name="Priya Shah" picture={PICTURE} />);
+		fireEvent.load(imgIn(container));
+		expect(lineOn(container)).toHaveClass(...LINE);
+		expect(fillsIn(container)).toEqual([]);
 	});
 });
 

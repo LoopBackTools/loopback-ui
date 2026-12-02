@@ -3600,3 +3600,48 @@ describe("a moved box's styling line, moved with it (N19)", () => {
 		);
 	});
 });
+
+/** A source with the box `id` moved out to the top. */
+const moved = async (source: string, id: string) =>
+	check(source, (model) => ({ kind: "regroup", model: canvas(model), id }));
+
+describe("a group a box leaves empty", () => {
+	it("goes with the last box moved out of a flowchart's subgraph, its direction with it", async () => {
+		const done = await moved(
+			"flowchart LR\n  subgraph inbox[Loopback]\n    direction TB\n    B{Waiting}\n  end\n  A --> B\n",
+			"B",
+		);
+
+		expect(done.after).not.toMatch(/subgraph|^\s*end\s*$|direction/m);
+		expect(done.after).toContain("\n  B{Waiting}\n");
+	});
+
+	it("takes the group around it too, where that holds nothing else", async () => {
+		const done = await moved(
+			"flowchart LR\n  subgraph outer[Outer]\n    subgraph inner[Inner]\n      B{Waiting}\n    end\n  end\n  A --> B\n",
+			"B",
+		);
+
+		expect(done.after).not.toMatch(/subgraph/);
+	});
+
+	it.each([
+		["another box", "flowchart LR\n  subgraph g[G]\n    B\n    C\n  end\n  A --> B\n"],
+		[
+			"a group in it",
+			"flowchart LR\n  subgraph g[G]\n    B\n    subgraph h[H]\n      C\n    end\n  end\n",
+		],
+		["an arrow to it", "flowchart LR\n  subgraph g[G]\n    B\n  end\n  A --> g\n"],
+		[
+			"a style of its own",
+			"flowchart LR\n  subgraph g[G]\n    B\n  end\n  style g fill:#333\n  A --> B\n",
+		],
+		[
+			"a note in it",
+			"flowchart LR\n  subgraph g[G]\n    %% kept for later\n    B\n  end\n  A --> B\n",
+		],
+	])("stays where it still has %s", async (_what, source) => {
+		const done = await moved(source, "B");
+		expect(done.after).toContain("subgraph g[G]");
+	});
+});

@@ -19,7 +19,7 @@ import {
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
 import { CardHeader, CLOSED_TITLE, Frame, TITLE } from "../frame.tsx";
-import { editsWords } from "../asks.ts";
+import { carriedDiagrams, editsWords } from "../asks.ts";
 import { useEdits } from "../diagram/working.ts";
 import { useWide } from "../hooks.ts";
 import { useMoves, useSharee } from "../people.tsx";
@@ -71,11 +71,25 @@ export function Said({
 	/** A Mermaid diagram's Edit, on its figure, opening diagram mode on it: an open update's, as a review's. */
 	readonly onEdit?: ((block: number) => void) | undefined;
 }) {
-	const { title, body, content = [] } = ask.prompt;
+	const { title, body } = ask.prompt;
 	// Its checklists are live while it is open, in its parts as in its words; a diagram has Source on
 	// its figure, which opens its source read only (spec §7.7), and, while it is the person's, Edit.
 	const live = ask.status !== "closed";
 	const right = actions ?? notes.layoutSwitch;
+	// As a review's: once the person's reply is in, each diagram it edited shows the source it carried;
+	// until then, its working source, everyone's edits in it.
+	const carried = carriedDiagrams(ask);
+	const { diagrams: edited } = useEdits(ask);
+
+	const working = new Map(
+		ask.status === "awaiting_human" ? edited.map((each) => [each.block, each.source]) : [],
+	);
+
+	const content = (ask.prompt.content ?? []).map((block, index) => {
+		const source = carried.get(index + 1) ?? working.get(index + 1);
+
+		return source !== undefined && block.type === "diagram" ? { ...block, source } : block;
+	});
 
 	return (
 		<>

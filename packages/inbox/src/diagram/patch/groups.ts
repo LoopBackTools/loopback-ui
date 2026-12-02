@@ -245,11 +245,111 @@ const keepLooks = (
 	return whole;
 };
 
+/** A line that styles a part by its id, or says what a click on it does. */
+const NAMES_PART = /^(?:style|class|click)\s/;
+
+/**
+ * The flowchart groups a box moved from its group to `group` leaves with nothing in them, from the
+ * one it was in outwards, by the statements that open them. A group stays that holds anything else, a
+ * comment included, or that an arrow or a style names; one that held nothing before isn't left by
+ * this move, so it stays too. A swimlane's lane stays, empty or not: it is the chart's own.
+ */
+const leftEmpty = (
+	canvas: Canvas,
+	id: string,
+	group: string | undefined,
+): ReadonlyArray<Statement> => {
+	if (!FLOWCHARTS.has(canvas.type) || canvas.type === "swimlane") {
+		return [];
+	}
+
+	const { boxes, groups, arrows } = canvas.model;
+	const parentOf = (of: string) => groups.find((each) => each.id === of)?.parent;
+	const kept = new Set<string>();
+
+	for (let at = group; at !== undefined; at = parentOf(at)) {
+		kept.add(at);
+	}
+
+	const gone = new Set<string>();
+	const opens: Array<Statement> = [];
+
+	for (let at = canvas.box(id).group; at !== undefined && !kept.has(at); at = parentOf(at)) {
+		const of = at;
+		const { open } = canvas.containerOf(of);
+		const opening = open === null ? undefined : canvas.statements[open];
+
+		const held =
+			boxes.some((each) => each.group === of && each.id !== id) ||
+			groups.some((each) => each.parent === of && !gone.has(each.id)) ||
+			arrows.some((each) => each.from === of || each.to === of) ||
+			canvas.inside({ open }).some((each) => each.kind === "comment") ||
+			canvas.statements.some((each) => {
+				const text = canvas.text.textOf(each);
+
+				return NAMES_PART.test(text) && text.split(/[\s,]+/).includes(of);
+			});
+
+		if (held || opening === undefined || open === null || canvas.closeOf(open) === undefined) {
+			break;
+		}
+
+		gone.add(of);
+		opens.push(opening);
+	}
+
+	return opens;
+};
+
+/**
+ * Takes away groups' lines: what opens and closes each, and its own direction. What else is in them
+ * stays where it is (`staying`), or has been moved out already.
+ */
+const dropGroups = (
+	canvas: Canvas,
+	opens: ReadonlyArray<Statement>,
+	{ staying }: { readonly staying: boolean },
+): void => {
+	const at = new Set(opens.map((each) => canvas.statements.indexOf(each)));
+	const before = subgraphOrder(canvas);
+
+	keepSubgraphIds(
+		canvas,
+		before,
+		before.filter((each) => !at.has(each)),
+	);
+
+	for (const open of at) {
+		const opening = canvas.statements[open];
+		const close = canvas.closeOf(open);
+
+		if (opening === undefined || close === undefined) {
+			continue;
+		}
+
+		canvas.text.remove(opening);
+		canvas.text.remove(close);
+
+		for (const statement of canvas.inside({ open })) {
+			if (isDirection(canvas.text.textOf(statement))) {
+				canvas.text.remove(statement);
+			} else if (staying && statement.kind !== "open" && statement.kind !== "close") {
+				// What was in the block is at the top now, at its indent.
+				const indent = canvas.text.indentOf(statement);
+				const top = canvas.text.indentOf(canvas.outermost(statement));
+
+				canvas.text.change(statement.from - indent.length, statement.from, top);
+			}
+		}
+	}
+};
+
 /**
  * A box moved into a group, or out to the top (spec §4.3): every statement in another block that
  * declares it leaves that block (into the group it goes to where it is the box alone, else to the
  * top), what else such a statement declares keeps its group by a mention, and the group it goes
- * to gains a mention of it where nothing there declares it.
+ * to gains a mention of it where nothing there declares it. A flowchart's group it leaves with
+ * nothing in it goes (`leftEmpty`).
  */
 export const regroup = (canvas: Canvas, id: string, group: string | undefined): void => {
 	const box = canvas.box(id);
@@ -285,6 +385,23 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 		canvas.model.groups.some((each) => each.parent === group && REGION.test(each.id))
 	) {
 		return refuse("Put it in one of the state's regions.");
+	}
+
+	const empty = leftEmpty(canvas, id, group);
+
+	// Out to the top, from groups that all go: their lines going leaves the box there.
+	if (group === undefined && empty.length > 0 && empty.at(-1)?.parent === null) {
+		const blocks = new Set(empty.map((each) => canvas.statements.indexOf(each)));
+
+		const elsewhere = statementsOf(canvas.text.map, { kind: "box", id }).some(
+			(each) => each.parent !== null && !blocks.has(each.parent),
+		);
+
+		if (!elsewhere) {
+			dropGroups(canvas, empty, { staying: true });
+
+			return;
+		}
 	}
 
 	const to = canvas.containerOf(group);
@@ -360,6 +477,8 @@ export const regroup = (canvas: Canvas, id: string, group: string | undefined): 
 	}
 
 	const styling = keepLooks(canvas, landings, moved);
+
+	dropGroups(canvas, empty, { staying: false });
 
 	// Mermaid refuses a class namespace, a c4 boundary or a state's region with nothing in it.
 	if (canvas.emptied([...moved, ...styling])) {

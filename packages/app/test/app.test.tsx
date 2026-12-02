@@ -751,6 +751,41 @@ describe("the list's foot and the rail", () => {
 	});
 });
 
+/** The slot that leads each row of the menu open, before its words. */
+const leads = () =>
+	screen.getAllByRole("menuitem").map((item) => item.querySelector("[data-lead]")?.className);
+
+describe("the menus' one left edge", () => {
+	it("leads every row of the workspaces' menu with a slot as wide as a workspace's tile", async () => {
+		const user = userEvent.setup();
+
+		const { options } = deployment({
+			workspaces: [ACME, BETA],
+			create: { make: async () => "gamma" },
+		});
+
+		open(options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Workspace: Acme" }));
+		await screen.findByRole("menuitem", { name: "New workspace" });
+		expect(new Set(leads())).toEqual(new Set(["flex w-[30px] shrink-0 justify-center"]));
+		// Kumo insets a row with no icon of its own where another has one, the heading among them.
+		expect(document.querySelector("[data-kumo-part=icon]")).toBeNull();
+	});
+
+	it("heads the person's menu with their picture beside their name, in the items' slot", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Account: Ada" }));
+		await screen.findByRole("menuitem", { name: "Connect an agent" });
+		const slot = "flex w-8 shrink-0 justify-center";
+		expect(new Set(leads())).toEqual(new Set([slot]));
+		const head = screen.getByText("Ada", { selector: "[data-account-name]" }).parentElement;
+		expect(head?.querySelector("[data-lead]")?.className).toBe(slot);
+		expect(head?.querySelector("[data-lead] > span")).toHaveClass("size-8", "rounded-lg");
+		expect(document.querySelector("[data-kumo-part=icon]")).toBeNull();
+	});
+});
+
 describe("the workspace switcher", () => {
 	it("is the workspace's tile at the end of the person's bar, named on hover, and its menu says who is in each and what waits", async () => {
 		const user = userEvent.setup();

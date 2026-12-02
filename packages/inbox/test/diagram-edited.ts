@@ -247,9 +247,12 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 			};
 		}
 
-		case "regroup":
+		case "regroup": {
+			const gone = leftEmpty(before.source, model, edit.id, edit.group);
+
 			return {
 				...model,
+				groups: model.groups.filter((each) => !gone.has(each.id)),
 				boxes: model.boxes.map((each) =>
 					each.id === edit.id
 						? edit.group === undefined
@@ -258,6 +261,8 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 						: each,
 				),
 			};
+		}
+
 		case "connect":
 			return { ...model, arrows: renumbered([...model.arrows, { ...edit.arrow, nth: 0 }]) };
 		case "reconnect": {
@@ -1045,6 +1050,55 @@ const isSequenceEdit = (edit: DiagramEdit): edit is SequenceEdit =>
 	edit.model.family === "sequence";
 
 const isGanttEdit = (edit: DiagramEdit): edit is GanttEdit => edit.model.family === "gantt";
+
+/**
+ * The flowchart groups a box leaves with nothing in them, from the one it was in outwards: none that
+ * holds a box, a group or a comment, or that an arrow or a style names.
+ */
+const leftEmpty = (
+	source: string,
+	model: CanvasModel,
+	id: string,
+	group: string | undefined,
+): ReadonlySet<string> => {
+	const gone = new Set<string>();
+
+	if (model.type !== "flowchart-v2" && model.type !== "flowchart-elk") {
+		return gone;
+	}
+
+	const parentOf = (of: string) => model.groups.find((each) => each.id === of)?.parent;
+	const onto = new Set<string>();
+
+	for (let at = group; at !== undefined; at = parentOf(at)) {
+		onto.add(at);
+	}
+
+	for (
+		let at = model.boxes.find((each) => each.id === id)?.group;
+		at !== undefined && !onto.has(at);
+		at = parentOf(at)
+	) {
+		const of = at;
+
+		const held =
+			model.boxes.some((each) => each.group === of && each.id !== id) ||
+			model.groups.some((each) => each.parent === of && !gone.has(each.id)) ||
+			model.arrows.some((each) => each.from === of || each.to === of) ||
+			(
+				new RegExp(String.raw`^\s*subgraph\s+${of}\b[^]*?^\s*end\b`, "m").exec(source)?.[0] ?? ""
+			).includes("%%") ||
+			new RegExp(String.raw`^\s*(?:style|class|click)\s+(?:\S+,)*${of}\b`, "m").test(source);
+
+		if (held) {
+			break;
+		}
+
+		gone.add(of);
+	}
+
+	return gone;
+};
 
 /** The model after an edit, as the editor expects Mermaid to read the patched source. */
 export const edited = (before: Before, edit: DiagramEdit): DiagramModel => {

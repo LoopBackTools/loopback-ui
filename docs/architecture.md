@@ -11,6 +11,7 @@ Two React packages, built on the client and on no part of the server.
   - the hooks `useClient`, `useInbox`, `useSidebar`, `useSearch`, `useAttention`, `useNotifications`,
     `useNow`, `useMe`, `useWhoami`, `useWhoamiResult` and `useAskWhoamiAgain`;
   - `askKey` and `headline` for naming an ask, `asker`, `whoIs` and `initials` for naming people,
+    `PictureEdge` for the line inside a picture's edge,
     and `buttonTone`;
   - the types `InboxClient`, `InboxNavigation`, `Sidebar`, `SearchFilter`, `KnownAsk` and
     `ButtonTone`;
