@@ -1,0 +1,9 @@
+flowchart LR
+  a[Push] --> b[Plan]
+  a -.->|retry| b
+  b --> a
+  a ==> b
+  b --> c[Apply]
+  c --> c
+  linkStyle 1 stroke:#f00
+  linkStyle 3,5 stroke:#00f

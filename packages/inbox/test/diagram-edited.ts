@@ -21,6 +21,7 @@ import type {
 	GanttEdit,
 	SequenceEdit,
 } from "../src/diagram/patch.ts";
+import { outlineOf as outlineNamed } from "../src/diagram/canvas/outlines.ts";
 import { ask, isDb } from "../src/diagram/read/db.ts";
 import type { Db } from "../src/diagram/read/db.ts";
 import type { StatementMap } from "../src/diagram/statements.ts";
@@ -133,7 +134,23 @@ const canvasAfter = (before: Before, model: CanvasModel, edit: CanvasEdit): Canv
 
 	switch (edit.kind) {
 		case "move-boxes":
+		case "resize-box":
 			return model;
+		// The outline by its short name: Mermaid's reader may give another of its names.
+		case "reshape-box": {
+			const outline = outlineNamed(edit.outline);
+
+			return {
+				...model,
+				boxes: model.boxes.map((each) =>
+					each.id === edit.id && outline !== undefined
+						? // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+							{ ...each, shape: outline.id }
+						: each,
+				),
+			};
+		}
+
 		case "add-box":
 			return {
 				...model,

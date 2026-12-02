@@ -6,33 +6,12 @@
  *     pnpm pack:release
  *
  * The tarballs are written to `release/`, from a clean checkout only. The last line printed is the
- * pin a deployment holds its install to: the version, the commit, and the sha256 of the manifest. It
- * refuses while the server line vendored in `vendor/` is unreleased: this line is then packed with
- * `pnpm pack:unreleased`.
+ * pin a deployment holds its install to: the version, the commit, and the sha256 of the manifest.
  */
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { PackRefusal, packRelease, runReleaseScript } from "@loopbacktools/server/release";
-import type { PackOptions } from "@loopbacktools/server/release";
-import { releaseRefusal, uiLine, vendoredServer } from "./ui-line.ts";
+import { resolve } from "node:path";
+import { packRelease, runReleaseScript } from "@loopbacktools/server/release";
+import { uiLine } from "./ui-line.ts";
 
-/**
- * Packs the release of the workspace at `root` with `pack`, refusing with a `PackRefusal` before
- * anything is packed while the server line its `vendor/SOURCE` pins is unreleased.
- */
-export const packReleaseAt = async (
-	root: string,
-	pack: (options: PackOptions) => ReturnType<typeof packRelease> | Promise<undefined> = packRelease,
-): Promise<void> => {
-	const refused = releaseRefusal(vendoredServer(readFileSync(join(root, "vendor/SOURCE"), "utf8")));
-
-	if (refused !== undefined) {
-		throw new PackRefusal(refused);
-	}
-
-	await pack(uiLine(root));
-};
-
-if (import.meta.main) {
-	await runReleaseScript("pack-release", () => packReleaseAt(resolve(import.meta.dirname, "..")));
-}
+await runReleaseScript("pack-release", () =>
+	packRelease(uiLine(resolve(import.meta.dirname, ".."))),
+);

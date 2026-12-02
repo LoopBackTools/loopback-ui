@@ -201,8 +201,12 @@ interface NodeAt {
 	readonly named: number;
 	readonly end: number;
 	readonly label: LabelAt | undefined;
-	/** Its `@{ … }`, where it has one: the place just inside its closing brace. */
-	readonly properties: { readonly last: number; readonly empty: boolean } | undefined;
+	/** Its `@{ … }`, where it has one: the place just inside its closing brace, and the whole of it. */
+	readonly properties:
+		| { readonly last: number; readonly empty: boolean; readonly span: Span }
+		| undefined;
+	/** Its outline's brackets, where it is written in them: the opener and the closer. */
+	readonly brackets: { readonly open: Span; readonly close: Span } | undefined;
 }
 
 /** A link between two runs of boxes, with its text where it has one. */
@@ -369,6 +373,7 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 	let at = named;
 	let label: LabelAt | undefined;
 	let properties: NodeAt["properties"];
+	let brackets: NodeAt["brackets"];
 
 	if (text.startsWith("@{", at)) {
 		const closing = propertiesEnd(text, at);
@@ -385,7 +390,7 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 			last -= 1;
 		}
 
-		properties = { last, empty: last === at + 2 };
+		properties = { last, empty: last === at + 2, span: { from: at, to: closing + 1 } };
 		at = closing + 1;
 	} else {
 		const opener = OPENERS.find(([open]) => text.startsWith(open, at));
@@ -412,6 +417,10 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 			}
 
 			label = labelAt(text, start, closing);
+			brackets = {
+				open: { from: at, to: start },
+				close: { from: closing, to: closing + length },
+			};
 			at = closing + length;
 		}
 	}
@@ -422,7 +431,7 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 		at += classed[0].length;
 	}
 
-	return { id, start: from, named, end: at, label, properties };
+	return { id, start: from, named, end: at, label, properties, brackets };
 };
 
 /** A link token, with its edge id (`e1@`) where it has one. */
@@ -960,6 +969,174 @@ const relabelBox = (text: string, box: Box): string | null => {
 
 	return splice(text, [{ from: first.named, to: first.named, text: outlined(box) }]);
 };
+
+/** An `@{ … }`'s text with every quoted string in it blanked to spaces, so a search finds only its keys. */
+const keysOnly = (properties: string): string =>
+	properties.replaceAll(/"[^"]*"|'[^']*'/g, (quoted) => " ".repeat(quoted.length));
+
+/** The keys an `@{ … }` gives, in order. */
+const keysOf = (properties: string): Array<string> =>
+	[...keysOnly(properties).matchAll(/(?:^|[{,\s])([A-Za-z_][\w-]*)\s*:/g)].map(
+		(found) => found[1] ?? "",
+	);
+
+/** Where an `@{ … }` gives its `shape`: the span of its value, within the `@{ … }`'s text. */
+const outlineValue = (properties: string): Span | undefined => {
+	const found = /(?:^|[{,\s])shape\s*:\s*/.exec(keysOnly(properties));
+
+	if (found === null) {
+		return undefined;
+	}
+
+	const from = found.index + found[0].length;
+	const value = /^("[^"]*"|'[^']*'|[^,}\s]+)/.exec(properties.slice(from));
+
+	return value === null ? undefined : { from, to: from + (value[1] ?? "").length };
+};
+
+/** Whether a box's mention gives it an outline (brackets, or an `@{ … }`), as a box's last one Mermaid draws it in. */
+const outlining = (node: NodeAt): boolean =>
+	node.brackets !== undefined || node.properties !== undefined;
+
+/**
+ * A label as a box's outline writes it, quotes and all: the one its mention gives, where it gives
+ * one, kept as written where it is quoted, else the box's own. In an `@{ … }` (`yaml`), which
+ * Mermaid reads as YAML, a backslash goes as the entity `#92;`; a YAML label's own escapes are
+ * YAML's, so one with a backslash is written from the box's label instead.
+ */
+const outlineLabel = (label: LabelAt | undefined, box: Box, yaml: boolean): string => {
+	if (label === undefined || (label.yaml === true && !yaml && label.written.includes("\\"))) {
+		return yaml ? yamlQuoted(labelOf(box)) : quoted(labelOf(box));
+	}
+
+	if (label.quoted) {
+		const written = yaml ? label.written.replaceAll("\\", "#92;") : label.written;
+
+		return label.markdown ? `"\`${written}\`"` : `"${written}"`;
+	}
+
+	const text = decodedSource(label.written);
+
+	return yaml ? yamlQuoted(text) : quoted(text);
+};
+
+/**
+ * A statement with box `box.id` drawn in another outline, `outline` (its short name, as
+ * `@{ shape: … }` takes it, and every name it goes by): at its last mention there that gives it
+ * one, else its first. Its id, its label, its `:::name` and its `@{ … }`'s other properties stay as
+ * written. An outline with brackets of its own is written in them, a label kept as written between
+ * them; any other is an `@{ shape: … }`, or the `shape` of the `@{ … }` the mention has, where it
+ * gives more than a shape and a label, which brackets can't carry. Mermaid takes no `:::name` after
+ * an `@{ … }`: a mention with one keeps it, its brackets taken off, and `after` is a statement of
+ * its own that gives the outline, to go on the line after it. Null where the statement doesn't
+ * name the box.
+ */
+export const reoutlined = (
+	text: string,
+	box: Box,
+	outline: { readonly id: string; readonly names: ReadonlyArray<string> },
+): { readonly text: string; readonly after?: string } | null => {
+	const nodes =
+		chainOf(text)
+			?.runs.flat()
+			.filter((node) => node.id === box.id) ?? [];
+
+	const node = nodes.findLast(outlining) ?? nodes[0];
+
+	if (node === undefined) {
+		return null;
+	}
+
+	const name = outline.names.find((each) => BRACKETS.has(each));
+	const brackets = name === undefined ? undefined : BRACKETS.get(name);
+	const { label } = node;
+	const named = `@{ shape: ${outline.id}, label: ${outlineLabel(label, box, true)} }`;
+
+	if (node.brackets !== undefined && brackets !== undefined) {
+		const [open, close] = brackets;
+		const kept = label === undefined || label.quoted || plain(label.written);
+
+		return {
+			text: splice(text, [
+				{ ...node.brackets.open, text: open },
+				...(kept ? [] : [{ ...label.span, text: quoted(decodedSource(label.written)) }]),
+				{ ...node.brackets.close, text: close },
+			]),
+		};
+	}
+
+	if (node.properties !== undefined) {
+		const { span } = node.properties;
+		const written = text.slice(span.from, span.to);
+		const others = keysOf(written).filter((key) => key !== "shape" && key !== "label");
+
+		if (brackets !== undefined && others.length === 0) {
+			return {
+				text: splice(text, [
+					{ ...span, text: `${brackets[0]}${outlineLabel(label, box, false)}${brackets[1]}` },
+				]),
+			};
+		}
+
+		const value = outlineValue(written);
+
+		if (value !== undefined) {
+			return {
+				text: splice(text, [
+					{ from: span.from + value.from, to: span.from + value.to, text: outline.id },
+				]),
+			};
+		}
+
+		const inside = skipSpace(text, span.from + 2);
+
+		return {
+			text: node.properties.empty
+				? splice(text, [{ ...span, text: `@{ shape: ${outline.id} }` }])
+				: splice(text, [{ from: inside, to: inside, text: `shape: ${outline.id}, ` }]),
+		};
+	}
+
+	if (brackets !== undefined) {
+		return {
+			text: splice(text, [
+				{
+					from: node.named,
+					to: node.named,
+					text: `${brackets[0]}${quoted(labelOf(box))}${brackets[1]}`,
+				},
+			]),
+		};
+	}
+
+	const classed = text.startsWith(":::", node.brackets?.close.to ?? node.named);
+
+	if (classed) {
+		return {
+			text:
+				node.brackets === undefined
+					? text
+					: splice(text, [{ from: node.brackets.open.from, to: node.brackets.close.to, text: "" }]),
+			after: `${end(box.id)}${named}`,
+		};
+	}
+
+	return {
+		text: splice(text, [
+			{
+				from: node.brackets?.open.from ?? node.named,
+				to: node.brackets?.close.to ?? node.named,
+				text: named,
+			},
+		]),
+	};
+};
+
+/** Whether a statement draws box `id` in an outline of its own: brackets, or an `@{ … }`. */
+export const outlines = (text: string, id: string): boolean =>
+	chainOf(text)
+		?.runs.flat()
+		.some((node) => node.id === id && outlining(node)) ?? false;
 
 /** The link an arrow is on in a statement, and whether other arrows are on it too. */
 const linkIn = (text: string, arrow: Arrow, index: number): LinkFor | undefined => {

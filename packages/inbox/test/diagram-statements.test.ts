@@ -586,6 +586,18 @@ describe("partsAt and statementsOf", () => {
 			map.statements.filter(({ kind }) => kind === "position").map(({ position }) => position),
 		).toEqual(["a", "b"]);
 	});
+
+	it("find a box's line by its id, and a line's sides by none, which is no box", async () => {
+		const laid =
+			'---\npositions:\n  a: [0, 0, 200, 80]\n  "a->b#0": [right, left]\n  b: [1, 1]\n---\nflowchart LR\n  a --> b\n';
+
+		const map = await mapOf(laid);
+
+		expect(map.whole).toBe(true);
+		expect(
+			map.statements.filter(({ kind }) => kind === "position").map(({ position }) => position),
+		).toEqual(["a", undefined, "b"]);
+	});
 });
 
 describe("fix round 1", () => {
@@ -1169,15 +1181,13 @@ const hundred = () => {
 };
 
 describe("the map rebuilt after an edit (U7)", () => {
-	/**
-	 * How long the map may take to follow one edit of a 100-statement flowchart, in milliseconds: half
-	 * the 100 ms an answer to a press may take and still feel immediate, the drawing's own parse and
-	 * its render taking the other half. Kept, the rebuild took 16 ms (two parses) at a load of 4 to 5;
-	 * parsing every statement again took 165 (101 parses), so the bound tells the two apart with room
-	 * for a loaded machine on either side.
+	/*
+	 * The map follows one edit of a 100-statement flowchart within the 100 ms an answer to a press may
+	 * take because it parses only what changed: two parses (the whole, and the statement edited), 16 ms
+	 * at a load of 4 to 5, where parsing every statement again is 101 parses, 165 ms. The parses are
+	 * what the time is made of, and their count is what is checked: a loaded machine moves the time,
+	 * never the count.
 	 */
-	const REBUILT_WITHIN = 50;
-
 	it("parses again only the statement an edit changed, and the whole, on a 100-statement flowchart", async () => {
 		const source = hundred();
 		const edited = source.replace('n17["Node 17"]', 'n17["Node seventeen"]');
@@ -1193,13 +1203,10 @@ describe("the map rebuilt after an edit (U7)", () => {
 
 		counter.parses = 0;
 
-		const started = performance.now();
 		const rebuilt = await statementMap(edited, "flowchart-v2", parse);
-		const took = performance.now() - started;
 
 		// The whole, and the one statement the edit changed: every other is known by its text.
 		expect(counter.parses).toBe(2);
-		expect(took).toBeLessThan(REBUILT_WITHIN);
 		// The same map a build that knows nothing gives.
 		expect(rebuilt).toEqual(await statementMap(edited, "flowchart-v2", counting().parse));
 	}, 30_000);

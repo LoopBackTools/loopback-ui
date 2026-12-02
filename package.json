@@ -11,13 +11,11 @@
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts tools/architecture && pnpm -r test",
 		"build": "pnpm -r build",
-		"pack:release": "node scripts/pack-release.ts",
-		"pack:unreleased": "node scripts/pack-unreleased.ts",
-		"vendor:server": "node scripts/vendor-server.ts"
+		"pack:release": "node scripts/pack-release.ts"
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "catalog:",
-		"@loopbacktools/server": "0.8.0-dev.0",
+		"@loopbacktools/server": "0.8.0",
 		"@oxlint/plugins": "catalog:",
 		"@types/node": "catalog:",
 		"oxfmt": "catalog:",

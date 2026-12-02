@@ -1,24 +1,96 @@
 import { diagramPositions } from "@loopbacktools/client";
 import { Predicate } from "effect";
 import type { Change, DiagramPosition } from "@loopbacktools/client";
+import type { Side } from "./model.ts";
 
 /**
- * Where each box of a canvas diagram sits, kept in the source's front matter under `positions`, a
- * line a box (spec §4.6): `  stripe: [0, 170]`, the id quoted where it isn't `[A-Za-z0-9_-]+`, the
- * top left in whole canvas pixels. The contract reads them (`diagramPositions`); this writes them,
- * as changes to the source, so they travel with every other edit.
+ * The layout of a canvas diagram, kept in the source's front matter under `positions`, a line each
+ * (spec §4.6), for what Mermaid can't hold. A box's line is where it sits and, once the person
+ * resizes it, its size: `  stripe: [0, 170]` or `  stripe: [0, 170, 220, 80]`, x, y, width and
+ * height in whole canvas pixels, the id quoted where it isn't `[A-Za-z0-9_-]+`. A line's sides are
+ * the sides of its two boxes it leaves and meets: `  "push->plan#0": [right, left]`, keyed by
+ * `sidesKey`, always quoted. The contract reads the boxes' places (`diagramPositions`) and strips
+ * the whole block from what the agent reads; this reads the rest and writes it all, as changes to
+ * the source, so it travels with every other edit.
  */
 
-/** An id as a position line keys it: as it is, or as a JSON string. */
+/** A box's size in whole canvas pixels. */
+export interface Size {
+	readonly width: number;
+	readonly height: number;
+}
+
+/** The sides of its two ends a line leaves (`from`) and meets (`to`). */
+export interface Joins {
+	readonly from: Side;
+	readonly to: Side;
+}
+
+/** What the layout block holds beyond the boxes' places: their sizes by id, and lines' sides by `sidesKey`. */
+export interface Layout {
+	readonly sizes: ReadonlyMap<string, Size>;
+	readonly sides: ReadonlyMap<string, Joins>;
+}
+
+/**
+ * The key a line's sides are kept under: its ends and its place among the lines between them in
+ * source order (the model's `Arrow.nth`), `push->plan#0`.
+ */
+export const sidesKey = (arrow: {
+	readonly from: string;
+	readonly to: string;
+	readonly nth: number;
+}): string => `${arrow.from}->${arrow.to}#${arrow.nth}`;
+
+/**
+ * The ends a sides key names, or undefined for a key that is none: before its first `->`, and from
+ * there to its last `#`, which digits end. Found by index, in time linear in the key: a regex with a
+ * lazy and a greedy group tried every split of a key with no ending, 13.7 s for 240 KB.
+ */
+const endsOf = (key: string): { readonly from: string; readonly to: string } | undefined => {
+	const arrow = key.indexOf("->", 1);
+	const hash = key.lastIndexOf("#");
+
+	if (arrow === -1 || hash <= arrow + 2 || !/^\d+$/.test(key.slice(hash + 1))) {
+		return undefined;
+	}
+
+	return { from: key.slice(0, arrow), to: key.slice(arrow + 2, hash) };
+};
+
+/** Each side as the block writes it. */
+const WORDS: Readonly<Record<Side, string>> = { T: "top", R: "right", B: "bottom", L: "left" };
+
+const SIDES: ReadonlyMap<string, Side> = new Map([
+	["top", "T"],
+	["right", "R"],
+	["bottom", "B"],
+	["left", "L"],
+]);
+
+/** An id as a box's line keys it: as it is, or as a JSON string. */
 const keyOf = (id: string): string => (/^[A-Za-z0-9_-]+$/.test(id) ? id : JSON.stringify(id));
 
-/** A box's line under `positions`, at whole pixels. */
-export const positionLine = (id: string, at: DiagramPosition): string =>
-	`  ${keyOf(id)}: [${Math.round(at.x)}, ${Math.round(at.y)}]`;
+/** A whole pixel count of at least one, for a size. */
+const pixels = (value: number): number => Math.max(1, Math.round(value));
 
-/** One position line as the contract reads it, with its id: the same form `positionLine` writes. */
+/** A box's line under `positions`, at whole pixels, with its size where it has one. */
+export const positionLine = (id: string, at: DiagramPosition, size?: Size): string =>
+	`  ${keyOf(id)}: [${Math.round(at.x)}, ${Math.round(at.y)}${
+		size === undefined ? "" : `, ${pixels(size.width)}, ${pixels(size.height)}`
+	}]`;
+
+/** A line's sides under `positions`. */
+export const sidesLine = (key: string, joins: Joins): string =>
+	`  ${JSON.stringify(key)}: [${WORDS[joins.from]}, ${WORDS[joins.to]}]`;
+
+/** A box's line as the contract reads it, with its id: the forms `positionLine` writes. */
 const POSITION =
-	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*-?\d+[ \t]*,[ \t]*-?\d+[ \t]*\][ \t]*$/;
+	/^ {2}(?:([A-Za-z0-9_-]+)|"((?:[^"\\]|\\.)*)"): [ \t]*\[[ \t]*(-?\d+)[ \t]*,[ \t]*(-?\d+)(?:[ \t]*,[ \t]*(\d+)[ \t]*,[ \t]*(\d+))?[ \t]*\][ \t]*$/;
+
+/** A line's sides, as `sidesLine` writes them. */
+const SIDES_LINE =
+	/^ {2}"((?:[^"\\]|\\.)*)": [ \t]*\[[ \t]*(top|right|bottom|left)[ \t]*,[ \t]*(top|right|bottom|left)[ \t]*\][ \t]*$/;
 
 /** A line of the source: its text, and where it starts and ends (before its line break). */
 interface Line {
@@ -45,25 +117,53 @@ const linesOf = (source: string): Array<Line> => {
 	return lines;
 };
 
-/** The id a position line is keyed by, or undefined for a line that is none. */
-const idOf = (text: string): string | undefined => {
-	const found = POSITION.exec(text);
-
-	if (found === null) {
-		return undefined;
-	}
-
-	if (found[1] !== undefined) {
-		return found[1];
-	}
-
+/** A JSON string's text, as a quoted key writes it, or undefined where it is none. */
+const unquoted = (quoted: string): string | undefined => {
 	try {
-		const parsed: unknown = JSON.parse(`"${found[2] ?? ""}"`);
+		const parsed: unknown = JSON.parse(`"${quoted}"`);
 
 		return Predicate.isString(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
 	}
+};
+
+/** One line of the block, read: a box's place and size, or a line's sides. */
+type Entry =
+	| {
+			readonly kind: "box";
+			readonly id: string;
+			readonly at: DiagramPosition;
+			readonly size?: Size;
+	  }
+	| { readonly kind: "sides"; readonly key: string; readonly joins: Joins };
+
+/** A line of the block as what it holds, or undefined for a line that holds none of it. */
+const entryOf = (text: string): Entry | undefined => {
+	const box = POSITION.exec(text);
+
+	if (box !== null) {
+		const id = box[1] ?? unquoted(box[2] ?? "");
+
+		if (id === undefined) {
+			return undefined;
+		}
+
+		const at = { x: Number(box[3]), y: Number(box[4]) };
+
+		return box[5] === undefined || box[6] === undefined
+			? { kind: "box", id, at }
+			: { kind: "box", id, at, size: { width: Number(box[5]), height: Number(box[6]) } };
+	}
+
+	const sides = SIDES_LINE.exec(text);
+	const key = sides === null ? undefined : unquoted(sides[1] ?? "");
+	const from = SIDES.get(sides?.[2] ?? "");
+	const to = SIDES.get(sides?.[3] ?? "");
+
+	return key === undefined || from === undefined || to === undefined
+		? undefined
+		: { kind: "sides", key, joins: { from, to } };
 };
 
 /** Where a source's front matter and its `positions` block are, by line. */
@@ -102,22 +202,88 @@ const frontOf = (lines: ReadonlyArray<Line>): Front => {
 	return { close, block: { head, from: head + 1, to } };
 };
 
+/** What the block's lines hold, in order. */
+const entriesOf = (source: string): Array<Entry> => {
+	const lines = linesOf(source);
+	const { block } = frontOf(lines);
+
+	return block === undefined
+		? []
+		: lines.slice(block.from, block.to).flatMap((line) => {
+				const entry = entryOf(line.text);
+
+				return entry === undefined ? [] : [entry];
+			});
+};
+
 /**
- * The changes that put boxes where `set` says and take away the lines of `drop`, in the source's
- * front matter. A source with no `positions` gains the block, after the agent's own front matter
- * keys, or a front matter at the very top where it has none. A line that is there is rewritten in
- * place; a new one goes after the block's last line. Every other line stays as it is.
+ * The sizes and sides a source's layout block gives: each box's size by its id, where it was
+ * resized, and each line's sides by its `sidesKey`, where the canvas pinned them. The first line of
+ * an id or a key is the one read.
  */
-export const positionChanges = (
-	source: string,
-	set: ReadonlyMap<string, DiagramPosition>,
-	drop: ReadonlySet<string> = new Set(),
-): Array<Change> => {
+export const layoutOf = (source: string): Layout => {
+	const sizes = new Map<string, Size>();
+	const sides = new Map<string, Joins>();
+	const seen = new Set<string>();
+
+	for (const entry of entriesOf(source)) {
+		if (entry.kind === "box") {
+			if (!seen.has(entry.id) && entry.size !== undefined) {
+				sizes.set(entry.id, entry.size);
+			}
+
+			seen.add(entry.id);
+		} else if (!sides.has(entry.key)) {
+			sides.set(entry.key, entry.joins);
+		}
+	}
+
+	return { sizes, sides };
+};
+
+/** What an edit changes in the layout block. */
+export interface LayoutEdit {
+	/** Boxes put where given, each keeping the size its line gives. */
+	readonly at?: ReadonlyMap<string, DiagramPosition>;
+	/** Boxes given a size, at the place `at` gives or their line gives. */
+	readonly sizes?: ReadonlyMap<string, Size>;
+	/** Boxes whose lines go, and with them every sides line that names them. */
+	readonly drop?: ReadonlySet<string>;
+	/** Lines' sides written, by `sidesKey`. */
+	readonly sides?: ReadonlyMap<string, Joins>;
+	/**
+	 * Sides lines keyed anew, where an edit moved lines among those between the same two boxes: a
+	 * line under a key given here is kept under the key it maps to, or goes where that is undefined.
+	 * A key not given stays as it is.
+	 */
+	readonly rekey?: ReadonlyMap<string, string | undefined>;
+}
+
+/**
+ * The changes an edit makes to the source's layout block. A source with none gains the block,
+ * after the agent's own front matter keys, or a front matter at the very top where it has none. A
+ * line that is there is rewritten in place; a new one goes after the block's last line. Every
+ * other line stays as it is, byte for byte.
+ */
+export const layoutChanges = (source: string, edit: LayoutEdit): Array<Change> => {
+	const at = edit.at ?? new Map<string, DiagramPosition>();
+	const sizes = edit.sizes ?? new Map<string, Size>();
+	const drop = edit.drop ?? new Set<string>();
+	const sides = edit.sides ?? new Map<string, Joins>();
+	const rekey = edit.rekey ?? new Map<string, string | undefined>();
 	const lines = linesOf(source);
 	const front = frontOf(lines);
 	const eol = source.includes("\r\n") ? "\r\n" : "\n";
 	const changes: Array<Change> = [];
-	const written = new Set<string>();
+	const placed = new Set<string>();
+	const pinned = new Set<string>();
+
+	// A sides line that names a box going goes with it.
+	const naming = (key: string): boolean => {
+		const ends = endsOf(key);
+
+		return ends !== undefined && (drop.has(ends.from) || drop.has(ends.to));
+	};
 
 	if (front.block !== undefined) {
 		const { block } = front;
@@ -131,47 +297,75 @@ export const positionChanges = (
 
 		for (let index = block.from; index < block.to; index += 1) {
 			const line = lines[index];
-			const id = line === undefined ? undefined : idOf(line.text);
+			const entry = line === undefined ? undefined : entryOf(line.text);
 
-			if (line === undefined || id === undefined) {
+			if (line === undefined || entry === undefined) {
 				continue;
 			}
 
-			const at = set.get(id);
-
-			if (drop.has(id) || written.has(id)) {
-				changes.push({ from: line.from, to: line.next, insert: "" });
-			} else if (at !== undefined) {
-				const text = positionLine(id, at);
-
-				written.add(id);
-
+			const write = (text: string) => {
 				if (text !== line.text) {
 					changes.push({ from: line.from, to: line.to, insert: text });
 				}
+			};
+
+			const remove = () => changes.push({ from: line.from, to: line.next, insert: "" });
+
+			if (entry.kind === "box") {
+				const { id } = entry;
+
+				if (drop.has(id) || placed.has(id)) {
+					remove();
+				} else if (at.has(id) || sizes.has(id)) {
+					placed.add(id);
+					write(positionLine(id, at.get(id) ?? entry.at, sizes.get(id) ?? entry.size));
+				}
+
+				continue;
+			}
+
+			const key = rekey.has(entry.key) ? rekey.get(entry.key) : entry.key;
+
+			if (key === undefined || naming(key) || pinned.has(key)) {
+				remove();
+				continue;
+			}
+
+			const joins = sides.get(key);
+
+			pinned.add(key);
+
+			// A line keyed anew or pinned anew is written again; one neither stays as written.
+			if (joins !== undefined || key !== entry.key) {
+				write(sidesLine(key, joins ?? entry.joins));
 			}
 		}
 	}
 
-	const added = [...set].flatMap(([id, at]) =>
-		written.has(id) || drop.has(id) ? [] : [positionLine(id, at)],
-	);
+	const added = [
+		...[...at].flatMap(([id, where]) =>
+			placed.has(id) || drop.has(id) ? [] : [positionLine(id, where, sizes.get(id))],
+		),
+		...[...sides].flatMap(([key, joins]) =>
+			pinned.has(key) || naming(key) ? [] : [sidesLine(key, joins)],
+		),
+	];
 
 	if (added.length === 0) {
 		return changes;
 	}
 
 	if (front.block !== undefined) {
-		// After the block's last position line, or its head where it has none.
+		// After the block's last line of the layout, or its head where it has none.
 		const last = lines
 			.slice(front.block.from, front.block.to)
 			.reverse()
-			.find((line) => idOf(line.text) !== undefined);
+			.find((line) => entryOf(line.text) !== undefined);
 
 		const after = last ?? lines[front.block.head];
-		const at = after?.next ?? 0;
+		const where = after?.next ?? 0;
 
-		changes.push({ from: at, to: at, insert: `${added.join(eol)}${eol}` });
+		changes.push({ from: where, to: where, insert: `${added.join(eol)}${eol}` });
 
 		return changes;
 	}
@@ -189,22 +383,21 @@ export const positionChanges = (
 };
 
 /**
- * The changes that move boxes (spec §4.6). While the source has no `positions`, the first move
- * writes a line for every box, where it is drawn (`drawn`), the moved ones where they were moved to.
- * From then on, a move changes only the moved boxes' lines. A line for an id the diagram no longer
- * draws goes with it.
+ * The changes that move boxes (spec §4.6), and resize them or pin their lines' sides with the move.
+ * While the source has no box lines, the first move writes a line for every box, where it is drawn
+ * (`drawn`), the moved ones where they were moved to. From then on, a move changes only the moved
+ * boxes' lines, each keeping its size unless `layout` gives one. A line for an id the diagram no
+ * longer draws goes with it.
  */
 export const movePositions = (
 	source: string,
 	moved: ReadonlyMap<string, DiagramPosition>,
 	drawn: ReadonlyMap<string, DiagramPosition>,
+	layout: Pick<LayoutEdit, "sizes" | "sides"> = {},
 ): ReadonlyArray<Change> => {
 	const given = diagramPositions(source);
 	const gone = new Set([...given.keys()].filter((id) => !drawn.has(id) && !moved.has(id)));
+	const at = given.size === 0 ? new Map([...drawn, ...moved]) : moved;
 
-	if (given.size === 0) {
-		return positionChanges(source, new Map([...drawn, ...moved]), gone);
-	}
-
-	return positionChanges(source, moved, gone);
+	return layoutChanges(source, { ...layout, at, drop: gone });
 };

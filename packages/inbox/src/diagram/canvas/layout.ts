@@ -2,6 +2,8 @@ import type { DiagramPosition } from "@loopbacktools/client";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { Arrow, Box, CanvasModel } from "../model.ts";
 import { tileOf } from "./icons.ts";
+import { labelInset, lookOf, outlineOf } from "./outlines.ts";
+import type { Outline } from "./outlines.ts";
 
 /**
  * Where each box of a box-and-arrow diagram is drawn (spec §4.6, §7.3), in canvas pixels, absolute:
@@ -60,12 +62,30 @@ export const SPACING = {
 	row: 70,
 } as const;
 
-/** What a box shows, top to bottom: its name, a second line, then a line each. */
+/**
+ * What a box shows: the outline it is drawn in, then top to bottom its name, a second line, and a
+ * line each.
+ */
 export interface Rows {
+	/**
+	 * A flowchart box's outline, which the canvas draws as Mermaid does (`outlines.ts`); undefined for
+	 * one it doesn't offer and for every box of another type, drawn as the board's box.
+	 */
+	readonly outline: Outline | undefined;
 	readonly name: string;
 	readonly second: string | undefined;
 	readonly lines: ReadonlyArray<string>;
 }
+
+/** The types whose boxes are flowchart nodes, drawn in Mermaid's outlines. */
+const FLOWCHARTS = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+
+/** A box's outline as the canvas draws it: a flowchart's where it is one the canvas offers. */
+const drawnOutline = (type: string, box: Box): Outline | undefined => {
+	const outline = FLOWCHARTS.has(type) ? outlineOf(box.shape) : undefined;
+
+	return outline?.offered === true ? outline : undefined;
+};
 
 /** A label's line breaks as Mermaid reads them, which a second line shows as spaces. */
 const BREAK = /<br\s*\/?>/gi;
@@ -79,6 +99,7 @@ export const rowsOf = (type: string, box: Box): Rows => {
 	const second = type === "classDiagram" ? box.kind : box.second;
 
 	return {
+		outline: drawnOutline(type, box),
 		name: box.name,
 		second: second === undefined || second === "" ? undefined : second.replaceAll(BREAK, " "),
 		lines: box.lines,
@@ -91,8 +112,20 @@ export interface Size {
 	readonly height: number;
 }
 
+/** The sizes the source's layout block stores, each box's by its id. */
+export type Sizes = ReadonlyMap<string, Size>;
+
+const NO_SIZES: Sizes = new Map();
+
 /** A box's sizes (spec §7.3, §7.9): 200 wide, its words 20 a line, 12 above and below them. */
-const BOX = { width: 200, least: 64, padding: 12, line: 20, tile: 32, gap: 8 } as const;
+const BOX = { width: 200, least: 64, line: 20, tile: 32, beside: 12, gap: 8 } as const;
+
+/**
+ * How wide a letter of a box's words is reckoned, in pixels: its name's at 15px and 600, the rest at
+ * 14px. Generous, as they are reckoned without a browser's layout, so a box is tall enough for its
+ * words in any face it is drawn in.
+ */
+const LETTER = { name: 9, rest: 8 } as const;
 
 /** An architecture junction: a point arrows meet at. */
 const JUNCTION = 24;
@@ -100,23 +133,98 @@ const JUNCTION = 24;
 /** A start or an end's dot. */
 const END = 20;
 
+/** The tallest a box grows to fit its words: a guard, never reached by words a box holds. */
+const TALLEST = 4000;
+
 const isJunction = (box: Box): boolean => box.shape === "junction";
 
 /**
- * A box's size: 200 wide, and as high as its lines, at least 64. Its name and second line sit
- * beside its tile, if it has one; its lines go under them, 8 below.
+ * How many lines `text` takes in `width` pixels at `letter` pixels a letter: it breaks between words,
+ * and a word too long for a line breaks across lines, as the box's words wrap. One for no words.
  */
-export const sizeOf = (type: string, box: Box): Size => {
+export const linesOf = (text: string, width: number, letter: number): number => {
+	const room = Math.max(1, Math.floor(width / letter));
+	let lines = 1;
+	let used = 0;
+
+	for (const word of text.split(/\s+/).filter((each) => each !== "")) {
+		const needed = used === 0 ? word.length : used + 1 + word.length;
+
+		if (needed <= room) {
+			used = needed;
+		} else if (word.length <= room) {
+			lines += used === 0 ? 0 : 1;
+			used = word.length;
+		} else {
+			// A word longer than a line goes on lines of its own, its last part beginning the next.
+			lines += (used === 0 ? 0 : 1) + Math.ceil(word.length / room) - 1;
+			used = word.length % room || room;
+		}
+	}
+
+	return lines;
+};
+
+/**
+ * How tall a box's words are at `width`: its name and second line beside its tile, if it has one,
+ * as tall as the tile at least; its lines under them, 8 below. Each wraps to as many lines as it
+ * takes.
+ */
+const wordsHeight = (type: string, box: Box, width: number): number => {
+	const rows = rowsOf(type, box);
+	const head = tileOf(type, box) === undefined ? width : width - BOX.tile - BOX.beside;
+
+	const words =
+		BOX.line *
+		(linesOf(rows.name, head, LETTER.name) +
+			(rows.second === undefined ? 0 : linesOf(rows.second, head, LETTER.rest)));
+
+	const lines = rows.lines.reduce(
+		(sum, line) => sum + BOX.line * linesOf(line, width, LETTER.rest),
+		rows.lines.length === 0 ? 0 : BOX.gap,
+	);
+
+	return (tileOf(type, box) === undefined ? words : Math.max(BOX.tile, words)) + lines;
+};
+
+/**
+ * A box's size. One the source stores (`stored`, once the person resized it) is kept, its words
+ * wrapping inside it. Otherwise it is 200 wide and as tall as its words need where its outline puts
+ * them (`labelInset`), at least 64: a diamond's words sit in its middle half, so a diamond grows
+ * taller for the same words. A circle and a triangle stay square, as wide as tall; a state's dot,
+ * an hourglass and a bolt are drawn at the size Mermaid draws them, with no words.
+ */
+export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
+	if (stored !== undefined) {
+		return { width: stored.width, height: stored.height };
+	}
+
 	if (isJunction(box)) {
 		return { width: JUNCTION, height: JUNCTION };
 	}
 
-	const rows = rowsOf(type, box);
-	const words = BOX.line * (rows.second === undefined ? 1 : 2);
-	const head = tileOf(type, box) === undefined ? words : Math.max(BOX.tile, words);
-	const lines = rows.lines.length === 0 ? 0 : BOX.gap + BOX.line * rows.lines.length;
+	const { outline } = rowsOf(type, box);
+	const look = lookOf(outline);
 
-	return { width: BOX.width, height: Math.max(BOX.least, BOX.padding * 2 + head + lines) };
+	if (look.fixed !== undefined) {
+		return look.fixed;
+	}
+
+	const fits = (width: number, height: number): boolean => {
+		const inset = labelInset(outline, width, height);
+
+		return inset.height >= wordsHeight(type, box, inset.width);
+	};
+
+	for (let side = BOX.least; side < TALLEST; side += 1) {
+		const width = look.square ? side : BOX.width;
+
+		if (fits(width, side)) {
+			return { width, height: side };
+		}
+	}
+
+	return { width: look.square ? TALLEST : BOX.width, height: TALLEST };
 };
 
 /**
@@ -176,7 +284,7 @@ const nesting = (model: CanvasModel) => {
  * its arrow at the size it is drawn, so ELK leaves room for it beside the boxes rather than under
  * them; an arrow into the group a box is in is not, since ELK can't lay out an edge to what holds it.
  */
-export const elkGraph = (model: CanvasModel): ElkNode => {
+export const elkGraph = (model: CanvasModel, sizes: Sizes = NO_SIZES): ElkNode => {
 	const options = optionsOf(model);
 	const { chain } = nesting(model);
 	const groups = new Set(model.groups.map((group) => group.id));
@@ -195,7 +303,7 @@ export const elkGraph = (model: CanvasModel): ElkNode => {
 			})),
 		...model.boxes
 			.filter((box) => box.group === parent)
-			.map((box) => ({ id: boxNode(box.id), ...sizeOf(model.type, box) })),
+			.map((box) => ({ id: boxNode(box.id), ...sizeOf(model.type, box, sizes.get(box.id)) })),
 	];
 
 	/** An arrow's end as ELK knows it, and the groups it is drawn in, itself among them for a group. */
@@ -266,9 +374,10 @@ export const loadElk = (): Promise<Elk> => {
 /** Each box ELK laid out, at its top left on the canvas, in whole pixels. */
 const laidOut = async (
 	model: CanvasModel,
+	sizes: Sizes,
 	load: () => Promise<Elk>,
 ): Promise<Map<string, Rect>> => {
-	const graph = await (await load()).layout(elkGraph(model));
+	const graph = await (await load()).layout(elkGraph(model, sizes));
 	const ids = new Map(model.boxes.map((box) => [boxNode(box.id), box]));
 	const found = new Map<string, Rect>();
 
@@ -279,7 +388,11 @@ const laidOut = async (
 		const box = ids.get(node.id);
 
 		if (box !== undefined) {
-			found.set(box.id, { x: Math.round(x), y: Math.round(y), ...sizeOf(model.type, box) });
+			found.set(box.id, {
+				x: Math.round(x),
+				y: Math.round(y),
+				...sizeOf(model.type, box, sizes.get(box.id)),
+			});
 		}
 
 		for (const child of node.children ?? []) {
@@ -402,9 +515,14 @@ const MOST_STEPS = 10_000;
 const beside = (
 	model: CanvasModel,
 	kept: ReadonlyMap<string, DiagramPosition>,
+	stored: Sizes,
 ): Map<string, Rect> => {
 	const placed = new Map<string, Rect>();
-	const sizes = new Map(model.boxes.map((box) => [box.id, sizeOf(model.type, box)]));
+
+	const sizes = new Map(
+		model.boxes.map((box) => [box.id, sizeOf(model.type, box, stored.get(box.id))]),
+	);
+
 	const { chain } = nesting(model);
 	const steps = STEPS[model.direction];
 
@@ -412,7 +530,7 @@ const beside = (
 		const at = kept.get(box.id);
 
 		if (at !== undefined) {
-			placed.set(box.id, { ...at, ...sizeOf(model.type, box) });
+			placed.set(box.id, { ...at, ...(sizes.get(box.id) ?? sizeOf(model.type, box)) });
 		}
 	}
 
@@ -576,19 +694,21 @@ const endsOf = (
 };
 
 /**
- * Where every part of a diagram is drawn (spec §4.6). `given` is the source's `positions`; a line
- * for an id the diagram doesn't have is ignored. With no box positioned, ELK lays the diagram out
- * (`load` gives ELK, loaded the first time it is needed); with any, ELK is never called, those
- * boxes stay exactly where the source puts them, and the rest go beside them.
+ * Where every part of a diagram is drawn (spec §4.6). `given` is the source's `positions`, and
+ * `sizes` the sizes its layout block stores for the boxes the person resized; a line for an id the
+ * diagram doesn't have is ignored. With no box positioned, ELK lays the diagram out (`load` gives
+ * ELK, loaded the first time it is needed); with any, ELK is never called, those boxes stay exactly
+ * where the source puts them, and the rest go beside them. A box with a stored size is that size.
  */
 export const place = async (
 	model: CanvasModel,
 	given: ReadonlyMap<string, DiagramPosition>,
+	sizes: Sizes = NO_SIZES,
 	load: () => Promise<Elk> = loadElk,
 ): Promise<Placed> => {
 	const ids = new Set(model.boxes.map((box) => box.id));
 	const kept = new Map([...given].filter(([id]) => ids.has(id)));
-	const boxes = kept.size === 0 ? await laidOut(model, load) : beside(model, kept);
+	const boxes = kept.size === 0 ? await laidOut(model, sizes, load) : beside(model, kept, sizes);
 	const ends = endsOf(model, boxes, framesOf(model, boxes, []));
 
 	return { boxes, groups: framesOf(model, boxes, ends), ends };

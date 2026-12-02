@@ -704,6 +704,8 @@ export function QuestionHead({
  * for it shows there. The questions' own boxes never stand in the dock's way: an empty one holds back
  * neither Send nor Ask back, typing in one leaves focus there and ⌘↵ making the dock's main move, and
  * no question's box ever takes the dock's words, written while the ask had one question included.
+ * Ask back sends everything written, the dock's words and then each question's own under its name,
+ * and lets those words go, so none is sent later as an answer; what is picked stays.
  * What the person picks and writes is kept in this browser until it is sent, and a new version of the
  * ask keeps it, less any pick of a choice the agent took away.
  */
@@ -819,14 +821,25 @@ function Answering({
 	const words = boxKey === undefined ? comment.trim() : "";
 	const commentBox = useRef<HTMLTextAreaElement | null>(null);
 
-	// What Ask back sends is the dock's box, whatever it holds, with what is drafted on the context.
+	// The words in several questions' own boxes, under their keys, each headed by its question's name.
+	const own = questions.flatMap((question, index) => {
+		const key = keys[index];
+		const text = key === undefined ? "" : (kept[key]?.text.trim() ?? "");
+
+		return boxKey !== undefined || !decide || key === undefined || text === ""
+			? []
+			: [{ key, said: `${question.header ?? `Question ${index + 1}`}: ${text}` }];
+	});
+
+	// What Ask back sends is everything written: the dock's box, then each question's own words, so
+	// nothing is left behind as an answer, with what is drafted on the context.
 	// Answers are checked against the questions as Loopback holds them, and every reply's comments
 	// against what the ask shows.
 	const reply = useDraftedReply<Answered>(
 		{ ask, draft: notes.draft, onReplied },
 		{
 			box: commentBox,
-			words: boxText,
+			words: [boxText.trim(), ...own.map(({ said }) => said)].reduce(joined),
 			problem: (made) =>
 				(made.outcome === "answered" ? answersProblem(questions, made.answers) : null) ??
 				verdictProblem(ask, ask.thread, made),
@@ -878,9 +891,19 @@ function Answering({
 
 	const askBack = async () => {
 		if (await reply.askBack()) {
-			// The box is emptied of what went; what is picked stays.
-			if (boxKey !== undefined && ownBefore !== "") {
-				setDrafts(withAnswer(kept, boxKey, { ...(kept[boxKey] ?? NO_ANSWER), text: "" }));
+			// The boxes are emptied of what went; what is picked stays.
+			const went = boxKey !== undefined && ownBefore !== "" ? [boxKey] : own.map(({ key }) => key);
+
+			if (went.length > 0) {
+				setDrafts(
+					went.reduce(
+						(next, key) => withAnswer(next, key, { ...(next[key] ?? NO_ANSWER), text: "" }),
+						kept,
+					),
+				);
+				// One left with no answer is to be answered again, not folded as its first letter is typed.
+				const bare = new Set(went.filter((key) => (kept[key]?.selected.length ?? 0) === 0));
+				setFolded((was) => new Set([...was].filter((key) => !bare.has(key))));
 			}
 
 			setComment("");

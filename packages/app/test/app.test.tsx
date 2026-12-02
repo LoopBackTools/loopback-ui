@@ -739,7 +739,8 @@ describe("the list's foot and the rail", () => {
 	it("draws the person square, the workspace tile's shape and size, across the list and on the rail", async () => {
 		const user = userEvent.setup();
 		open(deployment().options, "/w/acme");
-		const square = ["size-[30px]", "rounded-lg"];
+		// The workspace's own tile at the foot of the list: the whole 48 square, its corners 8.
+		const square = ["size-12", "rounded-lg"];
 		const across = (await screen.findByRole("button", { name: "Account: Ada" })).firstElementChild;
 		expect(across).toHaveClass(...square);
 		expect(across).not.toHaveClass("rounded-full");

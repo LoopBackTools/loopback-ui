@@ -95,6 +95,11 @@ export interface Seen {
 	readonly pointers: ReadonlyMap<string, PeerPointer>;
 	/** Each peer connection's selection, by its id. */
 	readonly selections: ReadonlyMap<string, PeerSelection>;
+	/**
+	 * How many pointer frames a second the room's admission names: a peer's drag arrives this often,
+	 * so the canvas glides their boxes over one frame's interval, no more and no less.
+	 */
+	readonly rate: number;
 	/** The room ended for good under the tab: it finished, or refused the person. */
 	readonly ended: boolean;
 	/**
@@ -104,6 +109,9 @@ export interface Seen {
 	readonly refused: number | undefined;
 }
 
+/** The rate pointers and selections go at where an admission names none: a Free plan's. */
+const RATE = 10;
+
 export const NOBODY: Seen = {
 	shown: false,
 	you: undefined,
@@ -111,6 +119,7 @@ export const NOBODY: Seen = {
 	known: new Map(),
 	pointers: new Map(),
 	selections: new Map(),
+	rate: RATE,
 	ended: false,
 	refused: undefined,
 };
@@ -175,9 +184,6 @@ export type Pointing =
 	  }
 	| { readonly gone: true };
 
-/** The rate pointers and selections go at where an admission names none: a Free plan's. */
-const RATE = 10;
-
 /** The most targets one selection frame holds. */
 const MOST_TARGETS = 200;
 
@@ -214,6 +220,20 @@ class Paced<F> {
 				this.flush();
 			}, wait);
 		}
+	}
+
+	/**
+	 * Sends what is waiting now, ahead of its turn: an edit is about to go, and what the frame says
+	 * happened before it. The room's bucket holds a second's frames, so one early frame is heard.
+	 */
+	now(): void {
+		if (this.timer === undefined) {
+			return;
+		}
+
+		clearTimeout(this.timer);
+		this.timer = undefined;
+		this.flush();
 	}
 
 	/** Forgets what is waiting: the connection it was for is gone. */
@@ -259,6 +279,8 @@ export class DiagramRoom {
 	private readonly pointers: Paced<Pointing>;
 	private readonly selects: Paced<Selected>;
 	private selected: Selected = { targets: [], caret: undefined };
+	/** Whether the last pointer frame the person's pointer made was a drag's. */
+	private dragging = false;
 
 	constructor(working: WorkingDocument) {
 		this.working = working;
@@ -327,11 +349,24 @@ export class DiagramRoom {
 		};
 	}
 
-	/** Where the person's pointer is now: sent at the room's rate, the latest only. */
+	/**
+	 * Where the person's pointer is now: sent at the room's rate, the latest only. The first frame of
+	 * a drag doesn't take the place of one waiting from before it: that one is where the drag began,
+	 * which the others move the boxes from, so it goes at once, and the drag after it in its turn.
+	 */
 	point(pointing: Pointing): void {
-		if (this.seen.shown) {
-			this.pointers.push(pointing);
+		if (!this.seen.shown) {
+			return;
 		}
+
+		const dragging = !("gone" in pointing) && pointing.dragging === true;
+
+		if (dragging && !this.dragging) {
+			this.pointers.now();
+		}
+
+		this.dragging = dragging;
+		this.pointers.push(pointing);
 	}
 
 	/**
@@ -369,7 +404,13 @@ export class DiagramRoom {
 				working.admitted(client, you);
 				this.admitted(you);
 			},
-			attach: (send) => working.attach(send),
+			// Where the pointer let go goes before the edit the drop made, so the others hear the drag
+			// end where it did before the edit lands, never after it.
+			attach: (send) =>
+				working.attach((frame) => {
+					this.pointers.now();
+					send(frame);
+				}),
 			receive: (frame) => this.receive(frame),
 		};
 	}
@@ -413,7 +454,39 @@ export class DiagramRoom {
 			}
 		}
 
+		this.dropped(frame.client);
 		this.working.receive(frame);
+	}
+
+	/**
+	 * A connection whose pointer is dragging made an edit: its drag is over, and the edit is where it
+	 * let go. A canvas edits only once a drag ends, and sends the edit at once, while its next pointer
+	 * frame waits for the pointer to move and for its turn: so the edit comes first, and the drag ends
+	 * here. Its boxes stay where the drag left them while the source before the edit is drawn, and the
+	 * source after it places them there, so they neither run on by the drag a second time nor go back.
+	 */
+	private dropped(client: string): void {
+		const was = this.seen.pointers.get(client);
+
+		if (
+			was?.dragging !== true ||
+			was.from === undefined ||
+			was.x === undefined ||
+			was.y === undefined
+		) {
+			return;
+		}
+
+		const held = {
+			by: { x: was.x - was.from.x, y: was.y - was.from.y },
+			on: this.working.source(),
+		};
+
+		const { from: _, ...rest } = was;
+		const pointer: PeerPointer = { ...rest, dragging: false, held };
+
+		this.update({ ...this.seen, pointers: new Map(this.seen.pointers).set(client, pointer) });
+		this.release(client, held);
 	}
 
 	// -------------------------------------------------------------------------------------------
@@ -455,7 +528,7 @@ export class DiagramRoom {
 
 	/** The room admitted the tab: presence is drawn, and what the person has selected is said again. */
 	private admitted(you: string): void {
-		this.update({ ...this.seen, shown: true, you, ...this.peersNow() });
+		this.update({ ...this.seen, shown: true, you, rate: this.rate(), ...this.peersNow() });
 
 		if (this.selected.targets.length > 0 || this.selected.caret !== undefined) {
 			this.selects.push(this.selected);

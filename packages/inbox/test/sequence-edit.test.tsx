@@ -1,7 +1,7 @@
 import type { Actor, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { parsed, read } from "../src/diagram/mermaid.ts";
 import type { SequenceModel } from "../src/diagram/model.ts";
@@ -703,6 +703,16 @@ describe("in diagram mode", () => {
 	}, 30_000);
 
 	it("leaves S typed in a row's words to the field, where on the row it opens the source", async () => {
+		// jsdom measures no text, which the source panel does to draw its caret, in a frame that can come
+		// after the test has ended.
+		Object.defineProperty(Range.prototype, "getClientRects", {
+			configurable: true,
+			value: () => [],
+		});
+		onTestFinished(() => {
+			Reflect.deleteProperty(Range.prototype, "getClientRects");
+		});
+
 		render(
 			<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
 				<AskDetail ask={{ ...review, id: "r-sequence-s" }} />

@@ -1,3 +1,4 @@
+import { undoDepth } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import {
 	diagramEdits,
@@ -95,6 +96,20 @@ const addAfter = (source: string, line: number, text: string): Change => {
 
 	return { from: end, to: end, insert: `\n${text}` };
 };
+
+/** One replacement of `was` by `now` in `source`, at its first place. */
+const replacing = (source: string, was: string, now: string): Change => {
+	const from = source.indexOf(was);
+
+	if (from === -1) {
+		throw new Error(`No ${was} in the source.`);
+	}
+
+	return { from, to: from + was.length, insert: now };
+};
+
+/** Stripe's box statement in a source. */
+const stripeLine = (source: string) => source.split("\n").find((line) => line.includes('stripe["'));
 
 /** A drawing edit of one change. */
 const edit = (doc: WorkingDocument, change: Change, says = "changed it") =>
@@ -617,6 +632,32 @@ describe("the working document, with the room", () => {
 		expect(ana.source()).toBe(room.source);
 		expect(sam.source()).toBe(room.source);
 		expect(anaHeard).toEqual([]);
+	});
+
+	it("keeps a move made again after someone else's change one step, which one Undo takes back", () => {
+		const room = new Room(PLACED);
+		const sam = document(PLACED);
+		const ana = document(PLACED);
+
+		room.connect(sam, "sam");
+		room.connect(ana, "ana");
+		edit(ana, replacing(ana.source(), 'stripe["Stripe<br>Outside"]', 'stripe["Stripe API"]'));
+		room.flush();
+		moveStripe(sam, 10, 10);
+		moveStripe(ana, 20, 20);
+		room.flush();
+
+		expect(diagramPositions(ana.source()).get("stripe")).toEqual({ x: 20, y: 20 });
+		expect(undoDepth(ana.state())).toBe(2);
+
+		// The move made again is one step: one Undo puts Sam's move back, and the rename is next.
+		expect(ana.undo()).toBe("undone");
+		expect(diagramPositions(ana.source()).get("stripe")).toEqual({ x: 10, y: 10 });
+		expect(stripeLine(ana.source())).toBe('  stripe["Stripe API"]');
+		expect(ana.undo()).toBe("undone");
+		expect(stripeLine(ana.source())).toBe('  stripe["Stripe<br>Outside"]');
+		expect(undoDepth(ana.state())).toBe(0);
+		expect(ana.undo()).toBe("nothing");
 	});
 
 	it("makes a dropped gantt date again on the new source", () => {

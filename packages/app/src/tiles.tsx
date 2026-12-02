@@ -6,18 +6,18 @@ import { useState } from "react";
 /**
  * How large a person's picture is, its shape, and their initials in it: a small circle picking
  * people, a little larger in a row, and large heading their account, where they change their
- * picture. On their own account button, at the foot of the list and on the rail, it is the shape and
- * size of the workspace's tile above it.
+ * picture. On their own account button, at the foot of the list and on the rail, it is the
+ * workspace's tile beside it, the whole 48 square with its corners (`TILE_SIZE.foot`).
  */
 const AVATAR_SIZE = {
 	sm: "size-8 rounded-full text-[14px]",
 	md: "size-9 rounded-full text-[14px]",
 	lg: "size-14 rounded-full text-[20px]",
-	tile: "size-[30px] rounded-lg text-[14px]",
+	foot: "size-12 rounded-lg text-[18px] leading-6",
 } as const;
 
 /** The figure that stands in for someone with no name, as wide as the picture it takes the place of. */
-const FIGURE_SIZE = { sm: 30, md: 36, lg: 56, tile: 30 } as const;
+const FIGURE_SIZE = { sm: 30, md: 36, lg: 56, foot: 48 } as const;
 
 /**
  * A tile's face: the picture at `src` filling it, with `fallback` (the letter or initials) on its

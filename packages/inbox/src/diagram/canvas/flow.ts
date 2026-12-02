@@ -1,8 +1,10 @@
 import type { DiagramPosition } from "@loopbacktools/client";
 import { MarkerType, Position } from "@xyflow/react";
-import type { Edge, EdgeMarker, Node, NodeHandle, XYPosition } from "@xyflow/react";
+import type { Edge, EdgeMarker, Node, NodeHandle } from "@xyflow/react";
 import { markedText } from "../../unseen.tsx";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
+import { sidesKey } from "../positions.ts";
+import type { Joins } from "../positions.ts";
 import { hexOf } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import type { Part } from "../statements.ts";
@@ -54,6 +56,11 @@ export type ArrowEdge = Edge<
 		readonly part: Part;
 		readonly label: string | undefined;
 		readonly stroke: Arrow["stroke"];
+		/**
+		 * How far its two ends sit from the middles of their sides, along them, in pixels: 0 for a line
+		 * alone between its two parts, else apart from the others between the same two (`spreadOf`).
+		 */
+		readonly spread: number;
 		/** What was changed of it since the agent sent it, and by whom. */
 		readonly mark?: Marked | undefined;
 	},
@@ -66,8 +73,8 @@ export interface Flow {
 	readonly edges: Array<ArrowEdge>;
 }
 
-/** A handle's ring: 10px, centred on its side of the node (spec §7.9). */
-const RING = 10;
+/** A dot: 12px, centred on the middle of its side, half in the box and half out (design §1). */
+const DOT = 12;
 
 /** React Flow's word for each side. */
 export const POSITIONS: Readonly<Record<Side, Position>> = {
@@ -77,9 +84,9 @@ export const POSITIONS: Readonly<Record<Side, Position>> = {
 	B: Position.Bottom,
 };
 
-const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
+export const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
 
-/** Where on a node each side's ring is centred, in fractions of its width and height. */
+/** Where on a node each side's dot is centred, in fractions of its width and height. */
 const MIDDLES: Readonly<Record<Side, { readonly x: number; readonly y: number }>> = {
 	L: { x: 0, y: 0.5 },
 	R: { x: 1, y: 0.5 },
@@ -88,58 +95,41 @@ const MIDDLES: Readonly<Record<Side, { readonly x: number; readonly y: number }>
 };
 
 /**
- * The handle that covers a whole box: with the Connect tool an arrow starts anywhere on it, and while
- * an arrow is being drawn it is dropped anywhere on it.
+ * The handle that covers a whole box with the Connect tool: a drag from anywhere on it starts a line
+ * (design §2). It is never a line's end: a line ends on a dot.
  */
 export const COVER = "all";
 
-/** A grip's handle: a dot just outside the middle of a side, which an arrow is dragged from. */
-export const gripOf = (side: Side): string => `grip-${side}`;
-
-/** A grip's reach: 22px, from its side's edge outwards, the dot at its middle (spec §7.9). */
-const GRIP = 22;
-
-/** Where each side's grip sits, outside the node, by the node's width and height. */
-const OUTSIDE: Readonly<Record<Side, (width: number, height: number) => XYPosition>> = {
-	L: (_width, height) => ({ x: -GRIP, y: height / 2 - GRIP / 2 }),
-	R: (width, height) => ({ x: width, y: height / 2 - GRIP / 2 }),
-	T: (width) => ({ x: width / 2 - GRIP / 2, y: -GRIP }),
-	B: (width, height) => ({ x: width / 2 - GRIP / 2, y: height }),
-};
-
 /**
- * A node's handles: a ring centred on the middle of each side, where its arrows join it, which takes
- * no pointer; a grip outside each side, which an arrow is dragged from; and one covering the node.
- * Each is given, as is the node's size (`measured`), so an arrow is drawn, and Fit frames the
- * diagram, from where the layout put each node, whether or not the page has measured it since it
- * changed.
+ * A node's handles: its four dots, each where a line starts or ends, and the cover the Connect tool
+ * starts a line from. Each is given, as is the node's size (`measured`), so a line is drawn, and Fit
+ * frames the diagram, from where the layout put each node, whether or not the page has measured it
+ * since it changed.
  */
-const handlesOf = (width: number, height: number): Array<NodeHandle> => [
+export const handlesOf = (width: number, height: number): Array<NodeHandle> => [
 	...SIDES.map((side): NodeHandle => ({
 		id: side,
 		type: "source",
 		position: POSITIONS[side],
-		width: RING,
-		height: RING,
-		x: width * MIDDLES[side].x - RING / 2,
-		y: height * MIDDLES[side].y - RING / 2,
-	})),
-	...SIDES.map((side): NodeHandle => ({
-		id: gripOf(side),
-		type: "source",
-		position: POSITIONS[side],
-		width: GRIP,
-		height: GRIP,
-		...OUTSIDE[side](width, height),
+		width: DOT,
+		height: DOT,
+		x: width * MIDDLES[side].x - DOT / 2,
+		y: height * MIDDLES[side].y - DOT / 2,
 	})),
 	{ id: COVER, type: "source", position: Position.Top, width, height, x: 0, y: 0 },
 ];
 
-/** The sides an arrow leaves and meets its two ends by. */
-export interface Joins {
-	readonly from: Side;
-	readonly to: Side;
-}
+/**
+ * The stack, from the bottom (design §1): a group's frame, then the lines, then the boxes, the dots
+ * on them and a state's start and end, so no line takes a press meant for a box or a dot. A line's
+ * label is over the boxes, so no box hides words the person is approving; it
+ * takes no press, so it hides no dot either. A selected line alone is lifted over the boxes
+ * (`chosen`), for its two ends to be dragged to other dots (design §4), and takes no press but at
+ * its ends (`ArrowView`). React Flow is told to leave the stack as given (`zIndexMode: "manual"`);
+ * the labels are drawn in a layer of their own, stacked with the lines and boxes, as none of React
+ * Flow's layers stacks by itself.
+ */
+export const LAYERS = { frame: 0, line: 1, box: 2, chosen: 3, label: 4 } as const;
 
 /**
  * The sides an arrow leaves and meets its ends by: architecture's own; else across the gap between
@@ -233,6 +223,29 @@ const head = (color: string): EdgeMarker => ({
 	markerUnits: "userSpaceOnUse",
 });
 
+/**
+ * A line the person has just drawn, from one node's dot to another's, as it is drawn until the
+ * source with it in is read and laid out (design §12): plain, in the person's white, with a head.
+ * It names no arrow of the model yet, so it can't be selected.
+ */
+export const drawnLine = (source: string, target: string, joins: Joins): ArrowEdge => ({
+	id: `drawn:${JSON.stringify([source, target, joins.from, joins.to])}`,
+	type: "arrow",
+	source,
+	target,
+	sourceHandle: joins.from,
+	targetHandle: joins.to,
+	zIndex: LAYERS.line,
+	selectable: false,
+	markerEnd: head(SELECTED_WHITE),
+	data: {
+		part: { kind: "arrow", from: source, to: target, nth: -1 },
+		label: undefined,
+		stroke: "normal",
+		spread: 0,
+	},
+});
+
 /** An arrow's edge id: its ends and its place among the arrows between them. */
 export const arrowEdge = (arrow: Pick<Arrow, "from" | "to" | "nth">): string =>
 	`arrow:${JSON.stringify([arrow.from, arrow.to, arrow.nth])}`;
@@ -279,7 +292,45 @@ const arrowWords = (out: number, into: number): Array<string> => [
 export interface FlowOptions {
 	/** What the person changed since the agent sent it. */
 	readonly marks?: Marks;
+	/**
+	 * The sides the layout block keeps for each line it keeps any for, by `sidesKey`: the dots the
+	 * person drew it to, reconnected it to, or left it on when they moved one of its boxes.
+	 */
+	readonly sides?: ReadonlyMap<string, Joins>;
 }
+
+const NO_SIDES: ReadonlyMap<string, Joins> = new Map();
+
+/** The two parts a line joins, whichever way it goes. */
+const pairOf = (arrow: Arrow): string => JSON.stringify([arrow.from, arrow.to].toSorted());
+
+/** How far apart two lines between one pair are drawn, along the sides they meet (design §5). */
+const SPREAD = 18;
+
+/**
+ * Each line's spread, by its index in `arrows`: the lines between the same two parts, whichever way
+ * each goes, set apart about the middle of their sides in source order (two lines at -9 and 9, three
+ * at -18, 0 and 18); a line alone between its two parts at 0. Both its ends move by as much along
+ * their sides, on the page, whichever way the line goes, so lines that meet the same sides stay apart.
+ */
+const spreadOf = (arrows: ReadonlyArray<Arrow>): Array<number> => {
+	const counts = new Map<string, number>();
+
+	for (const each of arrows) {
+		counts.set(pairOf(each), (counts.get(pairOf(each)) ?? 0) + 1);
+	}
+
+	const seen = new Map<string, number>();
+
+	return arrows.map((each) => {
+		const pair = pairOf(each);
+		const index = seen.get(pair) ?? 0;
+		seen.set(pair, index + 1);
+		const count = counts.get(pair) ?? 1;
+
+		return (index - (count - 1) / 2) * SPREAD;
+	});
+};
 
 /**
  * The nodes and edges React Flow draws for a diagram placed as `placed` says, with what `selected`
@@ -292,7 +343,7 @@ export const flowOf = (
 	model: CanvasModel,
 	placed: Placed,
 	selected: ReadonlyArray<Part> = [],
-	{ marks = NO_MARKS }: FlowOptions = {},
+	{ marks = NO_MARKS, sides: kept = NO_SIDES }: FlowOptions = {},
 ): Flow => {
 	const chosen = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
 	const groups = new Map(model.groups.map((group) => [group.id, group]));
@@ -325,6 +376,8 @@ export const flowOf = (
 			: { node: groupNode(id), rect: frame, name: groups.get(id)?.name || id };
 	};
 
+	const spreads = spreadOf(model.arrows);
+
 	const edges = model.arrows.flatMap((arrow, index): Array<ArrowEdge> => {
 		const from = endOf(arrow, index, "from");
 		const to = endOf(arrow, index, "to");
@@ -339,7 +392,7 @@ export const flowOf = (
 		// The heads name their colour: a plain hex, as the token holds.
 		const color = on ? SELECTED_WHITE : mark?.how === "added" ? hexOf(mark.who) : ARROW_GREY;
 		const heads = headsOf(model.type, arrow);
-		const sides = sidesFor(arrow, from.rect, to.rect, model.direction);
+		const sides = kept.get(sidesKey(arrow)) ?? sidesFor(arrow, from.rect, to.rect, model.direction);
 
 		const edge: ArrowEdge = {
 			id,
@@ -349,6 +402,7 @@ export const flowOf = (
 			sourceHandle: sides.from,
 			targetHandle: sides.to,
 			selected: on,
+			zIndex: on ? LAYERS.chosen : LAYERS.line,
 			hidden: arrow.kind === "invisible",
 			ariaLabel: markedText(
 				[
@@ -361,6 +415,7 @@ export const flowOf = (
 				part: { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth },
 				label: arrow.label,
 				stroke: arrow.stroke,
+				spread: spreads[index] ?? 0,
 				mark,
 			},
 		};
@@ -443,6 +498,7 @@ export const flowOf = (
 					height: frame.height,
 					measured: { width: frame.width, height: frame.height },
 					handles: handlesOf(frame.width, frame.height),
+					zIndex: LAYERS.frame,
 					selected: chosen.has(id),
 					ariaLabel: markedText(group.name || group.id),
 					data: { part: { kind: "group", id: group.id }, group, sides: sidesOf(id) },
@@ -481,6 +537,7 @@ export const flowOf = (
 				height: rect.height,
 				measured: { width: rect.width, height: rect.height },
 				handles: handlesOf(rect.width, rect.height),
+				zIndex: LAYERS.box,
 				selected: chosen.has(id),
 				ariaLabel: markedText(
 					[
@@ -510,6 +567,7 @@ export const flowOf = (
 		height: end.rect.height,
 		measured: { width: end.rect.width, height: end.rect.height },
 		handles: handlesOf(end.rect.width, end.rect.height),
+		zIndex: LAYERS.box,
 		selectable: false,
 		ariaLabel: end.kind === "start" ? "Start" : "End",
 		data: { kind: end.kind, sides: sidesOf(end.id) },
@@ -522,29 +580,28 @@ export const flowOf = (
  * Each box's position as the source keeps it, absolute on the canvas, from React Flow's nodes,
  * which keep it relative to the group each is in.
  */
-export const positionsOf = (nodes: ReadonlyArray<CanvasNode>): Map<string, DiagramPosition> => {
-	const byId = new Map(nodes.map((node) => [node.id, node]));
-
-	const absolute = (node: CanvasNode): DiagramPosition => {
-		let { x, y } = node.position;
-		const seen = new Set([node.id]);
-
-		for (
-			let parent = node.parentId === undefined ? undefined : byId.get(node.parentId);
-			parent !== undefined && !seen.has(parent.id);
-			parent = parent.parentId === undefined ? undefined : byId.get(parent.parentId)
-		) {
-			seen.add(parent.id);
-			x += parent.position.x;
-			y += parent.position.y;
-		}
-
-		return { x, y };
-	};
-
-	return new Map(
+export const positionsOf = (nodes: ReadonlyArray<CanvasNode>): Map<string, DiagramPosition> =>
+	new Map(
 		nodes.flatMap((node) =>
-			node.type === "box" ? [[node.data.box.id, absolute(node)] as const] : [],
+			node.type === "box" ? [[node.data.box.id, absoluteOf(nodes, node)] as const] : [],
 		),
 	);
+
+/** Where `node` is on the canvas, from React Flow's place for it relative to the groups it is in. */
+export const absoluteOf = (nodes: ReadonlyArray<CanvasNode>, node: CanvasNode): DiagramPosition => {
+	const byId = new Map(nodes.map((each) => [each.id, each]));
+	let { x, y } = node.position;
+	const seen = new Set([node.id]);
+
+	for (
+		let parent = node.parentId === undefined ? undefined : byId.get(node.parentId);
+		parent !== undefined && !seen.has(parent.id);
+		parent = parent.parentId === undefined ? undefined : byId.get(parent.parentId)
+	) {
+		seen.add(parent.id);
+		x += parent.position.x;
+		y += parent.position.y;
+	}
+
+	return { x, y };
 };

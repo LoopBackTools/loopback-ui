@@ -32,7 +32,8 @@ export type StatementKind =
  * indent is left out) to its last (a trailing `;`, spaces and the line's end are left out). `line` and
  * `endLine` count from 1, as Mermaid's errors do. `parent` is the index of the `open` statement of the
  * block it is in (a `divider` or `close` names the block it belongs to). A `position` statement is a
- * line under `positions:` in the front matter, and `position` is the box id that line is keyed by; it
+ * line under `positions:` in the front matter: a box's place and size, where `position` is the box id
+ * that line is keyed by, or a line's sides (`"push->plan#0": [right, left]`), which has none. It
  * declares nothing, since Mermaid does not read it.
  *
  * A block's `close` declares what its `open` declares (its group, or its box for a class or an
@@ -219,8 +220,14 @@ const trimEnd = (text: string, from: number, to: number): number => {
 	return at;
 };
 
-/** A line under `positions:`, as `  stripe: [0, 170]` or `  "billing.retrier": [750, 170]`. */
-const POSITION = /^[ \t]+(?:"([^"]+)"|([A-Za-z0-9_-]+))[ \t]*:[ \t]*\[[^\]]*\][ \t]*$/;
+/**
+ * A line under `positions:`, as `  stripe: [0, 170]`, `  "billing.retrier": [750, 170, 220, 80]` or a
+ * line's sides, `  "push->plan#0": [right, left]`; the third group is what its brackets hold.
+ */
+const POSITION = /^[ \t]+(?:"([^"]+)"|([A-Za-z0-9_-]+))[ \t]*:[ \t]*\[([^\]]*)\][ \t]*$/;
+
+/** What a box's line holds in its brackets: numbers. A line's sides hold words. */
+const PLACE = /^[\d\s,-]*$/;
 
 /**
  * A source cut into statements, by lines and what the family's diagrams say of their blocks. It never
@@ -313,7 +320,7 @@ export const cut = (source: string, family: Family): Array<Statement> => {
 						trimEnd(source, start, end),
 						"position",
 						null,
-						match[1] ?? match[2],
+						PLACE.test(match[3] ?? "") ? (match[1] ?? match[2]) : undefined,
 					);
 				}
 			}

@@ -1,12 +1,6 @@
 packages:
   - packages/*
 
-# The server build the UI is tested against, vendored from loopback-server (see vendor/SOURCE).
-overrides:
-  "@loopbacktools/contract": file:./vendor/loopbacktools-contract-0.8.0-dev.0.r4.g2d6dea6.tgz
-  "@loopbacktools/server": file:./vendor/loopbacktools-server-0.8.0-dev.0.r4.g2d6dea6.tgz
-  "@loopbacktools/client": file:./vendor/loopbacktools-client-0.8.0-dev.0.r4.g2d6dea6.tgz
-
 # A release must be two weeks old (in minutes) before a resolution may pick it.
 minimumReleaseAge: 20160
 # Locked versions that were inside that window when it was set, on 2026-11-22 (pnpm's lockfile check
@@ -15,6 +9,9 @@ minimumReleaseAge: 20160
 # two weeks old: drop it from this list then, the last on 2026-12-04. A version that isn't in the
 # lockfile has no place here.
 minimumReleaseAgeExclude:
+  - "@loopbacktools/client@0.8.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@loopbacktools/contract@0.8.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@loopbacktools/server@0.8.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "@asamuzakjp/dom-selector@10.0.6" # published 2026-11-14, two weeks old on 2026-11-28
   - "@babel/runtime@7.29.14" # published 2026-11-11, two weeks old on 2026-11-25
   - "@babel/runtime@8.1.2" # published 2026-11-11, two weeks old on 2026-11-25
@@ -98,10 +95,9 @@ allowBuilds:
   esbuild: true
 
 catalog:
-  # The server line's client, as the inbox and the app take it as a peer (`catalog:`): the version
-  # vendored exactly while that line is unreleased, a range from it once released. `pnpm pack` writes
-  # it into their tarballs; `pnpm vendor:server` writes it here.
-  "@loopbacktools/client": 0.8.0-dev.0.r4.g2d6dea6
+  # The server line's client, as the inbox and the app take it as a peer (`catalog:`): exactly the
+  # version this line is tested with, which `pnpm pack` writes into their tarballs.
+  "@loopbacktools/client": 0.8.0
 
   # toolchain
   typescript: 7.1.0-beta

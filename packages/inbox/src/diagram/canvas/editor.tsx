@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { BottomSheet } from "../../sheet.tsx";
 import type { Field, Values } from "./edits.ts";
+import { OutlineIcon } from "./outline-icon.tsx";
+import type { Outline } from "./outlines.ts";
 
 /**
- * A part's words, to edit (spec §7.3): a box's name, its second line and its lines, an arrow's
- * label, a group's name. One component with a size flag: a popover under the part on a desktop, a
+ * A part's words, to edit (spec §7.3): a box's name, its second line and its lines, a flowchart
+ * box's outline, an arrow's label, a group's name. One component with a size flag: a popover under the part on a desktop, a
  * sheet from the foot of the screen on a phone. Enter saves (⌘↵ in a field of many lines), and
  * Escape leaves it as it was.
  */
@@ -68,6 +70,19 @@ function Form({ fields, refused, onSave, onCancel, phone }: Omit<EditorProps, "t
 			}}
 		>
 			{fields.map((field, index) => {
+				if (field.choices !== undefined) {
+					return (
+						<OutlineChoice
+							key={field.key}
+							label={field.label}
+							choices={field.choices}
+							value={values[field.key] ?? field.value}
+							onChange={(value) => setValues((was) => ({ ...was, [field.key]: value }))}
+							onKeyDown={(event) => keys(event, true)}
+						/>
+					);
+				}
+
 				const shared = {
 					ref: index === 0 ? first : undefined,
 					"aria-label": field.label,
@@ -116,6 +131,81 @@ function Form({ fields, refused, onSave, onCancel, phone }: Omit<EditorProps, "t
 				</button>
 			</div>
 		</form>
+	);
+}
+
+/**
+ * A flowchart box's outline, to pick: each outline offered as its small silhouette, its name read
+ * out and its purpose its title, the one picked checked. The arrow keys move the pick along them.
+ */
+function OutlineChoice({
+	label,
+	choices,
+	value,
+	onChange,
+	onKeyDown,
+}: {
+	readonly label: string;
+	readonly choices: ReadonlyArray<Outline>;
+	readonly value: string;
+	readonly onChange: (value: string) => void;
+	readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}) {
+	const group = useRef<HTMLDivElement>(null);
+
+	const step = (event: KeyboardEvent<HTMLElement>) => {
+		const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+
+		if (by === undefined) {
+			onKeyDown(event);
+
+			return;
+		}
+
+		event.preventDefault();
+		event.stopPropagation();
+		const at = choices.findIndex((each) => each.id === value);
+		const next = choices[(at + by + choices.length) % choices.length];
+
+		if (next !== undefined) {
+			onChange(next.id);
+			group.current?.querySelector<HTMLElement>(`[data-outline-id="${next.id}"]`)?.focus();
+		}
+	};
+
+	return (
+		<div className="flex flex-col gap-1.5">
+			<span aria-hidden className="text-[14px] leading-5 font-medium text-kumo-subtle">
+				{label}
+			</span>
+			<div ref={group} role="radiogroup" aria-label={label} className="grid grid-cols-8 gap-1">
+				{choices.map((each) => {
+					const checked = each.id === value;
+
+					return (
+						<button
+							key={each.id}
+							type="button"
+							role="radio"
+							aria-checked={checked}
+							aria-label={each.name}
+							title={each.purpose}
+							data-outline-id={each.id}
+							tabIndex={checked ? 0 : -1}
+							onClick={() => onChange(each.id)}
+							onKeyDown={step}
+							className={`flex h-7 items-center justify-center rounded-md transition-colors ${
+								checked
+									? "bg-[#FFFFFF1F] text-kumo-strong ring-1 ring-[#FFFFFF66]"
+									: "text-(--loopback-body) hover:bg-[#FFFFFF14]"
+							}`}
+						>
+							<OutlineIcon outline={each} />
+						</button>
+					);
+				})}
+			</div>
+		</div>
 	);
 }
 

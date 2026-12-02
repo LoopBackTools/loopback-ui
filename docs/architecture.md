@@ -105,20 +105,12 @@ for its reader, so an ask shared with them to see only never is.
 `@loopbacktools/server/release`. The manifest, `release.json`, travels in the app's tarball. The line
 is `@loopbacktools/inbox` and `@loopbacktools/app`, at one version and one commit (`scripts/ui-line.ts`).
 
-While the server line vendored in `vendor/` is unreleased (its version stamped `r<revision>.g<sha>`),
-this line can't be released: `pnpm pack:release` refuses, and `pnpm pack:unreleased`
-(`scripts/pack-unreleased.ts`) packs it as the server line packs itself then, `packRelease`'s
-`unreleased` at the server line's open revision: every package at the line's version with
-`r<revision>.g<short sha>` appended (`0.8.0-dev.0.r4.g1a2b3c4`), private, so `npm publish` and
-`pnpm publish` refuse it, and the app's peer on the inbox stamped the same way. The packages take the
-server line's client as a peer from the workspace's catalog (`catalog:`), which `pnpm vendor:server`
-sets to the vendored version exactly while it is unreleased, so an unreleased UI line accepts no other
-build of the client than the one it was tested with, and to a range from it once it is released.
+The line depends on the server line by version, as npm holds it, at exactly the version it was tested
+with: the packages take its client as a peer from the workspace's catalog (`catalog:`), and
+`scripts/release.test.ts` holds the install to the server line's release, pinned in code.
 
 A deployment holds its install to the pin the script prints with `checkReleases`, from the same
 module, together with the server line: one call checks both lines. A peer one line takes from the other
 (the UI's `@loopbacktools/client`) is held to the range the UI declares, and the server line verifies
 its files. At the version the UI was tested with, it must also be the build the UI was tested with:
-its installed folder's digest must be the one the UI's `release.json` records in `contents`, since dev
-builds share a version (`0.8.0-dev.0`), which the range can't tell apart. Another version in the range
-passes on the range alone. The pin names one commit, so a later commit means packing again.
+its installed folder's digest must be the one the UI's `release.json` records in `contents`. The pin names one commit, so a later commit means packing again.

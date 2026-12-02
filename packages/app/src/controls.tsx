@@ -324,6 +324,8 @@ export function Options({
 		readonly value: string;
 		readonly label: string;
 		readonly description?: ReactNode;
+		/** Drawn before its name, as a workspace's tile: for show, so hidden from assistive technology. */
+		readonly mark?: ReactNode;
 	}>;
 	readonly onChange: (value: string) => void;
 	readonly disabled?: boolean;
@@ -345,7 +347,9 @@ export function Options({
 				return (
 					<label
 						key={option.value}
-						className={`flex cursor-pointer items-start gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors has-disabled:cursor-not-allowed ${
+						className={`flex cursor-pointer gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors has-disabled:cursor-not-allowed ${
+							option.mark === undefined ? "items-start" : "items-center"
+						} ${
 							on
 								? "border-kumo-brand bg-(--loopback-row-on)"
 								: "border-(--loopback-edge) bg-(--loopback-choice,var(--color-kumo-elevated)) hover:bg-(--loopback-row-hover)"
@@ -358,8 +362,13 @@ export function Options({
 							checked={on}
 							disabled={disabled}
 							onChange={() => onChange(option.value)}
-							className="mt-0.5 grid size-5 shrink-0 appearance-none place-content-center rounded-full border-2 border-(--loopback-number-edge) transition-colors before:size-2.5 before:scale-0 before:rounded-full before:bg-kumo-brand before:transition-transform before:content-[''] checked:border-kumo-brand checked:before:scale-100 disabled:opacity-60"
+							className={`${option.mark === undefined ? "mt-0.5" : ""} grid size-5 shrink-0 appearance-none place-content-center rounded-full border-2 border-(--loopback-number-edge) transition-colors before:size-2.5 before:scale-0 before:rounded-full before:bg-kumo-brand before:transition-transform before:content-[''] checked:border-kumo-brand checked:before:scale-100 disabled:opacity-60`}
 						/>
+						{option.mark === undefined ? null : (
+							<span aria-hidden className="flex shrink-0">
+								{option.mark}
+							</span>
+						)}
 						<span className="flex min-w-0 flex-col gap-0.5">
 							<span className="text-[16px] leading-6 font-semibold text-kumo-default">
 								{option.label}

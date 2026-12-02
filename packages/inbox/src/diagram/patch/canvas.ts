@@ -1,11 +1,13 @@
 import { diagramPositions } from "@loopbacktools/client";
 import type { DiagramPosition } from "@loopbacktools/client";
+import { outlineOf } from "../canvas/outlines.ts";
 import type { Arrow, Box, CanvasModel } from "../model.ts";
-import { movePositions, positionChanges } from "../positions.ts";
+import { layoutChanges, layoutOf, movePositions, sidesKey } from "../positions.ts";
+import type { Joins, LayoutEdit, Size } from "../positions.ts";
 import { statementsOf } from "../statements.ts";
 import type { Statement } from "../statements.ts";
 import { isAnnotation } from "../write/class.ts";
-import { withLabel } from "../write/flow.ts";
+import { outlines, reoutlined, withLabel } from "../write/flow.ts";
 import { ownLine } from "../write/graph.ts";
 import type { Declared } from "../write/graph.ts";
 import { descriptionLine } from "../write/state.ts";
@@ -15,6 +17,7 @@ import { Canvas, FLOWCHARTS, REGION, removeBlock, sameArrow } from "./graph.ts";
 import { groupBoxes, regroup, ungroup } from "./groups.ts";
 import { newBoxId } from "./ids.ts";
 import {
+	arrowsAfter,
 	copyStyles,
 	dropEdgeProperties,
 	edgeIdsOf,
@@ -55,17 +58,42 @@ export type CanvasEdit = { readonly model: CanvasModel } & (
 	| { readonly kind: "rename-group"; readonly id: string; readonly name: string }
 	/** A box moved into a group, or out of every group where `group` is undefined. */
 	| { readonly kind: "regroup"; readonly id: string; readonly group?: string }
-	| { readonly kind: "connect"; readonly arrow: NewArrow }
-	/** An arrow's end dragged to another box: it leaves its statement, and joins its new ends last. */
+	/**
+	 * A new arrow, from a box or a group to a box or a group (the same one, for a loop), and the sides
+	 * of its ends it is drawn from and to, where the canvas pins them.
+	 */
+	| { readonly kind: "connect"; readonly arrow: NewArrow; readonly sides?: Joins }
+	/**
+	 * An arrow's end dragged to another box: it changes in its statement, or leaves it and joins its
+	 * new ends last; and the sides of its ends it is drawn from and to, where the canvas pins them.
+	 */
 	| {
 			readonly kind: "reconnect";
 			readonly arrow: ArrowRef;
 			readonly from: string;
 			readonly to: string;
+			readonly sides?: Joins;
 	  }
 	| { readonly kind: "relabel-arrow"; readonly arrow: ArrowRef; readonly label?: string }
 	| { readonly kind: "delete-arrow"; readonly arrow: ArrowRef }
-	| { readonly kind: "move-boxes"; readonly moved: ReadonlyMap<string, DiagramPosition> }
+	/**
+	 * Boxes moved, and the sides of the arrows that touch them pinned, by `sidesKey`, so none is
+	 * drawn from another side once they are dropped.
+	 */
+	| {
+			readonly kind: "move-boxes";
+			readonly moved: ReadonlyMap<string, DiagramPosition>;
+			readonly sides?: ReadonlyMap<string, Joins>;
+	  }
+	/** A box resized: where it is once resized, and its size. */
+	| {
+			readonly kind: "resize-box";
+			readonly id: string;
+			readonly at: DiagramPosition;
+			readonly size: Size;
+	  }
+	/** A flowchart box drawn in another outline, `outline` an `Outline.id` (`canvas/outlines.ts`). */
+	| { readonly kind: "reshape-box"; readonly id: string; readonly outline: string }
 	/** A class's members, an entity's attributes, a state's further descriptions, a c4 element's technology. */
 	| { readonly kind: "edit-lines"; readonly id: string; readonly lines: ReadonlyArray<string> }
 );
@@ -720,38 +748,152 @@ const editLines = (canvas: Canvas, id: string, lines: ReadonlyArray<string>): vo
 	);
 };
 
-/** The positions an edit writes (spec §4.6), for the model after it. */
+/**
+ * A flowchart box drawn in another outline, where Mermaid takes its outline from: its last mention
+ * that gives one (brackets, or an `@{ … }`), else its first. Its id, label, classes and other
+ * properties stay as written (`write/flow.ts`).
+ */
+const reoutline = (canvas: Canvas, id: string, outline: string): void => {
+	const box = canvas.box(id);
+	const target = outlineOf(outline);
+
+	if (!FLOWCHARTS.has(canvas.type)) {
+		return refuse(`A ${canvas.type} box keeps its outline on the drawing.`);
+	}
+
+	if (target?.id !== outline) {
+		return refuse(`A flowchart has no outline ${said(outline)}.`);
+	}
+
+	if (box.icon !== undefined || box.shape.startsWith("image")) {
+		return refuse(`${said(box.name)} is drawn as its picture, which keeps its outline.`);
+	}
+
+	if (outlineOf(box.shape)?.id === outline) {
+		return refuse(`${said(box.name)} is a ${target.name.toLowerCase()} already.`);
+	}
+
+	const named = statementsOf(canvas.text.map, { kind: "box", id }).filter(
+		(each) => each.kind !== "close",
+	);
+
+	const statement = named.findLast((each) => outlines(canvas.text.textOf(each), id)) ?? named.at(0);
+
+	const edited =
+		statement === undefined ? null : reoutlined(canvas.text.textOf(statement), box, target);
+
+	if (statement === undefined || edited === null) {
+		return refuse(`The outline of ${said(box.name)} can't change on the drawing.`);
+	}
+
+	canvas.text.replace(
+		statement,
+		edited.after === undefined
+			? edited.text
+			: `${edited.text}${canvas.text.eol}${canvas.text.indentOf(statement)}${edited.after}`,
+	);
+};
+
+/** Two ends as one key, for the arrows between them. */
+const pairOf = (ends: { readonly from: string; readonly to: string }): string =>
+	JSON.stringify([ends.from, ends.to]);
+
+/** The sides lines an edit keys anew, and the key of an arrow it moves to new ends. */
+interface Renumbered {
+	readonly rekey: Map<string, string | undefined>;
+	readonly moved: string | undefined;
+}
+
+/**
+ * The sides lines of the arrows between the pairs of ends `pairs`, keyed anew by each arrow's place
+ * among those between its ends once the edit's changes are made (`arrowsAfter`): an arrow that goes
+ * maps to undefined. An arrow `moved` to new ends maps to undefined too, its sides drawn anew there,
+ * and `moved` gives its new key.
+ */
+const renumbered = (
+	canvas: Canvas,
+	pairs: ReadonlySet<string>,
+	moved?: { readonly ref: ArrowRef; readonly from: string; readonly to: string },
+): Renumbered => {
+	const counts = new Map<string, number>();
+	const now = new Map<string, string>();
+
+	for (const ref of arrowsAfter(canvas)) {
+		const ends = moved !== undefined && sameArrow(ref, moved.ref) ? moved : ref;
+		const pair = pairOf(ends);
+		const nth = counts.get(pair) ?? 0;
+
+		counts.set(pair, nth + 1);
+		now.set(sidesKey(ref), sidesKey({ from: ends.from, to: ends.to, nth }));
+	}
+
+	const rekey = new Map<string, string | undefined>();
+
+	for (const ref of canvas.arrowOrder()) {
+		if (pairs.has(pairOf(ref))) {
+			const key = sidesKey(ref);
+
+			rekey.set(key, moved !== undefined && sameArrow(ref, moved.ref) ? undefined : now.get(key));
+		}
+	}
+
+	return { rekey, moved: moved === undefined ? undefined : now.get(sidesKey(moved.ref)) };
+};
+
+/**
+ * The layout an edit writes (spec §4.6), for the model after it: the first edit of a diagram with no
+ * box lines writes one for every box where it is `drawn`; later ones write the boxes added, and drop
+ * the lines of boxes that went with every sides line that names them. `layout` gives the sizes and
+ * sides the edit writes, and the sides lines it keys anew.
+ */
 const placeEdits = (
 	text: Text,
 	boxes: ReadonlyArray<string>,
 	drawn: ReadonlyMap<string, DiagramPosition> | undefined,
 	added: ReadonlyMap<string, DiagramPosition>,
+	layout: Pick<LayoutEdit, "sizes" | "sides" | "rekey">,
 ): void => {
 	const given = diagramPositions(text.source);
 	const kept = new Set(boxes);
 	const gone = new Set([...given.keys()].filter((id) => !kept.has(id)));
 
-	if (given.size === 0) {
-		if (drawn === undefined) {
-			return;
-		}
+	const at =
+		given.size > 0
+			? added
+			: new Map(
+					drawn === undefined
+						? []
+						: boxes.flatMap((id) => {
+								const where = added.get(id) ?? drawn.get(id);
 
-		const all = new Map<string, DiagramPosition>();
+								return where === undefined ? [] : [[id, where] as const];
+							}),
+				);
 
-		for (const id of boxes) {
-			const at = added.get(id) ?? drawn.get(id);
+	text.extend(layoutChanges(text.source, { ...layout, at, drop: gone }));
+};
 
-			if (at !== undefined) {
-				all.set(id, at);
-			}
-		}
-
-		text.extend(positionChanges(text.source, all));
-
-		return;
+/**
+ * The sides an edit pins, each kept by `sidesKey`: none for architecture, whose source gives each
+ * edge's sides itself; and a refusal for a key that names no arrow.
+ */
+const pinnable = (
+	canvas: Canvas,
+	sides: ReadonlyMap<string, Joins> | undefined,
+): Map<string, Joins> => {
+	if (sides === undefined || canvas.type === "architecture") {
+		return new Map();
 	}
 
-	text.extend(positionChanges(text.source, added, gone));
+	const keys = new Set(canvas.model.arrows.map(sidesKey));
+
+	for (const key of sides.keys()) {
+		if (!keys.has(key)) {
+			return refuse(`No arrow ${key}.`);
+		}
+	}
+
+	return new Map(sides);
 };
 
 export const patchCanvas = (
@@ -763,6 +905,9 @@ export const patchCanvas = (
 	const { model } = edit;
 	let boxes = model.boxes.map((box) => box.id);
 	const added = new Map<string, DiagramPosition>();
+	const sizes = new Map<string, Size>();
+	const sides = new Map<string, Joins>();
+	let rekey = new Map<string, string | undefined>();
 	let says: string;
 
 	switch (edit.kind) {
@@ -775,7 +920,11 @@ export const patchCanvas = (
 				}
 			}
 
-			text.extend(movePositions(text.source, edit.moved, drawn ?? diagramPositions(text.source)));
+			text.extend(
+				movePositions(text.source, edit.moved, drawn ?? diagramPositions(text.source), {
+					sides: pinnable(canvas, edit.sides),
+				}),
+			);
 
 			const [first] = edit.moved.keys();
 
@@ -786,6 +935,29 @@ export const patchCanvas = (
 						: `moved ${edit.moved.size} boxes`,
 				move: true,
 			};
+		}
+
+		case "resize-box": {
+			const box = canvas.box(edit.id);
+
+			text.extend(
+				movePositions(
+					text.source,
+					new Map([[edit.id, edit.at]]),
+					drawn ?? diagramPositions(text.source),
+					{ sizes: new Map([[edit.id, edit.size]]) },
+				),
+			);
+
+			return { says: `resized box ${said(box.name)}`, move: true };
+		}
+
+		case "reshape-box": {
+			const box = canvas.box(edit.id);
+
+			reoutline(canvas, edit.id, edit.outline);
+			says = `made box ${said(box.name)} a ${(outlineOf(edit.outline)?.name ?? edit.outline).toLowerCase()}`;
+			break;
 		}
 
 		case "add-box": {
@@ -826,8 +998,14 @@ export const patchCanvas = (
 
 			boxes = [...boxes, id];
 
+			const size = layoutOf(text.source).sizes.get(edit.id);
+
 			if (at !== undefined) {
 				added.set(id, { x: at.x + 24, y: at.y + 24 });
+
+				if (size !== undefined) {
+					sizes.set(id, size);
+				}
 			}
 
 			says = `duplicated box ${said(box.name)}`;
@@ -850,6 +1028,12 @@ export const patchCanvas = (
 
 			deleteBox(canvas, edit.id);
 			boxes = boxes.filter((id) => id !== edit.id);
+			rekey = renumbered(
+				canvas,
+				new Set(
+					model.arrows.filter((each) => each.from === edit.id || each.to === edit.id).map(pairOf),
+				),
+			).rekey;
 			says = `deleted box ${said(box.name)}`;
 			break;
 		}
@@ -899,7 +1083,23 @@ export const patchCanvas = (
 
 			canvas.arrowEnd(edit.arrow.from);
 			canvas.arrowEnd(edit.arrow.to);
-			connect(canvas, { ...edit.arrow, nth });
+
+			// Architecture writes an edge's sides in its source; every other type, in the layout.
+			if (canvas.type === "architecture") {
+				const joins = edit.arrow.sides ?? edit.sides;
+
+				connect(
+					canvas,
+					joins === undefined ? { ...edit.arrow, nth } : { ...edit.arrow, sides: joins, nth },
+				);
+			} else {
+				connect(canvas, { ...edit.arrow, nth });
+
+				if (edit.sides !== undefined) {
+					sides.set(sidesKey({ ...edit.arrow, nth }), edit.sides);
+				}
+			}
+
 			says = `connected ${said(nameOf(model, edit.arrow.from))} to ${said(nameOf(model, edit.arrow.to))}`;
 			break;
 		}
@@ -915,6 +1115,19 @@ export const patchCanvas = (
 			}
 
 			reconnect(canvas, edit.arrow, edit.from, edit.to);
+
+			const keyed = renumbered(canvas, new Set([pairOf(arrow), pairOf(edit)]), {
+				ref: edit.arrow,
+				from: edit.from,
+				to: edit.to,
+			});
+
+			rekey = keyed.rekey;
+
+			if (edit.sides !== undefined && keyed.moved !== undefined && canvas.type !== "architecture") {
+				sides.set(keyed.moved, edit.sides);
+			}
+
 			says = `moved the arrow from ${said(nameOf(model, arrow.from))} to join ${said(nameOf(model, edit.from))} to ${said(nameOf(model, edit.to))}`;
 			break;
 		}
@@ -925,6 +1138,7 @@ export const patchCanvas = (
 			break;
 		case "delete-arrow":
 			deleteArrow(canvas, edit.arrow);
+			rekey = renumbered(canvas, new Set([pairOf(edit.arrow)])).rekey;
 			says = `deleted the arrow from ${said(nameOf(model, edit.arrow.from))} to ${said(nameOf(model, edit.arrow.to))}`;
 			break;
 		case "edit-lines":
@@ -934,7 +1148,7 @@ export const patchCanvas = (
 	}
 
 	restyleLinks(canvas);
-	placeEdits(text, boxes, drawn, added);
+	placeEdits(text, boxes, drawn, added, { sizes, sides, rekey });
 
 	return { says, move: false };
 };

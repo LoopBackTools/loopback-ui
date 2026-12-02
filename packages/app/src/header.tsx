@@ -79,14 +79,14 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
 }
 
 /**
- * The foot's two buttons: the person's, a 48-high bar in the full list and a 48 square on the rail
- * that shows on hover; and the workspace's, its picture or letter tile itself, the whole 48 square
- * with the person's picture's corners and no surface of its own, brightening on hover. Each keeps
- * the app's focus ring.
+ * The foot's two buttons, each led by a 48 square tile with the same corners: the workspace's, its
+ * picture or letter tile itself, with no surface of its own, brightening on hover; and the person's,
+ * their picture or initials the same tile, alone on the rail as the workspace's is, and in the full
+ * list at the start of a 48-high bar with their name, its corners the tile's. Each keeps the app's
+ * focus ring.
  */
 const FOOT = {
-	bar: "h-12 rounded-xl bg-(--loopback-row-on) hover:bg-kumo-tint",
-	rail: "size-12 justify-center rounded-xl hover:bg-(--loopback-row-hover)",
+	bar: "h-12 rounded-lg bg-(--loopback-row-on) hover:bg-kumo-tint",
 	tile: "size-12 rounded-lg hover:brightness-115",
 } as const;
 
@@ -214,8 +214,9 @@ const SQUARE =
 	"flex size-11 shrink-0 items-center justify-center rounded-[10px] text-kumo-default transition-colors hover:bg-(--loopback-row-hover)";
 
 /**
- * The trigger for the person's menu: their avatar and name across the foot of the list, or the
- * avatar alone on the rail. Kumo's menu hands it the props that open the menu.
+ * The trigger for the person's menu: their picture's tile and name across the foot of the list, or
+ * the tile alone on the rail, the workspace's size and shape. Kumo's menu hands it the props that
+ * open the menu.
  */
 const AccountTrigger = forwardRef<
 	HTMLButtonElement,
@@ -231,10 +232,12 @@ const AccountTrigger = forwardRef<
 		aria-label={name === undefined ? "Account" : `Account: ${name}`}
 		{...props}
 		className={`${
-			compact ? FOOT.rail : `${FOOT.bar} w-full gap-2.5 pr-3.5 pl-3`
-		} flex items-center text-kumo-default transition-colors ${className ?? ""}`}
+			compact
+				? `${FOOT.tile} transition-[filter]`
+				: `${FOOT.bar} w-full gap-3 pr-3.5 transition-colors`
+		} flex shrink-0 items-center text-kumo-default ${className ?? ""}`}
 	>
-		<Avatar name={name} picture={picture} size="tile" />
+		<Avatar name={name} picture={picture} size="foot" />
 		{compact ? null : (
 			<>
 				<span className="min-w-0 flex-1 truncate text-left text-[15px] leading-5 font-semibold">

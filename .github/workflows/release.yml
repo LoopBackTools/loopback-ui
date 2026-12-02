@@ -1,0 +1,250 @@
+name: Release
+
+# **Publishing is deliberate and can't happen by accident.** It runs only when a `v*` tag is pushed,
+# or when someone dispatches it by hand on one. A merge to `main` publishes nothing.
+#
+# Four jobs, each holding only what it needs. `verify` and `pack` run the repository's own code and
+# its dependencies, so they can write nothing. `publish` holds the identity npm trusts, in the `npm`
+# environment, and runs no code of the repository's: it publishes the tarballs `pack` made, as they
+# are. `release` holds the right to write the repository, to make its GitHub release.
+#
+# Every action is pinned to a commit, its tag beside it, so a moved tag changes nothing here.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # **The full gate, against the exact commit being published.** CI passing on a branch is not the
+  # same claim, as a tag can point anywhere.
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+
+  # **Packs the release where nothing can be written**, and hands the tarballs and their pin on.
+  # **Node is pinned to the patch:** a build of one commit on Linux with Node 24.23.0 is the same
+  # tarballs byte for byte, measured twice, so a lockfile written against them holds for what npm
+  # serves. Another Node's zlib may compress them differently: the pin would hold, the lockfiles
+  # wouldn't.
+  pack:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # **The tag names the version the packages carry.** A `v0.8.0` tag on a commit whose packages
+      # say another version would publish something the tag doesn't name.
+      - name: Refuse a tag that isn't the packages' version
+        run: |
+          for package in inbox app; do
+            version="$(node -p "require('./packages/$package/package.json').version")"
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::packages/$package is $version, and the tag is $GITHUB_REF_NAME."
+              exit 1
+            fi
+          done
+
+      # `pnpm pack:release` builds the inbox and the app and packs them, with the release's manifest
+      # (`release.json`) in the app's tarball. Its last line is the pin a deployment holds its
+      # install to (`checkReleases`): the version, the commit and the manifest's sha256, which no
+      # one can work out from the version alone. The manifest hashes each file the tarballs hold, so
+      # a build of the same commit anywhere gives the same pin: measured on macOS and in a Linux
+      # container, where the tarballs' bytes differ and the pin doesn't.
+      - name: Pack the release, and print its pin
+        run: |
+          pnpm pack:release | tee /tmp/pack.log
+          tail -n 1 /tmp/pack.log | sed 's/^ *//' > release/pin.txt
+          {
+            echo "### The release's pin"
+            echo
+            echo '```'
+            cat release/pin.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # **Publishes exactly what `pack` made**, with npm's trusted publishing: npm exchanges this job's
+  # identity, in the `npm` environment, for a short-lived publish credential, and signs the
+  # provenance that ties each tarball to this commit and workflow. No npm token is stored. It checks
+  # out nothing and installs nothing, so no code of the repository's or its dependencies' runs here.
+  publish:
+    needs: pack
+    # Only a version tag publishes, whatever the run was started on.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      # Node 24.23 bundles npm 11.21, past the 11.5.1 trusted publishing needs. No cache: nothing is
+      # installed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # **The pin is for this tag and this commit, and for every tarball.** Its manifest is the
+      # sha256 of the `release.json` the app's tarball carries, and that holds the sha256 of every
+      # file of each package: each tarball must hold exactly those files, with nothing added.
+      - name: Check the pin against the tag, the commit and every tarball
+        env:
+          PACKAGES: inbox app
+          CARRIER: app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pin="$(cat release/pin.txt)"
+          case "$pin" in
+            "{ version: \"$version\", commit: \"$GITHUB_SHA\", manifest: \""*) ;;
+            *) echo "::error::The pin isn't for $GITHUB_REF_NAME at $GITHUB_SHA: $pin"; exit 1 ;;
+          esac
+          for package in $PACKAGES; do
+            mkdir -p "unpacked/$package"
+            tar -xzf "release/loopbacktools-$package-$version.tgz" -C "unpacked/$package"
+          done
+          manifest="$(sha256sum "unpacked/$CARRIER/package/release.json" | cut -d' ' -f1)"
+          case "$pin" in
+            *"manifest: \"$manifest\" }") ;;
+            *) echo "::error::release.json hashes to $manifest, which isn't the pin's: $pin"; exit 1 ;;
+          esac
+          node --input-type=module <<'EOF'
+          import { createHash } from "node:crypto";
+          import { readFileSync, readdirSync } from "node:fs";
+          import { join } from "node:path";
+
+          const { CARRIER, PACKAGES } = process.env;
+          const release = JSON.parse(readFileSync(`unpacked/${CARRIER}/package/release.json`, "utf8"));
+          const wrong = [];
+
+          for (const folder of PACKAGES.split(" ")) {
+            const name = `@loopbacktools/${folder}`;
+            const listed = release.packages.find((each) => each.name === name)?.files;
+            const root = `unpacked/${folder}/package`;
+            const held = Object.fromEntries(
+              readdirSync(root, { recursive: true, withFileTypes: true })
+                .filter((entry) => entry.isFile())
+                .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
+                .filter((path) => !(folder === CARRIER && path === "release.json"))
+                .map((path) => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]),
+            );
+
+            if (listed === undefined) {
+              wrong.push(`${name} isn't in release.json`);
+              continue;
+            }
+
+            for (const path of new Set([...Object.keys(listed), ...Object.keys(held)])) {
+              if (listed[path] !== held[path]) {
+                wrong.push(`${name} ${path}: release.json says ${listed[path]}, the tarball holds ${held[path]}`);
+              }
+            }
+          }
+
+          if (wrong.length > 0) {
+            for (const line of wrong) console.log(`::error::${line}`);
+            process.exit(1);
+          }
+
+          console.log(`Every file of ${PACKAGES} is as release.json says.`);
+          EOF
+
+      # The inbox first, then the app, which depends on it. **A re-run finishes a partial publish**: a
+      # version npm already holds is skipped, but only when npm holds these very bytes, and a version
+      # npm holds as anything else fails the run. Each tarball is named from `./`: npm reads
+      # `release/<file>.tgz` as a GitHub repository, `release`'s.
+      - name: Publish the inbox and the app
+        env:
+          PACKAGES: inbox app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for package in $PACKAGES; do
+            tarball="./release/loopbacktools-$package-$version.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            held="$(npm view "@loopbacktools/$package@$version" dist.integrity 2>/dev/null || true)"
+            if [ "$held" = "$integrity" ]; then
+              echo "@loopbacktools/$package@$version is already published, as these bytes: skipped."
+            elif [ -n "$held" ]; then
+              echo "::error::npm holds @loopbacktools/$package@$version as $held, and this run packed $integrity."
+              exit 1
+            else
+              npm publish "$tarball" --access public --provenance
+            fi
+            echo "- \`@loopbacktools/$package@$version\`: \`$integrity\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  # **A tag is not a release.** The notes are the changelog's section for the version, taken as it
+  # is, and the pin, where a deployment's maintainer reads it to repoint.
+  release:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="## [$version]" 'index($0,v)==1{f=1;next} f&&/^## \[/{exit} f' CHANGELOG.md > /tmp/notes.md
+          # Fails rather than publishing an empty release.
+          test -s /tmp/notes.md
+          {
+            echo
+            echo "## Pin"
+            echo
+            echo "A deployment holds its install of this release to this pin (\`checkReleases\`):"
+            echo
+            echo '```'
+            cat release/pin.txt
+            echo '```'
+          } >> /tmp/notes.md
+          # Idempotent: a run that failed is run again against a tag that already exists.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file /tmp/notes.md

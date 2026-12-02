@@ -12,6 +12,8 @@ import type {
 	Connection,
 	EdgeChangeset,
 	EdgeMouseHandler,
+	FinalConnectionState,
+	HandleType,
 	NodeChangeset,
 	NodeMouseHandler,
 	OnMove,
@@ -45,7 +47,8 @@ import { PinsProvider } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
 import type { CanvasModel, Side } from "../model.ts";
 import { groupId, newBoxId } from "../patch.ts";
-import { movePositions } from "../positions.ts";
+import { layoutOf, movePositions, sidesKey } from "../positions.ts";
+import type { Joins } from "../positions.ts";
 import { CanvasPresence, SeenContext, useStageActs, useWho } from "../presence.tsx";
 import type { Seen } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
@@ -74,10 +77,20 @@ import {
 	spoken,
 } from "./edits.ts";
 import type { Field, Made, Marks, Step, Values } from "./edits.ts";
-import { flowOf, gripOf, idOfPart, positionsOf } from "./flow.ts";
+import {
+	absoluteOf,
+	COVER,
+	drawnLine,
+	flowOf,
+	handlesOf,
+	idOfPart,
+	positionsOf,
+	SIDES,
+} from "./flow.ts";
 import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
 import { directionOf, isTyping, partKey } from "./keys.ts";
 import { boxNode, extentOf, groupNode, place } from "./layout.ts";
+import { OFFERED } from "./outlines.ts";
 import type { Placed, Rect, Size } from "./layout.ts";
 import { EditingContext } from "./toolbar.tsx";
 import type { Editing, PartActions } from "./toolbar.tsx";
@@ -125,6 +138,45 @@ export const fitted = (bounds: Rect, stage: Size, insets: Insets): Viewport => {
 };
 
 /**
+ * The least zoom the first view opens at (design §9): a box's 15px name is read at it. A diagram
+ * that fits the room at a readable zoom is fitted, as Fit fits it; one that doesn't opens at this,
+ * its start in view: a chart laid out sideways from its left, one laid out downwards from its top,
+ * centred the other way. Fit (⇧1) still fits the whole of it, as far down as `LEAST`.
+ */
+export const READABLE = 0.7;
+
+export const firstView = (
+	bounds: Rect,
+	stage: Size,
+	insets: Insets,
+	direction: CanvasModel["direction"],
+): Viewport => {
+	const view = fitted(bounds, stage, insets);
+
+	if (view.zoom >= READABLE || stage.width <= 0 || stage.height <= 0) {
+		return view;
+	}
+
+	const zoom = READABLE;
+	const width = stage.width - insets.left - insets.right;
+	const height = stage.height - insets.top - insets.bottom;
+
+	const across = (room: number, from: number, size: number) =>
+		(room - size * zoom) / 2 - from * zoom;
+
+	const sideways = direction === "LR" || direction === "RL";
+	const wide = bounds.width * zoom > width;
+	const tall = bounds.height * zoom > height;
+
+	return {
+		x: insets.left + (wide && sideways ? -bounds.x * zoom : across(width, bounds.x, bounds.width)),
+		y:
+			insets.top + (tall && !sideways ? -bounds.y * zoom : across(height, bounds.y, bounds.height)),
+		zoom,
+	};
+};
+
+/**
  * What a screen reader is told a box or an arrow takes: React Flow's own words offer Delete, which a
  * read-only canvas doesn't. While the person may edit, what each key does to it (spec §7.8).
  */
@@ -144,6 +196,15 @@ const EDITING_WORDS = {
 	"node.a11yDescription.keyboardDisabled": EDITS_BOX,
 	"edge.a11yDescription.default": "Press Enter to edit its label, or Delete to delete it.",
 };
+
+/** How near a dot a line being drawn snaps to it (design §2). */
+const SNAP = 30;
+
+/** How near one of its own dots a line must be let go to be drawn back to its own box. */
+const ON_DOT = 8;
+
+/** How near a line's end a press takes the end, to drag it to another dot (design §4). */
+const RECONNECT = 14;
 
 /** Adding to the selection: ⌘ or Ctrl, or Shift, as design tools have it. */
 const ADDING = ["Meta", "Control", "Shift"];
@@ -175,14 +236,20 @@ export const flowProps = (
 		nodesDraggable: editable && tool === "select",
 		nodesConnectable: editable && (tool === "select" || tool === "connect"),
 		connectOnClick: false,
-		isValidConnection: (connection) => connection.source !== connection.target,
-		edgesReconnectable: false,
+		connectionRadius: SNAP,
+		isValidConnection: (connection) =>
+			connection.targetHandle !== COVER &&
+			(connection.source !== connection.target ||
+				(connection.sourceHandle !== connection.targetHandle && connection.sourceHandle !== COVER)),
+		edgesReconnectable: editable,
+		reconnectRadius: RECONNECT,
 		elementsSelectable: true,
 		deleteKeyCode: null,
 		multiSelectionKeyCode: ADDING,
 		minZoom: LEAST,
 		maxZoom: MOST,
-		elevateEdgesOnSelect: true,
+		elevateEdgesOnSelect: false,
+		zIndexMode: "manual",
 		zoomOnDoubleClick: false,
 		nodeDragThreshold: coarse ? 8 : 3,
 		paneDragThreshold: coarse ? 8 : 1,
@@ -229,6 +296,8 @@ interface Laid {
 	readonly map: StatementMap | undefined;
 	readonly placed: Placed;
 	readonly marks: Marks;
+	/** What the layout block keeps beyond where each box is: box sizes, and each line's sides. */
+	readonly layout: ReturnType<typeof layoutOf>;
 }
 
 /** A source's canvas model, or undefined for one Mermaid refuses or that is drawn otherwise. */
@@ -268,15 +337,18 @@ const useLaid = (
 
 			const was = sent === undefined || sent === source ? model : await canvasOf(sent);
 
+			const layout = layoutOf(source);
+
 			return {
 				source,
 				model,
+				layout,
 				// Whose each mark is, by the statements of what it marks.
 				map:
 					sent === undefined || sent === source
 						? undefined
 						: await statementMap(source, model.type),
-				placed: await place(model, diagramPositions(source)),
+				placed: await place(model, diagramPositions(source), layout.sizes),
 				marks: sent === undefined ? marksOf(undefined, model) : marksOf(was, model),
 			};
 		};
@@ -358,6 +430,8 @@ export interface CanvasProps {
 	readonly onPin?: (id: string) => void;
 	/** Whether the editor opens as a sheet, a phone's, rather than a popover. */
 	readonly phone?: boolean;
+	/** The outline Add a box adds a box in, by its short name: the rail's choice, for a flowchart. */
+	readonly outline?: string | undefined;
 	/**
 	 * What the person's view of the diagram is kept under while the page is open: a canvas drawn again
 	 * under the same name, as a new turn of the thread draws it, opens where they left it, not at the
@@ -443,10 +517,28 @@ interface Moves {
 
 const STILL: Moves = { on: undefined, at: NO_MOVES };
 
+/**
+ * What the person has just done that the drawing shows at once (design §12), on the placing they did
+ * it on, until the source with it in is read and placed: the lines they drew, the parts they deleted
+ * (by React Flow id), and the boxes they resized, at their new size and place.
+ */
+interface Shown {
+	readonly on: unknown;
+	readonly drawn: ReadonlyArray<ArrowEdge>;
+	readonly gone: ReadonlySet<string>;
+	readonly sized: ReadonlyMap<string, Rect>;
+}
+
+const NOTHING_SHOWN: Shown = { on: undefined, drawn: [], gone: new Set(), sized: new Map() };
+
 const NO_PEER_MOVES: ReadonlyMap<string, XYPosition> = new Map();
 
-/** How a box another person moves follows their pointer between its frames, which come at the room's rate. */
-const PEER_MOVE = "transform 100ms linear";
+/**
+ * How a box another person moves follows their pointer between its frames (design §13): over one
+ * frame's interval at the room's rate, so it glides from frame to frame without stopping or lagging.
+ */
+const peerMove = (rate: number): string =>
+	`transform ${Math.round(1000 / Math.max(rate, 1))}ms linear`;
 
 /**
  * How far each box another person is moving is from where the source drawn puts it: by their
@@ -493,11 +585,46 @@ const MOVING = "The diagram kept changing: try that again.";
 const boxOf = (node: string): string | undefined =>
 	node.startsWith("box:") ? node.slice("box:".length) : undefined;
 
-const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
+/** What a line may join, from its React Flow node's id: a box's id or a group's (Mermaid joins both). */
+const endOf = (node: string): string | undefined =>
+	boxOf(node) ?? (node.startsWith("group:") ? node.slice("group:".length) : undefined);
 
-/** The side a ring or a grip is on, by its handle's id, or undefined for the handle that covers a box. */
+/** The side a dot is on, by its handle's id, or undefined for the handle that covers a box. */
 const sideOf = (handle: string | null | undefined): Side | undefined =>
-	SIDES.find((side) => side === handle || gripOf(side) === handle);
+	SIDES.find((side) => side === handle);
+
+/** The side of `rect` whose middle is nearest `at`: the dot a line dropped on a box's body joins. */
+const nearestSide = (rect: Rect, at: XYPosition): Side => {
+	const middles: ReadonlyArray<readonly [Side, number, number]> = [
+		["L", rect.x, rect.y + rect.height / 2],
+		["R", rect.x + rect.width, rect.y + rect.height / 2],
+		["T", rect.x + rect.width / 2, rect.y],
+		["B", rect.x + rect.width / 2, rect.y + rect.height],
+	];
+
+	let best: readonly [Side, number] = ["L", Number.POSITIVE_INFINITY];
+
+	for (const [side, x, y] of middles) {
+		const distance = Math.hypot(x - at.x, y - at.y);
+
+		if (distance < best[1]) {
+			best = [side, distance];
+		}
+	}
+
+	return best[0];
+};
+
+/** Where a pointer or a finger let go, on the page. */
+const releasedAt = (event: MouseEvent | TouchEvent): { x: number; y: number } | undefined => {
+	if ("changedTouches" in event) {
+		const touch = event.changedTouches[0];
+
+		return touch === undefined ? undefined : { x: touch.clientX, y: touch.clientY };
+	}
+
+	return { x: event.clientX, y: event.clientY };
+};
 
 /** The sides two boxes face each other by: across their gap, the wider one where there are two. */
 const facing = (from: Rect, to: Rect): { readonly from: Side; readonly to: Side } => {
@@ -618,6 +745,7 @@ function Flow({
 	onComment,
 	phone = false,
 	keep,
+	outline,
 }: CanvasProps) {
 	const laid = useLaid(source, sent, keep);
 	const who = useWho();
@@ -677,9 +805,17 @@ function Flow({
 	// The first view, once the diagram is first placed, in the room the stage has then.
 	useLayoutEffect(() => {
 		if (first === undefined && laid !== undefined) {
-			setFirst(fitted(extentOf(laid.placed), stage, insetsNow.current));
+			setFirst(firstView(extentOf(laid.placed), stage, insetsNow.current, laid.model.direction));
 		}
 	}, [first, laid, stage]);
+
+	// React Flow tells `onMove` of moves only, never of the view it opens at: the rail hears it here
+	// (it read 100% while the view was at 40%).
+	useEffect(() => {
+		if (first !== undefined) {
+			onZoomed(first.zoom);
+		}
+	}, [first, onZoomed]);
 
 	/**
 	 * Fits everything drawn, the frames and the starts and ends with the boxes (`fitted`), at once:
@@ -722,7 +858,7 @@ function Flow({
 		: tool === "connect"
 			? "anywhere"
 			: tool === "select"
-				? "grips"
+				? "dots"
 				: undefined;
 
 	// Each mark in the colour of who made the last change to what it marks.
@@ -741,7 +877,10 @@ function Flow({
 	);
 
 	const base = useMemo(
-		() => (laid === undefined ? undefined : flowOf(laid.model, laid.placed, selected, { marks })),
+		() =>
+			laid === undefined
+				? undefined
+				: flowOf(laid.model, laid.placed, selected, { marks, sides: laid.layout.sides }),
 		[laid, selected, marks],
 	);
 
@@ -754,32 +893,102 @@ function Flow({
 		[seen, laid],
 	);
 
+	const [instantState, setInstant] = useState<Shown>(NOTHING_SHOWN);
+	const instant = instantState.on === laid ? instantState : NOTHING_SHOWN;
+
+	/** Shows what the person just did at once, on what is placed now, with what was shown already. */
+	const show = useCallback(
+		(what: {
+			readonly drawn?: ReadonlyArray<ArrowEdge>;
+			readonly gone?: Iterable<string>;
+			readonly sized?: ReadonlyMap<string, Rect>;
+		}) => {
+			setInstant((was) => {
+				const now = was.on === laidNow.current ? was : { ...NOTHING_SHOWN, on: laidNow.current };
+
+				return {
+					on: now.on,
+					drawn: [...now.drawn, ...(what.drawn ?? [])],
+					gone: new Set([...now.gone, ...(what.gone ?? [])]),
+					sized: new Map([...now.sized, ...(what.sized ?? [])]),
+				};
+			});
+		},
+		[],
+	);
+
+	/** Stops showing what an edit the patch refused would have done. */
+	const unshow = useCallback(() => setInstant(NOTHING_SHOWN), []);
+
 	const drawn = useMemo((): Drawn | undefined => {
-		if (base === undefined || (moving.size === 0 && peers.size === 0)) {
+		if (
+			base === undefined ||
+			(moving.size === 0 &&
+				peers.size === 0 &&
+				instant.drawn.length === 0 &&
+				instant.gone.size === 0 &&
+				instant.sized.size === 0)
+		) {
 			return base;
 		}
 
+		const byId = new Map(base.nodes.map((node) => [node.id, node]));
+
 		return {
 			...base,
-			nodes: base.nodes.map((node) => {
+			edges: [
+				...base.edges.filter(
+					(edge) =>
+						!instant.gone.has(edge.id) &&
+						!instant.gone.has(edge.source) &&
+						!instant.gone.has(edge.target),
+				),
+				...instant.drawn,
+			],
+			nodes: base.nodes.flatMap((node): Array<CanvasNode> => {
+				if (instant.gone.has(node.id)) {
+					return [];
+				}
+
+				const sized = instant.sized.get(node.id);
+
+				if (sized !== undefined) {
+					// The rect is on the canvas; React Flow places a node in its group relative to the group.
+					const parent = node.parentId === undefined ? undefined : byId.get(node.parentId);
+					const offset = parent === undefined ? { x: 0, y: 0 } : absoluteOf(base.nodes, parent);
+
+					return [
+						{
+							...node,
+							position: { x: sized.x - offset.x, y: sized.y - offset.y },
+							width: sized.width,
+							height: sized.height,
+							measured: { width: sized.width, height: sized.height },
+							handles: handlesOf(sized.width, sized.height),
+						},
+					];
+				}
+
 				const at = moving.get(node.id);
 
 				if (at !== undefined) {
-					return { ...node, position: at };
+					return [{ ...node, position: at }];
 				}
 
 				const by = peers.get(node.id);
 
-				return by === undefined
-					? node
-					: {
-							...node,
-							position: { x: node.position.x + by.x, y: node.position.y + by.y },
-							style: { ...node.style, transition: PEER_MOVE },
-						};
+				return [
+					by === undefined
+						? node
+						: {
+								...node,
+								position: { x: node.position.x + by.x, y: node.position.y + by.y },
+								style: { ...node.style, transition: peerMove(seen.rate) },
+							},
+				];
 			}),
 		};
-	}, [base, moving, peers]);
+	}, [base, moving, peers, instant, seen.rate]);
 
 	// What is selected as React Flow last said it, by its ids: a click selects a node and clears
 	// the edges at once, in two calls before the next draw.
@@ -939,11 +1148,41 @@ function Flow({
 				}
 			}
 
-			steps.push(({ model }) => ({ kind: "move-boxes", model, moved }));
+			// Each line of a moved box keeps the dots it is drawn on now (design §3): the layout block keeps
+			// them, so nothing flips once the box is dropped.
+			const sides = new Map<string, Joins>();
+
+			for (const edge of baseNow.current?.edges ?? []) {
+				const part = edge.data?.part;
+				const from = sideOf(edge.sourceHandle);
+				const to = sideOf(edge.targetHandle);
+
+				const touches = [edge.source, edge.target].some((node) => {
+					const id = endOf(node);
+
+					return id !== undefined && moved.has(id);
+				});
+
+				if (
+					touches &&
+					part !== undefined &&
+					part.kind === "arrow" &&
+					from !== undefined &&
+					to !== undefined
+				) {
+					sides.set(sidesKey(part), { from, to });
+				}
+			}
+
+			steps.push(({ model }) => ({ kind: "move-boxes", model, moved, sides }));
 
 			// A move alone is made again on a newer source where someone else's edit to its lines came first.
 			const remake = (newer: string) => [...movePositions(newer, moved, at)];
-			const made = await run(steps, steps.length === 1 ? { drawn: at, remake } : { drawn: at });
+
+			const made = await run(
+				steps,
+				steps.length === 1 && sides.size === 0 ? { drawn: at, remake } : { drawn: at },
+			);
 
 			if ("refused" in made) {
 				// The box goes back, and the notice line says why, in the patch's words.
@@ -1014,7 +1253,12 @@ function Flow({
 						return {
 							kind: "add-box",
 							model,
-							box: newBox(model, { name, second: values.second?.trim() }, editing.group),
+							box: newBox(
+								model,
+								{ name, second: values.second?.trim() },
+								editing.group,
+								OFFERED.find((each) => each.id === outline),
+							),
 							at: editing.at,
 						};
 					},
@@ -1096,35 +1340,102 @@ function Flow({
 
 			onTool?.("select");
 		},
-		[open, run, close, onSelect, onTool],
+		[open, run, close, onSelect, onTool, outline],
 	);
 
 	/**
-	 * Joins two boxes with the type's plain arrow: from the side of the grip used, or the side facing
-	 * the other box where none was, to the side of `to` that faces `from`.
+	 * Joins two parts, boxes or groups, with the type's plain line, on the dots given, or for a side
+	 * not given (by keys), the one facing the other part. The line shows at once (design §12) and the
+	 * layout block keeps its dots (design §3).
 	 */
 	const join = useCallback(
-		async (from: string, to: string, side?: Side) => {
+		async (
+			from: string,
+			to: string,
+			given: { readonly from?: Side | undefined; readonly to?: Side | undefined } = {},
+		) => {
 			const now = laidNow.current;
-			const a = now?.placed.boxes.get(from);
-			const b = now?.placed.boxes.get(to);
+			const rectOf = (id: string) => now?.placed.boxes.get(id) ?? now?.placed.groups.get(id);
+			const a = rectOf(from);
+			const b = rectOf(to);
 
 			if (now === undefined || a === undefined || b === undefined) {
 				return;
 			}
 
 			const faced = facing(a, b);
-			const joins = { from: side ?? faced.from, to: faced.to };
+			const joins: Joins = { from: given.from ?? faced.from, to: given.to ?? faced.to };
+			const nodeOf = (id: string) => (now.placed.boxes.has(id) ? boxNode(id) : groupNode(id));
 
-			await run([
+			show({ drawn: [drawnLine(nodeOf(from), nodeOf(to), joins)] });
+
+			const made = await run([
 				({ model }) => ({
 					kind: "connect",
 					model,
 					arrow: plainArrow(model.type, from, to, joins),
+					sides: joins,
 				}),
 			]);
+
+			if ("refused" in made) {
+				unshow();
+			}
 		},
-		[run],
+		[run, show, unshow],
+	);
+
+	/**
+	 * Deletes every part named, as one step of the history (design §11): the lines first, the later of
+	 * two between one pair first so the earlier keeps its place, then the groups, then the boxes. All
+	 * of it goes from the drawing at once.
+	 */
+	const removeAll = useCallback(
+		(parts: ReadonlyArray<Part>) => {
+			const now = laidNow.current;
+
+			if (now === undefined || parts.length === 0) {
+				return;
+			}
+
+			const arrows = parts
+				.flatMap((part) => (part.kind === "arrow" ? [part] : []))
+				.toSorted((a, b) => b.nth - a.nth);
+
+			const groups = parts.flatMap((part) => (part.kind === "group" ? [part.id] : []));
+			const boxes = parts.flatMap((part) => (part.kind === "box" ? [part.id] : []));
+
+			const steps: Array<Step> = [
+				...arrows.map((arrow): Step => ({ model }) => ({
+					kind: "delete-arrow",
+					model,
+					arrow: { from: arrow.from, to: arrow.to, nth: arrow.nth },
+				})),
+				...groups.flatMap((id) => deleteGroupSteps(now.model, id)),
+				...boxes.map((id): Step => ({ model }) => ({ kind: "delete-box", model, id })),
+			];
+
+			show({ gone: parts.flatMap((part) => idOfPart(part) ?? []) });
+
+			void run(steps).then((done) => {
+				if ("refused" in done) {
+					unshow();
+				} else {
+					onSelect([]);
+				}
+			});
+		},
+		[run, show, unshow, onSelect],
+	);
+
+	/** What Delete deletes from a part: everything selected, where the part is among it, else the part. */
+	const deleting = useCallback(
+		(part: Part): ReadonlyArray<Part> => {
+			const key = idOfPart(part);
+
+			return selected.some((each) => idOfPart(each) === key) ? selected : [part];
+		},
+		[selected],
 	);
 
 	const actions = useMemo((): PartActions | undefined => {
@@ -1163,35 +1474,54 @@ function Flow({
 					});
 				}
 			},
-			remove: (part) => {
+			remove: (part) => removeAll(deleting(part)),
+			resize: (part, rect, done) => {
 				const now = laidNow.current;
+				const id = idOfPart(part);
 
-				const steps: Array<Step> =
-					part.kind === "box"
-						? [({ model }) => ({ kind: "delete-box", model, id: part.id })]
-						: part.kind === "arrow"
-							? [
-									({ model }) => ({
-										kind: "delete-arrow",
-										model,
-										arrow: { from: part.from, to: part.to, nth: part.nth },
-									}),
-								]
-							: part.kind === "group" && now !== undefined
-								? deleteGroupSteps(now.model, part.id)
-								: [];
+				const node =
+					id === undefined ? undefined : baseNow.current?.nodes.find((each) => each.id === id);
 
-				if (steps.length > 0) {
-					void run(steps).then((done) => {
-						if (!("refused" in done)) {
-							onSelect([]);
-						}
-					});
+				if (now === undefined || part.kind !== "box" || id === undefined || node === undefined) {
+					return;
 				}
+
+				// React Flow gives a box's place in its group; the layout block keeps it on the canvas.
+				const nodes = baseNow.current?.nodes ?? [];
+				const parent = nodes.find((each) => each.id === node.parentId);
+				const offset = parent === undefined ? { x: 0, y: 0 } : absoluteOf(nodes, parent);
+
+				const sized: Rect = {
+					x: Math.round(rect.x + offset.x),
+					y: Math.round(rect.y + offset.y),
+					width: Math.round(rect.width),
+					height: Math.round(rect.height),
+				};
+
+				show({ sized: new Map([[id, sized]]) });
+
+				if (!done) {
+					return;
+				}
+
+				void run([
+					({ model }) => ({
+						kind: "resize-box",
+						model,
+						id: part.id,
+						at: { x: sized.x, y: sized.y },
+						size: { width: sized.width, height: sized.height },
+					}),
+				]).then((made) => {
+					if ("refused" in made) {
+						unshow();
+						acts.notify(made.refused);
+					}
+				});
 			},
 			comment: onComment,
 		};
-	}, [editable, run, onSelect, onComment]);
+	}, [editable, run, onSelect, onComment, removeAll, deleting, show, unshow, acts]);
 
 	useImperativeHandle(
 		controls,
@@ -1320,6 +1650,9 @@ function Flow({
 		[choose],
 	);
 
+	/** Where the pointer last was on the page, for a line let go back on its own box. */
+	const pointerNow = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined);
+
 	// Whether a box or a frame is being dragged: the room hears the pointer as dragging meanwhile.
 	const dragging = useRef(false);
 
@@ -1337,20 +1670,211 @@ function Flow({
 
 	const onConnect = useCallback(
 		(connection: Connection) => {
-			const from = boxOf(connection.source);
-			const to = boxOf(connection.target);
+			const from = endOf(connection.source);
+			const to = endOf(connection.target);
+			const sides = { from: sideOf(connection.sourceHandle), to: sideOf(connection.targetHandle) };
 
-			if (from === undefined || to === undefined || from === to) {
+			if (from === undefined || to === undefined) {
 				return;
 			}
 
-			void join(from, to, sideOf(connection.sourceHandle));
+			// A line back to its own box is drawn only when let go on one of its dots, never by the snap
+			// reaching another dot of the box a short drag never left.
+			if (from === to) {
+				const internal = flow.getInternalNode(connection.target);
+				const at = pointerNow.current;
+
+				if (internal === undefined || at === undefined || sides.to === undefined) {
+					return;
+				}
+
+				const { x, y } = internal.internals.positionAbsolute;
+				const { width = 0, height = 0 } = internal.measured;
+
+				const dot = {
+					L: { x, y: y + height / 2 },
+					R: { x: x + width, y: y + height / 2 },
+					T: { x: x + width / 2, y },
+					B: { x: x + width / 2, y: y + height },
+				}[sides.to];
+
+				const screen = flow.flowToScreenPosition(dot);
+
+				if (Math.hypot(screen.x - at.x, screen.y - at.y) > ON_DOT) {
+					return;
+				}
+			}
+
+			void join(from, to, sides);
 
 			if (tool === "connect") {
 				onTool?.("select");
 			}
 		},
-		[join, tool, onTool],
+		[flow, join, tool, onTool],
+	);
+
+	/**
+	 * A line let go on a box's or a group's body, out of reach of its dots (design §2): it joins the
+	 * dot of that side nearest the pointer. Let go on the box it came from, or on nothing, it is no line.
+	 */
+	/** Whether a line's end is being dragged to another dot: no new line is drawn meanwhile. */
+	const reconnecting = useRef(false);
+
+	/** The node a pointer let go over, and the side of it whose dot is nearest the pointer. */
+	const droppedOn = useCallback(
+		(
+			event: MouseEvent | TouchEvent,
+		): { readonly node: string; readonly side: Side } | undefined => {
+			const at = releasedAt(event);
+
+			const element =
+				at === undefined
+					? undefined
+					: document.elementFromPoint(at.x, at.y)?.closest(".react-flow__node");
+
+			const node = element?.getAttribute("data-id") ?? undefined;
+			const internal = node === undefined ? undefined : flow.getInternalNode(node);
+
+			if (at === undefined || node === undefined || internal === undefined) {
+				return undefined;
+			}
+
+			const rect: Rect = {
+				...internal.internals.positionAbsolute,
+				width: internal.measured.width ?? 0,
+				height: internal.measured.height ?? 0,
+			};
+
+			return { node, side: nearestSide(rect, flow.screenToFlowPosition(at)) };
+		},
+		[flow],
+	);
+
+	const onConnectEnd = useCallback(
+		(event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+			const fromNode = state.fromNode?.id;
+
+			if (state.isValid === true || fromNode === undefined || reconnecting.current) {
+				return;
+			}
+
+			const dropped = droppedOn(event);
+			const from = endOf(fromNode);
+			const to = dropped === undefined ? undefined : endOf(dropped.node);
+
+			if (
+				dropped === undefined ||
+				from === undefined ||
+				to === undefined ||
+				dropped.node === fromNode
+			) {
+				return;
+			}
+
+			const side = sideOf(state.fromHandle?.id);
+
+			void join(from, to, { from: side, to: dropped.side });
+
+			if (tool === "connect") {
+				onTool?.("select");
+			}
+		},
+		[droppedOn, join, tool, onTool],
+	);
+
+	/**
+	 * A line's end dragged to another dot (design §4): the line leaves its statement and joins its new
+	 * ends, on the dots it was dropped on, at once.
+	 */
+	const onReconnect = useCallback(
+		(old: ArrowEdge, connection: Connection) => {
+			const part = old.data?.part;
+			const from = endOf(connection.source);
+			const to = endOf(connection.target);
+			const fromSide = sideOf(connection.sourceHandle);
+			const toSide = sideOf(connection.targetHandle);
+
+			if (
+				part === undefined ||
+				part.kind !== "arrow" ||
+				from === undefined ||
+				to === undefined ||
+				fromSide === undefined ||
+				toSide === undefined
+			) {
+				return;
+			}
+
+			const sides: Joins = { from: fromSide, to: toSide };
+
+			show({ gone: [old.id], drawn: [drawnLine(connection.source, connection.target, sides)] });
+
+			void run([
+				({ model }) => ({
+					kind: "reconnect",
+					model,
+					arrow: { from: part.from, to: part.to, nth: part.nth },
+					from,
+					to,
+					sides,
+				}),
+			]).then((made) => {
+				if ("refused" in made) {
+					unshow();
+					acts.notify(made.refused);
+				}
+			});
+		},
+		[run, show, unshow, acts],
+	);
+
+	const onReconnectStart = useCallback(() => {
+		reconnecting.current = true;
+	}, []);
+
+	/**
+	 * A line's end let go on a box's or a group's body, out of reach of its dots: it joins the dot of
+	 * that side nearest the pointer, as a new line does (design §2, §4). Let go on nothing, the line
+	 * stays as it was.
+	 */
+	const onReconnectEnd = useCallback(
+		(
+			event: MouseEvent | TouchEvent,
+			edge: ArrowEdge,
+			held: HandleType,
+			state: FinalConnectionState,
+		) => {
+			// React Flow may tell `onConnectEnd` of the same gesture after this: it is still a reconnection then.
+			setTimeout(() => {
+				reconnecting.current = false;
+			}, 0);
+
+			const dropped = state.isValid === true ? undefined : droppedOn(event);
+
+			if (dropped === undefined) {
+				return;
+			}
+
+			// React Flow names the end the line is held by, the one not dragged.
+			onReconnect(
+				edge,
+				held === "source"
+					? {
+							source: edge.source,
+							sourceHandle: edge.sourceHandle ?? null,
+							target: dropped.node,
+							targetHandle: dropped.side,
+						}
+					: {
+							source: dropped.node,
+							sourceHandle: dropped.side,
+							target: edge.target,
+							targetHandle: edge.targetHandle ?? null,
+						},
+			);
+		},
+		[droppedOn, onReconnect],
 	);
 
 	/** With Text, a click on a box, a frame or an arrow edits its words; a double click does with any tool. */
@@ -1419,6 +1943,7 @@ function Flow({
 	};
 
 	const onPointerMoveCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		pointerNow.current = { x: event.clientX, y: event.clientY };
 		// Where the person points, in canvas pixels, which any pan and zoom of another's agree on.
 		const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
 		acts.point(dragging.current ? { x: at.x, y: at.y, dragging: true } : { x: at.x, y: at.y });
@@ -1510,6 +2035,15 @@ function Flow({
 		const key = partKey(event.nativeEvent);
 		const now = laidNow.current;
 
+		// Delete with the keyboard on the stage, not on a part: what is selected goes (design §11).
+		if (id === undefined && key?.kind === "delete" && editable && selected.length > 0) {
+			event.preventDefault();
+			event.stopPropagation();
+			removeAll(selected);
+
+			return;
+		}
+
 		if (id === undefined || key === undefined || now === undefined) {
 			return;
 		}
@@ -1572,7 +2106,7 @@ function Flow({
 				break;
 			case "delete":
 				stop();
-				actions?.remove(part);
+				removeAll(deleting(part));
 				break;
 			case "duplicate":
 				stop();
@@ -1818,6 +2352,10 @@ function Flow({
 						onNodeDragStart={onNodeDragStart}
 						onNodeDragStop={onNodeDragStop}
 						onConnect={onConnect}
+						onConnectEnd={onConnectEnd}
+						onReconnect={onReconnect}
+						onReconnectStart={onReconnectStart}
+						onReconnectEnd={onReconnectEnd}
 						onNodeClick={onNodeClick}
 						onNodeDoubleClick={onNodeDoubleClick}
 						onEdgeClick={onEdgeClick}

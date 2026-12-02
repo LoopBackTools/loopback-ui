@@ -31,7 +31,13 @@ import {
 	WidgetType,
 } from "@codemirror/view";
 import type { BlockInfo, DecorationSet } from "@codemirror/view";
-import { MAX_ASK_BYTES, MAX_EDIT_INSERT_BYTES } from "@loopbacktools/client";
+import {
+	diagramPositionsLines,
+	isDiagramPositionLine,
+	isDiagramSidesLine,
+	MAX_ASK_BYTES,
+	MAX_EDIT_INSERT_BYTES,
+} from "@loopbacktools/client";
 import { X } from "@phosphor-icons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isNumber, isString } from "../guards.ts";
@@ -40,7 +46,7 @@ import { personTone } from "../people.tsx";
 import { codePoint, markedText, UNSEEN } from "../unseen.tsx";
 import { parsed } from "./mermaid.ts";
 import type { LinePin } from "./pins.tsx";
-import { cut, partsAt, statementMap, statementsOf } from "./statements.ts";
+import { partsAt, statementMap, statementsOf } from "./statements.ts";
 import type { Part, StatementMap } from "./statements.ts";
 import { changesBetween } from "./working.ts";
 import type { Author, WorkingDocument } from "./working.ts";
@@ -317,29 +323,49 @@ interface Positions {
 	readonly count: number;
 }
 
-/** Where the front matter's `positions` block is, from its `positions:` line to its last box. */
-const positionsIn = (doc: Text): Positions | undefined => {
-	const lines = cut(doc.toString(), "source").filter((each) => each.kind === "position");
-	const [first] = lines;
-	const last = lines.at(-1);
+/**
+ * How a box's line starts where its id is written as an id is: as it is, or quoted with no blank and
+ * no escape in it. The contract reads any quoted words as an id; the panel folds none that could be a
+ * sentence, which only ever shows more.
+ */
+const PLAIN_ID = /^ {2}(?:[A-Za-z0-9_-]+|"[^\s"\\]+"):/;
 
-	if (first === undefined || last === undefined) {
+/**
+ * Where the front matter's `positions` block is, from its `positions:` line to its last line, and how
+ * many boxes it places: the block the contract takes out of what the agent reads, where the contract
+ * says it is, and only while every line in it is a box's or a line's sides in a form the inbox
+ * writes. A block holding anything else isn't folded at all, so nothing the agent reads sits behind
+ * the chip.
+ */
+const positionsIn = (doc: Text): Positions | undefined => {
+	const block = diagramPositionsLines(doc.toString());
+
+	if (block === undefined) {
 		return undefined;
 	}
 
-	for (let number = first.line - 1; number >= 1; number -= 1) {
-		const line = doc.line(number);
+	let last = block.head;
+	let boxes = 0;
 
-		if (/^positions[ \t]*:/.test(line.text)) {
-			return { from: line.from, to: doc.line(last.endLine).to, count: lines.length };
+	for (let number = block.head + 1; number < block.stop; number += 1) {
+		const { text } = doc.line(number);
+
+		if (text.trim() === "") {
+			continue;
 		}
 
-		if (/^\S/.test(line.text)) {
-			break;
+		if (isDiagramPositionLine(text) && PLAIN_ID.test(text)) {
+			boxes += 1;
+		} else if (!isDiagramSidesLine(text)) {
+			return undefined;
 		}
+
+		last = number;
 	}
 
-	return undefined;
+	return last === block.head
+		? undefined
+		: { from: doc.line(block.head).from, to: doc.line(last).to, count: boxes };
 };
 
 /** The chip `positions` folds to: "› positions · 7 boxes", a button that unfolds it. */

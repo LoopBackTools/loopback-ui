@@ -6,7 +6,16 @@ import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { flowOf, positionsOf } from "../src/diagram/canvas/flow.ts";
 import { tileFill, tileOf } from "../src/diagram/canvas/icons.ts";
-import { elkGraph, labelWidth, loadElk, place, sizeOf } from "../src/diagram/canvas/layout.ts";
+import {
+	elkGraph,
+	labelWidth,
+	linesOf,
+	loadElk,
+	place,
+	rowsOf,
+	sizeOf,
+} from "../src/diagram/canvas/layout.ts";
+import { labelInset, outlineOf } from "../src/diagram/canvas/outlines.ts";
 import type { Elk, Placed, Rect } from "../src/diagram/canvas/layout.ts";
 import { fitted, flowProps } from "../src/diagram/canvas/view.tsx";
 import { read } from "../src/diagram/mermaid.ts";
@@ -120,7 +129,7 @@ describe("placing boxes", () => {
 	it("lays a diagram with no positions out with ELK: layered, the source's direction, 40 between boxes and 70 between layers", async () => {
 		const model = await canvasOf(corpus("board-1.mmd"));
 		const { elk, graphs } = spiedElk();
-		const placed = await place(model, new Map(), elk);
+		const placed = await place(model, new Map(), new Map(), elk);
 
 		expect(graphs).toHaveLength(1);
 
@@ -132,9 +141,17 @@ describe("placing boxes", () => {
 			"elk.hierarchyHandling": "INCLUDE_CHILDREN",
 		});
 
+		// Each box 200 by 64, but LEDGER, a cylinder, taller: its words go under its cap.
 		expect(graphs[0]?.children?.map((child) => [child.id, child.width, child.height])).toEqual(
-			model.boxes.map((each) => [`box:${each.id}`, 200, 64]),
+			model.boxes.map((each) => [
+				`box:${each.id}`,
+				200,
+				each.id === "ledger" ? sizeOf(model.type, each).height : 64,
+			]),
 		);
+		expect(
+			sizeOf(model.type, model.boxes.find((each) => each.id === "ledger") ?? box("x")).height,
+		).toBeGreaterThan(64);
 
 		expect(graphs[0]?.edges?.map((edge) => [edge.sources, edge.targets])).toEqual(
 			model.arrows.map((each) => [[`box:${each.from}`], [`box:${each.to}`]]),
@@ -206,7 +223,7 @@ describe("placing boxes", () => {
 		]);
 
 		const { elk, graphs } = spiedElk();
-		const placed = await place(model, new Map(), elk);
+		const placed = await place(model, new Map(), new Map(), elk);
 
 		expect(graphs).toHaveLength(1);
 		expect(overlapsIn(placed)).toEqual([]);
@@ -232,7 +249,7 @@ describe("placing boxes", () => {
 			"",
 		].join("\n");
 
-		const placed = await place(await canvasOf(source), diagramPositions(source), NO_ELK);
+		const placed = await place(await canvasOf(source), diagramPositions(source), new Map(), NO_ELK);
 
 		expect(
 			Object.fromEntries([...placed.boxes].map(([id, rect]) => [id, [rect.x, rect.y]])),
@@ -256,6 +273,7 @@ describe("placing boxes", () => {
 				["b", 260, 0],
 				["x", 0, 400],
 			]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -271,6 +289,7 @@ describe("placing boxes", () => {
 				["a", 0, 0],
 				["b", 0, 260],
 			]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -280,6 +299,7 @@ describe("placing boxes", () => {
 		const left = await place(
 			flowchart("RL", [box("a"), box("c")], [arrow("a", "c")]),
 			at([["a", 0, 0]]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -288,6 +308,7 @@ describe("placing boxes", () => {
 		const up = await place(
 			flowchart("BT", [box("a"), box("c")], [arrow("c", "a")]),
 			at([["a", 0, 0]]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -304,6 +325,7 @@ describe("placing boxes", () => {
 				added.map((id) => arrow("a", id)),
 			),
 			at([["a", 0, 0]]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -325,6 +347,7 @@ describe("placing boxes", () => {
 				["a", 0, 0],
 				["b", 260, 40],
 			]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -339,7 +362,7 @@ describe("placing boxes", () => {
 
 		// Only a line for a box that has gone: as good as none, so ELK lays it out.
 		const { elk, graphs } = spiedElk();
-		const laid = await place(model, at([["gone", 900, 900]]), elk);
+		const laid = await place(model, at([["gone", 900, 900]]), new Map(), elk);
 
 		expect(graphs).toHaveLength(1);
 		expect([...laid.boxes.keys()]).toEqual(["a", "b"]);
@@ -350,6 +373,7 @@ describe("placing boxes", () => {
 				["a", 10, 20],
 				["gone", 900, 900],
 			]),
+			new Map(),
 			NO_ELK,
 		);
 
@@ -417,12 +441,95 @@ describe("sizes", () => {
 				["b", 300, 100],
 				["c", 0, 300],
 			]),
+			new Map(),
 			NO_ELK,
 		);
 
 		expect(placed.groups.get("inner")).toEqual({ x: -24, y: -40, width: 548, height: 228 });
 		// Its own box, and the inner group's frame.
 		expect(placed.groups.get("outer")).toEqual({ x: -48, y: -80, width: 596, height: 468 });
+	});
+});
+
+describe("labels", () => {
+	/** Forty characters, as a long box name on a real chart runs. */
+	const LONG = "Move each tenant's rollout to the new one";
+
+	it("wraps a long name in a box as wide as today, and makes it as tall as the lines it wraps to", () => {
+		const size = sizeOf("flowchart-v2", worded(LONG));
+
+		expect(size.width).toBe(200);
+		expect(size.height).toBeGreaterThan(64);
+		expect(size.height).toBeGreaterThanOrEqual(12 * 2 + 20 * linesOf(LONG, 174, 9));
+	});
+
+	it("keeps a short name's box as it was: 200 by 64", () => {
+		expect(sizeOf("flowchart-v2", worded("Plan"))).toEqual({ width: 200, height: 64 });
+		expect(sizeOf("flowchart-v2", worded("Plan", "Worker"))).toEqual({ width: 200, height: 64 });
+	});
+
+	it("counts lines as words wrap, a word too long for a line broken across lines", () => {
+		expect(linesOf("", 100, 10)).toBe(1);
+		expect(linesOf("one two", 100, 10)).toBe(1);
+		expect(linesOf("one two three", 60, 10)).toBe(3);
+		expect(linesOf("x".repeat(25), 100, 10)).toBe(3);
+	});
+
+	it("gives a diamond's label the diamond's inside, so it grows until the label fits there", () => {
+		const box = made({ id: "x", name: LONG, lines: [] }, "diamond");
+		const size = sizeOf("flowchart-v2", box);
+		const inset = labelInset(outlineOf("diamond"), size.width, size.height);
+
+		expect(size.width).toBe(200);
+		expect(inset.height).toBeGreaterThanOrEqual(20 * linesOf(LONG, inset.width, 9));
+		expect(size.height).toBeGreaterThan(sizeOf("flowchart-v2", worded(LONG)).height);
+	});
+
+	it("keeps a circle square, and draws a state's dot at Mermaid's own size, with no label", () => {
+		const circle = sizeOf("flowchart-v2", made({ id: "x", name: "Start", lines: [] }, "circle"));
+		expect(circle.width).toBe(circle.height);
+
+		expect(sizeOf("flowchart-v2", made({ id: "x", name: "Begin", lines: [] }, "sm-circ"))).toEqual({
+			width: 24,
+			height: 24,
+		});
+	});
+
+	it("draws a box of another type as today: no flowchart outline, the board's box", () => {
+		expect(rowsOf("stateDiagram", made({ id: "x", name: "Idle", lines: [] }, "rect")).outline).toBe(
+			undefined,
+		);
+		expect(rowsOf("flowchart-v2", worded("Plan")).outline?.id).toBe("rect");
+	});
+
+	it("draws a box with a stored size at that size, its label wrapping inside it", async () => {
+		const model = flowchart("LR", [box("a"), box("b")], [arrow("a", "b")]);
+
+		const placed = await place(
+			model,
+			at([
+				["a", 0, 0],
+				["b", 300, 0],
+			]),
+			new Map([["a", { width: 320, height: 140 }]]),
+			NO_ELK,
+		);
+
+		expect(rectOf(placed, "a")).toEqual({ x: 0, y: 0, width: 320, height: 140 });
+		expect(rectOf(placed, "b")).toEqual({ x: 300, y: 0, width: 200, height: 64 });
+	});
+
+	it("gives ELK a stored size, where nothing is positioned yet", async () => {
+		const model = flowchart("LR", [box("a"), box("b")], [arrow("a", "b")]);
+		const { elk, graphs } = spiedElk();
+
+		const placed = await place(model, new Map(), new Map([["b", { width: 260, height: 90 }]]), elk);
+
+		expect(graphs[0]?.children?.find((node) => node.id === "box:b")).toMatchObject({
+			width: 260,
+			height: 90,
+		});
+		expect(rectOf(placed, "b")).toMatchObject({ width: 260, height: 90 });
 	});
 });
 
@@ -445,7 +552,7 @@ describe("React Flow's nodes", () => {
 	]);
 
 	it("puts each box relative to its group, where the source puts it absolutely, and back", async () => {
-		const { nodes } = flowOf(model, await place(model, given, NO_ELK));
+		const { nodes } = flowOf(model, await place(model, given, new Map(), NO_ELK));
 		const node = (id: string) => nodes.find((each) => each.id === id);
 
 		expect(node("group:outer")).toMatchObject({ position: { x: -48, y: -80 } });
@@ -476,7 +583,7 @@ describe("React Flow's nodes", () => {
 	});
 
 	it("sizes each box's node as the layout did, and joins arrows on the sides that face", async () => {
-		const placed = await place(model, given, NO_ELK);
+		const placed = await place(model, given, new Map(), NO_ELK);
 		const { nodes, edges } = flowOf(model, placed);
 
 		expect(nodes.find((each) => each.id === "box:a")).toMatchObject({ width: 200, height: 64 });
@@ -493,7 +600,7 @@ describe("React Flow's nodes", () => {
 		]);
 
 		const architecture = await canvasOf(corpus("architecture.mmd"));
-		const laid = flowOf(architecture, await place(architecture, new Map(), loadElk));
+		const laid = flowOf(architecture, await place(architecture, new Map(), new Map(), loadElk));
 
 		expect(
 			laid.edges.map((edge) => [edge.source, edge.sourceHandle, edge.target, edge.targetHandle]),
@@ -667,7 +774,7 @@ describe("React Flow's props", () => {
 		expect(flowProps("pan", true)).toMatchObject({ nodeDragThreshold: 8, paneDragThreshold: 8 });
 	});
 
-	it("draws dark, read only, from 10% (as far as Fit goes) to 200%, a selected arrow over what it crosses", () => {
+	it("draws dark, read only, from 10% (as far as Fit goes) to 200%, a selected line still under the boxes", () => {
 		for (const coarse of [false, true]) {
 			expect(flowProps("select", coarse)).toMatchObject({
 				forceColorMode: "dark",
@@ -678,13 +785,14 @@ describe("React Flow's props", () => {
 				deleteKeyCode: null,
 				minZoom: 0.1,
 				maxZoom: 2,
-				elevateEdgesOnSelect: true,
+				elevateEdgesOnSelect: false,
+				zIndexMode: "manual",
 				zoomOnDoubleClick: false,
 			});
 		}
 	});
 
-	it("starts an arrow only by a drag, never by a click on a handle, and never joins a box to itself", () => {
+	it("starts a line only by a drag, never by a click on a handle, and never joins a box to itself but dot to dot", () => {
 		const props = flowProps("select", false, true);
 		expect(props.connectOnClick).toBe(false);
 		expect(

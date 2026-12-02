@@ -439,55 +439,32 @@
 }
 
 /*
- * While the person may edit (spec §7.3, §7.9): the ring where an arrow joins a box can't be joined,
- * so, as React Flow has it, it takes no pointer, and a drag anywhere on the box moves it. With Select, a grip shows on hover just outside the middle
- * of each side, a 10px dot in a 22px reach, with a crosshair, to drag an arrow from. With Connect, a
- * handle covers each box, unseen, so a drag from anywhere on it starts an arrow; while an arrow is
- * drawn, the box under the pointer is ringed where it would be dropped. Adding a box or drawing a
- * group's frame points with a crosshair. While connecting by keys, the box with the keyboard is
- * ringed.
+ * While the person may edit (design 2026-12-02 §1, §2): a 12px dot at the middle of each side of a
+ * box or a group's frame, shown on hover and on every box while a line is drawn, with a crosshair, to
+ * draw a line from or to; the dot a line snaps to lights up white, ringed. Where the person may only
+ * look, a ring shows where a line joins. With Connect, a handle covers each box, unseen, so a drag
+ * from anywhere on it starts a line. Adding a box or drawing a group's frame points with a
+ * crosshair. While connecting by keys, the box with the keyboard is ringed.
  */
-.loopback-canvas .react-flow__handle.loopback-grip {
-	width: 22px;
-	height: 22px;
-	border: 0;
-	background-color: transparent;
+.loopback-canvas .react-flow__handle.loopback-dot {
+	width: 12px;
+	height: 12px;
 	opacity: 0;
 	cursor: crosshair;
+	transition: opacity 80ms linear;
 }
-.loopback-canvas .react-flow__handle.loopback-grip::after {
-	content: "";
-	position: absolute;
-	inset: 6px;
-	border: 1.5px solid #6b6b75;
-	border-radius: 9999px;
-	background-color: #0b0b0d;
-}
-.loopback-canvas .react-flow__handle.loopback-grip:hover::after {
-	border-color: #f5f5f5;
-}
-.loopback-canvas .react-flow__handle.loopback-grip.react-flow__handle-left {
-	left: auto;
-	right: 100%;
-	transform: translateY(-50%);
-}
-.loopback-canvas .react-flow__handle.loopback-grip.react-flow__handle-right {
-	right: auto;
-	left: 100%;
-	transform: translateY(-50%);
-}
-.loopback-canvas .react-flow__handle.loopback-grip.react-flow__handle-top {
-	top: auto;
-	bottom: 100%;
-	transform: translateX(-50%);
-}
-.loopback-canvas .react-flow__handle.loopback-grip.react-flow__handle-bottom {
-	bottom: auto;
-	top: 100%;
-	transform: translateX(-50%);
-}
-.loopback-canvas .react-flow__node:hover .react-flow__handle.loopback-grip {
+.loopback-canvas .react-flow__node:hover .react-flow__handle.loopback-dot,
+.loopback-canvas .react-flow__handle.loopback-dot.loopback-dot-shown {
 	opacity: 1;
+}
+.loopback-canvas .react-flow__handle.loopback-dot:hover,
+.loopback-canvas .react-flow__handle.loopback-dot.connectingto {
+	border-color: #f5f5f5;
+	background-color: #f5f5f5;
+	box-shadow: 0 0 0 4px #ffffff40;
+}
+.loopback-canvas .react-flow__handle.loopback-ring {
+	pointer-events: none;
 }
 .loopback-canvas .react-flow__handle.loopback-cover {
 	top: 0;
@@ -501,12 +478,24 @@
 	opacity: 1;
 	cursor: crosshair;
 }
-.loopback-canvas .react-flow__handle.loopback-cover.loopback-target:hover {
-	box-shadow: 0 0 0 3px #ffffff40;
-}
 .loopback-canvas.loopback-canvas-adding .react-flow__pane {
 	cursor: crosshair;
 }
 .loopback-canvas.loopback-canvas-linking .react-flow__node:focus-visible {
 	outline-style: dashed;
+}
+
+/*
+ * A selected box's resize handles (design 2026-12-02 §7): 8px white squares at its corners and the
+ * middles of its sides, on a faint white outline; over the box's dots, which stay at the middles.
+ */
+.loopback-canvas .react-flow__resize-control.handle.loopback-resize-handle {
+	width: 8px;
+	height: 8px;
+	border: 1px solid #0b0b0d;
+	border-radius: 2px;
+	background-color: #f5f5f5;
+}
+.loopback-canvas .react-flow__resize-control.line.loopback-resize-line {
+	border-color: #ffffff40;
 }

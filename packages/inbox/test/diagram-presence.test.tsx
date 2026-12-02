@@ -1468,3 +1468,221 @@ describe("the room's tones", () => {
 		expect(toneColor(8)).toBe(toneColor(0));
 	});
 });
+
+/** Whether the rail's Undo or Redo is greyed. */
+const greyed = async (name: "Undo" | "Redo") =>
+	(await screen.findByRole("button", { name })).getAttribute("aria-disabled") === "true";
+
+/** The webhooks box as React Flow draws it. */
+const webhooksNode = () =>
+	found(
+		document.querySelector<HTMLElement>('.react-flow__node[data-id="box:webhooks"]'),
+		"The webhooks box",
+	);
+
+describe("the person's Undo and Redo on the canvas", () => {
+	/** A release with a group and no positions: the first move writes every box's. */
+	const RELEASE = [
+		"flowchart LR",
+		"  push[Push] --> plan[Plan]",
+		"  plan --> canary[Canary]",
+		"  subgraph rollout[Rollout]",
+		"    canary --> hold[Rollout holds 60 s]",
+		"    move[Move each worker]",
+		"  end",
+		"  hold --> check[Check]",
+		"  check --> live[Live]",
+	].join("\n");
+
+	it(
+		"greys Undo once the person's only edit is undone, and Redo once it is redone",
+		async () => {
+			const rooms = fakeRooms();
+			await openCanvas("p-undo-greys", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			expect(await greyed("Undo")).toBe(true);
+			expect(await greyed("Redo")).toBe(true);
+
+			adaEdits("webhooks: [300, 0]", "webhooks: [320, 40]", "moved box webhooks");
+			echo(room, 1);
+			await waitFor(async () => expect(await greyed("Undo")).toBe(false));
+			expect(await greyed("Redo")).toBe(true);
+
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			await waitFor(() => expect(editsSent(room)).toHaveLength(2), PARSED);
+			echo(room, 2);
+			expect(doc().source()).toBe(PLACED);
+			await waitFor(async () => expect(await greyed("Undo")).toBe(true));
+			expect(await greyed("Redo")).toBe(false);
+
+			fireEvent.click(await screen.findByRole("button", { name: "Redo" }));
+			await waitFor(() => expect(editsSent(room)).toHaveLength(3), PARSED);
+			echo(room, 3);
+			expect(doc().source()).toContain("webhooks: [320, 40]");
+			await waitFor(async () => expect(await greyed("Redo")).toBe(true));
+			expect(await greyed("Undo")).toBe(false);
+		},
+		SLOW,
+	);
+
+	it(
+		"makes a drag that takes a box out of its group one step, which one Undo takes back whole",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-undo-regroup", RELEASE, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			dragBy(await box(canvas, "Move each worker"), { x: -300, y: 40 });
+			await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+			echo(room, 1);
+			expect(editsSent(room)[0]).toMatchObject({
+				says: "moved box Move each worker out of Rollout",
+			});
+			expect(doc().source()).toContain("positions:");
+
+			fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+			await waitFor(() => expect(editsSent(room)).toHaveLength(2), PARSED);
+			echo(room, 2);
+			expect(doc().source()).toBe(RELEASE);
+			await waitFor(async () => expect(await greyed("Undo")).toBe(true));
+		},
+		SLOW,
+	);
+});
+
+describe("another person's drag, frame by frame", () => {
+	/** The room's paid rate: a pointer frame every 50 ms. */
+	const HZ = 20;
+
+	it("sends where a drag began before its first dragging frame, so the others' boxes start from the press", () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		const rooms = fakeRooms();
+		const room = threadRoom(rooms, { id: "p-drag-start", owner: "ada" });
+
+		const document = workingDocument({
+			version: 1,
+			block: 1,
+			source: PLACED,
+			parses: async () => true,
+			family: "canvas",
+		});
+
+		const diagram = new DiagramRoom(document);
+		const leave = diagram.join(room);
+		const open = found(rooms.opened[0], "The room");
+		open.admit("c1", "ada", [ADA_PEER, SAM], 10);
+
+		// Ada's pointer comes to the box (the first frame goes at once), presses at 340, and 20 ms on
+		// her drag has begun, at 350.
+		diagram.point({ x: 300, y: 30 });
+		vi.advanceTimersByTime(20);
+		diagram.point({ x: 340, y: 30 });
+		vi.advanceTimersByTime(20);
+		diagram.point({ x: 350, y: 30, dragging: true });
+		vi.advanceTimersByTime(200);
+
+		// Where the drag began goes before the drag does: the travel the others draw is 10, not 50.
+		const sent = open.sent.flatMap((frame) =>
+			frame.t === "pointer" && "x" in frame ? [[frame.x, frame.dragging === true]] : [],
+		);
+
+		expect(sent).toEqual([
+			[300, false],
+			[340, false],
+			[350, true],
+		]);
+
+		leave();
+	});
+
+	it(
+		"sends where the person's pointer let go before the edit their drop made, not after it",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-last-frame", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM], 10);
+			const pane = canvas.querySelector(".react-flow__pane") ?? canvas;
+
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+			// The first frame goes at once; the second waits its turn, 100 ms on at 10 a second.
+			fireEvent.pointerMove(pane, { clientX: 300, clientY: 200, pointerId: 1 });
+			vi.advanceTimersByTime(20);
+			fireEvent.pointerMove(pane, { clientX: 360, clientY: 200, pointerId: 1 });
+			expect(pointersSent(room)).toHaveLength(1);
+
+			// The drop's edit goes at once, and the frame waiting goes just before it.
+			adaEdits("webhooks: [300, 0]", "webhooks: [360, 0]", "moved box webhooks");
+
+			const kinds = room.sent
+				.map((frame) => frame.t)
+				.filter((t) => t === "pointer" || t === "edit");
+
+			expect(kinds).toEqual(["pointer", "pointer", "edit"]);
+			const view = viewport(canvas);
+
+			expect(pointersSent(room).at(-1)).toMatchObject({ x: (360 - view.x) / view.zoom });
+
+			// Nothing waits to go after it.
+			vi.advanceTimersByTime(200);
+			expect(pointersSent(room)).toHaveLength(2);
+		},
+		SLOW,
+	);
+
+	it(
+		"draws their box gliding with their pointer and through their drop and edit, never past where it lands or back",
+		async () => {
+			const rooms = fakeRooms();
+			await openCanvas("p-glide", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM], HZ);
+
+			const drawn: Array<number> = [];
+			const record = () => drawn.push(translated(webhooksNode()).x);
+
+			hear(room, selection({ targets: [{ kind: "box", id: "webhooks" }] }));
+			hear(room, pointer({ x: 400, y: 30 }));
+			record();
+
+			// Sam drags 60 pixels right, a frame every 50 ms.
+			for (let frame = 1; frame <= 10; frame += 1) {
+				await past(1000 / HZ);
+				hear(room, pointer({ x: 400 + frame * 6, y: 30, dragging: true }));
+				record();
+			}
+
+			// He lets go. His tab sends the move at once; his next pointer frame only comes when he moves
+			// it again. The edit lands first.
+			hear(
+				room,
+				samEdited(
+					1,
+					[replacing(PLACED, "webhooks: [300, 0]", "webhooks: [360, 0]")],
+					"moved box webhooks",
+				),
+			);
+			record();
+			// Once the source is drawn again with the box where Sam put it, nothing more moves it; where
+			// something does, the positions recorded say how far.
+			await waitFor(() => expect(webhooksNode().style.transition).toBe(""), PARSED).catch(() => {});
+			record();
+
+			// He moves his pointer on, not dragging.
+			await past(1000 / HZ);
+			hear(room, pointer({ x: 470, y: 60 }));
+			record();
+			await past(200);
+			record();
+
+			expect(drawn).toEqual([
+				300, 306, 312, 318, 324, 330, 336, 342, 348, 354, 360, 360, 360, 360, 360,
+			]);
+		},
+		SLOW,
+	);
+});

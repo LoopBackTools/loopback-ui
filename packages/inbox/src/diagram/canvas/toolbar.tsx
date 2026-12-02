@@ -6,6 +6,7 @@ import { createContext, use } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { NotePins, usePins } from "../pins.tsx";
 import type { Part } from "../statements.ts";
+import type { Rect } from "./layout.ts";
 
 /**
  * The toolbar on a selected part (spec §7.3, d1, d5): on a box, Edit, Duplicate and Delete; on a
@@ -129,6 +130,11 @@ export interface PartActions {
 	readonly duplicate: (part: Part) => void;
 	readonly ungroup: (part: Part) => void;
 	readonly remove: (part: Part) => void;
+	/**
+	 * A box resized from its handles (design §7): its size and its place in its group as React Flow
+	 * gives them, shown at once while the person drags, and kept once they let go (`done`).
+	 */
+	readonly resize: (part: Part, rect: Rect, done: boolean) => void;
 	readonly comment?: ((part: Part) => void) | undefined;
 }
 
@@ -139,8 +145,8 @@ export interface PartActions {
  */
 export interface Editing {
 	readonly editable: boolean;
-	/** Where an arrow is dragged from: a grip outside a box (Select), anywhere on it (Connect), or nowhere. */
-	readonly arrowsFrom: "grips" | "anywhere" | undefined;
+	/** Where a line is dragged from: a box's dots (Select), anywhere on it (Connect), or nowhere. */
+	readonly arrowsFrom: "dots" | "anywhere" | undefined;
 	readonly toolbar: string | undefined;
 	readonly editing: string | undefined;
 	readonly editor: ReactNode;

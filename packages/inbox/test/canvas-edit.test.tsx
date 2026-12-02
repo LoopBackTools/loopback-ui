@@ -10,6 +10,7 @@ import { patchSteps, plainArrow } from "../src/diagram/canvas/edits.ts";
 import type { Step } from "../src/diagram/canvas/edits.ts";
 import { PartToolbar } from "../src/diagram/canvas/toolbar.tsx";
 import { read } from "../src/diagram/mermaid.ts";
+import { layoutOf } from "../src/diagram/positions.ts";
 import type { CanvasModel } from "../src/diagram/model.ts";
 import { applyChanges } from "../src/diagram/patch.ts";
 import { useWorkings } from "../src/diagram/working.ts";
@@ -371,16 +372,16 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		expect(model.arrows).toEqual([]);
 	}, 30_000);
 
-	it("connects two boxes by dragging from a grip outside one to anywhere on the other, as the type's plain arrow", async () => {
+	it("connects two boxes from one's dot to another's, as the type's plain line, and keeps the dots it joins", async () => {
 		const canvas = await open("e-connect-drag", PLACED);
 		const before = sourceNow();
 		const stripe = await box(canvas, "Stripe, Outside");
 		const retries = await box(canvas, "RETRIES, Queue");
 
-		// The rings where arrows join take no drag: a drag on the box moves it.
-		expect(handle(stripe, "R").classList.contains("connectable")).toBe(false);
+		// Select's dots start a line; the Connect tool's cover isn't there.
+		expect(handle(stripe, "B").classList.contains("connectable")).toBe(true);
 		expect(coverOf(retries)).toBeNull();
-		connect(handle(stripe, "grip-B"), () => coverOf(retries));
+		connect(handle(stripe, "B"), () => handle(retries, "L"));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({
@@ -390,6 +391,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 			stroke: "normal",
 		});
 		expect(sourceNow()).toContain("stripe --> retries");
+		expect(layoutOf(sourceNow()).sides.get("stripe->retries#0")).toEqual({ from: "B", to: "L" });
 	}, 30_000);
 
 	it("keeps the person's view of the diagram when a new turn of the thread comes in", async () => {
@@ -421,7 +423,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		expect(pressed("Connect")).toBe(true);
 		const stripe = await box(canvas, "Stripe, Outside");
 		const retries = await box(canvas, "RETRIES, Queue");
-		connect(handle(stripe, "all"), () => coverOf(retries));
+		connect(handle(stripe, "all"), () => handle(retries, "T"));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({ from: "stripe", to: "retries" });
@@ -711,7 +713,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		await waitFor(() => expect(announced()).toContain("Moved box webhooks"));
 	}, 30_000);
 
-	it("changes only the moved box's line once the source places every box", async () => {
+	it("changes only the moved box's line once the source places every box, and keeps its lines' dots", async () => {
 		const canvas = await open("e-move-placed", PLACED);
 		const before = sourceNow();
 		dragBy(await box(canvas, "webhooks, Worker"), { x: 30, y: -10 });
@@ -719,8 +721,12 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		await waitFor(() => expect(sourceNow()).not.toBe(before), PARSED);
 		const was = before.split("\n");
 		const now = sourceNow().split("\n");
-		expect(now).toHaveLength(was.length);
-		expect(now.filter((line, index) => line !== was[index])).toEqual(["  webhooks: [330, -10]"]);
+		expect(now.filter((line) => !was.includes(line)).toSorted()).toEqual([
+			'  "stripe->webhooks#0": [right, left]',
+			'  "webhooks->retries#0": [bottom, top]',
+			"  webhooks: [330, -10]",
+		]);
+		expect(was.filter((line) => !now.includes(line))).toEqual(["  webhooks: [300, 0]"]);
 	}, 30_000);
 });
 
@@ -1101,8 +1107,8 @@ describe("one edit on each other type", () => {
 		const api = await box(canvas, "API");
 		const queue = await box(canvas, "Queue");
 
-		// Dragged from API's right, let go on Queue, below it: Queue's top, which faces API, takes it.
-		connect(handle(api, "grip-R"), () => coverOf(queue));
+		// Dragged from API's right dot to Queue's top dot.
+		connect(handle(api, "R"), () => handle(queue, "T"));
 
 		const model = await changedFrom(before);
 		expect(model.arrows.at(-1)).toMatchObject({
@@ -1113,11 +1119,11 @@ describe("one edit on each other type", () => {
 		});
 	}, 30_000);
 
-	it("joins nothing when an arrow is let go on the box it was drawn from", async () => {
+	it("joins nothing when a line is let go on the body of the box it was drawn from", async () => {
 		const canvas = await open("e-connect-self", PLACED);
 		const before = sourceNow();
 		const stripe = await box(canvas, "Stripe, Outside");
-		connect(handle(stripe, "grip-R"), () => coverOf(stripe));
+		connect(handle(stripe, "R"), () => stripe);
 
 		await new Promise((resolve) => {
 			setTimeout(resolve, 500);

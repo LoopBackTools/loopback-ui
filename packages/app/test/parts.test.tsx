@@ -19,6 +19,7 @@ import {
 	Section,
 	Select,
 	Switch,
+	WorkspaceTile,
 } from "../src/index.ts";
 import { CopyBox } from "../src/page.tsx";
 
@@ -373,6 +374,27 @@ describe("options", () => {
 		expect(screen.getByRole("group", { name: "Workspaces" })).toBeInTheDocument();
 		expect(screen.getByText("Workspaces")).toHaveClass("sr-only");
 		expect(screen.getByRole("radio", { name: /Bison Labs/ })).not.toBeChecked();
+	});
+
+	it("draws an option's mark in its card, before its name, and no part of the radio's name", () => {
+		render(
+			<Options
+				legend="Workspaces"
+				name="workspace"
+				value={null}
+				options={[
+					{ value: "w1", label: "Acme", mark: <WorkspaceTile name="Zed" /> },
+					{ value: "w2", label: "Bolt" },
+				]}
+				onChange={() => {}}
+			/>,
+		);
+
+		const marked = screen.getByRole("radio", { name: "Acme" }).closest("label");
+		const plain = screen.getByRole("radio", { name: "Bolt" }).closest("label");
+
+		expect([marked?.textContent, plain?.textContent]).toEqual(["ZAcme", "Bolt"]);
+		expect([marked?.children.length, plain?.children.length]).toEqual([3, 2]);
 	});
 });
 

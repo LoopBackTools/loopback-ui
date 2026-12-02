@@ -57,6 +57,10 @@ import { SourcePanel, useSettled, useSourceOpen } from "../diagram/source.tsx";
 import type { PeerCaret } from "../diagram/source.tsx";
 import type { Part } from "../diagram/statements.ts";
 import { familyOf } from "../diagram/types.ts";
+
+/** The diagram types whose boxes have outlines to choose: a flowchart's (Mermaid's flowchart db). */
+const FLOWCHART_TYPES: ReadonlySet<string> = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+
 import type { Family } from "../diagram/types.ts";
 import { editableDiagrams, useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
@@ -715,6 +719,9 @@ function Mode({
 	// A phone's card opens folded, to leave the stage the screen.
 	const [folded, setFolded] = useState(!wide);
 	const [zoom, setZoom] = useState(1);
+	// The outline Add a box adds a flowchart's boxes in, chosen on the rail (design §6).
+	const [outline, setOutline] = useState("rect");
+	const outlined = typed?.type !== undefined && FLOWCHART_TYPES.has(typed.type);
 	const drawn = useRef({ width: 0, height: 0 });
 	// A box-and-arrow diagram is drawn on the canvas, which zooms and fits itself.
 	const canvas = family === "canvas";
@@ -1085,6 +1092,7 @@ function Mode({
 			zoom={zoom}
 			onZoom={zoomTo}
 			phone={!wide}
+			{...(outlined ? { outline, onOutline: setOutline } : {})}
 		/>
 	);
 
@@ -1154,6 +1162,7 @@ function Mode({
 				pins={partPins}
 				onPin={showPin}
 				keep={`${askKey(ask)}:${ask.version}:${number}`}
+				outline={outlined ? outline : undefined}
 			/>
 		) : gantt ? (
 			<GanttView

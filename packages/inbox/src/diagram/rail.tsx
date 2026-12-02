@@ -1,4 +1,4 @@
-import { Tooltip } from "@cloudflare/kumo";
+import { DropdownMenu, Tooltip } from "@cloudflare/kumo";
 import {
 	ArrowsHorizontal,
 	ArrowUUpLeft,
@@ -22,6 +22,8 @@ import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { RailDivider, railItem } from "../list.tsx";
 import { RAIL_SHORTCUTS, TOOL_KEYS } from "./canvas/keys.ts";
+import { OutlineIcon } from "./canvas/outline-icon.tsx";
+import { OFFERED } from "./canvas/outlines.ts";
 import type { Family } from "./types.ts";
 
 /** What the person is doing on the stage: one tool is in use at a time, Select until they pick another. */
@@ -111,6 +113,111 @@ export interface RailProps {
 	readonly zoom: number;
 	readonly onZoom: (to: Zoom) => void;
 	readonly phone: boolean;
+	/**
+	 * The outline Add a box adds a box in, by its short name (`canvas/outlines.ts`), where the
+	 * diagram's boxes have outlines to choose: a flowchart's. With `onOutline`, the rail offers the
+	 * choice under Add a box; without, it offers none.
+	 */
+	readonly outline?: string | undefined;
+	/** Hears the outline the person chose for the boxes they add, by its short name. */
+	readonly onOutline?: ((outline: string) => void) | undefined;
+}
+
+/** The menu of outlines' popup and its items, as the inbox's other menus set theirs. */
+const MENU =
+	"flex max-h-[min(480px,var(--available-height))] w-[248px] flex-col overflow-y-auto rounded-[14px] border border-(--loopback-menu-edge,#ffffff26) bg-(--loopback-menu,#26272d) p-2 text-kumo-default shadow-[0_16px_48px_#00000099] ring-0 outline-none";
+
+const MENU_ITEM =
+	"flex h-9 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] leading-5 text-kumo-default outline-none data-[checked]:bg-(--loopback-row-on,#ffffff1f) data-[highlighted]:bg-(--loopback-row-hover,#ffffff14)";
+
+/**
+ * The outline Add a box adds a box in: a rail button showing its small silhouette, which opens the
+ * outlines the canvas offers, each its silhouette and its name, its purpose its title. Choosing one
+ * takes up Add a box with it. Greyed, and saying why, while the person can't add.
+ */
+function OutlineButton({
+	outline,
+	onOutline,
+	onAdd,
+	phone,
+	greyed,
+	why,
+}: {
+	readonly outline: string;
+	readonly onOutline: (outline: string) => void;
+	readonly onAdd: () => void;
+	readonly phone: boolean;
+	readonly greyed: boolean;
+	readonly why: { readonly id: string; readonly words: string } | undefined;
+}) {
+	const chosen = OFFERED.find((each) => each.id === outline) ?? OFFERED[0];
+	const size = phone ? "size-11" : "h-11 w-12";
+
+	if (chosen === undefined) {
+		return null;
+	}
+
+	const name = `Box outline: ${chosen.name}`;
+
+	if (greyed) {
+		return (
+			<button
+				type="button"
+				aria-label={name}
+				aria-disabled
+				{...(why === undefined ? {} : { "aria-describedby": why.id })}
+				className={`relative flex shrink-0 cursor-default items-center justify-center rounded-xl text-(--loopback-body) opacity-40 ${size}`}
+			>
+				<OutlineIcon outline={chosen} />
+			</button>
+		);
+	}
+
+	return (
+		<DropdownMenu>
+			<DropdownMenu.Trigger>
+				<button
+					type="button"
+					aria-label={name}
+					title={chosen.purpose}
+					className={`${railItem(false)} ${size}`}
+				>
+					<OutlineIcon outline={chosen} />
+				</button>
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Portal>
+				<DropdownMenu.Positioner side="left" align="start" sideOffset={12} className="z-50">
+					<DropdownMenu.Popup className={MENU}>
+						<DropdownMenu.Group>
+							<DropdownMenu.Label className="px-2.5 pt-1 pb-1.5 text-[14px] leading-5 font-semibold text-kumo-subtle">
+								Box outline
+							</DropdownMenu.Label>
+							<DropdownMenu.RadioGroup
+								value={chosen.id}
+								onValueChange={(value: string) => {
+									onOutline(value);
+									onAdd();
+								}}
+							>
+								{OFFERED.map((each) => (
+									<DropdownMenu.RadioItem
+										key={each.id}
+										value={each.id}
+										aria-label={each.name}
+										title={each.purpose}
+										className={MENU_ITEM}
+									>
+										<OutlineIcon outline={each} />
+										<span>{each.name}</span>
+									</DropdownMenu.RadioItem>
+								))}
+							</DropdownMenu.RadioGroup>
+						</DropdownMenu.Group>
+					</DropdownMenu.Popup>
+				</DropdownMenu.Positioner>
+			</DropdownMenu.Portal>
+		</DropdownMenu>
+	);
 }
 
 /** A rail's button: 48×44 on a wide screen, as board 1's rail sets them; 44×44, a thumb's, on a phone. */
@@ -226,7 +333,7 @@ const useColumns = (
  * thumb's size, in one column (56 wide) where the family's tools fit, else two (104 wide).
  *
  * From the top: how the person moves about (Select, and Pan where the stage pans), the family's
- * editing tools, Source, Undo and Redo; at the foot, the view tools: Zoom in, the zoom level (100%
+ * editing tools (a flowchart's Add a box with the outline it adds in under it), Source, Undo and Redo; at the foot, the view tools: Zoom in, the zoom level (100%
  * again), Zoom out and Fit. While the person can't change the diagram, each editing tool, Undo and
  * Redo among them, is greyed and says why (`readOnly`); the rest still work, as what can't be
  * changed can still be looked at, and the source read. While the source doesn't parse, the drawing's
@@ -246,6 +353,8 @@ export function DiagramRail({
 	zoom,
 	onZoom,
 	phone,
+	outline,
+	onOutline,
 }: RailProps) {
 	const rail = useRef<HTMLDivElement>(null);
 	const why = useId();
@@ -256,11 +365,25 @@ export function DiagramRail({
 	const whyOf = stopped === null ? undefined : { id: why, words: stopped };
 
 	const tooled = tools.map((group) =>
-		group.map((each) => {
+		group.flatMap((each) => {
 			const ToolIcon = each.icon;
 			const groupless = each.tool === "group" && stopped === null && noGroups !== null;
 
-			return (
+			// Add a box's outline goes under it, where the host takes one.
+			const outlined =
+				each.tool === "box" && outline !== undefined && onOutline !== undefined ? (
+					<OutlineButton
+						key="outline"
+						outline={outline}
+						onOutline={onOutline}
+						onAdd={() => onTool("box")}
+						phone={phone}
+						greyed={stopped !== null}
+						why={whyOf}
+					/>
+				) : null;
+
+			return [
 				<RailButton
 					key={each.tool}
 					name={each.name}
@@ -272,8 +395,9 @@ export function DiagramRail({
 					onClick={() => onTool(each.tool)}
 				>
 					<ToolIcon size={20} weight={each.tool === "select" ? "fill" : "regular"} />
-				</RailButton>
-			);
+				</RailButton>,
+				...(outlined === null ? [] : [outlined]),
+			];
 		}),
 	);
 

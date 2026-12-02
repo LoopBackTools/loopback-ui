@@ -1,9 +1,9 @@
-import { EdgeLabelRenderer, getBezierPath } from "@xyflow/react";
+import { EdgeLabelRenderer, getBezierPath, Position } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
 import { Characters } from "../../unseen.tsx";
 import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
-import { ARROW_GREY, SELECTED_WHITE } from "./flow.ts";
+import { ARROW_GREY, LAYERS, SELECTED_WHITE } from "./flow.ts";
 import { ArrowPins, PartChrome } from "./toolbar.tsx";
 
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
@@ -16,14 +16,15 @@ const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
 const ADDED_WIDTH = 1.75;
 const DOTTED = "6 4";
 
+/**
+ * A line's end moved `by` pixels along the side it meets: down a left or right side, across a top
+ * or bottom one. Two lines between one pair are drawn apart so (design §5).
+ */
+const along = (x: number, y: number, side: Position, by: number): { x: number; y: number } =>
+	side === Position.Left || side === Position.Right ? { x, y: y + by } : { x: x + by, y };
+
 /** How far from its line a pointer still takes an arrow. */
 const REACH = 20;
-
-/**
- * A label's place in the stack: over every arrow, a selected one too (React Flow lifts it to
- * 1000), and over the boxes, so its words are read wherever the boxes are put.
- */
-const OVER_ALL = 1001;
 
 /**
  * An arrow (spec §7.9): a bezier from side to side, `#6B6B75` at 1.5px, dashed 6/4 where Mermaid's
@@ -46,12 +47,16 @@ export function ArrowView({
 	markerStart,
 	markerEnd,
 }: EdgeProps<ArrowEdge>) {
+	const spread = data?.spread ?? 0;
+	const source = along(sourceX, sourceY, sourcePosition, spread);
+	const target = along(targetX, targetY, targetPosition, spread);
+
 	const [path, labelX, labelY] = getBezierPath({
-		sourceX,
-		sourceY,
+		sourceX: source.x,
+		sourceY: source.y,
 		sourcePosition,
-		targetX,
-		targetY,
+		targetX: target.x,
+		targetY: target.y,
 		targetPosition,
 	});
 
@@ -68,6 +73,8 @@ export function ArrowView({
 				d={path}
 				fill="none"
 				className="react-flow__edge-path"
+				// A selected line is drawn over the boxes for its ends to be dragged; its line takes no press.
+				pointerEvents={selected === true ? "none" : undefined}
 				markerStart={markerStart}
 				markerEnd={markerEnd}
 				style={{
@@ -76,20 +83,22 @@ export function ArrowView({
 					strokeDasharray: stroke === "dotted" ? DOTTED : "none",
 				}}
 			/>
-			<path
-				d={path}
-				fill="none"
-				strokeOpacity={0}
-				strokeWidth={REACH}
-				className="react-flow__edge-interaction"
-			/>
+			{selected === true ? null : (
+				<path
+					d={path}
+					fill="none"
+					strokeOpacity={0}
+					strokeWidth={REACH}
+					className="react-flow__edge-interaction"
+				/>
+			)}
 			<EdgeLabelRenderer>
 				{label === undefined ? null : (
 					<span
 						className="absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body)"
 						style={{
 							transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-							zIndex: OVER_ALL,
+							zIndex: LAYERS.label,
 							borderColor: marked ?? "#FFFFFF1F",
 						}}
 					>

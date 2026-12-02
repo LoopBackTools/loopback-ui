@@ -7,7 +7,14 @@ import { read } from "../src/diagram/mermaid.ts";
 import { sameDiagram } from "../src/diagram/model.ts";
 import type { CanvasModel, DiagramModel } from "../src/diagram/model.ts";
 import { applyChanges, patch } from "../src/diagram/patch.ts";
-import { movePositions, positionLine } from "../src/diagram/positions.ts";
+import {
+	layoutChanges,
+	layoutOf,
+	movePositions,
+	positionLine,
+	sidesKey,
+	sidesLine,
+} from "../src/diagram/positions.ts";
 import { statementMap } from "../src/diagram/statements.ts";
 
 const corpus = (name: string): string =>
@@ -228,5 +235,133 @@ describe("positions in the front matter", () => {
 		expect(applyChanges(source, done.changes)).toContain(
 			"  stripe: [0, 170]\n  alert: [40, 81]\n---",
 		);
+	});
+});
+
+describe("the layout block's sizes and sides", () => {
+	const SOURCE = [
+		"---",
+		"title: Deploy",
+		"positions:",
+		"  push: [0, 170, 220, 80]",
+		"  plan: [250, 170]",
+		'  "billing.retrier": [500, 0, 180, 64]',
+		'  "push->plan#0": [right, left]',
+		'  "push->plan#1": [bottom, top]',
+		"---",
+		"flowchart LR",
+		"  push --> plan",
+		"  push -.-> plan",
+		"",
+	].join("\n");
+
+	it("are read by box id and by line, the place of a resized box as the contract reads it", () => {
+		expect(layoutOf(SOURCE)).toEqual({
+			sizes: new Map([
+				["push", { width: 220, height: 80 }],
+				["billing.retrier", { width: 180, height: 64 }],
+			]),
+			sides: new Map([
+				["push->plan#0", { from: "R", to: "L" }],
+				["push->plan#1", { from: "B", to: "T" }],
+			]),
+		});
+		expect(diagramPositions(SOURCE)).toEqual(
+			new Map([
+				["push", { x: 0, y: 170 }],
+				["plan", { x: 250, y: 170 }],
+				["billing.retrier", { x: 500, y: 0 }],
+			]),
+		);
+		expect(sidesKey({ from: "push", to: "plan", nth: 0 })).toBe("push->plan#0");
+		expect(sidesLine("a.b->c#2", { from: "T", to: "L" })).toBe('  "a.b->c#2": [top, left]');
+		expect(positionLine("push", { x: 1.4, y: 2.6 }, { width: 219.6, height: 0.2 })).toBe(
+			"  push: [1, 3, 220, 1]",
+		);
+	});
+
+	it("are taken from what the agent reads with the rest of the block, by the contract the inbox imports", () => {
+		expect(withoutPositions(SOURCE)).toBe(
+			"---\ntitle: Deploy\n---\nflowchart LR\n  push --> plan\n  push -.-> plan\n",
+		);
+		expect(withoutPositions(SOURCE.replace("title: Deploy\n", ""))).toBe(
+			"flowchart LR\n  push --> plan\n  push -.-> plan\n",
+		);
+	});
+
+	it("are written, changed and taken away a line at a time, every other line as it was", () => {
+		const changes = layoutChanges(SOURCE, {
+			at: new Map([["push", { x: 10, y: 20 }]]),
+			sizes: new Map([["plan", { width: 300, height: 90 }]]),
+			sides: new Map([
+				["push->plan#1", { from: "L", to: "L" }],
+				["plan->push#0", { from: "T", to: "B" }],
+			]),
+			rekey: new Map([["push->plan#0", undefined]]),
+		});
+
+		expect(applyChanges(SOURCE, changes)).toBe(
+			[
+				"---",
+				"title: Deploy",
+				"positions:",
+				"  push: [10, 20, 220, 80]",
+				"  plan: [250, 170, 300, 90]",
+				'  "billing.retrier": [500, 0, 180, 64]',
+				'  "push->plan#1": [left, left]',
+				'  "plan->push#0": [top, bottom]',
+				"---",
+				"flowchart LR",
+				"  push --> plan",
+				"  push -.-> plan",
+				"",
+			].join("\n"),
+		);
+	});
+
+	it("take away a box's line with every sides line that names it", () => {
+		expect(
+			applyChanges(SOURCE, layoutChanges(SOURCE, { drop: new Set(["plan"]) })).split("---")[1],
+		).toBe(
+			'\ntitle: Deploy\npositions:\n  push: [0, 170, 220, 80]\n  "billing.retrier": [500, 0, 180, 64]\n',
+		);
+	});
+
+	it("leave Mermaid's parse as it was", async () => {
+		const model = await canvasOf(BOARD);
+
+		const laid = applyChanges(
+			BOARD,
+			layoutChanges(BOARD, {
+				at: new Map([["stripe", { x: 0, y: 0 }]]),
+				sizes: new Map([["stripe", { width: 240, height: 96 }]]),
+				sides: new Map(
+					model.arrows.map((arrow) => [sidesKey(arrow), { from: "R", to: "L" } as const]),
+				),
+			}),
+		);
+
+		expect(layoutOf(laid).sides.size).toBe(model.arrows.length);
+		expect(sameDiagram(await modelOf(laid), model), laid).toBe(true);
+	});
+});
+
+describe("a crafted line's key", () => {
+	it("is read in time linear in its length: 240 KB of `->` and no `#n` takes well under a second", () => {
+		// The slow case: a lazy and a greedy group with no end to match tried every split.
+		const key = "a->".repeat(80_000);
+		const source = `---\npositions:\n  a: [0, 0]\n  ${JSON.stringify(key)}: [right, left]\n---\nflowchart LR\n  a --> b\n`;
+		const started = performance.now();
+		layoutChanges(source, { drop: new Set(["a"]) });
+
+		expect(performance.now() - started).toBeLessThan(1000);
+	});
+
+	it("names its two ends by the first `->` and the last `#`", () => {
+		const source = `---\npositions:\n  a: [0, 0]\n  "a->b->c#2": [right, left]\n  "x->y#0": [right, left]\n---\nflowchart LR\n  a --> b\n`;
+		const dropped = applyChanges(source, layoutChanges(source, { drop: new Set(["a"]) }));
+
+		expect(dropped).not.toContain('"a->b->c#2"');
+		expect(dropped).toContain('"x->y#0"');
 	});
 });

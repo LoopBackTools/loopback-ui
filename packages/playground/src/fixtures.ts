@@ -227,6 +227,34 @@ export const BOARD_1 = `flowchart LR
   retrier -->|after 6 attempts| dead_letters
 `;
 
+/**
+ * A release, as an agent sends it for review: a wide left-to-right chart of nine boxes, most named
+ * in a sentence long enough to wrap, a rollout group, a decision with both its lines leaving the same
+ * side, and the hold and the move joined both ways (a failed move goes back to holding).
+ */
+export const RELEASE_FLOW = `flowchart LR
+  push["Push the release branch"]
+  plan["Plan the production change"]
+  subgraph rollout["Rollout"]
+    canary["Deploy to the canary region first"]
+    hold["Hold for sixty seconds and watch errors"]
+    move["Move each worker to the new version"]
+  end
+  check{"Every region on the new version?"}
+  stop["Stop and roll the edge back"]
+  migrate["Finish the database migration"]
+  live["New build live"]
+  push --> plan
+  plan --> canary
+  canary --> hold
+  hold --> move
+  move -->|errors| hold
+  move --> check
+  check -->|no| stop
+  check -->|yes| migrate
+  migrate --> live
+`;
+
 /** Where board 1's boxes sit as 4IX-0 draws them, top left in canvas pixels (spec §5.4's golden). */
 export const BOARD_1_PLACES = `---
 positions:
@@ -1290,6 +1318,14 @@ export const fixtures = (): Fixtures => ({
 			RETRIES_GIT,
 		),
 		boardOneRoundTwo("d-architecture-2"),
+		// A wide release flowchart for the person to edit, with labels that wrap, a decision and a group.
+		diagramReview(
+			"d-release",
+			8,
+			"Release: proposed rollout",
+			"The canary goes first, then each worker moves once errors hold steady for a minute. Move, connect or reshape boxes and I'll read the chart back with your reply.",
+			RELEASE_FLOW,
+		),
 		// A plan with a table of its phases, for the person to approve.
 		{
 			id: "x-table",

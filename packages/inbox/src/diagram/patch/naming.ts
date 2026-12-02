@@ -99,7 +99,7 @@ const byKey = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): number => {
  * numbers them: an arrow where a statement no change touches has it, or where a change puts the text
  * that draws it (a statement moved, or printed again). One no change puts back is gone.
  */
-const arrowsAfter = (canvas: Canvas): Array<ArrowRef> => {
+export const arrowsAfter = (canvas: Canvas): Array<ArrowRef> => {
 	const { made } = canvas.text;
 	const placed: Array<{ readonly key: ReadonlyArray<number>; readonly ref: ArrowRef }> = [];
 

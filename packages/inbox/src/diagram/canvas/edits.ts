@@ -11,6 +11,8 @@ import type { Part, StatementMap } from "../statements.ts";
 import { diffOf } from "../working.ts";
 import type { Author } from "../working.ts";
 import type { Placed, Rect } from "./layout.ts";
+import { OFFERED, outlineOf, writtenOutline } from "./outlines.ts";
+import type { Outline } from "./outlines.ts";
 
 /**
  * What the canvas makes of the person's moves (spec §7.3): each one an edit of U6's `patch`, or a
@@ -51,6 +53,9 @@ export const plainArrow = (
 	return type === "architecture" ? { ...arrow, sides: sides ?? { from: "R", to: "L" } } : arrow;
 };
 
+/** The types whose boxes are flowchart nodes, in Mermaid's outlines. */
+const FLOWCHARTS = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+
 /** A plain box's outline, by type, as Mermaid reads the one its writer prints. */
 const OUTLINES = new Map([
 	["flowchart-v2", "squareRect"],
@@ -78,14 +83,23 @@ const c4Kind = (model: CanvasModel): string => {
 	return [...counted].toSorted(([, a], [, b]) => b - a).at(0)?.[0] ?? "system";
 };
 
-/** What a new box of a diagram shows, and the group it is put in. */
+/**
+ * What a new box of a diagram shows, the group it is put in, and its outline: in a flowchart the one
+ * the Add tool chose (`chosen`), written as its writer prints it, else the type's own plain box.
+ */
 export const newBox = (
 	model: CanvasModel,
 	words: { readonly name: string; readonly second?: string | undefined },
 	group: string | undefined,
+	chosen?: Outline,
 ): NewBox => {
 	const c4 = model.type === "c4" ? c4Kind(model) : undefined;
-	const outline = c4 ?? OUTLINES.get(model.type) ?? "squareRect";
+	const flowchart = FLOWCHARTS.has(model.type) && chosen !== undefined;
+
+	const outline = flowchart
+		? writtenOutline(chosen)
+		: (c4 ?? OUTLINES.get(model.type) ?? "squareRect");
+
 	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
 	const box: Types.Mutable<NewBox> = { name: words.name, lines: [], shape: outline };
 
@@ -104,15 +118,38 @@ export const newBox = (
 	return box;
 };
 
-/** A field of a part's editor: what it holds, its label, and whether it holds a line each. */
+/**
+ * A field of a part's editor: what it holds, its label, and whether it holds a line each. An
+ * outline's holds an outline's short name, picked from its `choices`.
+ */
 export interface Field {
-	readonly key: "name" | "second" | "lines" | "label";
+	readonly key: "name" | "second" | "lines" | "label" | "outline";
 	readonly label: string;
 	readonly value: string;
 	readonly many: boolean;
+	readonly choices?: ReadonlyArray<Outline>;
 }
 
-const FLOWCHARTS = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
+/**
+ * A flowchart box's outline field: the outlines the canvas offers, the box's own chosen, and kept
+ * among them where it is one the canvas doesn't offer, so saving never changes it unasked. None for
+ * a box whose outline is no flowchart shape (an image).
+ */
+const outlineField = (written: string): Field | undefined => {
+	const own = outlineOf(written);
+
+	if (own === undefined) {
+		return undefined;
+	}
+
+	return {
+		key: "outline",
+		label: "Outline",
+		value: own.id,
+		many: false,
+		choices: own.offered ? OFFERED : [...OFFERED, own],
+	};
+};
 
 /** What each type's lines are called in its editor. */
 const LINES = new Map([
@@ -124,12 +161,14 @@ const LINES = new Map([
 
 /**
  * A box's editor's fields, by type (spec §7.3, what a box shows): its name; a flowchart's second
- * line, or a c4 element's description; and the lines a class, a state, an entity or a c4 element
- * has, a line each. A new box has its name and second line only.
+ * line, or a c4 element's description; the lines a class, a state, an entity or a c4 element has, a
+ * line each; and a flowchart box's outline. A new box has its name and second line only: the Add
+ * tool chose its outline.
  */
 export const boxFields = (
 	type: string,
-	box: Pick<Box, "name" | "second" | "lines">,
+	// oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- the model's field for Mermaid's outline
+	box: Pick<Box, "name" | "second" | "lines"> & { readonly shape?: string },
 	fresh: boolean,
 ): ReadonlyArray<Field> => {
 	const fields: Array<Field> = [{ key: "name", label: "Name", value: box.name, many: false }];
@@ -147,6 +186,13 @@ export const boxFields = (
 
 	if (!fresh && lines !== undefined) {
 		fields.push({ key: "lines", label: lines, value: box.lines.join("\n"), many: type !== "c4" });
+	}
+
+	const outline =
+		fresh || !FLOWCHARTS.has(type) || box.shape === undefined ? undefined : outlineField(box.shape);
+
+	if (outline !== undefined) {
+		fields.push(outline);
 	}
 
 	return fields;
@@ -174,7 +220,7 @@ export type Step = (now: Now) => CanvasEdit;
 
 /**
  * The steps that save a box's editor: its name and second line renamed where either changed, then
- * its lines where they changed. None where nothing did.
+ * its lines where they changed, then its outline where another was picked. None where nothing did.
  */
 export const boxSteps = (id: string, box: Box, values: Values): Array<Step> => {
 	const steps: Array<Step> = [];
@@ -195,6 +241,12 @@ export const boxSteps = (id: string, box: Box, values: Values): Array<Step> => {
 		if (lines.join("\n") !== box.lines.join("\n")) {
 			steps.push(({ model }) => ({ kind: "edit-lines", model, id, lines }));
 		}
+	}
+
+	const outline = values.outline;
+
+	if (outline !== undefined && outline !== outlineOf(box.shape)?.id) {
+		steps.push(({ model }) => ({ kind: "reshape-box", model, id, outline }));
 	}
 
 	return steps;

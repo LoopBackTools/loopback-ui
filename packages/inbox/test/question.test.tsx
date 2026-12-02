@@ -430,20 +430,70 @@ describe("several questions' own boxes beside the dock's", () => {
 		});
 	});
 
-	it("never hold Ask back: it asks with the dock's words alone, whatever the own boxes hold", async () => {
+	it("go with Ask back, each under its question's name, after the dock's words", async () => {
 		const user = userEvent.setup();
 		answer = () => Response.json({ ...several, status: "awaiting_agent" });
 		show(several);
-		expect(screen.getByRole("button", { name: "Ask back" })).toBeEnabled();
 		await user.type(ownWords(question(1)), "Neon, if it has Frankfurt");
-		expect(screen.getByRole("button", { name: "Ask back" })).toBeEnabled();
+		await user.click(question(2));
+		await user.type(ownWords(question(2)), "Why not Paris?");
 		await user.type(comment(), "Is Crunchy Bridge in the EU?");
 		await user.click(screen.getByRole("button", { name: "Ask back" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.reply).toEqual({
 			outcome: "follow_up",
-			question: "Is Crunchy Bridge in the EU?",
+			question:
+				"Is Crunchy Bridge in the EU?\n\nDatabase: Neon, if it has Frankfurt\n\nRegion: Why not Paris?",
 		});
+	});
+
+	it("are asked back with the dock's box empty, a question with no header by its number", async () => {
+		const user = userEvent.setup();
+		const { header: _none, ...unnamed } = region;
+		answer = () => Response.json({ ...several, status: "awaiting_agent" });
+		show({ ...several, prompt: { questions: [database, unnamed] } });
+		await user.click(screen.getByText(region.question));
+		await user.type(ownWords(question(2)), "Why not Paris?");
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.reply).toEqual({
+			outcome: "follow_up",
+			question: "Question 2: Why not Paris?",
+		});
+	});
+
+	it("are let go once asked back, so they never go as answers, and what is picked is kept", async () => {
+		const user = userEvent.setup();
+		answer = () => Response.json({ ...several, status: "awaiting_agent" });
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.type(ownWords(question(2)), "Why not Paris?");
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(await screen.findByText("1 of 3 answered")).toBeVisible();
+		expect(within(question(1)).getByText("Neon, on the Scale plan")).toBeVisible();
+		expect(ownWords(question(2))).toHaveValue("");
+		await user.type(ownWords(question(2)), "Paris");
+		expect(ownWords(question(2))).toHaveValue("Paris");
+	});
+
+	it("are kept where Ask back doesn't go", async () => {
+		const user = userEvent.setup();
+		answer = () => Response.json({ code: "ask.conflict", message: "No." }, { status: 503 });
+		show(several);
+		await user.type(ownWords(question(1)), "Why Neon?");
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(await within(question(1)).findByText("Why Neon?")).toBeVisible();
+	});
+
+	it("leave Ask back to go to the dock's box while nothing is written, picks or none", async () => {
+		const user = userEvent.setup();
+		show(several);
+		await user.click(choice("Neon, on the Scale plan"));
+		await user.click(screen.getByRole("button", { name: "Ask back" }));
+		expect(sent).toHaveLength(0);
+		expect(comment()).toHaveFocus();
 	});
 
 	it("leave focus where the person types, and ⌘↵ typed in one makes the dock's main move", async () => {
