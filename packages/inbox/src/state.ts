@@ -4,7 +4,7 @@ import { Duration, Effect, Schedule, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import type { AsyncResult } from "effect/reactivity";
 
-/** The client the inbox reads and answers through: revision 4's, with the pages of its lists. */
+/** The client the inbox reads and answers through: revision 5's, with the pages of its lists. */
 export type InboxClient = LoopbackApi;
 
 /**

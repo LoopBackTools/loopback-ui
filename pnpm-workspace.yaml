@@ -9,9 +9,9 @@ minimumReleaseAge: 20160
 # two weeks old: drop it from this list then, the last on 2026-12-04. A version that isn't in the
 # lockfile has no place here.
 minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.8.2" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/contract@0.8.2" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/server@0.8.2" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/client@0.8.4" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/contract@0.8.4" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/server@0.8.4" # published 2026-12-03, two weeks old on 2026-12-17
   - "@asamuzakjp/dom-selector@10.0.6" # published 2026-11-14, two weeks old on 2026-11-28
   - "@babel/runtime@7.29.14" # published 2026-11-11, two weeks old on 2026-11-25
   - "@babel/runtime@8.1.2" # published 2026-11-11, two weeks old on 2026-11-25
@@ -74,6 +74,8 @@ minimumReleaseAgeExclude:
   - "@typescript-eslint/utils@8.73.0" # published 2026-11-16, two weeks old on 2026-11-30
   - "@typescript-eslint/visitor-keys@8.73.0" # published 2026-11-16, two weeks old on 2026-11-30
   - "brace-expansion@5.0.13" # published 2026-11-11, two weeks old on 2026-11-25
+  # Let in for its fix of a critical advisory (GHSA-ghv9-86vm-4v8m).
+  - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   - "cytoscape@3.35.0" # published 2026-11-10, two weeks old on 2026-11-24
   - "dompurify@3.4.18" # published 2026-11-14, two weeks old on 2026-11-28
   - "effect@4.1.4" # published 2026-11-11, two weeks old on 2026-11-25
@@ -97,7 +99,7 @@ allowBuilds:
 catalog:
   # The server line's client, as the inbox and the app take it as a peer (`catalog:`): exactly the
   # version this line is tested with, which `pnpm pack` writes into their tarballs.
-  "@loopbacktools/client": 0.8.2
+  "@loopbacktools/client": 0.8.4
 
   # toolchain
   typescript: 7.1.0-beta
@@ -135,7 +137,7 @@ catalog:
   "@xyflow/react": 13.0.1
   elkjs: 0.12.1
   lowlight: 3.3.0
-  react-router: 8.3.0
+  react-router: 8.5.2
   remark-gfm: 4.0.1
   unified: 11.0.5
   remark-parse: 11.0.0

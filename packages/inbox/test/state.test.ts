@@ -237,12 +237,20 @@ it("keeps a whoami refused for another reason as a failure, never as no one", as
 	unmount();
 });
 
-/** What the client says of the code that answered whoami, once it has, for a response naming `revision`. */
-const updateAfter = async (revision: string) => {
+/**
+ * What the client says of the code that answered whoami, once it has, for a response naming the
+ * revision after the one the client's own request names, as `written` writes it.
+ */
+const updateAfter = async (written: (later: number) => string) => {
 	const client = make({
 		baseUrl: "http://loopback.test",
 		token: "token",
-		fetch: async () => Response.json(ADA, { headers: { "Loopback-Revision": revision } }),
+		fetch: async (_input, init) => {
+			const own = Number(new Headers(init?.headers).get("Loopback-Revision"));
+			expect(own).toBeGreaterThan(0);
+
+			return Response.json(ADA, { headers: { "Loopback-Revision": written(own + 1) } });
+		},
 	});
 
 	await Effect.runPromise(client.whoami);
@@ -251,12 +259,18 @@ const updateAfter = async (revision: string) => {
 };
 
 it("requires an update once a response names a later revision as the server writes it", async () => {
-	expect(await updateAfter("5")).toEqual(Option.some("required"));
+	expect(await updateAfter(String)).toEqual(Option.some("required"));
 });
 
-it.each(["05", "5.0", "0x5", "5e0", "+5"])(
-	"takes a revision written as %j for no later revision, as no server writes it so",
-	async (revision) => {
-		expect(await updateAfter(revision)).toEqual(Option.some("none"));
+it.each<[string, (later: number) => string]>([
+	["with a leading zero", (later) => `0${later}`],
+	["with a decimal point", (later) => `${later}.0`],
+	["in hexadecimal", (later) => `0x${later.toString(16)}`],
+	["with an exponent", (later) => `${later}e0`],
+	["with a sign", (later) => `+${later}`],
+])(
+	"takes a revision written %s for no later revision, as no server writes it so",
+	async (_, written) => {
+		expect(await updateAfter(written)).toEqual(Option.some("none"));
 	},
 );

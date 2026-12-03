@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.4] - 2026-12-03
+
+Built on the server line's 0.8.4, on revision 5 of the contract. There is no 0.8.3.
+
+- The app's peer `react-router` is `^8.5.1`, the first release without its published advisories; the app is tested with 8.5.2.
+
 ## [0.8.2] - 2026-12-03
 
 Built on the server line's 0.8.2. Nothing else changes.
