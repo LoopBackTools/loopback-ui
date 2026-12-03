@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.2] - 2026-12-03
+
+Built on the server line's 0.8.2. Nothing else changes.
+
 ## [0.8.1] - 2026-12-03
 
 Built on the server line's 0.8.1.

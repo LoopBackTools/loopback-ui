@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/inbox",
-	"version": "0.8.1",
+	"version": "0.8.2",
 	"description": "The Loopback inbox as React components: read and answer what agents ask, live, inside your own app.",
 	"homepage": "https://github.com/LoopBackTools/loopback-ui/tree/main/packages/inbox#readme",
 	"license": "MIT",
@@ -68,7 +68,7 @@
 	"devDependencies": {
 		"@cloudflare/kumo": "catalog:",
 		"@effect/atom-react": "catalog:",
-		"@loopbacktools/client": "0.8.1",
+		"@loopbacktools/client": "0.8.2",
 		"@testing-library/jest-dom": "catalog:",
 		"@testing-library/react": "catalog:",
 		"@testing-library/user-event": "catalog:",

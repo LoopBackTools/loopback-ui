@@ -138,8 +138,8 @@ importers:
         specifier: 'catalog:'
         version: 0.1.0(eslint@10.15.0(jiti@2.7.0))(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/server':
-        specifier: 0.8.1
-        version: 0.8.1(effect@4.1.4)
+        specifier: 0.8.2
+        version: 0.8.2(effect@4.1.4)
       '@oxlint/plugins':
         specifier: 'catalog:'
         version: 1.94.0
@@ -175,8 +175,8 @@ importers:
         specifier: 'catalog:'
         version: 4.1.4(effect@4.1.4)(react@19.3.1)(scheduler@0.28.0)
       '@loopbacktools/client':
-        specifier: 0.8.1
-        version: 0.8.1(effect@4.1.4)
+        specifier: 0.8.2
+        version: 0.8.2(effect@4.1.4)
       '@loopbacktools/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -284,8 +284,8 @@ importers:
         specifier: 'catalog:'
         version: 4.1.4(effect@4.1.4)(react@19.3.1)(scheduler@0.28.0)
       '@loopbacktools/client':
-        specifier: 0.8.1
-        version: 0.8.1(effect@4.1.4)
+        specifier: 0.8.2
+        version: 0.8.2(effect@4.1.4)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.5(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0)))
@@ -335,11 +335,11 @@ importers:
         specifier: workspace:*
         version: link:../app
       '@loopbacktools/client':
-        specifier: 0.8.1
-        version: 0.8.1(effect@4.1.4)
+        specifier: 0.8.2
+        version: 0.8.2(effect@4.1.4)
       '@loopbacktools/contract':
-        specifier: 0.8.1
-        version: 0.8.1(effect@4.1.4)
+        specifier: 0.8.2
+        version: 0.8.2(effect@4.1.4)
       '@loopbacktools/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -690,13 +690,13 @@ packages:
   '@lezer/lr@1.4.12':
     resolution: {integrity: sha512-On9HU4oMMiHPMkQDgoTnGahjgG5n/MkN38CgG77sMraKLL+3JBbeQNi1FcCXV9QRqwF9/BUXP3caHyJC1fBOTQ==}
 
-  '@loopbacktools/client@0.8.1':
-    resolution: {integrity: sha512-1NQzpScsk2BScqVFOlc5OW2OPhLtJvUwSAnuk5HpVKCw4je7ytBB9Y5F9+aTOPCdFokV58jR2gxuj9RaJks31g==}
+  '@loopbacktools/client@0.8.2':
+    resolution: {integrity: sha512-xYBJ2jNTXWzkOCa9ylZK0iIHHpvG+rVw56qEngCIaCwiT85VWv7r6IIG5GBpVE1D8ENXnT4Ah850h4a10Cbzdw==}
     peerDependencies:
       effect: ^4.1.4
 
-  '@loopbacktools/contract@0.8.1':
-    resolution: {integrity: sha512-nZ7Yj2tDxs3O2CaK1cvQ+F6A5VFQZd/HQrkchOowCaJuZKgZJRqIcF+2z+JnSqUtYnuZ9Fu9jUjsM8SXA7tNoQ==}
+  '@loopbacktools/contract@0.8.2':
+    resolution: {integrity: sha512-y2+MiRu4TAB+juPlZEI9eNcPnL8/4h9Ol4oMWgEn0N0uy9CXJPNyMvXyrnsD1sTNjnBG/mrrYSEKFgwva0dwmQ==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
@@ -713,8 +713,8 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/server@0.8.1':
-    resolution: {integrity: sha512-pcnWQ1MwNm/RFwy/IveAnm6ISMRh9bo7QgBQpBxUFJSIvapIHzsj44UB5CLsJLN61lDs0tRCzxZA3UCJ/SKxHw==}
+  '@loopbacktools/server@0.8.2':
+    resolution: {integrity: sha512-88xzxm8oZ6KOlz3W4+PCQ0bxfQRt0CTx1zNfAbaKDCOKIVlg+raXxULbhSvJe/ALysfFabfk1z6sLvrRlAgUxg==}
     peerDependencies:
       effect: ^4.1.4
 
@@ -3531,9 +3531,9 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.5
 
-  '@loopbacktools/client@0.8.1(effect@4.1.4)':
+  '@loopbacktools/client@0.8.2(effect@4.1.4)':
     dependencies:
-      '@loopbacktools/contract': 0.8.1(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.2(effect@4.1.4)
       effect: 4.1.4
     transitivePeerDependencies:
       - '@typespec/compiler'
@@ -3541,15 +3541,15 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@0.8.1(effect@4.1.4)':
+  '@loopbacktools/contract@0.8.2(effect@4.1.4)':
     dependencies:
       effect: 4.1.4
 
-  '@loopbacktools/server@0.8.1(effect@4.1.4)':
+  '@loopbacktools/server@0.8.2(effect@4.1.4)':
     dependencies:
       '@effect/sql-sqlite-do': 4.1.4(effect@4.1.4)
       '@hono/zod-validator': 0.9.1(hono@4.13.14)(zod@4.6.7)
-      '@loopbacktools/contract': 0.8.1(effect@4.1.4)
+      '@loopbacktools/contract': 0.8.2(effect@4.1.4)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.1.4
       hono: 4.13.14
