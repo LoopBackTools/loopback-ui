@@ -39,7 +39,7 @@ server: `pnpm --filter @loopbacktools/playground dev`.
 
 ```sh
 pnpm install
-pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
+pnpm audit && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
 ```
 
 ## Contributing

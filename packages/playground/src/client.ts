@@ -22,6 +22,7 @@ import type {
 	InboxState,
 	List,
 	Peer,
+	PersonSettings,
 	Position,
 	ReplyBody,
 	RoomConnection,
@@ -888,6 +889,9 @@ export const playgroundClient = (
 			return Effect.succeed(put({ ...ask, audience: kept, updatedAt: new Date().toISOString() }));
 		});
 
+	/** The person's settings: each agent's approvals, as they set them. */
+	let settings: PersonSettings = { approvals: {} };
+
 	const client: InboxClient = {
 		// The playground's Loopback is the page itself, so it is served where the page is.
 		baseUrl: window.location.origin,
@@ -963,6 +967,13 @@ export const playgroundClient = (
 			Effect.map(groupOf(id), (group) => keep({ ...group, members: [...new Set(members)] })),
 		people: Effect.succeed({ people: [...people] }),
 		setAudience,
+		settings: Effect.sync(() => settings),
+		changeSettings: (change) =>
+			Effect.sync(() => {
+				settings = { approvals: { ...settings.approvals, ...change.approvals } };
+
+				return settings;
+			}),
 	};
 
 	// Your turn's rule (the inbox's `needsMe`): the person's move, an update among them, not snoozed,

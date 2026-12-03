@@ -34,6 +34,8 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # A dependency with a published advisory fails here, unless pnpm-workspace.yaml skips it, with why.
+      - run: pnpm audit
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check

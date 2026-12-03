@@ -76,6 +76,8 @@ const clientWith = (
 		setMembers: () => Effect.die("unused"),
 		people: Effect.die("unused"),
 		setAudience: () => Effect.die("unused"),
+		settings: Effect.die("unused"),
+		changeSettings: () => Effect.die("unused"),
 		whoami,
 		snapshot: Effect.die("unused"),
 		ask: () => Effect.die("unused"),

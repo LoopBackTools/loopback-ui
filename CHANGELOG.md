@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.5] - 2026-12-03
+
+Built on the server line's 0.8.5, on revision 6 of the contract. Nothing else changes.
+
 ## [0.8.4] - 2026-12-03
 
 Built on the server line's 0.8.4, on revision 5 of the contract. There is no 0.8.3.

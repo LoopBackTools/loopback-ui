@@ -33,6 +33,7 @@ The second command starts the playground, which shows the inbox on made-up data,
 A pull request has to pass these:
 
 ```sh
+pnpm audit
 pnpm typecheck
 pnpm lint
 pnpm format:check

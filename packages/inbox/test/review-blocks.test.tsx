@@ -15,7 +15,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** The start of an MP4's first box. */
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 
-/** A review with one block of each kind revision 5 sends. */
+/** A review with one block of each kind revision 6 sends. */
 const review: ReviewAsk = {
 	id: "r-blocks",
 	kind: "review",

@@ -15,7 +15,8 @@ import { fakeRooms } from "./fake-room.ts";
 /**
  * What a test's own client answers of the lists' further pages and of groups and sharing: no page
  * more to load for either list, a workspace with no groups and no one listed, which the Share control
- * reads, and none of the calls that change groups or sharing, which these tests never make.
+ * reads, and none of the calls that change groups or sharing, or that read or change the person's
+ * settings, which these tests never make.
  */
 export const noAudience: Pick<
 	LoopbackApi,
@@ -27,6 +28,8 @@ export const noAudience: Pick<
 	| "setMembers"
 	| "people"
 	| "setAudience"
+	| "settings"
+	| "changeSettings"
 > = {
 	more: () => Effect.void,
 	groups: Effect.succeed({ groups: [] }),
@@ -36,6 +39,8 @@ export const noAudience: Pick<
 	setMembers: () => Effect.die("unused"),
 	people: Effect.succeed({ people: [] }),
 	setAudience: () => Effect.die("unused"),
+	settings: Effect.die("unused"),
+	changeSettings: () => Effect.die("unused"),
 };
 
 /**

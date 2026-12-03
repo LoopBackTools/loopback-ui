@@ -163,7 +163,7 @@ content security policy), so a browser without the API draws code plain.
 
 ## Around it
 
-- `InboxProvider` takes the client (`InboxClient`, revision 5's whole, as `make` gives it) and holds
+- `InboxProvider` takes the client (`InboxClient`, revision 6's whole, as `make` gives it) and holds
   the inbox for everything inside it; `useClient()` is that client. `InboxNavigation` is what
   `Inbox`'s `selected`, `onSelect` and `hrefFor` make. `KnownAsk` is an ask of a kind this inbox
   knows how to draw. `buttonTone` and its `ButtonTone` are the inbox's button colours, for a host's
