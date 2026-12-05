@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.7] - 2026-12-05
+
+Built on the server line's 0.8.7. The inbox's diagrams take DOMPurify 3.5.1, through mermaid, for
+its advisory GHSA-hrxw-jjj6-2g2j.
+
 ## [0.8.6] - 2026-12-03
 
 Built on the server line's 0.8.6. Nothing else changes.

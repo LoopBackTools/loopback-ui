@@ -9,9 +9,9 @@ minimumReleaseAge: 20160
 # two weeks old: drop it from this list then, the last on 2026-12-04. A version that isn't in the
 # lockfile has no place here.
 minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/contract@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
-  - "@loopbacktools/server@0.8.6" # published 2026-12-03, two weeks old on 2026-12-17
+  - "@loopbacktools/client@0.8.7" # published 2026-12-05, two weeks old on 2026-12-19
+  - "@loopbacktools/contract@0.8.7" # published 2026-12-05, two weeks old on 2026-12-19
+  - "@loopbacktools/server@0.8.7" # published 2026-12-05, two weeks old on 2026-12-19
   - "@asamuzakjp/dom-selector@10.0.6" # published 2026-11-14, two weeks old on 2026-11-28
   - "@babel/runtime@7.29.14" # published 2026-11-11, two weeks old on 2026-11-25
   - "@babel/runtime@8.1.2" # published 2026-11-11, two weeks old on 2026-11-25
@@ -99,7 +99,7 @@ allowBuilds:
 catalog:
   # The server line's client, as the inbox and the app take it as a peer (`catalog:`): exactly the
   # version this line is tested with, which `pnpm pack` writes into their tarballs.
-  "@loopbacktools/client": 0.8.6
+  "@loopbacktools/client": 0.8.7
 
   # toolchain
   typescript: 7.1.0-beta

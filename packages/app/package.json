@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/app",
-	"version": "0.8.6",
+	"version": "0.8.7",
 	"description": "The Loopback app: the inbox, routed, with its header and pages, for a deployment to compose with its own sign-in and workspaces.",
 	"homepage": "https://github.com/LoopBackTools/loopback-ui/tree/main/packages/app#readme",
 	"license": "MIT",
@@ -53,7 +53,7 @@
 	"devDependencies": {
 		"@cloudflare/kumo": "catalog:",
 		"@effect/atom-react": "catalog:",
-		"@loopbacktools/client": "0.8.6",
+		"@loopbacktools/client": "0.8.7",
 		"@loopbacktools/inbox": "workspace:*",
 		"@testing-library/jest-dom": "catalog:",
 		"@testing-library/react": "catalog:",
