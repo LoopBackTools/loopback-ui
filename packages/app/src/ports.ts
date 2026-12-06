@@ -20,6 +20,52 @@ export interface SignedIn {
 	readonly signOut?: () => void | Promise<void>;
 }
 
+/** One of the accounts signed in in this browser, as the menus show it. */
+export interface Account {
+	/**
+	 * The id the server gives the person, as `whoami` names them (in hosted, Auth's userId): what
+	 * their drafts in this browser are kept under.
+	 */
+	readonly id: string;
+	/** Their name, once they have given one. */
+	readonly name?: string;
+	readonly email: string;
+	/** The address of their picture, where they have one. */
+	readonly picture?: string;
+}
+
+/** An account signed in beside the one in use, with the workspaces it can open. */
+export interface OtherAccount extends Account {
+	/** Its workspaces, as `Workspaces.useList` gives the one in use's, with no waiting count. */
+	readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+}
+
+/**
+ * The accounts signed in in this browser, where a deployment keeps more than one: the one in use,
+ * which every page reads as `useSignedIn` and `Workspaces` give it, and the others, a switch away.
+ */
+export interface Accounts {
+	/** The account in use. */
+	readonly active: Account;
+	/** Every other account signed in here, in the order they signed in. */
+	readonly others: ReadonlyArray<OtherAccount>;
+	/**
+	 * Makes one of `others`, by its id, the account in use, in this tab and every other open one. The
+	 * app waits from the call until `active` is that account, so `active` changes only once
+	 * `useSignedIn` and `Workspaces.useList` answer for it. A switch that rejects didn't go through:
+	 * the host shows why, and the app stays where it was.
+	 */
+	readonly switchTo: (account: string) => Promise<void>;
+	/**
+	 * Signs one of `others`, by its id, out of this browser, and no one else: the account in use and
+	 * the rest stay signed in. Once it has gone through, the app forgets that account's drafts alone. A
+	 * rejection means it is still signed in, as `SignedIn.signOut`'s does.
+	 */
+	readonly signOutOf: (account: string) => Promise<void>;
+	/** Whether another account may be signed in here beside these: not at the deployment's limit. */
+	readonly canAdd: boolean;
+}
+
 export interface Session {
 	/**
 	 * Who is signed in: `undefined` while that is being found out, `null` when nobody is. A React
@@ -29,8 +75,18 @@ export interface Session {
 	/**
 	 * The page for someone not signed in, at `/sign-in`. Once they are, the app sends them on to
 	 * `next`, the path they were going to.
+	 *
+	 * With `beside`, the page adds another account (`addAccountPath`): `beside` is the account in
+	 * use, which stays signed in, and `next` is where Back goes. Signing in signs the new account in
+	 * beside it and makes it the one in use; the app then goes on to `next`.
 	 */
-	readonly SignIn: ComponentType<{ readonly next: string }>;
+	readonly SignIn: ComponentType<{ readonly next: string; readonly beside?: Account }>;
+	/**
+	 * The accounts signed in in this browser, where the deployment keeps more than one: `undefined`
+	 * while that is being found out. A React hook. Without it, as on self-host, the person signed in is
+	 * all there is, and the menus are as they were.
+	 */
+	readonly useAccounts?: () => Accounts | undefined;
 	/**
 	 * Takes someone signed in through a fresh sign-in, and back to `next`, the path they were on. The
 	 * app calls it when the server refused a change because their sign-in isn't recent enough (403

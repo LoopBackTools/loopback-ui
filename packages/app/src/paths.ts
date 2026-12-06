@@ -11,3 +11,10 @@ export const safeNext = (next: string | null): string =>
 	next !== null && next.startsWith("/") && !next.startsWith("//") && !UNSAFE.test(next)
 		? next
 		: "/";
+
+/**
+ * The sign-in page in its add mode, from which another account is signed in beside the one in use:
+ * Back, and the page once the account is added, go to `next`.
+ */
+export const addAccountPath = (next: string): string =>
+	`/sign-in?add&next=${encodeURIComponent(next)}`;

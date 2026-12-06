@@ -23,8 +23,16 @@ import { forwardRef, useCallback, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
-import type { CreateWorkspace, MenuItem, SignedIn, WorkspaceSummary } from "./ports.ts";
+import { addAccountPath } from "./paths.ts";
+import type {
+	Account as Signed,
+	CreateWorkspace,
+	MenuItem,
+	SignedIn,
+	WorkspaceSummary,
+} from "./ports.ts";
 import { signedOut } from "./sign-out.ts";
+import { useAccountsHere } from "./switching.tsx";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
 import { Mark, Wordmark } from "./wordmark.tsx";
 
@@ -160,10 +168,37 @@ const SwitcherTrigger = forwardRef<
 
 SwitcherTrigger.displayName = "SwitcherTrigger";
 
+/** A workspace in the workspace menu: its tile, its name and what is known of it, ticked if open. */
+function WorkspaceItem({
+	summary,
+	open,
+	onClick,
+}: {
+	readonly summary: WorkspaceSummary;
+	readonly open: boolean;
+	readonly onClick: () => void;
+}) {
+	return (
+		<DropdownMenu.Item onClick={onClick}>
+			<span className="flex w-full items-center gap-3 py-1">
+				<Lead menu="workspaces">
+					<WorkspaceTile name={summary.name} current={open} picture={summary.picture} />
+				</Lead>
+				<span className="flex min-w-0 flex-1 flex-col">
+					<span className="truncate text-[15px] leading-5 font-semibold">{summary.name}</span>
+					<Meta summary={summary} open={open} />
+				</span>
+				{open ? <Check size={16} weight="bold" aria-label="Open" className="shrink-0" /> : null}
+			</span>
+		</DropdownMenu.Item>
+	);
+}
+
 /**
- * The workspace open, and the way to the others: each with what waits in it, the deployment's own
- * items for this one, and making a new one. Only where there is more than one workspace, a way to
- * make one, or items of the deployment's own.
+ * The workspace open, and the way to the others: each with what waits in it, then each other
+ * account's signed in here under its name, the deployment's own items for this one, and making a
+ * new one. Picking another account's workspace switches to that account, then opens it. Only where
+ * there is another workspace to go to, a way to make one, or items of the deployment's own.
  */
 function WorkspaceSwitcher({
 	workspace,
@@ -179,9 +214,11 @@ function WorkspaceSwitcher({
 	const navigate = useNavigate();
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
+	const { accounts, switchTo } = useAccountsHere();
 	const [making, setMaking] = useState(false);
+	const others = (accounts?.others ?? []).filter((other) => other.workspaces.length > 0);
 
-	if (list.length < 2 && create === undefined && items.length === 0) {
+	if (list.length < 2 && create === undefined && items.length === 0 && others.length === 0) {
 		return null;
 	}
 
@@ -203,31 +240,32 @@ function WorkspaceSwitcher({
 					<DropdownMenu.Group>
 						<DropdownMenu.Label>Workspaces</DropdownMenu.Label>
 						{list.map((candidate) => (
-							<DropdownMenu.Item
+							<WorkspaceItem
 								key={candidate.id}
+								summary={candidate}
+								open={candidate.id === workspace}
 								onClick={() => void navigate(inboxPath(candidate.id))}
-							>
-								<span className="flex w-full items-center gap-3 py-1">
-									<Lead menu="workspaces">
-										<WorkspaceTile
-											name={candidate.name}
-											current={candidate.id === workspace}
-											picture={candidate.picture}
-										/>
-									</Lead>
-									<span className="flex min-w-0 flex-1 flex-col">
-										<span className="truncate text-[15px] leading-5 font-semibold">
-											{candidate.name}
-										</span>
-										<Meta summary={candidate} open={candidate.id === workspace} />
-									</span>
-									{candidate.id === workspace ? (
-										<Check size={16} weight="bold" aria-label="Open" className="shrink-0" />
-									) : null}
-								</span>
-							</DropdownMenu.Item>
+							/>
 						))}
 					</DropdownMenu.Group>
+					{others.map((other) => (
+						<DropdownMenu.Group key={other.id}>
+							<DropdownMenu.Label className="flex min-w-0 items-baseline gap-2">
+								<span className="truncate">{other.name ?? other.email}</span>
+								{other.name === undefined ? null : (
+									<span className="truncate font-normal text-kumo-subtle">{other.email}</span>
+								)}
+							</DropdownMenu.Label>
+							{other.workspaces.map((candidate) => (
+								<WorkspaceItem
+									key={candidate.id}
+									summary={candidate}
+									open={false}
+									onClick={() => switchTo(other.id, inboxPath(candidate.id))}
+								/>
+							))}
+						</DropdownMenu.Group>
+					))}
 					{items.length > 0 || create !== undefined ? <DropdownMenu.Separator /> : null}
 					{items.map((item) => (
 						<Entry
@@ -303,9 +341,51 @@ const AccountTrigger = forwardRef<
 AccountTrigger.displayName = "AccountTrigger";
 
 /**
+ * An account signed in here, in the person's menu: their picture, name and email address, ticked if
+ * it is the one in use. A name not given yet leaves the address alone.
+ */
+function AccountItem({
+	account,
+	inUse,
+	onClick,
+}: {
+	readonly account: Signed;
+	readonly inUse: boolean;
+	readonly onClick: () => void;
+}) {
+	return (
+		<DropdownMenu.Item
+			aria-label={account.name === undefined ? account.email : `${account.name} ${account.email}`}
+			className="min-w-0 flex-1 gap-3"
+			onClick={onClick}
+		>
+			<Lead menu="account">
+				<Avatar name={account.name} picture={account.picture} you={inUse} />
+			</Lead>
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate text-[15px] leading-5 font-semibold">
+					{account.name ?? account.email}
+				</span>
+				{account.name === undefined ? null : (
+					<span className="truncate text-[14px] leading-[19px] text-kumo-subtle">
+						{account.email}
+					</span>
+				)}
+			</span>
+			{inUse ? <Check size={16} weight="bold" aria-label="In use" className="shrink-0" /> : null}
+		</DropdownMenu.Item>
+	);
+}
+
+/**
  * The person, at the foot of the list, and on the page for someone in no workspace: opening the way
  * to connect an agent to the workspace open, where one is, the deployment's own items, and signing
  * out, when there is something to sign out of.
+ *
+ * With other accounts signed in here, it lists them all under Accounts, the one in use ticked:
+ * picking another switches to it and opens its inbox, and each other has a Sign out of its own,
+ * which signs that one out alone. Signing out below them signs out of everything. Add another
+ * account, where the deployment may add one, opens sign-in in its add mode, beside one account too.
  */
 export function Account({
 	workspace,
@@ -319,7 +399,19 @@ export function Account({
 	const navigate = useNavigate();
 	const choose = useChoose();
 	const { collapsed } = useSidebar();
+	const { accounts, switchTo } = useAccountsHere();
 	const { name, picture, signOut } = signedIn;
+	const others = accounts?.others ?? [];
+
+	const add =
+		accounts?.canAdd === true ? (
+			<Entry
+				menu="account"
+				icon={Plus}
+				label="Add another account"
+				onClick={() => void navigate(addAccountPath("/"))}
+			/>
+		) : null;
 
 	const leave =
 		signOut === undefined
@@ -336,17 +428,45 @@ export function Account({
 				render={<AccountTrigger name={name} picture={picture} compact={collapsed} />}
 			/>
 			<DropdownMenu.Content side={collapsed ? "right" : "top"} align={collapsed ? "end" : "start"}>
-				{name === undefined ? null : (
+				{accounts !== null && accounts !== undefined && others.length > 0 ? (
 					<>
 						<DropdownMenu.Group>
-							<DropdownMenu.Label className="flex items-center gap-3">
-								<Lead menu="account">
-									<Avatar name={name} picture={picture} />
-								</Lead>
-								<span data-account-name="" className="min-w-0 truncate">
-									{name}
-								</span>
-							</DropdownMenu.Label>
+							<DropdownMenu.Label>Accounts</DropdownMenu.Label>
+							<AccountItem account={accounts.active} inUse onClick={() => undefined} />
+							{others.map((other) => (
+								<div key={other.id} className="flex items-center gap-2">
+									<AccountItem
+										account={other}
+										inUse={false}
+										onClick={() => switchTo(other.id, "/")}
+									/>
+									<DropdownMenu.Item
+										aria-label={`Sign out of ${other.name ?? other.email}`}
+										className="mr-1 shrink-0 rounded-lg border border-kumo-line px-3 text-[14px] leading-5 font-medium"
+										onClick={() => void signedOut(() => accounts.signOutOf(other.id))}
+									>
+										Sign out
+									</DropdownMenu.Item>
+								</div>
+							))}
+							{add}
+						</DropdownMenu.Group>
+						<DropdownMenu.Separator />
+					</>
+				) : name === undefined && add === null ? null : (
+					<>
+						<DropdownMenu.Group>
+							{name === undefined ? null : (
+								<DropdownMenu.Label className="flex items-center gap-3">
+									<Lead menu="account">
+										<Avatar name={name} picture={picture} />
+									</Lead>
+									<span data-account-name="" className="min-w-0 truncate">
+										{name}
+									</span>
+								</DropdownMenu.Label>
+							)}
+							{add}
 						</DropdownMenu.Group>
 						<DropdownMenu.Separator />
 					</>
@@ -371,7 +491,12 @@ export function Account({
 				{leave === undefined ? null : (
 					<>
 						<DropdownMenu.Separator />
-						<Entry menu="account" icon={SignOut} label="Sign out" onClick={() => void leave()} />
+						<Entry
+							menu="account"
+							icon={SignOut}
+							label={others.length > 0 ? "Sign out of everything" : "Sign out"}
+							onClick={() => void leave()}
+						/>
 					</>
 				)}
 			</DropdownMenu.Content>

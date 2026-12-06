@@ -26,13 +26,16 @@ const App = createLoopbackApp({
 			const user = useYourSession();
 			return user === undefined ? undefined : user === null ? null : { name: user.email, signOut };
 		},
-		// Shown at /sign-in; once someone is signed in, the app sends them on to `next`.
-		SignIn: ({ next }) => <YourSignIn returnTo={next} />,
+		// Shown at /sign-in; once someone is signed in, the app sends them on to `next`. With `beside`,
+		// it adds another account beside that one, the one in use: see "More than one account".
+		SignIn: ({ next, beside }) => <YourSignIn returnTo={next} adding={beside !== undefined} />,
 		// A fresh sign-in for someone already signed in, and back to `next`: see "Signing in again".
 		reauthenticate: (next) => yourFreshSignIn({ returnTo: next }),
 		// Optional: a page of the server's that signing in continues to, loaded in full.
 		continueAt: (search) =>
 			search.has("client_id") ? `/api/auth/oauth2/authorize?${search}` : undefined,
+		// Optional: the accounts signed in in this browser, where you keep more than one.
+		useAccounts: () => useYourAccounts(), // { active, others, switchTo, signOutOf, canAdd }
 	},
 	workspaces: {
 		useList: () => useYourWorkspaces(), // [{ id, name }], or undefined while loading
@@ -100,13 +103,36 @@ it keeps them. The app imports no sign-in library; a test keeps it that way.
   the server itself: with OAuth it is the plugin to install, with a token the MCP server to add.
 - `/sign-in`: the deployment's own sign-in page. Once someone is signed in, it sends them on to
   `next`, a path in the app, or to the page `continueAt` names, loaded in full: an OAuth
-  authorization an agent started, say.
+  authorization an agent started, say. In its add mode (`addAccountPath(next)`), someone signed in
+  is shown it with `beside`, to add another account.
 - `/`: the workspace the person prefers (`usePreferred`), or their first.
 - The deployment's pages, drawn with `Page` and `Section`. One marked `inApp` sits inside the app, a
   card beside the list of the workspace its path names or the one the person prefers; any other
   stands alone, with the wordmark above it and its way back.
 - Any other path: a page that says nothing is there, with the way to the inbox. It needs no one
   signed in. A workspace that isn't the person's says so the same way.
+
+## More than one account
+
+A deployment that keeps more than one account signed in in a browser, as hosted does, says so with
+`session.useAccounts`: the account in use (`active`, which `useSignedIn` and `Workspaces` answer
+for), the others with their workspaces, and `switchTo`, `signOutOf` and `canAdd`. Without it, as on
+self-host, the menus are as they were.
+
+- The person's menu lists every account under Accounts, the one in use ticked. Picking another
+  switches to it and opens its inbox; each other has a Sign out of its own, which signs that one
+  out alone, and the app then forgets its drafts alone (`forgetDrafts(id)`). The sign-out below
+  them is Sign out of everything. Add another account, where `canAdd`, opens the sign-in page in its
+  add mode, with one account signed in too.
+- The workspace menu lists the workspaces of the account in use, then each other account's under
+  its name. Picking one of those switches to that account, then opens it.
+- A link to a workspace of another account says whose it is, beside the list of the account in
+  use, with Switch to them, and is never opened as the account in use. A workspace no account here
+  has is not theirs, as before.
+- From a switch until `active` is the account switched to, the pages it changes wait. So `active`
+  changes only once `useSignedIn` and `useList` answer for that account.
+- In add mode, `SignIn` is drawn with `beside`, the account that stays signed in, and `next`, where
+  Back goes. Once another account is the one in use, the page goes on to `next`.
 
 ## Drawing a deployment's own pages
 

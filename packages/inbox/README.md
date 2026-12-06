@@ -241,7 +241,8 @@ content security policy), so a browser without the API draws code plain.
   ask and its agent in the inbox's words; `initials(name)` is an avatar's. `PictureEdge` is the line
   inside a picture's edge, for a tile of the host's own: it goes last in a positioned tile.
 - `forgetDrafts()` lets go of every unsent reply kept in this browser, and of every draft and
-  place a mounted inbox holds for the page. The inbox keeps each draft under the reader `whoami`
+  place a mounted inbox holds for the page. `forgetDrafts(reader)` lets go of that reader's drafts
+  alone, as when one of several accounts signed in signs out, and of the places the page holds. The inbox keeps each draft under the reader `whoami`
   names, so one person never opens another's; the app calls this at sign-out, and a host that signs
   people out itself calls it too. A reply that reads as a secret is never kept in storage, only for
   as long as the page holds the inbox (its `InboxProvider`), so going to another ask and back finds

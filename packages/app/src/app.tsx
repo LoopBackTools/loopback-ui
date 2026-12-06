@@ -33,9 +33,18 @@ import { Action, ActionLink } from "./controls.tsx";
 import { NewWorkspaceDialog } from "./new-workspace.tsx";
 import { CopyBox, InAppContext, Page, Section } from "./page.tsx";
 import { safeNext } from "./paths.ts";
-import type { LoopbackAppOptions, SignedIn as Signed, WorkspaceSummary } from "./ports.ts";
+import type {
+	Accounts,
+	LoopbackAppOptions,
+	OtherAccount,
+	SignedIn as Signed,
+	WorkspaceSummary,
+} from "./ports.ts";
 import { SignInAgainPrompt, useSignInAgain } from "./sign-in-again.tsx";
 import { signedOut } from "./sign-out.ts";
+import { AccountsContext, useAccountsHere } from "./switching.tsx";
+import type { AccountsHere } from "./switching.tsx";
+import { WorkspaceTile } from "./tiles.tsx";
 
 function Waiting() {
 	return (
@@ -76,6 +85,53 @@ function NotTheirs() {
 				Go to your inbox
 			</ActionLink>
 		</CardPage>
+	);
+}
+
+/**
+ * A workspace of another account signed in here: whose it is, and Switch to them, which makes that
+ * account the one in use and so opens it. Beside the list of the account in use, or alone where it
+ * has no workspace to show.
+ */
+function InAnother({
+	account,
+	workspace,
+}: {
+	readonly account: OtherAccount;
+	readonly workspace: WorkspaceSummary;
+}) {
+	const { switchTo } = useAccountsHere();
+	const inApp = use(InAppContext);
+	const title = `${workspace.name} is in another of your accounts`;
+	const whose = account.name === undefined ? account.email : `${account.name} · ${account.email}`;
+
+	const tile = (
+		<WorkspaceTile name={workspace.name} picture={workspace.picture} current={false} size="lg" />
+	);
+
+	const switchButton = (
+		<Action tone="primary" wide={!inApp} onClick={() => switchTo(account.id)}>
+			Switch to {account.name ?? account.email}
+		</Action>
+	);
+
+	if (!inApp) {
+		return (
+			<CardPage mark={tile} title={title} description={whose}>
+				{switchButton}
+			</CardPage>
+		);
+	}
+
+	return (
+		<div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
+			{tile}
+			<h1 className="mt-6 text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong">
+				{title}
+			</h1>
+			<p className="mt-2.5 text-[16px] leading-6 text-kumo-subtle">{whose}</p>
+			<div className="mt-8">{switchButton}</div>
+		</div>
 	);
 }
 
@@ -261,6 +317,9 @@ const noShown = (_workspace: string): void => undefined;
 /** A deployment with no pictures of people: each is drawn by their initials. */
 const noPictures = (_workspace: string): PictureOf | undefined => undefined;
 
+/** A deployment that keeps one account signed in at a time, as a self-hosted Loopback does. */
+const oneAccount = (): Accounts | null | undefined => null;
+
 /** A deployment that covers nothing: the ask opens by itself. */
 const noCover = (): ReactNode | undefined => undefined;
 
@@ -278,6 +337,7 @@ const noStart = (): { readonly list: ReactNode; readonly main: ReactNode } | und
 export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType => {
 	const { SignIn, continueAt, reauthenticate } = options.session;
 	const useDeploymentSignedIn = options.session.useSignedIn;
+	const useDeploymentAccounts = options.session.useAccounts ?? oneAccount;
 	const useList = options.workspaces.useList;
 	const usePreferred = options.workspaces.usePreferred ?? noPreference;
 	const useShown = options.workspaces.useShown ?? noShown;
@@ -315,6 +375,68 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		}, [signedIn]);
 	};
 
+	/**
+	 * The accounts signed in in this browser, as the deployment says, where it keeps more than one:
+	 * each one's sign-out lets go of that account's drafts alone, once it has gone through.
+	 */
+	const useAccounts = (): Accounts | null | undefined => {
+		const accounts = useDeploymentAccounts();
+
+		return useMemo(() => {
+			if (accounts === null || accounts === undefined) {
+				return accounts;
+			}
+
+			const { signOutOf } = accounts;
+
+			return {
+				...accounts,
+				signOutOf: async (account: string) => {
+					await signOutOf(account);
+					forgetDrafts(account);
+				},
+			};
+		}, [accounts]);
+	};
+
+	/**
+	 * The accounts signed in here, for every page, and a switch between them: from the call until the
+	 * account switched to is the one in use, the pages it changes wait, so none draws the old
+	 * account's workspaces as the new one's, or the new one's as another's.
+	 */
+	function AccountsProvider({ children }: { readonly children: ReactNode }) {
+		const accounts = useAccounts();
+		const navigate = useNavigate();
+		const [switching, setSwitching] = useState<string>();
+
+		if (switching !== undefined && accounts?.active.id === switching) {
+			setSwitching(undefined);
+		}
+
+		const here = useMemo(
+			(): AccountsHere => ({
+				accounts,
+				switching,
+				switchTo: (account, path) => {
+					if (accounts === null || accounts === undefined) {
+						return;
+					}
+
+					setSwitching(account);
+
+					if (path !== undefined) {
+						void navigate(path);
+					}
+
+					void accounts.switchTo(account).catch(() => setSwitching(undefined));
+				},
+			}),
+			[accounts, switching, navigate],
+		);
+
+		return <AccountsContext value={here}>{children}</AccountsContext>;
+	}
+
 	/** A page for someone signed in; anyone else is sent to sign in, and brought back after. */
 	function SignedIn({ children }: { readonly children: ReactNode }) {
 		const signedIn = useSignedIn();
@@ -336,20 +458,45 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 	/**
 	 * The deployment's sign-in page, until the person is signed in; then where they were going: a
 	 * page of the server's the deployment names, loaded in full, or else `next`.
+	 *
+	 * In its add mode (`addAccountPath`), for someone signed in where the deployment may add another
+	 * account, the page adds one beside the account in use, until another is the one in use: the
+	 * account added, by whatever way in. It then goes on to `next`.
 	 */
 	function SignInPage() {
 		const signedIn = useSignedIn();
+		const { accounts } = useAccountsHere();
 		const [search] = useSearchParams();
 		const next = safeNext(search.get("next"));
-		const onward = signedIn === null || signedIn === undefined ? undefined : continueAt?.(search);
+		const add = search.has("add") && signedIn !== null && signedIn !== undefined;
+		// The account in use as the add mode opened.
+		const [beside, setBeside] = useState<string>();
+		const active = accounts?.active.id;
+
+		if (add && beside === undefined && active !== undefined) {
+			setBeside(active);
+		}
+
+		const adding =
+			add && accounts?.canAdd === true && (beside === undefined || beside === accounts.active.id)
+				? accounts.active
+				: undefined;
+
+		const onward =
+			signedIn === null || signedIn === undefined || add ? undefined : continueAt?.(search);
+
 		useEffect(() => {
 			if (onward !== undefined) {
 				loadPage(onward);
 			}
 		}, [onward]);
 
-		if (signedIn === undefined || onward !== undefined) {
+		if (signedIn === undefined || onward !== undefined || (add && accounts === undefined)) {
 			return <Waiting />;
+		}
+
+		if (adding !== undefined) {
+			return <SignIn next={next} beside={adding} />;
 		}
 
 		if (signedIn !== null) {
@@ -369,9 +516,10 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		const signedIn = useSignedInHere();
 		const list = useList();
 		const preferred = usePreferred();
+		const { switching } = useAccountsHere();
 		const [making, setMaking] = useState(false);
 
-		if (list === undefined) {
+		if (list === undefined || switching !== undefined) {
 			return <Waiting />;
 		}
 
@@ -497,30 +645,31 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 
 	/**
 	 * The workspace a page beside the list is for: the one its path names, or else the one the person
-	 * prefers, or their first. `null` when the path names one that isn't theirs, or they have none.
+	 * prefers, or their first (`home`). `null` when the path names one that isn't theirs, or they have
+	 * none.
 	 */
 	function useWorkspaceFor(named: string | undefined) {
 		const list = useList();
 		const preferred = usePreferred();
 
 		if (list === undefined) {
-			return { list, workspace: undefined };
+			return { list, workspace: undefined, home: undefined };
 		}
 
-		const workspace =
-			named === undefined
-				? (list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id ?? null)
-				: list.some((candidate) => candidate.id === named)
-					? named
-					: null;
+		const home = list.find((candidate) => candidate.id === preferred)?.id ?? list[0]?.id ?? null;
 
-		return { list, workspace };
+		const workspace =
+			named === undefined ? home : list.some((candidate) => candidate.id === named) ? named : null;
+
+		return { list, workspace, home };
 	}
 
 	/**
 	 * Something of one of the person's workspaces beside its list: its inbox, one of its asks, the
 	 * way to connect an agent, or a page of the deployment's. A workspace that isn't theirs says so,
 	 * and a link to an ask that names no owner leads nowhere, as ids are unique only within a store.
+	 * One of another account's signed in here says whose it is, with Switch to them, and is never
+	 * opened as the account in use. Through a switch, it waits.
 	 */
 	function Theirs({ Page: Shown }: { readonly Page?: ComponentType }) {
 		const { space: named, askId } = useParams();
@@ -533,19 +682,40 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 			[askId, owner],
 		);
 
-		const { list, workspace } = useWorkspaceFor(named);
+		const { list, workspace, home } = useWorkspaceFor(named);
+		const { accounts, switching } = useAccountsHere();
 
 		if (askId !== undefined && selected === null) {
 			return <NotFound />;
 		}
 
-		if (list === undefined || workspace === undefined) {
+		if (list === undefined || workspace === undefined || switching !== undefined) {
 			return <Waiting />;
 		}
 
 		if (workspace === null) {
 			if (named !== undefined) {
-				return <NotTheirs />;
+				if (accounts === undefined) {
+					return <Waiting />;
+				}
+
+				const owner = accounts?.others.find((other) =>
+					other.workspaces.some((candidate) => candidate.id === named),
+				);
+
+				const summary = owner?.workspaces.find((candidate) => candidate.id === named);
+
+				if (owner === undefined || summary === undefined) {
+					return <NotTheirs />;
+				}
+
+				const elsewhere = <InAnother account={owner} workspace={summary} />;
+
+				return home === null || home === undefined ? (
+					elsewhere
+				) : (
+					<Shell workspace={home} list={list} selected={null} page={elsewhere} />
+				);
 			}
 
 			// A page of the deployment's with no workspace to sit beside, as an account is for
@@ -575,57 +745,59 @@ export const createLoopbackApp = (options: LoopbackAppOptions): ComponentType =>
 		return (
 			<BrowserRouter>
 				<LinkProvider component={RouterLink}>
-					<SignInAgainPrompt reauthenticate={reauthenticate}>
-						<Routes>
-							<Route path="/sign-in" element={<SignInPage />} />
-							<Route
-								path={INBOX_ROUTES.space}
-								element={
-									<SignedIn>
-										<Theirs />
-									</SignedIn>
-								}
-							/>
-							<Route
-								path={INBOX_ROUTES.ask}
-								element={
-									<SignedIn>
-										<Theirs />
-									</SignedIn>
-								}
-							/>
-							<Route
-								path={INBOX_ROUTES.connect}
-								element={
-									<SignedIn>
-										<Theirs Page={ConnectPage} />
-									</SignedIn>
-								}
-							/>
-							{pages.map(({ path, Page: Shown, signedIn, inApp = false }) => (
+					<AccountsProvider>
+						<SignInAgainPrompt reauthenticate={reauthenticate}>
+							<Routes>
+								<Route path="/sign-in" element={<SignInPage />} />
 								<Route
-									key={path}
-									path={path}
+									path={INBOX_ROUTES.space}
 									element={
-										signedIn ? (
-											<SignedIn>{inApp ? <Theirs Page={Shown} /> : <Shown />}</SignedIn>
-										) : (
-											<Shown />
-										)
+										<SignedIn>
+											<Theirs />
+										</SignedIn>
 									}
 								/>
-							))}
-							<Route
-								path="/"
-								element={
-									<SignedIn>
-										<Home />
-									</SignedIn>
-								}
-							/>
-							<Route path="*" element={<NotFound />} />
-						</Routes>
-					</SignInAgainPrompt>
+								<Route
+									path={INBOX_ROUTES.ask}
+									element={
+										<SignedIn>
+											<Theirs />
+										</SignedIn>
+									}
+								/>
+								<Route
+									path={INBOX_ROUTES.connect}
+									element={
+										<SignedIn>
+											<Theirs Page={ConnectPage} />
+										</SignedIn>
+									}
+								/>
+								{pages.map(({ path, Page: Shown, signedIn, inApp = false }) => (
+									<Route
+										key={path}
+										path={path}
+										element={
+											signedIn ? (
+												<SignedIn>{inApp ? <Theirs Page={Shown} /> : <Shown />}</SignedIn>
+											) : (
+												<Shown />
+											)
+										}
+									/>
+								))}
+								<Route
+									path="/"
+									element={
+										<SignedIn>
+											<Home />
+										</SignedIn>
+									}
+								/>
+								<Route path="*" element={<NotFound />} />
+							</Routes>
+						</SignInAgainPrompt>
+					</AccountsProvider>
 				</LinkProvider>
 			</BrowserRouter>
 		);

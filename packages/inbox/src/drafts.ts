@@ -13,13 +13,17 @@ import { looksLikeSecret } from "./secrets.ts";
 /** Where every draft is kept in this browser: under this, then the reader, the ask's key and the part. */
 const DRAFTS = "loopback.draft.";
 
+/** Where every draft of `reader`'s is kept: their id, written without a `.`, then one. */
+const readerKey = (reader: string): string =>
+	`${DRAFTS}${encodeURIComponent(reader).replaceAll(".", "%2E")}.`;
+
 /**
  * Where one part of the reply to an ask is kept in this browser until it is sent: under the reader's
  * id, so what one person wrote is never what the next person to open the ask on this browser is
  * shown. The id is written without a `.`, so the key reads back as `<reader>.<ask's key>.<part>`.
  */
 export const draftKey = (reader: string, ask: AskRef, part: string): string =>
-	`${DRAFTS}${encodeURIComponent(reader).replaceAll(".", "%2E")}.${askKey(ask)}.${part}`;
+	`${readerKey(reader)}${askKey(ask)}.${part}`;
 
 /**
  * Where the signed-in person keeps one part of the reply to `ask`, once Loopback has said who they
@@ -35,10 +39,21 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret
  * included, and every draft and place a mounted inbox holds for the page: what the app does when
  * someone signs out, so the next person to sign in finds none of it.
+ *
+ * With a `reader`, only theirs: what the app does when one of the accounts signed in here signs out
+ * and the rest stay. Their drafts go, in this browser and on the page, and so does every place the
+ * page holds, as a place is kept by its ask, not by whose it is, and keeps no words.
  */
-export const forgetDrafts = (): void => {
+export const forgetDrafts = (reader?: string): void => {
+	const prefix = reader === undefined ? DRAFTS : readerKey(reader);
+
 	for (const memory of heldMemories()) {
-		memory.drafts.clear();
+		for (const key of memory.drafts.keys()) {
+			if (key.startsWith(prefix)) {
+				memory.drafts.delete(key);
+			}
+		}
+
 		memory.places.clear();
 	}
 
@@ -46,7 +61,7 @@ export const forgetDrafts = (): void => {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));
 
 		for (const key of kept) {
-			if (key?.startsWith(DRAFTS) === true) {
+			if (key?.startsWith(prefix) === true) {
 				localStorage.removeItem(key);
 			}
 		}

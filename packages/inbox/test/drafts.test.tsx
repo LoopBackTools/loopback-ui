@@ -79,6 +79,23 @@ describe("drafts", () => {
 		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
 	});
 
+	it("of one reader alone are let go of by forgetDrafts(reader), as when that account signs out", () => {
+		localStorage.setItem(draftKey("ada", shared, "comment"), '"words"');
+		localStorage.setItem(draftKey("ada", shared, "review"), '"notes"');
+		// Another reader whose id starts as Ada's does, and one whose id has a dot in it.
+		localStorage.setItem(draftKey("adam", shared, "comment"), '"theirs"');
+		localStorage.setItem(draftKey("ada.b", shared, "comment"), '"also theirs"');
+		localStorage.setItem("loopback.notify", "on");
+		forgetDrafts("ada");
+		expect(Object.keys(localStorage).toSorted()).toEqual(
+			[
+				draftKey("adam", shared, "comment"),
+				draftKey("ada.b", shared, "comment"),
+				"loopback.notify",
+			].toSorted(),
+		);
+	});
+
 	it("in a shape draftKey never writes are let go of by one sweep, and nothing else kept here is", () => {
 		localStorage.setItem(
 			'loopback.draft.["ada","q-shared"].comment',

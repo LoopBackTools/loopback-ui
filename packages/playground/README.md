@@ -26,6 +26,10 @@ To see the tab's count and a notification, turn notifications on with the bell, 
 asks something new ten seconds later. It's dark, as Loopback is; `?mode=light` shows the light
 theme.
 
+To see more than one account signed in, open the playground with `?accounts`: Sam's own account,
+with Rivera Studio, is signed in beside Sam Rivera's. The person's menu lists both, the workspace
+menu lists Rivera Studio under Sam, and `/w/rivera?accounts` says whose it is, with Switch to Sam.
+
 To see a walled workspace, as hosted walls one past its plan's limit, open the playground with
 `?walled` (an owner's, with Subscribe) or `?walled=member` (the line alone), or run
 `loopbackPlayground.wall("owner")` or `loopbackPlayground.wall("member")` in the console. Every ask's

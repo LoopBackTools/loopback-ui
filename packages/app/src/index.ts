@@ -32,11 +32,13 @@ export { Page, Section } from "./page.tsx";
 
 export { PictureControl, useFileDrop } from "./picture.tsx";
 
-export { safeNext } from "./paths.ts";
+export { addAccountPath, safeNext } from "./paths.ts";
 
 export { Done, Failed } from "./said.tsx";
 
 export type {
+	Account,
+	Accounts,
 	CreateWorkspace,
 	ExtensionPage,
 	Extensions,
@@ -44,6 +46,7 @@ export type {
 	MakeWorkspace,
 	MenuItem,
 	NewWorkspace,
+	OtherAccount,
 	Session,
 	SignedIn,
 	WorkspaceChoice,

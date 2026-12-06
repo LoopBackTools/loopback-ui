@@ -1,6 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
 import { Action, createLoopbackApp, groupsMenuItem, groupsPages, Notice } from "@loopbacktools/app";
-import type { WorkspaceSummary } from "@loopbacktools/app";
+import type { Accounts, Session, WorkspaceSummary } from "@loopbacktools/app";
 import { INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { InboxClient, Walled } from "@loopbacktools/inbox";
 import { Gear, Key, Person } from "@phosphor-icons/react";
@@ -123,12 +123,95 @@ const sidebarClient: InboxClient | undefined =
 				};
 			})();
 
+/**
+ * With `?accounts`, a second account signed in beside Sam Rivera's, as hosted keeps one: Sam's own,
+ * with a workspace of its own. The account menu lists both, the workspace menu lists Rivera Studio
+ * under Sam, and either switches; `/w/rivera` from Sam Rivera's says whose it is.
+ */
+const multiLogin = new URLSearchParams(location.search).has("accounts");
+
+/** Sam's workspace, in the other account. */
+const homeSpaces: ReadonlyArray<Space> = [
+	{
+		summary: { id: "rivera", name: "Rivera Studio", people: 1 },
+		playground: playgroundClient(soloFixtures),
+	},
+];
+
+/** The two accounts, the one in use first. */
+let signedIn = [
+	{ id: ME.id, name: ME.name, email: "sam@bisonlabs.com" },
+	{ id: "person-2", name: "Sam", email: "sam.rivera@gmail.com" },
+];
+
+const accountListeners = new Set<() => void>();
+
+const setSignedIn = (next: typeof signedIn) => {
+	signedIn = next;
+
+	for (const listener of accountListeners) {
+		listener();
+	}
+};
+
+const useSignedInAccounts = () =>
+	useSyncExternalStore(
+		(listener) => {
+			accountListeners.add(listener);
+
+			return () => accountListeners.delete(listener);
+		},
+		() => signedIn,
+	);
+
+/** The workspaces of the account `id` names. */
+const workspacesOf = (id: string, work: ReadonlyArray<WorkspaceSummary>) =>
+	id === ME.id ? work : homeSpaces.map((space) => space.summary);
+
+/** The workspaces of the account in use. */
+const useInUseList = () => {
+	const work = useList();
+	const [inUse] = useSignedInAccounts();
+
+	return inUse === undefined ? [] : workspacesOf(inUse.id, work);
+};
+
+/** The accounts signed in, with a switch that answers after a beat, as Auth's does. */
+const useAccounts = (): Accounts | undefined => {
+	const work = useList();
+	const [active, ...others] = useSignedInAccounts();
+
+	if (active === undefined) {
+		return undefined;
+	}
+
+	return {
+		active,
+		others: others.map((other) => ({ ...other, workspaces: workspacesOf(other.id, work) })),
+		switchTo: async (account) => {
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 300);
+			});
+			const to = signedIn.find((each) => each.id === account);
+
+			if (to !== undefined) {
+				setSignedIn([to, ...signedIn.filter((each) => each !== to)]);
+			}
+		},
+		signOutOf: async (account) => {
+			setSignedIn(signedIn.filter((each) => each.id !== account));
+		},
+		canAdd: true,
+	};
+};
+
 const clientOf = (workspace: string): InboxClient => {
 	if (workspace === "boards" && sidebarClient !== undefined) {
 		return sidebarClient;
 	}
 
-	const space = spaces.find((each) => each.summary.id === workspace) ?? spaces[0];
+	const space =
+		[...spaces, ...homeSpaces].find((each) => each.summary.id === workspace) ?? spaces[0];
 
 	if (space === undefined) {
 		throw new Error("The playground has no workspaces.");
@@ -249,16 +332,28 @@ function Passkey({ workspace }: { readonly workspace: string }) {
  * hosted's settings and account pages in outline, and its passkey prompt. It's dark, as Loopback
  * is; `?mode=light` shows the light theme.
  */
+const session: Session = {
+	useSignedIn: () => ({ name: ME.name, signOut: () => {} }),
+	SignIn: () => null,
+	// Signing in again makes Sam's sign-in recent, for the changes the in-memory client refuses
+	// without one, as a deployment's way in would.
+	reauthenticate: () => signInAgain(),
+};
+
 const App = createLoopbackApp({
-	session: {
-		useSignedIn: () => ({ name: ME.name, signOut: () => {} }),
-		SignIn: () => null,
-		// Signing in again makes Sam's sign-in recent, for the changes the in-memory client refuses
-		// without one, as a deployment's way in would.
-		reauthenticate: () => signInAgain(),
-	},
+	session: multiLogin
+		? {
+				...session,
+				useSignedIn: () => {
+					const [inUse] = useSignedInAccounts();
+
+					return { name: inUse?.name ?? ME.name, signOut: () => {} };
+				},
+				useAccounts,
+			}
+		: session,
 	workspaces: {
-		useList,
+		useList: multiLogin ? useInUseList : useList,
 		useClient: clientOf,
 		create: {
 			make: async ({ name }) => {
