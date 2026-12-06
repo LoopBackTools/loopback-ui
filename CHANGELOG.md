@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-07
+
+Built on the server line's 0.9.0.
 
 - More than one account signed in in one browser, where a deployment keeps them (`Session.useAccounts`). The person's menu lists every account under Accounts, the one in use ticked: picking another switches to it and opens its inbox, each other has a Sign out of its own, which signs that one out alone and forgets its drafts alone, and the sign-out below them signs out of everything. The workspace menu lists each other account's workspaces under its name, and picking one switches to it, then opens it. A link to a workspace of another account says whose it is, beside the list of the one in use, with Switch to them; it is never opened as the account in use. With one account the menus are as they were, with Add another account in the person's menu where the deployment may add one.
 - The sign-in page has an add mode (`addAccountPath`), for someone signed in: the deployment's `SignIn` is drawn with `beside`, the account that stays signed in, and the page goes on to `next` once the account added is the one in use.

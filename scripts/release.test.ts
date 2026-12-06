@@ -13,9 +13,9 @@ const root = resolve(import.meta.dirname, "..");
  * packages depend on.
  */
 const SERVER_PIN: Pin = {
-	version: "0.8.7",
-	commit: "7ff290faf8f0b303884468c68f9c14bf76323d5d",
-	manifest: "f888a5f1713ad4bb4a6e7327843fdd5a7453fb7b8b46538895648e608e781776",
+	version: "0.9.0",
+	commit: "94990cfa4321bbaad0f42bec04703aa30d3ac429",
+	manifest: "92d366984a588bb7c1b4eccbf20f6cfd020594dd77ed145e54cf1d3ca00fdeae",
 };
 
 describe("the server line this line is built on", () => {
@@ -36,7 +36,7 @@ describe("the server line this line is built on", () => {
 			} = JSON.parse(readFileSync(join(root, file), "utf8"));
 
 			return Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })
-				.filter(([name]) => /^@loopbacktools\/(?:contract|server|client)$/.test(name))
+				.filter(([name]) => /^@loopbacktools\/(?:contract|server|messages|client)$/.test(name))
 				.map(([, range]) => range);
 		});
 
