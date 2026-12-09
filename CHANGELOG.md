@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1] - 2026-12-09
+
+Built on the server line's 0.9.1, on Effect 4.2.
+
+- The inbox and the app are built and tested on Effect 4.2.0, and their `effect` and
+  `@effect/atom-react` peers are `^4.2.0`. Nothing else changes.
+
 ## [0.9.0] - 2026-12-07
 
 Built on the server line's 0.9.0.

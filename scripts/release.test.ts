@@ -13,9 +13,9 @@ const root = resolve(import.meta.dirname, "..");
  * packages depend on.
  */
 const SERVER_PIN: Pin = {
-	version: "0.9.0",
-	commit: "94990cfa4321bbaad0f42bec04703aa30d3ac429",
-	manifest: "92d366984a588bb7c1b4eccbf20f6cfd020594dd77ed145e54cf1d3ca00fdeae",
+	version: "0.9.1",
+	commit: "1ed4daa4347909298952e2478ad790c4fa3d9ad1",
+	manifest: "1a421fc73d5db5277d24072cee3fb7419ee464d6ac62ace7d0ad971bbb52cbf5",
 };
 
 describe("the server line this line is built on", () => {

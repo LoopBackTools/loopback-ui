@@ -7,7 +7,7 @@ import { Host, READER, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
 
 /** A message the agent wants passed on, and the words around it. */
-const MESSAGE = "Could you add the Stripe test key to the Loopback vault?";
+const MESSAGE = "Could you add the Stripe test key to the team vault?";
 const SAID = `Here's what to send Priya.\n\n> ${MESSAGE}\n`;
 
 const agent = {

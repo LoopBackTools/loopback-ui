@@ -15,8 +15,8 @@
 	},
 	"devDependencies": {
 		"@cloudflare/oxlint-config": "catalog:",
-		"@loopbacktools/messages": "0.9.0",
-		"@loopbacktools/server": "0.9.0",
+		"@loopbacktools/messages": "0.9.1",
+		"@loopbacktools/server": "0.9.1",
 		"@oxlint/plugins": "catalog:",
 		"@types/node": "catalog:",
 		"oxfmt": "catalog:",

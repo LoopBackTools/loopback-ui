@@ -9,13 +9,16 @@ minimumReleaseAge: 20160
 # (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
 # place here.
 minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.9.0" # published 2026-12-07, two weeks old on 2026-12-21
-  - "@loopbacktools/contract@0.9.0" # published 2026-12-07, two weeks old on 2026-12-21
-  - "@loopbacktools/messages@0.9.0" # published 2026-12-07, two weeks old on 2026-12-21
-  - "@loopbacktools/server@0.9.0" # published 2026-12-07, two weeks old on 2026-12-21
+  - "@effect/atom-react@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
+  - "@loopbacktools/client@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/contract@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/messages@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
+  - "@loopbacktools/server@0.9.1" # published 2026-12-09, two weeks old on 2026-12-23
   # Let in for its fix of a critical advisory (GHSA-ghv9-86vm-4v8m).
   - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
   - "dompurify@3.5.1" # published 2026-12-02, two weeks old on 2026-12-16
+  - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "minimatch@11.0.10" # published 2026-11-30, two weeks old on 2026-12-14
 
 allowBuilds:
@@ -24,7 +27,7 @@ allowBuilds:
 catalog:
   # The server line's client, as the inbox and the app take it as a peer (`catalog:`): exactly the
   # version this line is tested with, which `pnpm pack` writes into their tarballs.
-  "@loopbacktools/client": 0.9.0
+  "@loopbacktools/client": 0.9.1
 
   # toolchain
   typescript: 7.1.0-beta
@@ -40,8 +43,8 @@ catalog:
   "@types/node": 24.19.2
 
   # runtime
-  effect: 4.1.4
-  "@effect/atom-react": 4.1.4
+  effect: 4.2.0
+  "@effect/atom-react": 4.2.0
 
   # web
   react: 19.3.1
