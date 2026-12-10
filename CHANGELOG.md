@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.0] - 2026-12-10
+
+Built on the server line's 0.10.0.
+
+- Nothing in the inbox or the app changes.
+
 ## [0.9.1] - 2026-12-09
 
 Built on the server line's 0.9.1, on Effect 4.2.
