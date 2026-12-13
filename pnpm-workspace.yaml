@@ -11,12 +11,10 @@ minimumReleaseAge: 20160
 minimumReleaseAgeExclude:
   - "@effect/atom-react@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "@effect/sql-sqlite-do@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
-  - "@loopbacktools/client@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  - "@loopbacktools/contract@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  - "@loopbacktools/messages@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  - "@loopbacktools/server@0.10.0" # published 2026-12-10, two weeks old on 2026-12-24
-  # Let in for its fix of a critical advisory (GHSA-ghv9-86vm-4v8m).
-  - "cross-spawn@7.1.2" # published 2026-11-29, two weeks old on 2026-12-13
+  - "@loopbacktools/client@0.11.0" # published 2026-12-13, two weeks old on 2026-12-27
+  - "@loopbacktools/contract@0.11.0" # published 2026-12-13, two weeks old on 2026-12-27
+  - "@loopbacktools/messages@0.11.0" # published 2026-12-13, two weeks old on 2026-12-27
+  - "@loopbacktools/server@0.11.0" # published 2026-12-13, two weeks old on 2026-12-27
   - "dompurify@3.5.1" # published 2026-12-02, two weeks old on 2026-12-16
   - "effect@4.2.0" # published 2026-12-02, two weeks old on 2026-12-16
   - "minimatch@11.0.10" # published 2026-11-30, two weeks old on 2026-12-14
@@ -29,7 +27,7 @@ catalog:
   # dependencies name it. The inbox and the app take it as a peer by a caret range on its minor line
   # (`^0.11.0` for 0.11.0), so any client of that line serves them, and a server patch on it needs no
   # release of theirs.
-  "@loopbacktools/client": 0.10.0
+  "@loopbacktools/client": 0.11.0
 
   # toolchain
   typescript: 7.1.0-beta

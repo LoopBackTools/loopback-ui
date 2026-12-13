@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0] - 2026-12-13
+
+Built on the server line's 0.11.0.
+
+- The inbox and the app now peer `@loopbacktools/client` at `^0.11.0`, so any 0.11.x client serves
+  them. Nothing else in either changes.
+
 ## [0.10.0] - 2026-12-10
 
 Built on the server line's 0.10.0.
