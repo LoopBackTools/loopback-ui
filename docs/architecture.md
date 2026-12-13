@@ -106,9 +106,11 @@ for its reader, so an ask shared with them to see only never is.
 `@loopbacktools/server/release`. The manifest, `release.json`, travels in the app's tarball. The line
 is `@loopbacktools/inbox` and `@loopbacktools/app`, at one version and one commit (`scripts/ui-line.ts`).
 
-The line depends on the server line by version, as npm holds it, at exactly the version it was tested
-with: the packages take its client as a peer from the workspace's catalog (`catalog:`), and
-`scripts/release.test.ts` holds the install to the server line's release, pinned in code.
+The line depends on the server line by version, as npm holds it, and is tested at exactly one version
+of it: the packages' dev dependencies name that version, and `scripts/release.test.ts` holds the
+install to the server line's release, pinned in code. The packages take its client as a peer by a
+caret range on that version's minor (`^0.11.0` for 0.11.0), so any client of that line serves them,
+and a server patch on it needs no release of theirs.
 
 A deployment holds its install to the pin the script prints with `checkReleases`, from the same
 module, together with the server line: one call checks both lines. A peer one line takes from the other

@@ -73,7 +73,7 @@
 	"peerDependencies": {
 		"@cloudflare/kumo": "^2.15.0",
 		"@effect/atom-react": "^4.2.0",
-		"@loopbacktools/client": "catalog:",
+		"@loopbacktools/client": "^0.10.0",
 		"@loopbacktools/inbox": "workspace:*",
 		"effect": "^4.2.0",
 		"react": "^19.2.0",

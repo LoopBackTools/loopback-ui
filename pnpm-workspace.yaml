@@ -25,8 +25,10 @@ allowBuilds:
   esbuild: true
 
 catalog:
-  # The server line's client, as the inbox and the app take it as a peer (`catalog:`): exactly the
-  # version this line is tested with, which `pnpm pack` writes into their tarballs.
+  # The server line's client: exactly the version this line is tested with, as the packages' dev
+  # dependencies name it. The inbox and the app take it as a peer by a caret range on its minor line
+  # (`^0.11.0` for 0.11.0), so any client of that line serves them, and a server patch on it needs no
+  # release of theirs.
   "@loopbacktools/client": 0.10.0
 
   # toolchain

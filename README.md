@@ -17,9 +17,13 @@ by version, from npm: `@loopbacktools/contract`, `server` and `client`, at one v
 `checkReleases`: the version, the commit it was packed from and the sha256 of its manifest, as
 `pnpm pack:release` printed them, or the release's notes say.
 
-To take a new server release, set the version everywhere it is named (the packages' dependencies, the
-catalog's `@loopbacktools/client`, which the inbox and the app take as their peer), its pin in
-`scripts/release.test.ts`, and, while it is inside pnpm's two-week release age, its exclusion in
+The inbox and the app take the client as a peer by a caret range on the server line's minor
+(`^0.11.0` for 0.11.0), so any client of that line serves them, and a server patch on it needs no
+release of theirs. Their dev dependencies stay exact, at the version they are tested with.
+
+To take a new server release, set the version everywhere it is named (the packages' dependencies and
+the catalog's `@loopbacktools/client`), on a new minor line the inbox's and the app's client peer, its
+pin in `scripts/release.test.ts`, and, while it is inside pnpm's two-week release age, its exclusion in
 `pnpm-workspace.yaml`. Then install and run the tests.
 
 ## Releasing

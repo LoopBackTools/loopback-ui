@@ -43,19 +43,25 @@ describe("the server line this line is built on", () => {
 		expect(new Set(named)).toEqual(new Set([SERVER_PIN.version]));
 	});
 
-	it("is taken by the inbox and the app as their peer at exactly that version", () => {
+	it("is taken by the inbox and the app as their peer by a caret range on its minor line", () => {
 		const catalog = /^ {2}"@loopbacktools\/client": (.*)$/m.exec(
 			readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
 		)?.[1];
 
 		expect(catalog).toBe(SERVER_PIN.version);
 
+		// Any client on the pinned version's minor line serves the inbox and the app, so a server patch
+		// on that line needs no release of theirs: `^0.11.0` for 0.11.0, and only that form.
+		const peer = SERVER_PIN.version.replace(/^(\d+)\.(\d+)\.\d+.*$/, "^$1.$2.0");
+
+		expect(peer).toMatch(/^\^\d+\.\d+\.0$/);
+
 		for (const folder of Object.values(uiLine(root).folders)) {
 			const manifest: { readonly peerDependencies: Readonly<Record<string, string>> } = JSON.parse(
 				readFileSync(join(root, folder, "package.json"), "utf8"),
 			);
 
-			expect(manifest.peerDependencies["@loopbacktools/client"], folder).toBe("catalog:");
+			expect(manifest.peerDependencies["@loopbacktools/client"], folder).toBe(peer);
 		}
 	});
 });
