@@ -6,6 +6,8 @@ import { readChart } from "./read/charts.ts";
 import { DRAWN, isDb, isRefused } from "./read/db.ts";
 import { readGantt } from "./read/gantt.ts";
 import { readSequence } from "./read/sequence.ts";
+import { standingIn } from "./spelled.ts";
+import type { StandingIn } from "./spelled.ts";
 import { familyOf } from "./types.ts";
 
 /** The font every diagram is set in: the page's sans, as all its text is. */
@@ -254,9 +256,20 @@ export const queued = <A>(run: (mermaid: Mermaid) => Promise<A>): Promise<A> => 
 	return result;
 };
 
-/** A source drawn as SVG text; it fails if the source can't be drawn. */
-export const render = (source: string): Promise<string> =>
-	queued(async (loaded) => (await loaded.render(`loopback-diagram-${(drawn += 1)}`, source)).svg);
+/**
+ * A source drawn as SVG text, each character it spells out stood in for (`standingIn`), with what
+ * each stand-in stands for, to be put back in the drawing's text before it is marked or measured
+ * (`putBack`). It fails if the source can't be drawn.
+ */
+export const render = (
+	source: string,
+): Promise<{ readonly svg: string; readonly spelled: StandingIn["spelled"] }> =>
+	queued(async (loaded) => {
+		const given = standingIn(source);
+		const { svg } = await loaded.render(`loopback-diagram-${(drawn += 1)}`, given.source);
+
+		return { svg, spelled: given.spelled };
+	});
 
 /** What Mermaid's parse made of a source: its type and its db (the diagram's own state). */
 export interface Diagram {

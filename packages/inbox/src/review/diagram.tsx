@@ -4,6 +4,7 @@ import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { render } from "../diagram/mermaid.ts";
+import { putBack } from "../diagram/spelled.ts";
 import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
 import { markedText, UNSEEN } from "../unseen.tsx";
@@ -191,9 +192,10 @@ const isSvg = (element: Element): element is SVGSVGElement => element.localName 
  * can't be read as the browser reads it. Comments and
  * processing instructions go, and CDATA becomes plain text: an HTML parser would read any of them as
  * markup. Its attributes and children are copied first: both are live, and taking one out would skip
- * the next.
+ * the next. Text outside a `style` has each character its source spelled out put back (`putBack`)
+ * before what draws nothing in it is marked.
  */
-const clean = (element: Element, namespace: string | null) => {
+const clean = (element: Element, namespace: string | null, spelled: Spelled) => {
 	for (const attribute of Array.from(element.attributes)) {
 		const inert =
 			isHandler(attribute) || linksOut(attribute) || isXml(attribute)
@@ -210,11 +212,16 @@ const clean = (element: Element, namespace: string | null) => {
 	for (const child of Array.from(element.childNodes)) {
 		// A label's text draws each character that draws nothing as its code point, as the rest of the
 		// inbox marks it: a right-to-left override would otherwise reorder what the person approves.
+		// One the source spelled out is one too, so what it spelled is put back first.
 		if (child.nodeType === child.TEXT_NODE) {
-			const text = child.textContent ?? "";
+			const written = child.textContent ?? "";
+			const styles = element.localName.toLowerCase() === "style";
+			const text = styles ? written : putBack(written, spelled);
 
 			if (UNSEEN.test(text)) {
 				child.textContent = markedText(text);
+			} else if (text !== written) {
+				child.textContent = text;
 			}
 
 			continue;
@@ -235,10 +242,10 @@ const clean = (element: Element, namespace: string | null) => {
 		if (child.namespaceURI !== namespace) {
 			child.remove();
 		} else if (name === "a") {
-			clean(child, namespace);
+			clean(child, namespace, spelled);
 			child.replaceWith(...child.childNodes);
 		} else if (KEPT.has(name)) {
-			clean(child, namespace);
+			clean(child, namespace, spelled);
 		} else {
 			child.remove();
 		}
@@ -249,14 +256,23 @@ const clean = (element: Element, namespace: string | null) => {
 	}
 };
 
+/** What each stand-in in a drawing stands for, as `render` gives it (`standingIn`). */
+type Spelled = ReadonlyMap<string, string>;
+
+const NONE_SPELLED: Spelled = new Map();
+
 /**
  * An SVG a diagram was drawn as, with nothing in it that runs, navigates or fetches: only the
  * elements of `KEPT` (no `script`, `foreignObject`, `iframe`, `object`, `embed` or HTML), no `on*`
  * handler, no link but to a part of itself (a link's text is kept, without the link), no comment,
- * processing instruction or CDATA, and no CSS that reaches elsewhere. An SVG that can't be read gives
- * `null`.
+ * processing instruction or CDATA, and no CSS that reaches elsewhere. Its text, its title and its
+ * description have each character the source spelled out put back (`spelled`). An SVG that can't be
+ * read gives `null`.
  */
-export const cleanSvgElement = (svg: string): SVGSVGElement | null => {
+export const cleanSvgElement = (
+	svg: string,
+	spelled: Spelled = NONE_SPELLED,
+): SVGSVGElement | null => {
 	const document = new DOMParser().parseFromString(svg, "image/svg+xml");
 	const root = document.documentElement;
 
@@ -264,7 +280,7 @@ export const cleanSvgElement = (svg: string): SVGSVGElement | null => {
 		return null;
 	}
 
-	clean(root, root.namespaceURI);
+	clean(root, root.namespaceURI, spelled);
 
 	return root;
 };
@@ -549,9 +565,10 @@ export const nodeIdOf = (element: Element): string | undefined => {
 const draw = async (source: string): Promise<SVGSVGElement> => {
 	// Mermaid lays the source out in the page, as the agent wrote it, and fetches what it names on the
 	// way: the deployment's Content-Security-Policy stops that, not `cleanSvg` (see `MERMAID`).
-	const svg = await render(source);
+	const { svg, spelled } = await render(source);
 
-	const cleaned = cleanSvgElement(svg);
+	// What the source spelled out is put back here, before anything in the drawing is measured.
+	const cleaned = cleanSvgElement(svg, spelled);
 
 	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) {
 		throw new Error("Not an SVG.");

@@ -1,5 +1,5 @@
 import { Data, Predicate, Schema } from "effect";
-import { decodeString } from "micromark-util-decode-string";
+import { spelledAs } from "../spelled.ts";
 
 /**
  * A diagram type's db, as Mermaid's parse leaves it: each type has a class of its own and Mermaid
@@ -99,28 +99,26 @@ export const Maybe = <S extends Schema.Constraint>(schema: S) =>
  * as `ﬂ°°35¶ß`, keeps that in its db, and turns it into the HTML reference (`&quot;`, `&#35;`) only
  * as it draws.
  */
-const PLACEHOLDER = /ﬂ°(°?)(\w+)¶ß/g;
+const PLACEHOLDER = /ﬂ°°?(\w+)¶ß/g;
 
 /** An entity as the source writes it, before Mermaid reads it (`#quot;`, `#35;`). */
 const ENTITY = /#(\w+);/g;
 
 /**
- * What an entity shows as in the drawing: the character its HTML reference names, by name or by
- * number, or where it names none, the reference as written (`&nosuchname;`).
+ * What an entity shows as in the drawing, as the drawing puts it back (`spelledAs`): the character
+ * its HTML reference names, by name or by number, or where it names none, the reference as written
+ * (`&nosuchname;`).
  */
-const characterOf = (reference: string): string => decodeString(`&${reference};`);
+const characterOf = (code: string): string =>
+	spelledAs(code) ?? `&${/^\d+$/.test(code) ? "#" : ""}${code};`;
 
 /**
  * Text from Mermaid's db as the person sees it: every entity placeholder in it as its character.
  * The model holds text so, and the writers compare with it as it is.
  */
 export const decoded = (text: string): string =>
-	text.replaceAll(PLACEHOLDER, (_placeholder, numbered: string, reference: string) =>
-		characterOf(`${numbered === "" ? "" : "#"}${reference}`),
-	);
+	text.replaceAll(PLACEHOLDER, (_placeholder, code: string) => characterOf(code));
 
 /** Text from the source itself as the person sees it, its entities read as Mermaid reads them. */
 export const decodedSource = (text: string): string =>
-	text.replaceAll(ENTITY, (_entity, reference: string) =>
-		characterOf(/^\d+$/.test(reference) ? `#${reference}` : reference),
-	);
+	text.replaceAll(ENTITY, (_entity, code: string) => characterOf(code));

@@ -45,12 +45,13 @@ if (!("DOMMatrixReadOnly" in globalThis)) {
 }
 
 // Nor has it pointer capture, which an edge being dragged to resize a column takes (`ResizeHandle`).
-if (!("setPointerCapture" in Element.prototype)) {
+// A test that drives a real browser runs in Node, with no elements of its own.
+if ("Element" in globalThis && !("setPointerCapture" in Element.prototype)) {
 	Object.defineProperty(Element.prototype, "setPointerCapture", { value: () => {} });
 	Object.defineProperty(Element.prototype, "releasePointerCapture", { value: () => {} });
 }
 
 // Nor can it scroll, which Kumo's tabs do to bring the picked one into view.
-if (!("scrollIntoView" in Element.prototype)) {
+if ("Element" in globalThis && !("scrollIntoView" in Element.prototype)) {
 	Object.defineProperty(Element.prototype, "scrollIntoView", { value: () => {} });
 }
