@@ -7,8 +7,18 @@ import type { HastNode, HastRoot } from "./hast.ts";
  * them without drawing themselves, so that a command reads as other than it runs (Trojan Source). A
  * plan's line holding one flags, and wherever a person reads what an agent or another person wrote
  * each draws as its code point (`Characters`, `markingUnseen`).
+ *
+ * So does a control character, which can hide a backspace or an escape in a command, but for a tab
+ * and a new line: U+0000 to U+001F and U+007F to U+009F, and the marks round a word's reading and the
+ * place of an object, U+FFF9 to U+FFFC, as the Mac and iPhone apps mark them. Three the apps leave
+ * alone, which draw as new lines there, Chrome draws as nothing (headless Chrome 158): a form feed and
+ * a carriage return in `pre` and `pre-wrap`, no width and no new line, and U+0085 as a blank gap in
+ * every style, never a new line. A carriage return that ends a line, before a new line or the text's
+ * end, is that line's ending, which hides nothing.
  */
-export const UNSEEN = /(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
+export const UNSEEN =
+	// oxlint-disable-next-line no-control-regex -- control characters are what it finds
+	/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFF9-\uFFFC]|\r(?!\n|$)|(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
 
 /** A code point as the page names it: "U+E0041". */
 export const codePoint = (character: string): string =>
@@ -43,31 +53,26 @@ interface Run {
 	readonly at: number;
 }
 
-/** Text in runs: what shows between each character that draws nothing, and each such character. */
+/**
+ * Text in runs: what shows between each character that draws nothing, and each such character. Each
+ * is found in the whole text, not alone, as whether a carriage return draws nothing depends on what
+ * follows it.
+ */
 const runsOf = (words: string): ReadonlyArray<Run> => {
 	const runs: Array<Run> = [];
-	let shown = "";
 	let start = 0;
-	let at = 0;
 
-	for (const character of words) {
-		if (UNSEEN.test(character)) {
-			if (shown !== "") {
-				runs.push({ text: shown, unseen: false, at: start });
-			}
-
-			runs.push({ text: character, unseen: true, at });
-			shown = "";
-			start = at + character.length;
-		} else {
-			shown += character;
+	for (const { 0: character, index: at } of words.matchAll(new RegExp(UNSEEN.source, "gu"))) {
+		if (at > start) {
+			runs.push({ text: words.slice(start, at), unseen: false, at: start });
 		}
 
-		at += character.length;
+		runs.push({ text: character, unseen: true, at });
+		start = at + character.length;
 	}
 
-	if (shown !== "") {
-		runs.push({ text: shown, unseen: false, at: start });
+	if (start < words.length) {
+		runs.push({ text: words.slice(start), unseen: false, at: start });
 	}
 
 	return runs;
