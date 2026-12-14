@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.1] - 2026-12-14
+
+Built on the server line's 0.11.0.
+
+- Control characters are marked as characters that draw nothing, as the Mac and iPhone apps mark
+  them: a backspace or an escape in a command shows as `U+0008` or `U+001B`, a plan's line holding
+  one is flagged, and a screen reader names it "hidden character U+0008". So are a form feed, a
+  carriage return inside a line, and U+0085, which Chrome draws as nothing or as a blank gap. A tab,
+  a new line, and a carriage return that ends a line are left as they are.
+- A diagram draws a character its source spells out, such as `#quot;`, `#34;` or `#35;`, as the
+  character it is. A flowchart, a class, a state, a requirement, a block, a mindmap, a kanban and a
+  C4 diagram drew them as the words `&quot;`, `&#34;` and `&#35;`. Something spelled to be read as it
+  stands, such as `#amp;#35;34;`, still reads `&#34;`.
+
 ## [0.11.0] - 2026-12-13
 
 Built on the server line's 0.11.0.
