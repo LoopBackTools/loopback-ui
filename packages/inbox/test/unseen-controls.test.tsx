@@ -6,9 +6,9 @@ import { Characters, codePoint, holdsUnseen, markedText } from "../src/unseen.ts
 afterEach(cleanup);
 
 /**
- * The control characters the Mac and iPhone apps mark (loopback-code's `MarkedText.isHidden`), each
- * range by its ends and a character in its middle: none draws, and a command can hold a backspace or
- * an escape that the person asked to allow it never sees.
+ * The control characters the Mac and iPhone apps mark, each range by its ends and a character in
+ * its middle: none draws, and a command can hold a backspace or an escape that the person asked to
+ * allow it never sees.
  */
 const RANGES: ReadonlyArray<readonly [number, number]> = [
 	[0x00_00, 0x00_08],
@@ -75,4 +75,7 @@ describe("the characters that draw nothing", () => {
 
 	it("flags none of a plan's lines for ending in a carriage return and a new line", () =>
 		expect(hiddenLines("# Plan\r\n\r\nRun the tests.\r\nShip it.\r\n")).toEqual([]));
+
+	it("flags a plan's line holding a carriage return written as a reference inside it", () =>
+		expect(hiddenLines("# Plan\n\nRun&#13;rm -rf build.\n")).toEqual([3]));
 });
