@@ -1,10 +1,17 @@
 /**
  * A character a diagram's source spells out by its number or its name, as `#34;` and `#quot;` are
- * `"`; and, so that none is looked for in them, where a colour can end in what looks like one: the
- * source's front matter, and a line that gives something its style, as Mermaid tells those.
+ * `"`; and, so that none is looked for in them, what Mermaid takes out before it reads the rest, and
+ * where a colour can end in what looks like one, each as Mermaid 12.3.0 tells it:
+ *
+ * - the source's front matter, at its start: `---` on a line of its own, indented or not, to the
+ *   first `---` on a line of its own indented as it is;
+ * - a directive, `%%{init: …}%%`, over as many lines as it runs, or to the source's end where it is
+ *   never closed;
+ * - a comment, a line of `%%` and more (`%%` alone is none);
+ * - a line that gives something its style (`style`, `classDef`), whose colours end in `;`.
  */
 const SPELLED =
-	/^[^\S\n]*---[^\S\n]*\n[\s\S]*?\n[^\S\n]*---[^\S\n]*\n|(?:style|classDef).*:\S*#.*;|#(\w+);/g;
+	/^([^\S\n]*)---[^\S\n]*\n[\s\S]*?\n\1---[^\S\n]*\n|%%\{\s*(?:\w+\s*:|\w+)\s*(?:\w+|(?:(?!\}%%).|\r?\n)*)?\s*(?:\}%%)?|(?<=^|\n)[^\S\n]*%%(?!\{)[^\n]+|(?:style|classDef).*:\S*#.*;|#(\w+);/g;
 
 /** The private-use characters, one of which stands for each spelled character while Mermaid draws. */
 const FIRST = 0xe0_00;
@@ -58,7 +65,7 @@ export const standingIn = (source: string): StandingIn => {
 	const spelled = new Map<string, string>();
 	let next = FIRST;
 
-	const replaced = source.replaceAll(SPELLED, (written, code: string | undefined) => {
+	const replaced = source.replaceAll(SPELLED, (written, _indent, code: string | undefined) => {
 		if (code === undefined) {
 			return written;
 		}

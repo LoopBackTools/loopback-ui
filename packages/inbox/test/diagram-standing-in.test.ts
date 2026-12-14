@@ -52,6 +52,38 @@ describe("a source's spelled characters, while Mermaid draws it", () => {
 		expect(standingIn(source).source).toBe(source.replace('A["#quot;"]', 'A[""]'));
 	});
 
+	it("leaves front matter indented as its closing fence is", () => {
+		const source = '  ---\n  title: A #quot;quoted#quot; title\n  ---\nflowchart LR\n  A["#quot;"]';
+
+		expect(standingIn(source).source).toBe(source.replace('A["#quot;"]', 'A["\uE000"]'));
+	});
+
+	it("reads no front matter where the closing fence isn't indented as the opening one", () =>
+		expect(standingIn("  ---\ntitle: #quot;\n---\nflowchart LR").source).toBe(
+			"  ---\ntitle: \uE000\n---\nflowchart LR",
+		));
+
+	it("leaves a directive and a comment as written, as Mermaid takes both out", () => {
+		const source = [
+			'%%{init: {"title": "#quot;one#quot;"}}%%',
+			"flowchart LR",
+			'  %%{ init: { "flowchart": {',
+			'    "curve": "#quot;" } } }%%',
+			"  %% a comment with #quot; in it",
+			'  A["#quot;"]',
+		].join("\n");
+
+		expect(standingIn(source).source).toBe(source.replace('A["#quot;"]', 'A["\uE000"]'));
+	});
+
+	it("reads a directive Mermaid never closes to the source's end", () =>
+		expect(standingIn('flowchart LR\n  A["#quot;"]\n%%{init: {"a": "#quot;"').source).toBe(
+			'flowchart LR\n  A["\uE000"]\n%%{init: {"a": "#quot;"',
+		));
+
+	it("reads a line of `%%` and nothing else as no comment, as Mermaid does", () =>
+		expect(standingIn("flowchart LR\n%%\n#quot;").source).toBe("flowchart LR\n%%\n\uE000"));
+
 	it("reads a number as HTML does, a control character and Windows-1252's euro among them", () =>
 		expect(drawnAs("#27;#128;#0;")).toBe("\u001B€�"));
 });
