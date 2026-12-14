@@ -111,7 +111,13 @@ const connect = async (url: string): Promise<Page> => {
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
 let browser: ChildProcess | undefined;
-let profile: string | undefined;
+
+/** Why Chrome couldn't be started, where it couldn't. */
+let unstarted: Error | undefined;
+
+/** The folder Chrome's profile is made in, which goes once the tests are done, however they end. */
+let home: string | undefined;
+
 let page: Page | undefined;
 
 /** What `Runtime.evaluate` answers: the value, or what was thrown. */
@@ -161,7 +167,8 @@ beforeAll(async () => {
 		throw new Error("Vite isn't listening.");
 	}
 
-	profile = await mkdtemp(join(tmpdir(), "loopback-chrome-"));
+	home = await mkdtemp(join(tmpdir(), "loopback-chrome-"));
+	const profile = join(home, "profile");
 	browser = spawn(
 		chrome(),
 		[
@@ -175,13 +182,25 @@ beforeAll(async () => {
 		{ stdio: "ignore" },
 	);
 
+	browser.once("error", (error) => {
+		unstarted = error;
+	});
+
 	let port: string | undefined;
 
 	for (let tries = 0; port === undefined && tries < 200; tries += 1) {
+		if (unstarted !== undefined) {
+			throw unstarted;
+		}
+
 		port = await readFile(join(profile, "DevToolsActivePort"), "utf8").then(
 			(file) => file.split("\n")[0],
 			() => pause(50).then(() => undefined),
 		);
+	}
+
+	if (port === undefined) {
+		throw new Error("Chrome never opened its DevTools port.");
 	}
 
 	const targets = Schema.decodeUnknownSync(Targets)(
@@ -210,24 +229,33 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-	page?.close();
+	try {
+		page?.close();
 
-	// Chrome writes to its profile until it has quit, so the profile goes once it has.
-	if (browser !== undefined && browser.exitCode === null) {
-		const running = browser;
+		// Chrome writes to its profile until it has quit, so the profile goes once it has. One that
+		// never started, or has quit or been killed by a signal already, is not waited on.
+		if (
+			browser !== undefined &&
+			unstarted === undefined &&
+			browser.exitCode === null &&
+			browser.signalCode === null
+		) {
+			const running = browser;
 
-		const quit = new Promise((done) => {
-			running.once("exit", done);
-		});
+			const quit = new Promise((done) => {
+				running.once("exit", done);
+				running.once("error", done);
+			});
 
-		running.kill();
-		await quit;
-	}
+			running.kill();
+			await quit;
+		}
 
-	await server?.close();
-
-	if (profile !== undefined) {
-		await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+		await server?.close();
+	} finally {
+		if (home !== undefined) {
+			await rm(home, { recursive: true, force: true, maxRetries: 5 });
+		}
 	}
 });
 
@@ -243,7 +271,10 @@ const drawn = (source: string) => evaluate(`window.drawn(${JSON.stringify(source
 
 const SAID = 'Say "hi"';
 
-describe("a character a diagram's source spells out, drawn in Chrome", () => {
+/** Longer than `window.drawn` waits for a drawing, 10 seconds, so its own error is what fails. */
+const DRAWING = { timeout: 30_000 };
+
+describe("a character a diagram's source spells out, drawn in Chrome", DRAWING, () => {
 	it.each([
 		["a flowchart", 'flowchart LR\n  A["Say #quot;hi#quot;"]'],
 		["a class diagram", 'classDiagram\n  class A["Say #quot;hi#quot;"]'],
