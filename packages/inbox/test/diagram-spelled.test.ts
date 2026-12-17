@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import type { Readable } from "node:stream";
 import react from "@vitejs/plugin-react";
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -47,6 +48,57 @@ const chrome = (): string => {
 const pause = (milliseconds: number) =>
 	new Promise<void>((done) => {
 		setTimeout(done, milliseconds);
+	});
+
+/** Chrome as it is started here: nothing to read or write but what it says on stderr. */
+type Chrome = ChildProcessByStdio<null, null, Readable>;
+
+/** How long Chrome may take to listen, in milliseconds: a loaded runner took over 10 seconds once. */
+const LISTENS_WITHIN = 60_000;
+
+/**
+ * Where Chrome listens for DevTools, as `host:port`, from the line it says so in on stderr. It fails
+ * at once where Chrome can't be started or quits first, and where it says nothing in time, each with
+ * all Chrome said, which is why.
+ */
+const listening = (running: Chrome): Promise<string> =>
+	new Promise((done, fail) => {
+		let said = "";
+
+		const refuse = (why: string) =>
+			fail(new Error(`${why} It said:\n${said.trim() === "" ? "(nothing)" : said.trim()}`));
+
+		const late = setTimeout(
+			() => refuse(`Chrome didn't listen for DevTools within ${LISTENS_WITHIN / 1000} seconds.`),
+			LISTENS_WITHIN,
+		);
+
+		// Read for as long as Chrome runs, so it never waits on a full pipe.
+		running.stderr.setEncoding("utf8").on("data", (text: string) => {
+			said += text;
+			const host = /^DevTools listening on ws:\/\/([^/\s]+)\//m.exec(said)?.[1];
+
+			if (host !== undefined) {
+				clearTimeout(late);
+				done(host);
+			}
+		});
+
+		running.once("error", (error) => {
+			clearTimeout(late);
+			fail(error);
+		});
+
+		running.once("exit", (code, signal) => {
+			clearTimeout(late);
+
+			const quit = () =>
+				refuse(`Chrome quit before it listened for DevTools (${signal ?? `exit code ${code}`}).`);
+
+			// What it said last can still be on its way, and a process it left can hold stderr open.
+			running.stderr.once("close", quit);
+			setTimeout(quit, 1000);
+		});
 	});
 
 /** What the DevTools protocol sends: an answer to a call, by its id, or an event, without one. */
@@ -110,10 +162,7 @@ const connect = async (url: string): Promise<Page> => {
 };
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
-let browser: ChildProcess | undefined;
-
-/** Why Chrome couldn't be started, where it couldn't. */
-let unstarted: Error | undefined;
+let browser: Chrome | undefined;
 
 /** The folder Chrome's profile is made in, which goes once the tests are done, however they end. */
 let home: string | undefined;
@@ -179,32 +228,13 @@ beforeAll(async () => {
 			"--no-default-browser-check",
 			"about:blank",
 		],
-		{ stdio: "ignore" },
+		{ stdio: ["ignore", "ignore", "pipe"] },
 	);
 
-	browser.once("error", (error) => {
-		unstarted = error;
-	});
-
-	let port: string | undefined;
-
-	for (let tries = 0; port === undefined && tries < 200; tries += 1) {
-		if (unstarted !== undefined) {
-			throw unstarted;
-		}
-
-		port = await readFile(join(profile, "DevToolsActivePort"), "utf8").then(
-			(file) => file.split("\n")[0],
-			() => pause(50).then(() => undefined),
-		);
-	}
-
-	if (port === undefined) {
-		throw new Error("Chrome never opened its DevTools port.");
-	}
+	const host = await listening(browser);
 
 	const targets = Schema.decodeUnknownSync(Targets)(
-		await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(),
+		await (await fetch(`http://${host}/json/list`)).json(),
 	);
 
 	const tab = targets.find((target) => target.type === "page");
@@ -226,7 +256,7 @@ beforeAll(async () => {
 	}
 
 	throw new Error("The page never loaded.");
-}, 120_000);
+}, 180_000);
 
 afterAll(async () => {
 	try {
@@ -236,7 +266,7 @@ afterAll(async () => {
 		// never started, or has quit or been killed by a signal already, is not waited on.
 		if (
 			browser !== undefined &&
-			unstarted === undefined &&
+			browser.pid !== undefined &&
 			browser.exitCode === null &&
 			browser.signalCode === null
 		) {
