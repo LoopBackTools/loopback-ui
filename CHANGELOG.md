@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.0] - 2026-12-17
+
+Built on the server line's 0.12.0.
+
+- The inbox and the app now peer `@loopbacktools/client` at `^0.12.0`, so any 0.12.x client serves
+  them.
+- A diagram's directives and comments are left as written, as Mermaid takes both out before it reads
+  the rest: a character spelled out in one, such as `#quot;` in an `%%{init: …}%%`, is no longer stood
+  in for. Front matter ends only at a `---` indented as its opening one is.
+
 ## [0.11.1] - 2026-12-14
 
 Built on the server line's 0.11.0.
