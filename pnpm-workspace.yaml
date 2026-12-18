@@ -3,16 +3,16 @@ packages:
 
 # A release must be two weeks old (in minutes) before a resolution may pick it.
 minimumReleaseAge: 20160
-# Versions let in before they are two weeks old, which pnpm's lockfile check refuses otherwise: our
-# own releases, and fixes of published advisories. Each is excluded by its exact version, with the day
-# it was published and the day it is two weeks old, and goes from this list on that day
-# (scripts/workspace.test.ts fails on one kept past it). A version that isn't in the lockfile has no
-# place here.
+# What pnpm's lockfile check lets in before it is two weeks old: our own scope, kept, and any other
+# release by its exact version, with the day it was published and the day it is two weeks old, going
+# from this list on that day (scripts/workspace.test.ts fails on one kept past it, on a version the
+# lockfile doesn't hold, and on any scope but ours).
 minimumReleaseAgeExclude:
-  - "@loopbacktools/client@0.12.0" # published 2026-12-17, two weeks old on 2026-12-31
-  - "@loopbacktools/contract@0.12.0" # published 2026-12-17, two weeks old on 2026-12-31
-  - "@loopbacktools/messages@0.12.0" # published 2026-12-17, two weeks old on 2026-12-31
-  - "@loopbacktools/server@0.12.0" # published 2026-12-17, two weeks old on 2026-12-31
+  # Our own packages (the server line's client, contract, Messages and server this builds on), kept:
+  # the rule is for others' releases. We publish these ourselves from GitHub with provenance, every
+  # consumer pins each one to an exact version and its integrity in the lockfile, and hosted holds
+  # itself to its pins (loopback-cloud's stack/releases.ts).
+  - "@loopbacktools/*" # our own scope, kept
 
 allowBuilds:
   esbuild: true
