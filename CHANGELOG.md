@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.12.1] - 2026-12-18
+
+Built on the server line's 0.12.0.
+
+- The app's loop mark, `Mark`, takes a `colour`, which it draws both its paths in, where it stands
+  for a part of something drawn in that colour beside it. Without one it's Loopback's orange, as
+  before.
+- The inbox has no change of its own: it moves to 0.12.1 with the app, as the line releases both at
+  one version.
+
 ## [0.12.0] - 2026-12-17
 
 Built on the server line's 0.12.0.

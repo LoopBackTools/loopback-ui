@@ -64,9 +64,17 @@ export function Wordmark({ size = 22 }: { readonly size?: number }) {
 
 /**
  * The loop mark on its own: where there is no room for the wordmark, as on the folded list's rail, or
- * heading a page that stands alone.
+ * heading a page that stands alone. It's Loopback's orange unless it's given a colour, as where it
+ * stands for a part of something drawn in that colour beside it.
  */
-export function Mark({ width = 26 }: { readonly width?: number }) {
+export function Mark({
+	width = 26,
+	colour = "#F6821F",
+}: {
+	readonly width?: number;
+	/** Any colour an SVG paint takes, for both the loop and its arrowhead. */
+	readonly colour?: string;
+}) {
 	return (
 		<svg
 			aria-hidden
@@ -78,14 +86,14 @@ export function Mark({ width = 26 }: { readonly width?: number }) {
 			<path
 				d="M25.49 54.15A28.3 28.3 0 1 0 25.49 25.85"
 				fill="none"
-				stroke="#F6821F"
+				stroke={colour}
 				strokeWidth="15"
 				strokeLinecap="round"
 			/>
 			<path
 				d="M41.08 34.85 9.9 16.85 16.49 41.44Z"
-				fill="#F6821F"
-				stroke="#F6821F"
+				fill={colour}
+				stroke={colour}
 				strokeWidth="3"
 				strokeLinejoin="round"
 			/>
