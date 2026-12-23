@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.13.0] - 2026-12-23
+
+Built on the server line's 0.13.0.
+
+- The inbox and the app now peer `@loopbacktools/client` at `^0.13.0`, so any 0.13.x client serves
+  them.
+- An open inbox stays live when its token runs out, where `token` is a function that gives a renewed
+  one. The 0.13.0 client opens the next connection with it before the old one ends.
+- Neither package has a change of its own.
+
 ## [0.12.1] - 2026-12-18
 
 Built on the server line's 0.12.0.

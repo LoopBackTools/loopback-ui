@@ -14,6 +14,13 @@ minimumReleaseAgeExclude:
   # itself to its pins (loopback-cloud's stack/releases.ts).
   - "@loopbacktools/*" # our own scope, kept
 
+# hono's advisory in its adapters for AWS Lambda and Lambda@Edge, which nothing here imports: they build a
+# request's address from its Host header unchecked. hono 4.13.26 fixes it, published 2026-12-12 and two weeks
+# old on 2026-12-26. Drop this once hono is at 4.13.26 or later.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fchq-xxfc-3c5m
+
 allowBuilds:
   esbuild: true
 
@@ -22,7 +29,7 @@ catalog:
   # dependencies name it. The inbox and the app take it as a peer by a caret range on its minor line
   # (`^0.11.0` for 0.11.0), so any client of that line serves them, and a server patch on it needs no
   # release of theirs.
-  "@loopbacktools/client": 0.12.0
+  "@loopbacktools/client": 0.13.0
 
   # toolchain
   typescript: 7.1.0-beta
