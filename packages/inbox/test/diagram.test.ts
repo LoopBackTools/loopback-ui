@@ -61,6 +61,29 @@ describe("a drawn diagram", () => {
 		expect(out).toContain('href="#n1"');
 	});
 
+	it.each([
+		[
+			"a box's name",
+			'<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">Pay</div></foreignObject>',
+		],
+		["a choice's", "<switch><foreignObject><p>Pay</p></foreignObject><text>Pay</text></switch>"],
+		["a link's, in HTML", '<a href="#x"><foreignObject><p>Pay</p></foreignObject></a>'],
+		["HTML by itself", '<p xmlns="http://www.w3.org/1999/xhtml">Pay</p>'],
+	])("draws nothing at all where %s would go with what it takes out", (_what, markup) =>
+		expect(
+			cleanSvgElement(
+				`<svg xmlns="http://www.w3.org/2000/svg"><g><rect/>${markup}</g><text>t</text></svg>`,
+			),
+		).toBeNull(),
+	);
+
+	it("keeps a drawing whose code and empty HTML it takes out", () =>
+		expect(
+			cleanSvgElement(
+				'<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script><foreignObject> <div/> </foreignObject><text>t</text></svg>',
+			)?.textContent,
+		).toBe("t"));
+
 	it("drops xml:base, which points a link beside it somewhere else", () => {
 		const out = cleanSvg(
 			'<svg xmlns="http://www.w3.org/2000/svg"><image id="i" href="#frag" xml:base="https://e.example/"/></svg>',
@@ -154,6 +177,24 @@ describe("a drawn diagram on the page", () => {
 });
 
 describe("a Mermaid source", () => {
+	it("has a journey's names set as text, which the drawing keeps, whatever it asks for", async () => {
+		const { default: mermaid } = await import("mermaid");
+		mermaid.initialize(mermaidConfig(mermaid.mermaidAPI.defaultConfig));
+		await mermaid.parse(
+			[
+				'%%{init: {"journey": {"textPlacement": "fo"}}}%%',
+				"journey",
+				"  section Card",
+				"    Enter card: 4: Customer",
+			].join("\n"),
+		);
+
+		expect(mermaid.mermaidAPI.getConfig().journey).toMatchObject({
+			textPlacement: "tspan",
+			useMaxWidth: false,
+		});
+	});
+
 	it("lets no %%{init}%% change the theme's CSS, any font or font size, colours or labels", async () => {
 		const { default: mermaid } = await import("mermaid");
 		mermaid.initialize(mermaidConfig(mermaid.mermaidAPI.defaultConfig));
@@ -175,7 +216,7 @@ describe("a Mermaid source", () => {
 		expect(config.themeVariables.fontSize).toBe("15px");
 		expect(config.themeVariables.primaryColor).toBe("#1c1d22");
 		expect(config.htmlLabels).toBe(false);
-		expect(config.flowchart?.htmlLabels ?? false).toBe(false);
+		expect(config.flowchart?.htmlLabels).toBe(false);
 		expect(config.flowchart?.useMaxWidth).toBe(false);
 		expect(config.sequence?.messageFontSize).not.toBe(9);
 		expect(config.sequence?.actorFontSize).not.toBe(9);

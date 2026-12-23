@@ -594,8 +594,17 @@ export function ChartStage({
 						phone ? "flex-col items-center-safe" : "flex-wrap items-start justify-center-safe"
 					}`}
 				>
-					<div className="shrink-0">
+					<div className="relative shrink-0">
 						{stageSize === null ? null : <Later source={shown} draw={draw} />}
+						{/*
+						 * A drawing wider than the room runs on past this page, whose padding then keeps nothing
+						 * clear of the rail beside it: this does, so all of it scrolls out from under the rail.
+						 */}
+						<span
+							aria-hidden
+							className="pointer-events-none absolute top-0 left-full h-px"
+							style={{ width: insets.right }}
+						/>
 					</div>
 					{chart === undefined ? null : (
 						<section

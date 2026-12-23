@@ -114,7 +114,9 @@ const headersOf = (table: HTMLElement) =>
 /** Each row's cells, as their fields show them. */
 const rowsOf = (table: HTMLElement) =>
 	[...table.querySelectorAll('[role="row"][data-row]')].map((row) =>
-		[...row.querySelectorAll<HTMLInputElement>("input[data-cell]")].map((cell) => cell.value),
+		[...row.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-cell]")].map(
+			(cell) => cell.value,
+		),
 	);
 
 /** A cell, by its column's and its row's names, once the table shows it. */

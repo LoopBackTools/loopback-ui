@@ -4,6 +4,7 @@ import type { Arrow, Box, CanvasModel } from "../model.ts";
 import { tileOf } from "./icons.ts";
 import { labelInset, lookOf, outlineOf } from "./outlines.ts";
 import type { Outline } from "./outlines.ts";
+import { TITLE_LINE, titleLines } from "./title.ts";
 
 /**
  * Where each box of a box-and-arrow diagram is drawn (spec §4.6, §7.3), in canvas pixels, absolute:
@@ -55,7 +56,7 @@ export const SPACING = {
 	on: 260,
 	/** How far it steps across from there until it overlaps nothing. */
 	across: 88,
-	/** Round a group's boxes, and at its top for its label. */
+	/** Round a group's boxes, and at its top for its label, on one line. */
 	frame: 24,
 	label: 40,
 	/** Below the diagram, for a row of boxes joined to nothing. */
@@ -116,6 +117,17 @@ export interface Size {
 export type Sizes = ReadonlyMap<string, Size>;
 
 const NO_SIZES: Sizes = new Map();
+
+/** How many lines a group's label takes in a frame of a width. */
+export type LabelLines = (name: string, width: number) => number;
+
+/** The lines of each group's label, by the group's id: one where it isn't there. */
+type Labels = ReadonlyMap<string, number>;
+
+const ONE_LINE: Labels = new Map();
+
+/** The room at a group's top for a label of so many lines. */
+const labelHigh = (lines: number): number => SPACING.label + TITLE_LINE * (lines - 1);
 
 /** A box's sizes (spec §7.3, §7.9): 200 wide, its words 20 a line, 12 above and below them. */
 const BOX = { width: 200, least: 64, line: 20, tile: 32, beside: 12, gap: 8 } as const;
@@ -319,12 +331,16 @@ const nesting = (model: CanvasModel) => {
 /**
  * The graph ELK lays a diagram out from (spec §4.6): layered, in the source's direction, 40 between
  * boxes and 70 between layers; each group a compound node with 24 round its boxes and 40 at its top
- * for its label, laid out with the rest (`INCLUDE_CHILDREN`). Every arrow between two boxes or
+ * for its label, and 20 for each line more of it (`labels`), laid out with the rest (`INCLUDE_CHILDREN`). Every arrow between two boxes or
  * groups is an edge, the invisible ones too, since they place what they join, and a label goes with
  * its arrow at the size it is drawn, so ELK leaves room for it beside the boxes rather than under
  * them; an arrow into the group a box is in is not, since ELK can't lay out an edge to what holds it.
  */
-export const elkGraph = (model: CanvasModel, sizes: Sizes = NO_SIZES): ElkNode => {
+export const elkGraph = (
+	model: CanvasModel,
+	sizes: Sizes = NO_SIZES,
+	labels: Labels = ONE_LINE,
+): ElkNode => {
 	const options = optionsOf(model);
 	const { chain } = nesting(model);
 	const groups = new Set(model.groups.map((group) => group.id));
@@ -337,7 +353,7 @@ export const elkGraph = (model: CanvasModel, sizes: Sizes = NO_SIZES): ElkNode =
 				id: groupNode(group.id),
 				layoutOptions: {
 					...options,
-					"elk.padding": `[top=${SPACING.label},left=${SPACING.frame},bottom=${SPACING.frame},right=${SPACING.frame}]`,
+					"elk.padding": `[top=${labelHigh(labels.get(group.id) ?? 1)},left=${SPACING.frame},bottom=${SPACING.frame},right=${SPACING.frame}]`,
 				},
 				children: childrenOf(group.id),
 			})),
@@ -415,9 +431,10 @@ export const loadElk = (): Promise<Elk> => {
 const laidOut = async (
 	model: CanvasModel,
 	sizes: Sizes,
+	labels: Labels,
 	load: () => Promise<Elk>,
 ): Promise<Map<string, Rect>> => {
-	const graph = await (await load()).layout(elkGraph(model, sizes));
+	const graph = await (await load()).layout(elkGraph(model, sizes, labels));
 	const ids = new Map(model.boxes.map((box) => [boxNode(box.id), box]));
 	const found = new Map<string, Rect>();
 
@@ -453,6 +470,48 @@ const laidOut = async (
 	);
 };
 
+/** Layouts at most until each group has the room its label takes: the second is nearly always the last. */
+const MOST_LAYOUTS = 4;
+
+/**
+ * The boxes ELK laid out, each group's label with the room it takes. How wide a group is, and so how
+ * many lines its label goes over, is known once it is laid out: where one needs more, ELK does it again.
+ */
+const laidOutUnder = async (
+	model: CanvasModel,
+	sizes: Sizes,
+	load: () => Promise<Elk>,
+	linesIn: LabelLines,
+): Promise<Map<string, Rect>> => {
+	const labels = new Map(model.groups.map((group) => [group.id, 1]));
+	let boxes = await laidOut(model, sizes, labels, load);
+
+	for (let layouts = 1; layouts < MOST_LAYOUTS; layouts += 1) {
+		const frames = framesOf(model, boxes, [], linesIn);
+
+		const short = model.groups.filter((group) => {
+			const frame = frames.get(group.id);
+			const lines = frame === undefined ? 1 : linesIn(group.name, frame.width);
+
+			if (lines <= (labels.get(group.id) ?? 1)) {
+				return false;
+			}
+
+			labels.set(group.id, lines);
+
+			return true;
+		});
+
+		if (short.length === 0) {
+			break;
+		}
+
+		boxes = await laidOut(model, sizes, labels, load);
+	}
+
+	return boxes;
+};
+
 const overlaps = (a: Rect, b: Rect): boolean =>
 	a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -477,15 +536,17 @@ const boundsOf = (rects: Iterable<Rect>): Rect | undefined => {
 
 /**
  * Each group's frame (spec §7.3): what it holds, its boxes, its starts and ends and the frames of
- * the groups in it, plus 24 round them and 40 at the top for its label. A group that holds nothing
- * drawn has no frame.
+ * the groups in it, plus 24 round them, and 40 at the top for its label or 20 more for each line more
+ * it takes at that width. A group that holds nothing drawn has no frame.
  */
 const framesOf = (
 	model: CanvasModel,
 	boxes: ReadonlyMap<string, Rect>,
 	ends: ReadonlyArray<End>,
+	linesIn: LabelLines,
 ): Map<string, Rect> => {
 	const frames = new Map<string, Rect>();
+	const names = new Map(model.groups.map((group) => [group.id, group.name]));
 	const groupOf = new Map(model.boxes.map((box) => [box.id, box.group]));
 
 	const frame = (id: string, seen: ReadonlySet<string>): Rect | undefined => {
@@ -510,11 +571,14 @@ const framesOf = (
 			return undefined;
 		}
 
+		const width = held.width + SPACING.frame * 2;
+		const label = labelHigh(linesIn(names.get(id) ?? "", width));
+
 		const framed = {
 			x: held.x - SPACING.frame,
-			y: held.y - SPACING.label,
-			width: held.width + SPACING.frame * 2,
-			height: held.height + SPACING.label + SPACING.frame,
+			y: held.y - label,
+			width,
+			height: held.height + label + SPACING.frame,
 		};
 
 		frames.set(id, framed);
@@ -556,6 +620,7 @@ const beside = (
 	model: CanvasModel,
 	kept: ReadonlyMap<string, DiagramPosition>,
 	stored: Sizes,
+	linesIn: LabelLines,
 ): Map<string, Rect> => {
 	const placed = new Map<string, Rect>();
 
@@ -577,7 +642,7 @@ const beside = (
 	/** Whether `rect` for `box` overlaps a placed box or the frame of a group `box` isn't in. */
 	const blocked = (box: Box, rect: Rect): boolean => {
 		const own = new Set(chain(box.group));
-		const frames = framesOf(model, placed, []);
+		const frames = framesOf(model, placed, [], linesIn);
 
 		return (
 			[...placed.values()].some((other) => overlaps(rect, other)) ||
@@ -634,7 +699,11 @@ const beside = (
 	}
 
 	if (waiting.length > 0) {
-		const diagram = boundsOf([...placed.values(), ...framesOf(model, placed, []).values()]);
+		const diagram = boundsOf([
+			...placed.values(),
+			...framesOf(model, placed, [], linesIn).values(),
+		]);
+
 		let x = diagram?.x ?? 0;
 		const y = diagram === undefined ? 0 : diagram.y + diagram.height + SPACING.row;
 
@@ -734,6 +803,22 @@ const endsOf = (
 };
 
 /**
+ * How many lines each name takes at a width, measured once: placing boxes beside others asks for every
+ * group's at each step it tries.
+ */
+const once = (measure: LabelLines): LabelLines => {
+	const known = new Map<string, number>();
+
+	return (name, width) => {
+		const key = `${width} ${name}`;
+		const lines = known.get(key) ?? measure(name, width);
+		known.set(key, lines);
+
+		return lines;
+	};
+};
+
+/**
  * Where every part of a diagram is drawn (spec §4.6). `given` is the source's `positions`, and
  * `sizes` the sizes its layout block stores for the boxes the person resized; a line for an id the
  * diagram doesn't have is ignored. With no box positioned, ELK lays the diagram out (`load` gives
@@ -745,14 +830,25 @@ export const place = async (
 	given: ReadonlyMap<string, DiagramPosition>,
 	sizes: Sizes = NO_SIZES,
 	load: () => Promise<Elk> = loadElk,
+	measure: LabelLines = titleLines,
 ): Promise<Placed> => {
+	const linesIn = once(measure);
 	const ids = new Set(model.boxes.map((box) => box.id));
 	const kept = new Map([...given].filter(([id]) => ids.has(id)));
-	const boxes = kept.size === 0 ? await laidOut(model, sizes, load) : beside(model, kept, sizes);
-	const ends = endsOf(model, boxes, framesOf(model, boxes, []));
 
-	return { boxes, groups: framesOf(model, boxes, ends), ends };
+	const boxes =
+		kept.size === 0
+			? await laidOutUnder(model, sizes, load, linesIn)
+			: beside(model, kept, sizes, linesIn);
+
+	const ends = endsOf(model, boxes, framesOf(model, boxes, [], linesIn));
+
+	return { boxes, groups: framesOf(model, boxes, ends, linesIn), ends };
 };
+
+/** Whether nothing has a place on the canvas, as where a diagram is of groups that hold nothing. */
+export const placesNothing = ({ boxes, groups, ends }: Placed): boolean =>
+	boxes.size === 0 && groups.size === 0 && ends.length === 0;
 
 /** What holds everything drawn: the boxes, the frames, the starts and ends. */
 export const extentOf = (placed: Placed): Rect =>

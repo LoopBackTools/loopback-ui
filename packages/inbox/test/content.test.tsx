@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { BlockView, Prose } from "../src/content.tsx";
@@ -97,6 +97,18 @@ describe("an image in an agent's markdown", () => {
 	it("still draws a data image", () => {
 		const { container } = render(<Prose text="![x](data:image/png;base64,AAAA)" />);
 		expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+	});
+
+	it.each([
+		["![The new page](data:image/png;base64,AAAA)", "This image could not be loaded. The new page"],
+		["![](data:image/png;base64,AAAA)", "This image could not be loaded."],
+	])("says so in place of an image that can't be drawn: %s", (text, said) => {
+		const { container } = render(<Prose text={text} />);
+		const image = container.querySelector("img");
+		expect(image).not.toBeNull();
+		fireEvent.error(image ?? container);
+		expect(container.querySelector("img")).toBeNull();
+		expect(container.textContent?.trim()).toBe(said);
 	});
 
 	// The wrapper keeps a `blob:` or `data:` URL only on an image's `src`: a link to one stays blank.

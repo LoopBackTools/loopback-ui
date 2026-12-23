@@ -1,7 +1,8 @@
 import { ChatCircle, Plus, X } from "@phosphor-icons/react";
 import { Option, Predicate, Schema } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
-import type { FocusEvent, KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+import type { ChangeEvent, FocusEvent, KeyboardEvent } from "react";
+import { SHOWS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { MERMAID } from "../mermaid.ts";
 import type { ChartModel } from "../model.ts";
@@ -594,27 +595,61 @@ function Swatch({ kind, index }: { readonly kind: unknown; readonly index: numbe
 
 /**
  * A column's width in the table's grid, which every row shares: a name or words share what is left,
- * a number is a cell, or as wide as its header.
+ * a number is as wide as the longest in its column, or its header, and never narrower than either
+ * needs: a number cut off reads as a smaller one.
  */
 const widthOf = (column: Column): string =>
 	column.key === "label"
 		? "minmax(64px,1.4fr)"
 		: column.kind === "text"
 			? "minmax(88px,1fr)"
-			: "minmax(44px,max-content)";
+			: "minmax(min-content,max-content)";
 
-const FIELD =
-	"h-8 min-w-0 rounded-md border bg-(--loopback-field,#ffffff08) outline-none transition-colors read-only:cursor-default";
+/** What a cell is typed in: a number's field on one line, words on as many as they take. */
+type Field = HTMLInputElement | HTMLTextAreaElement;
 
-/** A number's field: 14px, in tabular figures, right-aligned, with no spinner. */
-const NUMBER = `${FIELD} px-1.5 text-right text-[14px] leading-5 tabular-nums text-kumo-default [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`;
+/**
+ * The room words in a cell take: a line, or as many as it takes to show all of them. The same words
+ * stand in it out of sight (`SHOWS`), set as in the field over them, as a field doesn't grow by its own.
+ */
+const ROOM =
+	"relative grid min-h-8 min-w-0 text-[15px] leading-[22px] after:invisible after:border after:py-1 after:wrap-anywhere after:whitespace-pre-wrap after:content-[attr(data-shows)]";
+
+/** The field over that room. */
+const OVER =
+	"absolute inset-0 size-full resize-none overflow-hidden rounded-md border py-1 wrap-anywhere whitespace-pre-wrap outline-none transition-colors read-only:cursor-default";
 
 /** Words in a cell: 15px, as the table's labels are. */
-const WORDS = `${FIELD} px-2 text-[15px] leading-[22px] text-kumo-default`;
+const WORDS = {
+	room: `${ROOM} w-0 min-w-full after:px-2`,
+	field: `${OVER} bg-(--loopback-field,#ffffff08) px-2 text-kumo-default`,
+};
 
 /** A row's name: 15px, drawn as words until it is pointed at or typed in. */
-const NAME =
-	"-ml-1 h-8 w-[calc(100%+4px)] min-w-0 truncate rounded-md border bg-transparent px-1 text-[15px] leading-[22px] font-medium text-kumo-strong outline-none transition-colors read-only:cursor-default hover:bg-(--loopback-field,#ffffff08) focus:bg-(--loopback-field,#ffffff08)";
+const NAME = {
+	room: `${ROOM} -ml-1 w-[calc(100%+4px)] font-medium after:px-1`,
+	field: `${OVER} bg-transparent px-1 text-kumo-strong hover:bg-(--loopback-field,#ffffff08) focus:bg-(--loopback-field,#ffffff08)`,
+};
+
+/** A number in a cell: 14px, in tabular figures, right-aligned on one line, with no spinner. */
+const NUMBER = {
+	room: "relative grid h-8 text-[14px] leading-5 tabular-nums after:invisible after:border after:px-1.5 after:whitespace-pre after:content-[attr(data-shows)]",
+	field:
+		"absolute inset-0 size-full rounded-md border bg-(--loopback-field,#ffffff08) px-1.5 text-right text-kumo-default outline-none transition-colors read-only:cursor-default [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+};
+
+/** A column's name breaks between its words, and inside one longer than this many letters. */
+const LONG_WORD = 12;
+
+/** A column's name over as many lines as it takes: a word too long for a column may go on in the next. */
+function Title({ words }: { readonly words: string }) {
+	return words.split(new RegExp(`(?<=\\S{${LONG_WORD}})(?=\\S)`, "u")).map((part, index) => (
+		<Fragment key={index}>
+			{index === 0 ? null : <wbr />}
+			<Characters words={part} />
+		</Fragment>
+	));
+}
 
 /**
  * A field's edge: a refusal, the person's or someone else's edit, focus, or the hairline. A `quiet`
@@ -638,7 +673,7 @@ const edgeOf = (by: Who | undefined, invalid: boolean, quiet: boolean): string =
  * A key typed in a field is the field's: diagram mode's tool keys (S opens the source) never hear
  * it. One with ⌘ or Ctrl goes on, so ⌘↵ is still the dock's main move.
  */
-const typing = (event: KeyboardEvent<HTMLInputElement>) => {
+const typing = (event: KeyboardEvent<Field>) => {
 	if (!event.metaKey && !event.ctrlKey) {
 		event.stopPropagation();
 	}
@@ -760,7 +795,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 	};
 
 	const focusCell = (row: number, key: ColumnKey) => {
-		grid.current?.querySelector<HTMLInputElement>(`[data-cell="${idOf(row, key)}"]`)?.focus();
+		grid.current?.querySelector<HTMLElement>(`[data-cell="${idOf(row, key)}"]`)?.focus();
 	};
 
 	// A row being added has its name typed first.
@@ -768,7 +803,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 	useEffect(() => {
 		if (addingAt !== null) {
-			grid.current?.querySelector<HTMLInputElement>(`[data-cell="${addingAt}:label"]`)?.focus();
+			grid.current?.querySelector<HTMLElement>(`[data-cell="${addingAt}:label"]`)?.focus();
 		}
 	}, [addingAt]);
 
@@ -886,7 +921,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 	const isAdding = (row: number) => draftShown && row === rows;
 
-	const keyDown = (event: KeyboardEvent<HTMLInputElement>, row: number, key: ColumnKey) => {
+	const keyDown = (event: KeyboardEvent<Field>, row: number, key: ColumnKey) => {
 		const id = idOf(row, key);
 		typing(event);
 
@@ -933,7 +968,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		}
 	};
 
-	const blurred = (event: FocusEvent<HTMLInputElement>, row: number, key: ColumnKey) => {
+	const blurred = (event: FocusEvent<Field>, row: number, key: ColumnKey) => {
 		if (isAdding(row)) {
 			// A row being added is written once focus leaves it whole, and waits while it isn't.
 			const into = event.relatedTarget;
@@ -965,7 +1000,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		const shown = shownOf(row, column.key);
 		const readOnly = !editable || fixed;
 		const edge = edgeOf(by, invalid, column.key === "label" || fixed);
-		const look = column.key === "label" ? NAME : column.kind === "number" ? NUMBER : WORDS;
+		const look = column.key === "label" ? NAME : WORDS;
 		const bound = column.bound;
 		const describedBy = invalid ? status : stopped === null ? undefined : why;
 
@@ -980,6 +1015,30 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 			}
 		};
 
+		const field = {
+			"data-cell": id,
+			"data-edit": by?.kind,
+			"aria-label": markedText(`${column.title}, ${name}`),
+			"aria-invalid": invalid ? true : undefined,
+			"aria-describedby": describedBy,
+			title:
+				by?.kind === "unknown"
+					? UNKNOWN_WORDS
+					: column.key === "label"
+						? markedText(shown)
+						: undefined,
+			readOnly,
+			value: shown,
+			// What is pasted over several lines goes on one, as a name is.
+			onChange: (event: ChangeEvent<Field>) => typed(event.target.value.replaceAll(/[\r\n]+/g, "")),
+			onKeyDown: (event: KeyboardEvent<Field>) => keyDown(event, row, column.key),
+			onBlur: (event: FocusEvent<Field>) => {
+				if (!readOnly) {
+					blurred(event, row, column.key);
+				}
+			},
+		};
+
 		return (
 			<div
 				key={column.key}
@@ -991,40 +1050,23 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 				{column.key === "label" && model.type === "xychart" ? (
 					<Swatch kind={model.rows[row]?.values[0] ?? "bar"} index={row} />
 				) : null}
-				<input
-					data-cell={id}
-					{...(by === undefined ? {} : { "data-edit": by.kind })}
-					aria-label={markedText(`${column.title}, ${name}`)}
-					{...(invalid ? { "aria-invalid": true } : {})}
-					{...(describedBy === undefined ? {} : { "aria-describedby": describedBy })}
-					title={
-						by?.kind === "unknown"
-							? UNKNOWN_WORDS
-							: column.key === "label"
-								? markedText(shown)
-								: undefined
-					}
-					type={column.kind === "number" ? "number" : "text"}
-					inputMode={
-						column.kind === "number" ? (bound?.whole === true ? "numeric" : "decimal") : undefined
-					}
-					{...(bound?.min === undefined ? {} : { min: bound.min })}
-					{...(bound?.max === undefined ? {} : { max: bound.max })}
-					{...(column.kind === "number"
-						? { step: bound?.whole === true ? 1 : bound?.max === 1 ? 0.01 : "any" }
-						: {})}
-					readOnly={readOnly}
-					value={shown}
-					onChange={(event) => typed(event.target.value)}
-					onKeyDown={(event) => keyDown(event, row, column.key)}
-					onBlur={(event) => {
-						if (!readOnly) {
-							blurred(event, row, column.key);
-						}
-					}}
-					// A field has no width of its own: its column's is the cell's least, or its header's.
-					className={`${column.key === "label" ? "" : "w-0 min-w-full"} ${look} ${edge}`}
-				/>
+				{column.kind === "number" ? (
+					<span {...{ [SHOWS]: shown }} className={`${NUMBER.room} flex-1`}>
+						<input
+							{...field}
+							type="number"
+							inputMode={bound?.whole === true ? "numeric" : "decimal"}
+							{...(bound?.min === undefined ? {} : { min: bound.min })}
+							{...(bound?.max === undefined ? {} : { max: bound.max })}
+							step={bound?.whole === true ? 1 : bound?.max === 1 ? 0.01 : "any"}
+							className={`${NUMBER.field} ${edge}`}
+						/>
+					</span>
+				) : (
+					<span {...{ [SHOWS]: shown }} className={look.room}>
+						<textarea {...field} rows={1} className={`${look.field} ${edge}`} />
+					</span>
+				)}
 			</div>
 		);
 	};
@@ -1142,51 +1184,59 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		};
 
 		const field = (end: "min" | "max", name: string) => (
-			<input
-				aria-label={name}
-				{...(rangeBy === undefined ? {} : { "data-edit": rangeBy.kind })}
-				{...(invalid ? { "aria-invalid": true, "aria-describedby": status } : {})}
-				type="number"
-				inputMode="decimal"
-				step="any"
-				readOnly={!editable}
-				value={typed[end]}
-				onChange={(event) => {
-					setRange({ ...typed, [end]: event.target.value });
+			<span {...{ [SHOWS]: typed[end] }} className={`${NUMBER.room} min-w-[52px] shrink-0`}>
+				<input
+					aria-label={name}
+					{...(rangeBy === undefined ? {} : { "data-edit": rangeBy.kind })}
+					{...(invalid ? { "aria-invalid": true, "aria-describedby": status } : {})}
+					type="number"
+					inputMode="decimal"
+					step="any"
+					readOnly={!editable}
+					value={typed[end]}
+					onChange={(event) => {
+						setRange({ ...typed, [end]: event.target.value });
 
-					if (invalid) {
-						setSaid(null);
-					}
-				}}
-				onKeyDown={(event) => {
-					typing(event);
+						if (invalid) {
+							setSaid(null);
+						}
+					}}
+					onKeyDown={(event) => {
+						typing(event);
 
-					if (event.key === "Enter") {
-						event.preventDefault();
-						void write();
-					} else if (event.key === "Escape") {
-						setRange(null);
-						setSaid(null);
-					}
-				}}
-				onBlur={(event) => {
-					const into = event.relatedTarget;
+						if (event.key === "Enter") {
+							event.preventDefault();
+							void write();
+						} else if (event.key === "Escape") {
+							setRange(null);
+							setSaid(null);
+						}
+					}}
+					onBlur={(event) => {
+						const into = event.relatedTarget;
 
-					// Moving from one end to the other writes nothing yet.
-					if (editable && (into === null || !event.currentTarget.parentElement?.contains(into))) {
-						void write().then((done) => {
-							if (!done) {
-								setRange(null);
-							}
-						});
-					}
-				}}
-				className={`${NUMBER} w-[52px] shrink-0 ${edge}`}
-			/>
+						// Moving from one end to the other writes nothing yet.
+						if (
+							editable &&
+							(into === null || !event.currentTarget.closest("[data-range]")?.contains(into))
+						) {
+							void write().then((done) => {
+								if (!done) {
+									setRange(null);
+								}
+							});
+						}
+					}}
+					className={`${NUMBER.field} ${edge}`}
+				/>
+			</span>
 		);
 
 		return (
-			<div className="mt-3 flex items-center gap-2 border-t border-(--loopback-rule,#ffffff1f) pt-3">
+			<div
+				data-range=""
+				className="mt-3 flex items-center gap-2 border-t border-(--loopback-rule,#ffffff1f) pt-3"
+			>
 				<span className="flex-1 text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-strong">
 					Y axis
 				</span>
@@ -1213,12 +1263,14 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 								key={column.key}
 								role="columnheader"
 								title={markedText(column.title)}
-								className={`text-[14px] leading-5 whitespace-nowrap text-kumo-subtle ${
-									column.kind === "number" ? "px-1.5 text-right" : "truncate text-left"
+								className={`text-[14px] leading-5 text-kumo-subtle ${
+									column.kind === "number"
+										? "min-w-11 px-1.5 text-right"
+										: "min-w-0 text-left wrap-anywhere"
 								} ${column.kind === "text" && column.key !== "label" ? "px-2" : ""}`}
 							>
 								{column.headed ? (
-									<Characters words={column.title} />
+									<Title words={column.title} />
 								) : (
 									<span className="sr-only">
 										<Characters words={column.title} />

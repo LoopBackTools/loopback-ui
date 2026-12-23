@@ -2,12 +2,12 @@ import type { GanttModel, GanttTask } from "../model.ts";
 
 /**
  * Where a gantt chart's parts go (spec §7.5, board d3): an axis of days across the top, headed by the
- * months it runs over; a line 40 high for each section's heading, each task, and a section's empty
+ * months it runs over; a line at least 40 high for each section's heading, each task, and a section's empty
  * row; each bar from Mermaid's own dates, which the model holds. Times are the model's wall-clock
  * times read as if in UTC, so a day is always 24 hours and no change of the clocks moves one.
  */
 
-/** A line's height: a section's heading, a task's row, or a section's empty row. */
+/** A line's least height, which a name on more lines than one adds to: a section's heading, a task's row, or a section's empty row. */
 export const LINE = 40;
 
 /** The axis's height, above the lines. */

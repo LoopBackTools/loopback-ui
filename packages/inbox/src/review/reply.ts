@@ -141,7 +141,7 @@ export const useDraftedReply = <R extends NotedReply>(
 	},
 ) => {
 	// Why the last reply the person tried can't go is said for as long as what they wrote is as it was.
-	const { sending, error, send, refuse } = useSend(
+	const { sending, error, send, refuse, may } = useSend(
 		ask,
 		onReplied,
 		JSON.stringify([draft.draft, words]),
@@ -172,6 +172,11 @@ export const useDraftedReply = <R extends NotedReply>(
 		if (stopped !== null) {
 			refuse(stopped);
 
+			return false;
+		}
+
+		// Asked as the move is pressed, before the wait for the edits, and of what they left as it goes.
+		if (!may(bodyOf(now))) {
 			return false;
 		}
 

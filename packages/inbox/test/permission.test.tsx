@@ -626,6 +626,20 @@ describe("a long command as the title (2026-11-28's command, drawn readable)", (
 		expect(screen.getByText(PIPE)).toBeVisible();
 	});
 
+	it("draws a long title whole where it says more than the command below it", () => {
+		const question = `Run "${PIPE}"? And push to main.`;
+		show(
+			prompt("p-more", question, {
+				tool: "Bash",
+				input: JSON.stringify({ command: PIPE }),
+				cwd: CWD,
+			}),
+		);
+		expect(screen.getByRole("heading", { level: 1, name: question })).not.toHaveClass(
+			"line-clamp-3",
+		);
+	});
+
 	it("keeps a command at the headline's size, unclamped, up to 80 characters, and clamps it from 81", () => {
 		// `Run "` and `"?` are 7 characters of the question.
 		show(running("p-80", "x".repeat(73)));

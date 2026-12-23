@@ -1,6 +1,7 @@
 import { Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
+import { LOADING } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import type { Insets } from "../canvas/view.tsx";
 import { editFailed } from "../failed.ts";
@@ -21,13 +22,16 @@ import type { Pressed, SequenceKey } from "./keys.ts";
 import {
 	columnAt,
 	columnWords,
+	BOX_HEADER_HEIGHT,
 	layoutOf,
+	NAMED_HEADER_HEIGHT,
+	UNDRAWN,
 	LINE_HEIGHT,
 	orderWith,
 	rowWords,
 	slotAt,
 } from "./layout.ts";
-import type { BandPlace, ColumnPlace, RowPlace } from "./layout.ts";
+import type { BandPlace, ColumnPlace, DrawnWords, RowPlace } from "./layout.ts";
 import {
 	DOTTED,
 	editorPlace,
@@ -56,6 +60,65 @@ const HAIRLINE = "#ffffff1f";
 
 const NO_PINS: ReadonlyArray<PartPin> = [];
 const unpinned = () => {};
+
+/** How many lines an element's words are drawn over, all of them 20 high. */
+const linesIn = (element: HTMLElement): number => Math.round(element.offsetHeight / LINE_HEIGHT);
+
+const all = (within: HTMLElement | null, by: string): ReadonlyArray<HTMLElement> =>
+	Array.from(within?.querySelectorAll<HTMLElement>(by) ?? []);
+
+/** The room between a drawing's side and words that reach past its columns. */
+const PAST = 8;
+
+/** How far a sequence's words reach to each side, in its own pixels: 0 where they stay in its columns. */
+const reachOf = (rows: HTMLElement | null, zoom: number): Pick<DrawnWords, "left" | "right"> => {
+	const own = rows?.getBoundingClientRect();
+	const words = all(rows, "[data-row-words]").map((line) => line.getBoundingClientRect());
+
+	if (own === undefined || words.length === 0) {
+		return { left: 0, right: 0 };
+	}
+
+	const left = Math.floor((Math.min(...words.map((line) => line.left)) - own.left) / zoom);
+	const right = Math.ceil((Math.max(...words.map((line) => line.right)) - own.left) / zoom);
+
+	return {
+		left: left < 0 ? left - PAST : 0,
+		right: right > Math.ceil(own.width / zoom) ? right + PAST : 0,
+	};
+};
+
+const drawnWords = (
+	headers: HTMLElement | null,
+	rows: HTMLElement | null,
+	zoom: number,
+): DrawnWords => {
+	const heads = new Map<Element | null, number>();
+
+	for (const words of all(headers, "[data-head-words]")) {
+		heads.set(words.parentElement, (heads.get(words.parentElement) ?? 0) + linesIn(words));
+	}
+
+	return {
+		titles: new Map(
+			all(rows, "[data-title-words]").map((words) => [
+				Number(words.dataset["titleWords"]),
+				linesIn(words),
+			]),
+		),
+		head: Math.max(0, ...heads.values()),
+		box: Math.max(0, ...all(headers, "[data-box-words]").map(linesIn)),
+		...reachOf(rows, zoom),
+	};
+};
+
+const sameWords = (a: DrawnWords, b: DrawnWords): boolean =>
+	a.head === b.head &&
+	a.box === b.box &&
+	a.left === b.left &&
+	a.right === b.right &&
+	a.titles.size === b.titles.size &&
+	[...a.titles].every(([nth, lines]) => b.titles.get(nth) === lines);
 
 /** How far a pointer moves before a press is a drag: a mouse's, and a finger's. */
 const FINE_DRAG = 3;
@@ -91,10 +154,12 @@ interface Laid {
 
 /**
  * What `source` draws, once Mermaid has read it and its statements are mapped: `undefined` until
- * then. While a changed source is read, the last stays; one Mermaid refuses leaves it.
+ * then. While a changed source is read, the last stays; one Mermaid refuses leaves it. `onUnlaid` is
+ * told where there is no last and none will come.
  */
-const useLaid = (source: string): Laid | undefined => {
+const useLaid = (source: string, onUnlaid: () => void): Laid | undefined => {
 	const [laid, setLaid] = useState<Laid | undefined>(undefined);
+	const drew = useRef(false);
 
 	useEffect(() => {
 		let current = true;
@@ -113,19 +178,30 @@ const useLaid = (source: string): Laid | undefined => {
 
 		run().then(
 			(next) => {
-				if (current && next !== undefined) {
+				if (!current) {
+					return;
+				}
+
+				if (next !== undefined) {
+					drew.current = true;
 					setLaid(next);
+				} else if (!drew.current) {
+					onUnlaid();
 				}
 			},
 			() => {
-				// Mermaid didn't load: the drawing stays as it was, and the next change asks again.
+				// Mermaid didn't load. A drawing stays as it was, and the next change asks again; with none,
+				// this view gives way to the source, until the ask is opened again.
+				if (current && !drew.current) {
+					onUnlaid();
+				}
 			},
 		);
 
 		return () => {
 			current = false;
 		};
-	}, [source]);
+	}, [source, onUnlaid]);
 
 	return laid;
 };
@@ -415,6 +491,8 @@ export interface SequenceProps {
 	/** Whether the person may change the diagram now. */
 	readonly editable: boolean;
 	readonly caption: string | undefined;
+	/** Told where nothing is drawn and nothing will be, as when what lays it out didn't load. */
+	readonly onUnlaid: () => void;
 	/** Whether what is typed doesn't parse: this is its last good drawing, at half opacity. */
 	readonly faded: boolean;
 	readonly insets: Insets;
@@ -452,6 +530,7 @@ export function Sequence({
 	editable: allowed,
 	caption,
 	faded,
+	onUnlaid,
 	insets,
 	tool,
 	onTool,
@@ -470,11 +549,14 @@ export function Sequence({
 	const [own, setOwn] = useState<string | undefined>(undefined);
 	const live = working?.source();
 	const drawn = own !== undefined && live === own ? own : source;
-	const laid = useLaid(drawn);
+	const laid = useLaid(drawn, onUnlaid);
+
+	const [words, setWords] = useState<DrawnWords>(UNDRAWN);
+	const [stageHigh, setStageHigh] = useState(0);
 
 	const layout = useMemo(
-		() => (laid === undefined ? undefined : layoutOf(laid.model, phone)),
-		[laid, phone],
+		() => (laid === undefined ? undefined : layoutOf(laid.model, phone, words)),
+		[laid, phone, words],
 	);
 
 	const sent = useSentColumns(working?.sent);
@@ -491,6 +573,15 @@ export function Sequence({
 	const rowElements = useRef(new Map<number, HTMLElement>());
 	const columnElements = useRef(new Map<string, HTMLElement>());
 	const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
+	// How many lines the names take, and how far the words reach, is known once they are drawn: the rows,
+	// the headers and the drawing then grow by it.
+	useLayoutEffect(() => {
+		const next = drawnWords(pinnedAt.current, body.current, zoom);
+
+		setWords((was) => (sameWords(was, next) ? was : next));
+		setStageHigh(body.current?.closest("[data-sequence-stage]")?.clientHeight ?? 0);
+	}, [layout, insets, zoom]);
 
 	const focusOn = (part: Part) => {
 		if (part.kind === "row") {
@@ -622,11 +713,24 @@ export function Sequence({
 	};
 
 	if (laid === undefined || layout === undefined) {
-		return <div ref={stage} className={`absolute inset-0 ${dotted ? "canvas-dots" : ""}`} />;
+		return (
+			<div
+				ref={stage}
+				{...{ [LOADING]: "" }}
+				className={`absolute inset-0 ${dotted ? "canvas-dots" : ""}`}
+			/>
+		);
 	}
 
 	const { model } = laid;
 	const strip = layout.boxHeader + layout.header;
+
+	// Headers that long names make higher than usual stay pinned while they leave the rows half the
+	// stage. Higher still, they scroll along: the rows would never all come out from under them, and a
+	// yes that waits for all of the diagram (`sight.ts`) would never go.
+	const pinsHeaders =
+		strip <= BOX_HEADER_HEIGHT + NAMED_HEADER_HEIGHT ||
+		strip * zoom <= (stageHigh - insets.top - insets.bottom) / 2;
 
 	const point = (event: { readonly clientX: number; readonly clientY: number }) => {
 		const box = body.current?.getBoundingClientRect();
@@ -1001,6 +1105,7 @@ export function Sequence({
 		const top = pinnedAt.current?.getBoundingClientRect().top;
 
 		const stuck =
+			pinsHeaders &&
 			top !== undefined &&
 			scroller.scrollTop > 0 &&
 			top - scroller.getBoundingClientRect().top <= insets.top + 0.5;
@@ -1489,11 +1594,17 @@ export function Sequence({
 					})
 				}
 			>
-				<span className="max-w-full truncate text-[15px] leading-5 font-semibold text-kumo-strong">
+				<span
+					data-head-words=""
+					className="max-w-full text-center text-[15px] leading-5 font-semibold wrap-anywhere text-kumo-strong"
+				>
 					<Characters words={column.name.replaceAll("\n", " ")} />
 				</span>
 				{column.second === undefined ? null : (
-					<span className="max-w-full truncate text-[14px] leading-5 text-kumo-subtle">
+					<span
+						data-head-words=""
+						className="max-w-full text-center text-[14px] leading-5 wrap-anywhere text-kumo-subtle"
+					>
 						<Characters words={column.second} />
 					</span>
 				)}
@@ -1536,6 +1647,7 @@ export function Sequence({
 		<>
 			<div
 				ref={stage}
+				data-sequence-stage=""
 				onPointerDown={stageDown}
 				onPointerMove={stageMove}
 				onPointerUp={stageUp}
@@ -1568,10 +1680,10 @@ export function Sequence({
 							 */}
 							<div
 								ref={pinnedAt}
-								className={`sticky z-[3] ${
+								className={`${pinsHeaders ? "sticky" : "relative"} z-[3] ${
 									pinned ? "bg-(--loopback-ground,#0b0b0d) shadow-[0_1px_0_#ffffff1f]" : ""
 								}`}
-								style={{ top: insets.top / zoom, height: strip }}
+								style={{ top: pinsHeaders ? insets.top / zoom : undefined, height: strip }}
 							>
 								<div
 									data-sequence-headers=""
@@ -1586,10 +1698,14 @@ export function Sequence({
 									{layout.boxes.map((box) => (
 										<span
 											key={`${box.name}-${box.left}`}
-											className="absolute top-0 flex h-6 items-end border-b border-[#ffffff1f] px-2 pb-1 text-[14px] leading-5 font-semibold text-kumo-subtle"
-											style={{ left: box.left, width: box.right - box.left }}
+											className="absolute top-0 flex items-end border-b border-[#ffffff1f] px-2 pb-1 text-[14px] leading-5 font-semibold text-kumo-subtle"
+											style={{
+												left: box.left,
+												width: box.right - box.left,
+												height: layout.boxHeader - 8,
+											}}
 										>
-											<span className="truncate">
+											<span data-box-words="" className="min-w-0 wrap-anywhere">
 												<Characters words={box.name} />
 											</span>
 										</span>

@@ -36,6 +36,7 @@ import { verdictOf } from "../review/draft.ts";
 import { REVIEW_LAYOUT } from "../review/notes.tsx";
 import type { Layouts } from "../review/notes.tsx";
 import { oversize, sizeWarning, useDraftedReply } from "../review/reply.ts";
+import { OURS, VIEWS } from "../sight.ts";
 import { Thread } from "../thread.tsx";
 
 /**
@@ -232,6 +233,7 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 
 	const approveButton = (
 		<DockButton
+			key="approve"
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
 			keys={capsOf("approve")}
@@ -246,6 +248,7 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 
 	const changesButton = (
 		<DockButton
+			key="changes"
 			tone={changing ? "primary" : "secondary"}
 			keys={capsOf("changes")}
 			loading={sending === "changes_requested"}
@@ -299,32 +302,18 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 				</>
 			}
 		>
-			{mode === "phone" && edits > 0 ? (
-				// d5: with edits, the main move leads its row.
-				<>
-					{decide ? (
-						<DockRow>
-							{changesButton}
-							{approveButton}
-						</DockRow>
-					) : null}
-					<DockRow>
-						{askBackButton}
-						{dismissButton}
-					</DockRow>
-				</>
-			) : (
-				<>
-					{decide ? (
-						<>
-							{approveButton}
-							{changesButton}
-						</>
-					) : null}
-					{askBackButton}
-					{dismissButton}
-				</>
-			)}
+			{/* d5: with edits, a phone's moves take a row each two, and the main one leads its row. */}
+			{decide ? (
+				<DockRow split={edits > 0}>
+					{mode === "phone" && edits > 0
+						? [changesButton, approveButton]
+						: [approveButton, changesButton]}
+				</DockRow>
+			) : null}
+			<DockRow split={edits > 0}>
+				{askBackButton}
+				{dismissButton}
+			</DockRow>
 		</Dock>
 	);
 }
@@ -495,6 +484,9 @@ export function Commented({
 
 	const blocks = (
 		<div
+			{...(plan === undefined
+				? {}
+				: { [VIEWS]: asWritten === undefined ? "content/rendered" : "content/raw" })}
 			className={`flex flex-col gap-4 text-[17px] ${
 				closed?.snapshot !== undefined
 					? ""
@@ -558,9 +550,18 @@ export function Commented({
 						</div>
 					)}
 				</header>
-				{notes.dropped === null ? null : <div className="pt-6 md:pt-7">{notes.dropped}</div>}
+				{notes.dropped === null ? null : (
+					<div {...{ [OURS]: "" }} className="pt-6 md:pt-7">
+						{notes.dropped}
+					</div>
+				)}
 				{openLine === null ? null : (
-					<p className="pt-6 text-[15px] leading-[22px] text-kumo-subtle md:pt-7">{openLine}</p>
+					<p
+						{...{ [OURS]: "" }}
+						className="pt-6 text-[15px] leading-[22px] text-kumo-subtle md:pt-7"
+					>
+						{openLine}
+					</p>
 				)}
 				{lineOver ? <div className="pt-6 md:pt-7">{notes.countLine}</div> : null}
 				{closed?.snapshot === undefined ? (

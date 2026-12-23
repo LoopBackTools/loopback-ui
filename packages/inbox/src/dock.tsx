@@ -4,8 +4,10 @@ import { Predicate } from "effect";
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { useInboxKeys, WalledContext } from "./context.tsx";
+import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
+import { SAID, scrollersOver, SightContext, windowShown } from "./sight.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
@@ -13,19 +15,168 @@ import type { ButtonTone } from "./tone.ts";
 /** What failed when a reply was sent, or why it can't be, in the person's terms. */
 export interface Failure {
 	readonly title: string;
+	/** What follows the title on its line, for a screen reader alone where the window is tiny. */
+	readonly rest?: string;
 	readonly description?: string;
+	/** Whether nothing went wrong: it is said as calmly as the rest of the dock, not in red. */
+	readonly quiet?: boolean;
+	/** When it was said, where the same words may be said again: each time is announced. */
+	readonly at?: number;
+}
+
+/** How far from the edges of a narrow window the dock's line stands by itself, in pixels. */
+const NARROW_EDGE = 8;
+
+/** Whether all of `element` is on screen, past what cuts it off and a phone's bar. */
+const isInSight = (element: HTMLElement): boolean => {
+	const { top, bottom, height } = element.getBoundingClientRect();
+	const over = scrollersOver(element);
+	const shown = windowShown();
+	const bar = over.at(-1)?.querySelector("[data-phone-bar]")?.getBoundingClientRect().bottom ?? 0;
+	const edges = over.map((each) => each.getBoundingClientRect());
+
+	return (
+		height === 0 ||
+		(top >= Math.max(shown.top, bar, ...edges.map((edge) => edge.top)) - 1 &&
+			bottom <= Math.min(shown.bottom, ...edges.map((edge) => edge.bottom)) + 1)
+	);
+};
+
+/**
+ * Keeps what the dock says in sight: where the press it answers has taken the page to where the dock
+ * isn't, as it rests at the end of the ask in a low window or at a large text size, the line stands by
+ * itself at the foot of the screen, looking as the dock does, until the person moves the page. It is
+ * one element all along, over the page as the browser's own top layer has it (`popover`), so it is
+ * announced once, and its place in the dock is kept, so nothing there moves.
+ */
+const useInSight = (
+	placeRef: RefObject<HTMLDivElement | null>,
+	lineRef: RefObject<HTMLDivElement | null>,
+) => {
+	const sight = use(SightContext);
+	const wide = useWide();
+
+	useLayoutEffect(() => {
+		const place = placeRef.current;
+		const line = lineRef.current;
+		const dock = place?.closest(".surface-dock") ?? null;
+
+		if (place === null || line === null || dock === null) {
+			return undefined;
+		}
+
+		let moved = false;
+		// Where the line's place in the dock stood, which tells of the person's scroll where no press has
+		// taken the page anywhere.
+		let stood = 0;
+
+		const lower = () => {
+			line.removeAttribute("popover");
+			line.removeAttribute(SAID);
+			line.style.removeProperty("left");
+			line.style.removeProperty("width");
+			place.style.removeProperty("height");
+		};
+
+		const lift = (anew: boolean) => {
+			const lifted = line.hasAttribute("popover");
+
+			// Its place is kept as high as it stood there, before it takes another width.
+			if (!lifted) {
+				place.style.height = `${place.offsetHeight}px`;
+			}
+
+			// As wide as the dock, or nearly as the window where that is a phone's or as narrow: a word may
+			// be all that fits on a line there.
+			const { left, width } = dock.getBoundingClientRect();
+			line.style.left = `${wide ? left : NARROW_EDGE}px`;
+			line.style.width = `${wide ? width : window.innerWidth - 2 * NARROW_EDGE}px`;
+
+			if (!lifted) {
+				line.setAttribute("popover", "manual");
+				line.setAttribute(SAID, "");
+				line.showPopover();
+			}
+
+			// Not at every scroll: whoever reads on is never taken back.
+			if (anew || !lifted) {
+				sight.onSaid();
+			}
+		};
+
+		/** Puts the line where it can be read; `anew`, the page is laid out as it wasn't before. */
+		const settle = (anew: boolean) => {
+			if (moved || isInSight(place)) {
+				lower();
+			} else {
+				lift(anew);
+			}
+
+			stood = place.getBoundingClientRect().top;
+		};
+
+		const scrolled = () => {
+			moved ||= sight.isMoved() ?? Math.abs(place.getBoundingClientRect().top - stood) > 1;
+			settle(false);
+		};
+
+		const resized = () => settle(true);
+
+		settle(true);
+		window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+		window.addEventListener("resize", resized);
+
+		return () => {
+			lower();
+			window.removeEventListener("scroll", scrolled, true);
+			window.removeEventListener("resize", resized);
+		};
+	}, [placeRef, lineRef, sight, wide]);
+};
+
+/** What the dock says went wrong, or why a yes hasn't gone: on screen wherever the page is (`useInSight`). */
+function Said({ error }: { readonly error: Failure }) {
+	const place = useRef<HTMLDivElement | null>(null);
+	const line = useRef<HTMLDivElement | null>(null);
+	useInSight(place, line);
+
+	const look = {
+		role: "alert",
+		variant: error.quiet === true ? "secondary" : "error",
+		icon: error.quiet === true ? <Eye /> : <WarningCircle />,
+		className: "max-[10rem]:p-1.5 max-[10rem]:has-[svg]:[&>:first-child]:hidden",
+	} as const;
+
+	return (
+		<div ref={place}>
+			<div
+				ref={line}
+				className="open:surface-dock open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
+			>
+				{error.rest === undefined ? (
+					<Banner
+						{...look}
+						title={error.title}
+						{...(error.description === undefined ? {} : { description: error.description })}
+					/>
+				) : (
+					// Set as the banner sets its icon and its title, which takes words alone.
+					<Banner
+						{...look}
+						icon={<span className="flex h-[1.375em] items-center">{look.icon}</span>}
+					>
+						<p className="leading-snug font-medium">
+							{error.title} <span className="max-[10rem]:sr-only">{error.rest}</span>
+						</p>
+					</Banner>
+				)}
+			</div>
+		</div>
+	);
 }
 
 function SendError({ error }: { readonly error: Failure | null }) {
-	return error === null ? null : (
-		<Banner
-			role="alert"
-			variant="error"
-			icon={<WarningCircle />}
-			title={error.title}
-			{...(error.description === undefined ? {} : { description: error.description })}
-		/>
-	);
+	return error === null ? null : <Said key={error.at} error={error} />;
 }
 
 /** Whether this keyboard has a ⌘ key: a Mac's, an iPad's. */
@@ -86,10 +237,14 @@ const WAYS: ReadonlyArray<Drawn> = [
 	{ fit: "bare", squeeze: "ask" },
 ];
 
+/** A dock's moves, those of a phone's rows (`DockRow`) too. */
+const movesIn = (row: HTMLElement): ReadonlyArray<Element> =>
+	[...row.children].flatMap((each) => (each.matches("[data-row]") ? [...each.children] : [each]));
+
 /** How many rows a dock's moves take as they are laid out now: one for each line they sit on. */
 const rowsOf = (row: HTMLElement): number =>
 	new Set(
-		[...row.children].map((move) => {
+		movesIn(row).map((move) => {
 			const box = move.getBoundingClientRect();
 
 			return Math.round(box.top + box.height / 2);
@@ -171,7 +326,7 @@ const useFit = (
 			return;
 		}
 
-		const now = `${dock.clientWidth}|${row.childElementCount}|${row.textContent}`;
+		const now = `${dock.clientWidth}|${movesIn(row).length}|${row.textContent}`;
 
 		if (now !== fitted.current) {
 			fitted.current = now;
@@ -193,7 +348,7 @@ const useFit = (
 		const observer = new ResizeObserver(() => {
 			if (dock.clientWidth !== width) {
 				width = dock.clientWidth;
-				fitted.current = `${width}|${row.childElementCount}|${row.textContent}`;
+				fitted.current = `${width}|${movesIn(row).length}|${row.textContent}`;
 				fitMoves(dock, row);
 			}
 		});
@@ -654,10 +809,23 @@ export function SplitButton({
 /**
  * Moves that take a row of their own on a phone, each an equal share of it, as DV1-0 sets Allow
  * beside Deny and Ask back beside Dismiss under them. On a wide screen they sit in the dock's one row
- * with the rest.
+ * with the rest, as they do where `split` is false. The same element either way, so a move keeps focus
+ * as a phone is turned.
  */
-export function DockRow({ children }: { readonly children: ReactNode }) {
-	return use(PhoneContext) ? <div className="flex basis-full gap-2">{children}</div> : children;
+export function DockRow({
+	split = true,
+	children,
+}: {
+	readonly split?: boolean;
+	readonly children: ReactNode;
+}) {
+	const phone = use(PhoneContext);
+
+	return (
+		<div data-row="" className={phone && split ? "flex basis-full gap-2" : "contents"}>
+			{children}
+		</div>
+	);
 }
 
 /** Dismissing an ask: a labelled button, never a bare ×, so it is easy to hit. */
@@ -907,22 +1075,24 @@ function MovesDock({
 		<div ref={dock} className={SURFACE}>
 			<SendError error={error} />
 			{field}
-			{phone ? (
-				<>
-					{hint}
-					<div className="flex flex-wrap gap-2">{children}</div>
-				</>
-			) : (
-				<div className="flex flex-wrap items-center gap-2 has-[[data-edits]]:flex-nowrap">
-					{hint ?? <div className="flex-1" />}
-					<div
-						ref={row}
-						className="flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
-					>
-						{children}
-					</div>
+			{/* The same elements on a phone, so a move keeps focus as one is turned. */}
+			<div
+				className={
+					phone ? "contents" : "flex flex-wrap items-center gap-2 has-[[data-edits]]:flex-nowrap"
+				}
+			>
+				{hint ?? (phone ? null : <div className="flex-1" />)}
+				<div
+					ref={row}
+					className={
+						phone
+							? "flex flex-wrap gap-2"
+							: "flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
+					}
+				>
+					{children}
 				</div>
-			)}
+			</div>
 		</div>
 	);
 }

@@ -64,6 +64,19 @@ the screen in turn. Pass `header` and `footer` to put your own controls at the t
 list, such as your name, notifications and the person's menu; they read `useSidebar()` to draw
 themselves compact on the rail.
 
+A yes, which is Allow, Approve or Done, is sent once every part of the ask has been on screen for half
+a second, clear of the dock. Until then a press on it, or ⌘↵, sends nothing: it moves the page to the
+first part that hasn't been, and the dock says so. An ask that fits on the screen takes one press.
+What is wider than its box, as a table or a diagram may be, is seen once each part of its width has
+been, from its top to its bottom. A plan counts as seen in either of its views, but for the lines
+Rendered leaves out, which it opens Raw for. A picture that is still loading hasn't been seen. A file
+the person folded isn't waited for; one they didn't is opened. A diagram on its own stage counts once
+all of it has been in view, however small.
+
+What a press can't bring on screen keeps the yes from being sent: the dock says what it is, and the
+page's `reportError` hears of it once, as `TableNotShown`, `PictureNotShown`, `DiagramNotShown` or
+`TextNotShown`, with nothing of what the ask says. Every answer but a yes is sent at once.
+
 A review's diffs are shown file by file in one column, as the boards draw them: each file under its
 path, folding by it, its lines numbered as each side numbers them, added and removed lines tinted, the
 code plain. The lines are read and numbered by the contract's `diffFiles`, from the client, so every

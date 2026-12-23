@@ -32,6 +32,7 @@ import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useColouredWhole } from "../review/paint.ts";
 import { languageOfPath } from "../review/syntax.ts";
+import { OURS } from "../sight.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -72,12 +73,12 @@ export const pathShown = (file: string, cwd: string): string => {
 	return `${folder}/${file.slice(base.length + 1)}`;
 };
 
-/** A title longer than this many characters runs past two lines at a headline's size. */
+/** A title longer than this many characters runs past two lines at a headline's size, so it is set smaller. */
 const LONG_TITLE = 80;
 
-/** A long command as the title: at a size a command reads at, its first three lines, whole in Command below. */
-const COMMAND_TITLE =
-	"line-clamp-3 text-[19px] leading-[27px] font-semibold tracking-[-0.01em] text-kumo-strong md:text-[22px] md:leading-[31px]";
+/** A long title: at a size a command reads at. */
+const LONG =
+	"text-[19px] leading-[27px] font-semibold tracking-[-0.01em] text-kumo-strong md:text-[22px] md:leading-[31px]";
 
 /** A part's name over it, as DG8-0 labels Command, "Why, in Claude Code's words" and Other input. */
 const LABEL = "text-[15px] leading-[22px] font-semibold text-kumo-subtle";
@@ -367,12 +368,18 @@ export function PermissionHead({
 	readonly under?: ReactNode;
 }) {
 	const question = ask.prompt.questions[0]?.question ?? headline(ask);
+	const { command } = useMemo(() => toolCallParts(ask.permission), [ask.permission]);
+	const long = question.length > LONG_TITLE;
+	// Only a title that is the command and nothing more is cut to three lines, as the command stands
+	// whole in Command below; so a yes needn't wait for the title too. Any other is drawn whole.
+	const cut = long && command !== undefined && question === `Run "${command}"?`;
 
 	return (
 		<header className="flex flex-col">
 			<CardHeader ask={ask} {...(actions === undefined ? {} : { actions })} />
 			<h1
-				className={`${question.length > LONG_TITLE ? COMMAND_TITLE : ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
+				{...(cut ? { [OURS]: "" } : {})}
+				className={`${cut ? "line-clamp-3" : ""} ${long ? LONG : ask.status === "closed" ? CLOSED_TITLE : TITLE} whitespace-pre-wrap [overflow-wrap:anywhere]`}
 			>
 				<Marked text={question} />
 			</h1>

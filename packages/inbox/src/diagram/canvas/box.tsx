@@ -18,6 +18,7 @@ import {
 	outlinePath,
 } from "./outlines.ts";
 import type { Outline as OutlineKind } from "./outlines.ts";
+import { TITLE } from "./title.ts";
 import { PartChrome, useEditing } from "./toolbar.tsx";
 
 /**
@@ -332,10 +333,7 @@ export function FrameView({ id, data, selected }: NodeProps<FrameNode>) {
 		>
 			<Dots joined={sides} />
 			<PartChrome id={id} part={part} />
-			<p
-				title={markedText(group.name)}
-				className="truncate px-3 pt-2.5 text-[14px] leading-5 font-semibold text-kumo-subtle"
-			>
+			<p title={markedText(group.name)} className={`${TITLE} text-kumo-subtle`}>
 				<Characters words={group.name} />
 			</p>
 		</div>

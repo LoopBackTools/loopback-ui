@@ -3,10 +3,11 @@ import { Article, PencilSimple } from "@phosphor-icons/react";
 import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import { render } from "../diagram/mermaid.ts";
+import { glimpse, render, UNREACHED } from "../diagram/mermaid.ts";
 import { putBack } from "../diagram/spelled.ts";
 import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
+import { LOADING } from "../sight.ts";
 import { markedText, UNSEEN } from "../unseen.tsx";
 import { CodeLines } from "./code.tsx";
 import { Caption } from "./media.tsx";
@@ -184,6 +185,15 @@ export const inertCss = (css: string): string | null => {
 /** Whether an element is an SVG's root: an `svg`, told by its name for the same reason. */
 const isSvg = (element: Element): element is SVGSVGElement => element.localName === "svg";
 
+/** Whether an element holds words a person would read: not code, which is never drawn. */
+const holdsWords = (element: Element): boolean =>
+	!["script", "style"].includes(element.localName.toLowerCase()) &&
+	Array.from(element.childNodes).some((child) =>
+		child.nodeType === child.TEXT_NODE || child.nodeType === child.CDATA_SECTION_NODE
+			? (child.textContent ?? "").trim() !== ""
+			: isElement(child) && holdsWords(child),
+	);
+
 /**
  * Takes from an element, and from everything in it, what would run, navigate or fetch: elements in a
  * namespace other than the drawing's, or not among `KEPT`; handlers, links out and every attribute
@@ -194,8 +204,12 @@ const isSvg = (element: Element): element is SVGSVGElement => element.localName 
  * markup. Its attributes and children are copied first: both are live, and taking one out would skip
  * the next. Text outside a `style` has each character its source spelled out put back (`putBack`)
  * before what draws nothing in it is marked.
+ *
+ * Answers whether words went with what it took.
  */
-const clean = (element: Element, namespace: string | null, spelled: Spelled) => {
+const clean = (element: Element, namespace: string | null, spelled: Spelled): boolean => {
+	let lost = false;
+
 	for (const attribute of Array.from(element.attributes)) {
 		const inert =
 			isHandler(attribute) || linksOut(attribute) || isXml(attribute)
@@ -240,13 +254,15 @@ const clean = (element: Element, namespace: string | null, spelled: Spelled) => 
 		const name = child.localName.toLowerCase();
 
 		if (child.namespaceURI !== namespace) {
+			lost ||= holdsWords(child);
 			child.remove();
 		} else if (name === "a") {
-			clean(child, namespace, spelled);
+			lost = clean(child, namespace, spelled) || lost;
 			child.replaceWith(...child.childNodes);
 		} else if (KEPT.has(name)) {
-			clean(child, namespace, spelled);
+			lost = clean(child, namespace, spelled) || lost;
 		} else {
+			lost ||= holdsWords(child);
 			child.remove();
 		}
 	}
@@ -254,6 +270,8 @@ const clean = (element: Element, namespace: string | null, spelled: Spelled) => 
 	if (element.localName.toLowerCase() === "style") {
 		element.textContent = inertCss(element.textContent ?? "") ?? "";
 	}
+
+	return lost;
 };
 
 /** What each stand-in in a drawing stands for, as `render` gives it (`standingIn`). */
@@ -267,7 +285,8 @@ const NONE_SPELLED: Spelled = new Map();
  * handler, no link but to a part of itself (a link's text is kept, without the link), no comment,
  * processing instruction or CDATA, and no CSS that reaches elsewhere. Its text, its title and its
  * description have each character the source spelled out put back (`spelled`). An SVG that can't be
- * read gives `null`.
+ * read gives `null`, and so does one with words in what goes, as some of Mermaid's types write a box's
+ * name in HTML: without them the drawing would show the box and say nothing of what it is.
  */
 export const cleanSvgElement = (
 	svg: string,
@@ -280,9 +299,7 @@ export const cleanSvgElement = (
 		return null;
 	}
 
-	clean(root, root.namespaceURI, spelled);
-
-	return root;
+	return clean(root, root.namespaceURI, spelled) ? null : root;
 };
 
 /** `cleanSvgElement`'s SVG as markup, or nothing for an SVG that can't be read. */
@@ -419,6 +436,129 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
 	return smallest;
 };
 
+/** A word cut short, as Mermaid ends one. */
+const CUT = /(?:\.{3}|…)$/;
+
+const unspaced = (text: string): string => text.replaceAll(/\s+/g, "");
+
+/** A word that is a number, whole, however it is set: "1,250" and "$1,250" are 1250, "24/7" is none. */
+const numberOf = (word: string): number | undefined => {
+	const match = /^[-+−]?\p{Sc}?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)%?$/u.exec(word.trim());
+
+	return match?.[1] === undefined ? undefined : Number(match[1].replaceAll(",", ""));
+};
+
+/**
+ * How often a text writes a word: a number as a number. A comma in a source may set a number or part two
+ * ("[1,250]"), so each reading counts there.
+ */
+const timesIn = (text: string, word: string): number => {
+	const number = numberOf(word);
+
+	if (number === undefined) {
+		return unspaced(text).split(unspaced(word)).length - 1;
+	}
+
+	const whole = numberOf(text);
+
+	const written =
+		whole === undefined
+			? [
+					...(text.match(/\d+(?:\.\d+)?/g) ?? []),
+					...(text.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?/g) ?? []),
+				].map(numberOf)
+			: [whole];
+
+	return written.filter((each) => each === number).length;
+};
+
+/**
+ * What a word is clipped to, on the screen, or nothing where it isn't: Mermaid 12.3.0 clips a treemap's
+ * names to their boxes, and nothing else. Its size is read as Mermaid writes it, from the corner of what
+ * it clips: a rectangle in a `clipPath` isn't drawn itself, so a browser may give it no box.
+ */
+const clipOf = (svg: SVGSVGElement, text: SVGGraphicsElement): DOMRect | undefined => {
+	const clipped = text.closest<SVGGraphicsElement>("[clip-path]");
+	const id = /^url\(["']?#(.+?)["']?\)$/.exec(clipped?.getAttribute("clip-path") ?? "")?.[1];
+	const clip = Array.from(svg.querySelectorAll("clipPath")).find((each) => each.id === id);
+	const rect = clip?.querySelector("rect");
+	const width = pixels(rect?.getAttribute("width") ?? null);
+	const height = pixels(rect?.getAttribute("height") ?? null);
+	const matrix = clipped?.getScreenCTM() ?? null;
+
+	return width === undefined || height === undefined || matrix === null
+		? undefined
+		: new DOMRect(matrix.e, matrix.f, matrix.a * width, matrix.d * height);
+};
+
+/**
+ * Whether a drawing has lost a word its source has: one that isn't shown (a treemap hides a name its
+ * box is too small for), one that goes on past an edge that cuts it off, the drawing's own or its box's
+ * (`clipOf`), or one cut short, "..." and all, where the source doesn't end it so. A hidden word the
+ * source doesn't write, or that words of its class show as often as it does, is Mermaid's own (a
+ * treemap's total over all of it, beside each part's). Read off the finished drawing, so it holds for
+ * whatever type draws it.
+ */
+const losesWord = (svg: SVGSVGElement, source: string): boolean => {
+	const view = svg.ownerDocument.defaultView;
+
+	if (view === null) {
+		return false;
+	}
+
+	const own = svg.getBoundingClientRect();
+	const range = svg.ownerDocument.createRange();
+
+	const words = Array.from(
+		svg.querySelectorAll<SVGGraphicsElement>("text, tspan, textPath"),
+	).flatMap((element) =>
+		Array.from(element.childNodes).flatMap((node) => {
+			const text = node.nodeType === node.TEXT_NODE ? (node.textContent ?? "").trim() : "";
+
+			return text === ""
+				? []
+				: [
+						{
+							node,
+							text,
+							element,
+							as: element.closest("text")?.getAttribute("class") ?? "",
+							shown: isShown(element, view),
+						},
+					];
+		}),
+	);
+
+	const shown = words.filter((word) => word.shown);
+
+	return (
+		shown.some(({ node, element, text }) => {
+			range.selectNodeContents(node);
+			const box = range.getBoundingClientRect();
+			// A line's box is higher than its letters, so only what is past the edge by more than that is cut.
+			const over = box.height / 4;
+
+			return (
+				[own, clipOf(svg, element) ?? own].some(
+					(edge) =>
+						box.left < edge.left - 1 ||
+						box.right > edge.right + 1 ||
+						box.top < edge.top - over ||
+						box.bottom > edge.bottom + over,
+				) ||
+				(CUT.test(text) && !unspaced(source).includes(unspaced(text)))
+			);
+		}) ||
+		words.some(
+			({ text, as, shown: isSeen }) =>
+				!isSeen &&
+				shown
+					.filter((word) => word.as === as)
+					.reduce((times, word) => times + timesIn(word.text, text), 0) < timesIn(source, text),
+		)
+	);
+};
+
 /**
  * A width in pixels, as a number (as Mermaid writes one) or in px; a percentage or anything else
  * gives nothing.
@@ -470,13 +610,13 @@ const ownBox = (
  *
  * Gives the scale it set, a unit to so many pixels, or `null` for a diagram it leaves alone, whose
  * source is shown instead: one whose source set a word under 3.5 units, or put one in a definition;
- * one that would be wider or taller than 100,000px (`LARGEST`); and one the browser then draws with
- * a word under 14px all the same. The first two judge the source alone, so a diagram's box, narrow or
- * wide, never changes them, and measuring it again sets the same size. A diagram not laid out yet,
- * hidden as a phone hides the ask behind its list, isn't measured: `Diagram` measures it once it
- * shows.
+ * one that would be wider or taller than 100,000px (`LARGEST`); one the browser then draws with a word
+ * under 14px all the same; and one that has lost a word (`losesWord`). The first two judge the source
+ * alone, so a diagram's box, narrow or wide, never changes them, and measuring it again sets the same
+ * size. A diagram not laid out yet, hidden as a phone hides the ask behind its list, isn't measured:
+ * `Diagram` measures it once it shows.
  */
-export const legible = (svg: SVGSVGElement): number | null => {
+export const legible = (svg: SVGSVGElement, source: string): number | null => {
 	// jsdom lays nothing out, and has no screen to measure against.
 	if (svg.getClientRects().length === 0 || !("getScreenCTM" in svg)) {
 		return 1;
@@ -514,7 +654,7 @@ export const legible = (svg: SVGSVGElement): number | null => {
 
 	// Whatever the size asked for, what counts is what the browser drew. A hundredth of a pixel is
 	// rounding.
-	if (smallestDrawn(svg) < SMALLEST - 0.01) {
+	if (smallestDrawn(svg) < SMALLEST - 0.01 || losesWord(svg, source)) {
 		return null;
 	}
 
@@ -538,7 +678,7 @@ export const mountSvg = (
 	// Paint containment holds what the diagram draws to its box, and makes the box the frame a fixed
 	// position is measured from. `!important` in the shadow root outranks the page's own, and the
 	// diagram's rules can't name the host (`inertCss` takes out `:host`).
-	frame.textContent = `:host { contain: paint !important; } svg { display: block; flex-shrink: 0; }${
+	frame.textContent = `:host { contain: paint !important; } svg { display: block; flex-shrink: 0; }${UNREACHED}${
 		pickable ? " g.node { cursor: pointer; }" : ""
 	}`;
 	const drawn = host.ownerDocument.importNode(svg, true);
@@ -561,8 +701,32 @@ export const nodeIdOf = (element: Element): string | undefined => {
 	return MERMAID_NODE.exec(node.id)?.[1];
 };
 
+/** Why a diagram's source shows in place of its drawing: it couldn't be drawn, or it draws nothing. */
+export type NoDrawing = "failed" | "empty";
+
+/** What drawing a source comes to: its SVG, cleaned, or why there is none. */
+type Drawn = { readonly svg: SVGSVGElement } | { readonly svg: null; readonly why: NoDrawing };
+
+const EMPTY: Drawn = { svg: null, why: "empty" };
+const FAILED: Drawn = { svg: null, why: "failed" };
+
+/** Everything an SVG puts on screen, and what only holds it for something else to draw. */
+const DRAWS =
+	"path, rect, circle, ellipse, line, polygon, polyline, text, image, use, foreignObject";
+
+const HOLDS = "defs, marker, symbol, clipPath, mask, pattern";
+
+const drawsNothing = (svg: SVGSVGElement): boolean =>
+	Array.from(svg.querySelectorAll(DRAWS)).every((element) => element.closest(HOLDS) !== null);
+
 /** A diagram's source drawn as SVG, cleaned; it fails if the source can't be drawn. */
-const draw = async (source: string): Promise<SVGSVGElement> => {
+const draw = async (source: string): Promise<Drawn> => {
+	const found = await glimpse(source);
+
+	if (found.ok && found.value.empty) {
+		return EMPTY;
+	}
+
 	// Mermaid lays the source out in the page, as the agent wrote it, and fetches what it names on the
 	// way: the deployment's Content-Security-Policy stops that, not `cleanSvg` (see `MERMAID`).
 	const { svg, spelled } = await render(source);
@@ -571,14 +735,14 @@ const draw = async (source: string): Promise<SVGSVGElement> => {
 	const cleaned = cleanSvgElement(svg, spelled);
 
 	if (cleaned === null || cleaned.namespaceURI !== SVG_NAMESPACE) {
-		throw new Error("Not an SVG.");
+		return FAILED;
 	}
 
-	return cleaned;
+	return drawsNothing(cleaned) ? EMPTY : { svg: cleaned };
 };
 
 /** Each source drawn, or failing to be, by its text. */
-const drawings = new Map<string, Promise<SVGSVGElement>>();
+const drawings = new Map<string, Promise<Drawn>>();
 
 /** How many drawings are kept: those of the asks on screen, and a few more. */
 const DRAWINGS_KEPT = 32;
@@ -588,14 +752,14 @@ const DRAWINGS_KEPT = 32;
  * and the drawing it had is mounted again rather than laid out again. A source that can't be drawn
  * isn't tried again either.
  */
-export const drawOnce = (source: string): Promise<SVGSVGElement> => {
+export const drawOnce = (source: string): Promise<Drawn> => {
 	const kept = drawings.get(source);
 
 	if (kept !== undefined) {
 		return kept;
 	}
 
-	const drawing = draw(source);
+	const drawing = draw(source).catch(() => FAILED);
 	drawings.set(source, drawing);
 
 	if (drawings.size > DRAWINGS_KEPT) {
@@ -604,6 +768,23 @@ export const drawOnce = (source: string): Promise<SVGSVGElement> => {
 
 	return drawing;
 };
+
+/** What stands over a diagram's source where that shows in place of its drawing. */
+export function Undrawn({
+	why,
+	className = "",
+}: {
+	readonly why: NoDrawing;
+	readonly className?: string;
+}) {
+	return (
+		<p className={`py-[5px] text-[15px] leading-[22px] text-kumo-subtle ${className}`}>
+			{why === "empty"
+				? "This diagram is empty. Here is its source."
+				: "This diagram could not be drawn. Here is its source."}
+		</p>
+	);
+}
 
 /** The figure's one move at its top right, Edit or Source: pressed (`on`) while Source is open. */
 const corner = (on: boolean) =>
@@ -644,6 +825,11 @@ export function Diagram({
 		readonly svg: SVGSVGElement;
 	} | null>(null);
 
+	// The source that has no drawing, and why.
+	const [undrawn, setUndrawn] = useState<{ readonly of: string; readonly why: NoDrawing } | null>(
+		null,
+	);
+
 	const host = useRef<HTMLDivElement>(null);
 	const { syntax, source } = block;
 	const of = `${syntax}\n${source}`;
@@ -653,15 +839,18 @@ export function Diagram({
 		}
 
 		let current = true;
-		drawOnce(source).then(
-			(svg) => {
-				if (current) {
-					setResult({ of, svg });
-				}
-			},
-			// A diagram that can't be drawn keeps showing its source.
-			() => {},
-		);
+		void drawOnce(source).then((made) => {
+			if (!current) {
+				return;
+			}
+
+			// A diagram with no drawing keeps showing its source.
+			if (made.svg === null) {
+				setUndrawn({ of, why: made.why });
+			} else {
+				setResult({ of, svg: made.svg });
+			}
+		});
 
 		return () => {
 			current = false;
@@ -671,6 +860,8 @@ export function Diagram({
 	// definition: its source shows. That is the source's doing, so no box, narrow or wide, draws it.
 	const [unreadable, setUnreadable] = useState<string | null>(null);
 	const svg = result?.of === of && unreadable !== of ? result.svg : null;
+	// While it is drawn, its source is there to read, but what the agent sent is still to come.
+	const drawing = mermaid && result?.of !== of && undrawn?.of !== of;
 	const pickable = onNode !== undefined;
 	useLayoutEffect(() => {
 		const target = host.current;
@@ -682,7 +873,7 @@ export function Diagram({
 		const mounted = mountSvg(target, svg, pickable);
 
 		const fit = () => {
-			if (legible(mounted) === null) {
+			if (legible(mounted, source) === null) {
 				setUnreadable(of);
 			}
 		};
@@ -703,13 +894,13 @@ export function Diagram({
 			observer.disconnect();
 			cancelAnimationFrame(frame);
 		};
-	}, [svg, pickable, of]);
+	}, [svg, pickable, of, source]);
 
 	// The figure's one move, at its top right: Edit in a review, Source in an update; a dot diagram
 	// has neither.
 	const sourceButton =
 		mermaid && onEdit !== undefined ? (
-			<button type="button" onClick={onEdit} className={corner(false)}>
+			<button type="button" data-opens-stage="" onClick={onEdit} className={corner(false)}>
 				<PencilSimple size={16} aria-hidden />
 				Edit
 			</button>
@@ -728,7 +919,11 @@ export function Diagram({
 	return (
 		<figure className="flex flex-col gap-2.5">
 			{svg === null ? (
-				<div className="relative">
+				<div {...(drawing ? { [LOADING]: "" } : {})} className="relative flex flex-col gap-2.5">
+					{mermaid && !drawing ? (
+						// Clear of the corner's move, which the source is under too.
+						<Undrawn why={undrawn?.of === of ? undrawn.why : "failed"} className="pr-24" />
+					) : null}
 					<CodeLines code={source} />
 					{sourceButton}
 				</div>

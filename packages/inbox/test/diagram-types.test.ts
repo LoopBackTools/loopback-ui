@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DIAGRAM_TYPES, familyOf } from "../src/diagram/types.ts";
 import type { Family } from "../src/diagram/types.ts";
 import { loadMermaid, parsed, queued } from "../src/diagram/mermaid.ts";
+import { FULL_SAMPLES } from "./diagram-full.ts";
+import { LONG_SAMPLES } from "./diagram-long.ts";
 import { SAMPLES } from "./diagram-samples.ts";
 
 afterEach(() => {
@@ -59,6 +61,18 @@ describe("Mermaid's own parse", () => {
 	});
 
 	it.each(SAMPLES)("parses a sample of %s to its type", async (id, source) => {
+		const answer = await parsed(source, ({ type }) => type);
+
+		expect(answer).toEqual({ ok: true, type: id, value: id });
+	});
+
+	it.each(LONG_SAMPLES)("parses a %s with long names to its type", async (id, source) => {
+		const answer = await parsed(source, ({ type }) => type);
+
+		expect(answer).toEqual({ ok: true, type: id, value: id });
+	});
+
+	it.each(FULL_SAMPLES)("parses a %s with all it can write to its type", async (id, source) => {
 		const answer = await parsed(source, ({ type }) => type);
 
 		expect(answer).toEqual({ ok: true, type: id, value: id });

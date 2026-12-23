@@ -6,6 +6,9 @@ import { createContext, use, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
 import { useClient, WalledContext } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
+import { useMoves } from "./people.tsx";
+import { saysYes, SightContext } from "./sight.ts";
+import type { PartKind } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
@@ -34,6 +37,38 @@ const failureOf = (cause: unknown): Failure => {
 };
 
 /**
+ * What a yes that came before all of the ask had been on screen says, as the page goes to what hadn't:
+ * why the page moved, and that the agent has nothing yet. Nothing went wrong, so it is said quietly.
+ */
+const NOT_SEEN = {
+	title: "Not sent yet.",
+	rest: "Here's what you hadn't seen.",
+	quiet: true,
+};
+
+/** The same, where what hadn't been seen is still to come. */
+const STILL_LOADING = { title: "Not sent yet. This part is still loading.", quiet: true };
+
+const UNSHOWN: Record<PartKind, string> = {
+	Table: "A table",
+	Picture: "A picture",
+	Diagram: "A diagram",
+	Text: "Some text",
+};
+
+/**
+ * What a yes says that can't be given, as part of the ask can't be brought on screen: what it is, and
+ * what the person can still do: to ask for it another way, only where they may ask back.
+ */
+const notShown = (kind: PartKind, askBack: boolean): Failure => ({
+	title: `Not sent. ${UNSHOWN[kind]} in this request can't be shown here.`,
+	description: askBack
+		? "You can still say no, or ask the agent to send it another way."
+		: "You can still say no.",
+	quiet: true,
+});
+
+/**
  * What the dock says went wrong: why the last reply didn't go, or why the last move the person made
  * can't (a refusal), with what the refusal was about, as `useSend`'s `about` names it.
  */
@@ -58,6 +93,12 @@ export interface Sending {
 	readonly error: Failure | null;
 	readonly send: (key: string, reply: ReplyBody) => Promise<boolean>;
 	readonly refuse: (title: string) => void;
+	/**
+	 * Whether a reply may go: one that says yes only once all of the ask has been on screen, and until
+	 * then the page goes to what hadn't, and the dock says so. `send` asks it of every reply; a dock that
+	 * has something to wait for first asks it as the move is pressed.
+	 */
+	readonly may: (reply: ReplyBody) => boolean;
 }
 
 /**
@@ -73,6 +114,9 @@ export interface Sending {
  * another ask, from another dock or by a Dismiss, neither calls it off nor answers for it, so a draft
  * is cleared only once its own reply has gone.
  *
+ * A reply that says yes (`saysYes`) goes only once all of the ask has been on screen (`Sight`). It is
+ * asked here, of every reply there is, so no dock and no way of pressing goes around it.
+ *
  * While the workspace is walled (`Walled`) nothing is sent, and `send` resolves to `false` at once:
  * no agent could collect the reply. What the person drafted stays as it is.
  */
@@ -83,12 +127,33 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const held = use(FailureContext);
 	const [own, setOwn] = useState<Shown | null>(null);
 	const [shown, setShown] = held ?? [own, setOwn];
+	const sight = use(SightContext);
+	const { askBack } = useMoves(ask);
+
+	const say = (failure: Failure) => setShown({ failure: { ...failure, at: performance.now() } });
+
+	const may = (reply: ReplyBody): boolean => {
+		if (!saysYes(ask, reply)) {
+			return true;
+		}
+
+		const asked = sight.ask((kind) => say(notShown(kind, askBack)));
+
+		if (asked === "shown") {
+			say(NOT_SEEN);
+		} else if (asked === "loading") {
+			say(STILL_LOADING);
+		}
+
+		return asked === "yes";
+	};
 
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
-		if (walled) {
+		if (walled || !may(reply)) {
 			return false;
 		}
 
+		sight.forget();
 		setSending(key);
 		setShown(null);
 		const exit = await Effect.runPromiseExit(client.reply(ask, reply));
@@ -112,11 +177,12 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 			refused.about = about;
 		}
 
+		sight.forget();
 		setShown(refused);
 	};
 
 	const error =
 		shown === null || (shown.about !== undefined && shown.about !== about) ? null : shown.failure;
 
-	return { sending, error, send, refuse };
+	return { sending, error, send, refuse, may };
 };

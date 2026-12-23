@@ -7,6 +7,7 @@ import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import type { BlockHooks } from "./content.tsx";
 import { EditLines } from "./diff-view.tsx";
+import { OURS } from "./sight.ts";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow } from "./hooks.ts";
@@ -51,7 +52,7 @@ function AgentSaid({
 			data-turn=""
 			className="flex flex-col gap-2 rounded-lg border border-(--loopback-edge) bg-kumo-elevated px-[18px] py-4"
 		>
-			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">
+			<p {...{ [OURS]: "" }} className="text-[15px] leading-[22px] font-semibold text-kumo-default">
 				{round !== undefined ? (
 					<>
 						The agent sent round {round} {when}
@@ -67,7 +68,11 @@ function AgentSaid({
 			) : (
 				draw((hooks) => <Prose text={message} className={SAID} copyQuotes {...hooks} />)
 			)}
-			{children}
+			{children === null || children === undefined ? null : (
+				<div {...{ [OURS]: "" }} className="contents">
+					{children}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -182,6 +187,7 @@ function PersonSaid({
 	return (
 		<div
 			data-turn=""
+			{...{ [OURS]: "" }}
 			className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-lg bg-kumo-tint px-[18px] py-4"
 		>
 			<p className="text-[15px] leading-[22px] font-semibold text-kumo-default">

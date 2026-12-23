@@ -5,6 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { use } from "react";
 import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { ShownAsk, useClient } from "../context.tsx";
+import { LOADING } from "../sight.ts";
 import { fileAtom } from "../state.ts";
 import { Characters, markedText } from "../unseen.tsx";
 import { pointOf } from "./anchor.ts";
@@ -32,10 +33,13 @@ export const useUpload = (uploadId: string): AsyncResult.AsyncResult<string, Api
 	return useAtomValue(fileAtom(useClient())(uploadId, shownBy));
 };
 
-/** Where an upload goes while it loads. */
+/** Where an upload goes while it loads: until it has come, it hasn't been seen (`LOADING`). */
 function Loading() {
 	return (
-		<div className="flex h-40 items-center justify-center rounded-xl bg-kumo-recessed">
+		<div
+			{...{ [LOADING]: "" }}
+			className="flex h-40 items-center justify-center rounded-xl bg-kumo-recessed"
+		>
 			<Loader />
 		</div>
 	);
@@ -44,7 +48,11 @@ function Loading() {
 /** `value` as a percentage of `of`, as CSS takes one. */
 const percent = (value: number, of: number) => `${(value / of) * 100}%`;
 
-/** A part of an image the agent named: outlined, as B2F-0 outlines one, while the pointer is on it. */
+/**
+ * A part of an image the agent named: outlined, as B2F-0 outlines one, while the pointer is on it. Its
+ * name shows only then, and a yes doesn't wait for it: it is there for a note on the part to come back
+ * under, and the image it names a part of is seen whole.
+ */
 function RegionArea({
 	block,
 	region,

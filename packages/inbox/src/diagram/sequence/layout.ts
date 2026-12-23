@@ -114,10 +114,28 @@ export interface SequenceLayout {
 	/** The headers' height, and the room the boxes' names take over them. */
 	readonly header: number;
 	readonly boxHeader: number;
-	/** What is drawn past the columns' sides: notes and boxes, at or under 0 and at or over the width. */
+	/** What is drawn past the columns' sides: notes, boxes and long words, at or under 0 and at or over the width. */
 	readonly left: number;
 	readonly right: number;
 }
+
+/**
+ * How many lines names take as they are drawn, where a long one goes on over several: each block's
+ * and divider's words, by their row; the most a header's name and id take together; the most a
+ * box's name does. Until they are drawn, a line each.
+ *
+ * And how far the words over the arrows and on the notes reach, which go on past their columns: the
+ * drawing is as wide as they are, so that all of them can be scrolled to.
+ */
+export interface DrawnWords {
+	readonly titles: ReadonlyMap<number, number>;
+	readonly head: number;
+	readonly box: number;
+	readonly left: number;
+	readonly right: number;
+}
+
+export const UNDRAWN: DrawnWords = { titles: new Map(), head: 0, box: 0, left: 0, right: 0 };
 
 /** How many lines a row's words take: one more for each line break. */
 const linesOf = (text: string): number => text.split("\n").length;
@@ -152,10 +170,14 @@ const noteSides = (placement: string, over: ReadonlyArray<ColumnPlace>, width: n
 
 /**
  * The stage's places for a sequence: columns 200 wide (160 on a phone) and 40 apart, in the model's
- * order; rows 48 high in source order, a line more for each break in their words, a block's end 16;
- * each block a band from 8 under its opening's top to 8 under its end's.
+ * order; rows 48 high in source order, a line more for each break in their words, and for each more a block's own
+ * words are drawn over; a block's end 16; each block a band from 8 under its opening's top to 8 under its end's.
  */
-export const layoutOf = (model: SequenceModel, phone: boolean): SequenceLayout => {
+export const layoutOf = (
+	model: SequenceModel,
+	phone: boolean,
+	drawn: DrawnWords = UNDRAWN,
+): SequenceLayout => {
 	const columnWidth = phone ? PHONE_COLUMN_WIDTH : COLUMN_WIDTH;
 
 	const columns = model.columns.map((column, index): ColumnPlace => {
@@ -260,8 +282,11 @@ export const layoutOf = (model: SequenceModel, phone: boolean): SequenceLayout =
 			}
 
 			case "open":
-			case "divider":
-				rows.push({ nth, row, top, height: ROW_HEIGHT, depth, line: top + BAND_LINE, lines: 1 });
+			case "divider": {
+				const lines = Math.max(1, drawn.titles.get(nth) ?? 0);
+				const height = ROW_HEIGHT + LINE_HEIGHT * (lines - 1);
+
+				rows.push({ nth, row, top, height, depth, line: top + BAND_LINE, lines });
 
 				if (row.kind === "open") {
 					open.push({ nth, dividers: [] });
@@ -269,8 +294,9 @@ export const layoutOf = (model: SequenceModel, phone: boolean): SequenceLayout =
 					open.at(-1)?.dividers.push(nth);
 				}
 
-				top += ROW_HEIGHT;
+				top += height;
 				break;
+			}
 
 			case "close": {
 				rows.push({ nth, row, top, height: END_HEIGHT, depth, line: top + BAND_LINE, lines: 1 });
@@ -322,10 +348,24 @@ export const layoutOf = (model: SequenceModel, phone: boolean): SequenceLayout =
 		boxes,
 		width,
 		height: top + TAIL,
-		header: named ? NAMED_HEADER_HEIGHT : HEADER_HEIGHT,
-		boxHeader: boxes.length === 0 ? 0 : BOX_HEADER_HEIGHT,
-		left: Math.min(0, ...rows.map((row) => row.left ?? 0), ...boxes.map((box) => box.left)),
-		right: Math.max(width, ...rows.map((row) => row.right ?? 0), ...boxes.map((box) => box.right)),
+		header: Math.max(
+			named ? NAMED_HEADER_HEIGHT : HEADER_HEIGHT,
+			HEADER_HEIGHT + LINE_HEIGHT * (drawn.head - 1),
+		),
+		boxHeader:
+			boxes.length === 0 ? 0 : BOX_HEADER_HEIGHT + LINE_HEIGHT * (Math.max(1, drawn.box) - 1),
+		left: Math.min(
+			0,
+			drawn.left,
+			...rows.map((row) => row.left ?? 0),
+			...boxes.map((box) => box.left),
+		),
+		right: Math.max(
+			width,
+			drawn.right,
+			...rows.map((row) => row.right ?? 0),
+			...boxes.map((box) => box.right),
+		),
 	};
 };
 

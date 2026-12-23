@@ -27,6 +27,7 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import type { Json } from "../json.ts";
 import { useMe } from "../people.tsx";
+import { OURS } from "../sight.ts";
 import type { Around } from "../thread.tsx";
 import { ASIDE, blockName, lineOf, linesIn, passageOf, quoteIn, timeLabel } from "./anchor.ts";
 import type { PickedLines } from "./anchor.ts";
@@ -1030,7 +1031,11 @@ export const useCommenting = (
 	): ReactNode => (
 		<>
 			{problem?.place === place ? (
-				<p role="alert" className="flex items-center gap-2 text-[14px] leading-5 text-kumo-default">
+				<p
+					role="alert"
+					{...{ [OURS]: "" }}
+					className="flex items-center gap-2 text-[14px] leading-5 text-kumo-default"
+				>
 					<WarningCircle aria-hidden size={16} className="shrink-0" />
 					{problem.text}
 				</p>
@@ -1219,7 +1224,7 @@ export const useCommenting = (
 		closed && !drawnClosed
 			? null
 			: [...gone].map(([round, list]) => (
-					<section key={round} className="flex flex-col gap-3 pt-6">
+					<section key={round} {...{ [OURS]: "" }} className="flex flex-col gap-3 pt-6">
 						<RoundHeading round={round} level="h2" />
 						{(closed ? list : list.filter((each) => !each.done)).map((each) => card(each, false))}
 						{closed ? null : folded(list.filter((each) => each.done))}
@@ -1228,7 +1233,11 @@ export const useCommenting = (
 
 	const answered =
 		onAnswers.length === 0 ? null : (
-			<section aria-label="Comments on the agent's answers" className="flex flex-col gap-3 pt-6">
+			<section
+				aria-label="Comments on the agent's answers"
+				{...{ [OURS]: "" }}
+				className="flex flex-col gap-3 pt-6"
+			>
 				{onAnswers.map((each) => card(each, false))}
 			</section>
 		);
@@ -1295,6 +1304,7 @@ export const useCommenting = (
 				<section
 					ref={diagramList}
 					aria-label="Comments on the diagram"
+					{...{ [OURS]: "" }}
 					data-block={diagramPlace}
 					className={`relative flex flex-col gap-3.5 ${
 						listed ? "mt-4 border-t border-(--loopback-rule,var(--color-kumo-hairline)) pt-4" : ""

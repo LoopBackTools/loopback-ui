@@ -104,6 +104,7 @@ function Harness({
 			<output data-tool={tool} />
 			<Sequence
 				source={source}
+				onUnlaid={() => {}}
 				working={doc}
 				editable={editable}
 				caption="Webhook retries"
@@ -277,6 +278,62 @@ describe("the stage's numbers", () => {
 			[8, 88],
 			[96, 48],
 		]);
+	}, 20_000);
+});
+
+describe("names drawn over more lines than one", () => {
+	const SOURCE = [
+		"sequenceDiagram",
+		"  box Billing",
+		"  participant S as Stripe",
+		"  participant W as webhooks",
+		"  end",
+		"  S->>W: POST",
+		"  alt the first attempt",
+		"  W->>S: 500",
+		"  else the second",
+		"  W->>S: 200",
+		"  end",
+	].join("\n");
+
+	it("make their header, their box and their block's row higher by a line each, and the drawing as wide", async () => {
+		const model = await modelOf(SOURCE);
+		const once = layoutOf(model, false);
+
+		const laid = layoutOf(model, false, {
+			titles: new Map([
+				[1, 3],
+				[3, 1],
+			]),
+			head: 4,
+			box: 2,
+			left: -60,
+			right: 500,
+		});
+
+		expect([once.header, once.boxHeader]).toEqual([64, 32]);
+		expect([laid.header, laid.boxHeader]).toEqual([104, 52]);
+		expect(laid.rows.map((row) => row.height)).toEqual([48, 88, 48, 48, 48, 16]);
+		expect([once.left, once.right]).toEqual([-8, 448]);
+		expect([laid.left, laid.right]).toEqual([-60, 500]);
+		expect(laid.bands[0]?.bottom).toBe((once.bands[0]?.bottom ?? 0) + 40);
+	}, 20_000);
+
+	it("take the room they always had where they are drawn over as many as that holds", async () => {
+		const model = await modelOf(SOURCE);
+
+		expect(
+			layoutOf(model, false, {
+				titles: new Map([
+					[1, 1],
+					[3, 1],
+				]),
+				head: 2,
+				box: 1,
+				left: 0,
+				right: 0,
+			}),
+		).toEqual(layoutOf(model, false));
 	}, 20_000);
 });
 

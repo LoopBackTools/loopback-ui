@@ -171,7 +171,11 @@ function Words({
 	return (
 		<span className={`flex flex-col ${className}`} style={style}>
 			{text.split("\n").map((line, index) => (
-				<span key={index} className="truncate text-[14px] leading-5 whitespace-pre">
+				<span
+					key={index}
+					data-row-words=""
+					className="truncate text-[14px] leading-5 whitespace-pre"
+				>
 					{line === "" ? " " : <Characters words={line} />}
 				</span>
 			))}
@@ -349,7 +353,7 @@ export function RowDrawing({
 	if (row.kind === "open" || row.kind === "divider") {
 		return (
 			<span
-				className="absolute flex items-center gap-2"
+				className={`absolute flex w-max gap-2 ${place.lines > 1 ? "items-start" : "items-center"}`}
 				style={{
 					left: (band?.left ?? 0) + 12,
 					top: 17,
@@ -358,7 +362,10 @@ export function RowDrawing({
 			>
 				<Chip word={row.kind === "open" ? keywordOf(row.block) : dividerOf(row.block)} />
 				{row.text === "" ? null : (
-					<span className="truncate text-[14px] leading-5 text-(--loopback-body)">
+					<span
+						data-title-words={place.nth}
+						className="min-w-0 text-[14px] leading-5 wrap-anywhere text-(--loopback-body)"
+					>
 						<Characters words={row.text.replaceAll("\n", " ")} />
 					</span>
 				)}

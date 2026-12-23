@@ -11,6 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
+import { LOADING } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { HELD } from "../canvas/edits.ts";
 import type { Insets } from "../canvas/view.tsx";
@@ -93,29 +94,42 @@ const laidOf = async (source: string): Promise<Laid | undefined> => {
 
 /**
  * What `source` draws, once Mermaid has read it: `undefined` until then. While a changed source is
- * read, the last one stays; one Mermaid refuses leaves it.
+ * read, the last one stays; one Mermaid refuses leaves it. `onUnlaid` is told where there is no last
+ * one and none will come.
  */
-const useLaid = (source: string): Laid | undefined => {
+const useLaid = (source: string, onUnlaid: () => void): Laid | undefined => {
 	const [laid, setLaid] = useState<Laid | undefined>(undefined);
+	const drew = useRef(false);
 
 	useEffect(() => {
 		let current = true;
 
 		laidOf(source).then(
 			(next) => {
-				if (current && next !== undefined) {
+				if (!current) {
+					return;
+				}
+
+				if (next !== undefined) {
+					drew.current = true;
 					setLaid(next);
+				} else if (!drew.current) {
+					onUnlaid();
 				}
 			},
 			() => {
-				// Mermaid didn't load: the chart stays as it was, and the next change asks again.
+				// Mermaid didn't load. A chart stays as it was, and the next change asks again; with none, this
+				// view gives way to the source, until the ask is opened again.
+				if (current && !drew.current) {
+					onUnlaid();
+				}
 			},
 		);
 
 		return () => {
 			current = false;
 		};
-	}, [source]);
+	}, [source, onUnlaid]);
 
 	return laid;
 };
@@ -222,6 +236,12 @@ const markWords = (how: Mark["how"], by: Who): string => {
 /** The person's own marks: white (spec §7.9). */
 const WHITE = "var(--loopback-avatar-me)";
 
+/**
+ * The least room the names leave the days while they stay in place, in pixels: an upright phone's, 360
+ * wide, has just over it.
+ */
+const LEAST_DAYS = 96;
+
 /** The card's ground, under the names and the axis, so the bars scroll beneath them. */
 const GROUND = "#0E0E11";
 const GROUND_ON = "#18181B";
@@ -326,6 +346,8 @@ export interface GanttViewProps {
 	/** Whether the person can change the chart now: it is theirs to answer, and its source parses. */
 	readonly editable: boolean;
 	readonly caption: string | undefined;
+	/** Told where nothing is drawn and nothing will be, as when what lays it out didn't load. */
+	readonly onUnlaid: () => void;
 	/** Whether what is typed doesn't parse: this is its last good drawing, at half opacity. */
 	readonly faded: boolean;
 	readonly insets: Insets;
@@ -371,6 +393,7 @@ export function GanttView({
 	editable: allowed,
 	caption,
 	faded,
+	onUnlaid,
 	insets,
 	tool,
 	onTool,
@@ -391,7 +414,7 @@ export function GanttView({
 
 	// The source the person's own last edit left: drawn at once, without waiting for typing to settle.
 	const [mine, setMine] = useState<string | undefined>(undefined);
-	const laid = useLaid(mine !== undefined && mine === live ? mine : source);
+	const laid = useLaid(mine !== undefined && mine === live ? mine : source, onUnlaid);
 	const sent = useSent(working?.sent);
 	const editable = allowed && working !== undefined;
 	const names = phone ? PHONE_NAMES : NAMES;
@@ -402,6 +425,12 @@ export function GanttView({
 	const [stage, setStage] = useState<{ readonly width: number; readonly height: number }>(
 		UNMEASURED,
 	);
+
+	// The names stay at the left as the days scroll by under them, for as long as that leaves the days
+	// their least room. On a window narrower still, they scroll along: next to nowhere would be left to
+	// see the days, and a yes that waits for all of the chart (`sight.ts`) would never go.
+	const pinsNames = stage.width - insets.left - insets.right - names >= LEAST_DAYS;
+	const nameCell = `${pinsNames ? "sticky left-0" : "relative"} z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]`;
 
 	const [dragging, setDraggingState] = useState<Dragging | null>(null);
 	// The drag as the pointer last left it, for the next pointer event, which may come before a draw.
@@ -478,6 +507,36 @@ export function GanttView({
 		() => (laid === undefined ? [] : linesOf(laid.model, adding)),
 		[laid, adding],
 	);
+
+	// How high each line stands: `LINE`, or as much more as a long name takes, on more lines than one.
+	const [highs, setHighs] = useState<ReadonlyArray<number>>([]);
+	const column = useRef<HTMLDivElement>(null);
+
+	useLayoutEffect(() => {
+		const next = Array.from(column.current?.children ?? [], (line) =>
+			Math.max(line.getBoundingClientRect().height, LINE),
+		);
+
+		setHighs((was) =>
+			was.length === next.length && was.every((high, line) => high === next[line]) ? was : next,
+		);
+	}, [lines, names]);
+
+	const topOf = (line: number): number =>
+		Array.from({ length: line }, (_, before) => highs[before] ?? LINE).reduce(
+			(sum, high) => sum + high,
+			0,
+		);
+
+	const middleOf = (line: number): number => topOf(line) + (highs[line] ?? LINE) / 2;
+
+	/** The line whose middle is nearest to a height in the chart. */
+	const lineAt = (y: number): number =>
+		lines.reduce(
+			(nearest, _, line) =>
+				Math.abs(middleOf(line) - y) < Math.abs(middleOf(nearest) - y) ? line : nearest,
+			0,
+		);
 
 	// What the person's own edits marked, worked out as the chart is drawn, while what is drawn is the
 	// working source (the authors' offsets are its); else the last marks stay.
@@ -680,14 +739,14 @@ export function GanttView({
 			return;
 		}
 
-		const left = bar.offsetLeft;
+		const left = bar.offsetLeft + (pinsNames ? 0 : names);
 		const right = left + bar.offsetWidth;
-		const room = chart.clientWidth - names;
+		const room = chart.clientWidth - (pinsNames ? names : 0);
 
 		if (left < chart.scrollLeft || right > chart.scrollLeft + room) {
 			chart.scrollLeft = Math.max(left - 24, 0);
 		}
-	}, [only, names, drawnYet]);
+	}, [only, names, pinsNames, drawnYet]);
 
 	const choose = (id: string) => {
 		if (!(chosen.size === 1 && chosen.has(id))) {
@@ -696,7 +755,7 @@ export function GanttView({
 	};
 
 	if (laid === undefined || axis === undefined) {
-		return <div ref={measured} className="absolute inset-0" />;
+		return <div ref={measured} {...{ [LOADING]: "" }} className="absolute inset-0" />;
 	}
 
 	const { model } = laid;
@@ -810,7 +869,7 @@ export function GanttView({
 			const dy = event.clientY - drag.y;
 			const moved = drag.moved || Math.abs(dy) > coarse;
 
-			setDragging({ ...drag, moved, to: drag.line + Math.round(dy / LINE) });
+			setDragging({ ...drag, moved, to: lineAt(middleOf(drag.line) + dy) });
 
 			return;
 		}
@@ -1088,7 +1147,10 @@ export function GanttView({
 				aria-label="Task"
 				onPointerDown={(event) => event.stopPropagation()}
 				className="absolute z-20 flex h-10 items-center gap-0.5 rounded-[10px] bg-[#26272DEB] px-1 shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
-				style={{ ...alongside(bar), ...(above ? { bottom: LINE - 6 } : { top: LINE - 4 }) }}
+				style={{
+					...alongside(bar),
+					...(above ? { bottom: "calc(50% + 14px)" } : { top: "calc(50% + 16px)" }),
+				}}
 			>
 				{buttons}
 			</div>
@@ -1144,7 +1206,11 @@ export function GanttView({
 				className={`group relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset ${
 					lifted ? "opacity-60" : ""
 				}`}
-				style={{ height: LINE, width: names + width, background: on ? "#FFFFFF0B" : undefined }}
+				style={{
+					minHeight: LINE,
+					width: names + width,
+					background: on ? "#FFFFFF0B" : undefined,
+				}}
 			>
 				{status === "" ? null : (
 					<span id={hint} hidden>
@@ -1152,7 +1218,7 @@ export function GanttView({
 					</span>
 				)}
 				<div
-					className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+					className={nameCell}
 					style={{
 						width: names,
 						background: on ? GROUND_ON : GROUND,
@@ -1195,7 +1261,7 @@ export function GanttView({
 					) : null}
 					<span
 						title={markedText(task.name)}
-						className={`truncate text-[14px] leading-5 text-(--loopback-body) ${phone ? "pr-2 pl-7" : "pr-3 pl-8"}`}
+						className={`min-w-0 py-2 text-[14px] leading-5 wrap-anywhere text-(--loopback-body) ${phone ? "pr-2 pl-7" : "pr-3 pl-8"}`}
 					>
 						<Characters words={task.name} />
 					</span>
@@ -1259,7 +1325,7 @@ export function GanttView({
 							onPointerCancel={cancel}
 							onPointerEnter={() => setHovered(task.id)}
 							onPointerLeave={() => setHovered(null)}
-							className={`absolute top-2 h-6 touch-none rounded-md ${startDrags ? "cursor-grab active:cursor-grabbing" : ""}`}
+							className={`absolute top-[calc(50%-12px)] h-6 touch-none rounded-md ${startDrags ? "cursor-grab active:cursor-grabbing" : ""}`}
 							style={{
 								left: bar.left,
 								width: bar.width,
@@ -1299,13 +1365,13 @@ export function GanttView({
 					<NotePins
 						pins={pinsOn(pins, { kind: "task", id: task.id })}
 						onPress={onPin}
-						className="absolute top-2 z-10"
+						className="absolute top-[calc(50%-12px)] z-10"
 						style={{ left: bar.milestone ? bar.left + 14 : bar.left + bar.width + 6 }}
 					/>
 					{hovered === task.id && after !== undefined && dragging === null ? (
 						<span
 							className="pointer-events-none absolute z-20 rounded-lg bg-[#26272DEB] px-2.5 py-1 text-[14px] leading-5 whitespace-nowrap text-kumo-default shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
-							style={{ ...alongside(bar), bottom: LINE - 4 }}
+							style={{ ...alongside(bar), bottom: "calc(50% + 16px)" }}
 						>
 							{after}
 						</span>
@@ -1326,13 +1392,13 @@ export function GanttView({
 			onKeyDown={(event) => onSectionKey(event, line.section, line.name)}
 			className="relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset"
 			style={{
-				height: LINE,
+				minHeight: LINE,
 				width: names + width,
 				borderTop: index === 0 ? undefined : `1px solid ${HAIRLINE}`,
 			}}
 		>
 			<div
-				className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
+				className={nameCell}
 				style={{ width: names, background: GROUND }}
 				onDoubleClick={() => {
 					if (editable) {
@@ -1342,7 +1408,7 @@ export function GanttView({
 			>
 				<span
 					title={markedText(line.name)}
-					className="truncate pr-3 pl-4 text-[15px] leading-[22px] font-semibold text-kumo-strong"
+					className="min-w-0 py-2 pr-3 pl-4 text-[15px] leading-[22px] font-semibold wrap-anywhere text-kumo-strong"
 				>
 					<Characters words={line.name} />
 				</span>
@@ -1372,10 +1438,7 @@ export function GanttView({
 				className="relative flex shrink-0"
 				style={{ height: LINE, width: names + width }}
 			>
-				<div
-					className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
-					style={{ width: names, background: GROUND }}
-				>
+				<div className={nameCell} style={{ width: names, background: GROUND }}>
 					{adding ? (
 						<span
 							className={`truncate text-[14px] leading-5 text-kumo-subtle ${phone ? "pl-7" : "pl-8"}`}
@@ -1413,8 +1476,8 @@ export function GanttView({
 	const hairlines = hairlinesOf(model, lines).map((hairline) => {
 		const x1 = xOf(hairline.from.at);
 		const x2 = xOf(hairline.to.at);
-		const y1 = hairline.from.line * LINE + LINE / 2;
-		const y2 = hairline.to.line * LINE + LINE / 2;
+		const y1 = middleOf(hairline.from.line);
+		const y2 = middleOf(hairline.to.line);
 		const down = y2 >= y1;
 
 		const d =
@@ -1442,7 +1505,7 @@ export function GanttView({
 	const rowIndicator =
 		rowDrop === null || rowFrom === null || rowDrop === rowFrom
 			? null
-			: (rowDrop > rowFrom ? rowDrop + 1 : rowDrop) * LINE;
+			: topOf(rowDrop > rowFrom ? rowDrop + 1 : rowDrop);
 
 	return (
 		<div ref={measured} className={`absolute inset-0 ${phone ? "canvas-dots" : ""}`}>
@@ -1473,13 +1536,10 @@ export function GanttView({
 						<div
 							aria-hidden
 							className="sticky top-0 z-30 flex"
-							style={{ height: AXIS, background: GROUND, borderBottom: `1px solid ${HAIRLINE}` }}
+							style={{ minHeight: AXIS, background: GROUND, borderBottom: `1px solid ${HAIRLINE}` }}
 						>
-							<div
-								className="sticky left-0 z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]"
-								style={{ width: names, background: GROUND }}
-							>
-								<span className="truncate pr-3 pl-4 text-[14px] leading-5 text-kumo-subtle">
+							<div className={nameCell} style={{ width: names, background: GROUND }}>
+								<span className="min-w-0 py-1 pr-3 pl-4 text-[14px] leading-5 text-kumo-subtle">
 									{axis.heading}
 								</span>
 							</div>
@@ -1498,7 +1558,7 @@ export function GanttView({
 								)}
 							</div>
 						</div>
-						<div className="relative" style={{ height: lines.length * LINE }}>
+						<div className="relative" style={{ height: topOf(lines.length) }}>
 							<div aria-hidden className="absolute top-0 bottom-0" style={{ left: names, width }}>
 								{axis.ticks.map((tick, index) => (
 									<span
@@ -1519,11 +1579,13 @@ export function GanttView({
 								className="pointer-events-none absolute top-0 overflow-visible"
 								style={{ left: names }}
 								width={width}
-								height={lines.length * LINE}
+								height={topOf(lines.length)}
 							>
 								{hairlines}
 							</svg>
-							<div className="relative flex flex-col">{drawnLines}</div>
+							<div ref={column} className="relative flex flex-col">
+								{drawnLines}
+							</div>
 							{rowIndicator === null ? null : (
 								<span
 									aria-hidden
@@ -1620,7 +1682,7 @@ function NameField({
 
 	return (
 		<div
-			className="absolute top-1 left-2 z-30 flex h-8 items-center gap-1"
+			className="absolute top-[calc(50%-16px)] left-2 z-30 flex h-8 items-center gap-1"
 			style={{ width: "max(calc(100% - 16px), 248px)" }}
 			onPointerDown={(event) => event.stopPropagation()}
 			onDoubleClick={(event) => event.stopPropagation()}

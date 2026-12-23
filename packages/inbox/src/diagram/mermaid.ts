@@ -1,5 +1,6 @@
 import { Option, Predicate, Schema } from "effect";
 import type { Mermaid, MermaidConfig } from "mermaid";
+import { isEmpty } from "./model.ts";
 import type { DiagramModel } from "./model.ts";
 import { readCanvas } from "./read/canvas.ts";
 import { readChart } from "./read/charts.ts";
@@ -12,6 +13,31 @@ import { familyOf } from "./types.ts";
 
 /** The font every diagram is set in: the page's sans, as all its text is. */
 const FONT = "system-ui, sans-serif";
+
+/** What a diagram's words are set in, wherever they stand on the page's dark or on a dark ground. */
+const WORDS = "#d4d4d8";
+
+/** The ground of a box that holds words. */
+const GROUND = "#1c1d22";
+
+/**
+ * What no variable of the theme reaches in Mermaid 12.3.0, in the theme's own colours: `mountSvg` puts
+ * it beside every drawing, as a Wardley map's renderer empties the drawing of its style sheet, and of
+ * a `themeCSS` with it. To be taken out once a Mermaid sets these by its theme.
+ *
+ * - A C4 diagram's words, on its arrows and its boundaries, are written `#444444` in its code, unless
+ *   the source gives them a colour (`UpdateRelStyle`).
+ * - A journey's section names have the class of the box they stand on, so the one variable
+ *   (`fillType0` to `7`) sets both, by a rule that names the drawing.
+ * - A Wardley map's anchors are written `#000` in its code, and the ground of its annotations `white`,
+ *   under words in the variable that sets the axes'.
+ */
+export const UNREACHED = `
+	text[fill="#444444"] { fill: ${WORDS}; }
+	text.journey-section { fill: ${WORDS} !important; }
+	text.wardley-node-label[fill="#000"] { fill: ${WORDS}; }
+	.wardley-annotation circle, .wardley-annotations-box rect { fill: ${GROUND}; }
+`;
 
 /**
  * How Mermaid draws: never on its own, with its strictest security, labels as SVG text rather than
@@ -44,12 +70,18 @@ export const MERMAID: MermaidConfig = {
 		"altFontFamily",
 		"fontSize",
 		"htmlLabels",
+		"textPlacement",
 		"look",
 		"darkMode",
 		"useMaxWidth",
 	],
 	suppressErrorRendering: true,
 	htmlLabels: false,
+	// Two types set names as HTML all the same, which `cleanSvg` takes out: a journey its own, in a
+	// `switch` whose other half is the text, and a swimlane its lanes', by the flowchart's own setting.
+	// Mermaid 12.3.0 has deprecated that one for `htmlLabels` above, yet still reads it for the lanes.
+	journey: { textPlacement: "tspan" },
+	flowchart: { htmlLabels: false },
 	look: "classic",
 	theme: "base",
 	fontFamily: FONT,
@@ -58,13 +90,13 @@ export const MERMAID: MermaidConfig = {
 		background: "#0f1013",
 		fontFamily: FONT,
 		fontSize: "15px",
-		primaryColor: "#1c1d22",
+		primaryColor: GROUND,
 		primaryTextColor: "#f5f5f5",
 		primaryBorderColor: "#6b6b72",
-		secondaryColor: "#1c1d22",
-		tertiaryColor: "#1c1d22",
+		secondaryColor: GROUND,
+		tertiaryColor: GROUND,
 		lineColor: "#8b8b93",
-		textColor: "#d4d4d8",
+		textColor: WORDS,
 		edgeLabelBackground: "#0f1013",
 		// A chart in CBS-0's colours: its words in the meta greys, its axes hairlines, and its series a
 		// grey, then the board's amber, then greys. Mermaid's own palette is peach and salmon, and orange
@@ -88,16 +120,91 @@ export const MERMAID: MermaidConfig = {
 		pie2: "#f2b65a",
 		pie3: "#8b8b93",
 		pie4: "#e4e4e7",
-		pie5: "#6b6b72",
+		pie5: "#7f7f87",
 		pie6: "#a1a1a6",
 		pie7: "#d4d4d8",
-		pie8: "#52525b",
+		pie8: "#b4b4b9",
+		pie9: "#c4c4c8",
+		pie10: "#f2b65a",
+		pie11: "#8b8b93",
+		pie12: "#e4e4e7",
 		pieOpacity: "1",
 		pieStrokeColor: "#0f1013",
 		pieOuterStrokeColor: "#6b6b72",
 		pieSectionTextColor: "#0a0a0a",
 		pieTitleTextColor: "#e4e4e7",
-		pieLegendTextColor: "#d4d4d8",
+		pieLegendTextColor: WORDS,
+		// The types whose words Mermaid sets dark, or on a light ground, whatever the theme: each word
+		// stands out from what lies behind it by 4.5 to 1 or more.
+		branchLabelColor: "#f5f5f5",
+		scaleLabelColor: "#f5f5f5",
+		secondBkg: GROUND,
+		sequenceNumberColor: "#0a0a0a",
+		noteBkgColor: "#26272d",
+		noteTextColor: "#f5f5f5",
+		noteBorderColor: "#6b6b72",
+		// A gantt's bars as the inbox's own chart draws them: one that is critical by its edge alone.
+		activeTaskBkgColor: "#3e4a61",
+		doneTaskBkgColor: "#34353a",
+		doneTaskBorderColor: "#6b6b72",
+		critBkgColor: GROUND,
+		critBorderColor: "#ff6b5e",
+		taskTextClickableColor: WORDS,
+		packet: {
+			startByteColor: WORDS,
+			endByteColor: WORDS,
+			labelColor: "#f5f5f5",
+			titleColor: "#e4e4e7",
+			blockStrokeColor: "#6b6b72",
+			blockFillColor: GROUND,
+		},
+		treeView: {
+			labelColor: WORDS,
+			lineColor: "#8b8b93",
+			iconColor: "#a1a1a6",
+			descriptionColor: "#a1a1a6",
+			highlightBg: "#26272d",
+			highlightStroke: "#6b6b72",
+		},
+		cynefin: {
+			complexBg: GROUND,
+			complicatedBg: "#212228",
+			clearBg: GROUND,
+			chaoticBg: "#212228",
+			confusionBg: "#26272d",
+			cliffColor: "#8b8b93",
+		},
+		venn1: "#8b8b93",
+		venn2: "#f2b65a",
+		venn3: "#c4c4c8",
+		venn4: "#a1a1a6",
+		venn5: "#e4e4e7",
+		venn6: "#8b8b93",
+		venn7: "#c4c4c8",
+		venn8: "#a1a1a6",
+	},
+	// The grounds C4 sets its white words on that are too light for them, or for an arrow's words
+	// where those reach over a box.
+	c4: {
+		system_bg_color: "#0f57a0",
+		system_db_bg_color: "#0f57a0",
+		system_queue_bg_color: "#0f57a0",
+		container_bg_color: "#2a5c90",
+		container_db_bg_color: "#2a5c90",
+		container_queue_bg_color: "#2a5c90",
+		component_bg_color: "#445c77",
+		component_db_bg_color: "#445c77",
+		component_queue_bg_color: "#445c77",
+		external_person_bg_color: "#52525b",
+		external_system_bg_color: "#52525b",
+		external_system_db_bg_color: "#52525b",
+		external_system_queue_bg_color: "#52525b",
+		external_container_bg_color: "#52525b",
+		external_container_db_bg_color: "#52525b",
+		external_container_queue_bg_color: "#52525b",
+		external_component_bg_color: "#52525b",
+		external_component_db_bg_color: "#52525b",
+		external_component_queue_bg_color: "#52525b",
 	},
 	// A chart as wide as a card's diagram box (880, less its edges and 24px sides), and as short as
 	// CBS-0's, its title at the board's 15px.
@@ -191,6 +298,13 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
 	};
 };
 
+/** What `MERMAID` sets for one diagram type, by the type's section, or nothing. */
+const ownSection = (name: string): object | undefined => {
+	const found = new Map<string, unknown>(Object.entries(MERMAID)).get(name);
+
+	return Predicate.isObject(found) ? found : undefined;
+};
+
 /**
  * `MERMAID` with every diagram type at its natural size (`naturalSize`), and every font, size and
  * weight Mermaid's own defaults name added to `secure`, so no directive or front matter sets one, in
@@ -198,15 +312,16 @@ const naturalSize = (defaults: MermaidConfig): Sections => {
  * `quadrantChart.xAxisLabelFontSize` and the rest).
  */
 export const mermaidConfig = (defaults: MermaidConfig): MermaidConfig => {
-	const natural = naturalSize(defaults);
+	const natural = Object.fromEntries(
+		Object.entries(naturalSize(defaults)).map(([name, section]) => [
+			name,
+			isSection(section) ? { ...ownSection(name), ...section } : section,
+		]),
+	);
 
 	return {
 		...MERMAID,
 		...natural,
-		xyChart: {
-			...MERMAID.xyChart,
-			...(isSection(natural["xyChart"]) ? natural["xyChart"] : undefined),
-		},
 		secure: [...(MERMAID.secure ?? []), ...fontKeys(defaults)],
 	};
 };
@@ -395,3 +510,11 @@ export const read = async (source: string): Promise<Parsed<DiagramModel>> => {
 
 	return answer.ok ? answer.value : answer;
 };
+
+/** A source's type, and whether there is anything in it to draw. */
+export const glimpse = (source: string): Promise<Parsed<{ readonly empty: boolean }>> =>
+	parsed(source, (diagram) => {
+		const model = modelOf(diagram, source);
+
+		return { empty: model.ok && isEmpty(model.value) };
+	});

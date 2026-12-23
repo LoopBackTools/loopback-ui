@@ -42,6 +42,7 @@ import type {
 	Ref,
 	RefObject,
 } from "react";
+import { LOADING } from "../../sight.ts";
 import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import { PinsProvider } from "../pins.tsx";
@@ -90,7 +91,7 @@ import {
 } from "./flow.ts";
 import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
 import { directionOf, isTyping, partKey } from "./keys.ts";
-import { boxNode, extentOf, groupNode, place } from "./layout.ts";
+import { boxNode, extentOf, groupNode, place, placesNothing } from "./layout.ts";
 import { keptLaid, keptViews } from "./kept.ts";
 import { OFFERED } from "./outlines.ts";
 import type { Placed, Rect, Size } from "./layout.ts";
@@ -319,16 +320,20 @@ const canvasOf = async (source: string): Promise<CanvasModel | undefined> => {
  * What `source` draws, once Mermaid has read it and its boxes are placed, with what changed since
  * the agent sent `sent`: `undefined` until then. While a changed source is read and placed, the last
  * one stays, as does what a kept diagram drawn again (`keep`) last drew; one Mermaid refuses, or that
- * isn't a box-and-arrow diagram, leaves it.
+ * isn't a box-and-arrow diagram, leaves it. `onUnlaid` is told where there is no last one and none
+ * will come.
  */
 const useLaid = (
 	source: string,
 	sent: string | undefined,
 	keep: string | undefined,
+	onUnlaid: () => void,
 ): Laid | undefined => {
 	const [laid, setLaid] = useState<Laid | undefined>(() =>
 		keep === undefined ? undefined : keptLaid.get(keep),
 	);
+
+	const drew = useRef(laid !== undefined);
 
 	useEffect(() => {
 		let current = true;
@@ -343,6 +348,12 @@ const useLaid = (
 			const was = sent === undefined || sent === source ? model : await canvasOf(sent);
 
 			const layout = layoutOf(source);
+			const placed = await place(model, diagramPositions(source), layout.sizes);
+
+			// With nothing to draw the canvas would be blank, unless the person has just emptied it.
+			if (!drew.current && placesNothing(placed)) {
+				return undefined;
+			}
 
 			return {
 				source,
@@ -353,30 +364,41 @@ const useLaid = (
 					sent === undefined || sent === source
 						? undefined
 						: await statementMap(source, model.type),
-				placed: await place(model, diagramPositions(source), layout.sizes),
+				placed,
 				marks: sent === undefined ? marksOf(undefined, model) : marksOf(was, model),
 			};
 		};
 
 		run().then(
 			(next) => {
-				if (current && next !== undefined) {
+				if (!current) {
+					return;
+				}
+
+				if (next !== undefined) {
+					drew.current = true;
 					setLaid(next);
 
 					if (keep !== undefined) {
 						keptLaid.set(keep, next);
 					}
+				} else if (!drew.current) {
+					onUnlaid();
 				}
 			},
 			() => {
-				// Mermaid or ELK didn't load: the drawing stays as it was, and the next change asks again.
+				// Mermaid or ELK didn't load. A drawing stays as it was, and the next change asks again; with
+				// none, this view gives way to the source, until the ask is opened again.
+				if (current && !drew.current) {
+					onUnlaid();
+				}
 			},
 		);
 
 		return () => {
 			current = false;
 		};
-	}, [source, sent, keep]);
+	}, [source, sent, keep, onUnlaid]);
 
 	return laid;
 };
@@ -390,6 +412,8 @@ const EMPTY_PLACED: Placed = { boxes: new Map(), groups: new Map(), ends: [] };
 export interface CanvasControls {
 	/** A step in or out, back to 100%, or to fit. */
 	readonly zoom: (to: Zoom) => void;
+	/** Moves the drawing by so many pixels of the screen, at the zoom it is. */
+	readonly move: (right: number, down: number) => void;
 	/** ⌘G: the selected boxes become a group named "Group". */
 	readonly group: () => void;
 	/** ⇧⌘G: the selected group is taken away, what it holds kept. */
@@ -402,6 +426,8 @@ export interface CanvasProps {
 	/** The source to draw: the last one Mermaid took. */
 	readonly source: string;
 	readonly caption: string | undefined;
+	/** Told where nothing is drawn and nothing will be, as when what lays it out didn't load. */
+	readonly onUnlaid: () => void;
 	/** Whether what is typed doesn't parse: this is its last good drawing, at half opacity. */
 	readonly faded: boolean;
 	readonly insets: Insets;
@@ -729,6 +755,7 @@ function Flow({
 	source,
 	caption,
 	faded,
+	onUnlaid,
 	insets,
 	tool,
 	selected,
@@ -746,7 +773,7 @@ function Flow({
 	keep,
 	outline,
 }: CanvasProps) {
-	const laid = useLaid(source, sent, keep);
+	const laid = useLaid(source, sent, keep, onUnlaid);
 	const who = useWho();
 	const acts = useStageActs();
 	const coarse = useCoarse();
@@ -1536,6 +1563,10 @@ function Flow({
 				} else {
 					void flow.zoomTo(ZOOM_LEVELS.findLast((level) => level < now - 0.001) ?? now);
 				}
+			},
+			move: (right: number, down: number) => {
+				const { x, y, zoom } = flow.getViewport();
+				void flow.setViewport({ x: x + right, y: y + down, zoom });
 			},
 			group: () => {
 				const ids = selected.flatMap((part) => (part.kind === "box" ? [part.id] : []));
@@ -2335,6 +2366,7 @@ function Flow({
 	return (
 		<div
 			ref={measured}
+			{...(drawn === undefined || first === undefined ? { [LOADING]: "" } : {})}
 			className={`absolute inset-0 ${dotted ? "canvas-dots" : ""} ${faded ? "opacity-50" : ""}`}
 			onKeyDownCapture={onKeyDownCapture}
 			onPointerDownCapture={onPointerDownCapture}

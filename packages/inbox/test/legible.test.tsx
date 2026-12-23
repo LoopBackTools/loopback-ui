@@ -15,11 +15,12 @@ let drawing = "";
  * - `own`: the transform each word is drawn through inside the drawing, as a `<g transform>` sets.
  * - `laid`: whether the drawing is laid out at all; hidden, it has no boxes.
  *
- * Every word's box is 100 by 20, and the drawing's own box is as wide as its style or its box sets.
+ * Every word's box is 100 by 20, or as `words` sets it by its text, and the drawing's own box is as wide as its style or its box sets.
  */
 let laidOut = 100;
 let own = { a: 1, b: 0, c: 0, d: 1 };
 let laid = true;
+let words = new Map<string, DOMRect>();
 
 /**
  * The widest the browser draws anything: Chrome clamps a box past 2^25px, drawing what is in it
@@ -70,6 +71,7 @@ beforeEach(() => {
 	laidOut = 100;
 	own = { a: 1, b: 0, c: 0, d: 1 };
 	laid = true;
+	words = new Map();
 	widest = Number.POSITIVE_INFINITY;
 	observers = [];
 	vi.stubGlobal(
@@ -103,6 +105,12 @@ beforeEach(() => {
 
 		return new DOMRect(0, 0, width, Number.parseFloat(style.height) || width / 5);
 	});
+	Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+		configurable: true,
+		value(this: Range) {
+			return words.get(this.toString()) ?? new DOMRect(0, 0, 100, 20);
+		},
+	});
 	Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
 		configurable: true,
 		value(this: SVGElement) {
@@ -126,6 +134,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	Reflect.deleteProperty(SVGElement.prototype, "getScreenCTM");
 	Reflect.deleteProperty(SVGElement.prototype, "getBBox");
+	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
 });
 
 /**
@@ -145,16 +154,25 @@ const settle = () =>
 		});
 	});
 
-/** A diagram drawn from `markup`, in an SVG with `attributes`, once its drawing has settled. */
+/**
+ * A diagram drawn from `markup`, in an SVG with `attributes`, once its drawing has settled. Its source
+ * writes `writes`.
+ */
 const drawn = async (
 	markup: string,
 	attributes = 'width="100" height="20" viewBox="0 0 100 20"',
+	writes = "",
 ) => {
 	drawing = `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${markup}</svg>`;
 
 	const view = render(
 		<Diagram
-			block={{ type: "diagram", syntax: "mermaid", source: sourceOf(drawing), caption: "Retries" }}
+			block={{
+				type: "diagram",
+				syntax: "mermaid",
+				source: `${sourceOf(drawing)}\n  ${writes}`,
+				caption: "Retries",
+			}}
 		/>,
 	);
 
@@ -249,6 +267,74 @@ it("measures only the words it draws: none hidden, undisplayed or transparent", 
 	expect(svg?.style.width).toBe("100px");
 });
 
+/** A word clipped to a box 100 by 20, as a treemap clips a name to its own. */
+const CLIPPED = (word: string) =>
+	`<clipPath id="c"><rect width="100" height="20"/></clipPath><text clip-path="url(#c)">${word}</text>`;
+
+const FINE = 'width="200" height="40" viewBox="0 0 200 40"';
+
+it.each([
+	["hidden, as a treemap hides a name", '<text style="display: none">Docs</text>', '"Docs": 20'],
+	[
+		"hidden, and is a number set with a comma",
+		'<text style="display: none">1,250</text>',
+		"x: 1250",
+	],
+	[
+		"hidden once, and shown once of the twice the source has it",
+		'<text style="display: none">20</text><text>20</text>',
+		"a: 20, b: 20",
+	],
+	[
+		"hidden, and shown only by a sum that comes to the same",
+		'<text class="value" style="display: none">20</text><text class="value">20</text><text class="sum">20</text>',
+		"a: 20, b: 20",
+	],
+	["cut short", "<text>Every webhook Stri...</text>", "Every webhook Stripe sends"],
+	["past its right edge", "<text>right</text>", "right"],
+	["past its left edge", "<text>left</text>", "left"],
+	["past its top", "<text>top</text>", "top"],
+	["past its foot", "<text>foot</text>", "foot"],
+	["past the box it is clipped to", CLIPPED("box"), "box"],
+	["hidden, and is a name of digits", '<text style="display: none">18-24</text>', '"18-24": 5'],
+	["hidden, and is a year's", '<text style="display: none">2025/26</text>', '"2025/26": 5'],
+	[
+		"hidden, and is set as the source sets it",
+		'<text style="display: none">1,250</text>',
+		"x: 1,250",
+	],
+])("shows the source of a diagram with a word that is %s", async (_how, markup, writes) => {
+	words = new Map([
+		["right", new DOMRect(110, 0, 100, 20)],
+		["left", new DOMRect(-10, 0, 100, 20)],
+		["top", new DOMRect(0, -10, 100, 20)],
+		["foot", new DOMRect(0, 30, 100, 20)],
+		["box", new DOMRect(10, 0, 100, 20)],
+	]);
+	expect(await drawn(`<g style="font-size: 15px">${markup}</g>`, FINE, writes)).toBeUndefined();
+	expect(screen.getByText("flowchart LR")).toBeVisible();
+});
+
+it.each([
+	["ends in dots as the source ends it", "<text>wait...</text>", "a[wait...]"],
+	["is hidden, and Mermaid's own", '<text style="display: none">100</text>', "a: 30, b: 70"],
+	[
+		"is hidden, and shown as often as the source has it",
+		'<text style="display: none">30</text><text>30</text>',
+		"a: 30",
+	],
+	["fits the box it is clipped to", CLIPPED("fits"), "fits"],
+	[
+		"is hidden, and shown with a comma where the source has none",
+		'<text style="display: none">1,250</text><text>1,250</text>',
+		"a: 1250",
+	],
+	["reaches past the edge by no more than its line's own room", "<text>low</text>", "low"],
+])("draws a diagram with a word that %s", async (_how, markup, writes) => {
+	words = new Map([["low", new DOMRect(0, 24, 100, 20)]]);
+	expect(await drawn(`<g style="font-size: 15px">${markup}</g>`, FINE, writes)).toBeDefined();
+});
+
 it.each([
 	[
 		"a symbol a use draws",
@@ -293,7 +379,7 @@ it("gives a drawing with no viewBox one from what it draws, so measuring it agai
 	}
 
 	for (let again = 0; again < 3; again += 1) {
-		legible(svg);
+		legible(svg, "small");
 	}
 
 	await resized();

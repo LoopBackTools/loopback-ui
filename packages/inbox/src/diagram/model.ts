@@ -21,6 +21,22 @@ export type DiagramModel =
 	| ChartModel
 	| { readonly family: "source"; readonly type: string };
 
+/** Whether a diagram has nothing in it, as one of comments alone. What Mermaid alone reads isn't known. */
+export const isEmpty = (model: DiagramModel): boolean => {
+	switch (model.family) {
+		case "canvas":
+			return model.boxes.length === 0 && model.arrows.length === 0 && model.groups.length === 0;
+		case "sequence":
+			return model.columns.length === 0 && model.rows.length === 0;
+		case "gantt":
+			return model.sections.every(({ tasks }) => tasks.length === 0);
+		case "chart":
+			return model.rows.length === 0;
+		case "source":
+			return false;
+	}
+};
+
 /** A box-and-arrow diagram: flowcharts, swimlanes, class, state, er, architecture and c4. */
 export interface CanvasModel {
 	readonly family: "canvas";

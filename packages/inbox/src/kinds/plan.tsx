@@ -24,6 +24,7 @@ import { useEdits } from "../diagram/working.ts";
 import { dockAside } from "../review/commenting.tsx";
 import type { Fences } from "../review/commenting.tsx";
 import { PLAN_LAYOUT, Switch, SwitchChoice } from "../review/notes.tsx";
+import { HAS_THEM, LEFT_OUT } from "../sight.ts";
 import { Characters, Warning } from "../unseen.tsx";
 import { Commented, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
@@ -140,10 +141,13 @@ const breakable = (path: string): Array<ReactNode> => {
 function PlanFile({
 	name,
 	view,
+	hides,
 	onView,
 }: {
 	readonly name: string | undefined;
 	readonly view: View;
+	/** Whether Rendered leaves lines out, which only Raw shows. */
+	readonly hides: boolean;
 	readonly onView: (view: View) => void;
 }) {
 	const views = (
@@ -151,7 +155,12 @@ function PlanFile({
 			<SwitchChoice on={view === "rendered"} onClick={() => onView("rendered")}>
 				Rendered
 			</SwitchChoice>
-			<SwitchChoice on={view === "raw"} onClick={() => onView("raw")}>
+			<SwitchChoice
+				on={view === "raw"}
+				onClick={() => onView("raw")}
+				// A press for yes opens Raw for the lines Rendered left out (`Sight`).
+				mark={hides && view === "rendered" ? HAS_THEM : undefined}
+			>
 				Raw
 			</SwitchChoice>
 		</Switch>
@@ -159,8 +168,8 @@ function PlanFile({
 
 	if (!useWide()) {
 		return (
-			<div className="flex items-center gap-3 pt-2.5 text-kumo-subtle">
-				<span className="min-w-0 flex-1 text-[15px] leading-[25px]">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-2.5 text-kumo-subtle">
+				<span className="min-w-0 grow basis-32 text-[15px] leading-[25px]">
 					{name === undefined ? null : breakable(name)}
 				</span>
 				{views}
@@ -248,7 +257,7 @@ function Written({
 						>
 							{run.lines.map((line) => (
 								// A blank line inside a comment keeps a line's height.
-								<div key={line.number} data-hidden="" className={`min-h-6 ${LINE}`}>
+								<div key={line.number} {...{ [LEFT_OUT]: "" }} className={`min-h-6 ${LINE}`}>
 									<Characters words={line.words} />
 								</div>
 							))}
@@ -426,7 +435,8 @@ export function PlanView({
 	// The view the person chose, kept for the page on this turn alone; until they choose, and on every
 	// new version, Raw where a line hides.
 	const [chosen, setView] = usePageDraft<View | null>(ask, "view", keptView, null);
-	const view = chosen ?? (hidden.some((lines) => lines.size > 0) ? "raw" : "rendered");
+	const hides = hidden.some((lines) => lines.size > 0);
+	const view = chosen ?? (hides ? "raw" : "rendered");
 
 	const file = content.find((block) => block.type === "markdown" && block.filename !== undefined);
 
@@ -444,6 +454,7 @@ export function PlanView({
 				<PlanFile
 					name={file?.type === "markdown" ? file.filename : undefined}
 					view={view}
+					hides={hides}
 					onView={setView}
 				/>
 			}

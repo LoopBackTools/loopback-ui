@@ -86,6 +86,8 @@ export type Zoom = "in" | "out" | "reset" | "fit";
 export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface RailProps {
+	/** Whether it lies across, in rows as wide as they fit, where a narrow window has it under the stage. */
+	readonly across?: boolean;
 	/** The diagram's family, once Mermaid has said its type; until then, the tools every family has. */
 	readonly family: Family | undefined;
 	/**
@@ -353,6 +355,7 @@ export function DiagramRail({
 	zoom,
 	onZoom,
 	phone,
+	across = false,
 	outline,
 	onOutline,
 }: RailProps) {
@@ -501,25 +504,31 @@ export function DiagramRail({
 		phone,
 	);
 
-	const groupClass = phone && columns === 2 ? "grid grid-cols-2 gap-1" : "flex flex-col gap-1";
+	const groupClass = across
+		? "contents"
+		: phone && columns === 2
+			? "grid grid-cols-2 gap-1"
+			: "flex flex-col gap-1";
 
 	return (
 		<div
 			ref={rail}
 			role="toolbar"
 			aria-label="Diagram tools"
-			aria-orientation="vertical"
+			aria-orientation={across ? "horizontal" : "vertical"}
 			className={
-				phone
-					? `surface-card flex max-h-full flex-col items-center overflow-y-auto p-1.5 ${
-							columns === 2 ? "w-[104px]" : "w-14"
-						}`
-					: "surface-card flex h-full w-[72px] flex-col items-center px-3 py-3"
+				across
+					? "surface-card flex w-full flex-wrap justify-center gap-1 p-1.5"
+					: phone
+						? `surface-card flex max-h-full flex-col items-center overflow-y-auto p-1.5 ${
+								columns === 2 ? "w-[104px]" : "w-14"
+							}`
+						: "surface-card flex h-full w-[72px] flex-col items-center px-3 py-3"
 			}
 		>
 			{groups.map((group, index) => (
 				<Fragment key={group.key}>
-					{index === 0 ? null : group.key === "view" && !phone ? (
+					{index === 0 || across ? null : group.key === "view" && !phone ? (
 						// The view tools sit at the rail's foot.
 						<div aria-hidden className="min-h-2 flex-1" />
 					) : (

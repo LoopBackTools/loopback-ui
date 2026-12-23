@@ -118,6 +118,7 @@ export function SwitchChoice({
 	icon,
 	iconOnly = false,
 	count = 0,
+	mark,
 	children,
 }: {
 	readonly on: boolean;
@@ -125,6 +126,8 @@ export function SwitchChoice({
 	readonly icon?: ReactNode;
 	readonly iconOnly?: boolean;
 	readonly count?: number;
+	/** An attribute the button carries, for what looks for it on the page. */
+	readonly mark?: string | undefined;
 	readonly children: string;
 }) {
 	const wide = useWide();
@@ -149,6 +152,7 @@ export function SwitchChoice({
 				render={
 					<button
 						type="button"
+						{...(mark === undefined ? {} : { [mark]: "" })}
 						aria-pressed={on}
 						aria-label={name}
 						onClick={onClick}
@@ -165,6 +169,7 @@ export function SwitchChoice({
 	return (
 		<button
 			type="button"
+			{...(mark === undefined ? {} : { [mark]: "" })}
 			aria-pressed={on}
 			aria-label={counted ? name : undefined}
 			onClick={onClick}

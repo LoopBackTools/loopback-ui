@@ -6,6 +6,7 @@ import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
 import { useColouredDiff } from "./review/paint.ts";
 import { languageOfPath } from "./review/syntax.ts";
+import { FOLD, FOLDS } from "./sight.ts";
 import { Characters } from "./unseen.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
@@ -223,12 +224,14 @@ function FileDiff({
 	return (
 		<section
 			aria-label={file.path}
+			{...{ [FOLD]: file.path }}
 			className={`${first ? "" : "border-t border-(--loopback-lines-edge,var(--color-kumo-hairline))"} ${
 				open ? "pb-5 last:pb-0" : ""
 			}`}
 		>
 			<button
 				type="button"
+				{...{ [FOLDS]: "" }}
 				aria-expanded={open}
 				aria-label={open ? `Fold ${file.path}` : `Unfold ${file.path}`}
 				onClick={() => setOpen((was) => !was)}

@@ -229,6 +229,44 @@ describe("placing boxes", () => {
 		expect(overlapsIn(placed)).toEqual([]);
 	});
 
+	it("gives a group's name as many lines as it takes at the group's width, and lays out again for it", async () => {
+		const group: Group = { id: "g", name: "A long name" };
+		const model = flowchart("TD", [box("a", "g"), box("b")], [], [group]);
+		const { elk, graphs } = spiedElk();
+		const once = await place(model, new Map(), new Map(), elk, () => 1);
+
+		expect(graphs).toHaveLength(1);
+
+		const widths: Array<number> = [];
+
+		const placed = await place(model, new Map(), new Map(), elk, (_name, width) => {
+			widths.push(width);
+
+			return 3;
+		});
+
+		const frame = placed.groups.get("g");
+		const before = once.groups.get("g");
+
+		expect(graphs).toHaveLength(3);
+		expect(graphs[2]?.children?.[0]?.layoutOptions?.["elk.padding"]).toContain("top=80,");
+		expect(frame?.height).toBe((before?.height ?? 0) + 40);
+		expect(rectOf(placed, "a").y - (frame?.y ?? 0)).toBe(80);
+		expect(new Set(widths)).toEqual(new Set([before?.width]));
+	});
+
+	it("grows a group upwards for its name where the source places the boxes", async () => {
+		const group: Group = { id: "g", name: "A long name" };
+		const model = flowchart("TD", [box("a", "g")], [], [group]);
+		const at = new Map([["a", { x: 0, y: 0 }]]);
+		const { elk, graphs } = spiedElk();
+		const placed = await place(model, at, new Map(), elk, () => 2);
+
+		expect(graphs).toEqual([]);
+		expect(rectOf(placed, "a")).toMatchObject({ x: 0, y: 0 });
+		expect(placed.groups.get("g")).toMatchObject({ x: -24, y: -60 });
+	});
+
 	it("keeps every box where the source puts it, and never calls ELK, when all have positions", async () => {
 		const source = [
 			"---",
@@ -381,6 +419,27 @@ describe("placing boxes", () => {
 		expect(rectOf(placed, "a")).toMatchObject({ x: 10, y: 20 });
 		expect(rectOf(placed, "b")).toMatchObject({ x: 270, y: 20 });
 	});
+});
+
+it("measures a group's name once for a width, however many places a box is tried in", async () => {
+	const model = await canvasOf(corpus("agent-nested-subgraphs.mmd"));
+	const [first] = model.boxes;
+	const asked: Array<string> = [];
+
+	await place(
+		model,
+		new Map(first === undefined ? [] : [[first.id, { x: 0, y: 0 }]]),
+		new Map(),
+		undefined,
+		(name, width) => {
+			asked.push(`${width} ${name}`);
+
+			return 2;
+		},
+	);
+
+	expect(asked.length).toBeGreaterThan(1);
+	expect(new Set(asked).size).toBe(asked.length);
 });
 
 describe("sizes", () => {

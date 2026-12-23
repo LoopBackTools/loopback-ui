@@ -3,6 +3,7 @@ import type { EditorState } from "@codemirror/state";
 import type { DiagramBlock } from "@loopbacktools/client";
 import { ArrowLeft, CaretDown, CaretUp } from "@phosphor-icons/react";
 import {
+	use,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -11,7 +12,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { PointerEvent, ReactNode, RefObject } from "react";
+import type { FocusEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { carriedDiagrams, ownerOf } from "../asks.ts";
 import type { DiagramAsk } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
@@ -22,7 +23,7 @@ import type { CanvasControls, Insets } from "../diagram/canvas/view.tsx";
 import { ChartStage } from "../diagram/chart/view.tsx";
 import { GanttView } from "../diagram/gantt/view.tsx";
 import type { GanttControls } from "../diagram/gantt/view.tsx";
-import { parsed } from "../diagram/mermaid.ts";
+import { glimpse } from "../diagram/mermaid.ts";
 import {
 	anchorOn,
 	byId,
@@ -64,7 +65,7 @@ const FLOWCHART_TYPES: ReadonlySet<string> = new Set(["flowchart-v2", "flowchart
 import type { Family } from "../diagram/types.ts";
 import { editableDiagrams, heldKey, useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
-import { CardHeader } from "../frame.tsx";
+import { CardHeader, leavesNoRoom } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { asker, useMe, useMoves } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
@@ -73,11 +74,22 @@ import type { Placed } from "../review/comments.tsx";
 import { isDraft } from "../review/comments.tsx";
 import { CommentingLayer, useCommenting } from "../review/commenting.tsx";
 import type { DiagramPin } from "../review/commenting.tsx";
-import { drawOnce, legible, mountSvg } from "../review/diagram.tsx";
+import { drawOnce, legible, mountSvg, Undrawn } from "../review/diagram.tsx";
+import type { NoDrawing } from "../review/diagram.tsx";
 import { DIAGRAM_LAYOUT } from "../review/notes.tsx";
 import { shownOn } from "../review/place.ts";
 import { ShareButton, SharedWith } from "../share.tsx";
 import { PhoneBar } from "../sheet.tsx";
+import {
+	FOLD,
+	FOLDS,
+	LOADING,
+	OURS,
+	scrollersOver,
+	SightContext,
+	STAGED,
+	useStage,
+} from "../sight.ts";
 import { SnoozeButton } from "../snooze.tsx";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -163,7 +175,7 @@ const useReadOnly = (ask: DiagramAsk, closed: boolean, seen: Seen): string | nul
 
 /**
  * The family of a source's editor, and its type, once Mermaid has said it: `undefined` until then.
- * A source Mermaid refuses has the source panel's alone.
+ * A source Mermaid refuses, or with nothing in it, has the source panel's alone.
  */
 const useFamily = (
 	source: string,
@@ -183,9 +195,11 @@ const useFamily = (
 			}
 		};
 
-		parsed(source, () => undefined).then(
+		glimpse(source).then(
 			(answer) =>
-				answer.ok ? take(familyOf(answer.type), answer.type) : take("source", undefined),
+				answer.ok
+					? take(answer.value.empty ? "source" : familyOf(answer.type), answer.type)
+					: take("source", undefined),
 			() => take("source", undefined),
 		);
 
@@ -251,6 +265,89 @@ const useSize = () => {
 	return [ref, size] as const;
 };
 
+const nameOf = (button: Element): string =>
+	button.getAttribute("aria-label") ?? (button.textContent ?? "").trim();
+
+/**
+ * Keeps focus as a phone is turned or the page zoomed: a button that stands elsewhere in the other
+ * window, as Snooze does in a phone's bar and in the card, hands it to the one of its name there.
+ */
+const useKeptFocus = (wide: boolean) => {
+	const held = useRef<{ readonly root: Element; readonly at: Element } | null>(null);
+
+	useLayoutEffect(() => {
+		const was = held.current;
+
+		if (was === null || was.at.isConnected) {
+			return;
+		}
+
+		const same = [...was.root.querySelectorAll("button")].find(
+			(button) => nameOf(button) === nameOf(was.at),
+		);
+
+		same?.focus({ preventScroll: true });
+	}, [wide]);
+
+	return {
+		onFocus: ({ currentTarget, target }: FocusEvent<HTMLElement>) => {
+			held.current = { root: currentTarget, at: target };
+		},
+		onBlur: () => {
+			held.current = null;
+		},
+	};
+};
+
+/** How wide a phone's rail is at its widest, in two columns, in pixels. */
+const RAIL_WIDE = 104;
+
+/** The page diagram mode is drawn in: how high its window is, how wide, and what comes above in it. */
+const usePage = () => {
+	const [page, setPage] = useState({ height: 0, width: 0, above: 0, windowHeight: 0 });
+
+	const ref = useCallback((element: HTMLElement | null) => {
+		const scroller = element === null ? undefined : scrollersOver(element).at(-1);
+
+		if (element === null || scroller === undefined) {
+			return undefined;
+		}
+
+		const measure = () => {
+			const above =
+				element.getBoundingClientRect().top -
+				scroller.getBoundingClientRect().top +
+				scroller.scrollTop;
+
+			const next = {
+				height: scroller.clientHeight,
+				// With its scrollbar's room, which comes and goes as the page has more or less to scroll.
+				width: scroller.offsetWidth,
+				above,
+				windowHeight: window.innerHeight,
+			};
+
+			setPage((was) =>
+				was.height === next.height &&
+				was.width === next.width &&
+				was.above === next.above &&
+				was.windowHeight === next.windowHeight
+					? was
+					: next,
+			);
+		};
+
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(scroller);
+		observer.observe(element);
+
+		return () => observer.disconnect();
+	}, []);
+
+	return [ref, page] as const;
+};
+
 /**
  * Mermaid's own drawing of a source, at the size where its smallest word is 14px (`legible`, 100%),
  * times `zoom`. While a changed source is drawn, the last drawing stays; one that can't be drawn is
@@ -263,6 +360,7 @@ function Drawing({
 	caption,
 	zoom,
 	faded,
+	unlaid = false,
 	onDrawn,
 }: {
 	readonly source: string;
@@ -270,40 +368,48 @@ function Drawing({
 	readonly zoom: number;
 	/** Whether the source as typed doesn't parse: this is its last good drawing, at half opacity. */
 	readonly faded: boolean;
+	/** Whether its family's own view couldn't lay it out: its lines show, and nothing is drawn. */
+	readonly unlaid?: boolean;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
 }) {
 	const [last, setLast] = useState<{ readonly of: string; readonly svg: SVGSVGElement } | null>(
 		null,
 	);
 
-	// The source that couldn't be drawn, and the drawing whose words are too small to read.
-	const [failed, setFailed] = useState<string | null>(null);
+	// The source that has no drawing, and why; and the drawing whose words are too small to read.
+	const [undrawn, setUndrawn] = useState<{ readonly of: string; readonly why: NoDrawing } | null>(
+		null,
+	);
+
 	const [unreadable, setUnreadable] = useState<string | null>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const zoomer = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
+		if (unlaid) {
+			return undefined;
+		}
+
 		let current = true;
-		drawOnce(source).then(
-			(svg) => {
-				if (current) {
-					setLast({ of: source, svg });
-				}
-			},
-			() => {
-				if (current) {
-					setFailed(source);
-				}
-			},
-		);
+		void drawOnce(source).then((made) => {
+			if (!current) {
+				return;
+			}
+
+			if (made.svg === null) {
+				setUndrawn({ of: source, why: made.why });
+			} else {
+				setLast({ of: source, svg: made.svg });
+			}
+		});
 
 		return () => {
 			current = false;
 		};
-	}, [source]);
+	}, [source, unlaid]);
 
 	const of = last?.of;
-	const svg = last !== null && unreadable !== of ? last.svg : null;
+	const svg = !unlaid && last !== null && unreadable !== of ? last.svg : null;
 
 	useLayoutEffect(() => {
 		const target = host.current;
@@ -317,7 +423,7 @@ function Drawing({
 		const kept = scaled.style.zoom;
 		scaled.style.zoom = "1";
 		const mounted = mountSvg(target, svg);
-		const readable = legible(mounted) !== null;
+		const readable = legible(mounted, of) !== null;
 		const box = target.getBoundingClientRect();
 		scaled.style.zoom = kept;
 
@@ -328,17 +434,29 @@ function Drawing({
 		}
 	}, [svg, of, onDrawn]);
 
+	const failed = undrawn?.of === source ? undrawn.why : undefined;
+
 	if (svg === null) {
+		const why =
+			failed ?? (unlaid || (unreadable !== null && unreadable === of) ? "failed" : undefined);
+
 		// Nothing while it is first drawn; its lines once it can't be, or can't be read.
-		return failed === source || (unreadable !== null && unreadable === of) ? (
-			<div className="w-[min(640px,100%)]">
+		return why === undefined ? (
+			<div {...{ [LOADING]: "" }} />
+		) : (
+			<div className="flex w-[min(640px,100%)] flex-col gap-2.5">
+				<Undrawn why={why} />
 				<CodeLines code={source} />
 			</div>
-		) : null;
+		);
 	}
 
 	return (
-		<div ref={zoomer} style={{ zoom }} className={failed === source || faded ? "opacity-50" : ""}>
+		<div
+			ref={zoomer}
+			style={{ zoom }}
+			className={failed !== undefined || faded ? "opacity-50" : ""}
+		>
 			<div ref={host} role="img" aria-label={caption ?? "A diagram"} data-drawn="" />
 		</div>
 	);
@@ -357,6 +475,7 @@ function Stage({
 	tool,
 	zoom,
 	faded,
+	unlaid,
 	insets,
 	stage,
 	onDrawn,
@@ -368,6 +487,7 @@ function Stage({
 	readonly tool: Tool;
 	readonly zoom: number;
 	readonly faded: boolean;
+	readonly unlaid: boolean;
 	readonly insets: Insets;
 	readonly stage: RefObject<HTMLDivElement | null>;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
@@ -428,7 +548,14 @@ function Stage({
 					paddingLeft: insets.left,
 				}}
 			>
-				<Drawing source={source} caption={caption} zoom={zoom} faded={faded} onDrawn={onDrawn} />
+				<Drawing
+					source={source}
+					caption={caption}
+					zoom={zoom}
+					faded={faded}
+					unlaid={unlaid}
+					onDrawn={onDrawn}
+				/>
 			</div>
 		</div>
 	);
@@ -452,6 +579,7 @@ function FoldButton({
 	return (
 		<button
 			type="button"
+			{...{ [FOLDS]: "" }}
 			aria-label={folded ? "Unfold" : "Fold"}
 			aria-expanded={!folded}
 			onClick={onToggle}
@@ -461,6 +589,9 @@ function FoldButton({
 		</button>
 	);
 }
+
+/** Goes back to the ask a diagram is one part of; `yes`, where a yes given on its stage goes on there. */
+type Back = (yes: boolean) => void;
 
 /**
  * A review of one Mermaid diagram (`isDiagramReview`), in diagram mode, in every state: the
@@ -510,7 +641,7 @@ export function DiagramReviewView({
 	/** The diagram shown, by its block's number from 1: a review of one diagram's only block. */
 	readonly block?: number;
 	/** Back to the review the diagram is one block of, where Edit opened it. */
-	readonly onBack?: () => void;
+	readonly onBack?: Back;
 }) {
 	const back = onBack === undefined ? {} : { onBack };
 
@@ -541,7 +672,7 @@ function Working({
 	readonly ask: DiagramAsk;
 	readonly onReplied: () => void;
 	readonly number: number;
-	readonly onBack?: () => void;
+	readonly onBack?: Back;
 }) {
 	const held = useWorkings(ask).get(number);
 	// A part of the thread's room while diagram mode shows it, whether or not a reply carried it.
@@ -590,7 +721,7 @@ function Mode({
 	/** The diagram's block, by its number from 1. */
 	readonly number: number;
 	/** Back to the review, where Edit opened the diagram from it. */
-	readonly onBack?: (() => void) | undefined;
+	readonly onBack?: Back | undefined;
 	/** The source the stage draws: the working one, or the one a reply carried, or the last round's. */
 	readonly source: string;
 	/**
@@ -613,8 +744,19 @@ function Mode({
 	const readOnly = useReadOnly(ask, closed !== undefined, seen);
 	const block = diagramOf(ask, number);
 	// The family is the type's, which the agent's source says; a closed one's, the source it shows.
-	const typed = useFamily(closed === undefined ? block.source : source);
-	const family = typed?.family;
+	const typing = closed === undefined ? block.source : source;
+	const typed = useFamily(typing);
+	// The source its family's own view couldn't lay out, which shows as one Mermaid can't draw.
+	const [without, setWithout] = useState<string | null>(null);
+	const { undrawn } = use(SightContext);
+
+	const onUnlaid = useCallback(() => {
+		setWithout(typing);
+		undrawn();
+	}, [typing, undrawn]);
+
+	const unlaid = without === typing;
+	const family = unlaid ? "source" : typed?.family;
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
@@ -734,6 +876,9 @@ function Mode({
 	const [docked, dockSize] = useSize();
 	const [railed, railSize] = useSize();
 	const [sheeted, sheetSize] = useSize();
+	const [headed, headSize] = useSize();
+	const [paged, page] = usePage();
+	const kept = useKeptFocus(wide);
 	const railBox = useRef<HTMLDivElement | null>(null);
 
 	// The notes' pins: on the parts of the drawing each is on, and on their first lines in the source
@@ -830,24 +975,90 @@ function Mode({
 		drawn.current = size;
 	}, []);
 
+	// An update's reply, and a plan's answer, is sent from the update or the plan, where Back goes: here
+	// the dock says the edits go with it.
+	const dock =
+		closed !== undefined ? null : ask.kind === "update" || ask.plan ? (
+			live ? (
+				<p
+					role="status"
+					className="rounded-xl bg-(--loopback-dock,#1c1d22) px-4 py-3 text-[14px] leading-5 text-kumo-subtle"
+				>
+					Your edits go to {agentOf(ask, me)} with your{" "}
+					{ask.kind === "update" ? "reply on the update" : "answer on the plan"}.
+				</p>
+			) : null
+		) : live ? (
+			<ReviewDock
+				ask={ask}
+				onReplied={onReplied}
+				{...notes.dock}
+				placeholder={`Tell ${agentOf(ask, me)} what to change`}
+			/>
+		) : (
+			(waitingDock ?? null)
+		);
+
+	// The dock's height as it last stood: an open source's sheet has it hidden, and still leaves it due.
+	const [dockHigh, setDockHigh] = useState(0);
+
+	if (dockSize.height > 0 && dockSize.height !== dockHigh) {
+		setDockHigh(dockSize.height);
+	}
+
+	const dockDue = dock === null ? 0 : dockHigh;
+	// How much of the window's height the card takes at most while it floats, in hundredths of it.
+	const cardMost = wide && !sourceOpen ? 40 : 50;
+	const cardHigh = Math.min(cardSize.height, (page.windowHeight * cardMost) / 100);
+
+	// What stays on screen over the drawing, with the room around each: the card, a phone's as low as it
+	// folds, and the dock. Where they'd leave it no room, on a phone held sideways or a page zoomed far
+	// in, they rest instead, as an ordinary ask's reply does: the card, the drawing, at a height of its
+	// own, the rail and the dock come one after the other, and the page scrolls.
+	const stays =
+		page.above +
+		(wide ? 24 + cardHigh + 12 : 44 + Math.min(cardHigh, headSize.height + 30) + 12) +
+		(dockDue === 0 ? 12 : dockDue + 24);
+
+	// Once they rest in a window, they do so for as long as it is that window: resting, the card is wider
+	// and so lower, and the dock's own line comes with a press and goes again, and with either they'd
+	// change places back and forth.
+	const within = `${page.width}x${page.height} ${folded} ${sourceOpen} ${dock === null}`;
+	const [restsIn, setRestsIn] = useState<string | null>(null);
+	const crowded = leavesNoRoom(page.height, stays);
+
+	if (crowded ? restsIn !== within : restsIn !== null && restsIn !== within) {
+		setRestsIn(crowded ? within : null);
+	}
+
+	const rests = crowded || restsIn === within;
+
+	// Under the phone's bar, with what comes after it in sight: a drawing as high as the window would
+	// take every swipe for itself, and leave the page nothing to be scrolled by.
+	const stageHigh = Math.max(120, page.height - (wide ? 0 : 44) - 48);
+	// The rail goes under the drawing where it would take half its width or more.
+	const across = rests && page.width < 2 * (RAIL_WIDE + 24);
+
 	// The room the card, the dock, the rail and an open source panel leave the drawing, 12 clear of
 	// each and of the list's edge, where the stage starts (spec §7.1): the rail is 72 wide at the
 	// stage's right edge. A phone's source sheet covers the dock.
-	const insets: Insets = wide
-		? {
-				top: 24 + cardSize.height + 12,
-				right: 72 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
-				bottom: (dockSize.height === 0 ? 0 : 12 + dockSize.height) + 12,
-				left: 12,
-			}
-		: {
-				// Under the phone's bar (44) and the card.
-				top: 44 + cardSize.height + 12,
-				right: railSize.width + 24,
-				bottom:
-					(sourceOpen ? sheetSize.height : dockSize.height === 0 ? 0 : dockSize.height + 12) + 12,
-				left: 12,
-			};
+	const insets: Insets = rests
+		? { top: 12, right: across ? 12 : railSize.width + 24, bottom: 12, left: 12 }
+		: wide
+			? {
+					top: 24 + cardSize.height + 12,
+					right: 72 + 12 + (sourceOpen ? SOURCE_ROOM : 0),
+					bottom: (dockSize.height === 0 ? 0 : 12 + dockSize.height) + 12,
+					left: 12,
+				}
+			: {
+					// Under the phone's bar (44) and the card.
+					top: 44 + cardSize.height + 12,
+					right: railSize.width + 24,
+					bottom:
+						(sourceOpen ? sheetSize.height : dockSize.height === 0 ? 0 : dockSize.height + 12) + 12,
+					left: 12,
+				};
 
 	const zoomTo = (to: Zoom) => {
 		if (canvas) {
@@ -877,6 +1088,62 @@ function Mode({
 			setZoom(Math.min(1, Math.max(LEAST, room)));
 		}
 	};
+
+	// What a yes given over the stage goes to, where not all of the diagram has been on screen (`Sight`).
+	const [fitting, setFitting] = useState(false);
+	useStage({
+		room: () => {
+			const element = stage.current;
+
+			if (element === null) {
+				return null;
+			}
+
+			const { top, right, bottom, left } = element.getBoundingClientRect();
+
+			return {
+				top: top + insets.top,
+				right: right - insets.right,
+				bottom: bottom - insets.bottom,
+				left: left + insets.left,
+			};
+		},
+		fit: () => {
+			// A phone's card, opened, leaves the drawing little room: it folds first.
+			if (!wide && !rests) {
+				setFolded(true);
+			}
+
+			setFitting(true);
+		},
+		move: (right, down) => {
+			canvasControls.current?.move(right, down);
+
+			return canvasControls.current !== null;
+		},
+		back: onBack === undefined ? undefined : () => onBack(true),
+	});
+
+	// Fits once the card has folded and the room it leaves is measured.
+	const fitNow = useRef(zoomTo);
+
+	// No dependency list: it runs after every render, for the room as it is then.
+	useLayoutEffect(() => {
+		fitNow.current = zoomTo;
+	}, undefined);
+
+	useEffect(() => {
+		if (!fitting) {
+			return undefined;
+		}
+
+		const timer = setTimeout(() => {
+			setFitting(false);
+			fitNow.current("fit");
+		}, 50);
+
+		return () => clearTimeout(timer);
+	}, [fitting]);
 
 	// The rail's keys (spec §7.3, §7.8), where a tool key works: the stage or the rail has focus, or
 	// nothing has. Never while a field or the source is typed in. A tool the person can't use now,
@@ -953,7 +1220,7 @@ function Mode({
 				} else if (selected.length > 0) {
 					setSelected([]);
 				} else {
-					onBack?.();
+					onBack?.(false);
 				}
 
 				break;
@@ -962,30 +1229,6 @@ function Mode({
 		event.preventDefault();
 	});
 
-	// An update's reply, and a plan's answer, is sent from the update or the plan, where Back goes: here
-	// the dock says the edits go with it.
-	const dock =
-		closed !== undefined ? null : ask.kind === "update" || ask.plan ? (
-			live ? (
-				<p
-					role="status"
-					className="rounded-xl bg-(--loopback-dock,#1c1d22) px-4 py-3 text-[14px] leading-5 text-kumo-subtle"
-				>
-					Your edits go to {agentOf(ask, me)} with your{" "}
-					{ask.kind === "update" ? "reply on the update" : "answer on the plan"}.
-				</p>
-			) : null
-		) : live ? (
-			<ReviewDock
-				ask={ask}
-				onReplied={onReplied}
-				{...notes.dock}
-				placeholder={`Tell ${agentOf(ask, me)} what to change`}
-			/>
-		) : (
-			(waitingDock ?? null)
-		);
-
 	const fold = <FoldButton folded={folded} onToggle={() => setFolded(!folded)} />;
 
 	// The way back to the review Edit opened this from, at the card's top left.
@@ -993,7 +1236,7 @@ function Mode({
 		onBack === undefined ? null : (
 			<button
 				type="button"
-				onClick={onBack}
+				onClick={() => onBack(false)}
 				className="-ml-2 flex h-8 w-fit shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:bg-(--loopback-row-on,#ffffff17) hover:text-kumo-default md:mb-1.5"
 			>
 				<ArrowLeft size={16} aria-hidden />
@@ -1066,9 +1309,15 @@ function Mode({
 					{notes.countLine}
 				</div>
 			) : null}
-			{notes.dropped === null ? null : <div className="pt-4">{notes.dropped}</div>}
+			{notes.dropped === null ? null : (
+				<div {...{ [OURS]: "" }} className="pt-4">
+					{notes.dropped}
+				</div>
+			)}
 			{notes.openLine === null ? null : (
-				<p className="pt-4 text-[15px] leading-[22px] text-kumo-subtle">{notes.openLine}</p>
+				<p {...{ [OURS]: "" }} className="pt-4 text-[15px] leading-[22px] text-kumo-subtle">
+					{notes.openLine}
+				</p>
 			)}
 			{notes.earlier}
 			{notes.answered}
@@ -1091,15 +1340,19 @@ function Mode({
 			onRedo={readOnly === null ? onRedo : null}
 			zoom={zoom}
 			onZoom={zoomTo}
-			phone={!wide}
+			phone={!wide || rests}
+			across={across}
 			{...(outlined ? { outline, onOutline: setOutline } : {})}
 		/>
 	);
 
 	// Nothing until Mermaid has said the type, then the family's own drawing.
 	const drawing =
-		family === undefined ? null : family === "sequence" ? (
+		family === undefined ? (
+			<div {...{ [LOADING]: "" }} />
+		) : family === "sequence" ? (
 			<Sequence
+				onUnlaid={onUnlaid}
 				source={settled?.good ?? source}
 				working={working}
 				editable={readOnly === null && !faded}
@@ -1142,6 +1395,7 @@ function Mode({
 			/>
 		) : canvas ? (
 			<Canvas
+				onUnlaid={onUnlaid}
 				authors={working}
 				source={settled?.good ?? source}
 				caption={block.caption}
@@ -1166,6 +1420,7 @@ function Mode({
 			/>
 		) : gantt ? (
 			<GanttView
+				onUnlaid={onUnlaid}
 				source={settled?.good ?? source}
 				working={working}
 				editable={readOnly === null && !faded}
@@ -1192,6 +1447,7 @@ function Mode({
 				tool={tool}
 				zoom={zoom}
 				faded={faded}
+				unlaid={unlaid}
 				insets={insets}
 				stage={stage}
 				onDrawn={onDrawn}
@@ -1222,8 +1478,14 @@ function Mode({
 	// The stage, the others on it, and what the person is told of their own edits.
 	const staged = (
 		<>
-			<PresenceStage family={family}>{drawing}</PresenceStage>
-			<NoticeLine notices={notices} insets={insets} />
+			<PresenceStage family={family}>
+				<div {...{ [STAGED]: "" }} className="contents">
+					{drawing}
+				</div>
+			</PresenceStage>
+			<div {...{ [OURS]: "" }} className="contents">
+				<NoticeLine notices={notices} insets={insets} />
+			</div>
 		</>
 	);
 
@@ -1236,75 +1498,27 @@ function Mode({
 		</WhoContext>
 	);
 
-	if (wide) {
-		return inRoom(
-			<CommentingLayer notes={notes}>
-				{/*
-				 * The stage: everything right of the list, from its edge to 12 from the window's right, as
-				 * the inbox's canvas gives it (`inbox.tsx`, `[data-stage]`).
-				 */}
-				<div data-stage="" className="relative flex min-h-0 flex-1">
-					{staged}
-					{/*
-					 * 24 from the list's edge and from the top; 24 short of the source panel where it is
-					 * open, else of the rail: 512 beside the panel at 1440, as d1 draws it. Beside the panel
-					 * it is narrower (352 at 1280), so its words take more lines: it may take half the
-					 * stage's height there, where it takes 40% at full width, so a short thread's last reply
-					 * shows whole.
-					 */}
-					<article
-						ref={card}
-						className={`surface-card absolute top-6 left-6 z-10 flex flex-col overflow-y-auto px-5 pt-[18px] pb-5 ${
-							sourceOpen
-								? "max-h-[50dvh] w-[min(600px,calc(100%_-_504px))]"
-								: "max-h-[40dvh] w-[min(600px,calc(100%_-_132px))]"
-						}`}
-					>
-						{back}
-						{header}
-						{title}
-						{opened}
-					</article>
-					{present(seen) ? (
-						// Who is in the room: 12 left of the rail and 12 from the top.
-						<div data-avatars="" className="absolute top-3 right-[84px] z-10">
-							<Avatars seen={seen} />
-						</div>
-					) : null}
-					{sourceOpen ? (
-						// 360 wide, 12 left of the rail, from 12 under the top (under the avatars, while they
-						// show) to 12 above the dock.
-						<div
-							className={`absolute right-[84px] z-10 w-[360px] ${present(seen) ? "top-16" : "top-3"}`}
-							style={{ bottom: dock === null ? 12 : 12 + dockSize.height + 12 }}
-						>
-							{panel("card")}
-						</div>
-					) : null}
-					{/* 12 from the top and the bottom, at the canvas's right edge. */}
-					<div ref={rails} className="absolute top-3 right-0 bottom-3 z-10">
-						{rail}
-					</div>
-					{dock === null ? null : (
-						// Centred from the list's edge to 12 short of the rail, 24 in from each side: 820 at most;
-						// 12 from the bottom, as the rail is.
-						<div className="pointer-events-none absolute right-[84px] bottom-3 left-0 z-10 flex justify-center px-6">
-							<div ref={docked} className="pointer-events-auto w-full max-w-[820px]">
-								{dock}
-							</div>
-						</div>
-					)}
-				</div>
-			</CommentingLayer>,
-		);
-	}
+	// A phone's source is a sheet over the dock; where all of it rests, it comes after the drawing.
+	const sheet = sourceOpen && !wide && !rests;
 
+	// One tree for every window, so nothing is drawn anew, and focus stays where it is, as a phone is
+	// turned or the page zoomed. In the order it is read in: the card, the drawing, its tools, the dock.
 	return inRoom(
 		<CommentingLayer notes={notes}>
-			<div className="relative flex min-h-0 flex-1 flex-col">
-				{staged}
-				<div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col">
-					<div className="pointer-events-auto px-5">
+			{/*
+			 * On a wide screen, the stage is everything right of the list, from its edge to 12 from the
+			 * window's right, as the inbox's canvas gives it (`inbox.tsx`, `[data-stage]`).
+			 */}
+			<div
+				ref={paged}
+				{...kept}
+				{...(wide ? { "data-stage": "" } : {})}
+				className={`relative flex ${
+					rests ? "shrink-0 flex-col" : wide ? "min-h-0 flex-1" : "min-h-0 flex-1 flex-col"
+				}`}
+			>
+				{wide ? null : (
+					<div key="bar" className={`${rests ? "sticky top-0" : "relative"} z-[12] shrink-0 px-5`}>
 						<PhoneBar
 							end={
 								ask.status === "closed" ? (
@@ -1319,37 +1533,143 @@ function Mode({
 							}
 						/>
 					</div>
-					<article
-						ref={card}
-						className="surface-card pointer-events-auto mx-3 flex max-h-[50dvh] shrink-0 flex-col overflow-y-auto px-4 pt-3 pb-4"
-					>
+				)}
+				{/*
+				 * On a wide screen, 24 from the list's edge and from the top; 24 short of the source panel
+				 * where it is open, else of the rail: 512 beside the panel at 1440, as d1 draws it. Beside the
+				 * panel it is narrower (352 at 1280), so its words take more lines: it may take half the
+				 * stage's height there, where it takes 40% at full width, so a short thread's last reply
+				 * shows whole.
+				 */}
+				<article
+					key="card"
+					ref={card}
+					{...(rests ? {} : { style: { maxHeight: `${cardMost}dvh` } })}
+					{...{ [FOLD]: "card" }}
+					className={`surface-card flex flex-col ${rests ? "" : "overflow-y-auto"} ${
+						wide ? "px-5 pt-[18px] pb-5" : "px-4 pt-3 pb-4"
+					} ${
+						rests
+							? `relative mx-3 shrink-0 ${wide ? "mt-3" : ""}`
+							: !wide
+								? "relative z-[11] mx-3 shrink-0"
+								: sourceOpen
+									? "absolute top-6 left-6 z-[11] w-[min(600px,calc(100%_-_504px))]"
+									: "absolute top-6 left-6 z-[11] w-[min(600px,calc(100%_-_132px))]"
+					}`}
+				>
+					<div ref={headed} className="flex shrink-0 flex-col">
 						{back}
 						{header}
 						{title}
-						{opened}
-					</article>
-					<div className="relative min-h-0 flex-1">
-						<div
-							ref={rails}
-							className="pointer-events-auto absolute top-3 right-3 bottom-3 flex items-start"
-						>
-							{rail}
-						</div>
 					</div>
-					{dock === null ? null : (
-						// Under the source's sheet while it is open, out of reach until it closes.
+					{opened}
+				</article>
+				{wide && present(seen) ? (
+					// Who is in the room: 12 left of the rail and 12 from the top.
+					<div
+						key="avatars"
+						data-avatars=""
+						{...{ [OURS]: "" }}
+						className={
+							rests ? "mx-3 mt-3 flex shrink-0 justify-end" : "absolute top-3 right-[84px] z-[11]"
+						}
+					>
+						<Avatars seen={seen} />
+					</div>
+				) : null}
+				<div
+					key="stage"
+					className={rests ? "relative mt-3 shrink-0" : "contents"}
+					style={rests ? { height: stageHigh } : undefined}
+				>
+					{staged}
+				</div>
+				{/*
+				 * On a wide screen, 12 from the top and the bottom, at the canvas's right edge. On a phone, in
+				 * the room between the card and the dock; where all of it rests, over the drawing's right.
+				 */}
+				<div
+					key="rail"
+					className={
+						across
+							? "relative mx-3 mt-3 shrink-0"
+							: rests
+								? "pointer-events-none relative z-[11] shrink-0"
+								: wide
+									? "contents"
+									: "pointer-events-none relative z-[11] min-h-0 flex-1"
+					}
+					style={rests && !across ? { height: stageHigh, marginTop: -stageHigh } : undefined}
+				>
+					<div
+						ref={rails}
+						{...{ [OURS]: "" }}
+						className={
+							across
+								? ""
+								: wide && !rests
+									? "absolute top-3 right-0 bottom-3 z-[11]"
+									: "pointer-events-auto absolute top-3 right-3 bottom-3 flex items-start"
+						}
+					>
+						{rail}
+					</div>
+				</div>
+				{sourceOpen && (wide || rests) ? (
+					// On a wide screen, 360 wide, 12 left of the rail, from 12 under the top (under the avatars,
+					// while they show) to 12 above the dock.
+					<div
+						key="source"
+						{...{ [OURS]: "" }}
+						className={
+							rests
+								? "relative mx-3 mt-3 shrink-0"
+								: `absolute right-[84px] z-[11] w-[360px] ${present(seen) ? "top-16" : "top-3"}`
+						}
+						style={
+							rests
+								? { height: stageHigh }
+								: { bottom: dock === null ? 12 : 12 + dockSize.height + 12 }
+						}
+					>
+						{panel("card")}
+					</div>
+				) : null}
+				{dock === null ? null : (
+					// On a wide screen, centred from the list's edge to 12 short of the rail, 24 in from each
+					// side: 820 at most; 12 from the bottom, as the rail is. On a phone, under the source's sheet
+					// while it is open, out of reach until it closes.
+					<div
+						key="dock"
+						className={
+							rests
+								? "relative mt-3 shrink-0"
+								: wide
+									? "pointer-events-none absolute right-[84px] bottom-3 left-0 z-[11] flex justify-center px-6"
+									: "pointer-events-none relative z-[11] shrink-0"
+						}
+					>
 						<div
 							ref={docked}
-							hidden={sourceOpen}
-							className="pointer-events-auto mx-3 mb-[max(env(safe-area-inset-bottom),12px)]"
+							hidden={sheet}
+							className={`pointer-events-auto ${
+								wide && !rests
+									? "w-full max-w-[820px]"
+									: "mx-3 mb-[max(env(safe-area-inset-bottom),12px)]"
+							}`}
 						>
 							{dock}
 						</div>
-					)}
-					{/* The room the sheet takes, so the rail stays whole above it. */}
-					{sourceOpen ? <div ref={sheeted} aria-hidden className="h-[30dvh] shrink-0" /> : null}
-				</div>
-				{sourceOpen ? panel("sheet") : null}
+					</div>
+				)}
+				{/* The room the sheet takes, so the rail stays whole above it. */}
+				{sheet ? <div key="room" ref={sheeted} aria-hidden className="h-[30dvh] shrink-0" /> : null}
+				{sheet ? (
+					<div key="sheet" {...{ [OURS]: "" }} className="contents">
+						{panel("sheet")}
+					</div>
+				) : null}
 			</div>
 		</CommentingLayer>,
 	);

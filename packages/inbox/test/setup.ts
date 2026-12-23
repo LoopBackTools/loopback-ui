@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
+import type { Sight } from "../src/sight.ts";
 
 // Every test file's clock starts at noon, and runs on in real time from there. Fixtures stamp their
 // times as their module loads ("a minute ago"), and the inbox says a time of today as "at 14:05" and
@@ -21,6 +22,34 @@ const pinClock = () => {
 pinClock();
 
 beforeEach(pinClock);
+
+// Nor has jsdom a screen, so nothing of an ask is ever on it, and no yes would go: here all of it has
+// been seen from the first. The rule itself is tested in sight.test.tsx and sight-box.test.ts, which
+// take the real one back and lay an ask out by hand.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- a seam in the inbox to hand it another rule would be a way around the rule
+vi.mock("../src/sight.ts", async (original) => {
+	const { createContext } = await import("react");
+
+	const seen: Sight = {
+		ask: () => "yes",
+		onStage: () => {},
+		undrawn: () => {},
+		onSaid: () => {},
+		isMoved: () => null,
+		forget: () => {},
+	};
+
+	return {
+		...(await original<object>()),
+		SightContext: createContext(seen),
+		useSight: () => seen,
+	};
+});
+
+// jsdom lays nothing out, so nothing is at a point of it.
+if (!("elementFromPoint" in document)) {
+	Object.assign(document, { elementFromPoint: () => null });
+}
 
 // Kumo's tabs measure where their indicator goes; jsdom has no layout to observe.
 globalThis.ResizeObserver ??= class {

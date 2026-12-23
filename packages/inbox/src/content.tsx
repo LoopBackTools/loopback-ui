@@ -1,6 +1,7 @@
+import { Text } from "@cloudflare/kumo";
 import { mermaidFences } from "@loopbacktools/client";
 import type { Block, Spot } from "@loopbacktools/client";
-import { createContext, createElement, Fragment, use, useMemo, useRef } from "react";
+import { createContext, createElement, Fragment, use, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, MouseEvent, ReactNode } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import type { Components, ExtraProps, UrlTransform } from "react-markdown";
@@ -52,6 +53,28 @@ const keepingUploads =
 	(url, key, node) =>
 		key === "src" && node.tagName === "img" && UPLOADED.test(url) ? url : transform(url);
 
+/**
+ * An uploaded picture in markdown. One that can't be drawn says so in its place, as an image's own
+ * block does (`Image`), with what the agent called it: never nothing, which would pass for all of it.
+ */
+function InlinePicture({ src, alt }: { readonly src: string; readonly alt: string }) {
+	const [failed, setFailed] = useState<string | null>(null);
+
+	return failed === src ? (
+		<Text variant="error" as="span">
+			This image could not be loaded.
+			{alt === "" ? null : (
+				<>
+					{" "}
+					<Characters words={alt} />
+				</>
+			)}
+		</Text>
+	) : (
+		<img src={src} alt={alt} onError={() => setFailed(src)} />
+	);
+}
+
 const markdownComponents: Components = {
 	a: ({ href, children }) => (
 		<a href={href} target="_blank" rel="noreferrer noopener">
@@ -63,7 +86,7 @@ const markdownComponents: Components = {
 	// (cookies and all), so it is drawn as its alt text.
 	img: ({ src, alt }) =>
 		isString(src) && UPLOADED.test(src) ? (
-			<img src={src} alt={alt ?? ""} />
+			<InlinePicture src={src} alt={alt ?? ""} />
 		) : (
 			<Characters words={alt ?? ""} />
 		),

@@ -1,7 +1,7 @@
 import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
-import { use } from "react";
-import type { ReactNode } from "react";
+import { use, useCallback, useState } from "react";
+import type { ReactNode, RefCallback } from "react";
 import { editedAt, endingOf, isDiagramReview, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk, useNoticesTaken } from "./context.tsx";
@@ -10,11 +10,51 @@ import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { useHere } from "./room/presence.ts";
 import { ShareButton, SharedWith } from "./share.tsx";
+import { DOCK, OURS, scrollersOver } from "./sight.ts";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
+
+/** The least of an ask its docked reply leaves to read, in pixels: a few lines of it. */
+const LEAST_ROOM = 96;
+
+/**
+ * Whether what stays on screen over an ask, `stays` pixels high in all, leaves no room to read it in a
+ * window `height` high: then it goes along with the page instead.
+ */
+export const leavesNoRoom = (height: number, stays: number): boolean =>
+	height > 0 && height - stays < LEAST_ROOM;
+
+/**
+ * Whether the reply rests at the end of the ask, for docked it would leave no room to read it in: a
+ * box grown long in a low window, or at a large text size. Takes the dock's element.
+ */
+const useRests = (): readonly [boolean, RefCallback<HTMLDivElement>] => {
+	const [rests, setRests] = useState(false);
+
+	const dock = useCallback((element: HTMLDivElement | null) => {
+		const scroller = element === null ? undefined : scrollersOver(element).at(-1);
+
+		if (element === null || scroller === undefined) {
+			return undefined;
+		}
+
+		const measure = () => {
+			const bar = scroller.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
+			setRests(leavesNoRoom(scroller.clientHeight, bar + element.offsetHeight));
+		};
+
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		observer.observe(scroller);
+
+		return () => observer.disconnect();
+	}, []);
+
+	return [rests, dock];
+};
 
 /**
  * Where an ask is read. On a wide screen, a card on the canvas, 960 wide beside the list and beside
@@ -23,7 +63,8 @@ import { useWaiting, WaitingDot } from "./waiting.tsx";
  * and rests below the card once the ask ends. On a phone, the full width, with the phone's bar at
  * the top and the reply's dock at the bottom, over a fade. In a window too short for a docked reply
  * to leave room to read, as a desktop browser zoomed to 200% or more makes it (`short`), the reply
- * rests at the end of the ask instead, on either.
+ * rests at the end of the ask instead, on either, as it does wherever it has grown to leave none
+ * (`useRests`).
  *
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
@@ -48,12 +89,13 @@ export function Frame({
 	const shown = use(ShownAsk);
 	const here = useHere();
 	const notices = useNoticesTaken(wide && aside !== undefined);
+	const [rests, docked] = useRests();
 
 	if (wide) {
 		const card = (
 			<div className="flex flex-1 flex-col items-center pt-3 pb-3">
 				{notices.map(({ key, node }) => (
-					<div key={key} className={`w-full ${width} pb-3 empty:hidden`}>
+					<div key={key} {...{ [OURS]: "" }} className={`w-full ${width} pb-3 empty:hidden`}>
 						{node}
 					</div>
 				))}
@@ -63,7 +105,13 @@ export function Frame({
 				{dock === undefined ? null : (
 					<>
 						<div aria-hidden className="min-h-6 flex-1" />
-						<div className={`sticky bottom-3 z-10 w-full short:static ${width}`}>{dock}</div>
+						<div
+							ref={docked}
+							{...{ [DOCK]: "" }}
+							className={`${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`}
+						>
+							{dock}
+						</div>
 					</>
 				)}
 			</div>
@@ -77,7 +125,9 @@ export function Frame({
 			// The card scrolls in its own column, so the comments beside it stay where they are.
 			<div className="flex min-h-0 flex-1 gap-3">
 				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
-				<div className="flex min-h-0 shrink-0 py-3">{aside}</div>
+				<div {...{ [OURS]: "" }} className="flex min-h-0 shrink-0 py-3">
+					{aside}
+				</div>
 			</div>
 		);
 	}
@@ -102,7 +152,11 @@ export function Frame({
 			/>
 			<div className="flex flex-col pb-6">{children}</div>
 			{dock === undefined ? null : (
-				<div className="sticky bottom-0 z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] short:static short:pt-2">
+				<div
+					ref={docked}
+					{...{ [DOCK]: "" }}
+					className={`${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] short:static short:pt-2`}
+				>
 					{dock}
 				</div>
 			)}
@@ -440,7 +494,7 @@ export function CardHeader({
 	if (!wide) {
 		// A phone has no room for both on one line: whose move it is goes under who asked.
 		return (
-			<div className="flex flex-col gap-1 pb-4">
+			<div {...{ [OURS]: "" }} className="flex flex-col gap-1 pb-4">
 				<div className="flex items-center gap-3">
 					<AskedBy ask={ask} now={now} phone />
 					{end}
@@ -460,7 +514,7 @@ export function CardHeader({
 	return (
 		// What it says wraps in the room the actions leave, so they stay at the right of its first line,
 		// while that room is enough to read in: in a narrower card the actions go under it.
-		<div className="flex flex-wrap items-start gap-x-3 gap-y-1 pb-[18px]">
+		<div {...{ [OURS]: "" }} className="flex flex-wrap items-start gap-x-3 gap-y-1 pb-[18px]">
 			<div className="flex min-h-9 min-w-[min(100%,320px)] flex-1 flex-wrap content-center items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
 				<AskedBy ask={ask} now={now} phone={false} />
 				<Status ask={ask} />
@@ -486,7 +540,10 @@ export function ChangedLine({ ask }: { readonly ask: KnownAsk }) {
 	}
 
 	return (
-		<div className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5">
+		<div
+			{...{ [OURS]: "" }}
+			className="flex items-start gap-3 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-note,var(--color-kumo-elevated)) px-4 py-3.5"
+		>
 			<span className="mt-[3px] flex shrink-0 text-(--loopback-ghost,var(--text-color-kumo-subtle))">
 				<Turning size={20} weight={2} />
 			</span>
