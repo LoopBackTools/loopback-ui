@@ -6,7 +6,7 @@ import { splitPath } from "./path.ts";
 import { PlainCode } from "./review/code.tsx";
 import { useColouredDiff } from "./review/paint.ts";
 import { languageOfPath } from "./review/syntax.ts";
-import { Characters, markedText } from "./unseen.tsx";
+import { Characters } from "./unseen.tsx";
 
 const SIGN = { context: "", added: "+", removed: "−" } as const;
 
@@ -15,18 +15,6 @@ const ROW = {
 	context: "",
 	added: "bg-(--loopback-diff-added)",
 	removed: "bg-(--loopback-diff-removed)",
-} as const;
-
-/**
- * The line numbers' ground, opaque so the numbers can stay put while the code scrolls under them:
- * the row's tint laid over the diff's own colour.
- */
-const GUTTER = {
-	context: "[background:var(--loopback-diff)]",
-	added:
-		"[background:linear-gradient(var(--loopback-diff-added),var(--loopback-diff-added)),var(--loopback-diff)]",
-	removed:
-		"[background:linear-gradient(var(--loopback-diff-removed),var(--loopback-diff-removed)),var(--loopback-diff)]",
 } as const;
 
 const SIGN_TONE = {
@@ -48,12 +36,15 @@ const CODE_TONE = {
 /**
  * A line, as AYI-0 draws one: 28 high, with a 3-wide edge on its left for marking it, its number in
  * a 52-wide column, its sign in a 20-wide one, then its code, in the page's sans font as all code
- * is, with tabs four spaces wide.
+ * is, with tabs four spaces wide. One too long for the box wraps inside it, under where its code
+ * starts, with its number and sign by its first line: words past the box's edge are words the person
+ * approving them never sees. Where the columns leave a line hardly any room, as on a phone with its
+ * text set large, its code starts under them.
  */
-const ROW_BOX = "flex h-7 items-center border-l-[3px] text-[14px] leading-5 [tab-size:4]";
+const ROW_BOX =
+	"flex min-h-7 flex-wrap items-start border-l-[3px] py-1 text-[14px] leading-5 [tab-size:4]";
 
-const NUMBER =
-	"w-[52px] shrink-0 self-stretch flex items-center justify-end pr-[14px] tabular-nums select-none";
+const NUMBER = "w-[52px] shrink-0 pr-[14px] text-right tabular-nums select-none";
 
 const NUMBER_TONE = "text-(--loopback-diff-number)";
 
@@ -84,9 +75,6 @@ export interface LinePicks {
 const MARKED_ROW =
 	"border-(--loopback-line-marked-edge,var(--text-color-kumo-default)) bg-(--loopback-line-marked,var(--color-kumo-tint))";
 
-const MARKED_GUTTER =
-	"[background:linear-gradient(var(--loopback-line-marked),var(--loopback-line-marked)),var(--loopback-diff)]";
-
 const MARKED_TEXT = "text-(--loopback-line-marked-text,var(--text-color-kumo-default))";
 
 /**
@@ -106,7 +94,7 @@ const LINE_NAME = { context: "Line", added: "Added line", removed: "Removed line
 
 /**
  * A file's lines in one column, as AYI-0 draws them: each numbered as the side it is on numbers it
- * (a removed line by the old file, every other by the new), the numbers held still as code scrolls,
+ * (a removed line by the old file, every other by the new), a line too long for the box wrapped,
  * each character that draws nothing as its code point, the code in its language's colours where the
  * file's name says one. Where `onLine` is given, a line's number is a button that picks it for a
  * comment, by that number and side; a line `marked`, as a line a comment is on, is tinted and edged in
@@ -137,68 +125,59 @@ function Lines({
 	useColouredDiff(box, parts, noted);
 
 	return (
-		<div ref={box} className="overflow-x-auto">
-			<div className="inline-block min-w-full align-top">
-				{file.hunks.map((hunk, at) => (
-					// Hunks never move within a file: their place is their identity.
-					<Fragment key={at}>
-						{gapBefore(hunk.hiddenBefore)}
-						{hunk.lines.map((line, index) => {
-							const side = line.kind === "removed" ? "old" : "new";
-							const number = line.kind === "removed" ? line.old : line.new;
-							const on = isMarked(line, fileAt, marked);
+		<div ref={box}>
+			{file.hunks.map((hunk, at) => (
+				// Hunks never move within a file: their place is their identity.
+				<Fragment key={at}>
+					{gapBefore(hunk.hiddenBefore)}
+					{hunk.lines.map((line, index) => {
+						const side = line.kind === "removed" ? "old" : "new";
+						const number = line.kind === "removed" ? line.old : line.new;
+						const on = isMarked(line, fileAt, marked);
 
-							return (
-								<div
-									// Lines never move within a hunk: their place is their identity.
-									key={index}
-									{...(onLine === undefined || number === undefined
-										? {}
-										: { "data-line": number, "data-side": side, "data-file": fileAt })}
-									className={`${ROW_BOX} ${on ? MARKED_ROW : `border-transparent ${ROW[line.kind]}`}`}
-								>
-									<span
-										className={`sticky left-0 flex shrink-0 self-stretch ${
-											on ? MARKED_GUTTER : GUTTER[line.kind]
-										}`}
-									>
-										{onLine === undefined || number === undefined ? (
-											<span className={`${NUMBER} ${on ? MARKED_TEXT : NUMBER_TONE}`}>
-												{number ?? ""}
-											</span>
-										) : (
-											<button
-												type="button"
-												aria-label={`${LINE_NAME[line.kind]} ${number}`}
-												aria-pressed={on}
-												onClick={(event) => onLine(number, side, event.shiftKey, fileAt)}
-												className={`${NUMBER} cursor-pointer hover:text-kumo-default ${
-													on ? MARKED_TEXT : NUMBER_TONE
-												}`}
-											>
-												{number}
-											</button>
-										)}
-										<span
-											aria-hidden
-											className={`flex w-5 shrink-0 items-center ${SIGN_TONE[line.kind]}`}
-										>
-											{SIGN[line.kind]}
+						return (
+							<div
+								// Lines never move within a hunk: their place is their identity.
+								key={index}
+								{...(onLine === undefined || number === undefined
+									? {}
+									: { "data-line": number, "data-side": side, "data-file": fileAt })}
+								className={`${ROW_BOX} ${on ? MARKED_ROW : `border-transparent ${ROW[line.kind]}`}`}
+							>
+								<span className="flex shrink-0">
+									{onLine === undefined || number === undefined ? (
+										<span className={`${NUMBER} ${on ? MARKED_TEXT : NUMBER_TONE}`}>
+											{number ?? ""}
 										</span>
+									) : (
+										<button
+											type="button"
+											aria-label={`${LINE_NAME[line.kind]} ${number}`}
+											aria-pressed={on}
+											onClick={(event) => onLine(number, side, event.shiftKey, fileAt)}
+											className={`${NUMBER} cursor-pointer hover:text-kumo-default ${
+												on ? MARKED_TEXT : NUMBER_TONE
+											}`}
+										>
+											{number}
+										</button>
+									)}
+									<span aria-hidden className={`w-5 shrink-0 ${SIGN_TONE[line.kind]}`}>
+										{SIGN[line.kind]}
 									</span>
-									<code
-										className={`loopback-code pr-4 whitespace-pre ${
-											on ? MARKED_TEXT : CODE_TONE[line.kind]
-										}`}
-									>
-										{line.text === "" ? " " : <Characters words={line.text} />}
-									</code>
-								</div>
-							);
-						})}
-					</Fragment>
-				))}
-			</div>
+								</span>
+								<code
+									className={`loopback-code min-w-0 grow basis-32 pr-4 whitespace-pre-wrap [overflow-wrap:anywhere] ${
+										on ? MARKED_TEXT : CODE_TONE[line.kind]
+									}`}
+								>
+									{line.text === "" ? " " : <Characters words={line.text} />}
+								</code>
+							</div>
+						);
+					})}
+				</Fragment>
+			))}
 		</div>
 	);
 }
@@ -229,8 +208,8 @@ function Caret({ open }: { readonly open: boolean }) {
 }
 
 /**
- * One file's changes: its path and how much changed, then its lines in a box. It folds by its path.
- * A file after the first sits under a rule, as AYI-0's files do.
+ * One file's changes: its path, whole however long, and how much changed, then its lines in a box. It
+ * folds by its path. A file after the first sits under a rule, as AYI-0's files do.
  */
 function FileDiff({
 	file,
@@ -253,27 +232,30 @@ function FileDiff({
 				aria-expanded={open}
 				aria-label={open ? `Fold ${file.path}` : `Unfold ${file.path}`}
 				onClick={() => setOpen((was) => !was)}
-				title={markedText(file.path)}
-				className={`flex w-full min-w-0 items-center gap-2.5 text-left text-kumo-subtle hover:text-kumo-default ${
-					first ? "h-8" : "h-10"
+				className={`flex w-full items-start gap-2.5 text-left text-kumo-subtle hover:text-kumo-default ${
+					first ? "py-1" : "py-2"
 				}`}
 			>
-				<Caret open={open} />
-				<span className="min-w-0 truncate text-[16px] leading-6">
-					{file.from === undefined ? null : (
-						<span>
-							<Characters words={file.from} /> →{" "}
-						</span>
-					)}
-					<span>
-						<Characters words={folder} />
-					</span>
-					<span className="font-semibold text-kumo-default">
-						<Characters words={name} />
-					</span>
+				<span className="flex h-6 shrink-0 items-center">
+					<Caret open={open} />
 				</span>
-				<span className="shrink-0 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
-					{changedOf(file)}
+				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5">
+					<span className="max-w-full text-[16px] leading-6 [overflow-wrap:anywhere]">
+						{file.from === undefined ? null : (
+							<span>
+								<Characters words={file.from} /> →{" "}
+							</span>
+						)}
+						<span>
+							<Characters words={folder} />
+						</span>
+						<span className="font-semibold text-kumo-default">
+							<Characters words={name} />
+						</span>
+					</span>
+					<span className="text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle))">
+						{changedOf(file)}
+					</span>
 				</span>
 			</button>
 			{!open ? null : (
@@ -360,7 +342,7 @@ export function EditLines({ parts }: { readonly parts: ReadonlyArray<EditPart> }
 				return (
 					// Lines never move within an edit: their place is their identity.
 					<Fragment key={at}>
-						<div className={`flex min-h-[30px] items-start ${EDIT_ROW[line.kind]}`}>
+						<div className={`flex min-h-[30px] flex-wrap items-start ${EDIT_ROW[line.kind]}`}>
 							<span
 								aria-hidden
 								className={`w-11 shrink-0 py-1 text-center text-[15px] leading-[22px] ${EDIT_SIGN[line.kind]}`}
@@ -368,7 +350,7 @@ export function EditLines({ parts }: { readonly parts: ReadonlyArray<EditPart> }
 								{SIGN[line.kind]}
 							</span>
 							<Words
-								className={`loopback-code min-w-0 flex-1 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
+								className={`loopback-code min-w-0 grow basis-32 py-1 pr-4 text-[15px] leading-[22px] whitespace-pre-wrap no-underline [overflow-wrap:anywhere] [tab-size:4] ${EDIT_TEXT[line.kind]}`}
 							>
 								{line.text === "" ? " " : <Characters words={line.text} />}
 							</Words>
@@ -412,7 +394,7 @@ export const DiffBlock = memo(function DiffBlock({
 		return (
 			<div className="flex flex-col gap-2">
 				{block.filename === undefined ? null : (
-					<p className="text-[15px] leading-[22px] text-kumo-subtle">
+					<p className="text-[15px] leading-[22px] [overflow-wrap:anywhere] text-kumo-subtle">
 						<Characters words={block.filename} />
 					</p>
 				)}

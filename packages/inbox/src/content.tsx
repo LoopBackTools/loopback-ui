@@ -156,15 +156,6 @@ function NotesUnder({
 }
 
 /**
- * A plan's elements: its fenced code wraps, so every word of a command it hands Claude Code shows
- * inside the box, as Raw's lines do.
- */
-const planComponents: Components = {
-	...markdownComponents,
-	pre: ({ node }) => <PlainCode code={fencedOf(node)} language={fenceLanguage(node)} wrap />,
-};
-
-/**
  * The markdown's elements with what `marking` hangs on them: each passage a comment quotes, with its
  * comments drawn under it (inside it, for a list item or a cell), and the comments no passage holds
  * whole at the block's end. Made once, so each render keeps the same elements, and a comment being
@@ -205,9 +196,8 @@ const passageComponents: Components = {
 	aside: ({ node }) => <NotesUnder keys={notesOf(node)} placed={false} />,
 };
 
-/** Markdown's elements where a review's comments are drawn in it, and a plan's. */
+/** Markdown's elements where comments are drawn in it, a review's and a plan's. */
 const markedComponents: Components = { ...markdownComponents, ...passageComponents };
-const markedPlanComponents: Components = { ...planComponents, ...passageComponents };
 
 /**
  * Which of an action's steps the person has ticked, by each step's number (its list items counted
@@ -691,7 +681,7 @@ const CHECKING = [checking];
  * progress; comments on its words are drawn as on any markdown's. With `plan`, it is a plan's, drawn
  * with `planMarkdown`: an HTML comment in it draws as nothing, the heading its title was taken from
  * is left out, and each link keeps the href its URL transform leaves, exactly as `hiddenLines`
- * measures; its fenced code wraps, so none of it scrolls out of view. With `copyQuotes`, each quote
+ * measures. With `copyQuotes`, each quote
  * is a message to pass on, with Copy, as in an action's steps: anywhere but a plan's. With
  * `diagrams`, a fence naming Mermaid is drawn as a diagram, its source read only behind Source, as an
  * update's diagram is: a question's context, which has no parts to hold one. With `fences`, a plan's
@@ -787,13 +777,9 @@ export function Prose({
 				? marked.length === 0
 					? liveComponents
 					: markedLiveComponents
-				: pipeline !== undefined
-					? marked.length === 0
-						? planComponents
-						: markedPlanComponents
-					: marked.length === 0
-						? markdownComponents
-						: markedComponents;
+				: marked.length === 0
+					? markdownComponents
+					: markedComponents;
 
 		const quoting = (copyQuotes ? QUOTES_COPIED.get(components) : undefined) ?? components;
 		const drawing = diagrams ? drawingDiagrams(quoting) : quoting;
@@ -951,7 +937,7 @@ function CodeBlock({
 	return (
 		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
 			<div className="flex min-h-8 items-center gap-3">
-				<span className="min-w-0 flex-1 truncate">
+				<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
 					{block.filename === undefined ? null : <FileName>{block.filename}</FileName>}
 				</span>
 				<CopyButton text={block.code} />

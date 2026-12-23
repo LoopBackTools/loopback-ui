@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- In the inbox, a line of code or of a diff that is too long for its box wraps inside it, on every
+  screen, in place of running on past the box's edge. A file's name over a diff or over code shows
+  whole too, where it was cut short with "…".
+
 ## [0.14.1] - 2026-12-25
 
 Built on the server line's 0.14.0.

@@ -323,7 +323,7 @@ export function ToolCall({
 				</Part>
 			) : content === undefined ? null : (
 				<Part label="Content" beside={path}>
-					<CodeLines code={content} language={languageOfPath(file)} wrap />
+					<CodeLines code={content} language={languageOfPath(file)} />
 				</Part>
 			)}
 			{path === undefined || edit || content !== undefined ? null : (

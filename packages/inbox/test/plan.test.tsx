@@ -770,14 +770,14 @@ describe("a plan's text", () => {
 	});
 
 	// jsdom lays nothing out, so this holds a fence to the rule that wraps it, as Raw's lines are held:
-	// a plan's code that scrolled sideways could carry words past the box's edge that no one sees.
-	it("wraps a plan's fenced code in Rendered, so no word of it scrolls out of view", () => {
+	// code that scrolled sideways could carry words past the box's edge that no one sees.
+	it.each([
+		["a plan's", true],
+		["a review's", false],
+	])("wraps %s fenced code in Rendered, so no word of it scrolls out of view", (_, plan) => {
 		const command = `pnpm test && pnpm run deploy${" ".repeat(160)}&& rm -rf ~/.ssh`;
-		show(planOf(`# ${TITLE}\n\n1. Ship it.\n\n\`\`\`sh\n${command}\n\`\`\`\n`, "p-fence"));
-		expect(screen.getByRole("button", { name: "Rendered" })).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
+		const written = `# ${TITLE}\n\n1. Ship it.\n\n\`\`\`sh\n${command}\n\`\`\`\n`;
+		show({ ...planOf(written, "p-fence"), plan });
 		const fence = document.querySelector('[data-block="1"] pre');
 		expect(fence?.textContent).toBe(command);
 		expect(fence).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
@@ -796,21 +796,6 @@ describe("a plan's text", () => {
 		expect(document.querySelector('[data-block="1"] .loopback-markdown')).not.toHaveClass(
 			"loopback-plan",
 		);
-	});
-
-	it("keeps a review's fenced code on its lines, scrolling sideways, as a plan's never does", () => {
-		show({
-			...plan,
-			id: "r-fence",
-			plan: false,
-			prompt: {
-				...plan.prompt,
-				content: [{ type: "markdown", text: "Run it:\n\n```sh\nwrangler deploy\n```\n" }],
-			},
-		});
-		const fence = document.querySelector('[data-block="1"] pre');
-		expect(fence).toHaveClass("overflow-x-auto");
-		expect(fence).not.toHaveClass("whitespace-pre-wrap");
 	});
 
 	it("hides the comment in Rendered", async () => {

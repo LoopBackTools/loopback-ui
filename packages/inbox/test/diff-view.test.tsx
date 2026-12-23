@@ -142,7 +142,7 @@ describe("a review's diffs", () => {
 		expect(document.body.textContent).not.toMatch(BIDI);
 	});
 
-	it("names a file whose path holds characters that draw nothing by their code points in its tooltip", () => {
+	it("names a file whose path holds characters that draw nothing by their code points", () => {
 		const path = "src/re\u2067\u2066try.ts";
 		show(
 			review([
@@ -157,8 +157,8 @@ describe("a review's diffs", () => {
 			name: `Fold ${path}`,
 		});
 
-		expect(fold).toHaveAttribute("title", "src/reU+2067U+2066try.ts");
-		expect(fold.getAttribute("title")).not.toMatch(BIDI);
+		expect(fold).toHaveTextContent(/^src\/reU\+2067U\+2066try\.ts/);
+		expect(fold.textContent).not.toMatch(BIDI);
 	});
 
 	it("draws them as their code points in a diff it can't read too, and copies it as it came", async () => {
@@ -168,5 +168,52 @@ describe("a review's diffs", () => {
 		expect(document.body.textContent).not.toMatch(BIDI);
 		await user.click(screen.getByRole("button", { name: "Copy" }));
 		expect(await navigator.clipboard.readText()).toBe(COMMAND);
+	});
+});
+
+const WIDE = `const key = "${"k".repeat(300)}";${" ".repeat(300)}remove(everything);`;
+const DEEP = `src/${"a-long-folder/".repeat(12)}remove.ts`;
+
+describe("a line too long for its box", () => {
+	const blocks: ReadonlyArray<readonly [string, Block]> = [
+		["a diff", { type: "diff", diff: `--- /dev/null\n+++ b/${DEEP}\n@@ -0,0 +1,1 @@\n+${WIDE}\n` }],
+		["a diff that can't be read as one", { type: "diff", diff: WIDE, filename: DEEP }],
+		["code", { type: "code", code: WIDE, filename: DEEP }],
+		["code in markdown", { type: "markdown", text: `\`\`\`ts\n${WIDE}\n\`\`\`` }],
+	];
+
+	it.each(blocks)(
+		"wraps in %s, broken anywhere, and nothing around it scrolls sideways",
+		(_, block) => {
+			const { container } = show(review([block]));
+
+			const lines = [...container.querySelectorAll(".loopback-code")].filter((each) =>
+				each.textContent?.includes("remove(everything);"),
+			);
+
+			expect(lines.length).toBeGreaterThan(0);
+
+			for (const line of lines) {
+				const wrapping = line.closest(".whitespace-pre-wrap");
+				expect(wrapping?.className).toMatch(/overflow-wrap:anywhere|wrap-anywhere/);
+				expect(line.closest(".overflow-x-auto")).toBeNull();
+				expect(line.closest(".whitespace-pre")).toBeNull();
+			}
+		},
+	);
+
+	it.each(blocks.slice(0, 3))("has %s's file name whole over it", (_, block) => {
+		const { container } = show(review([block]));
+
+		const names = [...container.querySelectorAll("p, span")].filter(
+			(each) => each.textContent === DEEP,
+		);
+
+		expect(names.length).toBeGreaterThan(0);
+
+		for (const name of names) {
+			expect(name.closest(".truncate")).toBeNull();
+			expect(name.closest("[class*='overflow-wrap:anywhere']")).not.toBeNull();
+		}
 	});
 });

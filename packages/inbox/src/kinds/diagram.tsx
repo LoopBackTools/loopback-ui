@@ -332,7 +332,7 @@ function Drawing({
 		// Nothing while it is first drawn; its lines once it can't be, or can't be read.
 		return failed === source || (unreadable !== null && unreadable === of) ? (
 			<div className="w-[min(640px,100%)]">
-				<CodeLines code={source} wrap />
+				<CodeLines code={source} />
 			</div>
 		) : null;
 	}
