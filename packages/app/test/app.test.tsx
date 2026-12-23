@@ -531,7 +531,10 @@ describe("the header", () => {
 		await user.click(await screen.findByRole("button", { name: "Account" }));
 		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
 		expect(signOut).toHaveBeenCalledOnce();
-		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
+		// The menu goes on home once the sign-out is through, so the page asks for a sign-in twice: the last one counts.
+		expect(
+			await screen.findByRole("button", { name: "Sign in, then go to /" }),
+		).toBeInTheDocument();
 	});
 
 	it("lets go of every draft kept in this browser when the person signs out", async () => {
@@ -546,7 +549,10 @@ describe("the header", () => {
 		open(options, "/w/acme");
 		await user.click(await screen.findByRole("button", { name: "Account" }));
 		await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-		expect(await screen.findByRole("button", { name: /^Sign in/ })).toBeInTheDocument();
+		// The menu goes on home once the sign-out is through, so the page asks for a sign-in twice: the last one counts.
+		expect(
+			await screen.findByRole("button", { name: "Sign in, then go to /" }),
+		).toBeInTheDocument();
 		expect(Object.keys(localStorage)).toEqual(["loopback.notify"]);
 	});
 
