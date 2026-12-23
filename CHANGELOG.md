@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- The app's `Switch` takes `aria-describedby`, the id of what describes it, as `Action` does, so a screen
+  reader reads that text out with the switch.
+
 ## [0.14.0] - 2026-12-25
 
 Built on the server line's 0.14.0.

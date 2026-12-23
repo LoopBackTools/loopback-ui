@@ -192,6 +192,22 @@ describe("a select and a switch", () => {
 		await userEvent.setup().click(toggle);
 		expect(toggle).toBeChecked();
 	});
+
+	it("is described by what stands beside a switch", () => {
+		render(
+			<>
+				<Switch
+					label="Share questions and answers"
+					checked={false}
+					onChange={() => {}}
+					aria-describedby="sharing"
+				/>
+				<p id="sharing">Off by default.</p>
+			</>,
+		);
+		const toggle = screen.getByRole("switch", { name: "Share questions and answers" });
+		expect(toggle).toHaveAccessibleDescription("Off by default.");
+	});
 });
 
 describe("a section", () => {

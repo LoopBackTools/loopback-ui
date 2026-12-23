@@ -272,11 +272,14 @@ export function Switch({
 	checked,
 	onChange,
 	disabled = false,
+	"aria-describedby": describedBy,
 }: {
 	readonly label: string;
 	readonly checked: boolean;
 	readonly onChange: (checked: boolean) => void;
 	readonly disabled?: boolean;
+	/** The id of what describes the switch, as the line that says what turning it on does. */
+	readonly "aria-describedby"?: string;
 }) {
 	return (
 		<button
@@ -284,6 +287,7 @@ export function Switch({
 			role="switch"
 			aria-checked={checked}
 			aria-label={label}
+			aria-describedby={describedBy}
 			disabled={disabled}
 			onClick={() => onChange(!checked)}
 			className={`flex h-[26px] w-11 shrink-0 items-center rounded-full p-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
