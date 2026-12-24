@@ -37,7 +37,8 @@ moves give way to the wall's line; Subscribe, or `loopbackPlayground.lift()`, li
 comes back with what was written in it.
 
 Its test puts the keyboard's focus on every control here, in a real Chrome, and measures that it can be
-seen. A new ask on the list is measured with the others:
+seen. A new ask on the list is measured with the others; one with a diagram goes into `DRAWINGS` in
+`test/focus.test.ts`, and what a page has in a wide or a narrow window alone into `ALONE`, with its reason:
 
 ```sh
 pnpm --filter @loopbacktools/playground test

@@ -13,14 +13,18 @@ import type { Browser, Clip, Tab } from "../../inbox/test/chrome.ts";
  *
  * Left out, by kind:
  * - what is written in, a field or a text box: its caret shows the place;
- * - in the light theme, what stands on a diagram, which is drawn in the dark theme's colours alone,
- *   but for Save in the editor of a box, which brings its own colours and is measured by itself;
+ * - in the light theme, what stands on a diagram's canvas, drawn in the dark theme's colours alone, but
+ *   for Save in the editor of a box, which brings its own colours and is measured by itself;
  * - a box or an arrow outside the free part of its canvas, under the tools or the dock or beyond the
  *   edge: its ring is there, out of sight with it. A canvas that brings what has the focus into view
  *   takes this line out.
  *
  * What the dock covers is brought out from under it and measured. How many that were, and how many a
  * canvas hid, is printed by page.
+ *
+ * A control that isn't there is not measured and would be missed by nobody. So a page is looked at once
+ * nothing on it is loading, its diagrams are counted (`DRAWINGS`), and what it has in a wide window is
+ * held against what it has in a narrow one: what one of them lacks has its reason in `ALONE`.
  */
 
 /** How far round a control its picture goes, and how deep into it a ring may be, in CSS pixels. */
@@ -47,13 +51,89 @@ type Screen = keyof typeof SCREENS;
 type Theme = "dark" | "light";
 
 /** The pages beside the asks. A phone shows the list, and the workspace's tile over it, on the first alone. */
-const PAGES = ["/w/playground", "/w/playground/settings", "/account", "/w/sharing/groups"];
+const LIST = "/w/playground";
+const PAGES = [LIST, "/w/playground/settings", "/account", "/w/sharing/groups"];
 
 /** A box of a diagram, called as a screen reader calls it: Enter opens its editor. */
 const BOX = "webhooks, Worker, 2 arrows out, 1 in";
 
 /** What says of itself nowhere that it opens something, by the names pressed on the way there. */
 const BEHIND = [["Workspace: Bison Labs", "New workspace"], [BOX]] as const;
+
+/** How many diagrams an ask draws. One that is missing here, or that draws another number, is red. */
+const DRAWINGS = {
+	"d-architecture": 1,
+	"d-architecture-2": 1,
+	"d-branches": 1,
+	"d-outcomes": 1,
+	"d-queue-limit": 1,
+	"d-release": 1,
+	"d-rollout": 1,
+	"d-sequence": 1,
+	"x-diagram": 2,
+};
+
+/**
+ * What a page has in a wide window or a narrow one alone, and why. Beside these, a wide window has the
+ * list next to every page and the first ask next to the list, which are pages of their own in a narrow
+ * one. A reason nothing needs any more is red as well.
+ */
+const ALONE: ReadonlyArray<{
+	readonly on: "wide" | "narrow";
+	readonly pages: RegExp;
+	readonly called: RegExp;
+	readonly why: string;
+}> = [
+	{
+		on: "wide",
+		pages: /./,
+		called: /^(button (Collapse|Expand)|separator Resize) the inbox list$/,
+		why: "the list has a width of its own only beside a page",
+	},
+	{
+		on: "narrow",
+		pages: /./,
+		called: /^button Inbox$/,
+		why: "the way back to the list, which isn't beside the page",
+	},
+	{
+		on: "wide",
+		pages: /\/asks\/[rx]-/,
+		called: /^(button (Side|Inline)|separator Resize the comments|tab Open( \d+)?)$/,
+		why: "comments have a column only where there is room beside what they are on",
+	},
+	{
+		on: "wide",
+		pages: /\/asks\/r-console/,
+		called: /^button (Reply|Resolve|Resolved by .*)$/,
+		why: "a comment in that column, which a narrow window opens as a sheet",
+	},
+	{
+		on: "narrow",
+		pages: /\/asks\/(r-console|d-architecture-2)/,
+		called: /^button \d+ comments?$/,
+		why: "opens that sheet",
+	},
+	{
+		on: "wide",
+		pages: /\/asks\/d-/,
+		called: /^button (Fold|Comment on the (summary|diagram))$/,
+		why: "the card over a diagram is folded in a narrow window",
+	},
+	{
+		on: "wide",
+		pages: /\/asks\/d-architecture-2/,
+		called: /^button (Reply|Resolve|\d+ edits|Comment on the agent's answer)$/,
+		why: "the thread in that card",
+	},
+	{ on: "narrow", pages: /\/asks\/d-/, called: /^button Unfold$/, why: "unfolds that card" },
+	{
+		on: "wide",
+		pages: /\/asks\/d-branches/,
+		called: /^button (Approve|Request changes|Ask back|Dismiss)$/,
+		why: "a diagram drawn from its source alone opens with it, which hides a narrow window's dock",
+	},
+];
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
 let browser: Browser | undefined;
@@ -96,7 +176,10 @@ const size = (screen: Screen) =>
 		Schema.Unknown,
 	);
 
-/** Opens a page of the playground and waits for its controls: the same number of them twice over. */
+/**
+ * Opens a page of the playground and waits for its controls: the same number of them twice over, with
+ * nothing on the page still loading. A run's first diagram comes seconds after the rest of its page.
+ */
 const open = async (path: string, theme: Theme) => {
 	const url = new URL(path, origin);
 	url.searchParams.set("mode", theme);
@@ -107,7 +190,7 @@ const open = async (path: string, theme: Theme) => {
 		await pause(150);
 
 		const count = await tab().evaluate(
-			`document.querySelectorAll("a, button").length`,
+			`document.querySelector("[data-loading]") === null ? document.querySelectorAll("a, button").length : 0`,
 			Schema.Number,
 		);
 
@@ -124,7 +207,12 @@ const open = async (path: string, theme: Theme) => {
 };
 
 const Found = Schema.Array(
-	Schema.Struct({ key: Schema.String, words: Schema.String, drawn: Schema.Boolean }),
+	Schema.Struct({
+		key: Schema.String,
+		words: Schema.String,
+		called: Schema.String,
+		drawn: Schema.Boolean,
+	}),
 );
 
 const Place = Schema.Struct({
@@ -199,6 +287,61 @@ const asks = async () => {
 	);
 };
 
+type Names = ReadonlySet<string>;
+
+const namesOf = (found: typeof Found.Type): Names => new Set(found.map(({ called }) => called));
+
+/** What each page has on a screen, by name. */
+const namesOn = async (screen: Screen, paths: ReadonlyArray<string>) => {
+	await size(screen);
+	const names = new Map<string, Names>();
+
+	for (const path of paths) {
+		await open(path, "dark");
+		names.set(path, namesOf(await tab().evaluate("controls()", Found)));
+	}
+
+	return names;
+};
+
+/** What a page has in one width alone without a reason, and the reasons nothing needed. */
+const compared = (
+	paths: ReadonlyArray<string>,
+	wide: ReadonlyMap<string, Names>,
+	narrow: ReadonlyMap<string, Names>,
+) => {
+	const first = paths.find((path) => path.includes("/asks/")) ?? LIST;
+	const needed = new Set<string>();
+	const alone: Array<string> = [];
+
+	for (const path of paths) {
+		const inWide = wide.get(path) ?? new Set();
+		const inNarrow = narrow.get(path) ?? new Set();
+		const beside = narrow.get(path === LIST ? first : LIST) ?? new Set();
+
+		const lacking = {
+			wide: [...inWide].filter((name) => !inNarrow.has(name) && !beside.has(name)),
+			narrow: [...inNarrow].filter((name) => !inWide.has(name)),
+		};
+
+		for (const on of ["wide", "narrow"] as const) {
+			for (const name of lacking[on]) {
+				const reason = ALONE.find(
+					(each) => each.on === on && each.pages.test(path) && each.called.test(name),
+				);
+
+				if (reason === undefined) {
+					alone.push(`${path}: ${name}, in the ${on} window alone`);
+				} else {
+					needed.add(reason.why);
+				}
+			}
+		}
+	}
+
+	return { alone, unneeded: ALONE.filter(({ why }) => !needed.has(why)) };
+};
+
 describe("the keyboard's focus, on every control of the playground", { timeout: 600_000 }, () => {
 	it.each([
 		["desk", "dark"],
@@ -212,6 +355,8 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 		const unseen: Array<string> = [];
 		/** How many controls were out of sight with the focus on them, by page: under the dock, or off a canvas. */
 		const hidden = new Map<string, number>();
+		const names = new Map<string, Names>();
+		const drawings: Record<string, number> = {};
 
 		const measure = async (found: typeof Found.Type, where: string) => {
 			for (const [nth, { key, words, drawn }] of found.entries()) {
@@ -243,9 +388,19 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 			}
 		};
 
-		for (const path of [...PAGES, ...(await asks())]) {
+		const paths = [...PAGES, ...(await asks())];
+
+		for (const path of paths) {
 			await open(path, theme);
-			await measure(await tab().evaluate("controls()", Found), path);
+			const drawn = await tab().evaluate("drawings()", Schema.Number);
+
+			if (drawn > 0) {
+				drawings[/[^/?]+(?=\?|$)/.exec(path)?.[0] ?? path] = drawn;
+			}
+
+			const onPage = await tab().evaluate("controls()", Found);
+			names.set(path, namesOf(onPage));
+			await measure(onPage, path);
 			const openers = await tab().evaluate("openers()", Schema.Array(Schema.String));
 
 			const ways: Array<ReadonlyArray<string>> = openers.map((opener) => [opener]);
@@ -282,6 +437,12 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 			`Out of sight with the focus, ${screen}, ${theme}: ${JSON.stringify(Object.fromEntries(hidden))}\n`,
 		);
 
+		const others = await namesOn(screen === "desk" ? "phone" : "desk", paths);
+
+		expect(drawings).toEqual(DRAWINGS);
+		expect(
+			screen === "desk" ? compared(paths, names, others) : compared(paths, others, names),
+		).toEqual({ alone: [], unneeded: [] });
 		// Many more than one page's, so pages that didn't load aren't taken for ones with nothing wrong.
 		expect(met.size).toBeGreaterThan(100);
 		// A way in whose name has changed is found nowhere, and what's behind it isn't measured.
@@ -299,12 +460,6 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 	] as const)("is seen on Save in a box's editor, %s, in the %s theme", async (screen, theme) => {
 		await size(screen);
 		await open("/w/playground/asks/d-architecture?owner=person-1", theme);
-		// The first diagram of a run comes after the page: what lays it out is still loading.
-		await expect
-			.poll(() => tab().evaluate(`has(${JSON.stringify(BOX)})`, Schema.Boolean), {
-				timeout: 10_000,
-			})
-			.toBe(true);
 		await tab().evaluate("controls()", Found);
 		const found = await tab().evaluate(`opened(${JSON.stringify([BOX])})`, Found);
 		const save = found.findIndex(({ words }) => words === 'button "Save"');

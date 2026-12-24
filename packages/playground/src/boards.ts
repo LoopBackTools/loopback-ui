@@ -10,6 +10,7 @@ import type {
 	UpdateAsk,
 } from "@loopbacktools/client";
 import {
+	ago,
 	alertAdded,
 	BOARD_1_PLACES,
 	boardOne,
@@ -24,9 +25,6 @@ import {
 	sequenceReview,
 } from "./fixtures.ts";
 import type { Fixtures, RoomScript, SourceEdit } from "./fixtures.ts";
-
-/** A moment `minutes` before the playground opened. */
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 /**
  * The next Thursday at 09:00, a day to a week away: when the ask snoozed on EDG-0 wakes. On the

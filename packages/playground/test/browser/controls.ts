@@ -8,7 +8,9 @@ export interface Found {
 	/** What it is and where: the list beside every ask is one list. */
 	readonly key: string;
 	readonly words: string;
-	/** On a diagram, where only the dark theme's colours are drawn. */
+	/** What it is called in a window of any width, to hold two looks at a page against each other. */
+	readonly called: string;
+	/** On a diagram's canvas, where only the dark theme's colours are drawn. */
 	readonly drawn: boolean;
 }
 
@@ -54,6 +56,8 @@ declare global {
 		openers: () => ReadonlyArray<string>;
 		/** Presses what is called by each name in turn, and finds the controls that came with the last. */
 		opened: (names: ReadonlyArray<string>) => Promise<ReadonlyArray<Found>>;
+		/** How many diagrams the page has drawn. */
+		drawings: () => number;
 		/** Whether the page has a control called by a name. */
 		has: (name: string) => boolean;
 		/** Puts the focus on the nth control, as the keyboard does. Null where it doesn't stay there. */
@@ -114,6 +118,15 @@ window.openers = () =>
 	reached()
 		.filter((each) => each.matches("[aria-haspopup]"))
 		.map(nameOf);
+
+window.drawings = () =>
+	// A stage's parts are boxes and arrows, or one picture. A picture in the text has no stage.
+	[...document.querySelectorAll("[data-staged]")].filter(
+		(stage) => stage.querySelector('[role="group"], [data-drawn]') !== null,
+	).length +
+	[...document.querySelectorAll("[data-drawn]")].filter(
+		(picture) => picture.closest("[data-staged]") === null,
+	).length;
 
 window.has = (name) => reached().some((each) => nameOf(each) === name);
 
@@ -212,6 +225,32 @@ const placeOf = ({ x, y, width, height }: DOMRect): Place => ({ x, y, width, hei
 
 const roleOf = (control: Element) => control.getAttribute("role") ?? control.localName;
 
+/**
+ * A link by where it leads in its workspace: the list folded to a rail has shorter words for it, and two
+ * workspaces list the same asks. Anything else by its words, without the keys a wide window shows beside
+ * them: a shortcut's, and an option's number.
+ */
+const calledOf = (control: Element) => {
+	const leads = control.getAttribute("href");
+
+	if (leads !== null) {
+		return `link ${leads.replace(/^\/w\/[^/]+/, "")}`;
+	}
+
+	if (control.hasAttribute("aria-label")) {
+		return `${roleOf(control)} ${nameOf(control)}`;
+	}
+
+	const bare = document.createElement("div");
+	bare.append(...[...control.childNodes].map((each) => each.cloneNode(true)));
+
+	for (const key of bare.querySelectorAll('kbd, [id$="-number"]')) {
+		key.remove();
+	}
+
+	return `${roleOf(control)} ${bare.textContent.trim()}`;
+};
+
 const find = (control: HTMLElement | SVGElement): Found => {
 	const { x, y, width, height } = control.getBoundingClientRect();
 	const role = roleOf(control);
@@ -221,7 +260,8 @@ const find = (control: HTMLElement | SVGElement): Found => {
 	return {
 		key: [role, words, state, x, y, width, height].join("|"),
 		words: `${role} "${words.slice(0, 40)}"${state}`,
-		drawn: control.closest("[data-diagram], .loopback-canvas") !== null,
+		called: calledOf(control),
+		drawn: control.closest(".loopback-canvas") !== null,
 	};
 };
 

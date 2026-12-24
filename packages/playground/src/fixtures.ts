@@ -99,8 +99,11 @@ export const OWN = own();
 /** Shared with the Design group, its people able to answer it. */
 const DESIGN_ANSWERS: Audience = { workspace: false, groups: ["g-design"], canDecide: true };
 
+/** When the playground opened, read once: asks of the same minute stand in the same order on every load. */
+const OPENED = Date.now();
+
 /** A moment `minutes` before the playground opened. */
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+export const ago = (minutes: number) => new Date(OPENED - minutes * 60_000).toISOString();
 
 const CLIENT = "claude-code 2.0.31";
 
