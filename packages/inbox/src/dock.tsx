@@ -653,7 +653,8 @@ export function SplitButton({
 
 	const half = `inline-flex items-center transition-colors disabled:cursor-not-allowed ${
 		tone === "primary"
-			? // The two halves are cut to one shape, so their ring is inside it, in the words' colour.
+			? // The two halves are cut to one shape, so their ring is inside it, in the words' colour. Each
+				// takes the button's corners on its own side, for the ring to go round with them.
 				"enabled:hover:bg-kumo-brand-hover focus-visible:outline-current focus-visible:-outline-offset-4"
 			: "enabled:hover:bg-(--loopback-row-on,#ffffff17)"
 	}`;
@@ -679,7 +680,7 @@ export function SplitButton({
 			disabled={off}
 			aria-haspopup="dialog"
 			onClick={() => setSheet(true)}
-			className={`${half} shrink-0 gap-1.5 px-3.5`}
+			className={`${half} shrink-0 rounded-r-[inherit] gap-1.5 px-3.5`}
 		>
 			{choiceLabel}
 			{caret}
@@ -690,7 +691,7 @@ export function SplitButton({
 				<button
 					type="button"
 					disabled={off}
-					className={`${half} gap-1.5 px-3 group-data-fit/dock:px-2.5`}
+					className={`${half} rounded-r-[inherit] gap-1.5 px-3 group-data-fit/dock:px-2.5`}
 				>
 					{choiceLabel}
 					{caret}
@@ -750,7 +751,7 @@ export function SplitButton({
 				aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 				data-tone={tone}
 				onClick={onClick}
-				className={`${half} gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
+				className={`${half} rounded-l-[inherit] gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
 					phone
 						? "grow justify-center px-3.5"
 						: "px-3.5 group-data-[fit=bare]/dock:px-2.5 group-data-[fit=compact]/dock:px-3"
