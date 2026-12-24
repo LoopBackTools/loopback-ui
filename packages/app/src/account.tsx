@@ -294,7 +294,7 @@ function You({
 			{said === null ? null : "done" in said ? (
 				<Done>{said.done}</Done>
 			) : (
-				<div className="flex flex-col items-start gap-2">
+				<div className="flex flex-col items-start gap-3.5">
 					<Failed>{refusal(said.refused)}</Failed>
 					{refused?.(said.refused)}
 				</div>
