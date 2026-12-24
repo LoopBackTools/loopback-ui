@@ -1,4 +1,4 @@
-import type { ChangeSet, Text } from "@codemirror/state";
+import type { ChangeSet, Line, Text } from "@codemirror/state";
 import { foldNotes } from "@loopbacktools/client";
 import type { Anchor } from "@loopbacktools/client";
 import type { DiagramAsk } from "../asks.ts";
@@ -363,6 +363,9 @@ const sameKind = (declares: ReadonlyArray<Part>, held: Part): Part | undefined =
 	) ??
 	declares.find((part) => part.kind === held.kind);
 
+/** Where a line's words start, past its indent. */
+const pastIndent = (line: Line): number => line.from + (/^\s*/.exec(line.text)?.[0].length ?? 0);
+
 /** Where a note's lines are in `doc`: its first statement's start, past its indent, and its last line's end. */
 const rangeOf = (
 	doc: Text,
@@ -372,12 +375,45 @@ const rangeOf = (
 		return undefined;
 	}
 
-	const first = doc.line(lines.start);
+	return { from: pastIndent(doc.line(lines.start)), to: doc.line(lines.end).to };
+};
 
-	return {
-		from: first.from + (/^\s*/.exec(first.text)?.[0].length ?? 0),
-		to: doc.line(lines.end).to,
-	};
+/**
+ * Where `change` set down again what it took from `range` of `before`: a row or a task that is moved
+ * is taken out of its place and written, word for word, into another, all in one change. Only its
+ * indent may differ, as in or out of a block. `undefined` where the change wrote those lines nowhere,
+ * only as part of longer ones, or more than once, where nothing says which of them it went to.
+ */
+const setDown = (
+	before: Text,
+	range: { readonly from: number; readonly to: number },
+	change: ChangeSet,
+	after: Text,
+): { readonly from: number; readonly to: number } | undefined => {
+	const words = before.sliceString(range.from, range.to).trimEnd();
+	const places: Array<{ readonly from: number; readonly to: number }> = [];
+
+	if (words === "") {
+		return undefined;
+	}
+
+	change.iterChanges((_fromA, _toA, fromB, toB) => {
+		for (let at = fromB; at < toB; at = after.lineAt(at).to + 1) {
+			const from = pastIndent(after.lineAt(at));
+			const to = from + words.length;
+
+			if (
+				from >= fromB &&
+				to <= toB &&
+				after.sliceString(from, to) === words &&
+				after.sliceString(to, after.lineAt(to).to).trim() === ""
+			) {
+				places.push({ from, to });
+			}
+		}
+	});
+
+	return places.length === 1 ? places[0] : undefined;
 };
 
 /** How long the source rests before a carried note's part is read again: as long as typing waits (spec §4.7). */
@@ -390,10 +426,11 @@ const SETTLE_MS = 300;
  * - **While the tab is open,** each change the working document hears (`changes`: the person's own, a
  *   peer's, an Undo or a Redo) carries a note counted in the source before it, at once: its
  *   statement's start and its last line's end are mapped through the change, and its lines become
- *   the lines they land on. Once the source rests, a note held on a part (an arrow, a row, a task, a
- *   chart's row) has that part read again at its statement's start (`partsAt`), in the source as it
- *   is then, and takes that part and its statement's lines: so a row's number follows a row added
- *   above it, and Undo takes it back.
+ *   the lines they land on. A statement the change moved, taken out and written elsewhere, has its
+ *   note go with it (`setDown`). Once the source rests, a note held on a part (an arrow, a row, a
+ *   task, a chart's row) has that part read again at its statement's start (`partsAt`), in the
+ *   source as it is then, and takes that part and its statement's lines: so a row's number follows a
+ *   row added above it, and Undo takes it back.
  * - **A note counted in a source the tab never had** (kept from an earlier visit, while others edited
  *   on) is found again by its part (`anchorOn`) in the working source.
  * - **A note whose lines or part are gone** (deleted; or, once the room has the working source in
@@ -513,14 +550,19 @@ export const useCarriedNotes = (
 				const from = change.mapPos(range.from, 1);
 				const to = change.mapPos(range.to, -1);
 
-				// Its statement's text all deleted: the lines it was on are gone.
-				if (to <= from) {
+				// Its statement's text all deleted: moved elsewhere, or the lines it was on are gone.
+				const at = to > from ? { from, to } : setDown(before, range, change, after);
+
+				if (at === undefined) {
 					return fallen(note, block);
 				}
 
 				return {
 					...note,
-					on: { block, lines: { start: after.lineAt(from).number, end: after.lineAt(to).number } },
+					on: {
+						block,
+						lines: { start: after.lineAt(at.from).number, end: after.lineAt(at.to).number },
+					},
 					held: { ...held, counted: is },
 				};
 			});

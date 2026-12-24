@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- In the inbox, a comment on a sequence diagram's row or a Gantt chart's task stays on it when somebody
+  moves it. It fell to the whole diagram before.
 - "Connect an agent" shows no steps where it couldn't read how agents sign in: it says why, with Try again.
   It showed the steps for a token before, which don't work where agents sign in with OAuth.
 - On a phone zoomed to 200% or 400% each move of an ask's dock can be read and pressed whole. "Request

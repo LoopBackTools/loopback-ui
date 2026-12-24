@@ -638,9 +638,9 @@ const lineStart = (source: string, line: number): number =>
 		.reduce((at, each) => at + each.length + 1, 0);
 
 /** A drawing edit of the working source, one step of the person's history. */
-const edit = (change: { from: number; to: number; insert: string }) =>
+const edit = (...changes: ReadonlyArray<{ from: number; to: number; insert: string }>) =>
 	act(() => {
-		expect(working?.edit({ changes: [change], says: "changed the diagram" })).toBe("applied");
+		expect(working?.edit({ changes, says: "changed the diagram" })).toBe("applied");
 	});
 
 /** The note on the arrow retrier → DEAD_LETTERS, from its toolbar. */
@@ -788,6 +788,158 @@ describe("a note held on its part as the source changes", () => {
 		).toBeVisible();
 		expect(within(list()).getByText("on the diagram")).toBeVisible();
 	}, 30_000);
+
+	it("keeps a sequence row's note on its row as the row is moved, and as Undo moves it back", async () => {
+		const ask = review("h-row-moved", D2);
+		await opened(ask);
+		await noteOnDeliver("Does the retrier get the event id?");
+
+		fireEvent.keyDown(
+			screen.getByRole("group", { name: "RETRIES to retrier, deliver, 2s → 64s, row 6" }),
+			{ key: "ArrowUp", altKey: true },
+		);
+
+		await waitFor(
+			() => expect(drafted(ask)[0]?.on).toEqual({ block: 1, lines: { start: 10, end: 10 } }),
+			PARSED,
+		);
+		expect(sourceNow().split("\n")[9]?.trim()).toBe("RETRIES->>retrier: deliver, 2s → 64s");
+		expect(
+			await within(list()).findByText("on row 5, RETRIES → retrier", {}, PARSED),
+		).toBeVisible();
+
+		act(() => {
+			expect(working?.undo()).toBe("undone");
+		});
+
+		await waitFor(
+			() => expect(drafted(ask)[0]?.on).toEqual({ block: 1, lines: { start: 11, end: 11 } }),
+			PARSED,
+		);
+		expect(
+			await within(list()).findByText("on row 6, RETRIES → retrier", {}, PARSED),
+		).toBeVisible();
+		expect(drafted(ask)[0]).not.toHaveProperty("fell");
+	}, 30_000);
+
+	it("keeps a task's note on its task as the task is moved into another section", async () => {
+		const chart = [...GANTT.split("\n"), "  section UI", "  Screens :u1, 2026-12-03, 1d"].join(
+			"\n",
+		);
+
+		const ask = review("h-task-moved", chart);
+		await opened(ask);
+
+		const task = () =>
+			screen.findByRole(
+				"group",
+				{ name: "Server and agent text, 3 to 5 December, 2 days" },
+				PARSED,
+			);
+
+		const bar = (await task()).querySelector("[data-bar]");
+
+		if (bar === null) {
+			throw new Error("No bar for Server and agent text.");
+		}
+
+		await userEvent.setup().click(bar);
+		await commentFrom("Task");
+		await write("Two days is tight.");
+		expect(drafted(ask)[0]?.on).toEqual({ block: 1, lines: { start: 6, end: 6 } });
+
+		fireEvent.keyDown(await task(), { key: "ArrowDown", altKey: true });
+
+		await waitFor(
+			() => expect(drafted(ask)[0]?.on).toEqual({ block: 1, lines: { start: 7, end: 7 } }),
+			PARSED,
+		);
+		expect(
+			sourceNow()
+				.split("\n")
+				.slice(5, 7)
+				.map((line) => line.trim()),
+		).toEqual(["section UI", "Server and agent text :s2, after s1, 2d"]);
+		expect(
+			await within(list()).findByText("on the task Server and agent text", {}, PARSED),
+		).toBeVisible();
+	}, 30_000);
+
+	it("keeps it the same when a peer moved the row", async () => {
+		const ask = review("h-peer-moved", D2);
+		await opened(ask);
+		await noteOnDeliver("Does the retrier get the event id?");
+
+		act(() => {
+			working?.admitted("c1", ADA.id);
+			working?.attach(() => {});
+			working?.receive({
+				v: 1,
+				t: "edited",
+				at: { block: 1, version: 1, rev: (working?.rev() ?? 0) + 1 },
+				changes: [
+					{
+						from: lineStart(D2, 6),
+						to: lineStart(D2, 6),
+						insert: "  RETRIES->>retrier: deliver, 2s → 64s\n",
+					},
+					{ from: lineStart(D2, 11), to: lineStart(D2, 12), insert: "" },
+				],
+				says: "moved row 6 to row 1",
+				by: "sam",
+				client: "c2",
+			});
+		});
+
+		await waitFor(
+			() => expect(drafted(ask)[0]?.on).toEqual({ block: 1, lines: { start: 6, end: 6 } }),
+			PARSED,
+		);
+		expect(
+			await within(list()).findByText("on row 1, RETRIES → retrier", {}, PARSED),
+		).toBeVisible();
+	}, 30_000);
+
+	it.each([
+		{
+			what: "its row is deleted while another says the same",
+			id: "h-twin",
+			source: `${D2}\n  RETRIES->>retrier: deliver, 2s → 64s`,
+			put: [],
+		},
+		{
+			what: "its row is deleted and its words are written into a longer one",
+			id: "h-longer",
+			source: D2,
+			put: ["  RETRIES->>retrier: deliver, 2s → 64s, then give up\n"],
+		},
+		{
+			what: "its row is deleted and two that say the same are written",
+			id: "h-two",
+			source: D2,
+			put: ["  RETRIES->>retrier: deliver, 2s → 64s\n", "  RETRIES->>retrier: deliver, 2s → 64s\n"],
+		},
+	])(
+		"lets a note fall when $what",
+		async ({ id, source, put }) => {
+			const ask = review(id, source);
+			await opened(ask);
+			await noteOnDeliver("Does the retrier get the event id?");
+
+			edit(
+				...put.map((insert, nth) => ({
+					from: lineStart(source, 6 + nth),
+					to: lineStart(source, 6 + nth),
+					insert,
+				})),
+				{ from: lineStart(source, 11), to: lineStart(source, 12), insert: "" },
+			);
+
+			await waitFor(() => expect(drafted(ask)[0]?.on).toEqual({ block: 1 }), PARSED);
+			expect(drafted(ask)[0]).toMatchObject({ fell: "lines" });
+		},
+		30_000,
+	);
 
 	it("finds an arrow's note by its arrow in a working source that moved while the tab was closed", async () => {
 		const ask = review("h-loaded", FLOW);
