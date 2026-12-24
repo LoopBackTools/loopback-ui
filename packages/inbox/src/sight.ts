@@ -135,8 +135,23 @@ const BESIDE = `[${ASIDE}], [${OURS}], [${DOCK}], .surface-dock, [data-phone-bar
 /** How often what hasn't been seen is measured, between the scrolls that measure it too. */
 const EVERY = 100;
 
-/** How long after a press what it went to is on screen, a canvas that moves a frame later included. */
+/** How long after the page is where a press took it what it went to is on screen. */
 const ARRIVED = 300;
+
+/** How long a stage has to say that it stands where a press took it, before that counts as not shown. */
+const LATEST = 3000;
+
+/** The keys that scroll a page. Space isn't one here, as after a press it presses the same button again. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+	"ArrowDown",
+	"ArrowLeft",
+	"ArrowRight",
+	"ArrowUp",
+	"End",
+	"Home",
+	"PageDown",
+	"PageUp",
+]);
 
 /** How long after a key is pressed the click it makes comes, Space's as it is let go. */
 const KEY_CLICK = 1000;
@@ -162,14 +177,19 @@ interface Box {
 export interface Stage {
 	/** Where the drawing shows, clear of what floats over it: `null` before the stage is laid out. */
 	readonly room: () => Box | null;
-	/** Fits all of the drawing in its room, as Fit does. */
-	readonly fit: () => void;
+	/**
+	 * Fits all of the drawing in its room, as Fit does. `there` is told once it is drawn that way, and
+	 * where it fitted already, too.
+	 */
+	readonly fit: (there: () => void) => void;
+	/** Calls a Fit off that hasn't come to the drawing yet, and says whether there was one. */
+	readonly stay: () => boolean;
 	/**
 	 * Moves the drawing by so many pixels of the screen, right and down, where it moves by itself, as a
-	 * canvas does, and says whether it does. What scrolls it otherwise is found where the part lies
-	 * (`Under`).
+	 * canvas does, and says whether it does: `there` is told once it is drawn there. What scrolls it
+	 * otherwise is found where the part lies (`Under`).
 	 */
-	readonly move: (right: number, down: number) => boolean;
+	readonly move: (right: number, down: number, there: () => void) => boolean;
 	/**
 	 * Back to the ask, where the diagram is one part of it: the yes given here is to all of the ask,
 	 * which has been seen there or not.
@@ -1109,14 +1129,16 @@ interface Spot {
 
 /** Where a press has taken the page. */
 interface Went {
-	/** Goes there, or there again. */
-	readonly go: () => void;
+	/** Goes there, or there again, and tells `there` once the page is: a stage draws itself there first. */
+	readonly go: (there: () => void) => void;
 	/** Where what it went to stands now, or `null` once that is gone from the page. */
 	readonly now: () => Spot | null;
-	/** Whether it is on a canvas, which moves a frame after it is told to. */
-	readonly onCanvas: boolean;
 	/** Where it stood as the page got there, or `null` while the page is on its way. */
 	stood: Spot | null;
+	/** Whether a stage is on its way there: until it says that it is there, whatever moves is its own. */
+	underWay: boolean;
+	/** Whether to go there once more then, as the dock's line has come to stand over the ask. */
+	anew: boolean;
 	/** Whether the person has moved the page since. */
 	moved: boolean;
 }
@@ -1573,8 +1595,11 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		}
 	};
 
-	/** Goes to what hasn't been seen of a part, unless that is on screen. */
-	const goToPiece = ({ part, field, unseen }: Exclude<Next, { readonly shut: Shut }>) => {
+	/** Goes to what hasn't been seen of a part, unless that is on screen, and tells `there` once it is there. */
+	const goToPiece = (
+		{ part, field, unseen }: Exclude<Next, { readonly shut: Shut }>,
+		there: () => void,
+	) => {
 		const { element, clips } = part;
 		const line = lineIn(element);
 
@@ -1586,12 +1611,10 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			);
 		};
 
-		if (isThere()) {
-			return;
-		}
+		// Or nothing of it is drawn yet that a stage could go to.
+		if (isThere() || (part.drawn && part.loading)) {
+			there();
 
-		// Nothing of it is drawn yet that a stage could go to.
-		if (part.drawn && part.loading) {
 			return;
 		}
 
@@ -1606,6 +1629,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 				});
 			}
 
+			there();
+
 			return;
 		}
 
@@ -1615,14 +1640,16 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		// again, on to each part that is left.
 		if (!fitted) {
 			fitted = true;
-			stage.fit();
+			stage.fit(there);
 
 			return;
 		}
 
 		const room = stageRoom();
 
-		if (room !== null) {
+		if (room === null) {
+			there();
+		} else {
 			const { scrollers, page, stays } = part.under;
 			const shown = shows();
 			const { top, bottom } = freeFor(part, () => shown(staysOver(part, "down")), room);
@@ -1638,8 +1665,9 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			const further = scrollBy(outward, "scrollTop", down);
 
 			// At its own end, what doesn't move by itself goes on with the page it lies in.
-			if (!stage.move(-aside, -further)) {
+			if (!stage.move(-aside, -further, there)) {
 				scrollBy(page.toReversed(), "scrollTop", further);
+				there();
 			}
 		}
 	};
@@ -1679,7 +1707,14 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	 * Looks, once a press has brought the page where it goes, whether that is on screen. Where it isn't,
 	 * `again` goes on to it another way, if there is one.
 	 */
-	const arrive = (of: Next, { then, again }: { then?: () => void; again?: () => void } = {}) => {
+	const arrive = (
+		of: Next,
+		{
+			then,
+			again,
+			within = ARRIVED,
+		}: { then?: () => void; again?: () => void; within?: number } = {},
+	) => {
 		clearTimeout(arriving);
 
 		arriving = setTimeout(() => {
@@ -1703,17 +1738,22 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 				`${kind}NotShown`,
 				"Part of an ask can't be brought on screen, so no yes goes to it.",
 			);
-		}, ARRIVED);
+		}, within);
 	};
 
 	/**
 	 * Whether the person has moved the page since a press took it where it went: what it went to stands
 	 * elsewhere in the window. Asked as something scrolls, as the page's own way there does too, and as
-	 * the browser does to hold the page still where something above gets taller: neither moves it.
+	 * the browser does to hold the page still where something above gets taller: neither moves it. Nor
+	 * does a stage on its way there, however long it takes: only the person's hand tells then (`byHand`).
 	 */
 	const isMoved = (): boolean | null => {
 		if (went === null) {
 			return null;
+		}
+
+		if (went.underWay) {
+			return false;
 		}
 
 		const now = went.now();
@@ -1730,10 +1770,48 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		return went.moved;
 	};
 
-	/** Goes where a press takes the page, and notes where that stands: a canvas's at the next look. */
-	const goThere = (to: Went) => {
-		to.go();
-		to.stood = to.onCanvas ? null : to.now();
+	/** Goes where a press takes the page. Once it is there, notes where that stands, and goes on with `then`. */
+	const goThere = (to: Went, then: () => void = () => {}) => {
+		to.stood = null;
+		to.underWay = true;
+
+		to.go(() => {
+			// Another press has taken the page elsewhere meanwhile, or the person's hand has.
+			if (went !== to || !to.underWay) {
+				return;
+			}
+
+			to.underWay = false;
+
+			if (to.anew) {
+				to.anew = false;
+				goThere(to, then);
+
+				return;
+			}
+
+			to.stood = to.now();
+			then();
+		});
+	};
+
+	/** The person moves the page while a stage is on its way: it is theirs, and the stage stays. */
+	const byHand = () => {
+		if (went?.underWay === true) {
+			went.underWay = false;
+			went.moved = true;
+
+			// The next press fits it then.
+			if (stage?.stay() === true) {
+				fitted = false;
+			}
+		}
+	};
+
+	const byKey = ({ key }: KeyboardEvent) => {
+		if (SCROLL_KEYS.has(key)) {
+			byHand();
+		}
 	};
 
 	const go = () => {
@@ -1748,30 +1826,34 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			const piece = next;
 			const wasFitted = fitted;
 
-			went = {
-				go: () => goToPiece(piece),
+			const to: Went = {
+				go: (there) => goToPiece(piece, there),
 				now: () => (piece.part.element.isConnected ? extentOf(piece.part) : null),
-				onCanvas: piece.part.drawn,
 				stood: null,
+				underWay: false,
+				anew: false,
 				moved: false,
 			};
 
-			goThere(went);
+			const take = (then: () => void) => {
+				goThere(to, then);
 
-			// Fit has nothing to make smaller where a stage shows lines of source: on to them, then.
-			if (fitted === wasFitted) {
-				arrive(piece);
-			} else {
-				arrive(piece, {
-					again: () => {
-						if (went !== null) {
-							goThere(went);
-						}
+				// A stage that never says that it is there, as one whose drawing breaks, holds nothing up.
+				if (to.underWay) {
+					arrive(piece, { within: LATEST });
+				}
+			};
 
-						arrive(piece);
-					},
-				});
-			}
+			went = to;
+
+			take(() => {
+				// Fit has nothing to make smaller where a stage shows lines of source: on to them, then.
+				if (fitted === wasFitted) {
+					arrive(piece);
+				} else {
+					arrive(piece, { again: () => take(() => arrive(piece)) });
+				}
+			});
 
 			return;
 		}
@@ -1780,7 +1862,15 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		const { top } = folds.getBoundingClientRect();
 		const spot = () => (folds.isConnected ? folds.getBoundingClientRect() : null);
 		// What the fold holds comes with its own time: until then nothing says where the page stands.
-		went = { go: () => {}, now: spot, onCanvas: false, stood: null, moved: false };
+		went = {
+			go: (there) => there(),
+			now: spot,
+			stood: null,
+			underWay: false,
+			anew: false,
+			moved: false,
+		};
+
 		folds.click();
 		stale = true;
 		wake();
@@ -1791,10 +1881,14 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			goTo(clips, top, 2 * lineIn(folds));
 
 			went = {
-				go: () => goTo(clips, folds.getBoundingClientRect().top, 2 * lineIn(folds)),
+				go: (there) => {
+					goTo(clips, folds.getBoundingClientRect().top, 2 * lineIn(folds));
+					there();
+				},
 				now: spot,
-				onCanvas: false,
 				stood: spot(),
+				underWay: false,
+				anew: false,
 				moved: false,
 			};
 
@@ -1810,7 +1904,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	const tick = () => {
 		measure();
 
-		if (went !== null && went.stood === null) {
+		if (went !== null && went.stood === null && !went.underWay) {
 			went.stood = went.now();
 		}
 
@@ -1906,6 +2000,9 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	box.addEventListener("error", loaded, true);
 	box.addEventListener("click", folded, true);
 	window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+	window.addEventListener("wheel", byHand, { capture: true, passive: true });
+	window.addEventListener("touchmove", byHand, { capture: true, passive: true });
+	window.addEventListener("keydown", byKey, true);
 	window.addEventListener("resize", resized);
 	document.addEventListener("visibilitychange", loaded);
 
@@ -1956,6 +2053,12 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			return waits ? "loading" : "shown";
 		},
 		onStage: (next) => {
+			// The one that was on its way is gone, and won't say any more that it is there.
+			if (went?.underWay === true) {
+				went.underWay = false;
+				went.stood = went.now();
+			}
+
 			stage = next;
 			fitted = false;
 			stale = true;
@@ -1966,7 +2069,12 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		},
 		onSaid: () => {
 			if (went !== null && !went.moved && went.now() !== null) {
-				goThere(went);
+				// A stage on its way isn't sent elsewhere before it is there.
+				if (went.underWay) {
+					went.anew = true;
+				} else {
+					goThere(went);
+				}
 			}
 		},
 		isMoved,
@@ -1989,6 +2097,9 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			box.removeEventListener("error", loaded, true);
 			box.removeEventListener("click", folded, true);
 			window.removeEventListener("scroll", scrolled, true);
+			window.removeEventListener("wheel", byHand, true);
+			window.removeEventListener("touchmove", byHand, true);
+			window.removeEventListener("keydown", byKey, true);
 			window.removeEventListener("resize", resized);
 			document.removeEventListener("visibilitychange", loaded);
 		},
@@ -2110,8 +2221,9 @@ export const useStage = (stage: Stage): void => {
 	useLayoutEffect(() => {
 		sight.onStage({
 			room: () => now.current.room(),
-			fit: () => now.current.fit(),
-			move: (right, down) => now.current.move(right, down),
+			fit: (there) => now.current.fit(there),
+			stay: () => now.current.stay(),
+			move: (right, down, there) => now.current.move(right, down, there),
 			back: goesBack ? () => now.current.back?.() : undefined,
 		});
 

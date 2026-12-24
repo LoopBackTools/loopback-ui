@@ -230,6 +230,12 @@ const useWorkingState = (working: WorkingDocument | undefined): EditorState | un
 /** The room an open source panel takes beside the rail: 360, and 12 between it and the rail. */
 const SOURCE_ROOM = 360 + 12;
 
+/** How far a Fit has come that a yes asked for (`Stage`), and who is told once it is drawn. */
+interface Fitting {
+	readonly step: "room" | "zoom" | "drawn";
+	readonly there: () => void;
+}
+
 /** The least Fit zooms a drawing to: the rail's lowest level. */
 const LEAST = ZOOM_LEVELS[0];
 
@@ -238,32 +244,41 @@ const UNMEASURED = { width: 0, height: 0 } as const;
 /**
  * The size of the element its ref is on, as laid out, kept as it changes: 0 while it isn't drawn,
  * and until it is laid out, as in jsdom. Whichever element the ref is on now is the one measured: a
- * dock that comes and goes, or a card drawn for a phone after a wide screen.
+ * dock that comes and goes, or a card drawn for a phone after a wide screen. `measure` measures it
+ * now, for who can't wait until the browser tells of its new size.
  */
 const useSize = () => {
 	const [size, setSize] = useState<{ readonly width: number; readonly height: number }>(UNMEASURED);
+	const measured = useRef<HTMLElement | null>(null);
 
-	const ref = useCallback((element: HTMLElement | null) => {
-		if (element === null) {
-			return undefined;
+	const measure = useCallback(() => {
+		if (measured.current !== null) {
+			const { offsetWidth: width, offsetHeight: height } = measured.current;
+			setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
 		}
-
-		const measure = () => {
-			const next = { width: element.offsetWidth, height: element.offsetHeight };
-			setSize((was) => (was.width === next.width && was.height === next.height ? was : next));
-		};
-
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-
-		return () => {
-			observer.disconnect();
-			setSize(UNMEASURED);
-		};
 	}, []);
 
-	return [ref, size] as const;
+	const ref = useCallback(
+		(element: HTMLElement | null) => {
+			if (element === null) {
+				return undefined;
+			}
+
+			measured.current = element;
+			measure();
+			const observer = new ResizeObserver(measure);
+			observer.observe(element);
+
+			return () => {
+				observer.disconnect();
+				measured.current = null;
+				setSize(UNMEASURED);
+			};
+		},
+		[measure],
+	);
+
+	return [ref, size, measure] as const;
 };
 
 const nameOf = (button: Element): string =>
@@ -873,11 +888,11 @@ function Mode({
 	const gantt = family === "gantt";
 	const ganttControls = useRef<GanttControls>(null);
 	const stage = useRef<HTMLDivElement>(null);
-	const [card, cardSize] = useSize();
-	const [docked, dockSize] = useSize();
-	const [railed, railSize] = useSize();
-	const [sheeted, sheetSize] = useSize();
-	const [headed, headSize] = useSize();
+	const [card, cardSize, measureCard] = useSize();
+	const [docked, dockSize, measureDock] = useSize();
+	const [railed, railSize, measureRail] = useSize();
+	const [sheeted, sheetSize, measureSheet] = useSize();
+	const [headed, headSize, measureHead] = useSize();
 	const [paged, page] = usePage();
 	const kept = useKeptFocus(wide);
 	const railBox = useRef<HTMLDivElement | null>(null);
@@ -1092,7 +1107,7 @@ function Mode({
 	};
 
 	// What a yes given over the stage goes to, where not all of the diagram has been on screen (`Sight`).
-	const [fitting, setFitting] = useState(false);
+	const [fitting, setFitting] = useState<Fitting | null>(null);
 	useStage({
 		room: () => {
 			const element = stage.current;
@@ -1110,42 +1125,68 @@ function Mode({
 				left: left + insets.left,
 			};
 		},
-		fit: () => {
+		fit: (there) => {
 			// A phone's card, opened, leaves the drawing little room: it folds first.
 			if (!wide && !rests) {
 				setFolded(true);
 			}
 
-			setFitting(true);
+			setFitting({ step: "room", there });
 		},
-		move: (right, down) => {
-			canvasControls.current?.move(right, down);
+		stay: () => {
+			setFitting(null);
 
-			return canvasControls.current !== null;
+			return fitting !== null && fitting.step !== "drawn";
+		},
+		move: (right, down, there) => {
+			if (canvasControls.current === null) {
+				return false;
+			}
+
+			canvasControls.current.move(right, down);
+			requestAnimationFrame(there);
+
+			return true;
 		},
 		back: onBack === undefined ? undefined : () => onBack(true),
 	});
 
-	// Fits once the card has folded and the room it leaves is measured.
-	const fitNow = useRef(zoomTo);
+	const fitNow = useRef(() => {});
 
 	// No dependency list: it runs after every render, for the room as it is then.
 	useLayoutEffect(() => {
-		fitNow.current = zoomTo;
+		fitNow.current = () => zoomTo("fit");
 	}, undefined);
 
+	// A frame for each step, once the one before it is drawn: the card has folded and the dock says its
+	// line, so the room they leave is measured; the drawing takes its new zoom in that; and it stands
+	// there. No clock says when, as a slow device would still be on its way by then.
 	useEffect(() => {
-		if (!fitting) {
+		if (fitting === null) {
 			return undefined;
 		}
 
-		const timer = setTimeout(() => {
-			setFitting(false);
-			fitNow.current("fit");
-		}, 50);
+		const { step, there } = fitting;
 
-		return () => clearTimeout(timer);
-	}, [fitting]);
+		const frame = requestAnimationFrame(() => {
+			if (step === "room") {
+				measureCard();
+				measureDock();
+				measureRail();
+				measureSheet();
+				measureHead();
+				setFitting({ step: "zoom", there });
+			} else if (step === "zoom") {
+				fitNow.current();
+				setFitting({ step: "drawn", there });
+			} else {
+				setFitting(null);
+				there();
+			}
+		});
+
+		return () => cancelAnimationFrame(frame);
+	}, [fitting, measureCard, measureDock, measureRail, measureSheet, measureHead]);
 
 	// The rail's keys (spec §7.3, §7.8), where a tool key works: the stage or the rail has focus, or
 	// nothing has. Never while a field or the source is typed in. A tool the person can't use now,
