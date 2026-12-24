@@ -176,7 +176,7 @@ const viewport = () =>
 	document.querySelector<HTMLElement>(".react-flow__viewport")?.style.transform;
 
 describe("a stage that moves by itself", () => {
-	it("says that it is there once it is drawn there", async () => {
+	it("stands there at once, and says so", async () => {
 		await open(SOURCES[1][1]);
 		const before = viewport();
 		const said: Array<string | undefined> = [];
@@ -187,7 +187,7 @@ describe("a stage that moves by itself", () => {
 		});
 
 		expect(moves).toBe(true);
-		await waitFor(() => expect(said).toHaveLength(1));
+		expect(said).toHaveLength(1);
 		expect(said[0]).not.toBe(before);
 		await frames();
 		expect(viewport()).toBe(said[0]);

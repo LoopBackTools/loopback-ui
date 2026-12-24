@@ -1751,9 +1751,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	 *
 	 * A screen reader's scroll has none, so in those few frames it can't be told from the stage's own. No
 	 * yes hangs on that, as `ask` reads none of this. What can come of it: the dock's line stays until the
-	 * next scroll; the page goes on to the part once more; and where it scrolls in the one frame a canvas
-	 * is on its way, the dock may say that the part can't be shown here though it can. The next press puts
-	 * that right.
+	 * next scroll, and the page goes on to the part once more.
 	 */
 	const isMoved = (): boolean | null => {
 		if (went === null) {

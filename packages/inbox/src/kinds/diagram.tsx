@@ -1143,8 +1143,9 @@ function Mode({
 				return false;
 			}
 
+			// The canvas stands there at once: it is told its place, and draws nothing anew for it.
 			canvasControls.current.move(right, down);
-			requestAnimationFrame(there);
+			there();
 
 			return true;
 		},
