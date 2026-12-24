@@ -38,7 +38,9 @@ comes back with what was written in it.
 
 Its test puts the keyboard's focus on every control here, in a real Chrome, and measures that it can be
 seen. A new ask on the list is measured with the others; one with a diagram goes into `DRAWINGS` in
-`test/focus.test.ts`, and what a page has in a wide or a narrow window alone into `ALONE`, with its reason:
+`test/focus.test.ts`, and what a page has in a wide or a narrow window alone into `ALONE`, with its
+reason. Whether a menu or a dialog has everything in it is for that menu's own tests: here it is only
+measured, and red if it opens nothing:
 
 ```sh
 pnpm --filter @loopbacktools/playground test
