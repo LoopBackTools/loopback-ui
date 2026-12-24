@@ -90,7 +90,8 @@ beforeAll(async () => {
 	}
 });
 
-beforeEach(() => {
+beforeEach(({ signal }) => {
+	running = signal;
 	posts = [];
 	dockTop = 300;
 	resting = null;
@@ -166,7 +167,9 @@ beforeEach(() => {
 	});
 });
 
-afterEach(() => {
+afterEach(async () => {
+	// A test that ran out of time may still be in a step, which holds back what the next one draws.
+	await Promise.allSettled([step]);
 	cleanup();
 	localStorage.clear();
 	vi.useRealTimers();
@@ -278,24 +281,64 @@ const isOnScreen = (element: Element): boolean => {
 	return height > 0 && bottom > 0 && top < 400;
 };
 
-/** Lets time pass, a look at a time, and the browser tell before each what is on screen. */
-const wait = (ms: number) =>
-	act(async () => {
-		let left = ms;
+/** The test that runs now, and the last step it took. */
+let running: AbortSignal;
+let step: Promise<void> = Promise.resolve();
 
-		do {
+/**
+ * Takes one step in an `act` of its own, and ends the test there if it has run out of time. React draws
+ * nothing while an `act` is open, so one that went on would leave the tests after it without a page.
+ */
+const take = async (pass: () => Promise<void> | void) => {
+	const own = running;
+
+	step = (async () => {
+		await act(async () => {
+			await pass();
+		});
+	})();
+
+	await step;
+	own.throwIfAborted();
+};
+
+/** Lets time pass, a look at a time, and the browser tell before each what is on screen. */
+const wait = async (ms: number) => {
+	let left = ms;
+
+	do {
+		const next = Math.min(left, 100);
+
+		await take(async () => {
 			browser.tell(isOnScreen);
-			const step = Math.min(left, 100);
-			await vi.advanceTimersByTimeAsync(step);
-			left -= step;
-		} while (left > 0);
-	});
+			await vi.advanceTimersByTimeAsync(next);
+		});
+
+		left -= next;
+	} while (left > 0);
+};
+
+/**
+ * Stays where the page is, with nothing due but the page's own looks. All of them come, but only once a
+ * second is anything else let in between: the clock pauses for that, and on a busy machine hundreds of
+ * pauses take longer than a test may.
+ */
+const stay = async (ms: number) => {
+	for (let left = ms; left > 0; left -= 1000) {
+		await take(() => {
+			browser.tell(isOnScreen);
+			vi.advanceTimersByTime(Math.min(left, 1000));
+		});
+	}
+};
 
 /** Waits for what Mermaid draws: it works in the machine's time, which the clocks here don't move. */
 const drawn = async (isDrawn: () => boolean) => {
 	while (!isDrawn()) {
 		await wait(10);
-		await act(async () => await setImmediately());
+		await take(async () => {
+			await setImmediately();
+		});
 	}
 };
 
@@ -344,7 +387,7 @@ const scrollTo = async (top: number) => {
 const readAll = async () => {
 	for (let top = 0; top <= roomIn(main()) + 100; top += 100) {
 		await scrollTo(top);
-		await wait(700);
+		await stay(700);
 	}
 };
 
@@ -889,7 +932,7 @@ describe("what counts as seen", () => {
 			...twoFiles,
 			prompt: { title: "A picture", content: [{ type: "image", uploadId: "u" }] },
 		});
-		await wait(60_000);
+		await stay(60_000);
 		await press(yes);
 		expect(screen.getByRole("alert")).toHaveTextContent(
 			"Not sent yet. This part is still loading.",
