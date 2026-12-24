@@ -155,6 +155,7 @@
 	--loopback-number-edge: #8a8a8a;
 	--loopback-button: #ffffff;
 	--loopback-button-edge: #8a8a8a;
+	--loopback-held-edge: #8a8a8a;
 	--loopback-danger: #c0362c;
 	--loopback-danger-text: #ffffff;
 	--loopback-choice-on: #f1f1ef;
@@ -305,6 +306,7 @@
 	--loopback-number-edge: #ffffff40;
 	--loopback-button: #ffffff0d;
 	--loopback-button-edge: #ffffff33;
+	--loopback-held-edge: #ffffff73;
 	--loopback-danger: #ff6b5e;
 	--loopback-danger-text: #0a0a0a;
 	--loopback-choice-on: #ffffff12;

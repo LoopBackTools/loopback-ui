@@ -143,8 +143,9 @@ const useInSight = (
 const LEFT: Record<Waits, string> = {
 	Diagram: "There's more to see in the diagram.",
 	Table: "There's more to see in the table.",
-	Picture: "There's a picture left to see.",
+	Picture: "There's a picture you haven't seen yet.",
 	Text: "There's more to read.",
+	Covered: "Some words in the diagram are covered.",
 	Ask: "There's more to see in the request.",
 	loading: "Part of this is still loading.",
 };
@@ -153,29 +154,35 @@ const LEFT: Record<Waits, string> = {
 export interface Held {
 	readonly id: string;
 	readonly says: string;
+	/** Shows a drawing as its text, where something the person has moved lies on a word of it. */
+	readonly asText: (() => void) | undefined;
 }
 
 /**
  * What a dock with a yes says while that would wait for something of the ask that hasn't been on screen
  * (`Sight`): given to the dock and, by its id, to the button. The button still takes a press, which goes
- * to what is left.
+ * to what is left. `asText` shows a diagram on its stage as its text: a way to read what is covered with
+ * the keys alone, or a screen reader.
  */
-export const useHeld = (): Held | null => {
+export const useHeld = (asText?: () => void): Held | null => {
 	const id = useId();
 	const waits = useWaits();
 
-	return waits === null ? null : { id, says: LEFT[waits] };
+	return waits === null
+		? null
+		: { id, says: LEFT[waits], asText: waits === "Covered" ? asText : undefined };
 };
 
 /**
  * How a yes that waits is drawn: not filled, its edge inside it, so it is as large as the one it turns
- * into and no move shifts.
+ * into and no move shifts. The edge is all there is to see of it as a button, so it has at least 3 to 1
+ * to both of its sides, more than the other moves' edges have on a dark dock.
  */
 const HELD =
-	"bg-(--loopback-button,#ffffff0d) font-semibold text-kumo-default shadow-[inset_0_0_0_1px_var(--loopback-button-edge,#ffffff33)]";
+	"bg-(--loopback-button,#ffffff0d) font-semibold text-kumo-default shadow-[inset_0_0_0_1px_var(--loopback-held-edge,#ffffff73)]";
 
 /** What the dock says went wrong, or why a yes hasn't gone: on screen wherever the page is (`useInSight`). */
-function Said({ error }: { readonly error: Failure }) {
+function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRestBelow: boolean }) {
 	const place = useRef<HTMLDivElement | null>(null);
 	const line = useRef<HTMLDivElement | null>(null);
 	useInSight(place, line);
@@ -207,7 +214,8 @@ function Said({ error }: { readonly error: Failure }) {
 						icon={<span className="flex h-[1.375em] items-center">{look.icon}</span>}
 					>
 						<p className="leading-snug font-medium">
-							{error.title} <span className="max-[10rem]:sr-only">{error.rest}</span>
+							{error.title}{" "}
+							<span className={isRestBelow ? "sr-only" : "max-[10rem]:sr-only"}>{error.rest}</span>
 						</p>
 					</Banner>
 				)}
@@ -216,8 +224,15 @@ function Said({ error }: { readonly error: Failure }) {
 	);
 }
 
-function SendError({ error }: { readonly error: Failure | null }) {
-	return error === null ? null : <Said key={error.at} error={error} />;
+/** `isRestBelow` is whether the dock's next line says the rest of it on screen as well. */
+function SendError({
+	error,
+	isRestBelow = false,
+}: {
+	readonly error: Failure | null;
+	readonly isRestBelow?: boolean;
+}) {
+	return error === null ? null : <Said key={error.at} error={error} isRestBelow={isRestBelow} />;
 }
 
 /** Whether this keyboard has a ⌘ key: a Mac's, an iPad's. */
@@ -1143,11 +1158,24 @@ function MovesDock({
 	const isFree = beside === undefined || beside === null;
 
 	// Beside the moves where nothing else is, so the dock is as high with it as without; and to a screen
-	// reader alone while the line on a press says it.
+	// reader alone while the line on a press says it, but for one with a button in it.
 	const waits =
 		held === null ? null : (
-			<p id={held.id} className={error === null ? "" : "sr-only"}>
+			<p id={held.id} className={error === null || held.asText !== undefined ? "" : "sr-only"}>
 				{held.says}
+				{held.asText === undefined ? null : (
+					<>
+						{" Move them apart, or "}
+						<button
+							type="button"
+							onClick={held.asText}
+							className="cursor-pointer font-semibold text-kumo-default underline underline-offset-2"
+						>
+							show it as text
+						</button>
+						.
+					</>
+				)}
 			</p>
 		);
 
@@ -1155,7 +1183,10 @@ function MovesDock({
 
 	return (
 		<div ref={dock} className={SURFACE}>
-			<SendError error={error} />
+			<SendError
+				error={error}
+				isRestBelow={held?.asText !== undefined && error?.rest === held.says}
+			/>
 			{field}
 			{isFree || waits === null ? null : <Hint>{waits}</Hint>}
 			{/* The same elements on a phone, so a move keeps focus as one is turned. */}

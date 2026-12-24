@@ -258,16 +258,19 @@ export type Asked = "yes" | "shown" | "loading" | "held";
 /** What a part of an ask is, as the person and an error report are told of one that can't be shown. */
 export type PartKind = "Table" | "Picture" | "Diagram" | "Text";
 
+/** What a press for yes can't bring on screen: a part, or what lies on a word of a drawing, `Covered`. */
+export type Unshown = PartKind | "Covered";
+
 /**
  * What a yes still waits for: the first part that hasn't all been on screen, one that is still to come,
  * or, on the stage of a diagram that is one part of the ask, something else in the ask.
  */
-export type Waits = PartKind | "Ask" | "loading";
+export type Waits = Unshown | "Ask" | "loading";
 
 /** What has been on screen of the ask that is open: the one place every yes asks (`useSend`). */
 export interface Sight {
 	/** `unshown` is told where the press then can't bring on screen what hadn't been seen. */
-	readonly ask: (unshown: (kind: PartKind) => void) => Asked;
+	readonly ask: (unshown: (kind: Unshown) => void) => Asked;
 	/** What a yes waits for now: `null` where it would go. */
 	readonly waits: () => Waits | null;
 	/** Tells `tell` each time that changes, until what it gives back is called. */
@@ -1234,11 +1237,13 @@ export const watchSight = (
 	let whole: number | null = null;
 	let waits: Waits | null = null;
 	// Tells the person of what the last press couldn't bring on screen.
-	let unshown: (kind: PartKind) => void = untold;
+	let unshown: (kind: Unshown) => void = untold;
 	// What stood on screen at the last look, by its key.
 	let stood = new Set<string>();
 	// What of the drawing on the stage is covered, at this look: all of it is gone through at once.
 	const coveredNow = new Map<string | null, ReadonlySet<Element>>();
+	// The fields that stood long enough to have been seen, but for something of their own drawing on them.
+	const lainOn = new Set<string>();
 	// What the browser is asked to tell of, and what of it is on screen as it last told.
 	const asked = new Set<Element>();
 	const onScreen = new Set<Element>();
@@ -1503,7 +1508,15 @@ export const watchSight = (
 			const shown = lookedWith(nothing ? null : visibleOf(rect, field, room));
 			// All of the drawing is gone through for this, so only for what would count as seen otherwise:
 			// what is covered stands anew from then, and is asked for again once it has for long enough.
-			const looked = shown.whole !== null && isCovered(part) ? lookedWith(null) : shown;
+			const isLainOn = shown.whole !== null && isCovered(part);
+			const looked = isLainOn ? lookedWith(null) : shown;
+
+			if (isLainOn && isCovered(part, OVER_IT)) {
+				lainOn.add(field.key);
+			} else if (shown.whole !== null) {
+				lainOn.delete(field.key);
+			}
+
 			keep(field.key, looked);
 
 			if (looked.whole === null) {
@@ -1538,7 +1551,15 @@ export const watchSight = (
 		}
 
 		// A fold is shut on lines, whatever they are.
-		return next.shut !== null ? "Text" : next.part.loading ? "loading" : kindOf(next.part);
+		if (next.shut !== null) {
+			return "Text";
+		}
+
+		if (next.part.loading) {
+			return "loading";
+		}
+
+		return lainOn.has(next.field.key) ? "Covered" : kindOf(next.part);
 	};
 
 	const measure = () => {
@@ -1816,6 +1837,13 @@ export const watchSight = (
 
 	/** Says that what a press went to can't be brought on screen. */
 	const cantShow = (of: Next) => {
+		// Only a drawing the person has changed is left with such a word, so it is no fault to report.
+		if (of.shut === null && isCovered(of.part, OVER_IT)) {
+			unshown("Covered");
+
+			return;
+		}
+
 		const kind = of.shut === null ? kindOf(of.part) : "Text";
 		unshown(kind);
 

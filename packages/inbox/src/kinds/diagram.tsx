@@ -432,6 +432,7 @@ function Drawing({
 	zoom,
 	faded,
 	unlaid = false,
+	asText,
 	onDrawn,
 }: {
 	readonly source: string;
@@ -441,6 +442,8 @@ function Drawing({
 	readonly faded: boolean;
 	/** Whether its family's own view couldn't lay it out: its lines show, and nothing is drawn. */
 	readonly unlaid?: boolean;
+	/** What stands over its lines where the person has them in place of the drawing. */
+	readonly asText?: ReactNode;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
 }) {
 	const [last, setLast] = useState<{ readonly of: string; readonly svg: SVGSVGElement } | null>(
@@ -516,7 +519,7 @@ function Drawing({
 			<div {...{ [LOADING]: "" }} />
 		) : (
 			<div className="flex w-[min(640px,100%)] flex-col gap-2.5">
-				<Undrawn why={why} />
+				{asText ?? <Undrawn why={why} />}
 				<CodeLines code={source} />
 			</div>
 		);
@@ -547,6 +550,7 @@ function Stage({
 	zoom,
 	faded,
 	unlaid,
+	asText,
 	insets,
 	stage,
 	onDrawn,
@@ -559,6 +563,8 @@ function Stage({
 	readonly zoom: number;
 	readonly faded: boolean;
 	readonly unlaid: boolean;
+	/** What stands over its lines where the person has them in place of the drawing (`AsText`). */
+	readonly asText: ReactNode | undefined;
 	readonly insets: Insets;
 	readonly stage: RefObject<HTMLDivElement | null>;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
@@ -602,6 +608,10 @@ function Stage({
 	return (
 		<div
 			ref={stage}
+			// The keys scroll what has the focus, and nothing in the lines takes it.
+			{...(asText === undefined
+				? {}
+				: { role: "region", "aria-label": "The diagram as text", tabIndex: 0 })}
 			onPointerDown={down}
 			onPointerMove={move}
 			onPointerUp={up}
@@ -625,9 +635,29 @@ function Stage({
 					zoom={zoom}
 					faded={faded}
 					unlaid={unlaid}
+					asText={asText}
 					onDrawn={onDrawn}
 				/>
 			</div>
+		</div>
+	);
+}
+
+/** What stands over a diagram's lines where the person has them in place of its drawing, and the way back. */
+function AsText({ onDrawing }: { readonly onDrawing: () => void }) {
+	return (
+		<div
+			{...{ [OURS]: "" }}
+			className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-[5px] text-[15px] leading-[22px] text-kumo-subtle"
+		>
+			<p>This is the diagram as text.</p>
+			<button
+				type="button"
+				onClick={onDrawing}
+				className="cursor-pointer font-semibold text-kumo-default underline underline-offset-2"
+			>
+				Show the drawing
+			</button>
 		</div>
 	);
 }
@@ -828,7 +858,10 @@ function Mode({
 
 	const unlaid = without === typing;
 	const drawnOn = useRef<HTMLDivElement>(null);
-	const family = unlaid ? "source" : typed?.family;
+	// Whether the person has its text in place of the drawing, as something they moved lies on a word.
+	const [asText, setAsText] = useState(false);
+	const drawnAs = unlaid ? "source" : typed?.family;
+	const family = asText ? "source" : drawnAs;
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
@@ -836,7 +869,7 @@ function Mode({
 	// to move what lies on a word, and no yes goes until it is off it (`Sight`).
 	useUncovered(
 		drawnOn,
-		unlaid || (settled?.good ?? source) !== typing ? undefined : typing,
+		unlaid || asText || (settled?.good ?? source) !== typing ? undefined : typing,
 		onUnlaid,
 	);
 	// A plan's fences take no comments in diagram mode: a comment names a block, and a fence is one
@@ -878,8 +911,25 @@ function Mode({
 
 	// Open at first where the source is the only editor: a type only it edits, or one that won't parse.
 	const [sourceOpen, toggleSource] = useSourceOpen(
-		family === undefined ? undefined : family === "source",
+		drawnAs === undefined ? undefined : drawnAs === "source",
 	);
+
+	const showAsText = () => {
+		setTool("select");
+		setAsText(true);
+	};
+
+	// The button that was pressed has gone with what it was in: on to the lines, for the keys to scroll.
+	useEffect(() => {
+		if (asText) {
+			stage.current?.focus();
+		}
+	}, [asText]);
+
+	const showDrawing = () => {
+		setAsText(false);
+		railBox.current?.querySelector<HTMLElement>('[aria-label="Source"]')?.focus();
+	};
 
 	// What is selected, on the drawing or by the caret in a statement.
 	const [selected, setSelected] = useState<ReadonlyArray<Part>>([]);
@@ -1073,6 +1123,7 @@ function Mode({
 				onReplied={onReplied}
 				{...notes.dock}
 				placeholder={`Tell ${agentOf(ask, me)} what to change`}
+				asText={showAsText}
 			/>
 		) : (
 			(waitingDock ?? null)
@@ -1548,13 +1599,15 @@ function Mode({
 			/>
 		) : (
 			<Stage
-				source={settled?.good ?? source}
+				// Its text is what a yes takes along, whether or not it can be drawn.
+				source={asText ? source : (settled?.good ?? source)}
 				caption={block.caption}
 				family={family}
 				tool={tool}
 				zoom={zoom}
 				faded={faded}
-				unlaid={unlaid}
+				unlaid={unlaid || asText}
+				asText={asText ? <AsText onDrawing={showDrawing} /> : undefined}
 				insets={insets}
 				stage={stage}
 				onDrawn={onDrawn}

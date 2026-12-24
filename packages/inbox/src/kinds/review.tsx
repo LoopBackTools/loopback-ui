@@ -194,7 +194,13 @@ export const useVerdicts = (
  * Its box says what it is for (`placeholder`): diagram mode's says "Tell Claude Code what to change",
  * as d1 to d4 draw it; a review's, "Add a comment, or ask a question back".
  */
-export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: string }) {
+export function ReviewDock(
+	props: VerdictDockProps & {
+		readonly placeholder?: string;
+		/** Shows a diagram on its stage as its text (`useHeld`). */
+		readonly asText?: () => void;
+	},
+) {
 	const { draft, mode } = props;
 	const box = useRef<HTMLTextAreaElement | null>(null);
 	const verdicts = useVerdicts(props, { box });
@@ -232,7 +238,7 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 		busy || held,
 	);
 
-	const waits = useHeld();
+	const waits = useHeld(props.asText);
 	// A reply too large to go says that of its moves, and nothing else.
 	const waiting = decide && !held ? waits : null;
 

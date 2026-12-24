@@ -10,7 +10,7 @@ import type { Failure } from "./dock.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
-import type { PartKind } from "./sight.ts";
+import type { PartKind, Unshown } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
@@ -195,6 +195,16 @@ const NOT_SEEN = {
 /** The same, where what hadn't been seen is still to come. */
 const STILL_LOADING = { title: "Not sent yet. This part is still loading.", quiet: true };
 
+/**
+ * The same, where something lies on a word of a drawing the person has changed. The dock's own line says
+ * what they can do (`useHeld`).
+ */
+const COVERED = {
+	title: "Not sent yet.",
+	rest: "Some words in the diagram are covered.",
+	quiet: true,
+};
+
 const UNSHOWN: Record<PartKind, string> = {
 	Table: "A table",
 	Picture: "A picture",
@@ -206,13 +216,16 @@ const UNSHOWN: Record<PartKind, string> = {
  * What a yes says that can't be given, as part of the ask can't be brought on screen: what it is, and
  * what the person can still do: to ask for it another way, only where they may ask back.
  */
-const notShown = (kind: PartKind, askBack: boolean): Failure => ({
-	title: `Not sent. ${UNSHOWN[kind]} in this request can't be shown here.`,
-	description: askBack
-		? "You can still say no, or ask the agent to send it another way."
-		: "You can still say no.",
-	quiet: true,
-});
+const notShown = (kind: Unshown, askBack: boolean): Failure =>
+	kind === "Covered"
+		? COVERED
+		: {
+				title: `Not sent. ${UNSHOWN[kind]} in this request can't be shown here.`,
+				description: askBack
+					? "You can still say no, or ask the agent to send it another way."
+					: "You can still say no.",
+				quiet: true,
+			};
 
 /**
  * What the dock says went wrong: why the last reply didn't go, or why the last move the person made

@@ -12,7 +12,7 @@ import {
 	STAGED,
 	watchSight,
 } from "../src/sight.ts";
-import type { PartKind } from "../src/sight.ts";
+import type { PartKind, Unshown } from "../src/sight.ts";
 import { watching } from "./watching.ts";
 
 /*
@@ -88,7 +88,7 @@ const scrolls = (box: Element) => {
 };
 
 let ask: ReturnType<typeof watchSight>;
-let unshown: Array<PartKind> = [];
+let unshown: Array<Unshown> = [];
 let reports: Array<string> = [];
 let sighted = nothingSeen("1");
 
@@ -1053,7 +1053,7 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		expect(pressNow()).toBe("yes");
 	});
 
-	it("isn't seen, however long it stands there, and the person is told that it can't be shown", async () => {
+	it("isn't seen, however long it stands there, and the person is told that it is covered", async () => {
 		await drawStaged(`${AMOUNT}<div style="${FILLED}" data-at="90 10 50 40"></div>`);
 		await wait(5000);
 
@@ -1061,9 +1061,36 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 			expect(await press()).toBe("shown");
 		}
 
-		expect(new Set(unshown)).toEqual(new Set(["Diagram"]));
-		expect(reports).toHaveLength(1);
-		expect(reports[0]).toMatch(/^DiagramNotShown: /);
+		expect(new Set(unshown)).toEqual(new Set(["Covered"]));
+		// Only the person's own change leaves one like that on the stage.
+		expect(reports).toEqual([]);
+	});
+
+	it("is what the yes says it waits for, until that is off it", async () => {
+		await drawStaged(`${AMOUNT}<div id="box" style="${FILLED}" data-at="90 10 50 40"></div>`);
+		await wait(2000);
+		expect(ask.waits()).toBe("Covered");
+		find("box").setAttribute("data-at", "110 10 50 40");
+		await wait(2000);
+		expect(ask.waits()).toBeNull();
+	});
+
+	it("isn't called covered under the inbox's own, which goes again", async () => {
+		await drawStaged(`${AMOUNT}<div ${OURS}="" style="${FILLED}" data-at="0 10 150 40">Edit</div>`);
+		await wait(2000);
+		expect(ask.waits()).toBe("Diagram");
+	});
+
+	it("isn't called covered any more once that is off it and only the inbox's own is over it", async () => {
+		await drawStaged(
+			`${AMOUNT}<div id="box" style="${FILLED}" data-at="90 10 50 40"></div><div id="tools" ${OURS}="" style="${FILLED}" data-at="0 60 150 40">Edit</div>`,
+		);
+		await wait(2000);
+		expect(ask.waits()).toBe("Covered");
+		find("box").setAttribute("data-at", "110 10 50 40");
+		find("tools").setAttribute("data-at", "0 10 150 40");
+		await wait(2000);
+		expect(ask.waits()).toBe("Diagram");
 	});
 
 	it("isn't seen where that is another word, and neither is that", async () => {
@@ -1071,7 +1098,7 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		await wait(5000);
 		expect(await press()).toBe("shown");
 		expect(await press()).toBe("shown");
-		expect(unshown).toContain("Diagram");
+		expect(unshown).toContain("Covered");
 	});
 
 	it.each([
