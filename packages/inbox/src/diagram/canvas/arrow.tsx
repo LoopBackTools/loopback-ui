@@ -1,9 +1,11 @@
-import { EdgeLabelRenderer, getBezierPath, Position } from "@xyflow/react";
+import { EdgeLabelRenderer } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
 import { Characters } from "../../unseen.tsx";
 import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
 import { ARROW_GREY, LAYERS } from "./flow.ts";
+import { LABEL } from "./label.ts";
+import { curveOf } from "./lines.ts";
 import { ArrowPins, PartChrome, useEditing } from "./toolbar.tsx";
 
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
@@ -16,20 +18,14 @@ const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
 const ADDED_WIDTH = 1.75;
 const DOTTED = "6 4";
 
-/**
- * A line's end moved `by` pixels along the side it meets: down a left or right side, across a top
- * or bottom one. Two lines between one pair are drawn apart so (design §5).
- */
-const along = (x: number, y: number, side: Position, by: number): { x: number; y: number } =>
-	side === Position.Left || side === Position.Right ? { x, y: y + by } : { x: x + by, y };
-
 /** How far from its line a pointer still takes an arrow. */
 const REACH = 20;
 
 /**
  * An arrow (spec §7.9): a bezier from side to side, `#6B6B75` at 1.5px, dashed 6/4 where Mermaid's
  * stroke is dotted and 2.5px where it is thick, white once selected or focused, its heads closed. Its label sits
- * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge. One added is drawn at
+ * in a pill at its middle, or beside that where a box or another label is there (`Placed.labels`):
+ * 14px, 24 high, a long one over more lines, on `#0B0B0D` with a hairline edge. One added is drawn at
  * 1.75px in the colour of who added it, the person's white or another person's tone; a changed
  * label's edge is in the colour of who changed it. Its toolbar and editor float over and under its
  * label.
@@ -47,23 +43,18 @@ export function ArrowView({
 	markerStart,
 	markerEnd,
 }: EdgeProps<ArrowEdge>) {
-	const spread = data?.spread ?? 0;
-	const source = along(sourceX, sourceY, sourcePosition, spread);
-	const target = along(targetX, targetY, targetPosition, spread);
-
-	const [path, labelX, labelY] = getBezierPath({
-		sourceX: source.x,
-		sourceY: source.y,
-		sourcePosition,
-		targetX: target.x,
-		targetY: target.y,
-		targetPosition,
-	});
+	const { path, middle } = curveOf(
+		{ x: sourceX, y: sourceY, side: sourcePosition },
+		{ x: targetX, y: targetY, side: targetPosition },
+		data?.spread ?? 0,
+	);
 
 	const stroke = data?.stroke ?? "normal";
 	const label = data?.label;
 	// A short arrow's label covers its line, so the ring a focused box has goes on the label.
 	const ringed = useEditing().ringed === id;
+	// While a box is dragged, the label goes along with its line's middle, as far off it as it was placed.
+	const at = { x: middle.x + (label?.off.x ?? 0), y: middle.y + (label?.off.y ?? 0) };
 	const mark = data?.mark;
 	const added = mark?.how === "added";
 	const marked = mark === undefined ? undefined : colorOf(mark.who);
@@ -98,24 +89,22 @@ export function ArrowView({
 			<EdgeLabelRenderer>
 				{label === undefined ? null : (
 					<span
-						className={`absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body) ${
+						className={`absolute top-0 left-0 bg-[#0B0B0D] text-(--loopback-body) ${LABEL} ${
 							ringed ? "outline-2 outline-offset-3 outline-(--loopback-avatar-me,#f5f5f5)" : ""
 						}`}
 						style={{
-							transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+							transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)`,
 							zIndex: LAYERS.label,
 							borderColor: marked ?? "#FFFFFF1F",
 						}}
 					>
-						<Characters words={label} />
+						<Characters words={label.words} />
 						{data === undefined ? null : <ArrowPins part={data.part} />}
 					</span>
 				)}
-				{data === undefined || label !== undefined ? null : (
-					<ArrowPins part={data.part} at={{ x: labelX, y: labelY }} />
-				)}
+				{data === undefined || label !== undefined ? null : <ArrowPins part={data.part} at={at} />}
 				{data === undefined ? null : (
-					<PartChrome id={id} part={data.part} arrow={{ x: labelX, y: labelY }} />
+					<PartChrome id={id} part={data.part} arrow={{ ...at, high: label?.size.height ?? 0 }} />
 				)}
 			</EdgeLabelRenderer>
 		</>

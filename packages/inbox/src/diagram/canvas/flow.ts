@@ -3,7 +3,6 @@ import { MarkerType, Position } from "@xyflow/react";
 import type { Edge, EdgeMarker, Node, NodeHandle } from "@xyflow/react";
 import { markedText } from "../../unseen.tsx";
 import type { Arrow, Box, CanvasModel, Group, Side } from "../model.ts";
-import { sidesKey } from "../positions.ts";
 import type { Joins } from "../positions.ts";
 import { hexOf } from "../presence.tsx";
 import type { Who } from "../room.ts";
@@ -13,7 +12,9 @@ import type { Marked, Marks } from "./edits.ts";
 import { tileOf } from "./icons.ts";
 import type { TileOf } from "./icons.ts";
 import { boxNode, groupNode, rowsOf } from "./layout.ts";
-import type { End, Placed, Rect, Rows } from "./layout.ts";
+import type { End, Placed, Rect, Rows, Size } from "./layout.ts";
+import { middleOf, MIDDLES, NO_SIDES, POSITIONS, runsOf } from "./lines.ts";
+import type { KeptSides, LineEnd, Point } from "./lines.ts";
 
 /**
  * A diagram as React Flow draws it (spec §7.3): a node for each box, each group's frame and each
@@ -50,11 +51,20 @@ export type EndNode = Node<
 
 export type CanvasNode = BoxNode | FrameNode | EndNode;
 
+/** An arrow's label: its words, and where they go. */
+export interface ArrowLabel {
+	readonly words: string;
+	/** How large its pill was laid out. */
+	readonly size: Size;
+	/** How far from its line's middle its own is: nowhere, but where a box or another label is there. */
+	readonly off: Point;
+}
+
 /** An arrow's edge: its label, its stroke, and which of its ends have a head. */
 export type ArrowEdge = Edge<
 	{
 		readonly part: Part;
-		readonly label: string | undefined;
+		readonly label: ArrowLabel | undefined;
 		readonly stroke: Arrow["stroke"];
 		/**
 		 * How far its two ends sit from the middles of their sides, along them, in pixels: 0 for a line
@@ -76,23 +86,7 @@ export interface Flow {
 /** A dot: 12px, centred on the middle of its side, half in the box and half out (design §1). */
 const DOT = 12;
 
-/** React Flow's word for each side. */
-export const POSITIONS: Readonly<Record<Side, Position>> = {
-	L: Position.Left,
-	R: Position.Right,
-	T: Position.Top,
-	B: Position.Bottom,
-};
-
 export const SIDES: ReadonlyArray<Side> = ["L", "R", "T", "B"];
-
-/** Where on a node each side's dot is centred, in fractions of its width and height. */
-const MIDDLES: Readonly<Record<Side, { readonly x: number; readonly y: number }>> = {
-	L: { x: 0, y: 0.5 },
-	R: { x: 1, y: 0.5 },
-	T: { x: 0.5, y: 0 },
-	B: { x: 0.5, y: 1 },
-};
 
 /**
  * The handle that covers a whole box with the Connect tool: a drag from anywhere on it starts a line
@@ -130,47 +124,6 @@ export const handlesOf = (width: number, height: number): Array<NodeHandle> => [
  * Flow's layers stacks by itself.
  */
 export const LAYERS = { frame: 0, line: 1, box: 2, chosen: 3, label: 4 } as const;
-
-/**
- * The sides an arrow leaves and meets its ends by: architecture's own; else across the gap between
- * them along the source's direction, where there is one, and else across the gap the other way. A
- * box's arrow to itself leaves its far side for its top.
- */
-const sidesFor = (
-	arrow: Arrow,
-	from: Rect,
-	to: Rect,
-	direction: CanvasModel["direction"],
-): Joins => {
-	if (arrow.sides !== undefined) {
-		return arrow.sides;
-	}
-
-	if (from === to) {
-		return { from: direction === "TD" || direction === "BT" ? "B" : "R", to: "T" };
-	}
-
-	const across = (): Joins | undefined =>
-		from.x + from.width <= to.x
-			? { from: "R", to: "L" }
-			: to.x + to.width <= from.x
-				? { from: "L", to: "R" }
-				: undefined;
-
-	const down = (): Joins | undefined =>
-		from.y + from.height <= to.y
-			? { from: "B", to: "T" }
-			: to.y + to.height <= from.y
-				? { from: "T", to: "B" }
-				: undefined;
-
-	const sideways = direction === "LR" || direction === "RL";
-
-	return (
-		(sideways ? (across() ?? down()) : (down() ?? across())) ??
-		(from.y <= to.y ? { from: "B", to: "T" } : { from: "T", to: "B" })
-	);
-};
 
 /** Which ends of an arrow have a head. */
 interface Heads {
@@ -288,6 +241,12 @@ const arrowWords = (out: number, into: number): Array<string> => [
 	...(into === 0 ? [] : [out === 0 ? `${arrowsOf(into)} in` : `${into} in`]),
 ];
 
+/** How large a label's pill is, and how far off its line's middle its own is. */
+const labelAt = ({ x, y, width, height }: Rect, middle: Point): Omit<ArrowLabel, "words"> => ({
+	size: { width, height },
+	off: { x: x + width / 2 - middle.x, y: y + height / 2 - middle.y },
+});
+
 /** How the canvas draws a diagram beyond where its parts are: what changed, and the tool in use. */
 export interface FlowOptions {
 	/** What the person changed since the agent sent it. */
@@ -296,41 +255,8 @@ export interface FlowOptions {
 	 * The sides the layout block keeps for each line it keeps any for, by `sidesKey`: the dots the
 	 * person drew it to, reconnected it to, or left it on when they moved one of its boxes.
 	 */
-	readonly sides?: ReadonlyMap<string, Joins>;
+	readonly sides?: KeptSides;
 }
-
-const NO_SIDES: ReadonlyMap<string, Joins> = new Map();
-
-/** The two parts a line joins, whichever way it goes. */
-const pairOf = (arrow: Arrow): string => JSON.stringify([arrow.from, arrow.to].toSorted());
-
-/** How far apart two lines between one pair are drawn, along the sides they meet (design §5). */
-const SPREAD = 18;
-
-/**
- * Each line's spread, by its index in `arrows`: the lines between the same two parts, whichever way
- * each goes, set apart about the middle of their sides in source order (two lines at -9 and 9, three
- * at -18, 0 and 18); a line alone between its two parts at 0. Both its ends move by as much along
- * their sides, on the page, whichever way the line goes, so lines that meet the same sides stay apart.
- */
-const spreadOf = (arrows: ReadonlyArray<Arrow>): Array<number> => {
-	const counts = new Map<string, number>();
-
-	for (const each of arrows) {
-		counts.set(pairOf(each), (counts.get(pairOf(each)) ?? 0) + 1);
-	}
-
-	const seen = new Map<string, number>();
-
-	return arrows.map((each) => {
-		const pair = pairOf(each);
-		const index = seen.get(pair) ?? 0;
-		seen.set(pair, index + 1);
-		const count = counts.get(pair) ?? 1;
-
-		return (index - (count - 1) / 2) * SPREAD;
-	});
-};
 
 /**
  * The nodes and edges React Flow draws for a diagram placed as `placed` says, with what `selected`
@@ -348,51 +274,39 @@ export const flowOf = (
 	const chosen = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
 	const groups = new Map(model.groups.map((group) => [group.id, group]));
 	const boxes = new Map(model.boxes.map((box) => [box.id, box]));
-	const ends = new Map(placed.ends.map((end) => [end.arrow, end]));
+	const starts = new Set(placed.ends.flatMap((end) => (end.kind === "start" ? [end.id] : [])));
 
-	/** An arrow end's node and where it is drawn: a box, a group's frame, or a start or end. */
-	const endOf = (arrow: Arrow, index: number, at: "from" | "to") => {
-		const id = arrow[at];
-		const terminal = ends.get(index);
-
-		if (terminal !== undefined && (terminal.kind === "start") === (at === "from")) {
-			return {
-				node: terminal.id,
-				rect: terminal.rect,
-				name: terminal.kind === "start" ? "start" : "end",
-			};
+	/** The React Flow node a line's end is drawn as, and what a screen reader calls it. */
+	const nodeOf = ({ kind, id }: LineEnd) => {
+		switch (kind) {
+			case "box":
+				return { node: boxNode(id), name: boxes.get(id)?.name || id };
+			case "group":
+				return { node: groupNode(id), name: groups.get(id)?.name || id };
+			case "end":
+				return { node: id, name: starts.has(id) ? "start" : "end" };
 		}
-
-		const box = placed.boxes.get(id);
-
-		if (box !== undefined) {
-			return { node: boxNode(id), rect: box, name: boxes.get(id)?.name || id };
-		}
-
-		const frame = placed.groups.get(id);
-
-		return frame === undefined
-			? undefined
-			: { node: groupNode(id), rect: frame, name: groups.get(id)?.name || id };
 	};
 
-	const spreads = spreadOf(model.arrows);
+	const lines = runsOf(model, placed, kept);
 
 	const edges = model.arrows.flatMap((arrow, index): Array<ArrowEdge> => {
-		const from = endOf(arrow, index, "from");
-		const to = endOf(arrow, index, "to");
+		const line = lines[index];
 
-		if (from === undefined || to === undefined) {
+		if (line === undefined) {
 			return [];
 		}
 
+		const from = nodeOf(line.from);
+		const to = nodeOf(line.to);
+		const { sides, spread } = line;
+		const pill = placed.labels.get(index);
 		const id = arrowEdge(arrow);
 		const on = chosen.has(id);
 		const mark = marks.arrows.get(arrowKey(arrow));
 		// The heads name their colour: a plain hex, as the token holds.
 		const color = on ? SELECTED_WHITE : mark?.how === "added" ? hexOf(mark.who) : ARROW_GREY;
 		const heads = headsOf(model.type, arrow);
-		const sides = kept.get(sidesKey(arrow)) ?? sidesFor(arrow, from.rect, to.rect, model.direction);
 
 		const edge: ArrowEdge = {
 			id,
@@ -413,9 +327,12 @@ export const flowOf = (
 			),
 			data: {
 				part: { kind: "arrow", from: arrow.from, to: arrow.to, nth: arrow.nth },
-				label: arrow.label,
+				label:
+					arrow.label === undefined || pill === undefined
+						? undefined
+						: { words: arrow.label, ...labelAt(pill, middleOf(line)) },
 				stroke: arrow.stroke,
-				spread: spreads[index] ?? 0,
+				spread,
 				mark,
 			},
 		};

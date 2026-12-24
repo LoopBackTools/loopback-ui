@@ -55,13 +55,13 @@
 - In the inbox, a line of code or of a diff that is too long for its box wraps inside it, on every
   screen, in place of running on past the box's edge. A file's name over a diff or over code shows
   whole too, where it was cut short with "…".
-- In the inbox, a yes is sent only once the whole request has been on screen: Allow and Always allow
-  on a permission prompt, Approve on a plan and on a review, and Done. Before, one press sent it,
-  however much of a long request was still under the answers. Now that press moves the page to what
-  hadn't been seen and says "Not sent yet. Here's what you hadn't seen.", and so does each one after
-  it, until all of it has been on screen for half a second. That goes sideways too, for a table or a
-  diagram wider than its box. A request that fits still takes one press. Deny, Request changes, Can't do
-  this, Ask back and Dismiss go at once, as before.
+- In the inbox, a yes is sent only once the whole request has been on screen: Allow on a permission
+  prompt, Approve on a plan and on a review, and Done. Before, one press sent it, however much of a
+  long request was still under the answers. Now that press moves the page to what hadn't been seen and
+  says "Not sent yet. Here's what you hadn't seen.", and so does each one after it, until all of it has
+  been on screen for half a second. That goes sideways too, for a table or a diagram wider than its
+  box. A request that fits still takes one press. Deny, Request changes, Can't do this, Ask back and
+  Dismiss go at once, as before.
 - A picture or a diagram that is still loading holds the yes back until it has come, and the dock says
   so. A file the person folded themselves isn't waited for. A plan with lines that only Raw shows opens
   Raw at them.
@@ -77,6 +77,12 @@
   chart's table, a field grows with the number in it.
 - A diagram that would lose a word of its source shows the source instead: a name Mermaid hides or cuts
   off where its box is too small, as in a treemap, or one the inbox can't draw, as in an event model.
+- So does one in which something lies on a word, as another name or a filled box does where names are
+  long, so that it can't be read. In a diagram the person changed, such a word holds the yes back until
+  they move what lies on it.
+- In a flowchart, a class diagram, a C4 diagram and the others with lines between boxes, a line's long
+  label goes over more lines, and stands beside its line where a box, a group's name or another label is
+  in its place, so none covers another.
 - A journey's sections and a swimlane's lanes show their names, which were missing.
 - In the diagrams Mermaid draws, the inbox's own colours give each word a contrast of at least 4.5 to 1. A
   colour the source sets itself is drawn as set.

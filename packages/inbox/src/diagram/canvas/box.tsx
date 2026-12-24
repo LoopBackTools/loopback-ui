@@ -7,8 +7,9 @@ import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import type { Marked } from "./edits.ts";
 import type { BoxNode, EndNode, FrameNode } from "./flow.ts";
-import { COVER, POSITIONS, SIDES } from "./flow.ts";
+import { COVER, SIDES } from "./flow.ts";
 import { GLYPHS, tileFill } from "./icons.ts";
+import { POSITIONS } from "./lines.ts";
 import {
 	labelInset,
 	lookOf,

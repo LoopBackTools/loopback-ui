@@ -348,7 +348,15 @@ const useLaid = (
 			const was = sent === undefined || sent === source ? model : await canvasOf(sent);
 
 			const layout = layoutOf(source);
-			const placed = await place(model, diagramPositions(source), layout.sizes);
+
+			const placed = await place(
+				model,
+				diagramPositions(source),
+				layout.sizes,
+				undefined,
+				undefined,
+				layout.sides,
+			);
 
 			// With nothing to draw the canvas would be blank, unless the person has just emptied it.
 			if (!drew.current && placesNothing(placed)) {
@@ -406,7 +414,12 @@ const useLaid = (
 const UNMEASURED = { width: 0, height: 0 } as const;
 
 /** Nothing placed: what the others are drawn on before the diagram is. */
-const EMPTY_PLACED: Placed = { boxes: new Map(), groups: new Map(), ends: [] };
+const EMPTY_PLACED: Placed = {
+	boxes: new Map(),
+	groups: new Map(),
+	ends: [],
+	labels: new Map(),
+};
 
 /** What the canvas's rail and keys ask of it. */
 export interface CanvasControls {

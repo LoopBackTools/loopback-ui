@@ -2,6 +2,9 @@ import type { DiagramPosition } from "@loopbacktools/client";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { Arrow, Box, CanvasModel } from "../model.ts";
 import { tileOf } from "./icons.ts";
+import { labelSize, linesOf } from "./label.ts";
+import { freeSpot, middleOf, NO_SIDES, runsOf } from "./lines.ts";
+import type { KeptSides } from "./lines.ts";
 import { labelInset, lookOf, outlineOf } from "./outlines.ts";
 import type { Outline } from "./outlines.ts";
 import { TITLE_LINE, titleLines } from "./title.ts";
@@ -34,11 +37,15 @@ export interface End {
 	readonly group?: string;
 }
 
-/** Where everything is drawn: each box by its id, each group's frame by its id, the starts and ends. */
+/**
+ * Where everything is drawn: each box by its id, each group's frame by its id, the starts and ends, and
+ * each arrow's label by the arrow's index in the model.
+ */
 export interface Placed {
 	readonly boxes: ReadonlyMap<string, Rect>;
 	readonly groups: ReadonlyMap<string, Rect>;
 	readonly ends: ReadonlyArray<End>;
+	readonly labels: ReadonlyMap<number, Rect>;
 }
 
 /** The part of ELK the canvas uses. */
@@ -126,6 +133,16 @@ type Labels = ReadonlyMap<string, number>;
 
 const ONE_LINE: Labels = new Map();
 
+/** How large each arrow's label is drawn, by the arrow's index in the model: none for one without. */
+type Pills = ReadonlyMap<number, Size>;
+
+const pillsOf = (model: CanvasModel): Pills =>
+	new Map(
+		model.arrows.flatMap(({ label, kind }, index) =>
+			label === undefined || kind === "invisible" ? [] : [[index, labelSize(label)] as const],
+		),
+	);
+
 /** The room at a group's top for a label of so many lines. */
 const labelHigh = (lines: number): number => SPACING.label + TITLE_LINE * (lines - 1);
 
@@ -149,33 +166,6 @@ const END = 20;
 const TALLEST = 4000;
 
 const isJunction = (box: Box): boolean => box.shape === "junction";
-
-/**
- * How many lines `text` takes in `width` pixels at `letter` pixels a letter: it breaks between words,
- * and a word too long for a line breaks across lines, as the box's words wrap. One for no words.
- */
-export const linesOf = (text: string, width: number, letter: number): number => {
-	const room = Math.max(1, Math.floor(width / letter));
-	let lines = 1;
-	let used = 0;
-
-	for (const word of text.split(/\s+/).filter((each) => each !== "")) {
-		const needed = used === 0 ? word.length : used + 1 + word.length;
-
-		if (needed <= room) {
-			used = needed;
-		} else if (word.length <= room) {
-			lines += used === 0 ? 0 : 1;
-			used = word.length;
-		} else {
-			// A word longer than a line goes on lines of its own, its last part beginning the next.
-			lines += (used === 0 ? 0 : 1) + Math.ceil(word.length / room) - 1;
-			used = word.length % room || room;
-		}
-	}
-
-	return lines;
-};
 
 /**
  * How tall a box's words are at `width`: its name and second line beside its tile, if it has one,
@@ -279,14 +269,6 @@ export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
 	return { width: GROWN.widest, height: TALLEST };
 };
 
-/**
- * How wide an arrow's label is drawn: its pill, 14px words at about 7px a letter, 8 either side of
- * them and its hairline edge, 24 high (spec §7.9). ELK is told it, so a layer leaves the label room.
- */
-export const labelWidth = (text: string): number => Math.ceil(text.length * 7) + 18;
-
-const LABEL_HEIGHT = 24;
-
 /** A start or an end (`[*]`), as a state diagram's arrow names it. */
 export const TERMINAL = "[*]";
 
@@ -340,6 +322,7 @@ export const elkGraph = (
 	model: CanvasModel,
 	sizes: Sizes = NO_SIZES,
 	labels: Labels = ONE_LINE,
+	pills: Pills = pillsOf(model),
 ): ElkNode => {
 	const options = optionsOf(model);
 	const { chain } = nesting(model);
@@ -388,8 +371,10 @@ export const elkGraph = (
 
 		const edge: ElkExtendedEdge = { id: `e${index}`, sources: [from.node], targets: [to.node] };
 
-		if (arrow.label !== undefined && arrow.kind !== "invisible") {
-			edge.labels = [{ text: arrow.label, width: labelWidth(arrow.label), height: LABEL_HEIGHT }];
+		const pill = pills.get(index);
+
+		if (arrow.label !== undefined && pill !== undefined) {
+			edge.labels = [{ text: arrow.label, ...pill }];
 		}
 
 		return [edge];
@@ -432,9 +417,10 @@ const laidOut = async (
 	model: CanvasModel,
 	sizes: Sizes,
 	labels: Labels,
+	pills: Pills,
 	load: () => Promise<Elk>,
 ): Promise<Map<string, Rect>> => {
-	const graph = await (await load()).layout(elkGraph(model, sizes, labels));
+	const graph = await (await load()).layout(elkGraph(model, sizes, labels, pills));
 	const ids = new Map(model.boxes.map((box) => [boxNode(box.id), box]));
 	const found = new Map<string, Rect>();
 
@@ -480,11 +466,12 @@ const MOST_LAYOUTS = 4;
 const laidOutUnder = async (
 	model: CanvasModel,
 	sizes: Sizes,
+	pills: Pills,
 	load: () => Promise<Elk>,
 	linesIn: LabelLines,
 ): Promise<Map<string, Rect>> => {
 	const labels = new Map(model.groups.map((group) => [group.id, 1]));
-	let boxes = await laidOut(model, sizes, labels, load);
+	let boxes = await laidOut(model, sizes, labels, pills, load);
 
 	for (let layouts = 1; layouts < MOST_LAYOUTS; layouts += 1) {
 		const frames = framesOf(model, boxes, [], linesIn);
@@ -506,7 +493,7 @@ const laidOutUnder = async (
 			break;
 		}
 
-		boxes = await laidOut(model, sizes, labels, load);
+		boxes = await laidOut(model, sizes, labels, pills, load);
 	}
 
 	return boxes;
@@ -818,12 +805,66 @@ const once = (measure: LabelLines): LabelLines => {
 	};
 };
 
+/** How wide a letter of a group's name is reckoned at most, at 14px and 600. */
+const NAME_LETTER = 9;
+
+/**
+ * Where each arrow's label goes, by the arrow's index: on its line's middle, or as near it as there is
+ * room, clear of every box, of each start and end, of the names of the groups' frames and of the labels
+ * before it. So no label hides a word, however long it is.
+ */
+const labelsOf = (
+	model: CanvasModel,
+	placed: Omit<Placed, "labels">,
+	sides: KeptSides,
+	pills: Pills,
+	linesIn: LabelLines,
+): Map<number, Rect> => {
+	const names = new Map(model.groups.map((group) => [group.id, group.name]));
+
+	const taken: Array<Rect> = [
+		...placed.boxes.values(),
+		...placed.ends.map((end) => end.rect),
+		...[...placed.groups].flatMap(([id, frame]) => {
+			const name = names.get(id) ?? "";
+
+			return name === ""
+				? []
+				: [
+						{
+							x: frame.x,
+							y: frame.y,
+							width: Math.min(frame.width, name.length * NAME_LETTER + SPACING.frame),
+							height: labelHigh(linesIn(name, frame.width)) - SPACING.frame / 2,
+						},
+					];
+		}),
+	];
+
+	return new Map(
+		runsOf(model, placed, sides).flatMap((run, index) => {
+			const pill = pills.get(index);
+
+			if (run === undefined || pill === undefined) {
+				return [];
+			}
+
+			const { x, y } = freeSpot(middleOf(run), pill, taken);
+			const at = { x: x - pill.width / 2, y: y - pill.height / 2, ...pill };
+			taken.push(at);
+
+			return [[index, at] as const];
+		}),
+	);
+};
+
 /**
  * Where every part of a diagram is drawn (spec §4.6). `given` is the source's `positions`, and
  * `sizes` the sizes its layout block stores for the boxes the person resized; a line for an id the
  * diagram doesn't have is ignored. With no box positioned, ELK lays the diagram out (`load` gives
  * ELK, loaded the first time it is needed); with any, ELK is never called, those boxes stay exactly
- * where the source puts them, and the rest go beside them. A box with a stored size is that size.
+ * where the source puts them, and the rest go beside them. A box with a stored size is that size. The
+ * labels go by the lines, between the `sides` the layout block keeps for them.
  */
 export const place = async (
 	model: CanvasModel,
@@ -831,29 +872,34 @@ export const place = async (
 	sizes: Sizes = NO_SIZES,
 	load: () => Promise<Elk> = loadElk,
 	measure: LabelLines = titleLines,
+	sides: KeptSides = NO_SIDES,
 ): Promise<Placed> => {
 	const linesIn = once(measure);
+	const pills = pillsOf(model);
 	const ids = new Set(model.boxes.map((box) => box.id));
 	const kept = new Map([...given].filter(([id]) => ids.has(id)));
 
 	const boxes =
 		kept.size === 0
-			? await laidOutUnder(model, sizes, load, linesIn)
+			? await laidOutUnder(model, sizes, pills, load, linesIn)
 			: beside(model, kept, sizes, linesIn);
 
 	const ends = endsOf(model, boxes, framesOf(model, boxes, [], linesIn));
 
-	return { boxes, groups: framesOf(model, boxes, ends, linesIn), ends };
+	const placed = { boxes, groups: framesOf(model, boxes, ends, linesIn), ends };
+
+	return { ...placed, labels: labelsOf(model, placed, sides, pills, linesIn) };
 };
 
 /** Whether nothing has a place on the canvas, as where a diagram is of groups that hold nothing. */
 export const placesNothing = ({ boxes, groups, ends }: Placed): boolean =>
 	boxes.size === 0 && groups.size === 0 && ends.length === 0;
 
-/** What holds everything drawn: the boxes, the frames, the starts and ends. */
+/** What holds everything drawn: the boxes, the frames, the starts and ends, the labels. */
 export const extentOf = (placed: Placed): Rect =>
 	boundsOf([
 		...placed.boxes.values(),
 		...placed.groups.values(),
 		...placed.ends.map((end) => end.rect),
+		...placed.labels.values(),
 	]) ?? { x: 0, y: 0, width: 0, height: 0 };

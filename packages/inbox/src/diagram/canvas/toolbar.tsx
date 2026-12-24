@@ -228,8 +228,8 @@ export function PartChrome({
 	/** The part's React Flow id. */
 	readonly id: string;
 	readonly part: Part;
-	/** An arrow's label's middle, on the canvas, where an arrow's toolbar and editor go. */
-	readonly arrow?: { readonly x: number; readonly y: number };
+	/** An arrow's label's middle and height, on the canvas, where an arrow's toolbar and editor go. */
+	readonly arrow?: { readonly x: number; readonly y: number; readonly high: number };
 }) {
 	const { toolbar, editing, editor, actions } = useEditing();
 	const { pins, onPress } = usePins(part);
@@ -237,6 +237,8 @@ export function PartChrome({
 	const tools = toolbar === id && actions !== undefined;
 	const editorHere = editing === id && editor !== null;
 	const scale = 1 / zoom;
+	// Clear of the label, however many lines it goes over.
+	const past = Math.max(20, ((arrow?.high ?? 0) * zoom) / 2 + 8);
 
 	const pinned =
 		arrow === undefined && pins.length > 0 ? (
@@ -256,7 +258,7 @@ export function PartChrome({
 		arrow === undefined
 			? { transform: `scale(${scale})`, transformOrigin: "bottom left" }
 			: {
-					transform: `translate(${arrow.x}px, ${arrow.y}px) scale(${scale}) translate(-50%, calc(-100% - 20px))`,
+					transform: `translate(${arrow.x}px, ${arrow.y}px) scale(${scale}) translate(-50%, calc(-100% - ${past}px))`,
 					transformOrigin: "0 0",
 				};
 
@@ -264,7 +266,7 @@ export function PartChrome({
 		arrow === undefined
 			? { transform: `scale(${scale})`, transformOrigin: "top left" }
 			: {
-					transform: `translate(${arrow.x}px, ${arrow.y}px) scale(${scale}) translate(-50%, 20px)`,
+					transform: `translate(${arrow.x}px, ${arrow.y}px) scale(${scale}) translate(-50%, ${past}px)`,
 					transformOrigin: "0 0",
 				};
 

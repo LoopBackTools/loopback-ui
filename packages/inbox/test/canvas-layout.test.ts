@@ -6,15 +6,8 @@ import type { ElkNode } from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { flowOf, positionsOf } from "../src/diagram/canvas/flow.ts";
 import { tileFill, tileOf } from "../src/diagram/canvas/icons.ts";
-import {
-	elkGraph,
-	labelWidth,
-	linesOf,
-	loadElk,
-	place,
-	rowsOf,
-	sizeOf,
-} from "../src/diagram/canvas/layout.ts";
+import { labelWidth, linesOf } from "../src/diagram/canvas/label.ts";
+import { elkGraph, loadElk, place, rowsOf, sizeOf } from "../src/diagram/canvas/layout.ts";
 import { labelInset, outlineOf } from "../src/diagram/canvas/outlines.ts";
 import type { Elk, Placed, Rect } from "../src/diagram/canvas/layout.ts";
 import { fitted, flowProps } from "../src/diagram/canvas/view.tsx";

@@ -46,6 +46,7 @@ const placed: Placed = {
 	]),
 	groups: new Map([["g", rect(-24, -40, 648, 128)]]),
 	ends: [],
+	labels: new Map(),
 };
 
 describe("a box's dots", () => {
