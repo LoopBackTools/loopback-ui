@@ -7,7 +7,8 @@ import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
-import { LAID_OUT, SAID, scrollersOver, SightContext, windowShown } from "./sight.ts";
+import { LAID_OUT, SAID, scrollersOver, SightContext, useWaits, windowShown } from "./sight.ts";
+import type { Waits } from "./sight.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
@@ -137,6 +138,41 @@ const useInSight = (
 		};
 	}, [placeRef, lineRef, sight, wide]);
 };
+
+/** What a dock says beside a yes that would wait, for each thing it waits for. */
+const LEFT: Record<Waits, string> = {
+	Diagram: "There's more to see in the diagram.",
+	Table: "There's more to see in the table.",
+	Picture: "There's a picture left to see.",
+	Text: "There's more to read.",
+	Ask: "There's more to see in the request.",
+	loading: "Part of this is still loading.",
+};
+
+/** A yes that waits: what the dock says of it, and the id of that line, for its button to name. */
+export interface Held {
+	readonly id: string;
+	readonly says: string;
+}
+
+/**
+ * What a dock with a yes says while that would wait for something of the ask that hasn't been on screen
+ * (`Sight`): given to the dock and, by its id, to the button. The button still takes a press, which goes
+ * to what is left.
+ */
+export const useHeld = (): Held | null => {
+	const id = useId();
+	const waits = useWaits();
+
+	return waits === null ? null : { id, says: LEFT[waits] };
+};
+
+/**
+ * How a yes that waits is drawn: not filled, its edge inside it, so it is as large as the one it turns
+ * into and no move shifts.
+ */
+const HELD =
+	"bg-(--loopback-button,#ffffff0d) font-semibold text-kumo-default shadow-[inset_0_0_0_1px_var(--loopback-button-edge,#ffffff33)]";
 
 /** What the dock says went wrong, or why a yes hasn't gone: on screen wherever the page is (`useInSight`). */
 function Said({ error }: { readonly error: Failure }) {
@@ -427,6 +463,7 @@ export function DockButton({
 	disabled = false,
 	keys = false,
 	describedBy,
+	held,
 	ref,
 	onClick,
 	alone,
@@ -443,6 +480,8 @@ export function DockButton({
 	readonly keys?: Keycaps;
 	/** The id of what says why it is greyed out, for assistive technology to say with it. */
 	readonly describedBy?: string;
+	/** Where it is a yes that waits (`useHeld`): the id of what says for what. */
+	readonly held?: string | undefined;
 	/** The button itself, for a move that hands focus to it. */
 	readonly ref?: Ref<HTMLButtonElement>;
 	readonly onClick: () => void;
@@ -480,7 +519,7 @@ export function DockButton({
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}
 			aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
-			aria-describedby={describedBy}
+			aria-describedby={describedBy ?? held}
 			data-tone={tone}
 			{...named}
 			onClick={onClick}
@@ -498,7 +537,7 @@ export function DockButton({
 								? "px-3 group-data-fit/dock:px-2.5"
 								: "px-3.5 group-data-[fit=bare]/dock:px-2.5 group-data-[fit=compact]/dock:px-3"
 						}`
-			} ${buttonTone[tone]}`}
+			} ${held !== undefined && tone === "primary" ? `${HELD} enabled:hover:bg-(--loopback-row-on,#ffffff17)` : buttonTone[tone]}`}
 		>
 			{loading ? (
 				<Loader size="sm" />
@@ -511,7 +550,7 @@ export function DockButton({
 						alone?.at === "ask" ? "group-data-[squeeze=ask]/dock:flex!" : ""
 					}`}
 				>
-					{icon}
+					{held === undefined ? icon : <Eye size={16} />}
 				</span>
 			)}
 			{words}
@@ -635,6 +674,7 @@ export function SplitButton({
 	keys = false,
 	loading = false,
 	disabled = false,
+	held,
 	onClick,
 	menu,
 	value,
@@ -648,6 +688,8 @@ export function SplitButton({
 	readonly keys?: Keycaps;
 	readonly loading?: boolean;
 	readonly disabled?: boolean;
+	/** Where the move is a yes that waits, as `DockButton`'s `held`. */
+	readonly held?: string | undefined;
 	readonly onClick: () => void;
 	readonly menu: ReadonlyArray<SplitChoice>;
 	readonly value: string;
@@ -663,9 +705,10 @@ export function SplitButton({
 	const [sheet, setSheet] = useState(false);
 	const chosen = menu.find((choice) => choice.value === value) ?? menu[0];
 	const off = disabled || loading;
+	const filled = tone === "primary" && held === undefined;
 
 	const half = `inline-flex items-center transition-colors disabled:cursor-not-allowed ${
-		tone === "primary"
+		filled
 			? // The two halves are cut to one shape, so their ring is inside it, in the words' colour. Each
 				// takes the button's corners on its own side, for the ring to go round with them.
 				"enabled:hover:bg-kumo-brand-hover focus-visible:outline-current focus-visible:-outline-offset-4"
@@ -756,13 +799,14 @@ export function SplitButton({
 			className={`flex shrink-0 overflow-clip rounded-lg text-[15px] leading-[22px] whitespace-nowrap transition-opacity ${
 				// Its halves sit one over the other on a phone too narrow for both, the smallest and one zoomed.
 				phone ? "min-h-11 max-w-full basis-full max-[22rem]:flex-col" : "h-[38px]"
-			} ${off ? "opacity-35" : ""} ${tone === "primary" ? "bg-kumo-brand text-kumo-inverse" : "border border-(--loopback-button-edge,#ffffff33) bg-(--loopback-button,#ffffff0d) text-kumo-default"}`}
+			} ${off ? "opacity-35" : ""} ${filled ? "bg-kumo-brand text-kumo-inverse" : tone === "primary" ? HELD : "border border-(--loopback-button-edge,#ffffff33) bg-(--loopback-button,#ffffff0d) text-kumo-default"}`}
 		>
 			<button
 				type="button"
 				disabled={off}
 				aria-busy={loading || undefined}
 				aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
+				aria-describedby={held}
 				data-tone={tone}
 				onClick={onClick}
 				className={`${half} rounded-l-[inherit] gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
@@ -778,7 +822,7 @@ export function SplitButton({
 						aria-hidden
 						className={`flex group-data-[fit=bare]/dock:hidden ${phone ? "max-[10rem]:hidden" : ""}`}
 					>
-						{icon}
+						{held === undefined ? icon : <Eye size={16} />}
 					</span>
 				)}
 				{label}
@@ -976,6 +1020,8 @@ interface DockProps extends DockAside {
 	readonly phone?: boolean;
 	readonly error: Failure | null;
 	readonly field?: ReactNode;
+	/** What its yes waits for, where it does (`useHeld`). */
+	readonly held?: Held | null;
 	/** The moves, the main one first. */
 	readonly children: ReactNode;
 }
@@ -1085,6 +1131,7 @@ function MovesDock({
 	phone,
 	error,
 	field,
+	held = null,
 	aside,
 	comments,
 	children,
@@ -1093,12 +1140,24 @@ function MovesDock({
 	const row = useRef<HTMLDivElement | null>(null);
 	useFit(dock, row, !phone);
 	const beside = aside ?? comments;
-	const hint = beside === undefined || beside === null ? null : <Hint>{beside}</Hint>;
+	const isFree = beside === undefined || beside === null;
+
+	// Beside the moves where nothing else is, so the dock is as high with it as without; and to a screen
+	// reader alone while the line on a press says it.
+	const waits =
+		held === null ? null : (
+			<p id={held.id} className={error === null ? "" : "sr-only"}>
+				{held.says}
+			</p>
+		);
+
+	const hint = isFree ? waits === null ? null : <Hint>{waits}</Hint> : <Hint>{beside}</Hint>;
 
 	return (
 		<div ref={dock} className={SURFACE}>
 			<SendError error={error} />
 			{field}
+			{isFree || waits === null ? null : <Hint>{waits}</Hint>}
 			{/* The same elements on a phone, so a move keeps focus as one is turned. */}
 			<div
 				className={

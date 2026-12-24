@@ -16,10 +16,11 @@ import {
 	Dock,
 	DockButton,
 	DockField,
+	DockRow,
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
-	DockRow,
+	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
@@ -533,9 +534,12 @@ function Answering({
 	// Someone who can't answer it asks back with ⌘↵, which takes them to the box until they've written.
 	useSendKey(decide ? (denying ? deny : allow) : sharee?.canAsk === true ? askBack : null, busy);
 
+	const held = useHeld();
+
 	const allowButton = (
 		<DockButton
 			key="allow"
+			held={held?.id}
 			tone={denying ? "secondary" : "primary"}
 			icon={<AllowIcon />}
 			keys={!denying}
@@ -570,6 +574,7 @@ function Answering({
 					<Dock
 						phone={!wide}
 						error={error}
+						held={decide ? held : null}
 						{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 						field={
 							<DockField

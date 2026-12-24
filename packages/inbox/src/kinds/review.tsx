@@ -23,6 +23,7 @@ import {
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
+	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import type { Keycaps } from "../dock.tsx";
@@ -231,9 +232,14 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 		busy || held,
 	);
 
+	const waits = useHeld();
+	// A reply too large to go says that of its moves, and nothing else.
+	const waiting = decide && !held ? waits : null;
+
 	const approveButton = (
 		<DockButton
 			key="approve"
+			held={waiting?.id}
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
 			keys={capsOf("approve")}
@@ -282,6 +288,7 @@ export function ReviewDock(props: VerdictDockProps & { readonly placeholder?: st
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
+			held={waiting}
 			{...dockAside({ ...props, count: verdicts.count, edits, warning })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={

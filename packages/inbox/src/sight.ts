@@ -1,6 +1,15 @@
 import { DENY } from "@loopbacktools/client";
 import type { ReplyBody } from "@loopbacktools/client";
-import { createContext, use, useLayoutEffect, useMemo, useRef } from "react";
+import {
+	createContext,
+	use,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { RefObject } from "react";
 import { isPermission } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
@@ -249,10 +258,20 @@ export type Asked = "yes" | "shown" | "loading" | "held";
 /** What a part of an ask is, as the person and an error report are told of one that can't be shown. */
 export type PartKind = "Table" | "Picture" | "Diagram" | "Text";
 
+/**
+ * What a yes still waits for: the first part that hasn't all been on screen, one that is still to come,
+ * or, on the stage of a diagram that is one part of the ask, something else in the ask.
+ */
+export type Waits = PartKind | "Ask" | "loading";
+
 /** What has been on screen of the ask that is open: the one place every yes asks (`useSend`). */
 export interface Sight {
 	/** `unshown` is told where the press then can't bring on screen what hadn't been seen. */
 	readonly ask: (unshown: (kind: PartKind) => void) => Asked;
+	/** What a yes waits for now: `null` where it would go. */
+	readonly waits: () => Waits | null;
+	/** Tells `tell` each time that changes, until what it gives back is called. */
+	readonly follow: (tell: () => void) => () => void;
 	/** Says which diagram's stage is drawn in place of the ask, or that none is any more. */
 	readonly onStage: (stage: Stage | null) => void;
 	/** Reports that the inbox couldn't lay out a diagram it draws itself, whose source shows instead. */
@@ -295,6 +314,8 @@ const NOT_FOLLOWED: Sight = {
 
 		return "loading";
 	},
+	waits: () => "loading",
+	follow: () => () => {},
 	onStage: () => {},
 	undrawn: () => {},
 	onSaid: () => {},
@@ -314,6 +335,8 @@ interface Piece {
 	readonly key: string;
 	readonly element: Element;
 	readonly picture: boolean;
+	/** Whether it holds words of its own as well, as a line with an icon in it does. */
+	readonly worded: boolean;
 	/** Whether it stands for something that is still to come (`LOADING`). */
 	readonly loading: boolean;
 	/** What cuts it off at its edges, and may scroll to the rest, the innermost last. */
@@ -338,12 +361,12 @@ type Part = Piece | Shut;
 
 const isShut = (part: Part): part is Shut => "folds" in part;
 
-const kindOf = ({ element, drawn, picture }: Piece): PartKind => {
+const kindOf = ({ element, drawn, picture, worded }: Piece): PartKind => {
 	if (drawn || element.matches("[data-drawn]") || element.querySelector("[data-drawn]") !== null) {
 		return "Diagram";
 	}
 
-	return element.closest("table") === null ? (picture ? "Picture" : "Text") : "Table";
+	return element.closest("table") === null ? (picture && !worded ? "Picture" : "Text") : "Table";
 };
 
 /**
@@ -516,6 +539,7 @@ interface Block {
 	readonly views: string | null;
 	words: string;
 	picture: boolean;
+	worded: boolean;
 	loading: boolean;
 }
 
@@ -577,7 +601,19 @@ const partsIn = (box: Element, sighted: Sighted): Drawn => {
 
 		if (block === undefined) {
 			const { scope, clips, drawn, under, views } = around;
-			block = { element, scope, clips, drawn, under, views, words: "", picture, loading };
+			block = {
+				element,
+				scope,
+				clips,
+				drawn,
+				under,
+				views,
+				words: "",
+				picture,
+				worded: false,
+				loading,
+			};
+
 			blocks.set(element, block);
 			order.push(block);
 			inFold.get(scope)?.push(block);
@@ -585,6 +621,7 @@ const partsIn = (box: Element, sighted: Sighted): Drawn => {
 
 		block.words += words;
 		block.picture ||= picture;
+		block.worded ||= !picture && !loading;
 		block.loading ||= loading;
 	};
 
@@ -770,14 +807,14 @@ const partsIn = (box: Element, sighted: Sighted): Drawn => {
 			return part;
 		}
 
-		const { element, clips, drawn, under, views, picture, loading } = part;
+		const { element, clips, drawn, under, views, picture, worded, loading } = part;
 		const words = `${part.scope} ${part.words.replaceAll(/\s+/g, " ").trim()}`;
 		const nth = named.get(words) ?? 0;
 		named.set(words, nth + 1);
 		const key = `${nth} ${words}`;
 		keys.set(part, key);
 
-		return { key, element, clips, drawn, under, views, picture, loading };
+		return { key, element, clips, drawn, under, views, picture, worded, loading };
 	});
 
 	for (const [scope, held] of inFold) {
@@ -1158,7 +1195,7 @@ interface Went {
 	moved: boolean;
 }
 
-interface Watch extends Sight {
+interface Watch extends Omit<Sight, "follow"> {
 	/** Whether the page stands where the person's last press took it: they've done nothing since. */
 	readonly isAtPress: () => boolean;
 	readonly stop: () => void;
@@ -1168,14 +1205,20 @@ interface Watch extends Sight {
  * Follows what has been on screen of the ask drawn in `box`, for as long as it is open. What shows is
  * what stands between the top of what scrolls it (a phone's bar) and the top edge of its dock, as both
  * are now, in a window that is visible, whether or not it is the active one; under a sheet or a dialog,
- * nothing does. `leaves` is told as a press takes the page somewhere, for whatever holds it still.
+ * nothing does. `leaves` is told as a press takes the page somewhere, for whatever holds it still, and
+ * `tell` as what a yes waits for (`Sight.waits`) changes.
  *
  * A press for yes that comes too soon goes to the first part that hasn't been seen, with up to two
  * lines above it kept in sight; or stays, where that part is on screen but hasn't been for long enough.
  * What one can't bring on screen, however the page scrolls, still hasn't been seen: the yes stays shut,
  * the person is told why, and it is reported, as nothing the inbox draws should ever be such a part.
  */
-export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): Watch => {
+export const watchSight = (
+	box: Element,
+	sighted: Sighted,
+	leaves: () => void,
+	tell: () => void = () => {},
+): Watch => {
 	const presses = followPresses();
 	let drawn: Drawn = { parts: [], folds: new Map(), pins: new Set() };
 	let next: Next | null = null;
@@ -1189,6 +1232,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	let went: Went | null = null;
 	// When all of it had been seen: `null` while some hasn't.
 	let whole: number | null = null;
+	let waits: Waits | null = null;
 	// Tells the person of what the last press couldn't bring on screen.
 	let unshown: (kind: PartKind) => void = untold;
 	// What stood on screen at the last look, by its key.
@@ -1479,6 +1523,24 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		return { whole: last, next: null };
 	};
 
+	/** What a yes given now would wait for. */
+	const waitsNow = (): Waits | null => {
+		if (stage?.back !== undefined) {
+			return sighted.whole ? null : "Ask";
+		}
+
+		if (whole !== null) {
+			return null;
+		}
+
+		if (next === null) {
+			return "loading";
+		}
+
+		// A fold is shut on lines, whatever they are.
+		return next.shut !== null ? "Text" : next.part.loading ? "loading" : kindOf(next.part);
+	};
+
 	const measure = () => {
 		const now = performance.now();
 		refresh();
@@ -1554,6 +1616,13 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 
 		if (stage?.back === undefined) {
 			sighted.whole = whole !== null;
+		}
+
+		const waited = waits;
+		waits = waitsNow();
+
+		if (waits !== waited) {
+			tell();
 		}
 	};
 
@@ -2122,12 +2191,13 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 
 			press.moved = true;
 			// Something is still to come: where it will be is the most there is to see.
-			const waits = next === null || (next.shut === null && next.part.loading);
+			const comes = next === null || (next.shut === null && next.part.loading);
 			go();
 			wake();
 
-			return waits ? "loading" : "shown";
+			return comes ? "loading" : "shown";
 		},
+		waits: () => waits,
 		onStage: (next) => {
 			// The one that was on its way is gone, and won't say any more that it is there.
 			if (went?.underWay === true) {
@@ -2209,6 +2279,7 @@ export const useSight = (
 	const followed = useRef<ReturnType<typeof followFocus> | null>(null);
 	const stage = useRef<Stage | null>(null);
 	const left = useRef(leaves);
+	const [tells] = useState(() => new Set<() => void>());
 
 	useLayoutEffect(() => {
 		const following = followFocus(box);
@@ -2232,19 +2303,34 @@ export const useSight = (
 		const kept = memory?.sights.get(askAt);
 		const sighted = kept?.turn === turn ? kept : nothingSeen(turn);
 		memory?.sights.set(askAt, sighted);
-		const watch = watchSight(box.current, sighted, () => left.current());
+
+		const tell = () => {
+			for (const each of tells) {
+				each();
+			}
+		};
+
+		const watch = watchSight(box.current, sighted, () => left.current(), tell);
 		watch.onStage(stage.current);
 		watched.current = watch;
+		tell();
 
 		return () => {
 			watch.stop();
 			watched.current = null;
+			tell();
 		};
-	}, [box, askAt, turn, theirs, memory]);
+	}, [box, askAt, turn, theirs, memory, tells]);
 
 	return useMemo(
 		() => ({
 			ask: (tell) => (watched.current ?? NOT_FOLLOWED).ask(tell),
+			waits: () => watched.current?.waits() ?? null,
+			follow: (tell) => {
+				tells.add(tell);
+
+				return () => tells.delete(tell);
+			},
 			onStage: (next) => {
 				stage.current = next;
 				watched.current?.onStage(next);
@@ -2268,8 +2354,34 @@ export const useSight = (
 				window.dispatchEvent(new Event(LAID_OUT));
 			},
 		}),
-		[],
+		[tells],
 	);
+};
+
+/** How long a yes has waited before its button says so. What fits the screen has all been seen by then. */
+const SAYS_SO = 1000;
+
+/** What a yes to the ask around waits for, once it has waited long enough to say so: else `null`. */
+export const useWaits = (): Waits | null => {
+	const sight = use(SightContext);
+	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
+	const [long, setLong] = useState(false);
+	const isWaiting = waits !== null;
+
+	useEffect(() => {
+		if (!isWaiting) {
+			return undefined;
+		}
+
+		const timer = setTimeout(() => setLong(true), SAYS_SO);
+
+		return () => {
+			clearTimeout(timer);
+			setLong(false);
+		};
+	}, [isWaiting]);
+
+	return long ? waits : null;
 };
 
 /**

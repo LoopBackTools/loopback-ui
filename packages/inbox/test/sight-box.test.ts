@@ -12,7 +12,7 @@ import {
 	STAGED,
 	watchSight,
 } from "../src/sight.ts";
-import type { PartKind, Sight } from "../src/sight.ts";
+import type { PartKind } from "../src/sight.ts";
 import { watching } from "./watching.ts";
 
 /*
@@ -87,7 +87,7 @@ const scrolls = (box: Element) => {
 	});
 };
 
-let ask: Sight & { readonly stop: () => void };
+let ask: ReturnType<typeof watchSight>;
 let unshown: Array<PartKind> = [];
 let reports: Array<string> = [];
 let sighted = nothingSeen("1");
@@ -140,7 +140,11 @@ const wait = async (ms: number) => {
 };
 
 /** Draws `html` as an ask, and follows it. */
-const draw = async (html: string, dress: (box: Element) => void = () => {}) => {
+const draw = async (
+	html: string,
+	dress: (box: Element) => void = () => {},
+	told: () => void = () => {},
+) => {
 	document.body.innerHTML = `<div id="ask">${html}</div>`;
 	const box = document.querySelector("#ask");
 
@@ -154,7 +158,7 @@ const draw = async (html: string, dress: (box: Element) => void = () => {}) => {
 		scrolls(each);
 	}
 
-	ask = watchSight(box, sighted, () => {});
+	ask = watchSight(box, sighted, () => {}, told);
 	await wait(0);
 };
 
@@ -1112,6 +1116,93 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		await wait(1000);
 		expect(pressNow()).toBe("shown");
 		find("box").setAttribute("data-at", "300 10 150 40");
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
+	});
+});
+
+describe("what a yes waits for", () => {
+	const FOLDED = `<section ${FOLD}="a.ts" data-at="0 20 100 20"><button type="button" ${FOLDS}="" aria-expanded="false" data-at="0 20 100 20">a.ts</button></section>`;
+
+	it.each([
+		["words", '<p data-at="0 150 100 20">And push it.</p>', "Text"],
+		[
+			"a table",
+			'<table><tbody><tr><td data-at="0 150 100 20">1</td></tr></tbody></table>',
+			"Table",
+		],
+		["a picture", '<div data-at="0 150 100 20"><svg></svg></div>', "Picture"],
+		["words with an icon", '<p data-at="0 150 100 20"><svg></svg>git push</p>', "Text"],
+		["what is still to come", `<div ${LOADING}="" data-at="0 20 100 20"></div>`, "loading"],
+		["a fold that is shut", FOLDED, "Text"],
+	])("is told as what it is: %s", async (_name, html, waits) => {
+		await draw(
+			`<div id="box" style="overflow-y:auto" data-at="0 0 100 100" data-room="100 200">${html}</div>`,
+		);
+		expect(ask.waits()).toBe(waits);
+	});
+
+	it("is a diagram on its own stage, and the ask where that is one part of it", async () => {
+		await drawStaged('<p data-at="0 110 100 20">Release</p>');
+		await wait(100);
+		expect(ask.waits()).toBe("Diagram");
+
+		ask.onStage({
+			room: () => ({ top: 0, right: 200, bottom: 100, left: 0 }),
+			fit: (there) => there(),
+			stay: () => false,
+			move: () => false,
+			back: () => {},
+		});
+
+		await wait(100);
+		expect(ask.waits()).toBe("Ask");
+	});
+
+	it("is told each time it changes, and not at each look", async () => {
+		let told = 0;
+
+		await draw(
+			TWO,
+			() => {},
+			() => {
+				told += 1;
+			},
+		);
+
+		await wait(3000);
+		expect([told, ask.waits()]).toEqual([1, "Text"]);
+		await scrollTo(100, 2000);
+		expect([told, ask.waits()]).toEqual([2, null]);
+		find("box").insertAdjacentHTML("beforeend", '<p data-at="0 -200 100 100">And more.</p>');
+		await wait(2000);
+		expect([told, ask.waits()]).toEqual([3, "Text"]);
+	});
+});
+
+/** Three rows of a drawing on a stage 100 high, the dock over whatever is below that. */
+const rows = (last: number) =>
+	`<p data-at="0 0 100 20">Design</p><p data-at="0 40 100 20">Build</p><p id="last" data-at="0 ${last} 100 20">Release</p>`;
+
+describe("on a stage, a row that lies beneath the dock", () => {
+	it.each([
+		["all of it", 110],
+		["its lower half", 90],
+	])("holds the yes, however long it lies there: %s", async (_name, top) => {
+		await drawStaged(rows(top));
+		await wait(20_000);
+		expect(pressNow()).toBe("shown");
+		await wait(20_000);
+		expect(pressNow()).toBe("shown");
+	});
+
+	it("lets the yes go once it has been clear of the dock", async () => {
+		await drawStaged(rows(110));
+		await wait(2000);
+		find("last").setAttribute("data-at", "0 70 100 20");
+		scrolled();
+		await wait(100);
+		expect(pressNow()).toBe("shown");
 		await wait(1000);
 		expect(pressNow()).toBe("yes");
 	});

@@ -393,6 +393,12 @@ const send = (repeat = false) =>
 
 const NOT_YET = "Not sent yet. Here's what you hadn't seen.";
 
+/** What the dock says beside a yes that waits for words that haven't been on screen. */
+const MORE = "There's more to read.";
+
+/** Whether a yes is drawn as one that waits: not filled as the main move is. */
+const isHeld = (name: string) => button(name).closest(".bg-kumo-brand") === null;
+
 /** Scrolls to `top`, as the person does. */
 const scrollTo = async (top: number) => {
 	main().scrollTop = top;
@@ -484,6 +490,33 @@ describe.each(YESES)("a yes to a %s", (_, yes, ask) => {
 		expect(main().scrollTop).toBeGreaterThan(first);
 	});
 
+	it("says on the dock that it waits, and for what, until the last of it has been seen", async () => {
+		await show(ask(LONG));
+		await wait(700);
+		expect(isHeld(yes)).toBe(false);
+		await wait(600);
+		expect(button(yes)).toHaveAccessibleDescription(MORE);
+		expect(screen.getByText(MORE)).toBeVisible();
+		expect(isHeld(yes)).toBe(true);
+		// It takes a press all the same, as that goes to what hasn't been seen.
+		expect(button(yes)).toBeEnabled();
+
+		await readAll();
+		expect(button(yes)).not.toHaveAccessibleDescription();
+		expect(screen.queryByText(MORE)).toBeNull();
+		expect(isHeld(yes)).toBe(false);
+	});
+
+	it("says nothing of waiting where all of it is on screen from the first", async () => {
+		await show(ask(SHORT));
+
+		for (let looks = 0; looks < 30; looks += 1) {
+			await wait(100);
+			expect(isHeld(yes)).toBe(false);
+			expect(screen.queryByText(MORE)).toBeNull();
+		}
+	});
+
 	it("doesn't go on a key held from before the last of it had been seen", async () => {
 		await show(ask(SHORT));
 		await wait(200);
@@ -524,6 +557,27 @@ describe("what else is on the dock", () => {
 		await press("Ask back");
 
 		expect(posts).toEqual([expect.objectContaining({ outcome })]);
+	});
+
+	it("says that the yes waits, and of no other move", async () => {
+		const [, , ask] = kindOf("permission prompt");
+		await show(ask(LONG));
+		await wait(2000);
+		expect(button("Allow")).toHaveAccessibleDescription(MORE);
+
+		for (const name of ["Deny", "Ask back", "Dismiss"]) {
+			expect(button(name)).not.toHaveAccessibleDescription(MORE);
+		}
+	});
+
+	it("says it to a screen reader alone while the line on a press is there, and in sight after", async () => {
+		const [, , ask] = kindOf("review");
+		await show(ask(LONG));
+		await wait(2000);
+		await press("Approve");
+		expect(screen.getByText(/^Not sent yet/)).toBeVisible();
+		expect(screen.getByText(MORE)).toHaveClass("sr-only");
+		expect(button("Approve")).toHaveAccessibleDescription(MORE);
 	});
 
 	it("clears the line with a move that goes", async () => {

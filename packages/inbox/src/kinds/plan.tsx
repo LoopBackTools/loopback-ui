@@ -12,9 +12,10 @@ import {
 	DockField,
 	Keyless,
 	SeeOnlyLine,
+	SplitButton,
 	answersThis,
 	askTheAgent,
-	SplitButton,
+	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import { hiddenLines } from "../hidden.ts";
@@ -308,8 +309,11 @@ function PlanDock(props: VerdictDockProps) {
 		busy,
 	);
 
+	const held = useHeld();
+
 	const approveButton = (
 		<SplitButton
+			held={held?.id}
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
@@ -348,6 +352,7 @@ function PlanDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
+			held={decide ? held : null}
 			{...dockAside({ ...props, count: verdicts.count })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={

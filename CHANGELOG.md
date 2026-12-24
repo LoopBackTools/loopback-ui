@@ -62,6 +62,9 @@
   been on screen for half a second. That goes sideways too, for a table or a diagram wider than its
   box. A request that fits still takes one press. Deny, Request changes, Can't do this, Ask back and
   Dismiss go at once, as before.
+- A yes that would wait shows it: a second after the request opens, its button isn't filled and has an eye
+  for its icon, and the dock says what is left, such as "There's more to see in the diagram." A screen
+  reader reads that with the button. The button still takes a press, which goes to what is left.
 - A picture or a diagram that is still loading holds the yes back until it has come, and the dock says
   so. A file the person folded themselves isn't waited for. A plan with lines that only Raw shows opens
   Raw at them.
