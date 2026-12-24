@@ -135,6 +135,7 @@ afterEach(() => {
 	Reflect.deleteProperty(SVGElement.prototype, "getScreenCTM");
 	Reflect.deleteProperty(SVGElement.prototype, "getBBox");
 	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+	Reflect.deleteProperty(Range.prototype, "getClientRects");
 });
 
 /**
@@ -265,6 +266,38 @@ it("measures only the words it draws: none hidden, undisplayed or transparent", 
 
 	expect(svg).toBeDefined();
 	expect(svg?.style.width).toBe("100px");
+});
+
+/** Has every word on a line of its own, from the left, or all of them on the first. */
+const writeOut = (onEachOther: boolean) => {
+	const lines = new Map<Node, number>();
+
+	Object.defineProperty(Range.prototype, "getClientRects", {
+		configurable: true,
+		value(this: Range) {
+			const text = this.startContainer;
+			lines.set(text, lines.get(text) ?? lines.size);
+			const isText = text.nodeType === Node.TEXT_NODE;
+
+			const [from, to] = isText
+				? [this.startOffset, this.endOffset]
+				: [0, text.textContent?.length ?? 0];
+
+			const top = onEachOther ? 0 : 30 * (lines.get(text) ?? 0);
+
+			return new Boxes([new DOMRect(from * 10, top, (to - from) * 10, 20)]);
+		},
+	});
+};
+
+it("shows the source of a diagram that writes a word over another, as an amount under a name", async () => {
+	const both = "<text>Webhooks 1262345.68</text><text>reconciliation 1250000</text>";
+	writeOut(false);
+	expect(await drawn(both)).toBeDefined();
+	cleanup();
+	writeOut(true);
+	expect(await drawn(both)).toBeUndefined();
+	expect(screen.getByText("This diagram could not be drawn. Here is its source.")).toBeVisible();
 });
 
 /** A word clipped to a box 100 by 20, as a treemap clips a name to its own. */

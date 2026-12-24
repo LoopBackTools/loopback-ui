@@ -83,6 +83,7 @@ import { PhoneBar } from "../sheet.tsx";
 import {
 	FOLD,
 	FOLDS,
+	hasCovered,
 	LOADING,
 	OURS,
 	scrollersOver,
@@ -362,6 +363,60 @@ const usePage = () => {
 	}, []);
 
 	return [ref, page] as const;
+};
+
+/** How long a drawing may still settle once it is there, as a line's label comes after its boxes. */
+const SETTLES = 1000;
+
+/**
+ * Tells `onCovered` where a word of what is drawn in `stage` can't be read, as another part of the
+ * drawing lies on it (`hasCovered`): asked as it comes and until it has settled, of the drawing of
+ * `source`, and not at all where that is undefined.
+ */
+const useUncovered = (
+	stage: RefObject<HTMLDivElement | null>,
+	source: string | undefined,
+	onCovered: () => void,
+) => {
+	useEffect(() => {
+		const drawing = stage.current;
+
+		if (drawing === null || source === undefined) {
+			return undefined;
+		}
+
+		let frame = 0;
+		let since: number | undefined;
+
+		const observer = new MutationObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(look);
+		});
+
+		const look = () => {
+			if (drawing.childElementCount === 0 || drawing.querySelector(`[${LOADING}]`) !== null) {
+				return;
+			}
+
+			const now = performance.now();
+			since ??= now;
+
+			if (now - since > SETTLES) {
+				observer.disconnect();
+			} else if (hasCovered(drawing)) {
+				observer.disconnect();
+				onCovered();
+			}
+		};
+
+		observer.observe(drawing, { subtree: true, childList: true, attributeFilter: [LOADING] });
+		frame = requestAnimationFrame(look);
+
+		return () => {
+			observer.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	}, [stage, source, onCovered]);
 };
 
 /**
@@ -772,10 +827,18 @@ function Mode({
 	}, [typing, undrawn]);
 
 	const unlaid = without === typing;
+	const drawnOn = useRef<HTMLDivElement>(null);
 	const family = unlaid ? "source" : typed?.family;
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
+	// The drawing as the agent sent it, or as the ask closed: one the person has changed stays, for them
+	// to move what lies on a word, and no yes goes until it is off it (`Sight`).
+	useUncovered(
+		drawnOn,
+		unlaid || (settled?.good ?? source) !== typing ? undefined : typing,
+		onUnlaid,
+	);
 	// A plan's fences take no comments in diagram mode: a comment names a block, and a fence is one
 	// part of a markdown block's text.
 	const commenting = live && decide && !(ask.kind === "review" && ask.plan);
@@ -1523,7 +1586,7 @@ function Mode({
 	const staged = (
 		<>
 			<PresenceStage family={family}>
-				<div {...{ [STAGED]: "" }} className="contents">
+				<div ref={drawnOn} {...{ [STAGED]: "" }} className="contents">
 					{drawing}
 				</div>
 			</PresenceStage>

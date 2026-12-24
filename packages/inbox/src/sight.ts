@@ -4,6 +4,7 @@ import { createContext, use, useLayoutEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import { isPermission } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
+import { coveredIn } from "./diagram/covered.ts";
 import { PageMemoryContext } from "./memory.ts";
 import { isShowing, look, unseenOf } from "./on-screen.ts";
 import type { Looked, Strip } from "./on-screen.ts";
@@ -16,6 +17,9 @@ import { ASIDE } from "./review/anchor.ts";
  * How a wide part is cut into slices, what counts as seen, where a press goes and whether it got there
  * all ask it: were one of them to go by another box, a press would go where nothing ever counts, and
  * the yes would stay shut.
+ *
+ * On a stage, a part whose words can't be read there hasn't been seen either, wherever it stands: a box
+ * or a label of the drawing lies on them, or other words do (`coveredIn`).
  */
 
 /**
@@ -131,6 +135,15 @@ const PICTURES = "img, svg, video, canvas, iframe, audio, object, embed";
 
 /** What of the page may change with no part of the ask changing. */
 const BESIDE = `[${ASIDE}], [${OURS}], [${DOCK}], .surface-dock, [data-phone-bar], [data-note]`;
+
+/** What the inbox puts over a drawing for a while: a selected part's tools, and where the others are. */
+const OVER_IT = `${BESIDE}, [role="toolbar"], [data-peer-ring], [data-peer-cursor]`;
+
+/**
+ * Whether a drawing on its stage has a word that can't be read, however it is moved: something of the
+ * drawing lies on it. What the inbox puts over it goes again, so that isn't asked.
+ */
+export const hasCovered = (drawing: Element): boolean => coveredIn(drawing, OVER_IT).size > 0;
 
 /** How often what hasn't been seen is measured, between the scrolls that measure it too. */
 const EVERY = 100;
@@ -1180,6 +1193,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	let unshown: (kind: PartKind) => void = untold;
 	// What stood on screen at the last look, by its key.
 	let stood = new Set<string>();
+	// What of the drawing on the stage is covered, at this look: all of it is gone through at once.
+	const coveredNow = new Map<string | null, ReadonlySet<Element>>();
 	// What the browser is asked to tell of, and what of it is on screen as it last told.
 	const asked = new Set<Element>();
 	const onScreen = new Set<Element>();
@@ -1377,6 +1392,23 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		return over !== null && !box.contains(over) && !over.contains(box);
 	};
 
+	/**
+	 * Whether a word of a part on a stage can't be read where it is drawn, as something lies on it: but
+	 * for `beside`, whatever does.
+	 */
+	const isCovered = ({ element, drawn: onStage }: Piece, beside: string | null = null): boolean => {
+		const drawing = onStage ? element.closest(`[${STAGED}]`) : null;
+
+		if (drawing === null) {
+			return false;
+		}
+
+		const covered = coveredNow.get(beside) ?? coveredIn(drawing, beside);
+		coveredNow.set(beside, covered);
+
+		return [...covered].some((holder) => element.contains(holder));
+	};
+
 	/** Measures one part, field by field. */
 	const lookAt = (
 		part: Piece,
@@ -1417,17 +1449,17 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			// What is still to come, or is drawn with no size, isn't seen by where it would be.
 			const nothing = hidden || part.loading || width <= 1 || height <= 1;
 
-			const looked = look(
-				sighted.parts.get(field.key),
-				{
-					width: field.to - field.from,
-					height,
-					picture,
-					visible: nothing ? null : visibleOf(rect, field, room),
-				},
-				now,
-			);
+			const lookedWith = (visible: Strip | null): Looked =>
+				look(
+					sighted.parts.get(field.key),
+					{ width: field.to - field.from, height, picture, visible },
+					now,
+				);
 
+			const shown = lookedWith(nothing ? null : visibleOf(rect, field, room));
+			// All of the drawing is gone through for this, so only for what would count as seen otherwise:
+			// what is covered stands anew from then, and is asked for again once it has for long enough.
+			const looked = shown.whole !== null && isCovered(part) ? lookedWith(null) : shown;
 			keep(field.key, looked);
 
 			if (looked.whole === null) {
@@ -1450,6 +1482,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	const measure = () => {
 		const now = performance.now();
 		refresh();
+		coveredNow.clear();
 		const shownIn = shows();
 		const room = stageRoom();
 		const hidden = document.visibilityState === "hidden" || covered();
@@ -1678,7 +1711,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 
 	/**
 	 * Whether what a press went to still isn't on screen at all, where the page stands as the press left
-	 * it and shows the ask. What is still to come may be yet.
+	 * it and shows the ask, or something of its drawing lies on it for good. What is still to come may be
+	 * yet.
 	 */
 	const isUnshown = (of: Next): boolean => {
 		measure();
@@ -1695,6 +1729,10 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 
 		if (part.loading) {
 			return false;
+		}
+
+		if (field.key === of.field.key && isCovered(part, OVER_IT)) {
+			return true;
 		}
 
 		const visible = visibleOf(extentOf(part), field, freeFor(part, shows(), stageRoom()));

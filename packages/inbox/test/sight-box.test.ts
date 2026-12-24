@@ -7,6 +7,7 @@ import {
 	LEFT_OUT,
 	LOADING,
 	nothingSeen,
+	OURS,
 	SHOWS,
 	STAGED,
 	watchSight,
@@ -1013,6 +1014,106 @@ describe("a stage that takes its time to stand where a press took it", () => {
 		expect(top).toBeGreaterThanOrEqual(0);
 		expect(bottom).toBeLessThanOrEqual(30);
 		expect(ask.isMoved()).toBe(false);
+	});
+});
+
+describe("on a stage, a word that something of the drawing lies on", () => {
+	const FILLED = "position:absolute;background-color:rgb(11, 11, 13)";
+
+	const AMOUNT = '<p id="amount" data-at="10 20 100 20">1262345.68</p>';
+
+	beforeEach(() => {
+		// Each letter as wide as the next, on one line from the left of what holds it.
+		Object.defineProperty(Range.prototype, "getClientRects", {
+			configurable: true,
+			value(this: Range) {
+				const text = this.startContainer;
+				const { left, top, width, height } = placed(text.parentElement ?? document.body);
+				const letters = (text.textContent ?? "").length;
+				const isText = text.nodeType === Node.TEXT_NODE;
+				const [from, to] = isText ? [this.startOffset, this.endOffset] : [0, letters];
+				const wide = width / letters;
+
+				return [new DOMRect(left + from * wide, top, (to - from) * wide, height)];
+			},
+		});
+	});
+
+	afterEach(() => {
+		Reflect.deleteProperty(Range.prototype, "getClientRects");
+	});
+
+	it("is seen where that lies beside it", async () => {
+		await drawStaged(`${AMOUNT}<div style="${FILLED}" data-at="110 10 50 40"></div>`);
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
+	});
+
+	it("isn't seen, however long it stands there, and the person is told that it can't be shown", async () => {
+		await drawStaged(`${AMOUNT}<div style="${FILLED}" data-at="90 10 50 40"></div>`);
+		await wait(5000);
+
+		for (let presses = 0; presses < 4; presses += 1) {
+			expect(await press()).toBe("shown");
+		}
+
+		expect(new Set(unshown)).toEqual(new Set(["Diagram"]));
+		expect(reports).toHaveLength(1);
+		expect(reports[0]).toMatch(/^DiagramNotShown: /);
+	});
+
+	it("isn't seen where that is another word, and neither is that", async () => {
+		await drawStaged(`${AMOUNT}<p data-at="80 22 100 20">reconcile</p>`);
+		await wait(5000);
+		expect(await press()).toBe("shown");
+		expect(await press()).toBe("shown");
+		expect(unshown).toContain("Diagram");
+	});
+
+	it.each([
+		["its own", `${OURS}=""`],
+		["a selected part's tools", 'role="toolbar"'],
+		["another person's pointer", 'data-peer-cursor="1"'],
+	])(
+		"isn't seen yet under what the inbox puts there, and is once that has gone: %s",
+		async (_name, mark) => {
+			await drawStaged(
+				`${AMOUNT}<div id="tools" ${mark} style="${FILLED}" data-at="0 10 150 40">Edit</div>`,
+			);
+
+			await wait(5000);
+			expect(await press()).toBe("shown");
+			expect(await press()).toBe("shown");
+			expect(unshown).toEqual([]);
+			find("tools").remove();
+			await wait(1000);
+			expect(pressNow()).toBe("yes");
+		},
+	);
+
+	it("is looked for once for all that is seen at a time, however many parts that is", async () => {
+		const many = Array.from(
+			{ length: 40 },
+			(_, nth) => `<p data-at="${(nth % 10) * 20} ${Math.floor(nth / 10) * 25} 18 20">n${nth}</p>`,
+		);
+
+		const asked = vi.spyOn(Range.prototype, "getClientRects");
+		await drawStaged(many.join(""));
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
+		// Once each for all of its words, and no letter, as none of them meets another.
+		expect(asked).toHaveBeenCalledTimes(many.length);
+	});
+
+	it("is new again once it was covered before it had been seen for long enough", async () => {
+		await drawStaged(`${AMOUNT}<div id="box" style="${FILLED}" data-at="300 10 150 40"></div>`);
+		await wait(300);
+		find("box").setAttribute("data-at", "0 10 150 40");
+		await wait(1000);
+		expect(pressNow()).toBe("shown");
+		find("box").setAttribute("data-at", "300 10 150 40");
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
 	});
 });
 

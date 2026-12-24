@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from "react";
 import { personTone } from "../people.tsx";
+import { OURS } from "../sight.ts";
 import type { Part } from "./statements.ts";
 
 /**
@@ -97,7 +98,7 @@ export function NotePins({
 	}
 
 	return (
-		<span className={`flex items-center gap-1 ${className}`} style={style}>
+		<span {...{ [OURS]: "" }} className={`flex items-center gap-1 ${className}`} style={style}>
 			{pins.map((pin) => (
 				<NotePin key={pin.id} pin={pin} onPress={onPress} />
 			))}

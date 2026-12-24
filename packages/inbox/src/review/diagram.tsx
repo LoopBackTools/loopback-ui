@@ -3,6 +3,7 @@ import { Article, PencilSimple } from "@phosphor-icons/react";
 import { Match } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
+import { coveredIn } from "../diagram/covered.ts";
 import { glimpse, render, UNREACHED } from "../diagram/mermaid.ts";
 import { putBack } from "../diagram/spelled.ts";
 import { SourcePanel } from "../diagram/source.tsx";
@@ -611,7 +612,8 @@ const ownBox = (
  * Gives the scale it set, a unit to so many pixels, or `null` for a diagram it leaves alone, whose
  * source is shown instead: one whose source set a word under 3.5 units, or put one in a definition;
  * one that would be wider or taller than 100,000px (`LARGEST`); one the browser then draws with a word
- * under 14px all the same; and one that has lost a word (`losesWord`). The first two judge the source
+ * under 14px all the same; one that has lost a word (`losesWord`); and one with a word that something
+ * else it draws lies on, as another word does (`coveredIn`). The first two judge the source
  * alone, so a diagram's box, narrow or wide, never changes them, and measuring it again sets the same
  * size. A diagram not laid out yet, hidden as a phone hides the ask behind its list, isn't measured:
  * `Diagram` measures it once it shows.
@@ -654,7 +656,7 @@ export const legible = (svg: SVGSVGElement, source: string): number | null => {
 
 	// Whatever the size asked for, what counts is what the browser drew. A hundredth of a pixel is
 	// rounding.
-	if (smallestDrawn(svg) < SMALLEST - 0.01 || losesWord(svg, source)) {
+	if (smallestDrawn(svg) < SMALLEST - 0.01 || losesWord(svg, source) || coveredIn(svg).size > 0) {
 		return null;
 	}
 
