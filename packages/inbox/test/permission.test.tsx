@@ -274,10 +274,13 @@ describe("a permission prompt", () => {
 	it("shows a Write's whole file, every line of it, under its path", () => {
 		show(write);
 		expect(screen.getByText("billing-api/src/lines.ts")).toBeVisible();
-		expect(screen.getByText("export const line1 = 1;")).toBeVisible();
-		expect(screen.getByText("export const line2000 = 2000;")).toBeVisible();
-		expect(screen.getAllByText(/^export const line\d+ = \d+;$/)).toHaveLength(2000);
-		expect(screen.queryAllByRole("term")).toHaveLength(0);
+		const lines = screen.getAllByText(/^export const line\d+ = \d+;$/);
+		expect(lines).toHaveLength(2000);
+		expect(lines[0]).toHaveTextContent("export const line1 = 1;");
+		expect(lines[0]).toBeVisible();
+		expect(lines[1999]).toHaveTextContent("export const line2000 = 2000;");
+		expect(lines[1999]).toBeVisible();
+		expect(document.querySelector("dt")).toBeNull();
 	});
 
 	it("shows a fetch's URL, then what it asks of the page as a row", () => {

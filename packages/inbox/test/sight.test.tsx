@@ -5,9 +5,10 @@ import { UNSHARED } from "@loopbacktools/client";
 import type { Ask, Block, Reply, ReplyBody, ReviewAsk } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { use, useState } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { KnownAsk } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
+import { loadElk } from "../src/diagram/canvas/layout.ts";
 import { queued } from "../src/diagram/mermaid.ts";
 import { drawOnce } from "../src/review/diagram.tsx";
 import { DOCK, FOLDS, LAID_OUT, LOADING, OURS, saysYes, SightContext } from "../src/sight.ts";
@@ -85,6 +86,8 @@ let posts: Array<Reply> = [];
 
 // Loads Mermaid and what it draws each kind with, which takes longer than a test may.
 beforeAll(async () => {
+	await loadElk();
+
 	for (const kind of ["flowchart LR", "sequenceDiagram", "gantt", "pie"]) {
 		await drawOnce(kind);
 	}
@@ -332,15 +335,29 @@ const stay = async (ms: number) => {
 	}
 };
 
-/** Waits for what Mermaid draws: it works in the machine's time, which the clocks here don't move. */
-const drawn = async (isDrawn: () => boolean) => {
-	while (!isDrawn()) {
+/** More turns of Mermaid's queue than anything here takes to be drawn, which is two. */
+const TURNS = 40;
+
+/**
+ * Waits for `what`, which Mermaid draws in the machine's time, not that of the clocks here. By turns
+ * of Mermaid's queue, however long each takes: what never comes fails for that, not by its time limit.
+ */
+const drawn = async (what: string, isDrawn: () => boolean) => {
+	for (let turn = 0; !isDrawn(); turn += 1) {
+		if (turn === TURNS) {
+			throw new Error(`Mermaid is through, and this never came: ${what}`);
+		}
+
 		await wait(10);
 		await take(async () => {
+			await queued(async () => {});
 			await setImmediately();
 		});
 	}
 };
+
+/** Waits for a diagram's stage to say `words`. */
+const told = (words: string) => drawn(words, () => screen.queryByText(words) !== null);
 
 /** Opens `ask`, once it is drawn and the hold it opens under has passed. */
 const show = async (ask: Ask) => {
@@ -616,11 +633,17 @@ const openAt = async (name: string) => {
 		},
 	});
 
-	await drawn(() => screen.queryAllByRole("button", { name: "Edit" }).length === 2);
+	await drawn(
+		"an Edit on both",
+		() => screen.queryAllByRole("button", { name: "Edit" }).length === 2,
+	);
 	const [, second = document.body] = screen.getAllByRole("button", { name: "Edit" });
 	fireEvent.click(second);
 	await wait(0);
-	await drawn(() => screen.queryByRole("button", { name: "Back to the review" }) !== null);
+	await drawn(
+		"the way back to the review",
+		() => screen.queryByRole("button", { name: "Back to the review" }) !== null,
+	);
 	const held = button(name);
 	held.focus();
 
@@ -953,9 +976,7 @@ describe("what counts as seen", () => {
 	it("says on a diagram's own stage too that it can't be drawn", async () => {
 		await show(ofDiagram("flowchart LR\n  -- One"));
 
-		await drawn(
-			() => screen.queryByText("This diagram could not be drawn. Here is its source.") !== null,
-		);
+		await told("This diagram could not be drawn. Here is its source.");
 		expect(document.querySelector(`[${LOADING}]`)).toBeNull();
 	});
 
@@ -1007,7 +1028,7 @@ describe("what counts as seen", () => {
 	])("is the source of %s with nothing in it, which says so", async (_name, source) => {
 		await show(ofDiagram(source));
 
-		await drawn(() => screen.queryByText("This diagram is empty. Here is its source.") !== null);
+		await told("This diagram is empty. Here is its source.");
 		expect(document.querySelector(`[${LOADING}]`)).toBeNull();
 		expect(document.querySelector("main")?.textContent).toContain("%% And push it to main.");
 		expect(reportError).not.toHaveBeenCalled();
@@ -1019,9 +1040,7 @@ describe("what counts as seen", () => {
 		["an architecture", "architecture-beta\n  group api(cloud)[Payments]"],
 	])("is the source of %s of a group that holds nothing", async (_name, source) => {
 		await show(ofDiagram(source));
-		const said = "This diagram could not be drawn. Here is its source.";
-		await drawn(() => screen.queryByText(said) !== null);
-		expect(screen.getByText(said)).toBeInTheDocument();
+		await told("This diagram could not be drawn. Here is its source.");
 		expect(document.querySelector("main")?.textContent).toContain("Payments");
 	});
 
@@ -1035,9 +1054,7 @@ describe("what counts as seen", () => {
 			},
 		});
 
-		await drawn(
-			() => screen.queryByText("This diagram could not be drawn. Here is its source.") !== null,
-		);
+		await told("This diagram could not be drawn. Here is its source.");
 		await wait(700);
 		await press(yes);
 		expect(screen.getByRole("alert")).toHaveTextContent(NOT_YET);
@@ -1054,6 +1071,7 @@ describe("what counts as seen", () => {
 	])("isn't a stage that %s isn't drawn on yet", async (_name, source) => {
 		// Mermaid takes one call at a time, so nothing is drawn until this one ends.
 		const held = Promise.withResolvers<void>();
+		onTestFinished(() => held.resolve());
 		const holding = queued(() => held.promise);
 		await show(ofDiagram(source));
 		await wait(2000);
@@ -1068,7 +1086,38 @@ describe("what counts as seen", () => {
 		expect(posts).toHaveLength(0);
 		held.resolve();
 		await holding;
-		await drawn(() => document.querySelector(`[${LOADING}]`) === null);
+		await drawn("the diagram", () => document.querySelector(`[${LOADING}]`) === null);
+	});
+
+	// Sources of their own: a flowchart that was drawn once is drawn again at once.
+	it.each([
+		["a flowchart", "flowchart LR\n  c[Three] --> d[Four]"],
+		["a sequence", "sequenceDiagram\n  Three->>Four: Five"],
+		["a gantt chart", "gantt\n  Three :c, 2026-01-01, 3d"],
+		["a pie", 'pie\n  "Three" : 3\n  "Four" : 4'],
+		["a journey", "journey\n  Three: 5: Me"],
+	])("isn't a stage that knows it is %s, and hasn't laid it out yet", async (_name, source) => {
+		const typed = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		onTestFinished(() => held.resolve());
+		const opening = show(ofDiagram(source));
+
+		// Its type is asked for by now, and what its view asks for next waits behind this.
+		const holding = queued(() => {
+			typed.resolve();
+
+			return held.promise;
+		});
+
+		await opening;
+		await typed.promise;
+		await wait(2000);
+		await press(yes);
+		expect(posts).toHaveLength(0);
+		expect(screen.getByRole("alert")).toHaveTextContent("This part is still loading.");
+		held.resolve();
+		await holding;
+		await drawn("the diagram", () => document.querySelector(`[${LOADING}]`) === null);
 	});
 
 	it("isn't a plan read in Rendered, where a line of it shows in Raw alone", async () => {

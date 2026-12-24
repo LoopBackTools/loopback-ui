@@ -115,19 +115,26 @@ let telling = true;
 
 let browser: ReturnType<typeof watching>;
 
-/** Lets time pass, a look at a time, and the browser tell before each what is on screen. */
+/**
+ * Lets time pass, a look at a time, and the browser tell before each what has changed and what is on
+ * screen. The machine's own time takes no part in it, as its pauses add up where there is much to do.
+ */
 const wait = async (ms: number) => {
 	let left = ms;
 
 	do {
+		await Promise.resolve();
+
 		if (telling) {
 			browser.tell(isOnScreen);
 		}
 
 		const step = Math.min(left, 100);
-		await vi.advanceTimersByTimeAsync(step);
+		vi.advanceTimersByTime(step);
 		left -= step;
 	} while (left > 0);
+
+	await Promise.resolve();
 };
 
 /** Draws `html` as an ask, and follows it. */
@@ -495,14 +502,55 @@ describe.each([
 	});
 });
 
-describe("a box in a box", () => {
-	it("is gone through where what is around it scrolls as well", async () => {
-		await draw(
-			`<div id="outer" style="overflow-x:hidden;overflow-y:auto" data-at="0 0 100 90" data-room="100 900"><p data-at="0 0 100 300">Before it.</p><div id="box" style="overflow-x:auto;overflow-y:auto" data-at="0 300 100 300" data-room="100 700"><p data-at="0 0 100 700">In it.</p></div><p data-at="0 600 100 300">After it.</p></div>`,
-		);
+/** A box `high` of what it holds high, `at` down in one that shows 300 of it, with words before and after. */
+const nested = (at: number, high: number, holds: number) =>
+	`<div id="outer" style="overflow-x:hidden;overflow-y:auto" data-at="0 0 100 300" data-room="100 ${at + high + 300}"><p data-at="0 0 100 ${at}">Before it.</p><div id="box" style="overflow-x:hidden;overflow-y:auto" data-at="0 ${at} 100 ${high}" data-room="100 ${holds}"><p data-at="0 0 100 ${holds - 60}">In it.</p><p data-at="0 ${holds - 60} 100 60">Its end.</p></div><p data-at="0 ${at + high} 100 300">After it.</p></div>`;
 
-		expect(await pressUntilYes()).toBeLessThan(40);
+describe("a box in a box", () => {
+	// Where the outer one and the inner one stand after each press. Once the inner one is at its end, it
+	// stays there: only the outer one goes on, and back.
+	it.each([
+		[
+			"smaller than what shows",
+			nested(400, 100, 160),
+			[
+				[252, 0],
+				[259, 60],
+				[500, 60],
+			],
+		],
+		[
+			"that takes several presses itself",
+			nested(400, 200, 500),
+			[
+				[252, 0],
+				[252, 104],
+				[252, 208],
+				[264, 300],
+				[380, 300],
+				[600, 300],
+			],
+		],
+	])("is gone through to its end, %s, and then what is around it", async (_name, html, stops) => {
+		await draw(html);
+		await wait(700);
+		const stood: Array<ReadonlyArray<number>> = [];
+
+		while ((await press()) === "shown" && stood.length < 40) {
+			stood.push([Math.round(find("outer").scrollTop), Math.round(find("box").scrollTop)]);
+		}
+
+		expect(stood).toEqual(stops);
 		expect(unshown).toEqual([]);
+	});
+
+	// No page has one today. A press doesn't find the way to it, so there is no yes, and the dock says why.
+	it("keeps the yes shut where it begins just below what shows", async () => {
+		await draw(nested(300, 100, 160));
+		await wait(700);
+		const came = [await press(), await press(), await press()];
+		expect(came).toEqual(["shown", "shown", "shown"]);
+		expect(unshown).toEqual(["Text", "Text", "Text"]);
 	});
 });
 
