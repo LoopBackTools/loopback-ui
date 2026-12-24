@@ -437,7 +437,7 @@ const smallestDrawn = (svg: SVGSVGElement): number => {
 };
 
 /** A word cut short, as Mermaid ends one. */
-const CUT = /(?:\.{3}|…)$/;
+const CUT = /(?:\.{3}|\u2026)$/;
 
 const unspaced = (text: string): string => text.replaceAll(/\s+/g, "");
 
@@ -897,15 +897,23 @@ export function Diagram({
 	}, [svg, pickable, of, source]);
 
 	// The figure's one move, at its top right: Edit in a review, Source in an update; a dot diagram
-	// has neither.
+	// has neither. It has a key, so it's the same button with the source and with the drawing: a press as
+	// the drawing comes still counts, and the focus stays on it.
 	const sourceButton =
 		mermaid && onEdit !== undefined ? (
-			<button type="button" data-opens-stage="" onClick={onEdit} className={corner(false)}>
+			<button
+				key="move"
+				type="button"
+				data-opens-stage=""
+				onClick={onEdit}
+				className={corner(false)}
+			>
 				<PencilSimple size={16} aria-hidden />
 				Edit
 			</button>
 		) : sourced ? (
 			<button
+				key="move"
 				type="button"
 				aria-pressed={sourceOpen}
 				onClick={() => setSourceOpen(!sourceOpen)}

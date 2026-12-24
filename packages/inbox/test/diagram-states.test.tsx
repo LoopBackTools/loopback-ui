@@ -472,6 +472,41 @@ describe("a diagram in an update", () => {
 		expect(screen.queryByRole("button", { name: "Source" })).toBeNull();
 	}, 20_000);
 
+	const come = {
+		drawing: () => screen.findByRole("img", { name: "A diagram" }, PARSED),
+		refusal: () => screen.findByText(/could not be drawn/, {}, PARSED),
+	};
+
+	// Each has a source of its own, which no test before it has drawn.
+	it.each([
+		["Edit", "drawing", "flowchart LR\n  Kept --> Edit"],
+		["Source", "drawing", "flowchart LR\n  Kept --> Source"],
+		["Edit", "refusal", "flowchart LR\n  Kept -- Edit"],
+		["Source", "refusal", "flowchart LR\n  Kept -- Source"],
+	] as const)(
+		"keeps %s, and the focus on it, as its %s comes",
+		async (name, what, source) => {
+			if (what === "refusal") {
+				vi.mocked(mermaid.render).mockRejectedValueOnce(new Error("Parse error"));
+			}
+
+			show({
+				...update,
+				status: name === "Edit" ? "awaiting_human" : "closed",
+				waiting: name === "Edit",
+				prompt: { ...update.prompt, content: [{ type: "diagram", syntax: "mermaid", source }] },
+			});
+			const button = screen.getByRole("button", { name });
+			expect(screen.queryByRole("img", { name: "A diagram" })).toBeNull();
+			expect(screen.queryByText(/could not be drawn/)).toBeNull();
+			button.focus();
+			await come[what]();
+			expect(screen.getByRole("button", { name })).toBe(button);
+			expect(button).toHaveFocus();
+		},
+		20_000,
+	);
+
 	it("has Source on its figure once closed, which opens its source read only", async () => {
 		show({ ...update, status: "closed", waiting: false });
 		const source = await screen.findByRole("button", { name: "Source" }, PARSED);
