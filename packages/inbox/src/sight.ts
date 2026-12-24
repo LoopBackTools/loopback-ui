@@ -53,6 +53,9 @@ export const OURS = "data-ours";
 /** Marks the dock with what it covers of the ask under it: a phone's fade counts as covered. */
 export const DOCK = "data-dock";
 
+/** Marks what comes into view as one with what has the focus in it, as the source's panel does. */
+export const TOGETHER = "data-together";
+
 /** Marks a part that folds, by a name of its own; the button that folds it is marked `FOLDS`. */
 export const FOLD = "data-fold";
 export const FOLDS = "data-folds";
@@ -233,6 +236,12 @@ export interface Sight {
 	 * says of that has nothing to do with it, and neither has where the page goes.
 	 */
 	readonly forget: () => void;
+	/**
+	 * Says that the page has gone over to another layout, as where the dock comes to rest after the ask:
+	 * what has the focus is brought back into view, once, where that has taken it out of sight, and none
+	 * of it is taken for the person's scroll. What they scrolled away from themselves stays where it is.
+	 */
+	readonly onLaidOut: () => void;
 }
 
 /** Whether a yes that nothing was followed for has been reported. */
@@ -258,7 +267,11 @@ const NOT_FOLLOWED: Sight = {
 	onSaid: () => {},
 	isMoved: () => null,
 	forget: () => {},
+	onLaidOut: () => {},
 };
+
+/** Told to the window once a page has been laid out another way (`Sight.onLaidOut`). */
+export const LAID_OUT = "loopback:laid-out";
 
 /** The sight of the ask around. */
 export const SightContext = createContext<Sight>(NOT_FOLLOWED);
@@ -766,6 +779,188 @@ const within = (one: Box, other: Box): Box => ({
 	left: Math.max(one.left, other.left),
 });
 
+/** What of `scroller`'s box shows `focused`, clear of a phone's bar and of a dock that stands over it. */
+const freeOver = (scroller: HTMLElement, focused: Element): Box => {
+	const room = within(windowShown(), scroller.getBoundingClientRect());
+	const bar = scroller.querySelector("[data-phone-bar]");
+	const dock = scroller.querySelector(`[${DOCK}]`);
+
+	return {
+		...room,
+		top:
+			bar === null || bar.contains(focused)
+				? room.top
+				: Math.max(room.top, bar.getBoundingClientRect().bottom),
+		bottom:
+			dock === null || dock.contains(focused) || getComputedStyle(dock).position !== "sticky"
+				? room.bottom
+				: Math.min(room.bottom, dock.getBoundingClientRect().top),
+	};
+};
+
+/** How far a box from `top` to `bottom` is from standing in `room`: none where it's in it, or fills it. */
+const outOf = (room: Box, top: number, bottom: number): number => {
+	if (bottom - top > room.bottom - room.top) {
+		return top >= room.bottom || bottom <= room.top ? top - room.top : 0;
+	}
+
+	return top < room.top ? top - room.top : Math.max(0, bottom - room.bottom);
+};
+
+/** Where the person is in what has the focus: at the caret in an editor, which may be taller than the window. */
+const caretIn = (focused: Element): Box => {
+	const selection = focused.matches("[contenteditable=true]") ? window.getSelection() : null;
+	const node = selection?.focusNode ?? null;
+
+	if (selection === null || node === null || !focused.contains(node)) {
+		return focused.getBoundingClientRect();
+	}
+
+	const range = document.createRange();
+	range.setStart(node, selection.focusOffset);
+	const caret = range.getBoundingClientRect();
+
+	if (heightOf(caret) > 0) {
+		return caret;
+	}
+
+	// On an empty line a caret has no box of its own.
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	return (node instanceof Element ? node : (node.parentElement ?? focused)).getBoundingClientRect();
+};
+
+/** What the person can scroll `element` in, the innermost first. */
+const scrolledBy = (element: Element): ReadonlyArray<HTMLElement> =>
+	scrollersOver(element)
+		.filter((each) => scrolls(getComputedStyle(each)))
+		.toReversed();
+
+/** Whether the person can see where they are in what has the focus. */
+const isFocusShown = (focused: Element): boolean => {
+	const { top, bottom } = caretIn(focused);
+
+	return scrolledBy(focused).every((each) => outOf(freeOver(each, focused), top, bottom) === 0);
+};
+
+/** What scrolls the page around `focused`, and how large that is. */
+const pageOver = (focused: Element) => {
+	const page = scrolledBy(focused).at(-1);
+
+	return { page, size: `${page?.offsetWidth} ${page?.clientHeight}` };
+};
+
+/** How long after one step a scroll by hand may go on by itself until its next, in milliseconds. */
+const BY_HAND = 150;
+
+/**
+ * Follows whether what has the focus in `box` is in sight for the person. Only the focus and a scroll
+ * change that, whoever scrolls: what a window of another size or another layout has taken out of sight
+ * was in sight for them. So a scroll between the two, as the page's end moves, tells nothing, unless it
+ * comes from their hand, under which a phone's own bars come and go.
+ */
+const followFocus = (box: RefObject<Element | null>) => {
+	let shown: Element | null = null;
+	let byHandAt = Number.NEGATIVE_INFINITY;
+	/** The page as it was last laid out: what scrolls it, and how large that was. */
+	let laid: ReturnType<typeof pageOver> | null = null;
+
+	const focus = (): Element | null => {
+		const focused = document.activeElement;
+
+		return focused !== null && box.current?.contains(focused) === true ? focused : null;
+	};
+
+	const look = () => {
+		const focused = focus();
+		shown = focused !== null && isFocusShown(focused) ? focused : null;
+	};
+
+	/** The focus has gone to something: the page is as it stands. */
+	const focusIn = () => {
+		const focused = focus();
+		laid = focused === null ? null : pageOver(focused);
+		look();
+	};
+
+	const scrolled = () => {
+		const now = performance.now();
+		const focused = focus();
+
+		if (now - byHandAt < BY_HAND) {
+			byHandAt = now;
+			look();
+		} else if (focused !== null && laid !== null) {
+			const { page, size } = pageOver(focused);
+
+			if (page === laid.page && size === laid.size) {
+				look();
+			}
+		}
+	};
+
+	const byHand = () => {
+		byHandAt = performance.now();
+	};
+
+	const passive = { capture: true, passive: true };
+	focusIn();
+	document.addEventListener("focusin", focusIn);
+	window.addEventListener("scroll", scrolled, passive);
+	window.addEventListener("wheel", byHand, passive);
+	window.addEventListener("touchmove", byHand, passive);
+
+	return {
+		/** What has the focus, where that was in sight before the page went over to another layout. */
+		kept: (): Element | null => {
+			const focused = focus();
+
+			return focused === shown ? focused : null;
+		},
+		/** The page is laid out: what has come into sight by that is in sight. */
+		laidOut: () => {
+			const focused = focus();
+
+			if (focused !== null) {
+				laid = pageOver(focused);
+				shown = isFocusShown(focused) ? focused : shown;
+			}
+		},
+		stop: () => {
+			document.removeEventListener("focusin", focusIn);
+			window.removeEventListener("scroll", scrolled, true);
+			window.removeEventListener("wheel", byHand, true);
+			window.removeEventListener("touchmove", byHand, true);
+		},
+	};
+};
+
+/**
+ * Brings `focused` into view, no further than it takes and at once; gives whether anything had to move.
+ * All of the dock or of the panel around it comes along where there's room.
+ */
+const bringFocus = (focused: Element): boolean => {
+	if (isFocusShown(focused)) {
+		return false;
+	}
+
+	const whole = focused.closest(`[${DOCK}], [${TOGETHER}], .surface-dock`);
+	let { top, bottom } = caretIn(focused);
+	let moved = false;
+
+	for (const scroller of scrolledBy(focused)) {
+		const free = freeOver(scroller, focused);
+		const all = whole !== null && scroller.contains(whole) ? whole.getBoundingClientRect() : null;
+		const to = all !== null && heightOf(all) <= heightOf(free) ? all : { top, bottom };
+		const by = outOf(free, to.top, to.bottom);
+		const went = by - scrollBy([scroller], "scrollTop", by);
+		moved ||= went !== 0;
+		top -= went;
+		bottom -= went;
+	}
+
+	return moved;
+};
+
 /** A line's height in `element`, for how much of it a press keeps above what it goes to. */
 const lineIn = (element: Element): number => {
 	const style = getComputedStyle(element);
@@ -822,6 +1017,8 @@ const fieldsOf = (key: string, width: number, room: number): ReadonlyArray<Field
 };
 
 const widthOf = ({ left, right }: Box): number => right - left;
+
+const heightOf = ({ top, bottom }: Box): number => bottom - top;
 
 /**
  * What cuts a part off and stays where it is as the part is brought on screen, down or across. On a
@@ -924,6 +1121,12 @@ interface Went {
 	moved: boolean;
 }
 
+interface Watch extends Sight {
+	/** Whether the page stands where the person's last press took it: they've done nothing since. */
+	readonly isAtPress: () => boolean;
+	readonly stop: () => void;
+}
+
 /**
  * Follows what has been on screen of the ask drawn in `box`, for as long as it is open. What shows is
  * what stands between the top of what scrolls it (a phone's bar) and the top edge of its dock, as both
@@ -935,11 +1138,7 @@ interface Went {
  * What one can't bring on screen, however the page scrolls, still hasn't been seen: the yes stays shut,
  * the person is told why, and it is reported, as nothing the inbox draws should ever be such a part.
  */
-export const watchSight = (
-	box: Element,
-	sighted: Sighted,
-	leaves: () => void,
-): Sight & { readonly stop: () => void } => {
+export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): Watch => {
 	const presses = followPresses();
 	let drawn: Drawn = { parts: [], folds: new Map(), pins: new Set() };
 	let next: Next | null = null;
@@ -1664,7 +1863,7 @@ export const watchSight = (
 		wake();
 	};
 
-	/** The window took another size, which lays the page out anew: no one has moved it. */
+	/** The page is laid out anew, as the window takes another size: no one has moved it. */
 	const resized = () => {
 		if (went !== null && went.stood !== null) {
 			went.stood = went.now();
@@ -1775,6 +1974,8 @@ export const watchSight = (
 			clearTimeout(arriving);
 			went = null;
 		},
+		onLaidOut: resized,
+		isAtPress: () => presses.now().moved && isMoved() === false,
 		stop: () => {
 			presses.stop();
 			rest();
@@ -1810,9 +2011,20 @@ export const useSight = (
 	leaves: () => void,
 ): Sight => {
 	const memory = use(PageMemoryContext);
-	const watched = useRef<Sight | null>(null);
+	const watched = useRef<Watch | null>(null);
+	const followed = useRef<ReturnType<typeof followFocus> | null>(null);
 	const stage = useRef<Stage | null>(null);
 	const left = useRef(leaves);
+
+	useLayoutEffect(() => {
+		const following = followFocus(box);
+		followed.current = following;
+
+		return () => {
+			following.stop();
+			followed.current = null;
+		};
+	}, [box]);
 
 	useLayoutEffect(() => {
 		left.current = leaves;
@@ -1847,9 +2059,40 @@ export const useSight = (
 			onSaid: () => watched.current?.onSaid(),
 			isMoved: () => watched.current?.isMoved() ?? null,
 			forget: () => watched.current?.forget(),
+			onLaidOut: () => {
+				// What a press for yes has just brought on screen stays there, as the dock grows by its line.
+				const kept =
+					watched.current?.isAtPress() === true ? null : (followed.current?.kept() ?? null);
+
+				if (kept !== null && bringFocus(kept)) {
+					left.current();
+				}
+
+				followed.current?.laidOut();
+
+				watched.current?.onLaidOut();
+				window.dispatchEvent(new Event(LAID_OUT));
+			},
 		}),
 		[],
 	);
+};
+
+/**
+ * Tells the sight of the ask around each time the page goes over to another `layout`, or back: where the
+ * dock comes to rest after the ask, from a wide screen's to a phone's, and in a window of another size.
+ * It is told as the page is drawn that way, not as the window changes, which comes before.
+ */
+export const useLaidOut = (layout: string): void => {
+	const sight = use(SightContext);
+	const was = useRef(layout);
+
+	useLayoutEffect(() => {
+		if (was.current !== layout) {
+			was.current = layout;
+			sight.onLaidOut();
+		}
+	}, [layout, sight]);
 };
 
 /** Says that a diagram's stage is drawn in place of the ask, for as long as the caller is. */

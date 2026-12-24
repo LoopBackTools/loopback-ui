@@ -44,6 +44,7 @@ import { isNumber, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import { personTone } from "../people.tsx";
 import { codePoint, markedText, UNSEEN } from "../unseen.tsx";
+import { TOGETHER } from "../sight.ts";
 import { parsed } from "./mermaid.ts";
 import type { LinePin } from "./pins.tsx";
 import { partsAt, statementMap, statementsOf } from "./statements.ts";
@@ -1080,12 +1081,12 @@ interface Opened {
 /**
  * The panel's editor in `parent`, over `shown`: its view, and the way to let it go. What it reads of
  * the panel (`now`) is read as each thing happens, so it is never made again but for another
- * document or place.
+ * document: a sheet that becomes a card as the window changes keeps its caret and the focus.
  */
 const openEditor = (
 	parent: HTMLElement,
 	shown: WorkingDocument | string,
-	place: SourcePanelProps["place"],
+	inline: boolean,
 	now: () => Now,
 ): Opened => {
 	const working = isString(shown) ? undefined : shown;
@@ -1253,7 +1254,7 @@ const openEditor = (
 				LINES,
 				NAMED,
 				EDITING.of(editability(now().fixed)),
-				place === "inline" ? INLINE : FILLING,
+				inline ? INLINE : FILLING,
 				EditorView.lineWrapping,
 				UNSEEN_MARKS,
 				authorsGutter,
@@ -1329,6 +1330,14 @@ const NO_CARETS: ReadonlyArray<PeerCaret> = [];
 const NO_PARTS: ReadonlyArray<Part> = [];
 const NO_PINS: ReadonlyArray<LinePin> = [];
 const unheard = () => {};
+
+/** The panel's look in each place: the same elements in all, so a window's change makes none anew. */
+const LOOKS: Readonly<Record<SourcePanelProps["place"], string>> = {
+	card: "surface-card flex h-full w-full flex-col overflow-hidden",
+	sheet: "surface-sheet absolute inset-x-0 bottom-0 z-30 flex h-[30dvh] flex-col",
+	inline:
+		"flex flex-col overflow-hidden rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed))",
+};
 
 export interface SourcePanelProps {
 	/**
@@ -1412,6 +1421,7 @@ export function SourcePanel({
 	const heading = useId();
 	const [refused, setRefused] = useState<string | null>(null);
 	const fixed = readOnly || isString(shown);
+	const inline = place === "inline";
 	// The pins the editor shows, and how many editors were made: a new one shows none until told.
 	const pinned = useRef<string | undefined>(undefined);
 	const [made, setMade] = useState(0);
@@ -1442,7 +1452,7 @@ export function SourcePanel({
 			return undefined;
 		}
 
-		const opened = openEditor(parent, shown, place, () => latest.current);
+		const opened = openEditor(parent, shown, inline, () => latest.current);
 		editor.current = opened.view;
 		pinned.current = undefined;
 		setMade((was) => was + 1);
@@ -1451,7 +1461,7 @@ export function SourcePanel({
 			opened.close();
 			editor.current = null;
 		};
-	}, [shown, place]);
+	}, [shown, inline]);
 
 	// The notes' pins, on the editor as it is made and again whenever they change.
 	const pinsKey = JSON.stringify(pins);
@@ -1474,7 +1484,7 @@ export function SourcePanel({
 	// The others' carets, as they move; and the edges again as who is in the room changes.
 	useEffect(() => {
 		editor.current?.dispatch({ effects: setCarets.of(carets) });
-	}, [carets, shown, place]);
+	}, [carets, shown, inline]);
 
 	useEffect(() => {
 		const view = editor.current;
@@ -1482,7 +1492,7 @@ export function SourcePanel({
 		if (view !== null && !isString(shown)) {
 			view.dispatch({ effects: setEdges.of(edgesOf(shown.authors(), shown.state().doc, toneOf)) });
 		}
-	}, [toneOf, shown, place]);
+	}, [toneOf, shown, inline]);
 
 	// The marks Mermaid's answer and the drawing's selection put on lines.
 	useEffect(() => {
@@ -1546,49 +1556,21 @@ export function SourcePanel({
 			</div>
 		);
 
-	const body = (
-		<>
+	return (
+		<section aria-labelledby={heading} {...{ [TOGETHER]: "" }} className={LOOKS[place]}>
+			{place === "sheet" ? (
+				<div key="handle" aria-hidden className="flex shrink-0 justify-center pt-2.5">
+					<span className="h-[5px] w-10 rounded-[3px] bg-(--loopback-handle,var(--color-kumo-line))" />
+				</div>
+			) : null}
 			{header}
 			<div
 				ref={host}
-				className={`${place === "inline" ? "min-h-0" : "min-h-0 flex-1"} ${
+				className={`${inline ? "min-h-0" : "min-h-0 flex-1"} ${
 					onLine === undefined ? "" : "[&_.cm-lineNumbers_.cm-gutterElement]:cursor-pointer"
 				}`}
 			/>
 			{said}
-		</>
+		</section>
 	);
-
-	switch (place) {
-		case "card":
-			return (
-				<section
-					aria-labelledby={heading}
-					className="surface-card flex h-full w-full flex-col overflow-hidden"
-				>
-					{body}
-				</section>
-			);
-		case "sheet":
-			return (
-				<section
-					aria-labelledby={heading}
-					className="surface-sheet absolute inset-x-0 bottom-0 z-30 flex h-[30dvh] flex-col"
-				>
-					<div aria-hidden className="flex shrink-0 justify-center pt-2.5">
-						<span className="h-[5px] w-10 rounded-[3px] bg-(--loopback-handle,var(--color-kumo-line))" />
-					</div>
-					{body}
-				</section>
-			);
-		case "inline":
-			return (
-				<section
-					aria-labelledby={heading}
-					className="flex flex-col overflow-hidden rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed))"
-				>
-					{body}
-				</section>
-			);
-	}
 }

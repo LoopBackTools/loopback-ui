@@ -10,7 +10,7 @@ import { ago, useNow, useWide } from "./hooks.ts";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { useHere } from "./room/presence.ts";
 import { ShareButton, SharedWith } from "./share.tsx";
-import { DOCK, OURS, scrollersOver } from "./sight.ts";
+import { DOCK, OURS, scrollersOver, useLaidOut } from "./sight.ts";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
@@ -29,10 +29,13 @@ export const leavesNoRoom = (height: number, stays: number): boolean =>
 
 /**
  * Whether the reply rests at the end of the ask, for docked it would leave no room to read it in: a
- * box grown long in a low window, or at a large text size. Takes the dock's element.
+ * box grown long in a low window, or at a large text size. Takes the dock's element, and tells what
+ * has the focus as that changes, or the size of the window it is read in.
  */
-const useRests = (): readonly [boolean, RefCallback<HTMLDivElement>] => {
+const useRests = (wide: boolean): readonly [boolean, RefCallback<HTMLDivElement>] => {
 	const [rests, setRests] = useState(false);
+	const [size, setSize] = useState("");
+	useLaidOut(`${rests} ${wide} ${size}`);
 
 	const dock = useCallback((element: HTMLDivElement | null) => {
 		const scroller = element === null ? undefined : scrollersOver(element).at(-1);
@@ -44,6 +47,7 @@ const useRests = (): readonly [boolean, RefCallback<HTMLDivElement>] => {
 		const measure = () => {
 			const bar = scroller.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
 			setRests(leavesNoRoom(scroller.clientHeight, bar + element.offsetHeight));
+			setSize(`${scroller.offsetWidth} ${scroller.clientHeight}`);
 		};
 
 		const observer = new ResizeObserver(measure);
@@ -89,7 +93,7 @@ export function Frame({
 	const shown = use(ShownAsk);
 	const here = useHere();
 	const notices = useNoticesTaken(wide && aside !== undefined);
-	const [rests, docked] = useRests();
+	const [rests, docked] = useRests(wide);
 
 	if (wide) {
 		const card = (

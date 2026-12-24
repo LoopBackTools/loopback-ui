@@ -10,7 +10,7 @@ import type { KnownAsk } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
 import { queued } from "../src/diagram/mermaid.ts";
 import { drawOnce } from "../src/review/diagram.tsx";
-import { DOCK, FOLDS, LOADING, OURS, saysYes, SightContext } from "../src/sight.ts";
+import { DOCK, FOLDS, LAID_OUT, LOADING, OURS, saysYes, SightContext } from "../src/sight.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common, KINDS } from "./kinds.ts";
 import { watching } from "./watching.ts";
@@ -777,6 +777,75 @@ describe("what counts as seen", () => {
 			fireEvent.scroll(main());
 			expect(alone()).toBeNull();
 		});
+	});
+
+	it("goes on saying why it failed where the page brought what has the focus into view", async () => {
+		await withTopLayer(async () => {
+			resting = 380;
+			await show(kindOf("permission prompt")[2](LONG));
+			await wait(700);
+			await readAll();
+			await scrollTo(200);
+			await press("Allow");
+			expect(posts).toHaveLength(1);
+			main().scrollTop -= 100;
+			act(() => {
+				window.dispatchEvent(new Event(LAID_OUT));
+			});
+			fireEvent.scroll(main());
+			expect(alone()).not.toBeNull();
+		});
+	});
+
+	it("is told once of a window of another height, in an ask whose dock rests before and after", async () => {
+		const told = vi.fn<() => void>();
+		const heard = new Set<() => void>();
+		let high = 400;
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				readonly #changed: () => void;
+
+				constructor(changed: () => void) {
+					this.#changed = changed;
+				}
+
+				observe() {
+					heard.add(this.#changed);
+				}
+
+				unobserve() {}
+
+				disconnect() {
+					heard.delete(this.#changed);
+				}
+			},
+		);
+		vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => 380);
+
+		const turn = (to: number) => {
+			high = to;
+			// Who hears it may take itself out and put itself in anew.
+			const now = [...heard];
+
+			act(() => {
+				for (const each of now) {
+					each();
+				}
+			});
+		};
+
+		await show(kindOf("permission prompt")[2](LONG));
+		Object.defineProperty(main(), "clientHeight", { get: () => high });
+		turn(400);
+		expect(document.querySelector(`[${DOCK}]`)).not.toHaveClass("sticky");
+		window.addEventListener(LAID_OUT, told);
+		turn(400);
+		expect(told).not.toHaveBeenCalled();
+		turn(300);
+		expect(document.querySelector(`[${DOCK}]`)).not.toHaveClass("sticky");
+		expect(told).toHaveBeenCalledOnce();
+		window.removeEventListener(LAID_OUT, told);
 	});
 
 	it("goes as far where a box around it scrolls sideways alone", async () => {

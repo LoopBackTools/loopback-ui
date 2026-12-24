@@ -9,16 +9,27 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	render,
+	renderHook,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { Effect, Stream } from "effect";
 import mermaid from "mermaid";
-import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { use, useState } from "react";
+import type { Context } from "react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WallsContext } from "../src/context.tsx";
 import type { Walled } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
+import type { Sight } from "../src/sight.ts";
 import { fakeRooms } from "./fake-room.ts";
 import { Host, noAudience, stamped } from "./host.tsx";
 
@@ -442,6 +453,165 @@ describe("the source panel in diagram mode", () => {
 		const { content } = await sourceEditor();
 		expect(content).toHaveAttribute("contenteditable", "false");
 	}, 20_000);
+});
+
+/** A window whose size the test sets, and what turns it to another. */
+const turning = (first: { readonly wide: boolean; readonly height: number }) => {
+	const windowed = { ...first };
+	const changed = new Set<(event: Event) => void>();
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		get matches() {
+			return windowed.wide;
+		},
+		media: query,
+		addEventListener: (_type: string, heard: (event: Event) => void) => changed.add(heard),
+		removeEventListener: (_type: string, heard: (event: Event) => void) => changed.delete(heard),
+	}));
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			readonly #heard: () => void;
+
+			constructor(heard: (entries: ReadonlyArray<never>) => void) {
+				this.#heard = () => heard([]);
+			}
+
+			observe() {
+				changed.add(this.#heard);
+			}
+
+			unobserve() {}
+
+			disconnect() {
+				changed.delete(this.#heard);
+			}
+		},
+	);
+
+	const high = vi
+		.spyOn(Element.prototype, "clientHeight", "get")
+		.mockImplementation(() => windowed.height);
+
+	onTestFinished(() => high.mockRestore());
+
+	/** The window's size, from now on: all that measures it is told. */
+	return (to: typeof windowed) =>
+		act(async () => {
+			Object.assign(windowed, to);
+			// Who hears it may take itself out and put itself in anew.
+			const now = [...changed];
+
+			for (const heard of now) {
+				heard(new Event("change"));
+			}
+		});
+};
+
+/** The ask on its stage, in a page that scrolls. */
+const staged = (id: string, source?: string) =>
+	render(
+		<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+			<div style={{ overflowY: "auto" }}>
+				<AskDetail ask={as(id, source)} />
+			</div>
+		</Host>,
+	);
+
+const LOW = { wide: false, height: 120 };
+const HIGH = { wide: false, height: 0 };
+/** The dock's field, whether it is shown or not. */
+
+const field = () => screen.getByRole("textbox", { name: "Comment on the review", hidden: true });
+
+const closeSource = () =>
+	act(async () => fireEvent.click(screen.getByRole("button", { name: "Close the source" })));
+
+describe("the source panel as the window changes", () => {
+	it("stays the same editor, with the focus, the caret and what was typed", async () => {
+		const turn = turning({ wide: false, height: 0 });
+
+		// The rule's own context, which the hook that tells it reads: the setup stands in for the others'.
+		const { SightContext } = await vi.importActual<{ readonly SightContext: Context<Sight> }>(
+			"../src/sight.ts",
+		);
+
+		const { result: sight } = renderHook(() => use(SightContext));
+		const laidOut = vi.spyOn(sight.current, "onLaidOut");
+
+		onTestFinished(() => laidOut.mockRestore());
+
+		staged("r-turned-source");
+		await tool("Add a box");
+		pressS();
+		const { content, view } = await sourceEditor();
+		const panel = () => content.closest("section");
+		view.focus();
+		view.dispatch({
+			changes: { from: view.state.doc.length, insert: "\n  Typed" },
+			selection: { anchor: 5 },
+			userEvent: "input.type",
+		});
+		const typed = `${FLOW}\n  Typed`;
+		expect(panel()).toHaveClass("surface-sheet");
+
+		for (const [to, look] of [
+			// Too low for all of it, as with a phone on its side: the panel comes after the drawing.
+			[{ wide: false, height: 120 }, "surface-card"],
+			// Higher, and still too low: the drawing is as high as the window, and moves the rest.
+			[{ wide: false, height: 140 }, "surface-card"],
+			[{ wide: false, height: 0 }, "surface-sheet"],
+			[{ wide: true, height: 0 }, "surface-card"],
+			[{ wide: true, height: 120 }, "surface-card"],
+			[{ wide: false, height: 0 }, "surface-sheet"],
+		] as const) {
+			laidOut.mockClear();
+			await turn(to);
+			expect(screen.getByRole("textbox", { name: "Mermaid source" })).toBe(content);
+			// Once each time, for what has the focus to be brought into view.
+			expect(laidOut).toHaveBeenCalledOnce();
+			expect(panel()).toHaveClass(look);
+			expect(document.querySelector("[data-stage]") === null).toBe(!to.wide);
+			expect(content).toHaveFocus();
+			expect(view.state.doc.toString()).toBe(typed);
+			expect(view.state.selection.main.head).toBe(5);
+		}
+	}, 30_000);
+
+	it("has the dock away on a phone while it is open, at every height, and back with its text", async () => {
+		const turn = turning(HIGH);
+		staged("r-dock-away");
+		await tool("Add a box");
+		const reply = field();
+		fireEvent.change(reply, { target: { value: "Typed here" } });
+		expect(reply).toBeVisible();
+		pressS();
+		await sourceEditor();
+
+		for (const to of [HIGH, LOW, HIGH]) {
+			await turn(to);
+			expect(field()).not.toBeVisible();
+		}
+
+		await closeSource();
+		expect(field()).toBe(reply);
+		expect(reply).toBeVisible();
+		expect(reply).toHaveValue("Typed here");
+	}, 30_000);
+
+	it("gives the dock back where it was open from the start in a low window", async () => {
+		const turn = turning(LOW);
+		staged("r-dock-low", GIT);
+		await sourceEditor();
+		await turn(LOW);
+		expect(field()).not.toBeVisible();
+		await closeSource();
+		expect(field()).toBeVisible();
+		const dock = field().closest(".shrink-0.relative");
+		expect(dock).toHaveClass("mt-3");
+		await turn(LOW);
+		await turn(LOW);
+		expect(dock).toHaveClass("mt-3");
+	}, 30_000);
 });
 
 /** An update that shows a diagram in place. */

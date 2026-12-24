@@ -88,6 +88,7 @@ import {
 	scrollersOver,
 	SightContext,
 	STAGED,
+	useLaidOut,
 	useStage,
 } from "../sight.ts";
 import { SnoozeButton } from "../snooze.tsx";
@@ -999,7 +1000,7 @@ function Mode({
 			(waitingDock ?? null)
 		);
 
-	// The dock's height as it last stood: an open source's sheet has it hidden, and still leaves it due.
+	// The dock's height as it last stood: a phone's open source has it hidden, and still leaves it due.
 	const [dockHigh, setDockHigh] = useState(0);
 
 	if (dockSize.height > 0 && dockSize.height !== dockHigh) {
@@ -1032,6 +1033,7 @@ function Mode({
 	}
 
 	const rests = crowded || restsIn === within;
+	useLaidOut(`${rests} ${wide} ${page.width} ${page.height}`);
 
 	// Under the phone's bar, with what comes after it in sight: a drawing as high as the window would
 	// take every swipe for itself, and leave the page nothing to be scrolled by.
@@ -1616,30 +1618,35 @@ function Mode({
 						{rail}
 					</div>
 				</div>
-				{sourceOpen && (wide || rests) ? (
+				{sourceOpen ? (
+					// In one place in every window, so whoever types in it keeps the caret as a phone is turned.
 					// On a wide screen, 360 wide, 12 left of the rail, from 12 under the top (under the avatars,
 					// while they show) to 12 above the dock.
 					<div
 						key="source"
 						{...{ [OURS]: "" }}
 						className={
-							rests
-								? "relative mx-3 mt-3 shrink-0"
-								: `absolute right-[84px] z-[11] w-[360px] ${present(seen) ? "top-16" : "top-3"}`
+							sheet
+								? "contents"
+								: rests
+									? "relative mx-3 mt-3 shrink-0"
+									: `absolute right-[84px] z-[11] w-[360px] ${present(seen) ? "top-16" : "top-3"}`
 						}
 						style={
-							rests
-								? { height: stageHigh }
-								: { bottom: dock === null ? 12 : 12 + dockSize.height + 12 }
+							sheet
+								? undefined
+								: rests
+									? { height: stageHigh }
+									: { bottom: dock === null ? 12 : 12 + dockSize.height + 12 }
 						}
 					>
-						{panel("card")}
+						{panel(sheet ? "sheet" : "card")}
 					</div>
 				) : null}
 				{dock === null ? null : (
 					// On a wide screen, centred from the list's edge to 12 short of the rail, 24 in from each
-					// side: 820 at most; 12 from the bottom, as the rail is. On a phone, under the source's sheet
-					// while it is open, out of reach until it closes.
+					// side: 820 at most; 12 from the bottom, as the rail is. On a phone, away while the source is
+					// open, at every height, so that nobody writes in it as the source becomes the sheet over it.
 					<div
 						key="dock"
 						className={
@@ -1652,7 +1659,7 @@ function Mode({
 					>
 						<div
 							ref={docked}
-							hidden={sheet}
+							hidden={sourceOpen && !wide}
 							className={`pointer-events-auto ${
 								wide && !rests
 									? "w-full max-w-[820px]"
@@ -1665,11 +1672,6 @@ function Mode({
 				)}
 				{/* The room the sheet takes, so the rail stays whole above it. */}
 				{sheet ? <div key="room" ref={sheeted} aria-hidden className="h-[30dvh] shrink-0" /> : null}
-				{sheet ? (
-					<div key="sheet" {...{ [OURS]: "" }} className="contents">
-						{panel("sheet")}
-					</div>
-				) : null}
 			</div>
 		</CommentingLayer>,
 	);

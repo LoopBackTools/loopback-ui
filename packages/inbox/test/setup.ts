@@ -37,6 +37,7 @@ vi.mock("../src/sight.ts", async (original) => {
 		onSaid: () => {},
 		isMoved: () => null,
 		forget: () => {},
+		onLaidOut: () => {},
 	};
 
 	return {

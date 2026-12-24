@@ -7,7 +7,7 @@ import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
-import { SAID, scrollersOver, SightContext, windowShown } from "./sight.ts";
+import { LAID_OUT, SAID, scrollersOver, SightContext, windowShown } from "./sight.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
@@ -125,11 +125,13 @@ const useInSight = (
 		settle(true);
 		window.addEventListener("scroll", scrolled, { capture: true, passive: true });
 		window.addEventListener("resize", resized);
+		window.addEventListener(LAID_OUT, resized);
 
 		return () => {
 			lower();
 			window.removeEventListener("scroll", scrolled, true);
 			window.removeEventListener("resize", resized);
+			window.removeEventListener(LAID_OUT, resized);
 		};
 	}, [placeRef, lineRef, sight, wide]);
 };
