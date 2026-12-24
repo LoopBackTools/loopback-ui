@@ -1,14 +1,55 @@
-import { useAtomRefresh } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Banner } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
+import { useRef } from "react";
 import { useClient, useInbox } from "./context.tsx";
+import { useOnReturn } from "./hooks.ts";
 import { NoticeMark } from "./mark.tsx";
 import { reloadPage } from "./page.ts";
 import { useAskWhoamiAgain, useWhoamiResult } from "./people.tsx";
-import { inboxAtom } from "./state.ts";
+import { followedAtom } from "./state.ts";
 
 const TITLE = "This page has stopped updating";
+
+/** Follows an inbox that has stopped again, and asks again who is reading where that failed too. */
+const useFollowAgain = (): ((how: { readonly quietly: boolean }) => void) => {
+	const follow = useAtomSet(followedAtom(useClient()));
+	const whoamiFailed = AsyncResult.isFailure(useWhoamiResult());
+	const askWhoamiAgain = useAskWhoamiAgain();
+
+	return (how) => {
+		follow(how);
+
+		if (whoamiFailed) {
+			askWhoamiAgain();
+		}
+	};
+};
+
+/** The least time between two tries the page makes by itself, in milliseconds. */
+const FOLLOW_AT_MOST_EVERY = 10_000;
+
+/**
+ * Follows an inbox that has stopped again as the person comes back to the page (`useOnReturn`),
+ * whatever refused it: they may have been invited back meanwhile, or signed in again in another tab.
+ * What the page says of it stays as it is until the inbox is live, so a screen reader never reads the
+ * same notice out for each look. The inbox runs it once.
+ */
+export const useFollowAgainOnReturn = (): void => {
+	const stopped = useInbox().status === "stopped";
+	const followAgain = useFollowAgain();
+	const tried = useRef(Number.NEGATIVE_INFINITY);
+
+	useOnReturn(() => {
+		const now = Date.now();
+
+		if (stopped && now - tried.current >= FOLLOW_AT_MOST_EVERY) {
+			tried.current = now;
+			followAgain({ quietly: true });
+		}
+	});
+};
 
 /**
  * What the inbox says once a refusal has ended what it hears: why, under its title, and the one thing
@@ -22,9 +63,7 @@ const useStopped = (): {
 	readonly onPress: () => void;
 } | null => {
 	const inbox = useInbox();
-	const followAgain = useAtomRefresh(inboxAtom(useClient()));
-	const whoamiFailed = AsyncResult.isFailure(useWhoamiResult());
-	const askWhoamiAgain = useAskWhoamiAgain();
+	const followAgain = useFollowAgain();
 
 	if (inbox.status !== "stopped") {
 		return null;
@@ -43,13 +82,7 @@ const useStopped = (): {
 		description:
 			`It no longer hears of new asks and replies. ${inbox.refusal?.message ?? ""}`.trim(),
 		action: "Try again",
-		onPress: () => {
-			followAgain();
-
-			if (whoamiFailed) {
-				askWhoamiAgain();
-			}
-		},
+		onPress: () => followAgain({ quietly: false }),
 	};
 };
 

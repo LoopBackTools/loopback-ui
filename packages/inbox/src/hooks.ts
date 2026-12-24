@@ -1,7 +1,14 @@
 import { isSnoozed } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { Predicate } from "effect";
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { RefObject } from "react";
 import { askKey, needsMe, refOf } from "./asks.ts";
 
@@ -27,6 +34,47 @@ export const useWide = (): boolean =>
 		() => wideQuery()?.matches ?? true,
 		() => true,
 	);
+
+/**
+ * How long the page waits once it is back before it does anything of it, in milliseconds: the signs of
+ * its coming back come together (in view, focused, online), and each one starts the wait afresh, so a
+ * burst counts once.
+ */
+const BACK_AFTER = 300;
+
+/**
+ * Runs `returned` as the person comes back to the page: into view, its window focused again, or online
+ * again. Once for each burst of those, a moment after the last, and never while the page is out of view.
+ */
+export const useOnReturn = (returned: () => void): void => {
+	const settled = useEffectEvent(returned);
+
+	useEffect(() => {
+		let waiting: ReturnType<typeof setTimeout> | undefined;
+
+		// Going out of view lets go of the wait too: the page is back once it is in view again.
+		const back = () => {
+			clearTimeout(waiting);
+			waiting =
+				document.visibilityState === "hidden"
+					? undefined
+					: setTimeout(() => {
+							settled();
+						}, BACK_AFTER);
+		};
+
+		document.addEventListener("visibilitychange", back);
+		window.addEventListener("focus", back);
+		window.addEventListener("online", back);
+
+		return () => {
+			clearTimeout(waiting);
+			document.removeEventListener("visibilitychange", back);
+			window.removeEventListener("focus", back);
+			window.removeEventListener("online", back);
+		};
+	}, []);
+};
 
 /**
  * The ask to open once `current` has been answered: the next one awaiting the person, below it in

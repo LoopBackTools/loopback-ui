@@ -6,7 +6,8 @@
   somebody is taken out of the workspace, the page kept its last state as if news could still come. It now says
   "This page has stopped updating", with why, in the list, on its rail and in a phone's bar. Try again follows the
   inbox afresh, and what it held stays on screen meanwhile. Where the sign-in is what was refused, it offers the
-  reload that leads to signing in.
+  reload that leads to signing in. Coming back to the page tries again without a press, at most once in ten
+  seconds, whatever the refusal was, and the notice stays until the inbox is live again.
 - Whoever moves through the app by keyboard sees where they are on every control. On what is filled in
   the contrast colour, as Approve, Allow and Send invite are, the ring was drawn in that same colour. It
   stands outside now, with a gap, on every switch too, and on the workspace's tile and the account at

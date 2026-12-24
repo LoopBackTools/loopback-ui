@@ -57,7 +57,7 @@ import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
-import { StoppedBanner, StoppedMark } from "./stopped.tsx";
+import { StoppedBanner, StoppedMark, useFollowAgainOnReturn } from "./stopped.tsx";
 import { untilLabel } from "./time.ts";
 import { UpdateBanner, UpdateMark, useRecheckOnReturn, useReloadWhenRequired } from "./update.tsx";
 import { queryWords } from "./words.ts";
@@ -411,9 +411,11 @@ export function Inbox({
 	// The update, an inbox that has stopped and a failed whoami are the list's while the list is drawn
 	// in full; otherwise each is marked on the rail or in a phone's bar, and drawn above what is open.
 	// The update reloads by itself wherever it is (`useReloadWhenRequired`). The page asks Loopback
-	// again which code serves it as it comes back into view, focused or online (`useRecheckOnReturn`).
+	// again which code serves it as it comes back into view, focused or online (`useRecheckOnReturn`),
+	// and follows an inbox that has stopped again then too (`useFollowAgainOnReturn`).
 	useReloadWhenRequired();
 	useRecheckOnReturn();
+	useFollowAgainOnReturn();
 	const inList = !rail && (wide || listShown);
 
 	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, each in

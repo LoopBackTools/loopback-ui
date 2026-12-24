@@ -1466,6 +1466,115 @@ const counting = async () => {
 /** Lets a second go by on the page's held clock. */
 const aSecond = () => act(() => vi.advanceTimersByTime(1000));
 
+/** An inbox that has stopped, on a page whose clock is then held, and what it hears followed again. */
+const stoppedPage = async (refusal = REMOVED) => {
+	const news = Effect.runSync(SubscriptionRef.make<InboxState | null>(null));
+
+	const made = stopping([question("q1", "First?", ADA)], refusal, {
+		again: SubscriptionRef.changes(news).pipe(
+			Stream.filter((state) => state !== null),
+			// One that stops says so last of all, then fails, as the client's own does.
+			Stream.flatMap((state) =>
+				state.refusal === undefined
+					? Stream.make(state)
+					: Stream.make(state).pipe(Stream.concat(Stream.fail(state.refusal))),
+			),
+		),
+	});
+
+	show(made.client, navigation());
+	const notice = await screen.findByText(STOPPED);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+	return {
+		...made,
+		notice,
+		tell: (state: InboxState) => act(async () => Effect.runSync(SubscriptionRef.set(news, state))),
+	};
+};
+
+const comesBack = async () => {
+	await act(async () => focused());
+	await aSecond();
+};
+
+describe("an inbox that has stopped, as the person comes back to the page", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		viewed("visible");
+	});
+
+	it("is followed again without a press, and shows what's new once it is let in", async () => {
+		const { followed, live, tell } = await stoppedPage();
+		await comesBack();
+		expect(followed()).toBe(2);
+		await tell({ ...live, open: [question("q2", "Second?", ADA)] });
+		expect(screen.queryByText(STOPPED)).toBeNull();
+		expect(screen.getAllByText("Second?").length).toBeGreaterThan(0);
+	});
+
+	it("keeps its notice while it is followed, and after it is refused again, so nothing is read out twice", async () => {
+		const { followed, live, notice, tell } = await stoppedPage();
+		const changes = vi.fn<MutationCallback>();
+		const watched = new MutationObserver(changes);
+		const aside = notice.closest("aside");
+		expect(aside).not.toBeNull();
+		watched.observe(aside ?? document.body, {
+			childList: true,
+			characterData: true,
+			subtree: true,
+		});
+		await comesBack();
+		expect(followed()).toBe(2);
+		await tell({ ...live, status: "connecting", open: [] });
+		expect(screen.getByText(STOPPED)).toBe(notice);
+		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
+		await tell({ ...live, status: "stopped", open: [], refusal: REMOVED });
+		expect(screen.getByText(STOPPED)).toBe(notice);
+		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
+		expect(changes).not.toHaveBeenCalled();
+		watched.disconnect();
+	});
+
+	it("is followed again for a sign-in that was refused too", async () => {
+		const { followed } = await stoppedPage(
+			new ApiError({ status: 401, code: "auth.unauthorized", message: "Not signed in." }),
+		);
+
+		await comesBack();
+		expect(followed()).toBe(2);
+	});
+
+	it("is followed again once in ten seconds, however often the person looks", async () => {
+		const { followed } = await stoppedPage();
+		await comesBack();
+		await comesBack();
+		await comesBack();
+		expect(followed()).toBe(2);
+		await act(() => vi.advanceTimersByTime(8000));
+		expect(followed()).toBe(2);
+		await comesBack();
+		expect(followed()).toBe(3);
+	});
+
+	it("isn't followed again while nobody looks, nor as the page goes out of view", async () => {
+		const { followed } = await stoppedPage();
+		await act(() => vi.advanceTimersByTime(60_000));
+		await act(async () => viewed("hidden"));
+		await act(() => vi.advanceTimersByTime(60_000));
+		expect(followed()).toBe(1);
+	});
+
+	it("isn't followed anew while it hears what's new", async () => {
+		const { followed, live, tell } = await stoppedPage();
+		await comesBack();
+		await tell(live);
+		await act(() => vi.advanceTimersByTime(60_000));
+		await comesBack();
+		expect(followed()).toBe(2);
+	});
+});
+
 describe("an inbox coming back into view", () => {
 	afterEach(() => {
 		vi.useRealTimers();

@@ -107,13 +107,34 @@ interface Places {
 	readonly asked: Map<List, string>;
 }
 
+/** How an inbox is followed. */
+interface Followed {
+	/**
+	 * Whether the page follows it again by itself (`useFollowAgainOnReturn`), where nobody pressed for
+	 * it: one that had stopped goes on saying so until it is live.
+	 */
+	readonly quietly: boolean;
+}
+
+/** How a client's inbox is followed now: each one set follows it again, from nothing. */
+export const followedAtom = Atom.family((_: InboxClient) =>
+	Atom.make<Followed>({ quietly: false }),
+);
+
 /**
  * An inbox followed again after it stopped, as it shows until news comes: what it held then, for the
- * client follows it from nothing. It reads as reconnecting until it is live, and stopped where it is
- * refused again. One that held nothing starts as any inbox does.
+ * client follows it from nothing. It reads as reconnecting until it is live, or as stopped still where
+ * it is followed `quietly`, and stopped where it is refused again. One that held nothing starts as any
+ * inbox does, unless it is followed quietly.
  */
-const carriedOn = (was: InboxState | undefined): ((state: InboxState) => InboxState) => {
-	let held = was?.status === "stopped" && was.open.length + was.recent.length > 0 ? was : undefined;
+const carriedOn = (
+	was: InboxState | undefined,
+	{ quietly }: Followed,
+): ((state: InboxState) => InboxState) => {
+	let held =
+		was?.status === "stopped" && (quietly || was.open.length + was.recent.length > 0)
+			? was
+			: undefined;
 
 	return (state) => {
 		if (held === undefined || state.status === "live") {
@@ -124,9 +145,11 @@ const carriedOn = (was: InboxState | undefined): ((state: InboxState) => InboxSt
 
 		const { refusal: _, ...kept } = held;
 
-		return state.status === "stopped"
-			? { ...state, ...kept, status: "stopped" }
-			: { ...kept, status: "reconnecting" };
+		if (state.status === "stopped") {
+			return { ...state, ...kept, status: "stopped" };
+		}
+
+		return quietly ? held : { ...kept, status: "reconnecting" };
 	};
 };
 
@@ -134,6 +157,8 @@ const carriedOn = (was: InboxState | undefined): ((state: InboxState) => InboxSt
 export const inboxAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		(get) => {
+			const how = get(followedAtom(client));
+
 			const was = get
 				.self<AsyncResult.AsyncResult<InboxState, ApiError>>()
 				.pipe(Option.flatMap(AsyncResult.value), Option.getOrUndefined);
@@ -150,7 +175,7 @@ export const inboxAtom = Atom.family((client: InboxClient) =>
 
 			return client.inbox.pipe(
 				Stream.tap((state) => fillShort(client, state, places, told)),
-				Stream.map(carriedOn(was)),
+				Stream.map(carriedOn(was, how)),
 			);
 		},
 		{ initialValue: initialInbox },
