@@ -1139,6 +1139,8 @@ interface Went {
 	underWay: boolean;
 	/** Whether to go there once more then, as the dock's line has come to stand over the ask. */
 	anew: boolean;
+	/** Whether the stage never got there in its time (`LATEST`): nothing moves by itself then. */
+	over: boolean;
 	/** Whether the person has moved the page since. */
 	moved: boolean;
 }
@@ -1169,6 +1171,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	let fitted = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let arriving: ReturnType<typeof setTimeout> | undefined;
+	/** Runs until a stage on its way has had its time. */
+	let ending: ReturnType<typeof setTimeout> | undefined;
 	let went: Went | null = null;
 	// When all of it had been seen: `null` while some hasn't.
 	let whole: number | null = null;
@@ -1703,18 +1707,23 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		return field.key === of.field.key && unseen.from <= of.unseen.from + OFF && !showsAny;
 	};
 
+	/** Says that what a press went to can't be brought on screen. */
+	const cantShow = (of: Next) => {
+		const kind = of.shut === null ? kindOf(of.part) : "Text";
+		unshown(kind);
+
+		reportOnce(
+			sighted,
+			`${kind}NotShown`,
+			"Part of an ask can't be brought on screen, so no yes goes to it.",
+		);
+	};
+
 	/**
 	 * Looks, once a press has brought the page where it goes, whether that is on screen. Where it isn't,
 	 * `again` goes on to it another way, if there is one.
 	 */
-	const arrive = (
-		of: Next,
-		{
-			then,
-			again,
-			within = ARRIVED,
-		}: { then?: () => void; again?: () => void; within?: number } = {},
-	) => {
+	const arrive = (of: Next, { then, again }: { then?: () => void; again?: () => void } = {}) => {
 		clearTimeout(arriving);
 
 		arriving = setTimeout(() => {
@@ -1730,15 +1739,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 				return;
 			}
 
-			const kind = of.shut === null ? kindOf(of.part) : "Text";
-			unshown(kind);
-
-			reportOnce(
-				sighted,
-				`${kind}NotShown`,
-				"Part of an ask can't be brought on screen, so no yes goes to it.",
-			);
-		}, within);
+			cantShow(of);
+		}, ARRIVED);
 	};
 
 	/**
@@ -1746,6 +1748,12 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	 * elsewhere in the window. Asked as something scrolls, as the page's own way there does too, and as
 	 * the browser does to hold the page still where something above gets taller: neither moves it. Nor
 	 * does a stage on its way there, however long it takes: only the person's hand tells then (`byHand`).
+	 *
+	 * A screen reader's scroll has none, so in those few frames it can't be told from the stage's own. No
+	 * yes hangs on that, as `ask` reads none of this. What can come of it: the dock's line stays until the
+	 * next scroll; the page goes on to the part once more; and where it scrolls in the one frame a canvas
+	 * is on its way, the dock may say that the part can't be shown here though it can. The next press puts
+	 * that right.
 	 */
 	const isMoved = (): boolean | null => {
 		if (went === null) {
@@ -1770,22 +1778,39 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		return went.moved;
 	};
 
-	/** Goes where a press takes the page. Once it is there, notes where that stands, and goes on with `then`. */
-	const goThere = (to: Went, then: () => void = () => {}) => {
+	/**
+	 * Goes where a press takes the page. Once it is there, notes where that stands, and goes on with
+	 * `then`. A stage that isn't there in its time, as one whose drawing breaks, holds nothing up: the page
+	 * gives it up, calls off what was still to come, and goes on with `late`. The next press goes straight
+	 * to the part.
+	 */
+	const goThere = (to: Went, then: () => void = () => {}, late: () => void = () => {}) => {
 		to.stood = null;
 		to.underWay = true;
+		clearTimeout(ending);
+
+		ending = setTimeout(() => {
+			if (went === to && to.underWay) {
+				stage?.stay();
+				to.underWay = false;
+				to.over = true;
+				to.stood = to.now();
+				late();
+			}
+		}, LATEST);
 
 		to.go(() => {
-			// Another press has taken the page elsewhere meanwhile, or the person's hand has.
+			// Another press has taken the page elsewhere meanwhile, or the person's hand has, or it is late.
 			if (went !== to || !to.underWay) {
 				return;
 			}
 
 			to.underWay = false;
+			clearTimeout(ending);
 
 			if (to.anew) {
 				to.anew = false;
-				goThere(to, then);
+				goThere(to, then, late);
 
 				return;
 			}
@@ -1795,16 +1820,27 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		});
 	};
 
+	/** Calls off a Fit that hasn't come yet: the next press fits then. */
+	const callOff = () => {
+		if (stage?.stay() === true) {
+			fitted = false;
+		}
+	};
+
 	/** The person moves the page while a stage is on its way: it is theirs, and the stage stays. */
 	const byHand = () => {
 		if (went?.underWay === true) {
 			went.underWay = false;
 			went.moved = true;
+			callOff();
+		}
+	};
 
-			// The next press fits it then.
-			if (stage?.stay() === true) {
-				fitted = false;
-			}
+	/** A pointer that goes down anywhere but on the dock takes hold of a scroll bar, or of the drawing. */
+	const byPointer = ({ target }: PointerEvent) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		if (!(target instanceof Element) || target.closest(`[${DOCK}], .surface-dock`) === null) {
+			byHand();
 		}
 	};
 
@@ -1815,7 +1851,8 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	};
 
 	const go = () => {
-		if (next === null) {
+		// A press while a stage is still on its way goes along with the one that sent it.
+		if (next === null || went?.underWay === true) {
 			return;
 		}
 
@@ -1832,16 +1869,16 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 				stood: null,
 				underWay: false,
 				anew: false,
+				over: false,
 				moved: false,
 			};
 
 			const take = (then: () => void) => {
-				goThere(to, then);
-
-				// A stage that never says that it is there, as one whose drawing breaks, holds nothing up.
-				if (to.underWay) {
-					arrive(piece, { within: LATEST });
-				}
+				goThere(to, then, () => {
+					if (isUnshown(piece)) {
+						cantShow(piece);
+					}
+				});
 			};
 
 			went = to;
@@ -1868,6 +1905,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			stood: null,
 			underWay: false,
 			anew: false,
+			over: false,
 			moved: false,
 		};
 
@@ -1889,6 +1927,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 				stood: spot(),
 				underWay: false,
 				anew: false,
+				over: false,
 				moved: false,
 			};
 
@@ -2002,6 +2041,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 	window.addEventListener("scroll", scrolled, { capture: true, passive: true });
 	window.addEventListener("wheel", byHand, { capture: true, passive: true });
 	window.addEventListener("touchmove", byHand, { capture: true, passive: true });
+	window.addEventListener("pointerdown", byPointer, true);
 	window.addEventListener("keydown", byKey, true);
 	window.addEventListener("resize", resized);
 	document.addEventListener("visibilitychange", loaded);
@@ -2068,7 +2108,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			reportOnce(sighted, "DiagramNotDrawn", "A diagram couldn't be laid out: its source shows.");
 		},
 		onSaid: () => {
-			if (went !== null && !went.moved && went.now() !== null) {
+			if (went !== null && !went.moved && !went.over && went.now() !== null) {
 				// A stage on its way isn't sent elsewhere before it is there.
 				if (went.underWay) {
 					went.anew = true;
@@ -2080,6 +2120,11 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 		isMoved,
 		forget: () => {
 			clearTimeout(arriving);
+
+			if (went?.underWay === true) {
+				callOff();
+			}
+
 			went = null;
 		},
 		onLaidOut: resized,
@@ -2088,6 +2133,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			presses.stop();
 			rest();
 			clearTimeout(arriving);
+			clearTimeout(ending);
 			changed.disconnect();
 			tells.disconnect();
 			const last = stood;
@@ -2099,6 +2145,7 @@ export const watchSight = (box: Element, sighted: Sighted, leaves: () => void): 
 			window.removeEventListener("scroll", scrolled, true);
 			window.removeEventListener("wheel", byHand, true);
 			window.removeEventListener("touchmove", byHand, true);
+			window.removeEventListener("pointerdown", byPointer, true);
 			window.removeEventListener("keydown", byKey, true);
 			window.removeEventListener("resize", resized);
 			document.removeEventListener("visibilitychange", loaded);

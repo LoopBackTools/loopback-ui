@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	DOCK,
 	FOLD,
 	FOLDS,
 	HAS_THEM,
@@ -166,11 +167,18 @@ const find = (name: string): HTMLElement => {
 	return found;
 };
 
+/** Presses for yes, on the dock where one is drawn, with nothing of the wait after it. */
+const pressNow = () => {
+	const yes = document.querySelector(`[${DOCK}] button`) ?? window;
+	yes.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+	yes.dispatchEvent(new Event("click", { bubbles: true }));
+
+	return ask.ask((kind) => unshown.push(kind));
+};
+
 /** Presses for yes, and gives what it came to once the page has gone where it goes. */
 const press = async () => {
-	window.dispatchEvent(new Event("pointerdown"));
-	window.dispatchEvent(new Event("click"));
-	const asked = ask.ask((kind) => unshown.push(kind));
+	const asked = pressNow();
 	await wait(1000);
 
 	return asked;
@@ -225,14 +233,6 @@ afterEach(() => {
 /** Two paragraphs, one screen of the box each. */
 const TWO =
 	'<div id="box" style="overflow-y:auto" data-at="0 0 100 100" data-room="100 200"><p data-at="0 0 100 100">The first.</p><p id="second" data-at="0 100 100 100">And push it.</p></div>';
-
-/** Presses for yes with nothing of the wait after it. */
-const pressNow = () => {
-	window.dispatchEvent(new Event("pointerdown"));
-	window.dispatchEvent(new Event("click"));
-
-	return ask.ask((kind) => unshown.push(kind));
-};
 
 const scrollTo = async (top: number, ms: number) => {
 	find("box").scrollTop = top;
@@ -775,7 +775,7 @@ interface Fits {
 
 const drawLate = async ({ late, at = 150 }: Fits) => {
 	await draw(
-		`<div ${STAGED}=""><div id="stage" style="overflow-x:auto;overflow-y:auto" data-at="0 0 100 100" data-room="100 400"><p data-at="0 0 100 20">Its source.</p><p id="last" data-at="0 150 100 20">And push it.</p></div></div>`,
+		`<div ${STAGED}=""><div id="stage" style="overflow-x:auto;overflow-y:auto" data-at="0 0 100 100" data-room="100 400"><p data-at="0 0 100 20">Its source.</p><p id="last" data-at="0 150 100 20">And push it.</p></div></div><div ${DOCK}="" data-at="0 900 100 50"><button type="button">Approve</button></div>`,
 	);
 
 	let coming: ReturnType<typeof setTimeout> | undefined;
@@ -805,6 +805,25 @@ const drawLate = async ({ late, at = 150 }: Fits) => {
 	});
 
 	await wait(1000);
+};
+
+/** The same, where Fit is there at once and the stage takes 100 ms to move to a part, as a canvas does. */
+const drawMovedLate = async () => {
+	await drawLate({ late: 0 });
+
+	ask.onStage({
+		room: () => ({ top: 0, right: 100, bottom: 100, left: 0 }),
+		fit: (there) => there(),
+		stay: () => false,
+		move: (_right, down, there) => {
+			setTimeout(() => {
+				find("stage").scrollTop -= down;
+				there();
+			}, 100);
+
+			return true;
+		},
+	});
 };
 
 const scrolled = () => window.dispatchEvent(new Event("scroll"));
@@ -842,17 +861,19 @@ describe("a stage that takes its time to stand where a press took it", () => {
 	});
 
 	it.each([
-		["wheel", new Event("wheel")],
-		["finger", new Event("touchmove")],
-		["key", new KeyboardEvent("keydown", { key: "PageDown" })],
+		["wheel", "stage", () => new Event("wheel", { bubbles: true })],
+		["finger", "stage", () => new Event("touchmove", { bubbles: true })],
+		["key", "stage", () => new KeyboardEvent("keydown", { key: "PageDown", bubbles: true })],
+		["mouse, on the drawing,", "last", () => new Event("pointerdown", { bubbles: true })],
+		["mouse, on a scroll bar,", "stage", () => new Event("pointerdown", { bubbles: true })],
 	])(
-		"is the person's as soon as their %s moves it, and Fit waits for the next press",
-		async (_name, byHand) => {
+		"is the person's as soon as their %s takes it, and Fit waits for the next press",
+		async (_name, at, byHand) => {
 			await drawLate({ late: 250, at: 130 });
 			expect(pressNow()).toBe("shown");
 			await wait(100);
 			expect(ask.isMoved()).toBe(false);
-			window.dispatchEvent(byHand);
+			find(at).dispatchEvent(byHand());
 			scrollStage(10);
 			expect(ask.isMoved()).toBe(true);
 			await wait(4000);
@@ -864,6 +885,22 @@ describe("a stage that takes its time to stand where a press took it", () => {
 			expect(find("last").dataset.at).toBe("0 130 100 20");
 		},
 	);
+
+	it("isn't the person's as they press on the dock again, which goes along with the first press", async () => {
+		await drawLate({ late: 250, at: 130 });
+		expect(pressNow()).toBe("shown");
+		await wait(100);
+		expect(pressNow()).toBe("shown");
+		expect(ask.isMoved()).toBe(false);
+		expect(find("stage").scrollTop).toBe(0);
+		await wait(200);
+		expect(find("last").dataset.at).toBe("0 130 100 20");
+		expect(ask.isMoved()).toBe(false);
+		await wait(1000);
+		expect(find("stage").scrollTop).toBeGreaterThan(30);
+		expect(unshown).toEqual([]);
+		expect(await press()).toBe("yes");
+	});
 
 	it("goes on to the part only once Fit is there, though that changed nothing", async () => {
 		await drawLate({ late: 1000 });
@@ -892,6 +929,42 @@ describe("a stage that takes its time to stand where a press took it", () => {
 		expect(await press()).toBe("yes");
 	});
 
+	it("is given up where it comes later than that: nothing moves by itself any more", async () => {
+		await drawLate({ late: 3500, at: 130 });
+		expect(pressNow()).toBe("shown");
+		await wait(3200);
+		expect(unshown).toHaveLength(1);
+		// The dock says so, over the page, and that sends it nowhere.
+		ask.onSaid();
+		await wait(4000);
+		expect(find("last").dataset.at).toBe("0 150 100 20");
+		expect(find("stage").scrollTop).toBe(0);
+		expect(ask.isMoved()).toBe(false);
+		scrollStage(10);
+		expect(ask.isMoved()).toBe(true);
+		expect(await press()).toBe("shown");
+		expect(find("stage").scrollTop).toBeGreaterThan(50);
+		expect(ask.isMoved()).toBe(false);
+		expect(await press()).toBe("yes");
+		expect(unshown).toHaveLength(1);
+		expect(reports).toHaveLength(1);
+	});
+
+	it("doesn't move under the next press where it comes later than that", async () => {
+		await drawLate({ late: 3500, at: 130 });
+		expect(pressNow()).toBe("shown");
+		await wait(3200);
+		expect(pressNow()).toBe("shown");
+		const { scrollTop } = find("stage");
+		expect(scrollTop).toBeGreaterThan(50);
+		await wait(2000);
+		expect(find("last").dataset.at).toBe("0 150 100 20");
+		expect(find("stage").scrollTop).toBe(scrollTop);
+		expect(ask.isMoved()).toBe(false);
+		expect(unshown).toHaveLength(1);
+		expect(await press()).toBe("yes");
+	});
+
 	it("isn't on its way any more once it is gone, and says nothing for the ask then", async () => {
 		await drawLate({ late: 250, at: 130 });
 		expect(pressNow()).toBe("shown");
@@ -913,26 +986,23 @@ describe("a stage that takes its time to stand where a press took it", () => {
 		await wait(4000);
 		expect(ask.isMoved()).toBeNull();
 		expect(find("stage").scrollTop).toBe(0);
+		expect(find("last").dataset.at).toBe("0 150 100 20");
 		expect(unshown).toEqual([]);
 	});
 
+	it("isn't where a press took the page once another reply has made up for that press on its way", async () => {
+		await drawMovedLate();
+		expect(pressNow()).toBe("shown");
+		await wait(300);
+		// Fit is there and hasn't brought it: the stage is on its way to the part now.
+		expect(ask.isMoved()).toBe(false);
+		ask.forget();
+		await wait(200);
+		expect(ask.isMoved()).toBeNull();
+	});
+
 	it("is gone to once more where the dock's line came to stand over it on its way", async () => {
-		await drawLate({ late: 0 });
-
-		ask.onStage({
-			room: () => ({ top: 0, right: 100, bottom: 100, left: 0 }),
-			fit: (there) => there(),
-			stay: () => false,
-			move: (_right, down, there) => {
-				setTimeout(() => {
-					find("stage").scrollTop -= down;
-					there();
-				}, 100);
-
-				return true;
-			},
-		});
-
+		await drawMovedLate();
 		expect(pressNow()).toBe("shown");
 		await wait(300);
 		// Fit is there and hasn't brought it: the stage is on its way to the part now.
