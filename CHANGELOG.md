@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Whoever moves through the app by keyboard sees where they are on every control. On what is filled in
+  the contrast colour, as Approve, Allow and Send invite are, the ring was drawn in that same colour. It
+  stands outside now, with a gap, on every switch too, and on the workspace's tile and the account at
+  the foot of the list. The halves of the dock's split button have theirs inside, in the colour of their
+  words. Scrolled into view, a control has room for its ring as well. A drop-down has the ring of the
+  other controls, and so have the choices in Share's menu, in the menu beside Approve, in search's
+  projects and in a diagram's outlines. A greyed tool of a diagram fades its icon and not its ring.
+- In a diagram, an arrow with the focus is white, also while it is only read, and its label has the ring
+  a box has. A sequence's columns have a ring as well.
 - In the inbox, a line of code or of a diff that is too long for its box wraps inside it, on every
   screen, in place of running on past the box's edge. A file's name over a diff or over code shows
   whole too, where it was cut short with "…".

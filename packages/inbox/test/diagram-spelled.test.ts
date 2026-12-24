@@ -1,15 +1,11 @@
 // @vitest-environment node
-import { spawn } from "node:child_process";
-import type { ChildProcessByStdio } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
-import type { Readable } from "node:stream";
+import { join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createViteServer } from "vitest/node";
+import { openChrome, pause } from "./chrome.ts";
+import type { Browser, Tab } from "./chrome.ts";
 
 /**
  * What a diagram's source spells out (`#quot;`, `#34;`, `#35;`) is drawn as the character it is, in
@@ -19,161 +15,9 @@ import { createViteServer } from "vitest/node";
  * by Vite and drawn in headless Chrome, on a page that declares UTF-8, as the inbox's does.
  */
 
-/** Chrome, where `CHROME` names it, or where it installs on a Mac and on Linux. */
-const chrome = (): string => {
-	const named = process.env["CHROME"];
-
-	if (named !== undefined && named !== "") {
-		return named;
-	}
-
-	const found = [
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-		...(process.env["PATH"] ?? "")
-			.split(delimiter)
-			.flatMap((folder) =>
-				["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"].map((name) =>
-					join(folder, name),
-				),
-			),
-	].find((path) => existsSync(path));
-
-	if (found === undefined) {
-		throw new Error("No Chrome to draw diagrams in: name one with CHROME.");
-	}
-
-	return found;
-};
-
-const pause = (milliseconds: number) =>
-	new Promise<void>((done) => {
-		setTimeout(done, milliseconds);
-	});
-
-/** Chrome as it is started here: nothing to read or write but what it says on stderr. */
-type Chrome = ChildProcessByStdio<null, null, Readable>;
-
-/** How long Chrome may take to listen, in milliseconds: a loaded runner took over 10 seconds once. */
-const LISTENS_WITHIN = 60_000;
-
-/**
- * Where Chrome listens for DevTools, as `host:port`, from the line it says so in on stderr. It fails
- * at once where Chrome can't be started or quits first, and where it says nothing in time, each with
- * all Chrome said, which is why.
- */
-const listening = (running: Chrome): Promise<string> =>
-	new Promise((done, fail) => {
-		let said = "";
-
-		const refuse = (why: string) =>
-			fail(new Error(`${why} It said:\n${said.trim() === "" ? "(nothing)" : said.trim()}`));
-
-		const late = setTimeout(
-			() => refuse(`Chrome didn't listen for DevTools within ${LISTENS_WITHIN / 1000} seconds.`),
-			LISTENS_WITHIN,
-		);
-
-		// Read for as long as Chrome runs, so it never waits on a full pipe.
-		running.stderr.setEncoding("utf8").on("data", (text: string) => {
-			said += text;
-			const host = /^DevTools listening on ws:\/\/([^/\s]+)\//m.exec(said)?.[1];
-
-			if (host !== undefined) {
-				clearTimeout(late);
-				done(host);
-			}
-		});
-
-		running.once("error", (error) => {
-			clearTimeout(late);
-			fail(error);
-		});
-
-		running.once("exit", (code, signal) => {
-			clearTimeout(late);
-
-			const quit = () =>
-				refuse(`Chrome quit before it listened for DevTools (${signal ?? `exit code ${code}`}).`);
-
-			// What it said last can still be on its way, and a process it left can hold stderr open.
-			running.stderr.once("close", quit);
-			setTimeout(quit, 1000);
-		});
-	});
-
-/** What the DevTools protocol sends: an answer to a call, by its id, or an event, without one. */
-const Reply = Schema.Struct({
-	id: Schema.optional(Schema.Number),
-	result: Schema.optional(Schema.Unknown),
-	error: Schema.optional(Schema.Struct({ message: Schema.String })),
-});
-
-/** What the page is asked: to go to a page, or to work out an expression in it. */
-interface Call {
-	readonly url?: string;
-	readonly expression?: string;
-	readonly awaitPromise?: boolean;
-	readonly returnByValue?: boolean;
-}
-
-/** A page in Chrome, driven over the DevTools protocol, each answer decoded by its schema. */
-interface Page {
-	readonly send: <S extends Schema.Decoder<unknown>>(
-		method: string,
-		call: Call,
-		schema: S,
-	) => Promise<S["Type"]>;
-	readonly close: () => void;
-}
-
-const connect = async (url: string): Promise<Page> => {
-	const socket = new WebSocket(url);
-	await new Promise((open, fail) => {
-		socket.addEventListener("open", open, { once: true });
-		socket.addEventListener("error", fail, { once: true });
-	});
-	const waiting = new Map<number, (reply: typeof Reply.Type) => void>();
-	let next = 0;
-
-	socket.addEventListener("message", (event: MessageEvent<string>) => {
-		const reply = Schema.decodeUnknownSync(Reply)(JSON.parse(event.data));
-
-		if (reply.id !== undefined) {
-			waiting.get(reply.id)?.(reply);
-			waiting.delete(reply.id);
-		}
-	});
-
-	return {
-		send: (method, call, schema) =>
-			new Promise((done, fail) => {
-				next += 1;
-				waiting.set(next, (reply) => {
-					if (reply.error === undefined) {
-						done(Schema.decodeUnknownSync(schema)(reply.result));
-					} else {
-						fail(new Error(reply.error.message));
-					}
-				});
-				socket.send(JSON.stringify({ id: next, method, params: call }));
-			}),
-		close: () => socket.close(),
-	};
-};
-
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
-let browser: Chrome | undefined;
-
-/** The folder Chrome's profile is made in, which goes once the tests are done, however they end. */
-let home: string | undefined;
-
-let page: Page | undefined;
-
-/** What `Runtime.evaluate` answers: the value, or what was thrown. */
-const Evaluated = Schema.Struct({
-	result: Schema.Struct({ value: Schema.optional(Schema.Unknown) }),
-	exceptionDetails: Schema.optional(Schema.Struct({ text: Schema.String })),
-});
+let browser: Browser | undefined;
+let page: Tab | undefined;
 
 /** An expression's value in the page once it settles, decoded by its schema. */
 const evaluate = async <S extends Schema.Decoder<unknown>>(
@@ -184,22 +28,8 @@ const evaluate = async <S extends Schema.Decoder<unknown>>(
 		throw new Error("No page to draw in.");
 	}
 
-	const { result, exceptionDetails } = await page.send(
-		"Runtime.evaluate",
-		{ expression, awaitPromise: true, returnByValue: true },
-		Evaluated,
-	);
-
-	if (exceptionDetails !== undefined) {
-		throw new Error(exceptionDetails.text);
-	}
-
-	return Schema.decodeUnknownSync(schema)(result.value);
+	return page.evaluate(expression, schema);
 };
-
-const Targets = Schema.Array(
-	Schema.Struct({ type: Schema.String, webSocketDebuggerUrl: Schema.String }),
-);
 
 beforeAll(async () => {
 	server = await createViteServer({
@@ -216,34 +46,8 @@ beforeAll(async () => {
 		throw new Error("Vite isn't listening.");
 	}
 
-	home = await mkdtemp(join(tmpdir(), "loopback-chrome-"));
-	const profile = join(home, "profile");
-	browser = spawn(
-		chrome(),
-		[
-			"--headless=new",
-			`--user-data-dir=${profile}`,
-			"--remote-debugging-port=0",
-			"--no-first-run",
-			"--no-default-browser-check",
-			"about:blank",
-		],
-		{ stdio: ["ignore", "ignore", "pipe"] },
-	);
-
-	const host = await listening(browser);
-
-	const targets = Schema.decodeUnknownSync(Targets)(
-		await (await fetch(`http://${host}/json/list`)).json(),
-	);
-
-	const tab = targets.find((target) => target.type === "page");
-
-	if (tab === undefined) {
-		throw new Error("Chrome opened no page.");
-	}
-
-	page = await connect(tab.webSocketDebuggerUrl);
+	browser = await openChrome();
+	page = await browser.open();
 	await page.send("Page.navigate", { url: `${origin}test/browser/diagram.html` }, Schema.Unknown);
 
 	// Vite readies Mermaid and React for the page on its first load, which can take some seconds.
@@ -259,34 +63,8 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-	try {
-		page?.close();
-
-		// Chrome writes to its profile until it has quit, so the profile goes once it has. One that
-		// never started, or has quit or been killed by a signal already, is not waited on.
-		if (
-			browser !== undefined &&
-			browser.pid !== undefined &&
-			browser.exitCode === null &&
-			browser.signalCode === null
-		) {
-			const running = browser;
-
-			const quit = new Promise((done) => {
-				running.once("exit", done);
-				running.once("error", done);
-			});
-
-			running.kill();
-			await quit;
-		}
-
-		await server?.close();
-	} finally {
-		if (home !== undefined) {
-			await rm(home, { recursive: true, force: true, maxRetries: 5 });
-		}
-	}
+	await browser?.close();
+	await server?.close();
 });
 
 /** A drawn diagram as it reads: each piece of text in it, and its title and description. */

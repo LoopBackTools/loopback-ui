@@ -466,10 +466,25 @@
 	/*
 	 * Keyboard focus in the contrast colour, inside the element's edge so a list that scrolls never
 	 * clips it. Kumo's own controls draw their ring; this covers the rows and choices that are ours.
+	 * Kumo's radio and checkbox items in a menu hide an outline, so where those are used,
+	 * `focus-visible:outline-solid` shows this one again.
 	 */
-	:where(a, button, [role="button"], summary):focus-visible {
+	:where(a, button, select, [role="button"], [role^="menuitem"], summary):focus-visible {
 		outline: 2px solid var(--color-kumo-brand);
 		outline-offset: -2px;
+	}
+
+	/*
+	 * On what is filled in the contrast colour itself, a ring inside the edge can't be seen: it goes
+	 * outside, with a gap of 2px. A switch has it there on and off alike, as only on is it filled.
+	 */
+	:where(.bg-kumo-brand, [role="switch"]):focus-visible {
+		outline-offset: 2px;
+	}
+
+	/* Room for that ring where the browser scrolls one of them into view: 2px of gap, 2px of ring. */
+	:where(.bg-kumo-brand, [role="switch"]) {
+		scroll-margin: 4px;
 	}
 }
 

@@ -415,7 +415,7 @@
  */
 .loopback-canvas {
 	--xy-background-color: transparent;
-	--xy-edge-stroke: #6b6b75;
+	--xy-edge-stroke: currentColor;
 	--xy-edge-stroke-selected: #f5f5f5;
 	--xy-selection-background-color: #ffffff0d;
 	--xy-selection-border: 1px solid #ffffff40;
@@ -432,6 +432,10 @@
 	outline: 2px solid var(--loopback-avatar-me, #f5f5f5);
 	outline-offset: 3px;
 	border-radius: 12px;
+}
+/* React Flow draws a focused arrow as a selected one only where it can be selected: not while reading. */
+.loopback-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+	stroke: var(--xy-edge-stroke-selected);
 }
 .loopback-canvas .react-flow__pane.selection,
 .loopback-canvas .react-flow__pane.selection::before {

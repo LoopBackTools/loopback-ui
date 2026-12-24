@@ -125,12 +125,16 @@ export interface RailProps {
 	readonly onOutline?: ((outline: string) => void) | undefined;
 }
 
+/** A button that does nothing now: its icon fades and not the button, whose focus ring stays clear. */
+const GREYED =
+	"relative flex shrink-0 cursor-default items-center justify-center rounded-xl text-(--loopback-body) *:opacity-40";
+
 /** The menu of outlines' popup and its items, as the inbox's other menus set theirs. */
 const MENU =
 	"flex max-h-[min(480px,var(--available-height))] w-[248px] flex-col overflow-y-auto rounded-[14px] border border-(--loopback-menu-edge,#ffffff26) bg-(--loopback-menu,#26272d) p-2 text-kumo-default shadow-[0_16px_48px_#00000099] ring-0 outline-none";
 
 const MENU_ITEM =
-	"flex h-9 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] leading-5 text-kumo-default outline-none data-[checked]:bg-(--loopback-row-on,#ffffff1f) data-[highlighted]:bg-(--loopback-row-hover,#ffffff14)";
+	"flex h-9 shrink-0 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[14px] leading-5 text-kumo-default focus-visible:outline-solid data-[checked]:bg-(--loopback-row-on,#ffffff1f) data-[highlighted]:bg-(--loopback-row-hover,#ffffff14)";
 
 /**
  * The outline Add a box adds a box in: a rail button showing its small silhouette, which opens the
@@ -168,7 +172,7 @@ function OutlineButton({
 				aria-label={name}
 				aria-disabled
 				{...(why === undefined ? {} : { "aria-describedby": why.id })}
-				className={`relative flex shrink-0 cursor-default items-center justify-center rounded-xl text-(--loopback-body) opacity-40 ${size}`}
+				className={`${GREYED} ${size}`}
 			>
 				<OutlineIcon outline={chosen} />
 			</button>
@@ -271,11 +275,7 @@ function RailButton({
 					{...(greyed ? { "aria-disabled": true } : {})}
 					{...(greyed && why !== undefined ? { "aria-describedby": why.id } : {})}
 					onClick={greyed ? undefined : onClick}
-					className={
-						greyed
-							? `relative flex shrink-0 cursor-default items-center justify-center rounded-xl text-(--loopback-body) opacity-40 ${size}`
-							: `${railItem(on === true)} ${size}`
-					}
+					className={greyed ? `${GREYED} ${size}` : `${railItem(on === true)} ${size}`}
 				/>
 			}
 		>

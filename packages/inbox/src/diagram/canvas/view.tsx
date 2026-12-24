@@ -1227,6 +1227,8 @@ function Flow({
 
 	const [open, setOpen] = useState<Open | undefined>(undefined);
 	const [focused, setFocused] = useState<string | undefined>(undefined);
+	/** The arrow the keyboard is on, by its React Flow id: its label is drawn apart from its line. */
+	const [ringed, setRinged] = useState<string | undefined>(undefined);
 
 	// The box an arrow is being joined from by keys: read at each key, whatever has been drawn since.
 	const [linking, setLinkingState] = useState<string | undefined>(undefined);
@@ -2158,8 +2160,14 @@ function Flow({
 	/** Which node has the keyboard: its toolbar shows, next in the tab order after it. */
 	const onFocus = (event: FocusEvent<HTMLDivElement>) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-		const node = event.target instanceof Element ? event.target.closest(".react-flow__node") : null;
-		setFocused(node?.getAttribute("data-id") ?? undefined);
+		const on = event.target instanceof Element ? event.target : null;
+		setFocused(on?.closest(".react-flow__node")?.getAttribute("data-id") ?? undefined);
+
+		setRinged(
+			on?.matches(".react-flow__edge:focus-visible") === true
+				? (on.getAttribute("data-id") ?? undefined)
+				: undefined,
+		);
 	};
 
 	const onBlur = (event: FocusEvent<HTMLDivElement>) => {
@@ -2167,6 +2175,8 @@ function Flow({
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 		const node = next instanceof Element ? next.closest(".react-flow__node") : null;
 		setFocused(node?.getAttribute("data-id") ?? undefined);
+		// An arrow the focus goes on to says so itself, as it takes it.
+		setRinged(undefined);
 	};
 
 	// ---------------------------------------------------------------------------------------------
@@ -2306,6 +2316,7 @@ function Flow({
 		// A box's and a frame's editor are drawn over everything (`Draft`); an arrow's under its label.
 		editing: phone || open?.kind !== "part" || open.part.kind !== "arrow" ? undefined : shown?.on,
 		editor: phone ? null : editor,
+		ringed,
 		actions,
 	};
 

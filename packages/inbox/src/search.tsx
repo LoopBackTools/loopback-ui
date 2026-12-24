@@ -315,7 +315,7 @@ const PROJECTS =
 
 /** A row of the project menu, as the menu beside a plan's Approve sets one. */
 const PROJECT_ITEM =
-	"flex h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-[16px] leading-6 text-kumo-default data-highlighted:bg-(--loopback-menu-on,#ffffff12)";
+	"flex h-11 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 text-[16px] leading-6 text-kumo-default focus-visible:outline-solid data-highlighted:bg-(--loopback-menu-on,#ffffff12)";
 
 /** A tick beside the project chosen. */
 function Tick() {

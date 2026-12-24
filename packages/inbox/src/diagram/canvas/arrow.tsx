@@ -3,8 +3,8 @@ import type { EdgeProps } from "@xyflow/react";
 import { Characters } from "../../unseen.tsx";
 import { colorOf } from "../presence.tsx";
 import type { ArrowEdge } from "./flow.ts";
-import { ARROW_GREY, LAYERS, SELECTED_WHITE } from "./flow.ts";
-import { ArrowPins, PartChrome } from "./toolbar.tsx";
+import { ARROW_GREY, LAYERS } from "./flow.ts";
+import { ArrowPins, PartChrome, useEditing } from "./toolbar.tsx";
 
 /** How wide an arrow's line is by its stroke (spec §7.9), and its dashes where Mermaid's is dotted. */
 const WIDTHS = { normal: 1.5, dotted: 1.5, thick: 2.5 } as const;
@@ -28,7 +28,7 @@ const REACH = 20;
 
 /**
  * An arrow (spec §7.9): a bezier from side to side, `#6B6B75` at 1.5px, dashed 6/4 where Mermaid's
- * stroke is dotted and 2.5px where it is thick, white once selected, its heads closed. Its label sits
+ * stroke is dotted and 2.5px where it is thick, white once selected or focused, its heads closed. Its label sits
  * in a pill at its middle: 14px, 24 high, on `#0B0B0D` with a hairline edge. One added is drawn at
  * 1.75px in the colour of who added it, the person's white or another person's tone; a changed
  * label's edge is in the colour of who changed it. Its toolbar and editor float over and under its
@@ -62,6 +62,8 @@ export function ArrowView({
 
 	const stroke = data?.stroke ?? "normal";
 	const label = data?.label;
+	// A short arrow's label covers its line, so the ring a focused box has goes on the label.
+	const ringed = useEditing().ringed === id;
 	const mark = data?.mark;
 	const added = mark?.how === "added";
 	const marked = mark === undefined ? undefined : colorOf(mark.who);
@@ -77,8 +79,9 @@ export function ArrowView({
 				pointerEvents={selected === true ? "none" : undefined}
 				markerStart={markerStart}
 				markerEnd={markerEnd}
+				// Its colour at rest: the stylesheet draws it white once it is selected or focused.
 				style={{
-					stroke: selected === true ? SELECTED_WHITE : added ? marked : ARROW_GREY,
+					color: added ? marked : ARROW_GREY,
 					strokeWidth: added ? Math.max(ADDED_WIDTH, WIDTHS[stroke]) : WIDTHS[stroke],
 					strokeDasharray: stroke === "dotted" ? DOTTED : "none",
 				}}
@@ -95,7 +98,9 @@ export function ArrowView({
 			<EdgeLabelRenderer>
 				{label === undefined ? null : (
 					<span
-						className="absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body)"
+						className={`absolute h-6 rounded-md border bg-[#0B0B0D] px-2 text-[14px] leading-[22px] whitespace-nowrap text-(--loopback-body) ${
+							ringed ? "outline-2 outline-offset-3 outline-(--loopback-avatar-me,#f5f5f5)" : ""
+						}`}
 						style={{
 							transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
 							zIndex: LAYERS.label,

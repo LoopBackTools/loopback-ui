@@ -94,8 +94,8 @@ function Meta({ summary, open }: { readonly summary: WorkspaceSummary; readonly 
  * focus ring.
  */
 const FOOT = {
-	bar: "h-12 rounded-lg bg-(--loopback-row-on) hover:bg-kumo-tint",
-	tile: "size-12 rounded-lg hover:brightness-115",
+	bar: "h-12 rounded-lg bg-(--loopback-row-on) hover:bg-kumo-tint focus-visible:outline-offset-2",
+	tile: "size-12 rounded-lg hover:brightness-115 focus-visible:outline-offset-2",
 } as const;
 
 /**

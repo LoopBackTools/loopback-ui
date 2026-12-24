@@ -863,7 +863,7 @@ const ownKeys = (event: KeyboardEvent<HTMLInputElement>) => {
  * person's 56, as JI3-0 and J68-0 draw them.
  */
 const ROW_SET =
-	"flex shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-0 text-[16px] leading-6 text-kumo-default outline-none data-checked:bg-(--loopback-snooze-on,#ffffff14) data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:bg-(--loopback-snooze-on,#ffffff14) *:data-checked:hidden";
+	"flex shrink-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-0 text-[16px] leading-6 text-kumo-default focus-visible:outline-solid data-checked:bg-(--loopback-snooze-on,#ffffff14) data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:bg-(--loopback-snooze-on,#ffffff14) *:data-checked:hidden";
 
 const ROW = `h-11 ${ROW_SET}`;
 
@@ -882,7 +882,7 @@ const SEGMENTS =
  * highlight, so the two never contend for the background.
  */
 const SEGMENT =
-	"flex h-9 flex-1 basis-0 cursor-pointer items-center justify-center rounded-md px-0 py-0 text-[15px] leading-[22px] font-medium whitespace-nowrap outline-none data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
+	"flex h-9 flex-1 basis-0 cursor-pointer items-center justify-center rounded-md px-0 py-0 text-[15px] leading-[22px] font-medium whitespace-nowrap focus-visible:outline-solid data-disabled:cursor-default data-disabled:opacity-100 data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
 
 const SEGMENT_ON =
 	"bg-(--loopback-header-open,#ffffff1f) text-kumo-default data-highlighted:bg-(--loopback-header-open,#ffffff1f)";
@@ -899,7 +899,7 @@ const TRACK = "flex self-start rounded-full bg-(--loopback-share-tabs,#ffffff0a)
  * highlight keeps, and ringed while highlighted, as "They can"'s choices are.
  */
 const TAB =
-	"flex h-[38px] cursor-pointer items-center gap-1.5 rounded-full px-[18px] py-0 text-[15px] leading-5 font-medium whitespace-nowrap outline-none data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
+	"flex h-[38px] cursor-pointer items-center gap-1.5 rounded-full px-[18px] py-0 text-[15px] leading-5 font-medium whitespace-nowrap focus-visible:outline-solid data-highlighted:ring-1 data-highlighted:ring-(--loopback-header-open-edge,#ffffff4d)";
 
 const TAB_ON =
 	"bg-(--loopback-header-open,#ffffff1f) text-kumo-default data-highlighted:bg-(--loopback-header-open,#ffffff1f)";

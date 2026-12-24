@@ -140,8 +140,8 @@ export interface PartActions {
 
 /**
  * What the canvas tells its boxes, frames and arrows of editing: whether the person may edit, where
- * an arrow is dragged from, which part's toolbar shows and which part's editor is open (by React Flow
- * id), the editor itself, and what each toolbar's buttons do.
+ * an arrow is dragged from, which part's toolbar shows, which part's editor is open and which arrow
+ * the keyboard is on (by React Flow id), the editor itself, and what each toolbar's buttons do.
  */
 export interface Editing {
 	readonly editable: boolean;
@@ -150,6 +150,7 @@ export interface Editing {
 	readonly toolbar: string | undefined;
 	readonly editing: string | undefined;
 	readonly editor: ReactNode;
+	readonly ringed: string | undefined;
 	readonly actions: PartActions | undefined;
 }
 
@@ -159,6 +160,7 @@ export const EditingContext = createContext<Editing>({
 	toolbar: undefined,
 	editing: undefined,
 	editor: null,
+	ringed: undefined,
 	actions: undefined,
 });
 

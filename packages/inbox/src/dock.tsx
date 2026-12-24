@@ -602,7 +602,7 @@ const choiceIds = (base: string, index: number) => ({
 
 /** A choice's row, in the menu or the sheet: as D27-0 draws them, the chosen one on a faint ground. */
 const CHOICE_ROW =
-	"flex cursor-default items-start gap-3 rounded-[10px] p-2.5 text-kumo-strong outline-hidden select-none";
+	"flex cursor-default items-start gap-3 rounded-[10px] p-2.5 text-kumo-strong select-none focus-visible:outline-solid";
 
 /** The menu's title, at its top: "After you approve". */
 const MENU_TITLE = "px-2.5 pt-2 pb-1.5 text-[14px] leading-5 font-semibold text-kumo-subtle";
@@ -651,7 +651,8 @@ export function SplitButton({
 
 	const half = `inline-flex items-center transition-colors disabled:cursor-not-allowed ${
 		tone === "primary"
-			? "enabled:hover:bg-kumo-brand-hover"
+			? // The two halves are cut to one shape, so their ring is inside it, in the words' colour.
+				"enabled:hover:bg-kumo-brand-hover focus-visible:outline-current focus-visible:-outline-offset-4"
 			: "enabled:hover:bg-(--loopback-row-on,#ffffff17)"
 	}`;
 

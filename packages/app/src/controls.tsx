@@ -238,7 +238,7 @@ export function Select({
 				value={value}
 				disabled={disabled}
 				onChange={(event) => onChange(event.target.value)}
-				className={`appearance-none border border-(--loopback-field-edge) bg-(--loopback-field) text-[15px] leading-[22px] text-kumo-default outline-none transition-colors focus:border-kumo-line disabled:opacity-60 ${SELECT_SIZE[size]}`}
+				className={`appearance-none border border-(--loopback-field-edge) bg-(--loopback-field) text-[15px] leading-[22px] text-kumo-default transition-colors disabled:opacity-60 ${SELECT_SIZE[size]}`}
 			>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>

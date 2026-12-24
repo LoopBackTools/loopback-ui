@@ -1531,7 +1531,7 @@ export function Sequence({
 				{...(chosen ? { "data-selected": "" } : {})}
 				{...(mark === undefined ? {} : { "data-mark": mark.kind })}
 				{...(mark?.kind === "unknown" ? { title: UNKNOWN_WORDS } : {})}
-				className={`absolute flex flex-col items-center justify-center rounded-[10px] border bg-[#18191d] px-3 outline-none focus-visible:ring-2 focus-visible:ring-(--loopback-avatar-me) ${
+				className={`absolute flex flex-col items-center justify-center rounded-[10px] border bg-[#18191d] px-3 focus-visible:outline-2 focus-visible:outline-(--loopback-avatar-me) ${
 					chosen ? "border-[#ffffff99]" : "border-[#ffffff1f]"
 				} ${editable && tool === "select" ? "cursor-grab active:cursor-grabbing" : ""} ${
 					chosen && editable ? "touch-none" : ""

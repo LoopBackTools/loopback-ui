@@ -35,3 +35,10 @@ To see a walled workspace, as hosted walls one past its plan's limit, open the p
 `loopbackPlayground.wall("owner")` or `loopbackPlayground.wall("member")` in the console. Every ask's
 moves give way to the wall's line; Subscribe, or `loopbackPlayground.lift()`, lifts it, and the dock
 comes back with what was written in it.
+
+Its test puts the keyboard's focus on every control here, in a real Chrome, and measures that it can be
+seen. A new ask on the list is measured with the others:
+
+```sh
+pnpm --filter @loopbacktools/playground test
+```
