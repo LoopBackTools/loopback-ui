@@ -50,6 +50,12 @@ interface Ports {
 	 * next. Without it, their address is drawn as it is, with no Change.
 	 */
 	readonly changeEmail?: (to: string) => Promise<string>;
+	/**
+	 * What to draw with a refused change of their name or address, from what it was refused with: a link
+	 * to help with it, say. It stands under the refusal's own message for as long as the page says that.
+	 * Without it, and where it gives back `null`, the message stands alone.
+	 */
+	readonly refused?: (cause: unknown) => ReactNode;
 	/** The longest a name may be, for the Name field: no limit where it isn't given. */
 	readonly nameMax?: number;
 	/**
@@ -109,10 +115,7 @@ export function AccountPage({
 }
 
 /** What the last change of Name's or Email's went through as, or what it was refused with. */
-interface Said {
-	readonly failed?: string;
-	readonly done?: string;
-}
+type Said = { readonly done: string } | { readonly refused: unknown };
 
 /** You (board 5): the person's picture, their name and their email address, each row as its port lets it be. */
 function You({
@@ -121,6 +124,7 @@ function You({
 	picture,
 	rename,
 	changeEmail,
+	refused,
 	nameMax,
 	reread,
 }: Ports & { readonly person: Person; readonly about: string }) {
@@ -140,7 +144,7 @@ function You({
 		try {
 			setSaid({ done: await change() });
 		} catch (error) {
-			setSaid({ failed: refusal(error) });
+			setSaid({ refused: error });
 		} finally {
 			setBusy(null);
 		}
@@ -259,6 +263,7 @@ function You({
 							size="md"
 							disabled={busy !== null}
 							onClick={() => {
+								setSaid(null);
 								setChanging(false);
 								setNewEmail("");
 							}}
@@ -286,8 +291,14 @@ function You({
 					)}
 				</Line>
 			)}
-			{said?.failed === undefined ? null : <Failed>{said.failed}</Failed>}
-			{said?.done === undefined ? null : <Done>{said.done}</Done>}
+			{said === null ? null : "done" in said ? (
+				<Done>{said.done}</Done>
+			) : (
+				<div className="flex flex-col items-start gap-2">
+					<Failed>{refusal(said.refused)}</Failed>
+					{refused?.(said.refused)}
+				</div>
+			)}
 		</Section>
 	);
 }

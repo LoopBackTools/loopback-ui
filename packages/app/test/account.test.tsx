@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountPage } from "../src/index.ts";
@@ -37,6 +37,18 @@ const ports = () => ({
 	),
 	reread: vi.fn<() => Promise<void>>(async () => {}),
 });
+
+/** Asks for a change of address that is refused, and gives back what the deployment draws with it. */
+const sendRefused = async () => {
+	await userEvent.type(screen.getByLabelText("Email"), "ada@lovelace.dev");
+	await userEvent.click(screen.getByRole("button", { name: "Send link" }));
+
+	return screen.findByRole("link", { name: "Get help" });
+};
+
+/** What a deployment draws with a name that's too long, and with nothing else. */
+const tooLong = (cause: unknown) =>
+	cause instanceof Error && cause.message === "Too long." ? <span>At most 64.</span> : null;
 
 const draw = (props: ComponentProps<typeof AccountPage>) =>
 	render(
@@ -197,6 +209,52 @@ describe("hosted's account page, every port given", () => {
 		expect(port.changeEmail).toHaveBeenCalledTimes(2);
 		expect(screen.queryByText(/Approve the change/)).toBeNull();
 		expect(screen.getByLabelText("Email")).toHaveValue("ada@lovelace.dev");
+	});
+
+	it("draws what the deployment gives with a refused change, from the very error, for as long as it says it", async () => {
+		const port = ports();
+		const taken = new Error("That address is someone else's.");
+		const refused = vi.fn<(cause: unknown) => ReactNode>(() => <a href="/help">Get help</a>);
+		port.changeEmail.mockRejectedValue(taken);
+		draw({ person: ADA, ...port, refused });
+		expect(refused).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByRole("button", { name: "Change" }));
+		const help = await sendRefused();
+		expect(refused.mock.lastCall?.[0]).toBe(taken);
+		expect(screen.getByRole("alert").nextElementSibling).toBe(help);
+
+		// Cancel drops the change, and what was said of it.
+		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.queryByRole("link", { name: "Get help" })).toBeNull();
+
+		// So does the next change, from the press on, and one that goes through brings neither back.
+		await userEvent.click(screen.getByRole("button", { name: "Change" }));
+		await sendRefused();
+		const sending = Promise.withResolvers<string>();
+		port.changeEmail.mockReturnValueOnce(sending.promise);
+		await userEvent.click(screen.getByRole("button", { name: "Send link" }));
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.queryByRole("link", { name: "Get help" })).toBeNull();
+		sending.resolve("Check your email.");
+		expect(await screen.findByText("Check your email.")).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "Get help" })).toBeNull();
+	});
+
+	it("draws it with a refused rename too, and nothing where the deployment has nothing for that error", async () => {
+		const port = ports();
+		port.rename.mockRejectedValueOnce(new Error("Too long."));
+		port.rename.mockRejectedValueOnce(new Error("Not now."));
+		draw({ person: ADA, ...port, refused: tooLong });
+		await userEvent.type(screen.getByLabelText("Name"), " King");
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("Too long.");
+		expect(screen.getByText("At most 64.")).toBeInTheDocument();
+
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByText("Not now.")).toBeInTheDocument();
+		expect(screen.queryByText("At most 64.")).toBeNull();
 	});
 
 	it("reads the person again once a picture has gone through, so the page and the menu draw it", async () => {
