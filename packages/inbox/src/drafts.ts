@@ -44,7 +44,8 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
  *
  * With a `reader`, only theirs: what the app does when one of the accounts signed in here signs out
  * and the rest stay. Their drafts and edits go, in this browser and on the page, and so does every
- * place the page holds, as a place is kept by its ask, not by whose it is, and keeps no words.
+ * place the page holds and what of an ask had been on screen: those are kept by their ask, not by
+ * whose they are, and what one person saw is never taken as seen by the next.
  */
 export const forgetDrafts = (reader?: string): void => {
 	const prefix = reader === undefined ? DRAFTS : readerKey(reader);
@@ -57,6 +58,7 @@ export const forgetDrafts = (reader?: string): void => {
 		}
 
 		memory.places.clear();
+		memory.sights.clear();
 	}
 
 	forgetWorkings(reader);
