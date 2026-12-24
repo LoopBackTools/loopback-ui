@@ -7,7 +7,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { agentSaid, ownerOf } from "./asks.ts";
-import { useClient, usePictureOf } from "./context.tsx";
+import { useClient, useInbox, usePictureOf } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { NoticeMark } from "./mark.tsx";
 import { whoamiAtom } from "./state.ts";
@@ -77,7 +77,7 @@ const WHOAMI_FAILED = "Loopback couldn't say who you are";
 /**
  * What the inbox says when Loopback couldn't say who it is signed in as, which no move can be made
  * without: why, under its title, and a way to ask again. `null` while it hasn't failed, or is asking
- * again.
+ * again, and once the inbox has stopped, whose own notice says why and asks for both (`StoppedBanner`).
  */
 const useWhoamiFailure = (): {
 	readonly description: string;
@@ -85,8 +85,9 @@ const useWhoamiFailure = (): {
 } | null => {
 	const result = useWhoamiResult();
 	const askAgain = useAskWhoamiAgain();
+	const stopped = useInbox().status === "stopped";
 
-	if (!AsyncResult.isFailure(result) || result.waiting) {
+	if (!AsyncResult.isFailure(result) || result.waiting || stopped) {
 		return null;
 	}
 

@@ -36,11 +36,15 @@ import { useAccountsHere } from "./switching.tsx";
 import { Avatar, WorkspaceTile } from "./tiles.tsx";
 import { Mark, Wordmark } from "./wordmark.tsx";
 
-/** The connection, only while it isn't live: a dot that says "Live" all day is noise. */
+/**
+ * The connection, only while it is on its way: a dot that says "Live" all day is noise, and one that
+ * has stopped is said by the inbox, with why and what may help (`StoppedBanner`, @loopbacktools/inbox).
+ */
 const CONNECTION = {
 	connecting: "Connecting",
 	live: null,
 	reconnecting: "Reconnecting",
+	stopped: null,
 } as const;
 
 /** Goes where a menu item goes, or does what it does. */

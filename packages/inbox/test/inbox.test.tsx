@@ -1251,6 +1251,199 @@ describe("an inbox Loopback couldn't say who is reading", () => {
 	});
 });
 
+/** What the inbox says once it hears nothing more. */
+const STOPPED = "This page has stopped updating";
+
+/** The mark of it where the list can't show it, which follows the inbox again. */
+const FOLLOW_AGAIN = `Try again: ${STOPPED}`;
+
+/** The refusal someone taken out of the workspace meets, which no wait changes. */
+const REMOVED = new ApiError({
+	status: 403,
+	code: "not_a_member",
+	message: "You're not in this workspace.",
+});
+
+/**
+ * An inbox that held `open` live, then stopped on `refusal`, as the client's own does: its last state
+ * says so, and it fails. Followed again, it says what `again` gives. It counts how often it is
+ * followed.
+ */
+const stopping = (
+	open: Array<Ask>,
+	refusal: ApiError,
+	{
+		again = Stream.never,
+		whoami,
+	}: {
+		readonly again?: InboxClient["inbox"];
+		readonly whoami?: InboxClient["whoami"];
+	} = {},
+) => {
+	const { client } = space(ADA, open, "none", whoami);
+	let followed = 0;
+
+	const live: InboxState = {
+		status: "live",
+		open,
+		recent: [],
+		heard: new Map(),
+		paused: new Map(),
+	};
+
+	const stopped: InboxClient = {
+		...client,
+		inbox: Stream.suspend(() => {
+			followed += 1;
+
+			return followed === 1
+				? Stream.make(live, { ...live, status: "stopped" as const, refusal }).pipe(
+						Stream.concat(Stream.fail(refusal)),
+					)
+				: again;
+		}),
+	};
+
+	return { client: stopped, live, followed: () => followed };
+};
+
+describe("an inbox that has stopped", () => {
+	afterEach(() => {
+		vi.mocked(reloadPage).mockClear();
+		vi.unstubAllGlobals();
+	});
+
+	it("says so in the list, and why, over the asks it still holds", async () => {
+		const { client } = stopping([question("q1", "First?", ADA)], REMOVED);
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(STOPPED);
+		expect(screen.getAllByText(STOPPED)).toHaveLength(1);
+		expect(notice.closest("aside")).toBeInstanceOf(HTMLElement);
+		expect(screen.getByText(/You're not in this workspace\./)).toBeVisible();
+		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
+		expect(screen.queryByRole("button", { name: FOLLOW_AGAIN })).toBeNull();
+		insideItsPadding(notice, ".bg-kumo-danger-tint");
+	});
+
+	it("is followed again by Try again, its asks staying until news of them comes", async () => {
+		const user = userEvent.setup();
+		const news = Effect.runSync(SubscriptionRef.make<InboxState | null>(null));
+
+		const { client, live, followed } = stopping([question("q1", "First?", ADA)], REMOVED, {
+			again: SubscriptionRef.changes(news).pipe(Stream.filter((state) => state !== null)),
+		});
+
+		const tell = (state: InboxState) =>
+			act(async () => Effect.runSync(SubscriptionRef.set(news, state)));
+
+		show(client, navigation());
+		await screen.findByText(STOPPED);
+		await user.click(screen.getByRole("button", { name: "Try again" }));
+		await waitFor(() => expect(followed()).toBe(2));
+		// Followed from nothing, as the client follows it: the page goes on showing what it held.
+		await tell({ ...live, status: "connecting", open: [] });
+		expect(screen.queryByText(STOPPED)).toBeNull();
+		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
+		await tell({ ...live, open: [question("q2", "Second?", ADA)] });
+		expect((await screen.findAllByText("Second?")).length).toBeGreaterThan(0);
+		expect(screen.queryByText("First?")).toBeNull();
+	});
+
+	it("still holds its asks once it is refused again", async () => {
+		const user = userEvent.setup();
+
+		const nothing: InboxState = {
+			status: "connecting",
+			open: [],
+			recent: [],
+			heard: new Map(),
+			paused: new Map(),
+		};
+
+		const { client, followed } = stopping([question("q1", "First?", ADA)], REMOVED, {
+			again: Stream.make(nothing, {
+				...nothing,
+				status: "stopped" as const,
+				refusal: REMOVED,
+			}).pipe(Stream.concat(Stream.fail(REMOVED))),
+		});
+
+		show(client, navigation());
+		await screen.findByText(STOPPED);
+		await user.click(screen.getByRole("button", { name: "Try again" }));
+		await waitFor(() => expect(followed()).toBe(2));
+		expect(await screen.findByText(STOPPED)).toBeVisible();
+		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
+	});
+
+	it("offers the reload that leads to signing in, once the sign-in is what was refused", async () => {
+		const user = userEvent.setup();
+
+		const { client } = stopping(
+			[question("q1", "First?", ADA)],
+			new ApiError({ status: 401, code: "auth.unauthorized", message: "Not signed in." }),
+		);
+
+		show(client, navigation());
+		await screen.findByText(STOPPED);
+		expect(screen.getByText(/no longer accepts your sign-in/)).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Reload" }));
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+	});
+
+	it("says it once where who is reading was refused too, and asks both again", async () => {
+		const user = userEvent.setup();
+		const { whoami, asked } = refusing();
+		const { client, followed } = stopping([question("q1", "First?", ADA)], REMOVED, { whoami });
+		show(client, navigation("q1"));
+		await screen.findByText(STOPPED);
+		expect(screen.queryByText(FAILED)).toBeNull();
+		const first = asked();
+		await user.click(screen.getByRole("button", { name: "Try again" }));
+		await waitFor(() => expect(followed()).toBe(2));
+		await waitFor(() => expect(asked()).toBe(first + 1));
+	});
+
+	it("never says there is nothing to answer, as it can't know", async () => {
+		const { client } = stopping([], REMOVED);
+		show(client, navigation());
+		await screen.findByText(STOPPED);
+		expect(screen.queryByText("Nothing yet")).toBeNull();
+		expect(screen.queryByText("All done")).toBeNull();
+	});
+
+	it("says so with a review open, from a mark on the rail and above the review", async () => {
+		const user = userEvent.setup();
+
+		const { client, followed } = stopping(
+			[review("r1", "Retry failed webhooks"), question("q1", "First?", ADA)],
+			REMOVED,
+		);
+
+		show(client, navigation("r1"));
+		const mark = await screen.findByRole("button", { name: FOLLOW_AGAIN });
+		expect(mark.closest("aside")).toBeInstanceOf(HTMLElement);
+		const notice = await screen.findByText(STOPPED);
+		expect(screen.getAllByText(STOPPED)).toHaveLength(1);
+		expect(notice.closest("main")).toBeInstanceOf(HTMLElement);
+		await user.click(mark);
+		await waitFor(() => expect(followed()).toBe(2));
+	});
+
+	it("says so above the open ask on a phone, and marks it in the bar", async () => {
+		const user = userEvent.setup();
+		phone();
+		const { client, followed } = stopping([question("q1", "First?", ADA)], REMOVED);
+		show(client, navigation("q1"));
+		const notice = await screen.findByText(STOPPED);
+		expect(screen.getAllByText(STOPPED)).toHaveLength(1);
+		expect(screen.getByRole("main").contains(notice)).toBe(true);
+		await user.click(within(await barOf()).getByRole("button", { name: FOLLOW_AGAIN }));
+		await waitFor(() => expect(followed()).toBe(2));
+	});
+});
+
 /** Says the page went online again, as a browser does once its network is back. */
 const online = () => window.dispatchEvent(new Event("online"));
 

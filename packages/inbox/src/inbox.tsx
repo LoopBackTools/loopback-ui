@@ -57,6 +57,7 @@ import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
+import { StoppedBanner, StoppedMark } from "./stopped.tsx";
 import { untilLabel } from "./time.ts";
 import { UpdateBanner, UpdateMark, useRecheckOnReturn, useReloadWhenRequired } from "./update.tsx";
 import { queryWords } from "./words.ts";
@@ -407,10 +408,10 @@ export function Inbox({
 	// Search takes the list's place, so it opens the list out from its rail while it is open, the
 	// person's own fold and a review's ask for the rail kept for when it closes.
 	const rail = folds && !searching;
-	// The update and a failed whoami are the list's while the list is drawn in full; otherwise each is
-	// marked on the rail or in a phone's bar, and drawn above what is open. The update reloads by itself
-	// wherever it is (`useReloadWhenRequired`). The page asks Loopback again which code serves it as it
-	// comes back into view, focused or online (`useRecheckOnReturn`).
+	// The update, an inbox that has stopped and a failed whoami are the list's while the list is drawn
+	// in full; otherwise each is marked on the rail or in a phone's bar, and drawn above what is open.
+	// The update reloads by itself wherever it is (`useReloadWhenRequired`). The page asks Loopback
+	// again which code serves it as it comes back into view, focused or online (`useRecheckOnReturn`).
 	useReloadWhenRequired();
 	useRecheckOnReturn();
 	const inList = !rail && (wide || listShown);
@@ -423,6 +424,7 @@ export function Inbox({
 			? []
 			: [
 					{ key: "update", node: <UpdateBanner /> },
+					{ key: "stopped", node: <StoppedBanner /> },
 					{ key: "whoami", node: <WhoamiFailed /> },
 				]),
 	];
@@ -538,7 +540,8 @@ export function Inbox({
 		) : rail ? (
 			<AskRail inbox={inbox} selected={marked} />
 		) : inbox.open.length === 0 && inbox.recent.length === 0 ? (
-			empty === undefined ? (
+			// One that has stopped can't say that nothing was asked: its notice stands alone.
+			inbox.status === "stopped" ? null : empty === undefined ? (
 				<EmptyState
 					icon={<Tray size={44} weight="duotone" />}
 					title="Nothing yet"
@@ -608,6 +611,7 @@ export function Inbox({
 													<div className="flex shrink-0 flex-col items-center has-[>div:empty]:hidden">
 														<div className="flex flex-col items-center gap-1">
 															<UpdateMark place="rail" />
+															<StoppedMark place="rail" />
 															<WhoamiMark place="rail" />
 														</div>
 														<RailDivider />
@@ -616,6 +620,7 @@ export function Inbox({
 													// Inside the list's padding, as wide as what it leaves.
 													<div className="flex shrink-0 flex-col gap-2 p-2 empty:hidden">
 														<UpdateBanner />
+														<StoppedBanner />
 														<WhoamiFailed />
 													</div>
 												) : null}
@@ -683,6 +688,7 @@ export function Inbox({
 											{wide || inList ? null : (
 												<div className="flex shrink-0 flex-col gap-2 px-5 pt-3 pb-2 empty:hidden">
 													<UpdateBanner />
+													<StoppedBanner />
 													<WhoamiFailed />
 												</div>
 											)}

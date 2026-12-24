@@ -1,8 +1,7 @@
 import { initialInbox, PAGE_SIZE } from "@loopbacktools/client";
 import type { ApiError, AskRef, InboxState, LoopbackApi } from "@loopbacktools/client";
-import { Duration, Effect, Schedule, Stream } from "effect";
-import { Atom } from "effect/reactivity";
-import type { AsyncResult } from "effect/reactivity";
+import { Duration, Effect, Option, Schedule, Stream } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 /** The client the inbox reads and answers through: revision 6's, with the pages of its lists. */
 export type InboxClient = LoopbackApi;
@@ -108,10 +107,37 @@ interface Places {
 	readonly asked: Map<List, string>;
 }
 
+/**
+ * An inbox followed again after it stopped, as it shows until news comes: what it held then, for the
+ * client follows it from nothing. It reads as reconnecting until it is live, and stopped where it is
+ * refused again. One that held nothing starts as any inbox does.
+ */
+const carriedOn = (was: InboxState | undefined): ((state: InboxState) => InboxState) => {
+	let held = was?.status === "stopped" && was.open.length + was.recent.length > 0 ? was : undefined;
+
+	return (state) => {
+		if (held === undefined || state.status === "live") {
+			held = undefined;
+
+			return state;
+		}
+
+		const { refusal: _, ...kept } = held;
+
+		return state.status === "stopped"
+			? { ...state, ...kept, status: "stopped" }
+			: { ...kept, status: "reconnecting" };
+	};
+};
+
 /** The inbox a client opens, followed live while anything renders it, its lists filled. */
 export const inboxAtom = Atom.family((client: InboxClient) =>
 	Atom.make(
 		(get) => {
+			const was = get
+				.self<AsyncResult.AsyncResult<InboxState, ApiError>>()
+				.pipe(Option.flatMap(AsyncResult.value), Option.getOrUndefined);
+
 			const places: Places = { loading: new Set(), asked: new Map() };
 
 			const told = (list: List, unloaded: boolean) => {
@@ -122,7 +148,10 @@ export const inboxAtom = Atom.family((client: InboxClient) =>
 				}
 			};
 
-			return client.inbox.pipe(Stream.tap((state) => fillShort(client, state, places, told)));
+			return client.inbox.pipe(
+				Stream.tap((state) => fillShort(client, state, places, told)),
+				Stream.map(carriedOn(was)),
+			);
 		},
 		{ initialValue: initialInbox },
 	),

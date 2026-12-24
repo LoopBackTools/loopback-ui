@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useNavigation } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import { WhoamiMark } from "./people.tsx";
+import { StoppedMark } from "./stopped.tsx";
 import { UpdateMark } from "./update.tsx";
 
 /**
@@ -31,7 +32,7 @@ export function Lane({ children }: { readonly children: ReactNode }) {
  * The top of something open on a phone: the way back to the list, and at the right what the ask
  * offers there (`end`), as EPD-0 puts its snooze and FDW-0 its Share beside it, 4 apart. Ahead of
  * those, what the list would say and can't while it is out of sight, each as a tile: that Loopback has
- * been updated, and that it couldn't say who the person is.
+ * been updated, that the inbox has stopped, and that Loopback couldn't say who the person is.
  */
 export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	const { onSelect } = useNavigation();
@@ -52,6 +53,7 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 			</Button>
 			<div className="ml-auto flex shrink-0 gap-1 pr-0.5">
 				<UpdateMark place="bar" />
+				<StoppedMark place="bar" />
 				<WhoamiMark place="bar" />
 				{end}
 			</div>
