@@ -123,7 +123,7 @@ function Form({ fields, refused, onSave, onCancel, phone }: Omit<EditorProps, "t
 				<button
 					type="submit"
 					disabled={!ready}
-					className={`h-9 rounded-lg bg-[#F5F5F5] px-3.5 text-[14px] font-semibold text-[#0A0A0A] transition-opacity scroll-m-1 focus-visible:outline-offset-2 disabled:opacity-40 ${
+					className={`h-9 rounded-lg bg-[#F5F5F5] px-3.5 text-[14px] font-semibold text-[#0A0A0A] transition-opacity focus-visible:outline-current focus-visible:-outline-offset-4 disabled:opacity-40 ${
 						phone ? "flex-1" : ""
 					}`}
 				>

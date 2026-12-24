@@ -13,7 +13,8 @@ import type { Browser, Clip, Tab } from "../../inbox/test/chrome.ts";
  *
  * Left out, by kind:
  * - what is written in, a field or a text box: its caret shows the place;
- * - in the light theme, what stands on a diagram, which is drawn in the dark theme's colours alone;
+ * - in the light theme, what stands on a diagram, which is drawn in the dark theme's colours alone,
+ *   but for Save in the editor of a box, which brings its own colours and is measured by itself;
  * - a box or an arrow outside the free part of its canvas, under the tools or the dock or beyond the
  *   edge: its ring is there, out of sight with it. A canvas that brings what has the focus into view
  *   takes this line out.
@@ -35,6 +36,8 @@ const ENOUGH = 0.6;
 const SCREENS = {
 	desk: { width: 1280, height: 900 },
 	phone: { width: 390, height: 844 },
+	// As wide as the desk, and so tall that the dock covers nothing of a diagram.
+	tall: { width: 1280, height: 1600 },
 	// A laptop's window at 200%.
 	zoomed: { width: 640, height: 450 },
 } as const;
@@ -46,11 +49,11 @@ type Theme = "dark" | "light";
 /** The pages beside the asks. A phone shows the list, and the workspace's tile over it, on the first alone. */
 const PAGES = ["/w/playground", "/w/playground/settings", "/account", "/w/sharing/groups"];
 
+/** A box of a diagram, called as a screen reader calls it: Enter opens its editor. */
+const BOX = "webhooks, Worker, 2 arrows out, 1 in";
+
 /** What says of itself nowhere that it opens something, by the names pressed on the way there. */
-const BEHIND = [
-	["Workspace: Bison Labs", "New workspace"],
-	["webhooks, Worker, 2 arrows out, 1 in"],
-] as const;
+const BEHIND = [["Workspace: Bison Labs", "New workspace"], [BOX]] as const;
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
 let browser: Browser | undefined;
@@ -85,6 +88,13 @@ afterAll(async () => {
 	await browser?.close();
 	await server?.close();
 });
+
+const size = (screen: Screen) =>
+	tab().send(
+		"Emulation.setDeviceMetricsOverride",
+		{ ...SCREENS[screen], deviceScaleFactor: SCALE, mobile: false },
+		Schema.Unknown,
+	);
 
 /** Opens a page of the playground and waits for its controls: the same number of them twice over. */
 const open = async (path: string, theme: Theme) => {
@@ -196,11 +206,7 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 		["phone", "dark"],
 		["zoomed", "dark"],
 	] as const)("is seen on the %s, in the %s theme", async (screen, theme) => {
-		await tab().send(
-			"Emulation.setDeviceMetricsOverride",
-			{ ...SCREENS[screen], deviceScaleFactor: SCALE, mobile: false },
-			Schema.Unknown,
-		);
+		await size(screen);
 		const met = new Set<string>();
 		const pressed = new Set<string>();
 		const unseen: Array<string> = [];
@@ -281,5 +287,30 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 		// A way in whose name has changed is found nowhere, and what's behind it isn't measured.
 		expect(BEHIND.filter((way) => !pressed.has(way.join(", ")))).toEqual([]);
 		expect(unseen).toEqual([]);
+	});
+
+	// It stands on a dark card in both themes, and in a sheet of the theme's own colour on a phone: a
+	// ring in the theme's colour is lost on one of them.
+	it.each([
+		["tall", "dark"],
+		["tall", "light"],
+		["phone", "dark"],
+		["phone", "light"],
+	] as const)("is seen on Save in a box's editor, %s, in the %s theme", async (screen, theme) => {
+		await size(screen);
+		await open("/w/playground/asks/d-architecture?owner=person-1", theme);
+		// The first diagram of a run comes after the page: what lays it out is still loading.
+		await expect
+			.poll(() => tab().evaluate(`has(${JSON.stringify(BOX)})`, Schema.Boolean), {
+				timeout: 10_000,
+			})
+			.toBe(true);
+		await tab().evaluate("controls()", Found);
+		const found = await tab().evaluate(`opened(${JSON.stringify([BOX])})`, Found);
+		const save = found.findIndex(({ words }) => words === 'button "Save"');
+		const control = await tab().evaluate(`focusOn(${save})`, Schema.NullOr(Control));
+
+		expect(control).toMatchObject({ beyond: false });
+		expect(control === null ? 0 : await shown(control, screen)).toBeGreaterThanOrEqual(ENOUGH);
 	});
 });
