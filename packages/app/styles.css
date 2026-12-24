@@ -482,8 +482,11 @@
 		outline-offset: 2px;
 	}
 
-	/* Room for that ring where the browser scrolls one of them into view: 2px of gap, 2px of ring. */
-	:where(.bg-kumo-brand, [role="switch"]) {
+	/*
+	 * Room for a ring that is outside, where the browser scrolls what has it into view: 2px of gap,
+	 * 2px of ring. Kumo draws a menu item's own ring outside it too.
+	 */
+	:where(.bg-kumo-brand, [role="switch"], [role^="menuitem"]) {
 		scroll-margin: 4px;
 	}
 }

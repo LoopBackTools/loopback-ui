@@ -43,10 +43,14 @@ type Screen = keyof typeof SCREENS;
 
 type Theme = "dark" | "light";
 
-const SETTINGS = ["/w/playground/settings", "/account", "/w/sharing/groups"];
+/** The pages beside the asks. A phone shows the list, and the workspace's tile over it, on the first alone. */
+const PAGES = ["/w/playground", "/w/playground/settings", "/account", "/w/sharing/groups"];
 
-/** Dialogs a menu's item opens, by the names pressed on the way there. */
-const BEHIND = [["Workspace: Bison Labs", "New workspace"]] as const;
+/** What says of itself nowhere that it opens something, by the names pressed on the way there. */
+const BEHIND = [
+	["Workspace: Bison Labs", "New workspace"],
+	["webhooks, Worker, 2 arrows out, 1 in"],
+] as const;
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
 let browser: Browser | undefined;
@@ -113,14 +117,19 @@ const Found = Schema.Array(
 	Schema.Struct({ key: Schema.String, words: Schema.String, drawn: Schema.Boolean }),
 );
 
-const Control = Schema.Struct({
-	unboxed: Schema.Boolean,
-	beyond: Schema.Boolean,
-	brought: Schema.Boolean,
+const Place = Schema.Struct({
 	x: Schema.Number,
 	y: Schema.Number,
 	width: Schema.Number,
 	height: Schema.Number,
+});
+
+const Control = Schema.Struct({
+	...Place.fields,
+	unboxed: Schema.Boolean,
+	beyond: Schema.Boolean,
+	brought: Schema.Boolean,
+	boxes: Schema.Array(Place),
 });
 
 const Picture = Schema.Struct({ data: Schema.String });
@@ -128,14 +137,14 @@ const Picture = Schema.Struct({ data: Schema.String });
 const picture = async (clip: Clip) =>
 	(await tab().send("Page.captureScreenshot", { format: "png", clip }, Picture)).data;
 
-/** How much of the control with the focus shows it, from 0 to 1. */
+/** How much of the control with the focus shows it, from 0 to 1: of the box that shows it least. */
 const shown = async (control: typeof Control.Type, screen: Screen) => {
 	const x = Math.max(0, control.x - AROUND);
 	const y = Math.max(0, control.y - AROUND);
 	const width = Math.min(SCREENS[screen].width, control.x + control.width + AROUND) - x;
 	const height = Math.min(SCREENS[screen].height, control.y + control.height + AROUND) - y;
 
-	if (width <= 0 || height <= 0) {
+	if (width <= 0 || height <= 0 || control.boxes.length === 0) {
 		return 0;
 	}
 
@@ -144,18 +153,30 @@ const shown = async (control: typeof Control.Type, screen: Screen) => {
 	await tab().evaluate("focusOff()", Schema.Boolean);
 	const without = await picture(clip);
 
-	const taken = {
-		x: control.x - x,
-		y: control.y - y,
-		width: control.width,
-		height: control.height,
-		unboxed: control.unboxed,
-		around: AROUND,
-		within: WITHIN,
-		scale: SCALE,
-	};
+	let least = 1;
 
-	return tab().evaluate(`changed(...${JSON.stringify([without, withIt, taken])})`, Schema.Number);
+	for (const box of control.boxes) {
+		const taken = {
+			x: box.x - x,
+			y: box.y - y,
+			width: box.width,
+			height: box.height,
+			unboxed: control.unboxed,
+			around: AROUND,
+			within: WITHIN,
+			scale: SCALE,
+		};
+
+		least = Math.min(
+			least,
+			await tab().evaluate(
+				`changed(...${JSON.stringify([without, withIt, taken])})`,
+				Schema.Number,
+			),
+		);
+	}
+
+	return least;
 };
 
 /** Every ask the playground's list links to, so one added there is measured too. */
@@ -216,15 +237,18 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 			}
 		};
 
-		for (const path of [...SETTINGS, ...(await asks())]) {
+		for (const path of [...PAGES, ...(await asks())]) {
 			await open(path, theme);
 			await measure(await tab().evaluate("controls()", Found), path);
 			const openers = await tab().evaluate("openers()", Schema.Array(Schema.String));
 
-			const ways = [
-				...openers.map((opener) => [opener]),
-				...BEHIND.filter(([opener]) => openers.includes(opener)),
-			];
+			const ways: Array<ReadonlyArray<string>> = openers.map((opener) => [opener]);
+
+			for (const way of BEHIND) {
+				if (await tab().evaluate(`has(${JSON.stringify(way[0])})`, Schema.Boolean)) {
+					ways.push(way);
+				}
+			}
 
 			// A menu or a dialog is measured once, on the first page that has it, opened afresh.
 			for (const way of ways) {
@@ -254,6 +278,8 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 
 		// Many more than one page's, so pages that didn't load aren't taken for ones with nothing wrong.
 		expect(met.size).toBeGreaterThan(100);
+		// A way in whose name has changed is found nowhere, and what's behind it isn't measured.
+		expect(BEHIND.filter((way) => !pressed.has(way.join(", ")))).toEqual([]);
 		expect(unseen).toEqual([]);
 	});
 });

@@ -12,26 +12,28 @@ export interface Found {
 	readonly drawn: boolean;
 }
 
-/** A control as it stands with the focus on it. */
-export interface Standing {
-	/** A part of a drawing, or a line that sets a width: not a box with four sides to go round. */
-	readonly unboxed: boolean;
-	/** Outside the free part of its canvas: under what floats over it, or beyond its edge. */
-	readonly beyond: boolean;
-	/** Whether it had to be brought out from under what floats over its page, as the dock does. */
-	readonly brought: boolean;
+/** Where something stands in the window, in CSS pixels. */
+export interface Place {
 	readonly x: number;
 	readonly y: number;
 	readonly width: number;
 	readonly height: number;
 }
 
+/** A control as it stands with the focus on it. */
+export interface Standing extends Place {
+	/** A part of a drawing, or a line that sets a width: not a box with four sides to go round. */
+	readonly unboxed: boolean;
+	/** Outside the free part of its canvas: under what floats over it, or beyond its edge. */
+	readonly beyond: boolean;
+	/** Whether it had to be brought out from under what floats over its page, as the dock does. */
+	readonly brought: boolean;
+	/** Its boxes: one, or one on each line for a link that goes over lines, each with a ring round it. */
+	readonly boxes: ReadonlyArray<Place>;
+}
+
 /** A control's box in its pictures, in CSS pixels, and how its pictures were taken. */
-export interface Taken {
-	readonly x: number;
-	readonly y: number;
-	readonly width: number;
-	readonly height: number;
+export interface Taken extends Place {
 	readonly unboxed: boolean;
 	/** How far round a control its ring may be, and how deep into it. */
 	readonly around: number;
@@ -52,6 +54,8 @@ declare global {
 		openers: () => ReadonlyArray<string>;
 		/** Presses what is called by each name in turn, and finds the controls that came with the last. */
 		opened: (names: ReadonlyArray<string>) => Promise<ReadonlyArray<Found>>;
+		/** Whether the page has a control called by a name. */
+		has: (name: string) => boolean;
 		/** Puts the focus on the nth control, as the keyboard does. Null where it doesn't stay there. */
 		focusOn: (nth: number) => Promise<Standing | null>;
 		focusOff: () => Promise<true>;
@@ -111,20 +115,29 @@ window.openers = () =>
 		.filter((each) => each.matches("[aria-haspopup]"))
 		.map(nameOf);
 
+window.has = (name) => reached().some((each) => nameOf(each) === name);
+
 window.opened = async (names) => {
 	for (const name of names) {
 		const before = new Set(reached());
 		const opener = reached().find((each) => nameOf(each) === name);
 		controls = [];
 
-		if (!(opener !== undefined && "click" in opener)) {
+		if (opener === undefined) {
 			break;
 		}
 
 		// The keyboard is on it before it's pressed, which brings it into view.
 		opener.focus({ focusVisible: true });
 		await still(opener);
-		opener.click();
+
+		// A box of a diagram opens its editor by Enter, which nothing presses for it as for a button.
+		if ("click" in opener && roleOf(opener) !== "group") {
+			opener.click();
+		} else {
+			opener.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		}
+
 		let count = -1;
 
 		// What it opens comes when it comes: the same number of controls twice over.
@@ -195,6 +208,8 @@ const still = async (control: Element): Promise<DOMRect> => {
 	throw new Error("A control that never stands still.");
 };
 
+const placeOf = ({ x, y, width, height }: DOMRect): Place => ({ x, y, width, height });
+
 const roleOf = (control: Element) => control.getAttribute("role") ?? control.localName;
 
 const find = (control: HTMLElement | SVGElement): Found => {
@@ -251,17 +266,15 @@ window.focusOn = async (nth) => {
 		place = await still(control);
 	}
 
-	const { x, y, width, height } = place;
 	const role = roleOf(control);
+	const lines = getComputedStyle(control).display === "inline" ? control.getClientRects() : [place];
 
 	return {
 		unboxed: role === "group" || role === "separator",
 		beyond: canvas !== null && isCovered(place, (at) => at.closest(".loopback-canvas") === canvas),
 		brought,
-		x,
-		y,
-		width,
-		height,
+		boxes: Array.from(lines, placeOf),
+		...placeOf(place),
 	};
 };
 
