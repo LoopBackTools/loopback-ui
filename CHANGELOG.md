@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- "Connect an agent" shows no steps where it couldn't read how agents sign in: it says why, with Try again.
+  It showed the steps for a token before, which don't work where agents sign in with OAuth.
 - On a phone zoomed to 200% or 400% each move of an ask's dock can be read and pressed whole. "Request
   changes" stuck out on the right, and at 400% so did most of the others. Their words wrap there, and the
   two halves of Send with its choice stand one over the other.

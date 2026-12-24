@@ -56,7 +56,7 @@ const signedInWith = (credential: "person" | "agent"): LoopbackApi["whoami"] =>
  */
 const clientWith = (
 	open: Array<Ask>,
-	agentSignIn: "oauth" | "token" = "oauth",
+	agentSignIn: LoopbackApi["agentSignIn"] = Effect.succeed("oauth"),
 	status: InboxState["status"] = "live",
 	whoami: LoopbackApi["whoami"] = signedInWith("person"),
 	// Served where the page is, as the app's own Loopback is, unless a test says.
@@ -88,7 +88,7 @@ const clientWith = (
 		archive: () => Effect.die("unused"),
 		unarchive: () => Effect.die("unused"),
 		file: () => Effect.die("unused"),
-		agentSignIn: Effect.succeed(agentSignIn),
+		agentSignIn,
 		// A thread's room that never admits: the thread shows no one else here, as before a room answers.
 		room: (thread) => ({
 			thread,
@@ -196,7 +196,8 @@ const deployment = ({
 	workspaces?: Array<WorkspaceSummary>;
 	preferred?: string;
 	create?: CreateWorkspace;
-	agents?: "oauth" | "token";
+	/** How agents sign in, as the server says it: an effect where a test has it fail. */
+	agents?: "oauth" | "token" | LoopbackApi["agentSignIn"];
 	extensions?: Extensions;
 } = {}) => {
 	const session = held<SignedIn | null | undefined>(signedIn);
@@ -207,7 +208,7 @@ const deployment = ({
 			clients.get(workspace) ??
 			clientWith(
 				asks ?? [ask(`${workspace}-1`, `A question in ${workspace}?`)],
-				agents,
+				Effect.isEffect(agents) ? agents : Effect.succeed(agents),
 				connection,
 				whoami,
 				edge,
@@ -1460,6 +1461,43 @@ describe("connecting an agent", () => {
 		// The plugin's server signs in with OAuth only, so it can't connect here.
 		expect(document.body.textContent).not.toContain("claude plugin install");
 		expect(document.body.textContent).not.toContain("/mcp in Claude Code");
+	});
+
+	it("shows no steps where the server couldn't say how agents sign in, says why, and asks again", async () => {
+		const user = userEvent.setup();
+		let asked = 0;
+
+		const agents = Effect.suspend(() => {
+			asked += 1;
+
+			return asked === 1
+				? Effect.fail(
+						new ApiError({
+							status: 503,
+							code: "unknown",
+							message: "Loopback answered 503 asked how agents sign in.",
+						}),
+					)
+				: Effect.succeed("oauth" as const);
+		});
+
+		open(deployment({ agents }).options, "/w/acme/connect");
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"The steps didn't load: Loopback answered 503 asked how agents sign in.",
+		);
+		expect(screen.getByRole("heading", { level: 1, name: "Connect an agent" })).toBeInTheDocument();
+		// Neither kind's: a token's steps don't work where agents sign in with OAuth, nor the other way.
+		expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+		expect(document.body.textContent).not.toContain("LOOPBACK_TOKEN");
+
+		await user.click(screen.getByRole("button", { name: "Try again" }));
+		expect(
+			await toCopy(
+				`claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=${location.origin}/mcp`,
+			),
+		).toBeInTheDocument();
+		expect(asked).toBe(2);
+		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	it("copies a command whole, however it is wrapped on screen", async () => {

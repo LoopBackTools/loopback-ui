@@ -1,6 +1,6 @@
 import { LinkProvider, Loader } from "@cloudflare/kumo";
 import type { LinkComponentProps } from "@cloudflare/kumo";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { connectCommands, INBOX_ROUTES, inboxPath } from "@loopbacktools/client";
 import type { AskRef, LoopbackApi } from "@loopbacktools/client";
 import {
@@ -233,7 +233,9 @@ function Hint({ children }: { readonly children: ReactNode }) {
  * How to connect an agent to a workspace, as the server says its agents sign in: the command that
  * connects one to where the workspace's Loopback is served, as its client names it (`baseUrl`), which
  * is not always where this page is. It is the plugin's where they sign in with OAuth, as the plugin
- * holds the MCP server, and the server's own where they send a token, which the plugin can't.
+ * holds the MCP server, and the server's own where they send a token, which the plugin can't. Where
+ * the server couldn't say, the page shows no steps, as either kind's are wrong for the other: it says
+ * why, with Try again.
  */
 function Connect({
 	workspace,
@@ -243,23 +245,42 @@ function Connect({
 	readonly client: LoopbackApi;
 }) {
 	const signIn = useAtomValue(agentSignInAtom(client));
+	const askAgain = useAtomRefresh(agentSignInAtom(client));
 
-	if (AsyncResult.isInitial(signIn)) {
+	const page = {
+		back: { to: inboxPath(workspace), label: "Back to the inbox" },
+		title: "Connect an agent",
+	};
+
+	if (AsyncResult.isInitial(signIn) || signIn.waiting) {
 		return <Waiting />;
 	}
 
-	const commands = connectCommands(
-		client.baseUrl,
-		AsyncResult.isSuccess(signIn) && signIn.value === "oauth" ? "oauth" : "token",
-	);
+	if (AsyncResult.isFailure(signIn)) {
+		return (
+			<Page {...page}>
+				<p role="alert" className="pb-6 text-[16px] leading-[25px] text-kumo-subtle">
+					{`The steps didn't load: ${Option.match(AsyncResult.error(signIn), {
+						onNone: () => "no reason given",
+						onSome: (error) => error.message,
+					})}`}
+				</p>
+				<div>
+					<Action tone="primary" onClick={askAgain}>
+						Try again
+					</Action>
+				</div>
+			</Page>
+		);
+	}
 
+	const commands = connectCommands(client.baseUrl, signIn.value);
 	const { mcp, llmsTxt } = commands;
 	const oauth = commands.signIn === "oauth";
 
 	return (
 		<Page
-			back={{ to: inboxPath(workspace), label: "Back to the inbox" }}
-			title="Connect an agent"
+			{...page}
 			description={
 				oauth
 					? "Agents connect to Loopback over MCP and sign in as you. When one connects, you pick the workspace it asks in."
