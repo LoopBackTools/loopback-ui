@@ -46,8 +46,9 @@ vi.mock("../src/sight.ts", async (original) => {
 	};
 });
 
-// jsdom lays nothing out, so nothing is at a point of it.
-if (!("elementFromPoint" in document)) {
+// jsdom lays nothing out, so nothing is at a point of it. A test that drives a real browser runs in
+// Node, with no document of its own.
+if ("document" in globalThis && !("elementFromPoint" in document)) {
 	Object.assign(document, { elementFromPoint: () => null });
 }
 
