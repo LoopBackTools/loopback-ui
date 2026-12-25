@@ -51,6 +51,7 @@ import {
 import type { Filter } from "./hooks.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
+import type { Unfetched } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { useMe, WhoamiFailed, WhoamiMark } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
@@ -59,6 +60,7 @@ import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
 import { StoppedBanner, StoppedMark, useFollowAgainOnReturn } from "./stopped.tsx";
 import { untilLabel } from "./time.ts";
+import { buttonTone } from "./tone.ts";
 import { UpdateBanner, UpdateMark, useRecheckOnReturn, useReloadWhenRequired } from "./update.tsx";
 import { queryWords } from "./words.ts";
 
@@ -420,7 +422,25 @@ export function Inbox({
 
 	// Over an ask that Loopback couldn't give again: it stays on screen as it last was.
 	const notAgain =
-		selected === undefined || failure === undefined ? null : <NotLoadedAgain why={failure} />;
+		selected === undefined || failure === undefined ? null : <NotLoadedAgain failure={failure} />;
+
+	// Try again goes once the ask is there, and focus would go with it to nothing: it goes to the
+	// heading of what came in its place, unless the person has put it elsewhere meanwhile.
+	const triedRef = useRef(false);
+	const trying = failure?.trying ?? false;
+	const failed = failure !== undefined;
+
+	useEffect(() => {
+		if (trying) {
+			triedRef.current = true;
+		} else if (triedRef.current) {
+			triedRef.current = false;
+
+			if (!failed && document.activeElement === document.body && besideRef.current !== null) {
+				focusHeading(besideRef.current);
+			}
+		}
+	}, [trying, failed]);
 
 	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, and what
 	// is said of the ask itself, each in its lane as wide as the card, unless what is open takes them
@@ -726,7 +746,9 @@ export function Inbox({
 												</InsteadOfAsk>
 											) : failure !== undefined ? (
 												<InsteadOfAsk>
-													<EmptyState title="This thread didn't load" description={failure} />
+													<EmptyState title="This thread didn't load" description={failure.why}>
+														<TryAgain failure={failure} />
+													</EmptyState>
 												</InsteadOfAsk>
 											) : loading ? (
 												<InsteadOfAsk>
@@ -759,18 +781,63 @@ export function Inbox({
 	);
 }
 
-/** Says that an ask on screen couldn't be loaded again, and `why`: it is shown as it was before. */
-function NotLoadedAgain({ why }: { readonly why: string }) {
+/** Says that an ask on screen couldn't be loaded again, and why: it is shown as it was before. */
+function NotLoadedAgain({ failure }: { readonly failure: Unfetched }) {
 	return (
 		<Banner
 			size="sm"
 			variant="error"
 			icon={<WarningCircle />}
 			title="This thread didn't load again"
-			description={`You see it as it was before. ${why}`}
+			description={
+				<>
+					You see it as it was before. {failure.why} <Tried failure={failure} />
+				</>
+			}
+			action={<Banner.Action onClick={failure.tryAgain}>Try again</Banner.Action>}
 		/>
 	);
 }
+
+/** Try again for an ask that isn't on screen as it didn't load, with what came of it under it. */
+function TryAgain({ failure }: { readonly failure: Unfetched }) {
+	return (
+		<>
+			<button
+				type="button"
+				onClick={failure.tryAgain}
+				className={`mt-2 min-h-11 max-w-full rounded-[10px] px-4 text-[15px] leading-[22px] transition-colors ${buttonTone.secondary}`}
+			>
+				Try again
+			</button>
+			<p className="min-h-[22px] text-[15px] leading-[22px] text-kumo-subtle">
+				<Tried failure={failure} />
+			</p>
+		</>
+	);
+}
+
+/**
+ * What came of Try again, for everyone to read and for a screen reader to say, as nothing else on the
+ * page changes where it fails once more. The button stays as it is meanwhile, so focus stays on it.
+ */
+function Tried({ failure }: { readonly failure: Unfetched }) {
+	return (
+		<span role="status">
+			{failure.trying ? "Trying again…" : failure.stillFailed ? "It still didn't load." : ""}
+		</span>
+	);
+}
+
+/** Puts focus on the heading of what `place` shows, for a screen reader to say what it is. */
+const focusHeading = (place: HTMLElement): void => {
+	const heading = place.querySelector<HTMLElement>("h1, h2, [role=heading]");
+
+	if (heading !== null) {
+		heading.tabIndex = -1;
+		heading.focus({ preventScroll: true });
+	}
+};
 
 /**
  * What stands where an ask would be while it loads, or once it can't be shown: on a phone, under the
@@ -796,10 +863,13 @@ function EmptyState({
 	icon,
 	title,
 	description,
+	children,
 }: {
 	readonly icon?: ReactNode;
 	readonly title: string;
 	readonly description?: string;
+	/** What the person can do about it. */
+	readonly children?: ReactNode;
 }) {
 	return (
 		<div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-12 text-center">
@@ -810,6 +880,7 @@ function EmptyState({
 			{description === undefined ? null : (
 				<p className="text-[17px] leading-[26px] text-kumo-subtle">{description}</p>
 			)}
+			{children}
 		</div>
 	);
 }

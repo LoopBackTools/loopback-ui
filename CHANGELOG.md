@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A thread that didn't load can be asked for again with Try again, where the page showed only why until it was
+  reloaded. It says so if it fails once more, and keeps what you were typing. The page also asks by itself, once
+  as you come back to it and once as its connection is back.
 - On a phone zoomed to 200% the list, a workspace's settings and the account page stand whole inside the
   window. The bell, "Team agents" and a notice's words and buttons ran out on the right, and so did a
   member's role with its Remove. They take another line there. An address too long for its row breaks inside

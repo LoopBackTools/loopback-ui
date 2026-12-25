@@ -2,9 +2,8 @@ import { useAtomSet } from "@effect/atom-react";
 import { Banner } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { useRef } from "react";
 import { useClient, useInbox } from "./context.tsx";
-import { useOnReturn } from "./hooks.ts";
+import { useTryOnReturn } from "./hooks.ts";
 import { NoticeMark } from "./mark.tsx";
 import { reloadPage } from "./page.ts";
 import { useAskWhoamiAgain, useWhoamiResult } from "./people.tsx";
@@ -27,11 +26,8 @@ const useFollowAgain = (): ((how: { readonly quietly: boolean }) => void) => {
 	};
 };
 
-/** The least time between two tries the page makes by itself, in milliseconds. */
-const FOLLOW_AT_MOST_EVERY = 10_000;
-
 /**
- * Follows an inbox that has stopped again as the person comes back to the page (`useOnReturn`),
+ * Follows an inbox that has stopped again as the person comes back to the page (`useTryOnReturn`),
  * whatever refused it: they may have been invited back meanwhile, or signed in again in another tab.
  * What the page says of it stays as it is until the inbox is live, so a screen reader never reads the
  * same notice out for each look. The inbox runs it once.
@@ -39,16 +35,7 @@ const FOLLOW_AT_MOST_EVERY = 10_000;
 export const useFollowAgainOnReturn = (): void => {
 	const stopped = useInbox().status === "stopped";
 	const followAgain = useFollowAgain();
-	const tried = useRef(Number.NEGATIVE_INFINITY);
-
-	useOnReturn(() => {
-		const now = Date.now();
-
-		if (stopped && now - tried.current >= FOLLOW_AT_MOST_EVERY) {
-			tried.current = now;
-			followAgain({ quietly: true });
-		}
-	});
+	useTryOnReturn(stopped, () => followAgain({ quietly: true }));
 };
 
 /**

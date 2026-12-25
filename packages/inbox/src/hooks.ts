@@ -6,6 +6,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
+	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
@@ -74,6 +75,27 @@ export const useOnReturn = (returned: () => void): void => {
 			window.removeEventListener("online", back);
 		};
 	}, []);
+};
+
+/** The least time between two tries the page makes by itself, in milliseconds. */
+const TRY_AT_MOST_EVERY = 10_000;
+
+/**
+ * Runs `attempt` as the person comes back to the page (`useOnReturn`) where one is `due`, and not
+ * again for ten seconds: someone going back and forth between two windows doesn't ask a server that is
+ * down over and over.
+ */
+export const useTryOnReturn = (due: boolean, attempt: () => void): void => {
+	const tried = useRef(Number.NEGATIVE_INFINITY);
+
+	useOnReturn(() => {
+		const now = Date.now();
+
+		if (due && now - tried.current >= TRY_AT_MOST_EVERY) {
+			tried.current = now;
+			attempt();
+		}
+	});
 };
 
 /**

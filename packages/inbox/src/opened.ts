@@ -4,18 +4,31 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useClient, useInbox } from "./context.tsx";
+import { useTryOnReturn } from "./hooks.ts";
 
 /**
  * What Loopback last told the page of the ask open beside the list, by its key, for while the inbox
  * holds no copy of it: the ask as a fetch, the search it was opened from or a move on it answered
  * with it (`tell`), or that it has no such ask, one the feeds never held (`missing`) or one that
- * left them (`left`), or why a fetch failed.
+ * left them (`left`), or why a fetch failed (`failure`), and whether one the person asked for by Try
+ * again has failed since (`stillFailed`).
  */
 type Told =
 	| { readonly key: string; readonly ask: Ask }
 	| { readonly key: string; readonly missing: true }
 	| { readonly key: string; readonly left: true }
-	| { readonly key: string; readonly failure: string };
+	| { readonly key: string; readonly failure: string; readonly stillFailed: boolean };
+
+/** That fetching the ask open beside the list failed, and the way to have it fetched again. */
+export interface Unfetched {
+	readonly why: string;
+	/** Whether it is being fetched again because the person asked. */
+	readonly trying: boolean;
+	/** Whether it failed again after the person asked. */
+	readonly stillFailed: boolean;
+	/** Fetches it again: what Try again does. */
+	readonly tryAgain: () => void;
+}
 
 /** The ask open beside the list, as `useAskFor` finds it. */
 export interface AskFor {
@@ -28,10 +41,10 @@ export interface AskFor {
 	/** Being fetched by its owner and id. */
 	readonly loading: boolean;
 	/**
-	 * Why fetching it failed, where Loopback didn't answer that it has none. Beside `ask`, that is the
+	 * That fetching it failed, where Loopback didn't answer that it has none. Beside `ask`, that is the
 	 * copy last shown, which Loopback couldn't give again.
 	 */
-	readonly failure?: string;
+	readonly failure?: Unfetched;
 	/**
 	 * Takes an ask as Loopback answered with it, for while the inbox holds no copy of it: as a search
 	 * found it, for the card it opens, or as a move on it left it. An archive takes an ask out of
@@ -48,7 +61,9 @@ const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(
  * the asks its feeds heard of past where the lists stop (`heard`), which the feeds keep current as
  * they hear every change to it. Where the inbox holds none, as for an ask archived, or closed before
  * the asks its lists have loaded, what Loopback last told the page of it: the copy the search it was
- * opened from found, or a move's answer (`tell`), or else a fetch by its owner and id, made once.
+ * opened from found, or a move's answer (`tell`), or else a fetch by its owner and id, made once. One
+ * that failed is made again when the person asks for it, and by itself as they come back to the page
+ * and as the inbox is live again, once each time and with nothing said of it.
  * What Loopback told is let go once the feeds hold the ask again, a copy once they hear the ask
  * change after it, so nothing told outlives what they heard: should the ask leave them again, it is
  * fetched afresh. While it is fetched, the copy last shown stays on screen, so an ask that leaves the
@@ -87,6 +102,16 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 
 	const found = held ?? (settled !== null && "ask" in settled ? settled.ask : undefined);
 
+	const failed = settled !== null && "failure" in settled ? settled : null;
+
+	// The ask that is fetched again after a fetch of it failed, and whether by itself.
+	const [again, setAgain] = useState<{ readonly key: string; readonly quietly: boolean } | null>(
+		null,
+	);
+
+	const retry = failed !== null && again?.key === failed.key ? again : null;
+	const trying = retry !== null && !retry.quietly;
+
 	// Only once the inbox has its lists can it say an ask isn't in them.
 	const wanted =
 		key !== null && held === undefined && settled === null && inbox.status !== "connecting";
@@ -94,6 +119,7 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 	// What Loopback answered of the ask asked for, as it answers.
 	const answered = useEffectEvent((asked: AskRef, exit: Exit.Exit<Ask, unknown>) => {
 		const was = askKey(asked);
+		setAgain(null);
 
 		if (Exit.isSuccess(exit)) {
 			setTold({ key: was, ask: exit.value });
@@ -112,6 +138,7 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 			setTold({
 				key: was,
 				failure: failure instanceof Error ? failure.message : "no reason given",
+				stillFailed: trying || (failed?.stillFailed ?? false),
 			});
 
 			return;
@@ -127,8 +154,10 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		onLeft(asked);
 	});
 
+	const asks = wanted || retry !== null;
+
 	useEffect(() => {
-		if (!wanted || owner === undefined || id === undefined) {
+		if (!asks || owner === undefined || id === undefined) {
 			return undefined;
 		}
 
@@ -143,7 +172,27 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		);
 
 		return () => asking.abort();
-	}, [wanted, owner, id, client]);
+	}, [asks, owner, id, client]);
+
+	/** Fetches again an ask whose fetch failed, by itself. One under way already goes on as it is. */
+	const tryQuietly = () => {
+		if (failed !== null && retry === null) {
+			setAgain({ key: failed.key, quietly: true });
+		}
+	};
+
+	useTryOnReturn(failed !== null, tryQuietly);
+
+	const live = inbox.status === "live";
+	const [wasLive, setWasLive] = useState(live);
+
+	if (live !== wasLive) {
+		setWasLive(live);
+
+		if (live) {
+			tryQuietly();
+		}
+	}
 
 	if (outlived) {
 		setTold(null);
@@ -158,11 +207,7 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 
 	if (found !== undefined) {
 		asked.ask = found;
-	} else if (
-		(wanted || (settled !== null && "failure" in settled)) &&
-		shown !== null &&
-		shown.key === key
-	) {
+	} else if ((wanted || failed !== null) && shown !== null && shown.key === key) {
 		asked.ask = shown.ask;
 	}
 
@@ -173,8 +218,13 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		tell,
 	};
 
-	if (settled !== null && "failure" in settled) {
-		asking.failure = settled.failure;
+	if (failed !== null) {
+		asking.failure = {
+			why: failed.failure,
+			trying,
+			stillFailed: failed.stillFailed,
+			tryAgain: () => setAgain({ key: failed.key, quietly: false }),
+		};
 	}
 
 	return asking;

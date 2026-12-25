@@ -336,6 +336,24 @@ const holding = (asks: ReadonlyArray<Ask>): InboxState => ({
 	paused: new Map(),
 });
 
+/** Puts `state` in the inbox, as its feeds would. */
+const goes = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, state: InboxState) =>
+	act(() => Effect.runSync(SubscriptionRef.set(inbox, state)));
+
+/** Lets `milliseconds` pass, with whatever the page does in them. */
+const passes = (milliseconds: number) =>
+	act(async () => {
+		await Effect.runPromise(Effect.sleep(milliseconds));
+	});
+
+/** The person comes back to the page, and the moment it waits for passes. */
+const comesBack = async () => {
+	act(() => {
+		window.dispatchEvent(new Event("focus"));
+	});
+	await passes(400);
+};
+
 /** No answer yet, until a test holds one. */
 const unanswered = (_response: Response) => {};
 
@@ -744,6 +762,193 @@ describe("an ask the inbox doesn't hold", () => {
 		act(() => Effect.runSync(SubscriptionRef.set(inbox, holding([asking]))));
 		await waitFor(() => expect(screen.queryByText(new RegExp(KEPT.message))).toBeNull());
 		expect(box).toHaveValue("Neon, on the Scale plan");
+	});
+
+	describe("one that didn't load", () => {
+		const asking: QuestionAsk = {
+			...answered,
+			status: "awaiting_human",
+			waiting: true,
+			thread: [],
+			prompt: { questions: [{ question: HOST_QUESTION }] },
+		};
+
+		const DOWN = "The store didn't answer.";
+		const AGAIN = "This thread didn't load again";
+		let fetched = 0;
+		let isUp = false;
+
+		beforeEach(() => {
+			fetched = 0;
+			isUp = false;
+			answers.set("GET /asks/q9", () => {
+				fetched += 1;
+
+				return isUp
+					? Response.json(asking)
+					: Response.json({ code: "internal", message: DOWN }, { status: 500 });
+			});
+		});
+
+		/** The ask was open, with an answer begun in its box, as the feeds let go of it and it didn't load. */
+		const begun = async (user: ReturnType<typeof userEvent.setup>) => {
+			const inbox = Effect.runSync(SubscriptionRef.make(holding([asking])));
+			showInbox(inbox, "q9");
+			await user.type(await screen.findByRole("textbox", { name: "Your answer" }), "Neon");
+			goes(inbox, holding([]));
+			expect(await screen.findByText(AGAIN)).toBeVisible();
+
+			return inbox;
+		};
+
+		it("loads on Try again, and focus goes to its heading", async () => {
+			const user = userEvent.setup();
+			showInbox(feed([]), "q9");
+			const again = await screen.findByRole("button", { name: "Try again" });
+			expect(screen.getByText("This thread didn't load")).toBeVisible();
+			isUp = true;
+			again.focus();
+			await user.keyboard("{Enter}");
+			expect(await screen.findByRole("textbox", { name: "Your answer" })).toBeVisible();
+			expect(screen.queryByText("This thread didn't load")).toBeNull();
+			expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+			expect(fetched).toBe(2);
+		});
+
+		it.each([
+			["never loaded", "This thread didn't load"],
+			["was on screen", AGAIN],
+		])("says so where it %s and fails once more, focus still on Try again", async (what, title) => {
+			const user = userEvent.setup();
+
+			if (what === "never loaded") {
+				showInbox(feed([]), "q9");
+			} else {
+				await begun(user);
+			}
+
+			const again = await screen.findByRole("button", { name: "Try again" });
+
+			const said = within(again.closest("main")!)
+				.getAllByRole("status")
+				.find((each) => each.textContent === "")!;
+
+			for (const times of [2, 3]) {
+				let answer = unanswered;
+				answers.set("GET /asks/q9", () => {
+					fetched += 1;
+
+					return new Promise<Response>((resolve) => {
+						answer = resolve;
+					});
+				});
+				await user.click(again);
+				// A second press while it is under way asks for nothing more.
+				await user.click(again);
+				expect(said).toHaveTextContent("Trying again…");
+				await waitFor(() => expect(fetched).toBe(times));
+				await act(async () =>
+					answer(Response.json({ code: "internal", message: DOWN }, { status: 500 })),
+				);
+				await waitFor(() => expect(said).toHaveTextContent("It still didn't load."));
+				expect(said).toBeVisible();
+				expect(screen.getByText(title)).toBeVisible();
+				expect(again).toHaveFocus();
+			}
+		});
+
+		it("keeps what is being typed in it, whether Try again fails or works", async () => {
+			const user = userEvent.setup();
+			await begun(user);
+			const box = screen.getByRole("textbox", { name: "Your answer" });
+			const again = screen.getByRole("button", { name: "Try again" });
+			await user.click(again);
+			expect(await screen.findByText("It still didn't load.")).toBeVisible();
+			expect(box).toHaveValue("Neon");
+			isUp = true;
+			await user.click(again);
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(screen.getByRole("textbox", { name: "Your answer" })).toBe(box);
+			expect(box).toHaveValue("Neon");
+		});
+
+		it("leaves focus in the box where the person went back to it meanwhile", async () => {
+			const user = userEvent.setup();
+			await begun(user);
+			let answer = unanswered;
+			answers.set(
+				"GET /asks/q9",
+				() =>
+					new Promise<Response>((resolve) => {
+						answer = resolve;
+					}),
+			);
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+			const box = screen.getByRole("textbox", { name: "Your answer" });
+			await user.click(box);
+			await act(async () => answer(Response.json(asking)));
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(box).toHaveFocus();
+		});
+
+		it("moves no focus where it fails once more and nothing had it, as after a click in Safari", async () => {
+			const user = userEvent.setup();
+			await begun(user);
+			// The ask stands on screen, with a heading that focus could go to.
+			expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+			let answer = unanswered;
+			answers.set(
+				"GET /asks/q9",
+				() =>
+					new Promise<Response>((resolve) => {
+						answer = resolve;
+					}),
+			);
+			const again = screen.getByRole("button", { name: "Try again" });
+			await user.click(again);
+			again.blur();
+			await act(async () =>
+				answer(Response.json({ code: "internal", message: DOWN }, { status: 500 })),
+			);
+			expect(await screen.findByText("It still didn't load.")).toBeVisible();
+			expect(document.body).toHaveFocus();
+		});
+
+		it("is asked for once by itself as the connection is back, with nothing said", async () => {
+			const inbox = await begun(userEvent.setup());
+			expect(fetched).toBe(1);
+			goes(inbox, { ...holding([]), status: "reconnecting" });
+			expect(fetched).toBe(1);
+			goes(inbox, holding([]));
+			await waitFor(() => expect(fetched).toBe(2));
+			// Whatever else the feeds bring asks for nothing more.
+			goes(inbox, { ...holding([]), recent: [{ ...answered, id: "q1" }] });
+			await passes(100);
+			expect(fetched).toBe(2);
+			expect(screen.getByText(AGAIN)).toBeVisible();
+			expect(screen.queryByText("It still didn't load.")).toBeNull();
+			expect(screen.queryByText("Trying again…")).toBeNull();
+			isUp = true;
+			goes(inbox, { ...holding([]), status: "reconnecting" });
+			goes(inbox, holding([]));
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(fetched).toBe(3);
+		});
+
+		it("is asked for once by itself as the person comes back, and not again within ten seconds", async () => {
+			await begun(userEvent.setup());
+			await comesBack();
+			await waitFor(() => expect(fetched).toBe(2));
+			await comesBack();
+			expect(fetched).toBe(2);
+			const now = Date.now();
+			vi.spyOn(Date, "now").mockReturnValue(now + 11_000);
+			isUp = true;
+			await comesBack();
+			vi.mocked(Date.now).mockRestore();
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(fetched).toBe(3);
+		});
 	});
 
 	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
