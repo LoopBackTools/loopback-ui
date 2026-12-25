@@ -730,15 +730,15 @@ const beginningOf = (words: string): string => {
 
 /** What the agent's last turn brought, for a screen reader: nothing where the turn was somebody's reply. */
 const newsOf = (ask: KnownAsk): string => {
-	const last = ask.thread.at(-1);
+	const entry = ask.thread.at(-1);
 
-	if (last?.author !== "agent" || ask.status === "closed") {
+	if (entry?.author !== "agent" || ask.status === "closed") {
 		return "";
 	}
 
-	const said = beginningOf(last.message ?? "");
+	const said = beginningOf(entry.message ?? "");
 
-	if (last.replaced === undefined) {
+	if (entry.replaced === undefined) {
 		return said === "" ? "" : `The agent replied: ${said}`;
 	}
 
