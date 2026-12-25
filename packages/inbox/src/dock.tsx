@@ -1,7 +1,16 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { ChatTeardropText, CheckCircle, Eye, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
-import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	createContext,
+	use,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
@@ -23,6 +32,8 @@ export interface Failure {
 	readonly quiet?: boolean;
 	/** Whether it says that something is done, and not what's still to do. */
 	readonly done?: boolean;
+	/** `false` while what it says may still change: it is read out once that is over. */
+	readonly isFinal?: boolean;
 	/** When it was said, where the same words may be said again: each time is announced. */
 	readonly at?: number;
 }
@@ -154,23 +165,41 @@ const LEFT: Record<Waits, string> = {
 export interface Held {
 	readonly id: string;
 	readonly says: string;
-	/** Shows a drawing as its text, where something the person has moved lies on a word of it. */
-	readonly asText: (() => void) | undefined;
+	/** Shows a drawing as its text, and what comes before that offer in the line. */
+	readonly asText: { readonly before: string; readonly show: () => void } | undefined;
 }
+
+/** So many more parts of a drawing to go through that its text is offered as well: it scrolls. */
+const MANY = 3;
 
 /**
  * What a dock with a yes says while that would wait for something of the ask that hasn't been on screen
  * (`Sight`): given to the dock and, by its id, to the button. The button still takes a press, which goes
  * to what is left. `asText` shows a diagram on its stage as its text: a way to read what is covered with
- * the keys alone, or a screen reader.
+ * the keys alone, or a screen reader, and a shorter one through a very large drawing.
  */
 export const useHeld = (asText?: () => void): Held | null => {
 	const id = useId();
 	const waits = useWaits();
+	const sight = use(SightContext);
+	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
 
-	return waits === null
-		? null
-		: { id, says: LEFT[waits], asText: waits === "Covered" ? asText : undefined };
+	if (waits === null) {
+		return null;
+	}
+
+	const before =
+		waits === "Covered"
+			? "Move them apart, or"
+			: waits === "Diagram" && toCome.presses >= MANY
+				? "You can also"
+				: undefined;
+
+	return {
+		id,
+		says: LEFT[waits],
+		asText: before === undefined || asText === undefined ? undefined : { before, show: asText },
+	};
 };
 
 /**
@@ -187,8 +216,13 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 	const line = useRef<HTMLDivElement | null>(null);
 	useInSight(place, line);
 
+	// Read out once: while what it says may still change, it is there to see alone, and is drawn anew as
+	// an alert once that stays so.
+	const isFinal = error.isFinal !== false;
+	const said = isFinal ? "final" : "counting";
+
 	const look = {
-		role: "alert",
+		role: isFinal ? "alert" : undefined,
 		variant: error.quiet === true ? "secondary" : "error",
 		icon:
 			error.done === true ? <CheckCircle /> : error.quiet === true ? <Eye /> : <WarningCircle />,
@@ -203,6 +237,7 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 			>
 				{error.rest === undefined ? (
 					<Banner
+						key={said}
 						{...look}
 						title={error.title}
 						{...(error.description === undefined ? {} : { description: error.description })}
@@ -210,6 +245,7 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 				) : (
 					// Set as the banner sets its icon and its title, which takes words alone.
 					<Banner
+						key={said}
 						{...look}
 						icon={<span className="flex h-[1.375em] items-center">{look.icon}</span>}
 					>
@@ -1165,10 +1201,10 @@ function MovesDock({
 				{held.says}
 				{held.asText === undefined ? null : (
 					<>
-						{" Move them apart, or "}
+						{` ${held.asText.before} `}
 						<button
 							type="button"
-							onClick={held.asText}
+							onClick={held.asText.show}
 							className="cursor-pointer font-semibold text-kumo-default underline underline-offset-2"
 						>
 							show it as text

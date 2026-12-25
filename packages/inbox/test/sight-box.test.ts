@@ -910,9 +910,9 @@ describe("a stage that takes its time to stand where a press took it", () => {
 	it("goes on to the part only once Fit is there, though that changed nothing", async () => {
 		await drawLate({ late: 1000 });
 		expect(pressNow()).toBe("shown");
-		await wait(1000);
+		await wait(900);
 		expect(find("stage").scrollTop).toBe(0);
-		await wait(500);
+		await wait(600);
 		expect(find("stage").scrollTop).toBeGreaterThan(50);
 		expect(ask.isMoved()).toBe(false);
 		expect(unshown).toEqual([]);
@@ -1075,6 +1075,28 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		expect(ask.waits()).toBeNull();
 	});
 
+	it("is said to be covered by the press that goes to it, whatever order the page has its words in", async () => {
+		// The page has the lowest first. The covered one is the first to read of what is left.
+		await drawLettered([{ at: "0 600 100 20" }, { at: "0 300 100 20" }, { at: "0 0 100 20" }]);
+		const box = document.createElement("div");
+		box.id = "box";
+		box.style.cssText = FILLED;
+		box.dataset.at = "90 290 50 40";
+		find("stage").append(box);
+		await wait(300);
+		expect(await press()).toBe("shown");
+		await wait(2000);
+		expect(shownBoxes()).toEqual(["Box 1"]);
+		expect(ask.waits()).toBe("Covered");
+		expect(await press()).toBe("shown");
+		expect(unshown).toContain("Covered");
+		// Once that is off it, the rest is gone through.
+		box.remove();
+		await wait(2000);
+		expect(ask.waits()).toBe("Diagram");
+		expect(await pressUntilYes()).toBe(1);
+	});
+
 	it("isn't called covered under the inbox's own, which goes again", async () => {
 		await drawStaged(`${AMOUNT}<div ${OURS}="" style="${FILLED}" data-at="0 10 150 40">Edit</div>`);
 		await wait(2000);
@@ -1165,6 +1187,229 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		find("box").setAttribute("data-at", "300 10 150 40");
 		await wait(1000);
 		expect(pressNow()).toBe("yes");
+	});
+});
+
+/** A box of a drawing, by where it stands in it and the size its letters are drawn at on screen. */
+interface Lettered {
+	readonly at: string;
+	readonly px?: number;
+}
+
+const SCROLLS = "overflow-x:auto;overflow-y:auto";
+
+/**
+ * A stage 200 by 100 that moves by itself, over a drawing of `boxes`. Fit draws every letter at 10 px,
+ * and moves nothing: what it does to the rest is the canvas's own (canvas/view.tsx).
+ */
+const drawLettered = async (boxes: ReadonlyArray<Lettered>, scrolling = SCROLLS) => {
+	await draw(
+		`<div ${STAGED}=""><div id="stage" style="${scrolling}" data-at="0 0 200 100" data-room="2000 2000">${boxes
+			.map(({ at, px = 10 }, n) => `<p style="font-size:${px}px" data-at="${at}">Box ${n}</p>`)
+			.join("")}</div></div>`,
+	);
+
+	const fit = vi.fn((there: () => void) => {
+		for (const each of find("stage").querySelectorAll<HTMLElement>("p")) {
+			each.style.fontSize = "10px";
+		}
+
+		there();
+	});
+
+	ask.onStage({
+		room: () => ({ top: 0, right: 200, bottom: 100, left: 0 }),
+		fit,
+		stay: () => false,
+		move: (right, down, there) => {
+			find("stage").scrollLeft -= right;
+			find("stage").scrollTop -= down;
+			there();
+
+			return true;
+		},
+	});
+
+	await wait(2000);
+
+	return fit;
+};
+
+/** Which boxes stand whole in the stage's room. */
+const shownBoxes = (): ReadonlyArray<string> =>
+	[...find("stage").querySelectorAll("p")].flatMap((each) => {
+		const { top, right, bottom, left } = placed(each);
+
+		return top >= 0 && left >= 0 && bottom <= 100 && right <= 200 ? [each.textContent] : [];
+	});
+
+/** The person zooms out until nothing can be read. */
+const drawSmaller = async () => {
+	for (const each of find("stage").querySelectorAll<HTMLElement>("p")) {
+		each.style.fontSize = "4px";
+	}
+
+	await wait(300);
+};
+
+/** Presses until the yes goes, and gives the boxes each press brought on screen that weren't before. */
+const newWithEach = async () => {
+	const had = new Set(shownBoxes());
+	const screens: Array<ReadonlyArray<string>> = [];
+
+	while (screens.length < 20 && (await press()) === "shown") {
+		const now = shownBoxes().filter((name) => !had.has(name));
+		screens.push(now.toSorted());
+
+		for (const name of now) {
+			had.add(name);
+		}
+
+		await wait(1000);
+	}
+
+	return screens;
+};
+
+describe("on a stage, letters too small to read", () => {
+	it("aren't seen, however long they stand on screen", async () => {
+		const fit = await drawLettered([{ at: "0 0 100 20", px: 6 }]);
+		await wait(5000);
+		expect(ask.waits()).toBe("Diagram");
+		expect(await press()).toBe("shown");
+		expect(fit).toHaveBeenCalledTimes(1);
+		await wait(1000);
+		expect(await press()).toBe("yes");
+	});
+
+	it("are seen from the size on that a drawing opens at", async () => {
+		await drawLettered([{ at: "0 0 100 20", px: 9.8 }]);
+		expect(await press()).toBe("yes");
+	});
+
+	it("go by their own size, so that a large name is seen sooner than a small note", async () => {
+		await drawLettered([
+			{ at: "0 0 100 20", px: 12 },
+			{ at: "0 40 100 20", px: 6 },
+		]);
+		expect(sighted.parts.size).toBeGreaterThan(0);
+		expect([...sighted.parts.values()].filter(({ whole }) => whole !== null)).toHaveLength(1);
+	});
+
+	it("stay seen once they were read, however small they are drawn later", async () => {
+		await drawLettered([{ at: "0 0 100 20" }]);
+		expect(ask.waits()).toBeNull();
+		await drawSmaller();
+		expect(await press()).toBe("yes");
+	});
+
+	it("are made large again by each press, where the person has zoomed out since", async () => {
+		const fit = await drawLettered([
+			{ at: "0 0 100 20" },
+			{ at: "0 300 100 20" },
+			{ at: "0 600 100 20" },
+		]);
+
+		await drawSmaller();
+		expect(await press()).toBe("shown");
+		await wait(1000);
+		await drawSmaller();
+		const before = fit.mock.calls.length;
+		expect(await press()).toBe("shown");
+		expect(fit.mock.calls.length).toBeGreaterThan(before);
+		await wait(1000);
+		expect(await pressUntilYes()).toBeLessThan(4);
+	});
+});
+
+describe("on a stage, a drawing that is larger than its room", () => {
+	it("is moved by the first press already, where it stands as Fit would have it", async () => {
+		// The second is half on screen.
+		await drawLettered([{ at: "0 0 100 20" }, { at: "0 90 100 20" }]);
+		expect(await press()).toBe("shown");
+		expect(shownBoxes()).toContain("Box 1");
+		await wait(1000);
+		expect(await press()).toBe("yes");
+	});
+
+	it("is gone through from its top, whatever order its source has, a whole screen at a time", async () => {
+		const tops = [360, 320, 280, 240, 200, 160, 120, 80, 40, 0];
+		await drawLettered(tops.map((top) => ({ at: `0 ${top} 100 20` })));
+
+		// Three of them fit at a time, and three were on screen as it opened.
+		expect(await newWithEach()).toEqual([
+			["Box 4", "Box 5", "Box 6"],
+			["Box 1", "Box 2", "Box 3"],
+			["Box 0"],
+		]);
+	});
+
+	it("says how many screens are to come after the one a press went to", async () => {
+		const tops = [360, 320, 280, 240, 200, 160, 120, 80, 40, 0];
+		await drawLettered(tops.map((top) => ({ at: `0 ${top} 100 20` })));
+		expect(ask.toCome()).toEqual({ presses: 0, isFinal: true });
+		const counts = [];
+
+		while (counts.length < 20 && pressNow() === "shown") {
+			// There to see with the press already, and final once the page stands there.
+			const { presses, isFinal } = ask.toCome();
+			expect(isFinal).toBe(false);
+			counts.push(presses);
+			await wait(2000);
+			expect(ask.toCome()).toEqual({ presses, isFinal: true });
+		}
+
+		expect(counts).toEqual([2, 1, 0]);
+	});
+
+	it("says as many as really follow, where the dock's line stands over some of the stage", async () => {
+		await drawLettered(Array.from({ length: 10 }, (_, n) => ({ at: `0 ${40 * n} 100 20` })));
+		// The dock takes the lower half of the stage, as its line does in a small window.
+		const dock = document.createElement("div");
+		dock.setAttribute(DOCK, "");
+		dock.innerHTML = '<button type="button">Approve</button>';
+		dock.dataset.at = "0 50 200 650";
+		find("stage").closest(`[${STAGED}]`)?.after(dock);
+		await wait(300);
+		const counts = [];
+
+		while (counts.length < 20 && (await press()) === "shown") {
+			await wait(1000);
+			counts.push(ask.toCome().presses);
+		}
+
+		expect(counts.length).toBeGreaterThan(4);
+		expect(counts).toEqual(counts.map((_, at) => counts.length - 1 - at));
+	});
+
+	it("moves a canvas one way alone while the rest is in sight the other way", async () => {
+		// Down a column whose names are not equally wide, on a canvas, which nothing scrolls.
+		const widths = [100, 100, 100, 140, 140, 140, 100];
+		await drawLettered(
+			widths.map((width, n) => ({ at: `500 ${600 + 40 * n} ${width} 20` })),
+			"",
+		);
+
+		const stood = [];
+
+		while (stood.length < 20 && (await press()) === "shown") {
+			const { scrollLeft, scrollTop } = find("stage");
+			stood.push([scrollLeft, scrollTop]);
+			await wait(1000);
+		}
+
+		// The first in the middle; each next screen from its own top, the last one too, though it is one box.
+		expect(stood).toEqual([
+			[450, 600],
+			[450, 720],
+			[450, 816],
+		]);
+	});
+
+	it("is gone through from its left, where it is laid out sideways", async () => {
+		const lefts = [600, 450, 300, 150, 0];
+		await drawLettered(lefts.map((left) => ({ at: `${left} 0 90 20` })));
+		expect(await newWithEach()).toEqual([["Box 3"], ["Box 2"], ["Box 1"], ["Box 0"]]);
 	});
 });
 

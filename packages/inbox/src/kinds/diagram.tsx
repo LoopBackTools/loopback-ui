@@ -50,6 +50,7 @@ import {
 } from "../diagram/presence.tsx";
 import type { StageActs } from "../diagram/presence.tsx";
 import { DiagramRail, TOOLS, ZOOM_LEVELS } from "../diagram/rail.tsx";
+import { READABLE } from "../diagram/readable.ts";
 import { NOBODY, useDiagramRoom, useSeen, whoOf } from "../diagram/room.ts";
 import type { DiagramRoom, Seen } from "../diagram/room.ts";
 import { Sequence } from "../diagram/sequence/view.tsx";
@@ -1191,6 +1192,23 @@ function Mode({
 					left: 12,
 				};
 
+	/** Fits a drawing that is scaled as a whole into its room, down to `least`: never above 100%. */
+	const fitTo = (least: number) => {
+		const scroller = stage.current;
+		const { width, height } = drawn.current;
+
+		if (scroller === null || width === 0 || height === 0) {
+			return;
+		}
+
+		const room = Math.min(
+			(scroller.clientWidth - insets.left - insets.right) / width,
+			(scroller.clientHeight - insets.top - insets.bottom) / height,
+		);
+
+		setZoom(Math.min(1, Math.max(least, room)));
+	};
+
 	const zoomTo = (to: Zoom) => {
 		if (canvas) {
 			canvasControls.current?.zoom(to);
@@ -1203,20 +1221,8 @@ function Mode({
 		} else if (to === "out") {
 			setZoom((was) => ZOOM_LEVELS.findLast((level) => level < was - 0.001) ?? was);
 		} else {
-			const scroller = stage.current;
-			const { width, height } = drawn.current;
-
-			if (scroller === null || width === 0 || height === 0) {
-				return;
-			}
-
-			// Fit is never above 100%, and goes down to 50% only when the person presses it.
-			const room = Math.min(
-				(scroller.clientWidth - insets.left - insets.right) / width,
-				(scroller.clientHeight - insets.top - insets.bottom) / height,
-			);
-
-			setZoom(Math.min(1, Math.max(LEAST, room)));
+			// It goes down to 50% only when the person presses Fit.
+			fitTo(LEAST);
 		}
 	};
 
@@ -1270,7 +1276,16 @@ function Mode({
 
 	// No dependency list: it runs after every render, for the room as it is then.
 	useLayoutEffect(() => {
-		fitNow.current = () => zoomTo("fit");
+		// A yes that waits shows no more at once than can be read. A Gantt chart's zoom is its days' alone.
+		fitNow.current = () => {
+			if (canvas) {
+				canvasControls.current?.open();
+			} else if (gantt) {
+				ganttControls.current?.zoom("fit");
+			} else {
+				fitTo(READABLE);
+			}
+		};
 	}, undefined);
 
 	// A frame for each step, once the one before it is drawn: the card has folded and the dock says its

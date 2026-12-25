@@ -14,6 +14,7 @@ import type { RefObject } from "react";
 import { isPermission } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { coveredIn } from "./diagram/covered.ts";
+import { canRead } from "./diagram/readable.ts";
 import { PageMemoryContext } from "./memory.ts";
 import { LONG_ENOUGH, isShowing, look, unseenOf } from "./on-screen.ts";
 import type { Looked, Strip } from "./on-screen.ts";
@@ -200,8 +201,9 @@ export interface Stage {
 	/** Where the drawing shows, clear of what floats over it: `null` before the stage is laid out. */
 	readonly room: () => Box | null;
 	/**
-	 * Fits all of the drawing in its room, as Fit does. `there` is told once it is drawn that way, and
-	 * where it fitted already, too.
+	 * Fits all of the drawing in its room, as Fit does, where it can be read at that size: else its start,
+	 * at the least size that can (`READABLE`). `there` is told once it is drawn that way, and where it was
+	 * already, too.
 	 */
 	readonly fit: (there: () => void) => void;
 	/** Calls a Fit off that hasn't come to the drawing yet, and says whether there was one. */
@@ -267,13 +269,25 @@ export type Unshown = PartKind | "Covered";
  */
 export type Waits = Unshown | "Ask" | "loading";
 
+/** What is left of a drawing after what a press went to. */
+export interface ToCome {
+	/** How many more presses it takes, at the size it is read at. */
+	readonly presses: number;
+	/** Whether that stays so: not while the page is still on its way, nor before the dock's line stands. */
+	readonly isFinal: boolean;
+}
+
+export const NOTHING_TO_COME: ToCome = { presses: 0, isFinal: true };
+
 /** What has been on screen of the ask that is open: the one place every yes asks (`useSend`). */
 export interface Sight {
 	/** `unshown` is told where the press then can't bring on screen what hadn't been seen. */
 	readonly ask: (unshown: (kind: Unshown) => void) => Asked;
 	/** What a yes waits for now: `null` where it would go. */
 	readonly waits: () => Waits | null;
-	/** Tells `tell` each time that changes, until what it gives back is called. */
+	/** What is left of the drawing on its stage after what the last press went to. */
+	readonly toCome: () => ToCome;
+	/** Tells `tell` each time one of the two changes, until what it gives back is called. */
 	readonly follow: (tell: () => void) => () => void;
 	/** Says which diagram's stage is drawn in place of the ask, or that none is any more. */
 	readonly onStage: (stage: Stage | null) => void;
@@ -318,6 +332,7 @@ const NOT_FOLLOWED: Sight = {
 		return "loading";
 	},
 	waits: () => "loading",
+	toCome: () => NOTHING_TO_COME,
 	follow: () => () => {},
 	onStage: () => {},
 	undrawn: () => {},
@@ -363,6 +378,9 @@ interface Shut {
 type Part = Piece | Shut;
 
 const isShut = (part: Part): part is Shut => "folds" in part;
+
+/** Whether a part of a drawing on its stage is drawn too small to be read. */
+const isTooSmall = ({ element, drawn }: Piece): boolean => drawn && !canRead(element);
 
 const kindOf = ({ element, drawn, picture, worded }: Piece): PartKind => {
 	if (drawn || element.matches("[data-drawn]") || element.querySelector("[data-drawn]") !== null) {
@@ -1093,6 +1111,10 @@ const widthOf = ({ left, right }: Box): number => right - left;
 
 const heightOf = ({ top, bottom }: Box): number => bottom - top;
 
+/** Whether all of a part is in `room`. */
+const isIn = ({ top, left, width, height }: Extent, room: Box): boolean =>
+	top >= room.top && left >= room.left && top + height <= room.bottom && left + width <= room.right;
+
 /**
  * What cuts a part off and stays where it is as the part is brought on screen, down or across. On a
  * stage, what cuts off inside the innermost box that has anywhere to go that way goes along with the
@@ -1228,6 +1250,9 @@ export const watchSight = (
 	let stale = true;
 	let stage: Stage | null = null;
 	let fitted = false;
+	let toCome = NOTHING_TO_COME;
+	/** The part of a drawing the last press went to, by its key: it is what comes next until it is seen. */
+	let aim: string | null = null;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let arriving: ReturnType<typeof setTimeout> | undefined;
 	/** Runs until a stage on its way has had its time. */
@@ -1506,7 +1531,9 @@ export const watchSight = (
 					now,
 				);
 
-			const visible = nothing ? null : visibleOf(rect, field, room);
+			const inRoom = nothing ? null : visibleOf(rect, field, room);
+			// Letters too small to read are on screen, but not seen, however long they stand there.
+			const visible = inRoom !== null && isTooSmall(part) ? null : inRoom;
 			const shown = lookedWith(visible);
 			// All of the drawing is gone through for this, so only for what would count as seen otherwise:
 			// what is covered stands anew from then, and is asked for again once it has for long enough.
@@ -1581,6 +1608,7 @@ export const watchSight = (
 		stood = new Set();
 		let last = 0;
 		next = null;
+		let aimedAt: Next | null = null;
 
 		for (const part of drawn.parts) {
 			if (isShut(part)) {
@@ -1597,8 +1625,8 @@ export const watchSight = (
 			const known = part.picture ? null : (sighted.parts.get(part.key)?.whole ?? null);
 			const told = isTold(part);
 
-			// Of what isn't on screen, only the first is measured, for a press to go to.
-			if (known === null && !told && !part.picture && next !== null) {
+			// Of what isn't on screen, only the first is measured, for a press to go to, and what one went to.
+			if (known === null && !told && !part.picture && next !== null && part.key !== aim) {
 				if (part.views !== null) {
 					views.set(part.views, false);
 				}
@@ -1620,11 +1648,16 @@ export const watchSight = (
 			last = Math.max(last, looked.whole ?? 0);
 			next ??= looked.next;
 
+			if (part.key === aim) {
+				aimedAt = looked.next;
+			}
+
 			if (part.views !== null) {
 				views.set(part.views, (views.get(part.views) ?? true) && looked.whole !== null);
 			}
 		}
 
+		next = aimedAt ?? next;
 		letGo(before);
 
 		for (const [name, seen] of views) {
@@ -1729,19 +1762,191 @@ export const watchSight = (
 		}
 	};
 
+	/**
+	 * Where a part of a drawing is free to be seen on its stage, wherever that goes: beside the dock, its
+	 * line and what is pinned. `null` for what is on no stage.
+	 */
+	const freeOnStage = (part: Piece): Box | null => {
+		const room = stageRoom();
+
+		if (!part.drawn || room === null) {
+			return null;
+		}
+
+		const shown = shows();
+		const { top, bottom } = freeFor(part, () => shown(staysOver(part, "down")), room);
+		const { left, right } = freeFor(part, () => shown(staysOver(part, "across")), room);
+
+		return { top, right, bottom, left };
+	};
+
+	/**
+	 * What hasn't been seen of the drawing on its stage, of what moves with `part`, in the order one reads
+	 * it: from its top, or from its left where all of it is laid out sideways. The page holds its parts in
+	 * the order of the source, which may be any.
+	 */
+	const leftToRead = (part: Piece, room: Box) => {
+		const all = drawn.parts.flatMap((each) =>
+			!isShut(each) &&
+			each.drawn &&
+			!each.loading &&
+			each.under.scrollers.at(-1) === part.under.scrollers.at(-1)
+				? [{ each, at: extentOf(each) }]
+				: [],
+		);
+
+		const across =
+			Math.max(...all.map(({ at }) => at.left + at.width)) -
+			Math.min(...all.map(({ at }) => at.left));
+
+		const down =
+			Math.max(...all.map(({ at }) => at.top + at.height)) -
+			Math.min(...all.map(({ at }) => at.top));
+
+		const isSideways = across / widthOf(room) > down / heightOf(room);
+
+		const left = all.filter(({ each }) => (sighted.parts.get(each.key)?.whole ?? null) === null);
+
+		return {
+			isSideways,
+			left: left.toSorted(({ at: one }, { at: other }) =>
+				isSideways
+					? one.left - other.left || one.top - other.top
+					: one.top - other.top || one.left - other.left,
+			),
+		};
+	};
+
+	/**
+	 * What a press shows next of a drawing that is too large for its room: from the first of what is `left`
+	 * on, as much of it as the room holds. `null` where that first part itself is larger than the room.
+	 */
+	const screenOf = (left: ReadonlyArray<Extent>, room: Box): Box | null =>
+		left.reduce<Box | null>((screen, { top, left: from, width, height }, at) => {
+			if (screen === null && at > 0) {
+				return null;
+			}
+
+			const grown = {
+				top: Math.min(screen?.top ?? top, top),
+				right: Math.max(screen?.right ?? from, from + width),
+				bottom: Math.max(screen?.bottom ?? top, top + height),
+				left: Math.min(screen?.left ?? from, from),
+			};
+
+			return widthOf(grown) <= widthOf(room) && heightOf(grown) <= heightOf(room) ? grown : screen;
+		}, null);
+
+	/** How many presses go through `left`, a screen of it with each. */
+	const pressesFor = (left: ReadonlyArray<Extent>, room: Box): number => {
+		let rest = left;
+		let presses = 0;
+
+		while (rest.length > 0) {
+			const screen = screenOf(rest, room);
+			const [first] = rest;
+
+			// One part that is larger than the room is gone through by itself.
+			presses +=
+				screen === null && first !== undefined
+					? Math.ceil(first.width / widthOf(room)) * Math.ceil(first.height / heightOf(room))
+					: 1;
+
+			rest = rest.filter((each, at) => at > 0 && (screen === null || !isIn(each, screen)));
+		}
+
+		return presses;
+	};
+
+	const sayToCome = (presses: number, isFinal: boolean) => {
+		if (presses !== toCome.presses || isFinal !== toCome.isFinal) {
+			toCome = { presses, isFinal };
+			tell();
+		}
+	};
+
+	/** Counts what is to come after the screen a press is on its way to: the room may still change. */
+	const countAhead = (part: Piece) => {
+		const room = freeOnStage(part);
+
+		if (room === null) {
+			sayToCome(0, true);
+
+			return;
+		}
+
+		// Drawn too small, nothing says yet how many screens it takes.
+		const left = isTooSmall(part) ? [] : leftToRead(part, room).left.map(({ at }) => at);
+		sayToCome(Math.max(0, pressesFor(left, room) - 1), false);
+	};
+
+	/** Counts once more as the page stands there, the dock's line and all, and leaves it at that. */
+	const countThere = (part: Piece) => {
+		if (went?.underWay === true) {
+			arriving = setTimeout(() => countThere(part), EVERY);
+
+			return;
+		}
+
+		const room = freeOnStage(part);
+
+		sayToCome(
+			room === null
+				? 0
+				: pressesFor(
+						leftToRead(part, room).left.flatMap(({ at }) => (isIn(at, room) ? [] : [at])),
+						room,
+					),
+			true,
+		);
+	};
+
+	/** The first of a drawing's own that is left as one reads it, in place of the page's first. */
+	const firstToRead = (of: Exclude<Next, { readonly shut: Shut }>): typeof of => {
+		const { part } = of;
+		const room = part.loading ? null : freeOnStage(part);
+
+		if (room === null) {
+			return of;
+		}
+
+		const [first] = leftToRead(part, room).left;
+
+		if (first === undefined || first.each === part) {
+			return of;
+		}
+
+		const { width, height } = first.at;
+		const wide = widthOf(freeOnStage(first.each) ?? room);
+
+		const field = fieldsOf(first.each.key, width, wide).find(
+			({ key }) => (sighted.parts.get(key)?.whole ?? null) === null,
+		);
+
+		return field === undefined
+			? of
+			: { shut: null, part: first.each, field, unseen: { from: 0, to: height } };
+	};
+
 	/** Goes to what hasn't been seen of a part, unless that is on screen, and tells `there` once it is there. */
 	const goToPiece = (
-		{ part, field, unseen }: Exclude<Next, { readonly shut: Shut }>,
+		piece: Exclude<Next, { readonly shut: Shut }>,
 		there: () => void,
+		// Whether this press has fitted the drawing already.
+		isFitted = false,
 	) => {
+		const { part, field, unseen } = piece;
 		const { element, clips } = part;
 		const line = lineIn(element);
 
 		const isThere = () => {
-			return isShowing(
-				visibleOf(extentOf(part), field, freeFor(part, shows(), stageRoom())),
-				unseen,
-				line,
+			return (
+				!isTooSmall(part) &&
+				isShowing(
+					visibleOf(extentOf(part), field, freeFor(part, shows(), stageRoom())),
+					unseen,
+					line,
+				)
 			);
 		};
 
@@ -1770,31 +1975,53 @@ export const watchSight = (
 
 		goToStage(part.under.page);
 
-		// All of the drawing at once, first; where Fit can't show it all, or the person has zoomed in
-		// again, on to each part that is left.
-		if (!fitted) {
+		// All of the drawing at once, first; where that would be too small to read, or the person has zoomed
+		// in again, on to each part that is left. One they have since zoomed out of is made large again.
+		if (!isFitted && (!fitted || isTooSmall(part))) {
 			fitted = true;
-			stage.fit(there);
+
+			// It may stand as it opened, with the part still out of sight: the same press goes on to it.
+			stage.fit(() => goToPiece(piece, there, true));
 
 			return;
 		}
 
-		const room = stageRoom();
+		const free = freeOnStage(part);
 
-		if (room === null) {
+		if (free === null) {
 			there();
 		} else {
 			const { scrollers, page, stays } = part.under;
-			const shown = shows();
-			const { top, bottom } = freeFor(part, () => shown(staysOver(part, "down")), room);
-			const { left, right } = freeFor(part, () => shown(staysOver(part, "across")), room);
+			const { top, right, bottom, left } = free;
 			const at = extentOf(part);
-			const beside = Math.max(0, Math.min(24, (right - left - (field.to - field.from)) / 2));
-			const above = Math.max(0, Math.min(24, (bottom - top - line) / 2));
+			// As much of what is left as the room holds. One part that doesn't fit is gone through by itself,
+			// field by field.
+			const rest = leftToRead(part, free);
+
+			const screen = screenOf(
+				[at, ...rest.left.flatMap((other) => (other.each === part ? [] : [other.at]))],
+				free,
+			);
+
+			const wide = screen === null ? field.to - field.from : widthOf(screen);
+			const tall = screen === null ? line : heightOf(screen);
+			const from = screen === null ? at.left + field.from : screen.left;
+			const start = screen === null ? at.top + unseen.from : screen.top;
+			// At the edge it is read from, with what follows in sight after it. The other way a canvas stays as
+			// it is while all of that is in sight, and else has it in its middle, as it opens.
+			const isInMiddle = screen !== null && scrollers.length === 0;
+			const isInSightAcross = isInMiddle && screen.left >= left && screen.right <= right;
+			const isInSightDown = isInMiddle && screen.top >= top && screen.bottom <= bottom;
+			const staysAcross = stays.left || stays.right || (!rest.isSideways && isInSightAcross);
+			const staysDown = stays.top || stays.bottom || (rest.isSideways && isInSightDown);
+			const besideMost = isInMiddle && !rest.isSideways ? Number.POSITIVE_INFINITY : 24;
+			const aboveMost = isInMiddle && rest.isSideways ? Number.POSITIVE_INFINITY : 24;
+			const beside = Math.max(0, Math.min(besideMost, (right - left - wide) / 2));
+			const above = Math.max(0, Math.min(aboveMost, (bottom - top - tall) / 2));
 			const outward = scrollers.toReversed();
 			// What is pinned at an edge stays there, however far anything scrolls that way.
-			const across = stays.left || stays.right ? 0 : at.left + field.from - left - beside;
-			const down = stays.top || stays.bottom ? 0 : at.top + unseen.from - top - above;
+			const across = staysAcross ? 0 : from - left - beside;
+			const down = staysDown ? 0 : start - top - above;
 			const aside = scrollBy(outward, "scrollLeft", across);
 			const further = scrollBy(outward, "scrollTop", down);
 
@@ -1844,6 +2071,8 @@ export const watchSight = (
 
 	/** Says that what a press went to can't be brought on screen. */
 	const cantShow = (of: Next) => {
+		sayToCome(0, true);
+
 		// Only a drawing the person has changed is left with such a word, so it is no fault to report.
 		if (of.shut === null && isCovered(of.part, OVER_IT)) {
 			unshown("Covered");
@@ -1870,6 +2099,10 @@ export const watchSight = (
 
 		arriving = setTimeout(() => {
 			if (!isUnshown(of)) {
+				if (!toCome.isFinal && of.shut === null) {
+					countThere(of.part);
+				}
+
 				then?.();
 
 				return;
@@ -1935,6 +2168,7 @@ export const watchSight = (
 				to.underWay = false;
 				to.over = true;
 				to.stood = to.now();
+				sayToCome(toCome.presses, true);
 				late();
 			}
 		}, LATEST);
@@ -1972,6 +2206,7 @@ export const watchSight = (
 		if (went?.underWay === true) {
 			went.underWay = false;
 			went.moved = true;
+			sayToCome(toCome.presses, true);
 			callOff();
 		}
 	};
@@ -2000,8 +2235,10 @@ export const watchSight = (
 		went = null;
 
 		if (next.shut === null) {
-			const piece = next;
+			const piece = firstToRead(next);
 			const wasFitted = fitted;
+			countAhead(piece.part);
+			aim = piece.part.drawn ? piece.part.key : null;
 
 			const to: Went = {
 				go: (there) => goToPiece(piece, there),
@@ -2024,6 +2261,8 @@ export const watchSight = (
 			went = to;
 
 			take(() => {
+				countAhead(piece.part);
+
 				// Fit has nothing to make smaller where a stage shows lines of source: on to them, then.
 				if (fitted === wasFitted) {
 					arrive(piece);
@@ -2035,6 +2274,7 @@ export const watchSight = (
 			return;
 		}
 
+		sayToCome(0, true);
 		const { folds, clips, away } = next.shut;
 		const { top } = folds.getBoundingClientRect();
 		const spot = () => (folds.isConnected ? folds.getBoundingClientRect() : null);
@@ -2233,6 +2473,7 @@ export const watchSight = (
 			return comes ? "loading" : "shown";
 		},
 		waits: () => waits,
+		toCome: () => toCome,
 		onStage: (next) => {
 			// The one that was on its way is gone, and won't say any more that it is there.
 			if (went?.underWay === true) {
@@ -2261,6 +2502,8 @@ export const watchSight = (
 		isMoved,
 		forget: () => {
 			clearTimeout(arriving);
+			sayToCome(0, true);
+			aim = null;
 
 			if (went?.underWay === true) {
 				callOff();
@@ -2361,6 +2604,7 @@ export const useSight = (
 		() => ({
 			ask: (tell) => (watched.current ?? NOT_FOLLOWED).ask(tell),
 			waits: () => watched.current?.waits() ?? null,
+			toCome: () => watched.current?.toCome() ?? NOTHING_TO_COME,
 			follow: (tell) => {
 				tells.add(tell);
 

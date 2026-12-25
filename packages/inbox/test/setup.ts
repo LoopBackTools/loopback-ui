@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
-import type { Sight } from "../src/sight.ts";
+import type { Sight, ToCome } from "../src/sight.ts";
 
 // Every test file's clock starts at noon, and runs on in real time from there. Fixtures stamp their
 // times as their module loads ("a minute ago"), and the inbox says a time of today as "at 14:05" and
@@ -29,6 +29,7 @@ beforeEach(pinClock);
 // oxlint-disable-next-line anti-slop/no-module-mocking -- a seam in the inbox to hand it another rule would be a way around the rule
 vi.mock("../src/sight.ts", async (original) => {
 	const { createContext } = await import("react");
+	const real = await original<{ readonly NOTHING_TO_COME: ToCome }>();
 
 	const seen: Sight = {
 		ask: () => "yes",
@@ -37,13 +38,14 @@ vi.mock("../src/sight.ts", async (original) => {
 		onSaid: () => {},
 		isMoved: () => null,
 		waits: () => null,
+		toCome: () => real.NOTHING_TO_COME,
 		follow: () => () => {},
 		forget: () => {},
 		onLaidOut: () => {},
 	};
 
 	return {
-		...(await original<object>()),
+		...real,
 		SightContext: createContext(seen),
 		useSight: () => seen,
 	};

@@ -52,6 +52,7 @@ import { groupId, newBoxId } from "../patch.ts";
 import { layoutOf, movePositions, sidesKey } from "../positions.ts";
 import type { Joins } from "../positions.ts";
 import { CanvasPresence, SeenContext, useStageActs, useWho } from "../presence.tsx";
+import { READABLE } from "../readable.ts";
 import type { Seen } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
@@ -147,13 +148,11 @@ export const fitted = (bounds: Rect, stage: Size, insets: Insets): Viewport => {
 };
 
 /**
- * The least zoom the first view opens at (design §9): a box's 15px name is read at it. A diagram
- * that fits the room at a readable zoom is fitted, as Fit fits it; one that doesn't opens at this,
- * its start in view: a chart laid out sideways from its left, one laid out downwards from its top,
- * centred the other way. Fit (⇧1) still fits the whole of it, as far down as `LEAST`.
+ * Where the first view opens. A diagram that fits the room at a readable zoom is fitted, as Fit fits
+ * it; one that doesn't opens at the least that can be read (`READABLE`), its start in view: a chart laid
+ * out sideways from its left, one laid out downwards from its top, centred the other way. Fit (⇧1) still
+ * fits the whole of it, as far down as `LEAST`.
  */
-export const READABLE = 0.7;
-
 export const firstView = (
 	bounds: Rect,
 	stage: Size,
@@ -425,6 +424,8 @@ const EMPTY_PLACED: Placed = {
 export interface CanvasControls {
 	/** A step in or out, back to 100%, or to fit. */
 	readonly zoom: (to: Zoom) => void;
+	/** As the first view opens: all of it where that can be read, else its start at the least that can. */
+	readonly open: () => void;
 	/** Moves the drawing by so many pixels of the screen, at the zoom it is. */
 	readonly move: (right: number, down: number) => void;
 	/** ⌘G: the selected boxes become a group named "Group". */
@@ -1577,6 +1578,17 @@ function Flow({
 					void flow.zoomTo(ZOOM_LEVELS.find((level) => level > now + 0.001) ?? now);
 				} else {
 					void flow.zoomTo(ZOOM_LEVELS.findLast((level) => level < now - 0.001) ?? now);
+				}
+			},
+			open: () => {
+				const drawnLaid = laidNow.current;
+
+				if (drawnLaid !== undefined) {
+					const { placed, model } = drawnLaid;
+
+					void flow.setViewport(
+						firstView(extentOf(placed), stageNow.current, insetsNow.current, model.direction),
+					);
 				}
 			},
 			move: (right: number, down: number) => {

@@ -5,6 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { coveredIn } from "../diagram/covered.ts";
 import { glimpse, render, UNREACHED } from "../diagram/mermaid.ts";
+import { scaleWithin } from "../diagram/readable.ts";
+import type { Linear } from "../diagram/readable.ts";
 import { putBack } from "../diagram/spelled.ts";
 import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
@@ -352,23 +354,6 @@ const isShown = (text: SVGGraphicsElement, view: Window): boolean => {
 	const box = text.getBoundingClientRect();
 
 	return box.width > 0 && box.height > 0;
-};
-
-/** A transform's linear part: what it scales, skews and turns by. */
-type Linear = Pick<DOMMatrixReadOnly, "a" | "b" | "c" | "d">;
-
-/**
- * How much smaller or larger `inner` draws than `outer`, on the axis it draws smaller on: `inner`
- * taken into `outer`'s space (`outer`⁻¹ × `inner`), so whatever both are drawn through cancels out.
- */
-const scaleWithin = (outer: Linear, inner: Linear): number => {
-	const det = outer.a * outer.d - outer.b * outer.c;
-	const a = (outer.d * inner.a - outer.c * inner.b) / det;
-	const b = (outer.a * inner.b - outer.b * inner.a) / det;
-	const c = (outer.d * inner.c - outer.c * inner.d) / det;
-	const d = (outer.a * inner.d - outer.b * inner.c) / det;
-
-	return Math.min(Math.hypot(a, b), Math.hypot(c, d));
 };
 
 /**

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import mermaid from "mermaid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import type { Sight, Stage } from "../src/sight.ts";
+import type { Sight, Stage, ToCome } from "../src/sight.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
 
@@ -18,6 +18,8 @@ const holds = vi.hoisted((): Partial<Record<"stage", Stage | null>> => ({}));
 // The stage gives itself to the sight of the ask around it, which is held here in place of the rule.
 // oxlint-disable-next-line anti-slop/no-module-mocking -- a seam in the inbox to hand it another rule would be a way around the rule
 vi.mock("../src/sight.ts", async (original) => {
+	const real = await original<{ readonly NOTHING_TO_COME: ToCome }>();
+
 	const sight: Sight = {
 		ask: () => "yes",
 		onStage: (next) => {
@@ -27,12 +29,13 @@ vi.mock("../src/sight.ts", async (original) => {
 		onSaid: () => {},
 		isMoved: () => null,
 		waits: () => null,
+		toCome: () => real.NOTHING_TO_COME,
 		follow: () => () => {},
 		forget: () => {},
 		onLaidOut: () => {},
 	};
 
-	return { ...(await original<object>()), useSight: () => sight };
+	return { ...real, useSight: () => sight };
 });
 
 // Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out.
@@ -146,6 +149,40 @@ describe.each(SOURCES)("the stage of %s", (_name, source) => {
 		await fit();
 		expect(staged().stay()).toBe(false);
 	}, 20_000);
+});
+
+describe("a drawing that is too large for its room at a size one can read", () => {
+	const LONG = Array.from(
+		{ length: 13 },
+		(_, n) => `  p${n}[Part ${n}] --> p${n + 1}[Part ${n + 1}]`,
+	);
+
+	it.each([
+		["a sequence", SOURCES[0][1]],
+		["a flowchart, on the canvas", ["flowchart TD", "  a[One] --> p0", ...LONG].join("\n")],
+	])(
+		"goes down to 70% for a press, and further only by the person's own Fit: %s",
+		async (_name, source) => {
+			const sizes = (["clientWidth", "clientHeight"] as const).map((side) =>
+				vi.spyOn(HTMLElement.prototype, side, "get").mockReturnValue(320),
+			);
+
+			try {
+				await open(source);
+				expect(await fit()).toBe("70%");
+				fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+				await waitFor(() => expect(Number.parseInt(level() ?? "", 10)).toBeLessThan(70));
+
+				// The next press makes it large again.
+				expect(await fit()).toBe("70%");
+			} finally {
+				for (const size of sizes) {
+					size.mockRestore();
+				}
+			}
+		},
+		20_000,
+	);
 });
 
 describe("the room a stage fits its drawing in", () => {

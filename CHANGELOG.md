@@ -65,6 +65,12 @@
 - A yes that would wait shows it: a second after the request opens, its button isn't filled and has an eye
   for its icon, and the dock says what is left, such as "There's more to see in the diagram." A screen
   reader reads that with the button. The button still takes a press, which goes to what is left.
+- A word of a diagram counts as seen only while its letters are large enough to read: at least 9.8 pixels,
+  as the smallest are where a diagram opens. A press shows all of the diagram where it fits at that size.
+  Where it doesn't, each press shows the next screen of it, from the top, or from the left where it is
+  laid out sideways, and says how many are left: "Not sent yet. Here's what you hadn't seen. 2 more
+  parts after this." With three or more to come the dock says "You can also show it as text." A person
+  can still zoom out as far as before, and what they have read stays seen.
 - If a person changes a diagram so that something lies on a word they haven't seen yet, the yes waits,
   and the dock says "Some words in the diagram are covered. Move them apart, or show it as text." A word
   they have just renamed counts as not seen. One they had seen stays seen, also where they put something

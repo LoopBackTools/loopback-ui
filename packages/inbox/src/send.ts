@@ -10,7 +10,7 @@ import type { Failure } from "./dock.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
-import type { PartKind, Waits } from "./sight.ts";
+import type { PartKind, ToCome, Waits } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
@@ -192,6 +192,21 @@ const NOT_SEEN = {
 	quiet: true,
 };
 
+/** The same, with how much of a drawing is left after what the press went to: a press for each part. */
+const withMore = (failure: Failure, { presses, isFinal }: ToCome): Failure => {
+	if (failure.rest !== NOT_SEEN.rest) {
+		return failure;
+	}
+
+	const more = presses === 1 ? "One more part" : `${presses} more parts`;
+
+	return {
+		...failure,
+		isFinal,
+		rest: presses === 0 ? failure.rest : `${failure.rest} ${more} after this.`,
+	};
+};
+
 /** The same, where what hadn't been seen is still to come. */
 const STILL_LOADING = { title: "Not sent yet. This part is still loading.", quiet: true };
 
@@ -336,6 +351,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const kept = unanswered === undefined || arrival !== undefined ? {} : { unanswered };
 
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
+	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
 
 	const say = (failure: Failure) =>
 		setShown({ ...kept, failure: { ...failure, at: performance.now() } });
@@ -443,7 +459,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		(shown.about !== undefined && shown.about !== about) ||
 		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
 
-	const error = isOver ? null : (arrival ?? shown).failure;
+	const error = isOver ? null : (arrival?.failure ?? withMore(shown.failure, toCome));
 
 	return { sending, error, send, refuse, may };
 };
