@@ -19,6 +19,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { loadElk } from "../src/diagram/canvas/layout.ts";
 import { queued } from "../src/diagram/mermaid.ts";
 import { drawOnce } from "../src/review/diagram.tsx";
+import { MOVED_MS } from "../src/presses.ts";
 import { DOCK, FOLDS, LAID_OUT, LOADING, OURS, saysYes, SightContext } from "../src/sight.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common, KINDS } from "./kinds.ts";
@@ -790,7 +791,8 @@ describe("what counts as seen", () => {
 		await press("Other");
 		await wait(100);
 		await press("Other");
-		await wait(100);
+		// No answer goes until the ask has been back for a moment, counted from when it is drawn.
+		await wait(MOVED_MS + 100);
 		await press(yes);
 		expect(posts).toHaveLength(1);
 	});
