@@ -1,10 +1,10 @@
 import { Banner } from "@cloudflare/kumo";
-import { questionKey } from "@loopbacktools/client";
+import { hasWords, questionKey } from "@loopbacktools/client";
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
 import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { endingOf, isDiagramReview, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts";
 import type { KnownAsk } from "../asks.ts";
@@ -12,6 +12,7 @@ import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
 import { PutAway, TellAsk, useClient, useWallOver } from "../context.tsx";
 import { Frame } from "../frame.tsx";
+import { focusHeading } from "../heading.ts";
 import { useNow } from "../hooks.ts";
 import { asker, Avatar, useMe } from "../people.tsx";
 import { CommentingLayer, CommentsSaid, useCommenting } from "../review/commenting.tsx";
@@ -145,13 +146,34 @@ const NOTE_BOX =
  * holds it any more.
  */
 function Arrived({ arrival: { failure, unsent } }: { readonly arrival: Arrival }) {
+	const line = useRef<HTMLDivElement>(null);
+	const said = [failure.title, failure.rest].filter(hasWords).join(" ");
+
+	// The person stood at the choice they pressed, or in the dock, and either has gone. If the focus was
+	// there, it is nowhere now, or on the thread as a whole, which says nothing.
+	useEffect(() => {
+		const thread = line.current?.closest("article") ?? null;
+		line.current?.scrollIntoView({ block: "nearest" });
+
+		const { activeElement } = document;
+
+		if (activeElement === document.body || activeElement === thread) {
+			focusHeading(thread);
+		}
+	}, [said]);
+
 	return (
 		<div className="mt-5 flex flex-col gap-3">
-			<Banner role="alert" variant="secondary" icon={<CheckCircle />} className="text-kumo-default">
-				<p className="leading-snug font-medium">
-					{failure.title} {failure.rest}
-				</p>
-			</Banner>
+			<div ref={line} className="scroll-mt-[calc(4rem+env(safe-area-inset-top))] scroll-mb-4">
+				<Banner
+					role="alert"
+					variant="secondary"
+					icon={<CheckCircle />}
+					className="text-kumo-default"
+				>
+					<p className="leading-snug font-medium">{said}</p>
+				</Banner>
+			</div>
 			{unsent === undefined ? null : (
 				<section aria-label={UNSENT} className={NOTE_BOX}>
 					<h2 className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">{UNSENT}</h2>

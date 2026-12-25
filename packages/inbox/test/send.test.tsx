@@ -445,6 +445,7 @@ describe("a reply whose answer was lost", () => {
 		const box = screen.getByRole("textbox", { name: "Your answer" });
 		await user.clear(box);
 		await user.type(box, "Neon is down today");
+		const brought = vi.spyOn(Element.prototype, "scrollIntoView");
 		await again(user, /Supabase, on Pro/);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
@@ -453,6 +454,10 @@ describe("a reply whose answer was lost", () => {
 		);
 		expect(main().queryByText("Waiting for your answer")).toBeNull();
 		expect(main().getByText(/^You answered/)).toBeVisible();
+		// The choice they pressed has gone, and with it the place where they stood.
+		expect(brought.mock.contexts.at(-1)).toContainElement(screen.getByRole("alert"));
+		expect(main().getByRole("heading", { level: 1 })).toHaveFocus();
+		brought.mockRestore();
 		expect(main().getByRole("list", { name: "Answers" })).toHaveTextContent(
 			"Neon, on the Scale plan. Scale is fine for now",
 		);
@@ -604,8 +609,14 @@ describe("a reply whose answer was lost", () => {
 			const { rerender } = render(drawn(first));
 			await answerFirst(userEvent.setup());
 			await screen.findByRole("alert");
+			// The person is elsewhere on the page meanwhile, as in the list, and stays there.
+			const elsewhere = document.createElement("button");
+			document.body.append(elsewhere);
+			elsewhere.focus();
 			rerender(drawn({ ...first, status: "closed", waiting: false, thread: [onThePhone] }));
 			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(SAYS));
+			expect(elsewhere).toHaveFocus();
+			elsewhere.remove();
 			expect(screen.getByRole("region", { name: "What didn't go through" })).toHaveTextContent(
 				"Scale is fine for now",
 			);

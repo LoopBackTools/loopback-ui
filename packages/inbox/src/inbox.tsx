@@ -8,7 +8,6 @@ import { askKey, needsMe } from "./asks.ts";
 import {
 	AboveContext,
 	AskRoom,
-	LANDED,
 	NavigationContext,
 	PutAway,
 	RailContext,
@@ -50,6 +49,7 @@ import {
 	whose,
 } from "./hooks.ts";
 import type { Filter } from "./hooks.ts";
+import { focusHeading } from "./heading.ts";
 import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
 import type { Unfetched } from "./opened.ts";
@@ -937,21 +937,6 @@ function WhyUnfetched({
 
 const TRYING = "Trying again.";
 const STILL = "It still didn't load.";
-
-/** Puts focus on the heading of what `place` shows, for a screen reader to say what it is. */
-const focusHeading = (place: HTMLElement | null): boolean => {
-	const headings = [...(place?.querySelectorAll<HTMLElement>("h1, h2, [role=heading]") ?? [])];
-
-	// On a phone the list or the ask is out of sight, and what is takes no focus.
-	return headings.some((heading) => {
-		heading.tabIndex = -1;
-		heading.style.outline = "none";
-		heading.setAttribute(LANDED, "");
-		heading.focus({ preventScroll: true });
-
-		return document.activeElement === heading;
-	});
-};
 
 /**
  * What stands where an ask would be while it loads, or once it can't be shown: on a phone, under the

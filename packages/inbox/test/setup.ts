@@ -90,5 +90,9 @@ if ("Element" in globalThis && !("setPointerCapture" in Element.prototype)) {
 
 // Nor can it scroll, which Kumo's tabs do to bring the picked one into view.
 if ("Element" in globalThis && !("scrollIntoView" in Element.prototype)) {
-	Object.defineProperty(Element.prototype, "scrollIntoView", { value: () => {} });
+	Object.defineProperty(Element.prototype, "scrollIntoView", {
+		configurable: true,
+		value: () => {},
+		writable: true,
+	});
 }
