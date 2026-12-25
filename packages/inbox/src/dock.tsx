@@ -125,7 +125,9 @@ const isInSight = (element: HTMLElement): boolean => {
  * one element all along, over the page as the browser's own top layer has it (`popover`), so it is
  * announced once, and its place in the dock is kept, so nothing there moves.
  *
- * Where the yes is out of sight as well, the line has a way on in it (`wayRef`), which takes the focus
+ * It does so too where the line itself has pushed the yes out of a low window.
+ *
+ * Where the yes is out of sight, the line has a way on in it (`wayRef`), which takes the focus
  * from the yes, and `yes` is the name of what it leads back to: `null` where it has none. It then stays
  * until its way has come to an end, or the person moves the page, even as the dock comes into sight:
  * else the next tap on the same spot would find the yes there.
@@ -224,9 +226,16 @@ const useInSight = (
 			}
 		};
 
+		/** Whether the line can be read in its place, and the yes it leads back to is still in sight below it. */
+		const isInReach = () => {
+			const back = leads ? yesIn(dock) : null;
+
+			return isInSight(place) && (back === null || isInSight(back));
+		};
+
 		/** Puts the line where it can be read; `anew`, the page is laid out as it wasn't before. */
 		const settle = (anew: boolean) => {
-			if (moved || (!isAlone.current && isInSight(place))) {
+			if (moved || (!isAlone.current && isInReach())) {
 				if (line.contains(document.activeElement)) {
 					restIn(dock);
 				}

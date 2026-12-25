@@ -1029,3 +1029,58 @@ describe("a page left where the person was reading", () => {
 		},
 	);
 });
+
+/** The answer that says yes, which a press may find out of reach once the dock has said something above it. */
+const YES_BUTTON = `[...document.querySelectorAll(".surface-dock button")].find((each) => each.getClientRects().length > 0 && /^(Approve|Done)/.test(each.innerText.trim()))`;
+
+/** What the person has before them once a yes waits: the line that says so, and a way on or to the yes. */
+const REACH = `(() => {
+	const isIn = (element) => {
+		if (element === undefined || element === null || element.getClientRects().length === 0) return false;
+		const { left, right, top, bottom } = element.getBoundingClientRect();
+		const over = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+		return top >= -1 && bottom <= innerHeight + 1 && over !== null && (element.contains(over) || over.contains(element));
+	};
+	// By itself at the window's foot, or in the dock.
+	const line = document.querySelector("[data-said]") ?? [...document.querySelectorAll(".surface-dock *")].filter((each) => /Not sent/.test(each.textContent)).at(-1);
+	const ways = [...document.querySelectorAll("[data-said] button")];
+	return { line: isIn(line), way: isIn(${YES_BUTTON}) || ways.some(isIn) };
+})()`;
+
+const Reach = Schema.Struct({ line: Schema.Boolean, way: Schema.Boolean });
+
+describe.each([
+	["in a window 480 high", 1280, 480],
+	["at 200%", 640, 400],
+	["at 400%", 320, 200],
+] as const)("a yes that waits, pressed at the window's foot %s", (_, width, height) => {
+	it.each([
+		["a plan", ask("x-table")],
+		["a diagram", ask("d-rollout")],
+		["a review", ask("r-webhooks")],
+	] as const)(
+		"leaves the line that says so and the way on in sight: %s",
+		{ timeout: 60_000 },
+		async (_what, path) => {
+			await size(width, height);
+			await open(path);
+			await until(YES_BUTTON);
+			await pause(700);
+
+			const at = await tab().evaluate(
+				`(async () => {
+					const yes = ${YES_BUTTON};
+					yes.scrollIntoView({ block: "end", behavior: "instant" });
+					await new Promise((resolve) => setTimeout(resolve, 100));
+					const { left, right, top, bottom } = yes.getBoundingClientRect();
+					return [(left + right) / 2, (top + bottom) / 2];
+				})()`,
+				Schema.Array(Schema.Number),
+			);
+
+			await clickAt(at[0] ?? 0, at[1] ?? 0);
+			await pause(900);
+			expect(await tab().evaluate(REACH, Reach)).toEqual({ line: true, way: true });
+		},
+	);
+});
