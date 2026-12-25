@@ -1,0 +1,345 @@
+import { join } from "node:path";
+import { Schema } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createViteServer } from "vitest/node";
+import { openChrome, pause } from "../../inbox/test/chrome.ts";
+import type { Browser, Tab } from "../../inbox/test/chrome.ts";
+
+/**
+ * Somebody zooms in to see what they are writing, or turns their phone, and writes on: the field is the
+ * same one, with its words, the cursor where it was and undo as it was, and it is on screen. A page zoomed
+ * goes through the same windows as one that is drawn smaller, and passes the width at which the inbox is
+ * laid out as a phone's.
+ *
+ * In Chrome, as jsdom lays nothing out and has no undo.
+ */
+
+/** A window of 1280 by 800, zoomed in and back out again. */
+const ZOOMED = [
+	["125%", 1024, 640],
+	["150%", 853, 533],
+	["200%", 640, 400],
+	["300%", 427, 267],
+	["400%", 320, 200],
+	["200% again", 640, 400],
+	["100% again", 1280, 800],
+] as const;
+
+/** A phone lying on its side is wide enough for the list beside an ask. */
+const TURNED = [
+	["upright", 390, 844],
+	["on its side again", 844, 390],
+] as const;
+
+interface Way {
+	readonly from: readonly [width: number, height: number];
+	readonly steps: ReadonlyArray<readonly [step: string, width: number, height: number]>;
+}
+
+const WAYS = {
+	"zoomed in and out": { from: [1280, 800], steps: ZOOMED },
+	"on a phone turned upright and back": { from: [844, 390], steps: TURNED },
+} satisfies Record<string, Way>;
+
+const ask = (id: string) => `/w/playground/asks/${id}?owner=person-1`;
+
+const WORDS = "half written";
+
+/** Where something is written: its page, what is pressed on the way there, and the field's name. */
+const WRITTEN: ReadonlyArray<{
+	readonly what: string;
+	readonly path: string;
+	readonly press?: ReadonlyArray<string>;
+	/** Where on the drawing a new box is put. */
+	readonly at?: readonly [number, number];
+	readonly field: string;
+	readonly on?: ReadonlyArray<keyof typeof WAYS>;
+}> = [
+	{ what: "a reply", path: ask("q-postgres"), field: "Your answer" },
+	{ what: "a reply to the ask that opened by itself", path: "/w/playground", field: "Your answer" },
+	{ what: "a reason for a permission", path: ask("q-deploy-staging"), field: "Reason" },
+	{ what: "a reply to a review", path: ask("r-webhooks"), field: "Comment on the review" },
+	{ what: "a reply to a plan", path: ask("x-table"), field: "Comment on the plan" },
+	{
+		what: "a comment on a line, in the column",
+		path: ask("r-webhooks"),
+		press: ["Side", "Added line 17"],
+		field: "Comment",
+	},
+	{
+		what: "a comment on a line, under it",
+		path: ask("r-webhooks"),
+		press: ["Inline", "Added line 17"],
+		field: "Comment",
+	},
+	{
+		what: "a reply to a comment, in the column",
+		path: ask("r-console"),
+		press: ["Side", "Reply"],
+		field: "Reply",
+	},
+	{
+		what: "a reply to a comment, under what it is on",
+		path: ask("r-console"),
+		press: ["Inline", "Reply"],
+		field: "Reply",
+	},
+	{
+		what: "a comment on a diagram",
+		path: ask("d-architecture"),
+		press: ["Comment on the diagram"],
+		field: "Comment",
+	},
+	{
+		what: "a new box's name",
+		path: ask("d-architecture"),
+		press: ["Add a box"],
+		at: [640, 437],
+		field: "Name",
+		// On its side a phone has no room there to press.
+		on: ["zoomed in and out"],
+	},
+	{ what: "a diagram's source", path: ask("d-branches"), field: "Mermaid source" },
+];
+
+const Look = Schema.Struct({
+	/** Whether the focus is in the very field it was in. */
+	same: Schema.Boolean,
+	words: Schema.String,
+	cursor: Schema.Number,
+	/** Whether the field is what is drawn where it stands, inside the window. */
+	shown: Schema.Boolean,
+});
+
+/** The page's own helpers: `named` finds what a screen reader calls by a name; `fieldNamed`, the field among those; `look`, as `Look` says. */
+const HELPERS = `(() => {
+	const nameOf = (element) => (element.getAttribute("aria-label") ?? element.innerText).replace(/\\s+/g, " ").trim();
+	const wordsOf = (element) => String(element.value ?? element.innerText);
+	window.named = (name) => [...document.querySelectorAll("a, button, input, textarea, [contenteditable=true]")]
+		.filter((element) => element.getClientRects().length > 0)
+		.find((element) => nameOf(element) === name);
+	window.fieldNamed = (name) => [...document.querySelectorAll("input, textarea, [contenteditable=true]")]
+		.filter((element) => element.getClientRects().length > 0)
+		.find((element) => nameOf(element) === name);
+	window.look = () => {
+		const field = document.activeElement;
+		// The line the cursor is on, where the page can say, or else all of the field.
+		const line = field.isContentEditable ? getSelection().getRangeAt(0).getBoundingClientRect() : null;
+		const { left, right, top, bottom } = line !== null && line.height > 0 ? line : field.getBoundingClientRect();
+		const at = document.elementFromPoint(Math.min(left + 20, (left + right) / 2), Math.min(top + 14, (top + bottom) / 2));
+		return {
+			same: field === window.field,
+			words: wordsOf(field),
+			cursor: field.selectionStart ?? getSelection().anchorOffset,
+			shown: at !== null && field.contains(at),
+		};
+	};
+	return true;
+})()`;
+
+let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
+let browser: Browser | undefined;
+let page: Tab | undefined;
+
+const tab = (): Tab => {
+	if (page === undefined) {
+		throw new Error("No page to look at.");
+	}
+
+	return page;
+};
+
+const until = async (expression: string) => {
+	// Vite readies the playground on its first load, which can take some seconds.
+	for (let tries = 0; tries < 600; tries += 1) {
+		if (await tab().evaluate(`Boolean(${expression})`, Schema.Boolean)) {
+			return;
+		}
+
+		await pause(100);
+	}
+
+	throw new Error(`It never came to this: ${expression}`);
+};
+
+const size = async (width: number, height: number) => {
+	await tab().send(
+		"Emulation.setDeviceMetricsOverride",
+		{ width, height, deviceScaleFactor: 1, mobile: false },
+		Schema.Unknown,
+	);
+	// The page follows its window a moment later, and the field is brought into sight after that.
+	await pause(700);
+};
+
+/** Undo, by the keys of this computer: a diagram's source reads the keys itself. */
+const UNDO = {
+	code: "KeyZ",
+	windowsVirtualKeyCode: 90,
+	modifiers: process.platform === "darwin" ? 4 : 2,
+};
+
+const key = async (name: string, command: string, held: Partial<typeof UNDO> = {}) => {
+	const pressed = { key: name, ...held };
+	await tab().send(
+		"Input.dispatchKeyEvent",
+		{ type: "keyDown", ...pressed, commands: [command] },
+		Schema.Unknown,
+	);
+	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...pressed }, Schema.Unknown);
+};
+
+const open = async (path: string) => {
+	await tab().send(
+		"Page.navigate",
+		{ url: new URL(path, server?.resolvedUrls?.local[0]).href },
+		Schema.Unknown,
+	);
+	await until(
+		`document.querySelector("main") !== null && document.querySelector("[data-loading]") === null`,
+	);
+	await tab().evaluate(HELPERS, Schema.Boolean);
+	// An ask is drawn once more as Loopback says who is reading.
+	await pause(500);
+};
+
+beforeAll(async () => {
+	server = await createViteServer({
+		root: join(import.meta.dirname, ".."),
+		logLevel: "error",
+		server: { host: "127.0.0.1", port: 0 },
+	});
+	await server.listen();
+	browser = await openChrome();
+	page = await browser.open();
+	await page.send("Emulation.setFocusEmulationEnabled", { enabled: true }, Schema.Unknown);
+	await open("/w/playground");
+}, 180_000);
+
+afterAll(async () => {
+	await browser?.close();
+	await server?.close();
+});
+
+describe.each<[string, Way]>(Object.entries(WAYS))("%s", (way, { from, steps }) => {
+	it.each(WRITTEN.filter(({ on }) => on === undefined || on.some((each) => each === way)))(
+		"$what is written on",
+		{ timeout: 90_000 },
+		async ({ path, press = [], at, field }) => {
+			await size(...from);
+			// Nothing is left of what the case before wrote.
+			await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+			await open(path);
+
+			for (const name of press) {
+				await until(
+					`named(${JSON.stringify(name)}) ?? [...document.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === ${JSON.stringify(name)})`,
+				);
+				await tab().evaluate(
+					`((button) => (button.focus(), button.click(), true))(named(${JSON.stringify(name)}) ?? [...document.querySelectorAll("button")].find((each) => each.getAttribute("aria-label") === ${JSON.stringify(name)}))`,
+					Schema.Boolean,
+				);
+				await pause(200);
+			}
+
+			if (at !== undefined) {
+				const [x, y] = at;
+				const pressed = { x, y, button: "left", clickCount: 1 } as const;
+				await tab().send(
+					"Input.dispatchMouseEvent",
+					{ type: "mousePressed", ...pressed },
+					Schema.Unknown,
+				);
+				await tab().send(
+					"Input.dispatchMouseEvent",
+					{ type: "mouseReleased", ...pressed },
+					Schema.Unknown,
+				);
+			}
+
+			await until(`fieldNamed(${JSON.stringify(field)})`);
+			await tab().evaluate(
+				`((field) => (field.focus(), window.field = field, true))(fieldNamed(${JSON.stringify(field)}))`,
+				Schema.Boolean,
+			);
+			const before = await tab().evaluate("look()", Look);
+			await tab().send("Input.insertText", { text: WORDS }, Schema.Unknown);
+			await key("ArrowLeft", "moveLeft");
+			await key("ArrowLeft", "moveLeft");
+			const written = await tab().evaluate("look()", Look);
+
+			const seen: Record<string, typeof Look.Type> = {};
+
+			for (const [step, width, height] of steps) {
+				await size(width, height);
+				seen[step] = await tab().evaluate("look()", Look);
+			}
+
+			expect(written.words).toContain(WORDS);
+			expect(seen).toEqual(
+				Object.fromEntries(steps.map(([step]) => [step, { ...written, same: true, shown: true }])),
+			);
+
+			await key("z", "undo", UNDO);
+			expect((await tab().evaluate("look()", Look)).words).toBe(before.words);
+		},
+	);
+});
+
+const pressed = async (name: string) => {
+	await until(`named(${JSON.stringify(name)})`);
+	await tab().evaluate(
+		`((button) => (button.focus(), button.click(), true))(named(${JSON.stringify(name)}))`,
+		Schema.Boolean,
+	);
+	await pause(300);
+};
+
+/** The column of comments, where it is drawn: its box, and whether what is behind it is out of reach. */
+const COLUMN = `(() => {
+	const column = document.querySelector("[data-comments] aside");
+	return column === null ? null : {
+		width: column.getBoundingClientRect().width,
+		over: document.querySelector("main [inert]") !== null,
+	};
+})()`;
+
+const Column = Schema.NullOr(Schema.Struct({ width: Schema.Number, over: Schema.Boolean }));
+
+describe("the column of comments, zoomed in while one is written", () => {
+	it("is over the ask, and closes onto the dock", { timeout: 90_000 }, async () => {
+		await size(1280, 800);
+		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+		await open(ask("r-console"));
+		await pressed("Side");
+		await pressed("Reply");
+		await size(640, 400);
+		expect(await tab().evaluate(COLUMN, Column)).toEqual({ width: 640, over: true });
+
+		await pressed("Close the comments");
+		expect(await tab().evaluate(COLUMN, Column)).toBeNull();
+		expect(
+			await tab().evaluate(
+				`document.activeElement.closest("[data-dock]") !== null`,
+				Schema.Boolean,
+			),
+		).toBe(true);
+	});
+
+	it(
+		"isn't, in a wide window, once the only comment is cancelled",
+		{ timeout: 90_000 },
+		async () => {
+			await size(1280, 800);
+			await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+			await open(ask("q-postgres"));
+			await tab().evaluate(
+				`((button) => (button.focus(), button.click(), true))([...document.querySelectorAll("button")].find((each) => each.innerText === "Comment on the context"))`,
+				Schema.Boolean,
+			);
+			await until(`document.querySelector("[data-comments] [data-note]")`);
+			await pressed("Cancel");
+			expect(await tab().evaluate(COLUMN, Column)).toBeNull();
+		},
+	);
+});

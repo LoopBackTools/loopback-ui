@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { BottomSheet } from "../../sheet.tsx";
 import type { Field, Values } from "./edits.ts";
@@ -17,6 +17,11 @@ export interface EditorProps {
 	readonly title: string;
 	readonly fields: ReadonlyArray<Field>;
 	readonly phone: boolean;
+	/**
+	 * Whether a popover is drawn at the foot of the screen: opened on a desktop, in a window that has
+	 * become a phone's since, as when the person zooms in to read what they write.
+	 */
+	readonly low?: boolean;
 	/** Why the last save was refused, in the patch's words. */
 	readonly refused?: string | undefined;
 	readonly onSave: (values: Values) => void;
@@ -209,8 +214,27 @@ function OutlineChoice({
 	);
 }
 
-/** A part's editor: a popover on a desktop, a sheet on a phone. */
-export function PartEditor({ title, phone, ...form }: EditorProps) {
+/**
+ * A part's editor: a popover on a desktop, a sheet on a phone. It stays the one it was opened as, with
+ * what is written in it. A popover in a `low` window is lifted out of the drawing, which moves and scales
+ * it, into the browser's own top layer.
+ */
+export function PartEditor({ title, phone, low = false, ...form }: EditorProps) {
+	const popover = useRef<HTMLDivElement>(null);
+
+	useLayoutEffect(() => {
+		const element = popover.current;
+
+		if (element === null || !low) {
+			return undefined;
+		}
+
+		element.setAttribute("popover", "manual");
+		element.showPopover();
+
+		return () => element.removeAttribute("popover");
+	}, [low]);
+
 	if (phone) {
 		return (
 			<BottomSheet open fit title={title} onClose={form.onCancel}>
@@ -223,10 +247,15 @@ export function PartEditor({ title, phone, ...form }: EditorProps) {
 
 	return (
 		<div
+			ref={popover}
 			role="dialog"
 			aria-label={title}
 			data-canvas-editor=""
-			className="nodrag nopan nowheel flex w-72 flex-col gap-3 rounded-xl border border-[#FFFFFF1F] bg-[#202126F5] p-3.5 shadow-[0_12px_32px_#00000080]"
+			className={`nodrag nopan nowheel flex flex-col gap-3 border border-[#FFFFFF1F] p-3.5 shadow-[0_12px_32px_#00000080] ${
+				low
+					? "fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none overflow-y-auto rounded-t-3xl bg-[#202126]"
+					: "w-72 rounded-xl bg-[#202126F5]"
+			}`}
 		>
 			<p className="text-[14px] leading-5 font-semibold text-kumo-strong">{title}</p>
 			<Form {...form} phone={false} />

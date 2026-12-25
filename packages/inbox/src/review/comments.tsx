@@ -1,5 +1,6 @@
 import { hasWords, plainText, saidAt } from "@loopbacktools/client";
 import type { NoteNode, NoteTree } from "@loopbacktools/client";
+import { X } from "@phosphor-icons/react";
 import { Fragment, use, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AskRoom } from "../context.tsx";
@@ -533,17 +534,24 @@ const useCommentTabs = (
  * set it from 280 to the larger of 360 and half the window (`commentsWidest`); never so wide that the
  * card beside it is narrower than its narrowest (`ASK_MIN`), so the dock keeps its moves to one row,
  * or two at most.
+ *
+ * With an `onClose` it is drawn over the card, as a phone's sheet is: the same column, with whatever is
+ * being written in it, in a window that has become too narrow for both.
  */
 export function CommentsColumn({
 	ask,
 	draft,
 	comments,
+	onClose,
 }: {
 	readonly ask: NotedAsk;
 	readonly draft: ReturnType<typeof useReviewDraft>;
 	/** The review's comments, as `commentsOf` places them. */
 	readonly comments: ReadonlyArray<Placed>;
+	/** Closes it, where it is drawn over the card. */
+	readonly onClose?: (() => void) | undefined;
 }) {
+	const isOver = onClose !== undefined;
 	const heading = useId();
 	const { tabs, panel } = useCommentTabs(ask, draft, comments);
 	const [chosen, resize] = useCommentsWidth();
@@ -555,22 +563,45 @@ export function CommentsColumn({
 	const width = Math.min(chosen ?? fallback, widest);
 
 	return (
-		<div className="relative flex h-full shrink-0">
-			<ResizeHandle
-				label="Resize the comments"
-				edge="left"
-				width={width}
-				min={COMMENTS.min}
-				max={widest}
-				onResize={(next) =>
-					resize(resizedTo(chosen ?? fallback, Math.min(next, commentsWidest(windowWidth)), widest))
+		<div
+			data-comments=""
+			className={isOver ? "contents" : "relative flex h-full shrink-0"}
+			onKeyDown={(event) => {
+				if (isOver && event.key === "Escape" && !event.defaultPrevented) {
+					event.preventDefault();
+					onClose();
 				}
-				onReset={() => resize(null)}
-			/>
+			}}
+		>
+			{isOver ? (
+				<div
+					aria-hidden
+					onClick={onClose}
+					className="fixed inset-0 z-40 bg-(--loopback-scrim,rgb(0_0_0/0.6))"
+				/>
+			) : (
+				<ResizeHandle
+					label="Resize the comments"
+					edge="left"
+					width={width}
+					min={COMMENTS.min}
+					max={widest}
+					onResize={(next) =>
+						resize(
+							resizedTo(chosen ?? fallback, Math.min(next, commentsWidest(windowWidth)), widest),
+						)
+					}
+					onReset={() => resize(null)}
+				/>
+			)}
 			<aside
 				aria-labelledby={heading}
-				style={{ width }}
-				className="surface-card flex h-full flex-col overflow-hidden"
+				style={isOver ? undefined : { width }}
+				className={
+					isOver
+						? "surface-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-dvh flex-col overflow-y-auto"
+						: "surface-card flex h-full flex-col overflow-hidden"
+				}
 			>
 				{/* At its narrowest the tabs go under "Comments" rather than past the column's edge. */}
 				<div className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-(--loopback-rule,var(--color-kumo-hairline)) px-5 py-3">
@@ -579,8 +610,18 @@ export function CommentsColumn({
 					</h2>
 					<span className="flex-1" />
 					{tabs}
+					{isOver ? (
+						<button
+							type="button"
+							aria-label="Close the comments"
+							onClick={onClose}
+							className="flex size-9 shrink-0 items-center justify-center rounded-lg text-kumo-subtle hover:text-kumo-default"
+						>
+							<X size={18} aria-hidden />
+						</button>
+					) : null}
 				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto">{panel}</div>
+				<div className={isOver ? "" : "min-h-0 flex-1 overflow-y-auto"}>{panel}</div>
 			</aside>
 		</div>
 	);

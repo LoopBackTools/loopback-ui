@@ -59,6 +59,7 @@ import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
+import { useFieldInSight } from "./in-sight.ts";
 import { StoppedBanner, StoppedMark, useFollowAgainOnReturn } from "./stopped.tsx";
 import { untilLabel } from "./time.ts";
 import { buttonTone } from "./tone.ts";
@@ -206,6 +207,7 @@ export function Inbox({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const besideRef = useRef<HTMLElement>(null);
+	useFieldInSight(root);
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();
@@ -228,12 +230,15 @@ export function Inbox({
 	// is, until they move: a newer ask, another handed back to them, its own agent closing it, the host's
 	// cover or a reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
 	// as they move: picking an ask, a reply that moves them on (`advance`), a snooze or an archive that
-	// takes them home (`home`), a page of the host's, a phone's list, another workspace.
+	// takes them home (`home`), a page of the host's, a phone's list, another workspace. Once they have
+	// been in it (`entered`), as by writing a reply, it stays open where the window becomes a phone's, as
+	// when they zoom in to read what they write, and lets go as they go back to the list.
 	const client = useClient();
 
 	const [shownByItself, setShownByItself] = useState<{
 		readonly client: InboxClient;
 		readonly ask: AskRef;
+		readonly entered: boolean;
 	} | null>(null);
 
 	// The asks the person's own moves took off the screen (a reply, a snooze or an archive), each as it
@@ -284,8 +289,10 @@ export function Inbox({
 			besideRef.current.scrollTop = 0;
 		}
 	}, [covering]);
-	const holding = wide && picked === null && main === undefined;
-	const held = holding && shownByItself?.client === client ? shownByItself.ask : null;
+	const byItself = shownByItself?.client === client ? shownByItself : null;
+	const isEntered = byItself?.entered === true;
+	const holding = (wide || isEntered) && picked === null && main === undefined;
+	const held = holding && byItself !== null ? byItself.ask : null;
 
 	// The top ask that needs the person on the side the list shows opens by itself, or, with none there,
 	// the top one on the other side, so nothing that needs them waits behind whose asks.
@@ -296,7 +303,7 @@ export function Inbox({
 	if (!holding && shownByItself !== null) {
 		setShownByItself(null);
 	} else if (holding && held === null && focused !== null) {
-		setShownByItself({ client, ask: focused });
+		setShownByItself({ client, ask: focused, entered: false });
 	}
 
 	// Whose asks follows the ask that opens, from a notification, a link or by itself, to the side
@@ -312,10 +319,12 @@ export function Inbox({
 	}, [choosing, openedKey, openedSide, setFilter]);
 
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
-	const markedAsk = wide ? focused : drawn ? picked : null;
+	const markedAsk = wide ? focused : drawn ? opened : null;
 	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
-	const listShown = picked === null && drawn;
+	// On a wide screen it already says which of the two a phone's would show: the page's styles follow the
+	// window at once, before this is drawn again, and what they hide for a moment loses the focus.
+	const listShown = picked === null && drawn && !(held !== null && isEntered);
 	// What needs the person: Your turn, which a reply, or an ask leaving the feeds, moves them on to.
 	const yours = awake.open.filter((ask) => needsMe(ask, now));
 
@@ -570,6 +579,21 @@ export function Inbox({
 		}
 	};
 
+	/** The host's own move to another ask, or to the list, which lets go of the one that opened by itself. */
+	const select = (ask: AskRef | null) => {
+		if (ask === null) {
+			setShownByItself(null);
+		}
+
+		onSelect(ask);
+	};
+
+	const enter = () => {
+		if (held !== null && !isEntered) {
+			setShownByItself({ client, ask: held, entered: true });
+		}
+	};
+
 	const theirsFold = useTheirsOpen();
 	// All done only once nothing needs the person on either side of whose asks.
 	const allDone = inbox.status === "live" && !awakeAll.open.some((ask) => needsMe(ask, now));
@@ -613,7 +637,7 @@ export function Inbox({
 
 	return (
 		<WallsContext value={walls}>
-			<NavigationContext value={{ selected: picked, onSelect, hrefFor }}>
+			<NavigationContext value={{ selected: picked, onSelect: select, hrefFor }}>
 				<RailContext value={askRail}>
 					<RootContext value={root}>
 						<SidebarContext value={{ collapsed: rail, foldable: wide, toggle }}>
@@ -733,6 +757,7 @@ export function Inbox({
 										</div>
 										<main
 											ref={besideRef}
+											onFocus={enter}
 											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
 										>
 											{above}

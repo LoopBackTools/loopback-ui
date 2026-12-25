@@ -2273,23 +2273,31 @@ function Flow({
 	const shown =
 		open !== undefined && laid !== undefined && editable ? editorOf(open, laid.model) : undefined;
 
+	// The editor stays the popover or the sheet it was opened as, whatever the window becomes.
+	const [asSheet, setAsSheet] = useState(phone);
+
+	if (open === undefined && asSheet !== phone) {
+		setAsSheet(phone);
+	}
+
 	const editor =
 		open === undefined || shown === undefined ? null : (
 			<PartEditor
 				key={JSON.stringify(open.kind === "part" ? open.part : open.kind)}
 				title={shown.title}
 				fields={shown.fields}
-				phone={phone}
+				phone={asSheet}
+				low={phone && !asSheet}
 				refused={open.refused}
 				onSave={(values) => void save(values)}
 				onCancel={close}
 			/>
 		);
 
-	// A popover that opens past the room the card and the dock leave is brought into it: the view
-	// moves by as much as it is out, as the person would scroll it, and no more. Once it closes, the
-	// view goes back, unless the person has moved it since.
-	const opened = open === undefined || phone ? undefined : JSON.stringify(open);
+	// A popover past the room the card and the dock leave is brought into it, as it opens and as the
+	// window takes another size: the view moves by as much as it is out, as the person would scroll it,
+	// and no more. Once it closes, the view goes back, unless the person has moved it since.
+	const opened = open === undefined || phone || asSheet ? undefined : JSON.stringify(open);
 
 	useEffect(() => {
 		if (opened === undefined) {
@@ -2298,7 +2306,7 @@ function Flow({
 
 		let brought: { readonly from: Viewport; readonly to: Viewport } | undefined;
 
-		const frame = requestAnimationFrame(() => {
+		const bring = () => {
 			const stageBox = root.current?.getBoundingClientRect();
 			const popover = root.current?.querySelector("[data-canvas-editor]")?.getBoundingClientRect();
 
@@ -2309,18 +2317,33 @@ function Flow({
 			const room = insetsNow.current;
 			const below = popover.bottom - (stageBox.bottom - room.bottom);
 			const above = stageBox.top + room.top - popover.top;
-			const by = below > 0 ? -Math.min(below, Math.max(0, -above)) : 0;
+
+			const by = above > 0 ? above : below > 0 ? -Math.min(below, Math.max(0, -above)) : 0;
 
 			if (by !== 0) {
-				const from = flow.getViewport();
-				const to = { ...from, y: from.y + by };
-				brought = { from, to };
+				const was = flow.getViewport();
+				const to = { ...was, y: was.y + by };
+				brought = { from: brought?.from ?? was, to };
 				void flow.setViewport(to);
 			}
-		});
+		};
+
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		const resized = () => {
+			clearTimeout(timer);
+			// Once the view and the room around it have taken the window's new size.
+			timer = setTimeout(bring, 200);
+		};
+
+		const frame = requestAnimationFrame(bring);
+		resized();
+		window.addEventListener("resize", resized);
 
 		return () => {
 			cancelAnimationFrame(frame);
+			clearTimeout(timer);
+			window.removeEventListener("resize", resized);
 
 			if (brought !== undefined && sameView(flow.getViewport(), brought.to)) {
 				void flow.setViewport(brought.from);
@@ -2339,8 +2362,8 @@ function Flow({
 				? undefined
 				: (focused ?? (single === undefined ? undefined : idOfPart(single))),
 		// A box's and a frame's editor are drawn over everything (`Draft`); an arrow's under its label.
-		editing: phone || open?.kind !== "part" || open.part.kind !== "arrow" ? undefined : shown?.on,
-		editor: phone ? null : editor,
+		editing: asSheet || open?.kind !== "part" || open.part.kind !== "arrow" ? undefined : shown?.on,
+		editor: asSheet ? null : editor,
 		ringed,
 		actions,
 	};
@@ -2375,7 +2398,7 @@ function Flow({
 	};
 
 	const draft =
-		open === undefined || phone || editor === null
+		open === undefined || asSheet || editor === null
 			? null
 			: open.kind === "new-box"
 				? { rect: { ...open.at, ...NEW_BOX }, outlined: true }
@@ -2451,7 +2474,7 @@ function Flow({
 					</ReactFlow>
 				</EditingContext>
 			)}
-			{phone ? editor : null}
+			{asSheet ? editor : null}
 			<div aria-live="polite" aria-atomic className="sr-only">
 				{said}
 			</div>

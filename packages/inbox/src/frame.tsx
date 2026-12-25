@@ -1,6 +1,6 @@
 import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
-import { use, useCallback, useState } from "react";
+import { use, useMemo, useState } from "react";
 import type { ReactNode, RefCallback } from "react";
 import { editedAt, endingOf, isDiagramReview, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
@@ -32,30 +32,39 @@ export const leavesNoRoom = (height: number, stays: number): boolean =>
  * box grown long in a low window, or at a large text size. Takes the dock's element, and tells what
  * has the focus as that changes, or the size of the window it is read in.
  */
-const useRests = (wide: boolean): readonly [boolean, RefCallback<HTMLDivElement>] => {
+const useRests = (
+	wide: boolean,
+	beside: boolean,
+): readonly [boolean, RefCallback<HTMLDivElement>] => {
 	const [rests, setRests] = useState(false);
 	const [size, setSize] = useState("");
 	useLaidOut(`${rests} ${wide} ${size}`);
 
-	const dock = useCallback((element: HTMLDivElement | null) => {
-		const scroller = element === null ? undefined : scrollersOver(element).at(-1);
+	// A dock outlives a change of layout, in which another part of the page may scroll it: it is
+	// measured afresh in each.
+	const dock = useMemo(
+		() => (element: HTMLDivElement | null) => {
+			const scroller = element === null ? undefined : scrollersOver(element).at(-1);
 
-		if (element === null || scroller === undefined) {
-			return undefined;
-		}
+			if (element === null || scroller === undefined) {
+				return undefined;
+			}
 
-		const measure = () => {
-			const bar = scroller.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
-			setRests(leavesNoRoom(scroller.clientHeight, bar + element.offsetHeight));
-			setSize(`${scroller.offsetWidth} ${scroller.clientHeight}`);
-		};
+			const measure = () => {
+				const bar = scroller.querySelector("[data-phone-bar]")?.getBoundingClientRect().height ?? 0;
+				setRests(leavesNoRoom(scroller.clientHeight, bar + element.offsetHeight));
+				setSize(`${scroller.offsetWidth} ${scroller.clientHeight}`);
+			};
 
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		observer.observe(scroller);
+			const observer = new ResizeObserver(measure);
+			observer.observe(element);
+			observer.observe(scroller);
 
-		return () => observer.disconnect();
-	}, []);
+			return () => observer.disconnect();
+		},
+		// oxlint-disable-next-line react/exhaustive-deps -- a new ref for each layout, as said above
+		[wide, beside],
+	);
 
 	return [rests, dock];
 };
@@ -73,98 +82,104 @@ const useRests = (wide: boolean): readonly [boolean, RefCallback<HTMLDivElement>
  * `aside` is a column of the ask's own on a wide screen: 360 wide on the right by default, as wide
  * as the person drags it (`CommentsColumn`), as tall as the screen, with the card beside it still
  * 960 and scrolling under its dock on its own, as A48-0 lays a review's comments out. A phone has no
- * room for one. With a column beside it, what the inbox draws above what is open (the host's notice,
+ * room for one. Both layouts are the same elements, drawn otherwise: a phone turned on its side or a
+ * page zoomed goes from one to the other, and whoever was writing is still in the same field. With a column beside it, what the inbox draws above what is open (the host's notice,
  * the update, a failed whoami) is drawn over the card, as wide as it, in the card's column
  * (`useNoticesTaken`).
  */
 export function Frame({
 	dock,
 	aside,
+	over = false,
 	children,
 }: {
 	/** The reply, docked at the bottom of the screen. A closed ask has none. */
 	readonly dock?: ReactNode;
 	/** Beside the card, on the right, on a wide screen: a review's comments. */
 	readonly aside?: ReactNode;
+	/** Whether `aside` is drawn over the card, which is out of reach until it closes. */
+	readonly over?: boolean;
 	readonly children: ReactNode;
 }) {
 	const wide = useWide();
 	const width = useSheetWidth();
 	const shown = use(ShownAsk);
 	const here = useHere();
-	const notices = useNoticesTaken(wide && aside !== undefined);
-	const [rests, docked] = useRests(wide);
-
-	if (wide) {
-		const card = (
-			<div className="flex flex-1 flex-col items-center pt-3 pb-3">
-				{notices.map(({ key, node }) => (
-					<div key={key} {...{ [OURS]: "" }} className={`w-full ${width} pb-3 empty:hidden`}>
-						{node}
-					</div>
-				))}
-				<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
-					{children}
-				</article>
-				{dock === undefined ? null : (
-					<>
-						<div aria-hidden className="min-h-6 flex-1" />
-						<div
-							ref={docked}
-							{...{ [DOCK]: "" }}
-							className={`${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`}
-						>
-							{dock}
-						</div>
-					</>
-				)}
-			</div>
-		);
-
-		if (aside === undefined) {
-			return card;
-		}
-
-		return (
-			// The card scrolls in its own column, so the comments beside it stay where they are.
-			<div className="flex min-h-0 flex-1 gap-3">
-				<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">{card}</div>
-				<div {...{ [OURS]: "" }} className="flex min-h-0 shrink-0 py-3">
-					{aside}
-				</div>
-			</div>
-		);
-	}
+	const beside = aside !== undefined && !over;
+	const notices = useNoticesTaken(beside);
+	const [rests, docked] = useRests(wide, beside);
 
 	return (
-		<article className="mx-auto flex w-full flex-1 flex-col px-5">
-			<PhoneBar
-				{...(shown === null
-					? {}
-					: {
-							end:
-								shown.status === "closed" ? (
-									<SharedWith ask={shown} />
-								) : (
-									<>
-										{here === null ? null : <Avatars seen={here} bare />}
-										<SnoozeButton ask={shown} />
-										<ShareButton ask={shown} />
-									</>
-								),
-						})}
-			/>
-			<div className="flex flex-col pb-6">{children}</div>
-			{dock === undefined ? null : (
+		// The card scrolls in its own column, so the comments beside it stay where they are.
+		<div className={beside ? "flex min-h-0 flex-1 gap-3" : "contents"}>
+			<div
+				inert={over}
+				className={beside ? "flex min-w-0 flex-1 flex-col overflow-y-auto" : "contents"}
+			>
 				<div
-					ref={docked}
-					{...{ [DOCK]: "" }}
-					className={`${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`}
+					className={
+						wide
+							? "flex flex-1 flex-col items-center pt-3 pb-3"
+							: "mx-auto flex w-full flex-1 flex-col px-5"
+					}
 				>
-					{dock}
+					{wide ? (
+						notices.map(({ key, node }) => (
+							<div key={key} {...{ [OURS]: "" }} className={`w-full ${width} pb-3 empty:hidden`}>
+								{node}
+							</div>
+						))
+					) : (
+						<PhoneBar
+							{...(shown === null
+								? {}
+								: {
+										end:
+											shown.status === "closed" ? (
+												<SharedWith ask={shown} />
+											) : (
+												<>
+													{here === null ? null : <Avatars seen={here} bare />}
+													<SnoozeButton ask={shown} />
+													<ShareButton ask={shown} />
+												</>
+											),
+									})}
+						/>
+					)}
+					<article
+						className={
+							wide
+								? `surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`
+								: "flex flex-col pb-6"
+						}
+					>
+						{children}
+					</article>
+					{dock === undefined ? null : (
+						<>
+							<div aria-hidden className={wide ? "min-h-6 flex-1" : "hidden"} />
+							<div
+								ref={docked}
+								{...{ [DOCK]: "" }}
+								className={
+									wide
+										? `${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`
+										: `${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`
+								}
+							>
+								{dock}
+							</div>
+						</>
+					)}
+				</div>
+			</div>
+			{aside === undefined ? null : (
+				<div {...{ [OURS]: "" }} className={beside ? "flex min-h-0 shrink-0 py-3" : "contents"}>
+					{aside}
 				</div>
 			)}
-		</article>
+		</div>
 	);
 }
 

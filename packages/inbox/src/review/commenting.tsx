@@ -27,7 +27,7 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import type { Json } from "../json.ts";
 import { useMe } from "../people.tsx";
-import { OURS } from "../sight.ts";
+import { DOCK, OURS } from "../sight.ts";
 import type { Around } from "../thread.tsx";
 import { ASIDE, blockName, lineOf, linesIn, passageOf, quoteIn, timeLabel } from "./anchor.ts";
 import type { PickedLines } from "./anchor.ts";
@@ -592,6 +592,29 @@ export interface Fences {
 /** What draws the comments on words of a part under the passages they are on. */
 export type PartHooks = Pick<BlockHooks, "marks" | "under">;
 
+/** Where a comment is read and written: its card or its composer, or the column of all of them. */
+const IN_A_COMMENT = "[data-note], [data-comments]";
+
+/**
+ * Whether the person is at a comment: writing one or answering one, or on a control of its card. They
+ * still are where the focus went nowhere, as it does once a comment is saved, until it goes elsewhere.
+ */
+const useAtComment = (): readonly [boolean, (at: boolean) => void] => {
+	const [at, setAt] = useState(false);
+
+	useEffect(() => {
+		const entered = ({ target }: Event) =>
+			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+			setAt(target instanceof Element && target.closest(IN_A_COMMENT) !== null);
+
+		document.addEventListener("focusin", entered);
+
+		return () => document.removeEventListener("focusin", entered);
+	}, []);
+
+	return [at, setAt];
+};
+
 /**
  * The person's comments on what an ask shows, as `useCommenting` lays them out, and the parts each
  * kind draws its card with.
@@ -606,7 +629,7 @@ export interface Commenting {
 	/** What the dock is given, beside the ask and what it does once the reply went. */
 	readonly dock: CommentsDockProps;
 	/** What the card's `Frame` takes: in Side, the column of comments beside it. */
-	readonly frame: { readonly aside?: ReactNode };
+	readonly frame: { readonly aside?: ReactNode; readonly over?: boolean };
 	/** The Side | Inline switch, for the card header's actions, where it is offered. */
 	readonly layoutSwitch: ReactNode | undefined;
 	/**
@@ -727,7 +750,29 @@ export const useCommenting = (
 	const wantsSide = wide && !closed && layout === "side" && takes;
 	const room = use(AskRoom);
 	const sideFits = room === null || commentsRoomIn(room) >= COMMENTS.min;
-	const mode: Mode = !wide ? "phone" : wantsSide && sideFits ? "side" : "inline";
+	const laid: Mode = !wide ? "phone" : wantsSide && sideFits ? "side" : "inline";
+	// While the person writes a comment, the comments stay laid out as they were, whatever the window
+	// becomes, as when they zoom in to read what they write: the field they are in would go with the
+	// layout. A column there is no room beside the card for any more is drawn over it (`isOver`). Their own
+	// choice of Side or Inline moves them all the same.
+	const [atComment, setAtComment] = useAtComment();
+	const [stood, setStood] = useState({ mode: laid, layout });
+	const isKept = atComment && !closed && takes && stood.layout === layout;
+	const mode = isKept ? stood.mode : laid;
+
+	if (stood.mode !== mode || stood.layout !== layout) {
+		setStood({ mode, layout });
+	}
+
+	const isOver = mode === "side" && laid !== "side";
+
+	/** Closes the column over the card: the focus goes to the dock, where a phone's comments open from. */
+	const closeOver = () => {
+		setAtComment(false);
+		requestAnimationFrame(() =>
+			document.querySelector<HTMLElement>(`[${DOCK}] button:enabled`)?.focus(),
+		);
+	};
 
 	useRailWhile(wantsSide);
 
@@ -1394,7 +1439,17 @@ export const useCommenting = (
 		dock: { tree, draft, mode, comments: all, onComments: () => showSheet(true) },
 		frame:
 			mode === "side"
-				? { aside: <CommentsColumn ask={ask} draft={draft} comments={comments} /> }
+				? {
+						over: isOver,
+						aside: (
+							<CommentsColumn
+								ask={ask}
+								draft={draft}
+								comments={comments}
+								onClose={isOver ? closeOver : undefined}
+							/>
+						),
+					}
 				: {},
 		layoutSwitch:
 			!closed && wide && takes && sideFits ? (

@@ -127,9 +127,19 @@ interface Call {
 	/** A picture's format, and the part of the page it is of. */
 	readonly format?: "png";
 	readonly clip?: Clip;
-	/** A key pressed. */
-	readonly type?: "keyDown" | "keyUp";
+	/** A key pressed, what it does in a field, and the mouse. */
+	readonly type?: "keyDown" | "keyUp" | "mousePressed" | "mouseReleased";
 	readonly key?: string;
+	readonly code?: string;
+	readonly windowsVirtualKeyCode?: number;
+	readonly modifiers?: number;
+	readonly commands?: ReadonlyArray<string>;
+	readonly x?: number;
+	readonly y?: number;
+	readonly button?: "left";
+	readonly clickCount?: number;
+	/** What is typed, all at once. */
+	readonly text?: string;
 }
 
 /** A part of the page, in CSS pixels. */

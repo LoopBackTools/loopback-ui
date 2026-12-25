@@ -1333,8 +1333,8 @@ const unheard = () => {};
 
 /** The panel's look in each place: the same elements in all, so a window's change makes none anew. */
 const LOOKS: Readonly<Record<SourcePanelProps["place"], string>> = {
-	card: "surface-card flex h-full w-full flex-col overflow-hidden",
-	sheet: "surface-sheet absolute inset-x-0 bottom-0 z-30 flex h-[30dvh] flex-col",
+	card: "surface-card flex h-full w-full flex-col overflow-y-auto",
+	sheet: "surface-sheet absolute inset-x-0 bottom-0 z-30 flex h-[30dvh] flex-col overflow-y-auto",
 	inline:
 		"flex flex-col overflow-hidden rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed))",
 };
@@ -1566,7 +1566,9 @@ export function SourcePanel({
 			{header}
 			<div
 				ref={host}
-				className={`${inline ? "min-h-0" : "min-h-0 flex-1"} ${
+				// Room for some lines of code, whatever is said of it: where the panel is too low for both, it
+				// scrolls, rather than leave the code none.
+				className={`${inline ? "min-h-0" : "min-h-28 flex-1 shrink-0"} ${
 					onLine === undefined ? "" : "[&_.cm-lineNumbers_.cm-gutterElement]:cursor-pointer"
 				}`}
 			/>
