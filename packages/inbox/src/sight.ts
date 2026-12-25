@@ -2334,7 +2334,14 @@ export const watchSight = (
 				moved: false,
 			};
 
-			arrive(next);
+			// In a small window what it held may begin out of sight under its button: on to that, then.
+			arrive(next, {
+				then: () => {
+					if (isMoved() !== true) {
+						go();
+					}
+				},
+			});
 		}
 	};
 

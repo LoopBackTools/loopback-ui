@@ -1872,6 +1872,24 @@ const folding = (ask: Element) => {
 	}
 };
 
+/** A shut fold at 50 in a box 200 high, with a text at `held` in it, and something after it at 900. */
+const drawFold = async (held: string) => {
+	const shut = `<section ${FOLD}="more" data-at="0 50 100 20"><button type="button" id="fold" ${FOLDS}="" aria-expanded="false" data-at="0 50 100 20">More</button></section>`;
+	await draw(
+		`<div id="box" style="overflow-x:auto;overflow-y:auto" data-at="0 0 100 200" data-room="100 1000">${shut}<p data-at="0 900 100 20">After it.</p></div>`,
+		() => {
+			find("fold").addEventListener("click", () => {
+				find("fold").setAttribute("aria-expanded", "true");
+				find("fold").insertAdjacentHTML(
+					"afterend",
+					`<p id="held" data-at="${held}">What it held.</p>`,
+				);
+			});
+		},
+	);
+	await wait(1000);
+};
+
 describe("a fold", () => {
 	it("the person shut isn't waited for", async () => {
 		await draw(files([true, true]), folding);
@@ -1888,6 +1906,35 @@ describe("a fold", () => {
 		expect(find("fold-1")).toHaveAttribute("aria-expanded", "true");
 		expect(sighted.shut.size).toBe(0);
 		expect(await press()).toBe("yes");
+	});
+
+	it("shut over something further down is opened and gone through to that with one press", async () => {
+		await drawFold("0 400 100 20");
+		expect(await press()).toBe("shown");
+		expect(placed(find("held")).top).toBeGreaterThanOrEqual(0);
+		expect(placed(find("held")).bottom).toBeLessThanOrEqual(200);
+		// What comes after the fold is for the press after this one.
+		expect(await press()).toBe("shown");
+		expect(await press()).toBe("yes");
+	});
+
+	it("is left where it stands once some of what it held is on screen", async () => {
+		await drawFold("0 70 100 300");
+		pressNow();
+		await wait(200);
+		const { top } = placed(find("held"));
+		await wait(1000);
+		expect(placed(find("held")).top).toBe(top);
+	});
+
+	it("isn't gone on from where the person moves the page meanwhile", async () => {
+		await drawFold("0 400 100 20");
+		pressNow();
+		await wait(100);
+		find("box").scrollTop = 150;
+		find("box").dispatchEvent(new Event("scroll"));
+		await wait(1000);
+		expect(find("box").scrollTop).toBe(150);
 	});
 
 	it("is known by its place, not by its name", async () => {
