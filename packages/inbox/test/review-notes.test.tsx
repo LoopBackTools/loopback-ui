@@ -1716,6 +1716,7 @@ describe("a draft across versions", () => {
 		);
 		expect(screen.getByText("Does Stripe still get its 200?")).toBeVisible();
 		expect(screen.queryByRole("status")).toBeNull();
+		await untilItCounts();
 		await requestChanges(user);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",
