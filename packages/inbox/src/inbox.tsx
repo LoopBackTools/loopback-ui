@@ -472,13 +472,7 @@ export function Inbox({
 		pressedRef.current = null;
 		leftRef.current = null;
 
-		if (
-			openKey !== null &&
-			wasOnIt &&
-			!failed &&
-			document.activeElement === document.body &&
-			besideRef.current !== null
-		) {
+		if (openKey !== null && wasOnIt && !failed && document.activeElement === document.body) {
 			focusHeading(besideRef.current);
 		}
 	}, [trying, failed, openKey]);
@@ -557,6 +551,8 @@ export function Inbox({
 	// lands, which can be well after the view that sent it.
 	const choice = covered ? undefined : picked === null ? null : askKey(picked);
 	const selection = useRef(choice);
+	// The ask a reply has just moved the person on from, until the focus has moved on too.
+	const movedOn = useRef<string | null>(null);
 	useLayoutEffect(() => {
 		selection.current = choice;
 	}, [choice]);
@@ -575,11 +571,30 @@ export function Inbox({
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
 	const advance = (answered: Ask, sentFrom: string | null | undefined) => {
 		if (selection.current === sentFrom) {
+			movedOn.current = askKey(answered);
 			setShownByItself(null);
 			leave(answered);
 			onSelect(nextAfter(yours, answered));
 		}
 	};
+
+	// As a reply moves the person on, the button they pressed goes, and the focus with it: it goes to the
+	// heading of what stands there now, which a screen reader reads out. Whoever has put the focus
+	// somewhere else meanwhile keeps it.
+	useLayoutEffect(() => {
+		const from = movedOn.current;
+
+		if (from === null || (selected !== undefined && askKey(selected) === from)) {
+			return;
+		}
+
+		const isLost = document.activeElement === null || document.activeElement === document.body;
+
+		// Until the next ask has loaded there is no heading yet.
+		if (!isLost || focusHeading(besideRef.current) || focusHeading(root.current)) {
+			movedOn.current = null;
+		}
+	});
 
 	// Once the person put the ask on screen away, snoozed or archived, back to the inbox's home through
 	// the host, as the phone's way back goes: on a phone the list; on a wide screen the list, with whatever
@@ -923,13 +938,17 @@ const TRYING = "Trying again.";
 const STILL = "It still didn't load.";
 
 /** Puts focus on the heading of what `place` shows, for a screen reader to say what it is. */
-const focusHeading = (place: HTMLElement): void => {
-	const heading = place.querySelector<HTMLElement>("h1, h2, [role=heading]");
+const focusHeading = (place: HTMLElement | null): boolean => {
+	const headings = [...(place?.querySelectorAll<HTMLElement>("h1, h2, [role=heading]") ?? [])];
 
-	if (heading !== null) {
+	// On a phone the list or the ask is out of sight, and what is takes no focus.
+	return headings.some((heading) => {
 		heading.tabIndex = -1;
+		heading.style.outline = "none";
 		heading.focus({ preventScroll: true });
-	}
+
+		return document.activeElement === heading;
+	});
 };
 
 /**

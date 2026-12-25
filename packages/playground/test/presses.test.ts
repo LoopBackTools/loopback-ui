@@ -499,6 +499,34 @@ describe("a yes held down for more than a second", () => {
 	});
 });
 
+const CHOICE = `[...document.querySelectorAll("article button")].find((each) => each.innerText.includes("Supabase, on Pro"))`;
+
+describe("a choice that is sent at once, held down for more than a second", () => {
+	const AT = `(() => {
+		const { left, top } = ${CHOICE}.getBoundingClientRect();
+		return [left + 30, top + 12];
+	})()`;
+
+	it.each(["the mouse", "Space"])(
+		"with %s, as a word comes in",
+		{ timeout: 120_000 },
+		async (by) => {
+			await opened("q-postgres", 1280, 800);
+			await read();
+			const at = await tab().evaluate(AT, Schema.Tuple([Schema.Number, Schema.Number]));
+			await (by === "Space" ? focusOn(CHOICE) : Promise.resolve());
+			await (by === "Space" ? space("keyDown") : mouse("mousePressed", at));
+			await pause(150);
+			await newWord("q-postgres", AGENT);
+			await pause(1050);
+			await (by === "Space" ? space("keyUp") : mouse("mouseReleased", at));
+			await pause(400);
+			expect(await heldOf("q-postgres")).toBe("waits");
+			expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+		},
+	);
+});
+
 /** Keeps the page from anything else for `ms`, once `what` is written into it: the glass still shows what was there. */
 const busyOnce = (what: string, ms: number) =>
 	tab().evaluate(
@@ -571,5 +599,45 @@ describe("a page that is busy for 900 ms once something new is written into it",
 		await pause(300);
 		expect(await heldOf("x-table")).toBe("waits");
 		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+	});
+});
+
+describe("the focus, as an answer goes and the next ask opens", () => {
+	const DISMISS = `[...document.querySelectorAll(".surface-dock button")].find((each) => /^Dismiss/.test(each.getAttribute("aria-label") ?? each.innerText.trim()))`;
+
+	const HEADED = `(() => {
+		const at = document.activeElement;
+		const top = document.querySelector("main").scrollTop;
+		return [at.matches("main h1, main h2, main [role=heading]"), at.tabIndex, getComputedStyle(at).outlineStyle, top].join(", ");
+	})()`;
+
+	it.each([
+		["Approve", "x-table", YES, "Enter"],
+		["Dismiss", "x-table", DISMISS, "Enter"],
+		["a choice", "q-postgres", CHOICE, "Enter"],
+		["⌘↵ in the reply", "x-table", `document.querySelector(".surface-dock textarea")`, "keys"],
+	])("goes to the next one's heading from %s", { timeout: 120_000 }, async (_, id, where, by) => {
+		await opened(id, 1280, 800);
+		await onlyOpen(id, "d-queue-limit");
+		await read();
+		await focusOn(where);
+		await (by === "keys" ? pressKeys() : key("Enter", 13));
+		await until(`location.pathname.endsWith("d-queue-limit")`);
+		await pause(400);
+		expect(await tab().evaluate(HEADED, Schema.String)).toBe("true, -1, none, 0");
+		await key("Enter", 13);
+		await pause(200);
+		expect(await heldOf("d-queue-limit")).toBe("waits");
+	});
+
+	it("goes to the heading that says nothing is left", { timeout: 120_000 }, async () => {
+		await opened("x-table", 1280, 800);
+		await onlyOpen("x-table");
+		await read();
+		await focusOn(YES);
+		await key("Enter", 13);
+		await until(`!location.pathname.endsWith("x-table")`);
+		await pause(400);
+		expect(await tab().evaluate(HEADED, Schema.String)).toBe("true, -1, none, 0");
 	});
 });

@@ -10,7 +10,7 @@ import { isJsonObject } from "../src/guards.ts";
 import type { Json } from "../src/json.ts";
 import { Inbox } from "../src/index.ts";
 import { snoozeChoices } from "../src/time.ts";
-import { Host, stamped } from "./host.tsx";
+import { Host, stamped, untilItCounts } from "./host.tsx";
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
 
@@ -615,6 +615,7 @@ describe("after a move that closes an ask", () => {
 		await waitFor(() =>
 			expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS),
 		);
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
 		await waitFor(() => expect(sent).toHaveLength(2));
 		await waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull());
@@ -688,6 +689,7 @@ describe("a snoozed ask", () => {
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
 		expect(screen.getByRole("button", { name: "Until Thu 09:00" })).toBeVisible();
 		expect(screen.getByRole("textbox", { name: "Your answer" })).toBeVisible();
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent.at(-1)).toMatchObject({

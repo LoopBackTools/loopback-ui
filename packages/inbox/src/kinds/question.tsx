@@ -37,6 +37,7 @@ import {
 import { keptText, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
 import { CardHeader, ChangedLine, CLOSED_HEADLINE, Frame, HEADLINE } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
+import { ANSWERS } from "../presses.ts";
 import { useMoves, useSharee } from "../people.tsx";
 import { isJsonObject, isString } from "../guards.ts";
 import { FIELD_NAMES } from "../review/anchor.ts";
@@ -274,6 +275,7 @@ function ChoiceRow({
 	fresh,
 	disabled,
 	loading,
+	answers,
 	onPick,
 }: {
 	readonly number: number;
@@ -284,6 +286,8 @@ function ChoiceRow({
 	readonly fresh: boolean;
 	readonly disabled: boolean;
 	readonly loading: boolean;
+	/** Whether picking it sends the answer at once: a press on it that something new takes away is told (`Presses`). */
+	readonly answers: boolean;
 	readonly onPick: () => void;
 }) {
 	const id = useId();
@@ -305,6 +309,7 @@ function ChoiceRow({
 			aria-pressed={multi ? undefined : on}
 			aria-labelledby={numbered ? `${id}-number ${id}-label` : `${id}-label`}
 			aria-describedby={described.length === 0 ? undefined : described.join(" ")}
+			{...(answers && { [ANSWERS]: "" })}
 			{...busyButton({ busy: loading, disabled, onClick: onPick })}
 			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors enabled:cursor-pointer disabled:opacity-60 aria-busy:cursor-default aria-busy:opacity-60 md:px-5 md:py-4 ${
 				on
@@ -407,6 +412,7 @@ function Answers({
 	fresh,
 	busy,
 	sending,
+	sends,
 	onPick,
 	onWords,
 	className,
@@ -417,6 +423,8 @@ function Answers({
 	readonly fresh: ReadonlySet<string>;
 	readonly busy: boolean;
 	readonly sending: string | null;
+	/** Whether picking a choice sends it at once: not where it takes several, or where more is asked. */
+	readonly sends: boolean;
 	readonly onPick: (label: string) => void;
 	/**
 	 * Its own box's words, as they change: `undefined` where its words are written in the dock's box,
@@ -442,6 +450,7 @@ function Answers({
 					fresh={fresh.has(`${key}:${option.label}`)}
 					disabled={busy}
 					loading={sending === option.label}
+					answers={sends}
 					onPick={() => onPick(option.label)}
 				/>
 			))}
@@ -1167,6 +1176,7 @@ function Answering({
 				fresh={fresh}
 				busy={busy || !picks}
 				sending={sending}
+				sends={!several && question.multiSelect !== true}
 				onPick={(label) => pick(index, label)}
 				onWords={decide && boxKey === undefined ? (text) => write(key, text) : undefined}
 				className={className}

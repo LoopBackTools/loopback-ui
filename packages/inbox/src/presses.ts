@@ -237,14 +237,51 @@ export const newPresses = (): Presses => {
 
 			window.addEventListener("pointercancel", isUp, first);
 
+			// What went down as they leave comes up elsewhere, as ⌘ does after ⌘Tab: it is no press of a click later.
+			const left = () => {
+				key = null;
+				isUp();
+			};
+
+			window.addEventListener(
+				"blur",
+				() => {
+					// The focus may have gone into a frame of this page, which nobody has left by that.
+					if (!document.hasFocus()) {
+						left();
+					}
+				},
+				{ signal: following.signal },
+			);
+
+			document.addEventListener(
+				"visibilitychange",
+				() => {
+					if (document.hidden) {
+						left();
+					}
+				},
+				first,
+			);
+
 			window.addEventListener(
 				"keydown",
 				(event) => {
-					if (!event.repeat) {
-						// Space alone presses as it is let go: any other key has pressed by now.
+					if (event.repeat) {
+						return;
+					}
+
+					presses(event, undefined);
+
+					// Of all keys these two press what has the focus. A screen reader's own are held down for
+					// long, and what it then presses is no press of theirs.
+					if (
+						[" ", "Enter"].includes(event.key) &&
+						!(event.ctrlKey || event.altKey || event.metaKey)
+					) {
+						// Enter has pressed by now, Space presses as it is let go.
 						const on = event.key === " " ? answerAt(event) : null;
 						key = { at: timeOf(event), x: 0, y: 0, on };
-						presses(event, undefined);
 					}
 				},
 				first,
@@ -281,6 +318,8 @@ export const newPresses = (): Presses => {
 					setTimeout(() => {
 						if (begun !== null && begun === pointer) {
 							isUp();
+						} else if (begun === key) {
+							key = null;
 						}
 					}, 0);
 				},

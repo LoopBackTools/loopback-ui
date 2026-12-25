@@ -122,6 +122,7 @@ describe("a press that takes a while", () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		unfollow();
 		button.remove();
 	});
@@ -165,6 +166,55 @@ describe("a press that takes a while", () => {
 		vi.advanceTimersByTime(900);
 		happens(button, "click");
 		expect(went).toEqual([true]);
+	});
+
+	it.each([
+		["Space", "keydown", { key: " " }],
+		["a pointer", "pointerdown", { detail: 1 }],
+	])("forgets %s that was down as they left the window", (_, down, of) => {
+		happens(button, down, of);
+		vi.spyOn(document, "hasFocus").mockReturnValue(false);
+		window.dispatchEvent(new Event("blur"));
+		vi.advanceTimersByTime(20_000);
+		newVersion();
+		vi.advanceTimersByTime(20_000);
+		happens(button, "click", of);
+		expect(went).toEqual([true]);
+	});
+
+	it("counts from its beginning where a frame of the page takes the focus meanwhile", () => {
+		happens(button, "pointerdown");
+		newVersion();
+		vi.spyOn(document, "hasFocus").mockReturnValue(true);
+		window.dispatchEvent(new Event("blur"));
+		vi.advanceTimersByTime(1000);
+		happens(button, "pointerup");
+		happens(button, "click", { detail: 1 });
+		expect(went).toEqual([false]);
+	});
+
+	it.each([["Control", "Alt"], ["Meta"]])(
+		"begins with no other key that is down, as a screen reader's own are: %s",
+		(...keys) => {
+			for (const key of keys) {
+				happens(document.body, "keydown", { key });
+			}
+
+			newVersion();
+			vi.advanceTimersByTime(1000);
+			happens(button, "click");
+			expect(went).toEqual([true]);
+		},
+	);
+
+	it("begins anew after a click that Enter made, though Enter is still down", () => {
+		happens(button, "keydown", { key: "Enter" });
+		happens(button, "click");
+		vi.advanceTimersByTime(100);
+		newVersion();
+		vi.advanceTimersByTime(1000);
+		happens(button, "click");
+		expect(went).toEqual([true, true]);
 	});
 
 	it("counts from when it happened, where the page comes to it late", () => {

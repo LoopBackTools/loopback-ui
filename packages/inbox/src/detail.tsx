@@ -38,6 +38,7 @@ import { UpdateView } from "./kinds/update.tsx";
 import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
 import { AskMoves } from "./moves-place.tsx";
+import { ANSWERS } from "./presses.ts";
 import { useMe, useMoves } from "./people.tsx";
 import { reasonOf } from "./refusal.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
@@ -256,7 +257,7 @@ interface Held {
 	readonly nth: number;
 	readonly at: number;
 	readonly inDock: boolean;
-	/** Whether it is a button that answers the ask: one of the dock's, or a choice, which may send at once. */
+	/** Whether it is a button that answers the ask: one of the dock's, or a choice that is sent at once. */
 	readonly answers: boolean;
 	readonly caret: { readonly start: number | null; readonly end: number | null } | null;
 }
@@ -295,7 +296,7 @@ const holding = (within: Element | null): Held | null => {
 		nth: alike.filter((each) => nameOf(each) === name).indexOf(active),
 		at: alike.indexOf(active),
 		inDock,
-		answers: !isBox(active) && (inDock || active.closest("[data-answer] button") !== null),
+		answers: active.closest(`[${ANSWERS}]`) !== null,
 		caret: isBox(active) ? { start: active.selectionStart, end: active.selectionEnd } : null,
 	};
 };

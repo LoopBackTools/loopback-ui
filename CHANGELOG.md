@@ -121,12 +121,15 @@
   approved the ask that opened next as well. Within 0.7 seconds of another ask or a new version coming into
   sight nothing is sent, and the dock says "Not sent yet. Something new came in. Press again to send." After
   a word in the thread that goes for a yes or a no, not for what somebody has written. A press counts from
-  when it began, so one held down for longer is still for what stood there then.
+  when it began, so one held down for longer is still for what stood there then. That goes for a question's
+  choice that is sent at once, too.
 - As the agent sends a new version, the focus stays where it was: on the same line, comment or button, or in
   the reply with the caret between the same letters. It fell to the top of the page before. From Approve, or
   any other button that answers, it goes to the dock around it, where Enter sends nothing and Tab leads to
   the first button. A screen reader is told, once, that there's a new version or that the agent replied, with
   the beginning of what the agent wrote.
+- Once an answer has gone and the next ask opens, the focus is on that ask's heading, which a screen reader
+  reads out. It fell to the top of the page before. With nothing left, it is on the heading that says so.
 
 ## [0.14.1] - 2026-12-25
 
