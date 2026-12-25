@@ -264,7 +264,7 @@ export const endingOf = (ask: Ask): Ending | null => {
 };
 
 /** The words a reply carries, if the person wrote any: a comment, a note, a reason, a question. */
-const wordsOf = (reply: Reply): string | undefined => {
+export const wordsOf = (reply: Reply): string | undefined => {
 	switch (reply.outcome) {
 		case "answered":
 		case "approved":

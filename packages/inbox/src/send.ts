@@ -1,10 +1,11 @@
-import { ApiError } from "@loopbacktools/client";
+import { ApiError, hasWords } from "@loopbacktools/client";
 import type { CODES, Reply, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Equal, Exit } from "effect";
 import type { Types } from "effect";
 import { createContext, use, useState } from "react";
+import { wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
-import { useClient, WalledContext } from "./context.tsx";
+import { TellAsk, useClient, WalledContext } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
@@ -40,27 +41,146 @@ export interface Unanswered {
 	readonly tries: ReadonlyArray<ReplyBody>;
 }
 
+/** A reply in the thread since the first of those that came back with no answer. */
+interface Arrived {
+	readonly reply: Reply;
+	/** Whether it is the person's own: `false` where neither it nor the page says who gave it. */
+	readonly isTheirs: boolean;
+}
+
 /**
- * The person's own reply that the thread holds since they sent the first of `unanswered`. One by
- * somebody whom the page can't tell from them is none.
+ * The reply that the thread holds since the person sent the first of `sent`: one of those, or else
+ * the first that may be theirs, as from another tab or their phone. None where only others replied.
  */
 const arrivedOf = (
 	thread: KnownAsk["thread"],
-	{ from }: Unanswered,
+	from: number,
+	sent: ReadonlyArray<ReplyBody>,
 	me: string | undefined,
-): Reply | undefined => {
-	const entry = thread
-		.slice(from)
-		.find((each) => each.author === "human" && (each.by === undefined || each.by.id === me));
+): Arrived | undefined => {
+	const maybe = thread.slice(from).flatMap((each): ReadonlyArray<Arrived> => {
+		if (each.author !== "human") {
+			return [];
+		}
 
-	return entry?.author === "human" ? entry.reply : undefined;
+		const isKnown = each.by !== undefined && me !== undefined;
+
+		return isKnown && each.by.id !== me ? [] : [{ reply: each.reply, isTheirs: isKnown }];
+	});
+
+	return maybe.find(({ reply }) => sent.some((each) => Equal.equals(each, reply))) ?? maybe[0];
 };
 
 /** That a reply which may have been lost was there all along. Nothing went wrong, so it is said quietly. */
-const ARRIVED: Failure = { title: "Your answer had already arrived.", quiet: true, done: true };
+const ARRIVED = { title: "Your answer had already arrived.", quiet: true, done: true };
 
-/** The same, where what the person sent since says something else: the first one counts. */
-const FIRST_ARRIVED: Failure = { ...ARRIVED, rest: "It's the first one you sent." };
+/** The most of an answer's own words that are said in a line: longer ones are left to the thread. */
+const NAMED = 40;
+
+/** The button that sends a reply, where that isn't a choice of the ask's or the person's own question. */
+const MOVE = {
+	approved: "Approve",
+	changes_requested: "Request changes",
+	done: "Done",
+	cant_do: "Can't do this",
+	read: "Got it",
+	dismissed: "Dismiss",
+} as const;
+
+/**
+ * What a reply is called in a line: what it chose, or else its words, where that is short, or its
+ * button. None for several answers.
+ */
+const nameOf = (reply: Reply): string | undefined => {
+	if (reply.outcome === "unknown" || reply.outcome === "follow_up") {
+		return undefined;
+	}
+
+	if (reply.outcome !== "answered") {
+		return MOVE[reply.outcome];
+	}
+
+	const [only, ...more] = reply.answers;
+
+	if (only === undefined || more.length > 0) {
+		return undefined;
+	}
+
+	const line = only.selected.length > 0 ? only.selected.join(", ") : (only.text ?? "");
+
+	return line === "" || line.length > NAMED || line.includes("\n") ? undefined : line;
+};
+
+/** What a reply picks, whatever is written with it. */
+const picksIn = (reply: Reply) =>
+	reply.outcome === "answered"
+		? reply.answers.map(({ question, selected }) => ({ question, selected }))
+		: reply.outcome;
+
+/** All that the person wrote in a reply: into its questions, with it, on its parts, and in its diagrams. */
+const writtenIn = (reply: Reply): string =>
+	[
+		...(reply.outcome === "answered" ? reply.answers.map(({ text }) => text) : []),
+		wordsOf(reply),
+		...("notes" in reply ? (reply.notes ?? []).map(({ text }) => text) : []),
+		...("replies" in reply ? (reply.replies ?? []).map(({ text }) => text) : []),
+		...("diagrams" in reply ? (reply.diagrams ?? []).map(({ source }) => source) : []),
+	]
+		.filter(hasWords)
+		.join("\n\n");
+
+/** That the thread holds a reply since one was lost, and what the person wrote that it doesn't hold. */
+export interface Arrival {
+	readonly failure: Failure;
+	readonly unsent?: string;
+}
+
+/**
+ * What the page says once the thread holds `arrived`, after `sent`, oldest first, of which none came
+ * back with an answer that took it: whether that is the newest of them, and if not, which answer counts
+ * and that the newest doesn't. It is compared as it was sent, so where Loopback should keep one
+ * otherwise, it is said as one that this page never sent, and nothing the person wrote is let go.
+ */
+const arrivalOf = ({ reply, isTheirs }: Arrived, sent: ReadonlyArray<ReplyBody>): Arrival => {
+	const last = sent.at(-1);
+
+	if (last === undefined || Equal.equals(reply, last)) {
+		return { failure: ARRIVED };
+	}
+
+	const tried = sent.findIndex((each) => Equal.equals(each, reply));
+
+	const which =
+		tried === 0
+			? "Your first answer had already arrived"
+			: tried > 0
+				? "An earlier answer of yours had already arrived"
+				: isTheirs
+					? "You've already answered this"
+					: "This is already answered";
+
+	const [counts, name] = [nameOf(reply), nameOf(last)];
+	const written = writtenIn(last);
+	const isWritten = written !== "" && written !== writtenIn(reply);
+
+	const lost =
+		name !== undefined && name !== counts
+			? `“${name}”`
+			: isWritten
+				? "What you wrote now"
+				: Equal.equals(picksIn(reply), picksIn(last))
+					? undefined
+					: "What you chose now";
+
+	const title = `${which}${counts === undefined ? "" : `: ${counts}`}.`;
+
+	const failure =
+		lost === undefined
+			? { ...ARRIVED, title }
+			: { ...ARRIVED, title, rest: `${lost} didn't go through.` };
+
+	return isWritten && written !== name ? { failure, unsent: written } : { failure };
+};
 
 /**
  * What a yes that came before all of the ask had been on screen says, as the page goes to what hadn't:
@@ -104,7 +224,29 @@ export interface Shown {
 	readonly about?: string;
 	/** The replies sent so far that came back with no answer, whatever was said since. */
 	readonly unanswered?: Unanswered;
+	/** What the person wrote that didn't go through, as the thread held another reply. */
+	readonly unsent?: string;
 }
+
+/** What `shown` says of a reply that the thread holds, or what the thread on screen says of it by now. */
+const arrivalIn = (
+	shown: Shown | null,
+	ask: KnownAsk,
+	me: string | undefined,
+): Arrival | undefined => {
+	if (shown?.failure.done === true) {
+		return shown;
+	}
+
+	if (shown?.unanswered === undefined) {
+		return undefined;
+	}
+
+	const { from, tries } = shown.unanswered;
+	const arrived = arrivedOf(ask.thread, from, tries, me);
+
+	return arrived === undefined ? undefined : arrivalOf(arrived, tries);
+};
 
 /**
  * What the dock of the ask on screen says went wrong, held above the view that sent it. That view is
@@ -114,6 +256,16 @@ export interface Shown {
 export const FailureContext = createContext<
 	readonly [Shown | null, (shown: Shown | null) => void] | null
 >(null);
+
+/**
+ * That the thread holds a reply since one of the person's was lost, for a view with no dock to say it,
+ * as a closed ask's: `undefined` where none was lost, or none is there.
+ */
+export const useArrival = (ask: KnownAsk): Arrival | undefined => {
+	const [shown] = use(FailureContext) ?? [null];
+
+	return arrivalIn(shown, ask, useMe());
+};
 
 /** A reply on its way to an ask, and what went wrong (`useSend`). */
 export interface Sending {
@@ -162,25 +314,31 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const sight = use(SightContext);
 	const { askBack } = useMoves(ask);
 	const me = useMe();
+	const tell = use(TellAsk);
 	const unanswered = shown?.unanswered;
 	// The thread as the page follows it may hold the reply before anything is sent again.
-	const isThere = unanswered !== undefined && arrivedOf(ask.thread, unanswered, me) !== undefined;
-	const kept = unanswered === undefined || isThere ? {} : { unanswered };
+	const arrival = arrivalIn(shown, ask, me);
+	const kept = unanswered === undefined || arrival !== undefined ? {} : { unanswered };
 
 	const say = (failure: Failure) =>
 		setShown({ ...kept, failure: { ...failure, at: performance.now() } });
 
-	/** Whether a reply sent before this one had arrived, which Loopback refused this one for, and which. */
-	const hadArrived = async (cause: unknown): Promise<Reply | undefined> => {
+	/** The thread as it is now, where Loopback refused `reply` as it holds another, and what that says. */
+	const hadArrived = async (cause: unknown, reply: ReplyBody) => {
 		if (unanswered === undefined || !isRefused(cause) || cause.status !== 409) {
 			return undefined;
 		}
 
 		const now = await Effect.runPromiseExit(client.ask(ask));
 
-		return Exit.isSuccess(now) && now.value.kind !== "unknown"
-			? arrivedOf(now.value.thread, unanswered, me)
-			: undefined;
+		if (Exit.isFailure(now) || now.value.kind === "unknown") {
+			return undefined;
+		}
+
+		const sent = [...unanswered.tries, reply];
+		const arrived = arrivedOf(now.value.thread, unanswered.from, sent, me);
+
+		return arrived === undefined ? undefined : { ask: now.value, says: arrivalOf(arrived, sent) };
 	};
 
 	const may = (reply: ReplyBody): boolean => {
@@ -217,17 +375,15 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		}
 
 		const cause = Cause.squash(exit.cause);
-		const arrived = await hadArrived(cause);
+		const arrived = await hadArrived(cause, reply);
 		setSending(null);
 
 		if (arrived !== undefined) {
-			const isSame =
-				Equal.equals(arrived, reply) ||
-				unanswered?.tries.every((each) => Equal.equals(each, reply)) === true;
+			setShown(arrived.says);
+			// The page's own copy of the thread may be behind, as after the connection was lost.
+			tell(arrived.ask);
 
-			setShown({ failure: isSame ? ARRIVED : FIRST_ARRIVED });
-
-			return isSame;
+			return arrived.says.failure === ARRIVED;
 		}
 
 		if (isRefused(cause)) {
@@ -252,7 +408,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	};
 
 	const isPast = shown === null || (shown.about !== undefined && shown.about !== about);
-	const error = isPast ? null : isThere ? ARRIVED : shown.failure;
+	const error = isPast ? null : (arrival ?? shown).failure;
 
 	return { sending, error, send, refuse, may };
 };

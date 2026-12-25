@@ -1,6 +1,7 @@
+import { Banner } from "@cloudflare/kumo";
 import { questionKey } from "@loopbacktools/client";
 import type { QuestionAsk, UpdateAsk } from "@loopbacktools/client";
-import { WarningCircle } from "@phosphor-icons/react";
+import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useEffect, useState } from "react";
@@ -24,6 +25,8 @@ import type { PermissionAsk } from "./permission.tsx";
 import { PlanView } from "./plan.tsx";
 import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./question.tsx";
 import { reasonOf } from "../refusal.ts";
+import { useArrival } from "../send.ts";
+import type { Arrival } from "../send.ts";
 import { ReviewView } from "./review.tsx";
 import type { ClosedParts } from "./review.tsx";
 import { Said } from "./update.tsx";
@@ -129,9 +132,40 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 	);
 }
 
+/** What heads the person's own words where no agent will read them. */
+const UNSENT = "What didn't go through";
+
+/** A box of its own under the title. */
+const NOTE_BOX =
+	"flex flex-col gap-1.5 rounded-xl border border-(--loopback-rule,#ffffff14) bg-(--loopback-note,#ffffff0a) px-5 py-4 md:px-[22px] md:py-[18px]";
+
+/**
+ * Which reply closed the thread, where one of the person's may have been lost: said as the dock says it,
+ * which a closed ask hasn't. What they wrote that didn't go through is under it, to be copied, as no box
+ * holds it any more.
+ */
+function Arrived({ arrival: { failure, unsent } }: { readonly arrival: Arrival }) {
+	return (
+		<div className="mt-5 flex flex-col gap-3">
+			<Banner role="alert" variant="secondary" icon={<CheckCircle />} className="text-kumo-default">
+				<p className="leading-snug font-medium">
+					{failure.title} {failure.rest}
+				</p>
+			</Banner>
+			{unsent === undefined ? null : (
+				<section aria-label={UNSENT} className={NOTE_BOX}>
+					<h2 className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">{UNSENT}</h2>
+					<p className="text-[17px] leading-7 whitespace-pre-line text-(--loopback-body,#d4d4d8)">
+						<Characters words={unsent} />
+					</p>
+				</section>
+			)}
+		</div>
+	);
+}
+
 /** The box a close's reason sits in, under the title. */
-const REASON_BOX =
-	"mt-5 flex flex-col gap-1.5 rounded-xl border border-(--loopback-rule,#ffffff14) bg-(--loopback-note,#ffffff0a) px-5 py-4 md:px-[22px] md:py-[18px]";
+const REASON_BOX = `mt-5 ${NOTE_BOX}`;
 
 const REASON_WORDS = "text-[17px] text-kumo-strong [--prose-leading:28px]";
 
@@ -375,10 +409,19 @@ export function ClosedView({ ask }: { readonly ask: KnownAsk }) {
 	useEffect(() => sweepDrafts([ask]), [ask]);
 	const ending = endingOf(ask);
 
+	const arrival = useArrival(ask);
+
+	const why = ending?.by === "agent" ? ending.reason : undefined;
+
 	const reason =
-		ending?.by === "agent" && ending.reason !== undefined ? (
-			<Reason ask={ask} reason={ending.reason} server={ending.server === true} />
-		) : undefined;
+		why === undefined && arrival === undefined ? undefined : (
+			<>
+				{arrival === undefined ? null : <Arrived arrival={arrival} />}
+				{ending?.by === "agent" && why !== undefined ? (
+					<Reason ask={ask} reason={why} server={ending.server === true} />
+				) : null}
+			</>
+		);
 
 	const actions = <ArchiveButton ask={ask} />;
 

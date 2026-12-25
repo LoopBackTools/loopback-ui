@@ -1,10 +1,23 @@
-import type { Ask, Entry, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { hasWords } from "@loopbacktools/client";
+import type {
+	Actor,
+	Ask,
+	Entry,
+	InboxState,
+	QuestionAsk,
+	Reply,
+	ReplyBody,
+	ReviewAsk,
+} from "@loopbacktools/client";
+import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Effect, SubscriptionRef } from "effect";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
+import { Inbox } from "../src/inbox.tsx";
+import { FailureContext, useArrival } from "../src/send.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 const base = {
@@ -265,6 +278,8 @@ const losesItsAnswer = (by = READER.actor.id) => {
 			...first,
 			status: "closed",
 			waiting: false,
+			// A reply moves the thread's time.
+			updatedAt: "2026-11-21T10:01:00.000Z",
 			thread: recorded.map((reply) => ({
 				author: "human",
 				reply,
@@ -339,12 +354,287 @@ describe("a reply whose answer was lost", () => {
 		await again(user, /Supabase, on Pro/);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
-				"Your answer had already arrived. It's the first one you sent.",
+				/^Your first answer had already arrived: Neon, on the Scale plan\. “Supabase, on Pro” didn't go through\.$/,
 			),
 		);
 		expect(recorded).toMatchObject([{ answers: [{ selected: ["Neon, on the Scale plan"] }] }]);
 		expect(kept()).toContain("Scale is fine for now");
 		expect(advanced).toEqual([]);
+	});
+
+	it("closes the thread on the page at once, though the page's own copy still waits", async () => {
+		losesItsAnswer();
+		const user = userEvent.setup();
+
+		const inbox = Effect.runSync(
+			SubscriptionRef.make<InboxState>({
+				status: "live",
+				open: [first],
+				recent: [],
+				heard: new Map(),
+				paused: new Map(),
+			}),
+		);
+
+		render(
+			<Host reader={READER} inbox={SubscriptionRef.changes(inbox)}>
+				<Inbox
+					selected={{ id: first.id, owner: first.owner }}
+					onSelect={() => {}}
+					hrefFor={(ask) => ask.id}
+				/>
+			</Host>,
+		);
+		await screen.findByRole("textbox", { name: "Your answer" });
+		await answerFirst(user);
+		await screen.findByRole("alert");
+		// The view is drawn afresh as the thread closes.
+		const main = () => within(screen.getByRole("article"));
+		expect(main().getByText("Waiting for your answer")).toBeVisible();
+
+		const box = screen.getByRole("textbox", { name: "Your answer" });
+		await user.clear(box);
+		await user.type(box, "Neon is down today");
+		await again(user, /Supabase, on Pro/);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(
+				/^Your first answer had already arrived: Neon, on the Scale plan\. “Supabase, on Pro” didn't go through\.$/,
+			),
+		);
+		expect(main().queryByText("Waiting for your answer")).toBeNull();
+		expect(main().getByText(/^You answered/)).toBeVisible();
+		expect(main().getByRole("list", { name: "Answers" })).toHaveTextContent(
+			"Neon, on the Scale plan. Scale is fine for now",
+		);
+		// No box holds it any more, so it stands there to be copied.
+		expect(main().getByRole("region", { name: "What didn't go through" })).toHaveTextContent(
+			"Neon is down today",
+		);
+
+		// What the page's own copy says later counts again.
+		const later = "2026-11-21T10:05:00.000Z";
+		const reopened = { ...first, updatedAt: later };
+		Effect.runSync(SubscriptionRef.update(inbox, (was) => ({ ...was, open: [reopened] })));
+		await waitFor(() => expect(main().getByText("Waiting for your answer")).toBeVisible());
+	});
+
+	describe("is held against what was sent", () => {
+		const answered = (
+			host: string,
+			more: Partial<Extract<ReplyBody, { outcome: "answered" }>> = {},
+		) =>
+			({
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "Host", selected: [host] }],
+				...more,
+			}) satisfies ReplyBody;
+
+		const own = (text: string) =>
+			answered("", { answers: [{ question: "Host", selected: [], text }] });
+
+		const both = (host: string, region: string) =>
+			answered("", {
+				answers: [
+					{ question: "Host", selected: [host] },
+					{ question: "Region", selected: [region] },
+				],
+			});
+
+		const LONG = "Neither: we run our own in Frankfurt, and it stays there until spring";
+
+		/** What the page says of `sent`, none of it answered, once the thread holds `reply`, given by `by`. */
+		const says = (
+			sent: ReadonlyArray<ReplyBody>,
+			reply: ReplyBody,
+			by: Actor | null = READER.actor,
+		) => {
+			const entry: Entry = { author: "human", reply, at: first.updatedAt, ...(by && { by }) };
+			const shown = { failure: { title: "Lost" }, unanswered: { from: 0, tries: sent } };
+
+			const { result } = renderHook(() => useArrival({ ...first, thread: [entry] }), {
+				wrapper: ({ children }) => (
+					<Host reader={READER}>
+						<FailureContext value={[shown, () => {}]}>{children}</FailureContext>
+					</Host>
+				),
+			});
+
+			if (result.current === undefined) {
+				return undefined;
+			}
+
+			const { failure, unsent } = result.current;
+			const line = [failure.title, failure.rest].filter(hasWords).join(" ");
+
+			return unsent === undefined ? line : [line, unsent];
+		};
+
+		it.each([
+			[
+				"just what was sent last",
+				[answered("Neon")],
+				answered("Neon"),
+				"Your answer had already arrived.",
+			],
+			[
+				"the first of two",
+				[answered("Neon"), answered("Supabase")],
+				answered("Neon"),
+				"Your first answer had already arrived: Neon. “Supabase” didn't go through.",
+			],
+			[
+				"the second of three",
+				[answered("Neon"), answered("Supabase"), answered("Fly")],
+				answered("Supabase"),
+				"An earlier answer of yours had already arrived: Supabase. “Fly” didn't go through.",
+			],
+			[
+				"one that this page never sent",
+				[answered("Neon")],
+				answered("Supabase"),
+				"You've already answered this: Supabase. “Neon” didn't go through.",
+			],
+			[
+				"one that this page never sent, though it tried the same twice",
+				[answered("Neon"), answered("Neon")],
+				answered("Supabase"),
+				"You've already answered this: Supabase. “Neon” didn't go through.",
+			],
+			[
+				"the same choice from elsewhere, without the words",
+				[answered("Neon", { comment: "Scale is fine" })],
+				answered("Neon"),
+				[
+					"You've already answered this: Neon. What you wrote now didn't go through.",
+					"Scale is fine",
+				],
+			],
+			[
+				"the same choice from elsewhere, with nothing lost",
+				[answered("Neon")],
+				answered("Neon", { comment: "Scale is fine" }),
+				"You've already answered this: Neon.",
+			],
+			[
+				"a long one, and the person's own words were lost",
+				[own(LONG), own(`${LONG}, or May`)],
+				own(LONG),
+				[
+					"Your first answer had already arrived. What you wrote now didn't go through.",
+					`${LONG}, or May`,
+				],
+			],
+			[
+				"several, of which one was picked otherwise",
+				[both("Neon", "Asia"), both("Neon", "Europe")],
+				both("Neon", "Asia"),
+				"Your first answer had already arrived. What you chose now didn't go through.",
+			],
+			[
+				"a no, and a yes with notes was lost",
+				[
+					{
+						outcome: "approved",
+						version: 1,
+						comment: "Ship it",
+						notes: [{ on: { block: 0 }, text: "Rename this" }],
+					} satisfies ReplyBody,
+				],
+				{ outcome: "dismissed" } satisfies ReplyBody,
+				[
+					"You've already answered this: Dismiss. “Approve” didn't go through.",
+					"Ship it\n\nRename this",
+				],
+			],
+		])("%s", (_, sent, arrived, said) => {
+			expect(says(sent, arrived)).toEqual(said);
+		});
+
+		it("doesn't call one the person's own that doesn't say whose it is", () => {
+			expect(says([answered("Neon")], answered("Supabase"), null)).toBe(
+				"This is already answered: Supabase. “Neon” didn't go through.",
+			);
+		});
+
+		it("isn't told from somebody else's", () => {
+			expect(says([answered("Neon")], answered("Neon"), { id: "person-2" })).toBeUndefined();
+		});
+	});
+
+	describe("where the person answered on their phone instead", () => {
+		const onThePhone: Entry = {
+			author: "human",
+			reply: {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "Host", selected: ["Supabase, on Pro"] }],
+			},
+			by: READER.actor,
+			at: first.updatedAt,
+		};
+
+		const SAYS =
+			/^You've already answered this: Supabase, on Pro\. “Neon, on the Scale plan” didn't go through\.$/;
+
+		beforeEach(() => {
+			losesItsAnswer();
+			reads.set(first.id, () =>
+				Response.json({ ...first, status: "closed", waiting: false, thread: [onThePhone] }),
+			);
+		});
+
+		it("says so as it is sent once more here, and keeps what they wrote", async () => {
+			const { user } = await answerAndLose();
+			await again(user);
+			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(SAYS));
+			expect(kept()).toContain("Scale is fine for now");
+		});
+
+		it("says so as the thread on screen brings it, and keeps what they wrote", async () => {
+			const { rerender } = render(drawn(first));
+			await answerFirst(userEvent.setup());
+			await screen.findByRole("alert");
+			rerender(drawn({ ...first, status: "awaiting_agent", waiting: false, thread: [onThePhone] }));
+			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(SAYS));
+			expect(posts).toHaveLength(1);
+			expect(kept()).toContain("Scale is fine for now");
+		});
+
+		it("shows what they wrote over the thread once that has closed", async () => {
+			const { rerender } = render(drawn(first));
+			await answerFirst(userEvent.setup());
+			await screen.findByRole("alert");
+			rerender(drawn({ ...first, status: "closed", waiting: false, thread: [onThePhone] }));
+			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(SAYS));
+			expect(screen.getByRole("region", { name: "What didn't go through" })).toHaveTextContent(
+				"Scale is fine for now",
+			);
+		});
+	});
+
+	it("is said over the reason too, where the agent has closed the thread since", async () => {
+		const { rerender } = render(drawn(first));
+		answers.set(first.id, async () => {
+			throw new TypeError("Failed to fetch");
+		});
+		await answerFirst(userEvent.setup());
+		await screen.findByRole("alert");
+		rerender(
+			drawn({
+				...first,
+				status: "closed",
+				waiting: false,
+				thread: [
+					{ author: "human", reply: posts[0]!.reply, by: READER.actor, at: first.updatedAt },
+					{ author: "agent", closed: "Moved to Neon.", at: first.updatedAt },
+				],
+			}),
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(/^Your answer had already arrived\.$/),
+		);
+		expect(screen.getByText("Moved to Neon.")).toBeVisible();
 	});
 
 	it.each([

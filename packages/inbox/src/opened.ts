@@ -9,7 +9,7 @@ import { isUnreached, reasonOf } from "./refusal.ts";
 
 /**
  * What Loopback last told the page of the ask open beside the list, by its key, for while the inbox
- * holds no copy of it: the ask as a fetch, the search it was opened from or a move on it answered
+ * holds no copy of it, or an older one: the ask as a fetch, the search it was opened from or a move on it answered
  * with it (`tell`), or that it has no such ask, one the feeds never held (`missing`) or one that
  * left them (`left`), or why a fetch failed (`failure`), and whether one the person asked for by Try
  * again has failed since (`stillFailed`).
@@ -48,8 +48,8 @@ export interface AskFor {
 	 */
 	readonly failure?: Unfetched;
 	/**
-	 * Takes an ask as Loopback answered with it, for while the inbox holds no copy of it: as a search
-	 * found it, for the card it opens, or as a move on it left it. An archive takes an ask out of
+	 * Takes an ask as Loopback answered with it, for while the inbox holds no copy of it, or an older
+	 * one: as a search found it, for the card it opens, or as a move on it left it. An archive takes an ask out of
 	 * everything the inbox's feeds hold, so only its answer says how the ask now is.
 	 */
 	readonly tell: (ask: Ask) => void;
@@ -66,6 +66,7 @@ const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(
  * opened from found, or a move's answer (`tell`), or else a fetch by its owner and id, made once. One
  * that failed is made again when the person asks for it, and by itself as they come back to the page
  * and as the inbox is live again, once each time and with nothing said of it.
+ * A copy it told that is newer than the feeds' is shown in place of theirs until they catch up.
  * What Loopback told is let go once the feeds hold the ask again, a copy once they hear the ask
  * change after it, so nothing told outlives what they heard: should the ask leave them again, it is
  * fetched afresh. While it is fetched, the copy last shown stays on screen, so an ask that leaves the
@@ -102,7 +103,9 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 	const outlived =
 		held !== undefined && settled !== null && (!("ask" in settled) || newer(held, settled.ask));
 
-	const found = held ?? (settled !== null && "ask" in settled ? settled.ask : undefined);
+	const toldOf = settled !== null && "ask" in settled ? settled.ask : undefined;
+	// The feeds may still be on their way back while a move's answer says how the ask is now.
+	const found = held === undefined || (toldOf !== undefined && newer(toldOf, held)) ? toldOf : held;
 
 	const failed = settled !== null && "failure" in settled ? settled : null;
 
