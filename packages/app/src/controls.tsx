@@ -124,9 +124,12 @@ export function ActionLink({
 	);
 }
 
-/** Buttons side by side, sharing the width between them equally: a card page's choices. */
+/**
+ * Buttons side by side, sharing the width between them equally: a card page's choices. Where one's words
+ * need more than its share it takes that, and where they don't fit side by side each has a line of its own.
+ */
 export function Actions({ children }: { readonly children: ReactNode }) {
-	return <div className="flex gap-2.5 *:min-w-0 *:flex-1 *:basis-0">{children}</div>;
+	return <div className="flex flex-wrap gap-2.5 *:min-w-fit *:flex-1 *:basis-0">{children}</div>;
 }
 
 /**

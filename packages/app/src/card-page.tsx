@@ -38,8 +38,8 @@ export function CardPage({
 	);
 
 	const card = (
-		<div className="surface-card flex w-full max-w-[440px] flex-col gap-7 p-7 md:p-10">
-			<div className="flex flex-col gap-2.5">
+		<div className="surface-card flex w-full max-w-[440px] flex-col gap-7 p-7 max-[16rem]:p-5 md:p-10">
+			<div className="flex flex-col gap-2.5 wrap-anywhere">
 				{markInline ? (
 					<div className="flex items-center gap-4">
 						{mark}
