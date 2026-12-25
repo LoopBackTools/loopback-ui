@@ -18,6 +18,17 @@ const SIZE = {
 
 export type ActionSize = keyof typeof SIZE;
 
+/**
+ * A wide button's, which stands as tall at least. Its words take another line where they don't fit, as
+ * an address in "Switch to" may not, and it grows with them. In a window narrower than any phone's, as
+ * one zoomed to 200% is, they have its whole width, with the icon above them.
+ */
+const WIDE = {
+	lg: "min-h-12 text-[16px] leading-6",
+	md: "min-h-[46px] text-[15px] leading-[22px]",
+	sm: "min-h-[38px] text-[15px] leading-[22px]",
+} as const;
+
 /** A quiet button needs less room beside its words than one with a fill or an edge. */
 const padding = (tone: ButtonTone, size: ActionSize): string =>
 	Match.value(size).pipe(
@@ -27,9 +38,11 @@ const padding = (tone: ButtonTone, size: ActionSize): string =>
 	);
 
 const actionClass = (tone: ButtonTone, size: ActionSize, wide: boolean, className = ""): string =>
-	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-		SIZE[size]
-	} ${padding(tone, size)} ${buttonTone[tone]} ${wide ? "w-full" : ""} ${className}`;
+	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+		wide
+			? `${WIDE[size]} w-full py-1.5 text-center wrap-anywhere max-[16rem]:flex-col max-[16rem]:gap-1 max-[16rem]:px-2`
+			: `${SIZE[size]} whitespace-nowrap`
+	} ${padding(tone, size)} ${buttonTone[tone]} ${className}`;
 
 interface ActionLook {
 	/** What pressing it does: the main move, another, a quiet one, or one that destroys something. */

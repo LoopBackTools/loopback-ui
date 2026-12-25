@@ -12,6 +12,8 @@
   longer said to be gone. The page says why it didn't load. Where the thread was open already, it stays on
   screen as it was, with what you were writing in it. The same holds for any thread that can't be loaded
   again.
+- "Switch to" with an address stays inside its card, and its page, on a phone: the words of a wide button
+  take another line where they don't fit. On a page zoomed to 200% they have the button's whole width.
 - Whoever moves through the app by keyboard sees where they are on every control. On what is filled in
   the contrast colour, as Approve, Allow and Send invite are, the ring was drawn in that same colour. It
   stands outside now, with a gap, on every switch too, and on the workspace's tile and the account at

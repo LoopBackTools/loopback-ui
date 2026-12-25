@@ -110,7 +110,7 @@ function InAnother({
 	);
 
 	const switchButton = (
-		<Action tone="primary" wide={!inApp} onClick={() => switchTo(account.id)}>
+		<Action tone="primary" wide onClick={() => switchTo(account.id)}>
 			Switch to {account.name ?? account.email}
 		</Action>
 	);
@@ -130,7 +130,8 @@ function InAnother({
 				{title}
 			</h1>
 			<p className="mt-2.5 text-[16px] leading-6 text-kumo-subtle">{whose}</p>
-			<div className="mt-8">{switchButton}</div>
+			{/* As wide as its words, up to the page: an address may take more than one line. */}
+			<div className="mt-8 max-w-full">{switchButton}</div>
 		</div>
 	);
 }
