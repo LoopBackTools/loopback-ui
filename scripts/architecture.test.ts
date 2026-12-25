@@ -124,7 +124,9 @@ const allowedIn = (part: string): ReadonlyArray<string> =>
 /**
  * What else they may import: what every deployment shares. They are the same for every deployment,
  * so they import nothing of any one: no sign-in library, nothing about accounts. A deployment brings
- * the rest through the app's ports. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
+ * the rest through the app's ports. react-dom draws every page anyway: `flushSync` has a change on
+ * screen before the focus moves into it, and `createPortal` keeps an ask's Snooze and Share open as
+ * they go from a phone's bar to the card. Kumo's dialog primitive is Kumo's own, unstyled, for a sheet that
  * rises from the foot of a phone's screen, which Kumo's centred dialog can't be; its popover primitive
  * likewise, for the snooze menu's date and time picker, on the menu's own surface with no arrow, where
  * Kumo's styled popover draws one. unified, remark-parse and remark-rehype are the pipeline
@@ -143,6 +145,7 @@ const allowedIn = (part: string): ReadonlyArray<string> =>
 const SHARED = new Set([
 	"react",
 	"react/jsx-runtime",
+	"react-dom",
 	"react-router",
 	"react-markdown",
 	"remark-gfm",
