@@ -42,6 +42,7 @@ import type {
 	Ref,
 	RefObject,
 } from "react";
+import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import { PinsProvider } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
@@ -1053,9 +1054,8 @@ function Flow({
 
 				try {
 					made = await patchSteps(before, steps, at);
-				} catch {
-					// Mermaid didn't answer (its chunk didn't load).
-					made = { refused: HELD };
+				} catch (error) {
+					made = { refused: editFailed(error) };
 				}
 
 				if (document.source() !== before) {

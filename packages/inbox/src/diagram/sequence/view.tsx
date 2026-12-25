@@ -3,12 +3,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
 import { Characters, markedText } from "../../unseen.tsx";
 import type { Insets } from "../canvas/view.tsx";
+import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import type { SequenceModel } from "../model.ts";
 import { newId, patch } from "../patch.ts";
 import { NotePins, pinsOn } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
-import type { SequenceEdit } from "../patch.ts";
+import type { Patched, SequenceEdit } from "../patch.ts";
 import { colorOf, useWho } from "../presence.tsx";
 import type { Tool } from "../rail.tsx";
 import { statementMap, statementsOf } from "../statements.ts";
@@ -567,8 +568,8 @@ export function Sequence({
 	/**
 	 * An edit of the source drawn, patched into its statements and made as one step of the working
 	 * document's history. Refused where the drawing is behind the working source (a moment after
-	 * someone's change, until it is drawn), and where the patch or the document refuses it, which
-	 * the stage then says.
+	 * someone's change, until it is drawn), and where the patch or the document refuses it or the
+	 * patch fails, which the stage then says.
 	 */
 	const apply = (make: (model: SequenceModel) => SequenceEdit, after: After = {}): boolean => {
 		if (!editable || working === undefined || laid === undefined) {
@@ -581,7 +582,13 @@ export function Sequence({
 			return false;
 		}
 
-		const done = patch(laid.source, laid.map, make(laid.model));
+		let done: Patched;
+
+		try {
+			done = patch(laid.source, laid.map, make(laid.model));
+		} catch (error) {
+			done = { refused: editFailed(error) };
+		}
 
 		if ("refused" in done) {
 			setSaid({ words: done.refused, refused: true });

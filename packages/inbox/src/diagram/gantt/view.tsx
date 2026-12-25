@@ -12,7 +12,9 @@ import {
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
 import { Characters, markedText } from "../../unseen.tsx";
+import { HELD } from "../canvas/edits.ts";
 import type { Insets } from "../canvas/view.tsx";
+import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import type { GanttModel, GanttTask } from "../model.ts";
 import { newTaskId, patch } from "../patch.ts";
@@ -564,6 +566,8 @@ export function GanttView({
 				}
 
 				if (at === undefined) {
+					say(HELD, true);
+
 					return "not";
 				}
 
@@ -605,10 +609,20 @@ export function GanttView({
 				return "applied";
 			};
 
-			const next = queue.current.then(run, run);
-			queue.current = next.catch(() => "not");
+			// One that fails is said, and the next still runs.
+			const next = queue.current.then(async (): Promise<"applied" | "not"> => {
+				try {
+					return await run();
+				} catch (error) {
+					say(editFailed(error), true);
 
-			return next.catch(() => "not" as const);
+					return "not";
+				}
+			});
+
+			queue.current = next;
+
+			return next;
 		},
 		[working, say],
 	);

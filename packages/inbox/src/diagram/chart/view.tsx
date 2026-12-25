@@ -2,6 +2,7 @@ import type { Change } from "@loopbacktools/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { Insets } from "../canvas/view.tsx";
+import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import type { ChartModel } from "../model.ts";
 import { patch } from "../patch.ts";
@@ -525,7 +526,7 @@ export function ChartStage({
 	 * An edit typed in the table, made on the source as it is when it is written: read again where
 	 * it changed since the table was drawn, and checked against that.
 	 */
-	const edit = useCallback(
+	const attempt = useCallback(
 		async (typed: TableEdit): Promise<string | null> => {
 			if (working === undefined) {
 				return SOURCE_ONLY;
@@ -568,6 +569,12 @@ export function ChartStage({
 			return "The chart changed as you typed. Try it again.";
 		},
 		[working],
+	);
+
+	/** The same, an edit that fails among those the table is told weren't made: it never rejects. */
+	const edit = useCallback(
+		(typed: TableEdit): Promise<string | null> => attempt(typed).catch(editFailed),
+		[attempt],
 	);
 
 	return (
