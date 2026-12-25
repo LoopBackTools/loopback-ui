@@ -1233,10 +1233,11 @@ const HEARD_LATE: ReadonlyArray<readonly [string, (ago: number) => void]> = [
 describe.each(HEARD_LATE)("a press by %s that a busy page hears of late", (_, pressed) => {
 	const [, , plan] = kindOf("plan");
 
-	it("sends no yes to words that weren't seen yet as it began, and the next one does", async () => {
+	it("sends no yes to words that hadn't been there for long enough as it began, and the next one does", async () => {
 		await show(plan(SHORT));
-		await wait(2000);
-		pressed(1900);
+		// Long enough by now, but not 300 milliseconds ago.
+		await wait(700);
+		pressed(300);
 		await wait(0);
 		expect(posts).toHaveLength(0);
 
