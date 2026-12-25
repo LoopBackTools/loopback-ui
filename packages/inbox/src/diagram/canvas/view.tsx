@@ -1,4 +1,3 @@
-import { diagramPositions } from "@loopbacktools/client";
 import type { Change, DiagramPosition } from "@loopbacktools/client";
 import {
 	ConnectionMode,
@@ -49,7 +48,7 @@ import { PinsProvider } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
 import type { CanvasModel, Side } from "../model.ts";
 import { groupId, newBoxId } from "../patch.ts";
-import { layoutOf, movePositions, sidesKey } from "../positions.ts";
+import { layoutOf, movePositions, placesOf, sidesKey } from "../positions.ts";
 import type { Joins } from "../positions.ts";
 import { CanvasPresence, SeenContext, useStageActs, useWho } from "../presence.tsx";
 import { READABLE } from "../readable.ts";
@@ -350,7 +349,7 @@ const useLaid = (
 
 			const placed = await place(
 				model,
-				diagramPositions(source),
+				placesOf(source),
 				layout.sizes,
 				undefined,
 				undefined,

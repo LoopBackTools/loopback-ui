@@ -371,6 +371,25 @@ describe("placing boxes", () => {
 		expect(overlapsIn(placed)).toEqual([]);
 	});
 
+	it("steps past a box as large as any, however many go beside it", async () => {
+		const added = Array.from({ length: 300 }, (_, index) => `n${index}`);
+
+		const placed = await place(
+			flowchart(
+				"LR",
+				[box("a"), ...added.map((id) => box(id))],
+				added.map((id) => arrow("a", id)),
+			),
+			at([["a", 0, 0]]),
+			new Map([["a", { width: 10_000, height: 10_000 }]]),
+			NO_ELK,
+		);
+
+		// The first step of 88 past 10,000, then one after another.
+		expect(rectOf(placed, "n0")).toMatchObject({ x: 260, y: 10_032 });
+		expect(rectOf(placed, "n299")).toMatchObject({ x: 260, y: 10_032 + 299 * 88 });
+	});
+
 	it("puts a box connected to nothing in a row under the diagram, without ELK", async () => {
 		const placed = await place(
 			flowchart("LR", [box("a"), box("b"), box("lone"), box("other")], [arrow("a", "b")]),

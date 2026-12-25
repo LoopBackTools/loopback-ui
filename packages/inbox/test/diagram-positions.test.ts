@@ -11,6 +11,7 @@ import {
 	layoutChanges,
 	layoutOf,
 	movePositions,
+	placesOf,
 	positionLine,
 	sidesKey,
 	sidesLine,
@@ -278,6 +279,34 @@ describe("the layout block's sizes and sides", () => {
 		expect(positionLine("push", { x: 1.4, y: 2.6 }, { width: 219.6, height: 0.2 })).toBe(
 			"  push: [1, 3, 220, 1]",
 		);
+	});
+
+	it.each([
+		["nothing across or down", "0, 0"],
+		["less than the handles make a box", "79, 40"],
+		["more than they do", "200, 10001"],
+		["four hundred digits", `${"9".repeat(400)}, 64`],
+	])("aren't read where a size is %s: the box is as big as its words need", (_what, size) => {
+		const source = SOURCE.replace("220, 80", size);
+
+		expect(layoutOf(source).sizes).toEqual(
+			new Map([["billing.retrier", { width: 180, height: 64 }]]),
+		);
+
+		// Its line, written again, no longer says it.
+		const moved = layoutChanges(source, { at: new Map([["push", { x: 10, y: 20 }]]) });
+		expect(applyChanges(source, moved)).toContain("  push: [10, 20]\n");
+	});
+
+	it("aren't read where a place is further than any box goes, and the next move writes it right", () => {
+		for (const far of ["9".repeat(400), "9007199254740991", "-1000001"]) {
+			const source = SOURCE.replace("push: [0,", `push: [${far},`);
+
+			expect([...placesOf(source).keys()], far).toEqual(["plan", "billing.retrier"]);
+
+			const moved = movePositions(source, new Map([["push", { x: 10, y: 20 }]]), new Map());
+			expect(applyChanges(source, moved)).toContain("  push: [10, 20, 220, 80]\n");
+		}
 	});
 
 	it("are taken from what the agent reads with the rest of the block, by the contract the inbox imports", () => {

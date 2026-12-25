@@ -2,7 +2,7 @@ import { diagramPositions } from "@loopbacktools/client";
 import type { DiagramPosition } from "@loopbacktools/client";
 import { outlineOf } from "../canvas/outlines.ts";
 import type { Arrow, Box, CanvasModel } from "../model.ts";
-import { layoutChanges, layoutOf, movePositions, sidesKey } from "../positions.ts";
+import { layoutChanges, layoutOf, movePositions, placesOf, sidesKey } from "../positions.ts";
 import type { Joins, LayoutEdit, Size } from "../positions.ts";
 import { statementsOf } from "../statements.ts";
 import type { Statement } from "../statements.ts";
@@ -853,12 +853,11 @@ const placeEdits = (
 	added: ReadonlyMap<string, DiagramPosition>,
 	layout: Pick<LayoutEdit, "sizes" | "sides" | "rekey">,
 ): void => {
-	const given = diagramPositions(text.source);
 	const kept = new Set(boxes);
-	const gone = new Set([...given.keys()].filter((id) => !kept.has(id)));
+	const gone = new Set([...diagramPositions(text.source).keys()].filter((id) => !kept.has(id)));
 
 	const at =
-		given.size > 0
+		placesOf(text.source).size > 0
 			? added
 			: new Map(
 					drawn === undefined
@@ -921,7 +920,7 @@ export const patchCanvas = (
 			}
 
 			text.extend(
-				movePositions(text.source, edit.moved, drawn ?? diagramPositions(text.source), {
+				movePositions(text.source, edit.moved, drawn ?? placesOf(text.source), {
 					sides: pinnable(canvas, edit.sides),
 				}),
 			);
@@ -941,12 +940,9 @@ export const patchCanvas = (
 			const box = canvas.box(edit.id);
 
 			text.extend(
-				movePositions(
-					text.source,
-					new Map([[edit.id, edit.at]]),
-					drawn ?? diagramPositions(text.source),
-					{ sizes: new Map([[edit.id, edit.size]]) },
-				),
+				movePositions(text.source, new Map([[edit.id, edit.at]]), drawn ?? placesOf(text.source), {
+					sizes: new Map([[edit.id, edit.size]]),
+				}),
 			);
 
 			return { says: `resized box ${said(box.name)}`, move: true };
@@ -978,7 +974,7 @@ export const patchCanvas = (
 			const box = canvas.box(edit.id);
 			const { id: _id, ...copy } = box;
 			const id = newBoxId(text.source, model, box.name);
-			const at = diagramPositions(text.source).get(edit.id) ?? drawn?.get(edit.id);
+			const at = placesOf(text.source).get(edit.id) ?? drawn?.get(edit.id);
 
 			const container =
 				canvas.type === "architecture" ? { open: null } : canvas.containerOf(box.group);

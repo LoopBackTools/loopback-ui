@@ -2,7 +2,7 @@ import type { DiagramPosition } from "@loopbacktools/client";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk.bundled.js";
 import type { Arrow, Box, CanvasModel } from "../model.ts";
 import { tileOf } from "./icons.ts";
-import { labelSize, linesOf } from "./label.ts";
+import { labelSize, wordsOf, wrapped } from "./label.ts";
 import { freeSpot, middleOf, NO_SIDES, runsOf } from "./lines.ts";
 import type { KeptSides } from "./lines.ts";
 import { labelInset, lookOf, outlineOf } from "./outlines.ts";
@@ -162,58 +162,98 @@ const JUNCTION = 24;
 /** A start or an end's dot. */
 const END = 20;
 
-/** The tallest a box grows to fit its words: a guard, never reached by words a box holds. */
-const TALLEST = 4000;
-
 const isJunction = (box: Box): boolean => box.shape === "junction";
 
+/** What of a box's size its words decide. */
+interface Needs {
+	/** How tall its words are at a width. */
+	readonly height: (width: number) => number;
+	/** How wide its longest word is, beside its tile where it has one: at that width, none breaks. */
+	readonly longest: number;
+}
+
 /**
- * How tall a box's words are at `width`: its name and second line beside its tile, if it has one,
- * as tall as the tile at least; its lines under them, 8 below. Each wraps to as many lines as it
- * takes.
+ * What a box's words need: its name and second line beside its tile, if it has one, as tall as the
+ * tile at least; its lines under them, 8 below. Each wraps to as many lines as it takes.
  */
-const wordsHeight = (type: string, box: Box, width: number): number => {
+const needsOf = (type: string, box: Box): Needs => {
 	const rows = rowsOf(type, box);
-	const head = tileOf(type, box) === undefined ? width : width - BOX.tile - BOX.beside;
+	const tiled = tileOf(type, box) !== undefined;
+	const beside = tiled ? BOX.tile + BOX.beside : 0;
+	const name = wordsOf(rows.name);
+	const second = rows.second === undefined ? undefined : wordsOf(rows.second);
+	const lines = rows.lines.map(wordsOf);
 
-	const words =
-		BOX.line *
-		(linesOf(rows.name, head, LETTER.name) +
-			(rows.second === undefined ? 0 : linesOf(rows.second, head, LETTER.rest)));
+	return {
+		height: (width) => {
+			const words =
+				BOX.line *
+				(wrapped(name, width - beside, LETTER.name) +
+					(second === undefined ? 0 : wrapped(second, width - beside, LETTER.rest)));
 
-	const lines = rows.lines.reduce(
-		(sum, line) => sum + BOX.line * linesOf(line, width, LETTER.rest),
-		rows.lines.length === 0 ? 0 : BOX.gap,
-	);
-
-	return (tileOf(type, box) === undefined ? words : Math.max(BOX.tile, words)) + lines;
+			return lines.reduce(
+				(sum, line) => sum + BOX.line * wrapped(line, width, LETTER.rest),
+				(tiled ? Math.max(BOX.tile, words) : words) + (lines.length === 0 ? 0 : BOX.gap),
+			);
+		},
+		longest: lines.reduce(
+			(most, line) => Math.max(most, line.longest * LETTER.rest),
+			beside + Math.max(name.longest * LETTER.name, (second?.longest ?? 0) * LETTER.rest),
+		),
+	};
 };
 
-/** How wide a box grows for a word too long for it, and by how much at a time: past it, the word breaks. */
-const GROWN = { widest: 480, by: 8 } as const;
+/**
+ * How wide a box grows for a word too long for it, and by how much at a time: past it, the word breaks.
+ * It grows so too where its words would make it `tall`; at its widest it is as tall as they need.
+ */
+const GROWN = { widest: 480, by: 8, tall: 4000 } as const;
 
-/** How wide the longest word of `text` is, at `letter` pixels a letter. */
-const widestWord = (text: string, letter: number): number =>
-	Math.max(0, ...text.split(/\s+/).map((word) => word.length)) * letter;
+/**
+ * The least height, 64 or more, that a box's words fit at one width, `short` saying by how much they
+ * don't. A box one pixel taller has at most one more inside, and is never wider there, so its words
+ * never need less: it can be made taller by all it is short of at once, and passes no height that fits.
+ */
+const heightAt = (short: (height: number) => number): number => {
+	let height: number = BOX.least;
 
-/** How wide a box's longest word is, beside its tile where it has one: what its label needs, so none breaks. */
-const longestWord = (type: string, box: Box): number => {
-	const rows = rowsOf(type, box);
-	const beside = tileOf(type, box) === undefined ? 0 : BOX.tile + BOX.beside;
+	for (let by = short(height); by > 0; by = short(height)) {
+		height += Math.ceil(by);
+	}
 
-	return Math.max(
-		beside + widestWord(rows.name, LETTER.name),
-		rows.second === undefined ? 0 : beside + widestWord(rows.second, LETTER.rest),
-		...rows.lines.map((line) => widestWord(line, LETTER.rest)),
-	);
+	return height;
+};
+
+/** The least square, 64 or more, that `fits`: one larger than a square that fits does too. */
+const squareOf = (fits: (side: number) => boolean): Size => {
+	let most: number = BOX.least;
+
+	while (!fits(most)) {
+		most *= 2;
+	}
+
+	let least = most === BOX.least ? most : most / 2 + 1;
+
+	while (least < most) {
+		const middle = Math.floor((least + most) / 2);
+
+		if (fits(middle)) {
+			most = middle;
+		} else {
+			least = middle + 1;
+		}
+	}
+
+	return { width: most, height: most };
 };
 
 /**
  * A box's size. One the source stores (`stored`, once the person resized it) is kept, its words
- * wrapping inside it. Otherwise it is 200 wide, or as wide as its longest word needs (`longestWord`),
- * and as tall as its words need where its outline puts them (`labelInset`), at least 64: a diamond's
- * words sit in its middle half, so a diamond grows for the same words. A circle and a triangle stay square, as wide as tall; a state's dot,
- * an hourglass and a bolt are drawn at the size Mermaid draws them, with no words.
+ * wrapping inside it. Otherwise it is 200 wide, or as wide as its longest word needs (`needsOf`) or
+ * as keeps it from being very tall (`GROWN`), and as tall as its words need where its outline puts
+ * them (`labelInset`), at least 64: a diamond's words sit in its middle half, so a diamond grows for
+ * the same words. A circle and a triangle stay square, as wide as tall; a state's dot, an hourglass
+ * and a bolt are drawn at the size Mermaid draws them, with no words.
  */
 export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
 	if (stored !== undefined) {
@@ -231,42 +271,39 @@ export const sizeOf = (type: string, box: Box, stored?: Size): Size => {
 		return look.fixed;
 	}
 
-	const fits = (width: number, height: number): boolean => {
-		const inset = labelInset(outline, width, height);
-
-		return inset.height >= wordsHeight(type, box, inset.width);
-	};
-
-	const longest = longestWord(type, box);
+	const needs = needsOf(type, box);
 
 	/** Whether the label is wide enough that no word of it breaks. */
 	const whole = (width: number, height: number): boolean =>
-		labelInset(outline, width, height).width >= longest;
+		labelInset(outline, width, height).width >= needs.longest;
+
+	/** How much taller the label's room would have to be for its words: 0 or less where they fit. */
+	const short = (width: number, height: number): number => {
+		const inset = labelInset(outline, width, height);
+
+		return needs.height(inset.width) - inset.height;
+	};
 
 	if (look.square) {
-		for (let side = BOX.least; side < TALLEST; side += 1) {
-			if (fits(side, side) && (whole(side, side) || side >= GROWN.widest)) {
-				return { width: side, height: side };
-			}
-		}
-
-		return { width: TALLEST, height: TALLEST };
+		return squareOf(
+			(side) => short(side, side) <= 0 && (whole(side, side) || side >= GROWN.widest),
+		);
 	}
 
-	for (let width: number = BOX.width; width <= GROWN.widest; width += GROWN.by) {
-		for (let side = BOX.least; side < TALLEST; side += 1) {
-			if (fits(width, side)) {
-				// The last width there is takes the words as they are: one that long breaks.
-				if (whole(width, side) || width + GROWN.by > GROWN.widest) {
-					return { width, height: side };
-				}
+	for (let width: number = BOX.width; ; width += GROWN.by) {
+		// The last width there is takes the words as they are: one that long breaks.
+		const last = width + GROWN.by > GROWN.widest;
 
-				break;
+		// A taller box is never wider inside, so where a word breaks in the least one, it breaks in all;
+		// and none is as wide inside as out, so where its words are too tall for that, they are in it.
+		if (last || (whole(width, BOX.least) && needs.height(width) < GROWN.tall)) {
+			const height = heightAt((side) => short(width, side));
+
+			if (last || (height < GROWN.tall && whole(width, height))) {
+				return { width, height };
 			}
 		}
 	}
-
-	return { width: GROWN.widest, height: TALLEST };
 };
 
 /** A start or an end (`[*]`), as a state diagram's arrow names it. */
@@ -593,8 +630,32 @@ const STEPS: Readonly<
 	BT: { on: { x: 0, y: -SPACING.on }, across: { x: SPACING.across, y: 0 } },
 };
 
-/** More steps than any diagram needs to clear what it holds: a guard, never reached. */
-const MOST_STEPS = 10_000;
+/**
+ * `rect` moved across by whole steps of `by`, down or to the right, to the first place it overlaps
+ * none of `taken`. From each one it overlaps it steps past that one's end at once, which it never
+ * comes back to, so it is there within as many moves as `taken` holds, however large those are.
+ */
+const clearOf = (rect: Rect, by: DiagramPosition, taken: ReadonlyArray<Rect>): Rect => {
+	const { width, height } = rect;
+	let { x, y } = rect;
+
+	for (;;) {
+		const at = { x, y, width, height };
+		const over = taken.find((other) => overlaps(at, other));
+
+		if (over === undefined) {
+			return at;
+		}
+
+		const steps =
+			by.x > 0
+				? Math.ceil((over.x + over.width - x) / by.x)
+				: Math.ceil((over.y + over.height - y) / by.y);
+
+		x += by.x * steps;
+		y += by.y * steps;
+	}
+};
 
 /**
  * Boxes placed around those the source positions (spec §4.6): each box without a position goes 260
@@ -626,15 +687,15 @@ const beside = (
 		}
 	}
 
-	/** Whether `rect` for `box` overlaps a placed box or the frame of a group `box` isn't in. */
-	const blocked = (box: Box, rect: Rect): boolean => {
+	/** What `box` may not overlap: each placed box, and the frame of each group it isn't in. */
+	const takenFor = (box: Box): Array<Rect> => {
 		const own = new Set(chain(box.group));
 		const frames = framesOf(model, placed, [], linesIn);
 
-		return (
-			[...placed.values()].some((other) => overlaps(rect, other)) ||
-			[...frames].some(([group, frame]) => !own.has(group) && overlaps(rect, frame))
-		);
+		return [
+			...placed.values(),
+			...[...frames].flatMap(([group, frame]) => (own.has(group) ? [] : [frame])),
+		];
 	};
 
 	/** Where `box` goes beside the first placed box it is joined to, or nowhere yet. */
@@ -655,15 +716,11 @@ const beside = (
 			return undefined;
 		}
 
-		let x = anchor.x + steps.on.x;
-		let y = anchor.y + steps.on.y;
-
-		for (let step = 0; step < MOST_STEPS && blocked(box, { x, y, ...size }); step += 1) {
-			x += steps.across.x;
-			y += steps.across.y;
-		}
-
-		return { x, y, ...size };
+		return clearOf(
+			{ x: anchor.x + steps.on.x, y: anchor.y + steps.on.y, ...size },
+			steps.across,
+			takenFor(box),
+		);
 	};
 
 	let waiting = model.boxes.filter((box) => !placed.has(box.id));
@@ -766,18 +823,10 @@ const endsOf = (
 			y: Math.sign(steps.across.y) * (END + 8),
 		};
 
-		const taken = (spot: Rect) =>
-			[...boxes.values()].some((each) => overlaps(spot, each)) ||
-			ends.some((each) => overlaps(spot, each.rect));
-
-		let { x, y } = start;
-
-		for (let step = 0; step < MOST_STEPS && taken({ x, y, width: END, height: END }); step += 1) {
-			x += across.x;
-			y += across.y;
-		}
-
-		const at: Rect = { x, y, width: END, height: END };
+		const at = clearOf({ ...start, width: END, height: END }, across, [
+			...boxes.values(),
+			...ends.map((each) => each.rect),
+		]);
 
 		ends.push(
 			group === undefined

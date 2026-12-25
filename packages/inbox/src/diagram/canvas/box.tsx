@@ -3,6 +3,7 @@ import type { NodeProps } from "@xyflow/react";
 import type { CSSProperties, ReactNode } from "react";
 import { Characters, markedText } from "../../unseen.tsx";
 import type { Side } from "../model.ts";
+import { LEAST_SIZE, MOST_SIZE } from "../positions.ts";
 import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import type { Marked } from "./edits.ts";
@@ -96,9 +97,6 @@ function Dots({
 		</>
 	);
 }
-
-/** The least a box is resized to: room for a word of its name (design §7). */
-const MIN_SIZE = { width: 80, height: 40 } as const;
 
 /**
  * The badge at an added box's bottom left (spec §7.3, d1, §11.6): "You added" on the person's white,
@@ -258,8 +256,10 @@ export function BoxView({ id, data, selected, width = 0, height = 0 }: NodeProps
 			<Dots joined={sides} cover />
 			<NodeResizer
 				isVisible={editable && selected && actions !== undefined}
-				minWidth={MIN_SIZE.width}
-				minHeight={MIN_SIZE.height}
+				minWidth={LEAST_SIZE.width}
+				minHeight={LEAST_SIZE.height}
+				maxWidth={MOST_SIZE}
+				maxHeight={MOST_SIZE}
 				lineClassName="loopback-resize-line"
 				handleClassName="loopback-resize-handle"
 				onResize={(_event, rect) => actions?.resize(part, rect, false)}

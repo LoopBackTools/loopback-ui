@@ -20,6 +20,34 @@ export interface Size {
 	readonly height: number;
 }
 
+/** The least and the most a person can make a box, its handles' limits: the least has room for a word. */
+export const LEAST_SIZE = { width: 80, height: 40 } as const;
+export const MOST_SIZE = 10_000;
+
+/** Whether a stored size is one a person could have given: any other is a mistake, not a size. */
+const given = ({ width, height }: Size): boolean =>
+	width >= LEAST_SIZE.width &&
+	width <= MOST_SIZE &&
+	height >= LEAST_SIZE.height &&
+	height <= MOST_SIZE;
+
+/**
+ * The furthest from the middle a box is drawn, in canvas pixels either way: past anything a person
+ * drags to, and well short of where a browser stops placing things (2^25).
+ */
+const FURTHEST = 1_000_000;
+
+/**
+ * Where the source puts its boxes, by id. A place past `FURTHEST` is a mistake (a digit held down, a
+ * number with no end) and counts as none: its box goes where one without a place does.
+ */
+export const placesOf = (source: string): Map<string, DiagramPosition> =>
+	new Map(
+		[...diagramPositions(source)].filter(
+			([, { x, y }]) => Math.abs(x) <= FURTHEST && Math.abs(y) <= FURTHEST,
+		),
+	);
+
 /** The sides of its two ends a line leaves (`from`) and meets (`to`). */
 export interface Joins {
 	readonly from: Side;
@@ -151,9 +179,9 @@ const entryOf = (text: string): Entry | undefined => {
 
 		const at = { x: Number(box[3]), y: Number(box[4]) };
 
-		return box[5] === undefined || box[6] === undefined
-			? { kind: "box", id, at }
-			: { kind: "box", id, at, size: { width: Number(box[5]), height: Number(box[6]) } };
+		const size = { width: Number(box[5]), height: Number(box[6]) };
+
+		return given(size) ? { kind: "box", id, at, size } : { kind: "box", id, at };
 	}
 
 	const sides = SIDES_LINE.exec(text);
@@ -218,8 +246,8 @@ const entriesOf = (source: string): Array<Entry> => {
 
 /**
  * The sizes and sides a source's layout block gives: each box's size by its id, where it was
- * resized, and each line's sides by its `sidesKey`, where the canvas pinned them. The first line of
- * an id or a key is the one read.
+ * resized to a size it can have (`given`), and each line's sides by its `sidesKey`, where the canvas
+ * pinned them. The first line of an id or a key is the one read.
  */
 export const layoutOf = (source: string): Layout => {
 	const sizes = new Map<string, Size>();
@@ -395,9 +423,9 @@ export const movePositions = (
 	drawn: ReadonlyMap<string, DiagramPosition>,
 	layout: Pick<LayoutEdit, "sizes" | "sides"> = {},
 ): ReadonlyArray<Change> => {
-	const given = diagramPositions(source);
-	const gone = new Set([...given.keys()].filter((id) => !drawn.has(id) && !moved.has(id)));
-	const at = given.size === 0 ? new Map([...drawn, ...moved]) : moved;
+	const lines = diagramPositions(source);
+	const gone = new Set([...lines.keys()].filter((id) => !drawn.has(id) && !moved.has(id)));
+	const at = placesOf(source).size === 0 ? new Map([...drawn, ...moved]) : moved;
 
 	return layoutChanges(source, { ...layout, at, drop: gone });
 };

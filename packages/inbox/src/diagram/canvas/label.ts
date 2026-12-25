@@ -18,32 +18,55 @@ const BESIDE = 18;
 /** How wide a label's pill is reckoned on one line: its words at about 7px a letter. */
 export const labelWidth = (words: string): number => Math.ceil(words.length * 7) + BESIDE;
 
+/** Text as wrapping sees it: how long each of its words is, and the longest of them, in letters. */
+export interface Words {
+	readonly lengths: ReadonlyArray<number>;
+	readonly longest: number;
+}
+
+/** Read once for a box, however many sizes it is tried at: a label can be a whole file by mistake. */
+export const wordsOf = (text: string): Words => {
+	const lengths: Array<number> = [];
+	let longest = 0;
+
+	for (const { 0: word } of text.matchAll(/\S+/g)) {
+		lengths.push(word.length);
+		longest = Math.max(longest, word.length);
+	}
+
+	return { lengths, longest };
+};
+
 /**
- * How many lines `text` takes in `width` pixels at `letter` pixels a letter: it breaks between words,
- * and a word too long for a line breaks across lines, as the canvas's words wrap. One for no words.
+ * How many lines words take in `width` pixels at `letter` pixels a letter: a line breaks between words,
+ * and a word too long for a line breaks across lines, as the box's words wrap. One for no words.
  */
-export const linesOf = (text: string, width: number, letter: number): number => {
+export const wrapped = ({ lengths }: Words, width: number, letter: number): number => {
 	const room = Math.max(1, Math.floor(width / letter));
 	let lines = 1;
 	let used = 0;
 
-	for (const word of text.split(/\s+/).filter((each) => each !== "")) {
-		const needed = used === 0 ? word.length : used + 1 + word.length;
+	for (const length of lengths) {
+		const needed = used === 0 ? length : used + 1 + length;
 
 		if (needed <= room) {
 			used = needed;
-		} else if (word.length <= room) {
+		} else if (length <= room) {
 			lines += used === 0 ? 0 : 1;
-			used = word.length;
+			used = length;
 		} else {
 			// A word longer than a line goes on lines of its own, its last part beginning the next.
-			lines += (used === 0 ? 0 : 1) + Math.ceil(word.length / room) - 1;
-			used = word.length % room || room;
+			lines += (used === 0 ? 0 : 1) + Math.ceil(length / room) - 1;
+			used = length % room || room;
 		}
 	}
 
 	return lines;
 };
+
+/** How many lines `text` takes in `width` pixels at `letter` pixels a letter (`wrapped`). */
+export const linesOf = (text: string, width: number, letter: number): number =>
+	wrapped(wordsOf(text), width, letter);
 
 /** A label's size as it is reckoned, where nothing is laid out, as in a test. */
 const reckoned = (words: string): Size => {

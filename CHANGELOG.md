@@ -36,6 +36,9 @@
   inbox afresh, and what it held stays on screen meanwhile. Where the sign-in is what was refused, it offers the
   reload that leads to signing in. Coming back to the page tries again without a press, at most once in ten
   seconds, whatever the refusal was, and the notice stays until the inbox is live again.
+- A diagram with a very long label is drawn as soon as any other, the box as tall as its words need. A
+  size or a place in the source that no one could have given a box is passed over: the box is as big as
+  its words need, and stands where one without a place does.
 - A thread that Loopback keeps and can't show right now, as after it went back to an earlier release, is no
   longer said to be gone. The page says why it didn't load. Where the thread was open already, it stays on
   screen as it was, with what you were writing in it. The same holds for any thread that can't be loaded
