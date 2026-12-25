@@ -5,7 +5,7 @@ import { Match } from "effect";
 import mermaid from "mermaid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, stamped, untilItCounts } from "./host.tsx";
 import { COMMAND } from "./unseen.ts";
 
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
@@ -1773,6 +1773,7 @@ describe("a draft across versions", () => {
 		// read, where the person is told why.
 		expect(document.querySelectorAll("[data-note]")).toHaveLength(1);
 		expect(within(screen.getByRole("status")).getByText("Cap it at 30.")).toBeVisible();
+		await untilItCounts();
 		await requestChanges(user);
 		expect(sent[0]?.reply).toEqual({
 			outcome: "changes_requested",

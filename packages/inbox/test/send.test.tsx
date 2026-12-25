@@ -18,7 +18,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
 import { Inbox } from "../src/inbox.tsx";
 import { FailureContext, useArrival } from "../src/send.ts";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, stamped, untilItCounts } from "./host.tsx";
 
 const base = {
 	waiting: true,
@@ -716,5 +716,88 @@ describe("a reply whose answer was lost", () => {
 		expect(alert.textContent).toBe(
 			`Your answer may not have arrivedSomething went wrong in Loopback. ${end}`,
 		);
+	});
+});
+
+const HELD = "Not sent yet. Something new came in. Press again to send.";
+
+/** A review whose words are all on screen, as jsdom lays nothing out. */
+const review: ReviewAsk = {
+	...saved,
+	id: "r-table",
+	prompt: { title: "Drop the table", content: [{ type: "markdown", text: "Drop it." }] },
+};
+
+/** The agent's next version of `ask`. */
+const revised = <Kind extends QuestionAsk | ReviewAsk>(ask: Kind): Kind => ({
+	...ask,
+	version: 2,
+	updatedAt: "2026-11-21T10:05:00.000Z",
+});
+
+/** A word from the agent in the thread of `ask`, which stays at its version. */
+const withWord = <Kind extends QuestionAsk | ReviewAsk>(ask: Kind): Kind => ({
+	...ask,
+	updatedAt: "2026-11-21T10:05:00.000Z",
+	thread: [{ author: "agent", at: "2026-11-21T10:05:00.000Z", message: "The backup is done." }],
+});
+
+const pageOf = (ask: Ask) => (
+	<Host reader={READER}>
+		<AskDetail ask={ask} />
+	</Host>
+);
+
+const alerts = () => screen.queryAllByRole("alert").map(({ textContent }) => textContent);
+
+describe("an answer pressed just as something new comes in", () => {
+	it("isn't sent where it is a yes, says so, and goes once pressed again", async () => {
+		const user = userEvent.setup();
+		held.set(review.id, revised(review));
+		const { rerender } = render(pageOf(review));
+		await screen.findByRole("button", { name: /^Approve/ });
+		rerender(pageOf(revised(review)));
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		expect(alerts().join()).toContain(HELD);
+		expect(posts).toEqual([]);
+
+		await untilItCounts();
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		await waitFor(() => expect(posts).toHaveLength(1));
+		expect(posts[0]?.reply).toMatchObject({ outcome: "approved", version: 2 });
+	});
+
+	it("isn't sent where a word came into the thread, and it is a yes", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(pageOf(review));
+		await screen.findByRole("button", { name: /^Approve/ });
+		rerender(pageOf(withWord(review)));
+		await user.click(screen.getByRole("button", { name: /^Approve/ }));
+		expect(alerts().join()).toContain(HELD);
+		expect(posts).toEqual([]);
+	});
+
+	it("goes where a word came into the thread, and they wrote it", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(pageOf(first));
+		await user.type(await screen.findByRole("textbox", { name: "Your answer" }), "Neither");
+		rerender(pageOf(withWord(first)));
+		await user.keyboard("{Control>}{Enter}{/Control}");
+		await waitFor(() => expect(posts).toHaveLength(1));
+	});
+
+	it("keeps what they wrote where a new version came, and says so until they write on", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(pageOf(first));
+		await user.type(await screen.findByRole("textbox", { name: "Your answer" }), "Neither");
+		rerender(pageOf(revised(first)));
+		const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your answer" });
+		box.focus();
+		await user.keyboard("{Control>}{Enter}{/Control}");
+		expect(posts).toEqual([]);
+		expect(box.value).toBe("Neither");
+		expect(alerts().join()).toContain(HELD);
+		await user.type(box, ", please");
+		expect(alerts().join()).not.toContain(HELD);
 	});
 });

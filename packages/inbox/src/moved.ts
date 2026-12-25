@@ -1,4 +1,8 @@
-import { useLayoutEffect, useRef } from "react";
+import { use, useLayoutEffect, useRef } from "react";
+import { PageMemoryContext } from "./memory.ts";
+import { MOVED_MS } from "./presses.ts";
+import type { Presses } from "./presses.ts";
+import { DOCK } from "./sight.ts";
 
 /*
  * A button that something other than the person moves takes no press at first: their finger was on its way
@@ -9,9 +13,6 @@ import { useLayoutEffect, useRef } from "react";
 /** What the person can press or write in. */
 const PRESSED =
 	"a[href], button, input, label, select, summary, textarea, [contenteditable=true], [role=button], [role=checkbox], [role=menuitem], [role=option], [role=radio]";
-
-/** How long what moved takes no press, in milliseconds. */
-const MOVED_MS = 700;
 
 /** Whether the person sees any of `element` now: something of it at its top, its middle or its bottom. */
 const isInView = (element: Element): boolean => {
@@ -64,10 +65,12 @@ export const standing = (): (() => ReadonlyArray<Moved>) => {
 };
 
 /**
- * Takes no press on `moved` for `MOVED_MS`, and says so to nobody: the next one counts. A press without a
- * pointer, as by a key or a screen reader, goes to what has the focus wherever that stands, and counts.
+ * Takes no press on `moved` for `MOVED_MS`: the next one counts. A press without a pointer, as by a key
+ * or a screen reader, goes to what has the focus wherever that stands, and counts. In the dock, where an
+ * answer may be on its way, the press goes on and `presses` hears of it: the answer is held as it is
+ * sent, and the dock says so. Of anything else, a fold or a link, nothing is said.
  */
-export const holdOff = (moved: ReadonlyArray<Moved>): void => {
+export const holdOff = (moved: ReadonlyArray<Moved>, presses?: Presses): void => {
 	if (moved.length === 0) {
 		return;
 	}
@@ -79,7 +82,15 @@ export const holdOff = (moved: ReadonlyArray<Moved>): void => {
 		(event) => {
 			const under = event.composedPath();
 
-			if (event.detail > 0 && moved.some(({ element }) => under.includes(element))) {
+			const button = moved.find(({ element }) => under.includes(element))?.element;
+
+			if (event.detail === 0 || button === undefined) {
+				return;
+			}
+
+			if (presses !== undefined && button.closest(`[${DOCK}]`) !== null) {
+				presses.moved();
+			} else {
 				event.preventDefault();
 				event.stopImmediatePropagation();
 			}
@@ -96,10 +107,11 @@ export const holdOff = (moved: ReadonlyArray<Moved>): void => {
  */
 export const useMoving = (): (() => void) => {
 	const moved = useRef<(() => ReadonlyArray<Moved>) | undefined>(undefined);
+	const presses = use(PageMemoryContext)?.presses;
 
 	useLayoutEffect(() => {
 		if (moved.current !== undefined) {
-			holdOff(moved.current());
+			holdOff(moved.current(), presses);
 			moved.current = undefined;
 		}
 	});

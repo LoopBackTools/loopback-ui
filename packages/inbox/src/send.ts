@@ -3,10 +3,12 @@ import type { CODES, Reply, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Equal, Exit } from "effect";
 import type { Types } from "effect";
 import { createContext, use, useState, useSyncExternalStore } from "react";
-import { wordsOf } from "./asks.ts";
+import { isPermission, wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, WalledContext } from "./context.tsx";
 import type { Failure, Onward } from "./dock.tsx";
+import { PageMemoryContext } from "./memory.ts";
+import type { Held as PressHeld } from "./presses.ts";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
@@ -14,6 +16,29 @@ import type { Asked, PartKind, ToCome, Unshown, Waits } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
+
+/** What the dock says of an answer that hasn't gone, as something had only just come or moved (`Presses`). */
+const HELD: Record<PressHeld["why"], Failure> = {
+	new: { title: "Not sent yet. Something new came in. Press again to send.", quiet: true },
+	moved: { title: "Not sent yet. The page moved just then. Press again to send.", quiet: true },
+};
+
+/** What it says from this many in a row on: they press faster than any of them can go. */
+const TOO_FAST = 3;
+
+const WAIT: Failure = {
+	title: "Something new came in. Wait a moment, then press again.",
+	quiet: true,
+};
+
+/**
+ * Whether a reply is what the person wrote or picked, and no yes or no to what the agent sent: a word
+ * that comes into the thread meanwhile changes nothing about what they mean.
+ */
+const isTheirWords = (ask: KnownAsk, { outcome }: ReplyBody): boolean =>
+	outcome === "answered"
+		? !isPermission(ask)
+		: outcome === "changes_requested" || outcome === "follow_up" || outcome === "cant_do";
 
 /**
  * Why a reply didn't go through, in the person's terms. The agent changed the ask before it landed, or
@@ -303,12 +328,14 @@ export const useArrival = (ask: KnownAsk): Arrival | undefined => {
 export interface Sending {
 	readonly sending: string | null;
 	readonly error: Failure | null;
-	readonly send: (key: string, reply: ReplyBody) => Promise<boolean>;
+	/** `isAsked` is whether `may` has been asked of this press already: it counts as one. */
+	readonly send: (key: string, reply: ReplyBody, isAsked?: boolean) => Promise<boolean>;
 	readonly refuse: (title: string) => void;
 	/**
 	 * Whether a reply may go: one that says yes only once all of the ask has been on screen, and until
-	 * then the page goes to what hadn't, and the dock says so. `send` asks it of every reply; a dock that
-	 * has something to wait for first asks it as the move is pressed.
+	 * then the page goes to what hadn't, and the dock says so. None goes just after something new has come
+	 * (`Presses`). `send` asks it of every reply; a dock that has something to wait for first asks it as
+	 * the move is pressed.
 	 */
 	readonly may: (reply: ReplyBody) => boolean;
 }
@@ -331,7 +358,8 @@ export interface Sending {
  * the dock says that it had arrived, and not that the next one was refused.
  *
  * A reply that says yes (`saysYes`) goes only once all of the ask has been on screen (`Sight`). It is
- * asked here, of every reply there is, so no dock and no way of pressing goes around it.
+ * asked here, of every reply there is, so no dock and no way of pressing goes around it. So is whether
+ * something new has only just come, under a finger that was on its way to what stood there.
  *
  * While the workspace is walled (`Walled`) nothing is sent, and `send` resolves to `false` at once:
  * no agent could collect the reply. What the person drafted stays as it is.
@@ -347,6 +375,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const { askBack } = useMoves(ask);
 	const me = useMe();
 	const tell = use(TellAsk);
+	const presses = use(PageMemoryContext)?.presses;
 	const unanswered = shown?.unanswered;
 	// The thread as the page follows it may hold the reply before anything is sent again.
 	const arrival = arrivalIn(shown, ask, me);
@@ -354,6 +383,11 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
 	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
+
+	const isOver =
+		shown === null ||
+		(shown.about !== undefined && shown.about !== about) ||
+		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
 
 	const say = (failure: Failure, onward: Onward["to"]) =>
 		setShown({ ...kept, failure: { ...failure, at: performance.now() }, onward });
@@ -401,7 +435,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		}
 	};
 
-	const may = (reply: ReplyBody): boolean => {
+	/** Whether a yes goes, now that all of the ask has been on screen. */
+	const isSeen = (reply: ReplyBody): boolean => {
 		if (!saysYes(ask, reply)) {
 			return true;
 		}
@@ -410,6 +445,27 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		sayAsked(asked);
 
 		return asked === "yes";
+	};
+
+	const may = (reply: ReplyBody): boolean => {
+		const held = presses?.answers(isTheirWords(ask, reply)) ?? null;
+
+		if (held === null) {
+			return isSeen(reply);
+		}
+
+		const why = held.inARow < TOO_FAST ? HELD[held.why] : WAIT;
+
+		// Read out once, however often it's pressed.
+		if (isOver || shown.failure.title !== why.title) {
+			setShown({
+				...kept,
+				failure: { ...why, at: performance.now() },
+				...(about !== undefined && { about }),
+			});
+		}
+
+		return false;
 	};
 
 	const over = () => setShown(null);
@@ -449,8 +505,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		};
 	};
 
-	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
-		if (walled || !may(reply)) {
+	const send = async (key: string, reply: ReplyBody, isAsked = false): Promise<boolean> => {
+		if (walled || !(isAsked ? isSeen(reply) : may(reply))) {
 			return false;
 		}
 
@@ -498,11 +554,6 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		sight.forget();
 		setShown(refused);
 	};
-
-	const isOver =
-		shown === null ||
-		(shown.about !== undefined && shown.about !== about) ||
-		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
 
 	const said = isOver ? null : (arrival?.failure ?? withMore(shown.failure, toCome));
 

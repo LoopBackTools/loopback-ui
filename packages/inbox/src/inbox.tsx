@@ -2,7 +2,7 @@ import { Loader } from "@cloudflare/kumo";
 import { pausedUntil } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray, User, Users, WarningCircle } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { askKey, needsMe } from "./asks.ts";
 import {
@@ -54,6 +54,7 @@ import { useAskFor } from "./opened.ts";
 import type { Unfetched } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
 import { NoticeBanner } from "./notice.tsx";
+import { PageMemoryContext } from "./memory.ts";
 import { useMe, WhoamiFailed, WhoamiMark } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
@@ -234,6 +235,7 @@ export function Inbox({
 	// been in it (`entered`), as by writing a reply, it stays open where the window becomes a phone's, as
 	// when they zoom in to read what they write, and lets go as they go back to the list.
 	const client = useClient();
+	const presses = use(PageMemoryContext)?.presses;
 
 	const [shownByItself, setShownByItself] = useState<{
 		readonly client: InboxClient;
@@ -598,6 +600,9 @@ export function Inbox({
 
 		if (ask === null) {
 			setShownByItself(null);
+		} else {
+			// On a phone it opens where the list was, under the finger that picked it.
+			presses?.arrived("ask");
 		}
 
 		onSelect(ask);

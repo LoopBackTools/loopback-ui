@@ -100,6 +100,38 @@ const holdStill = (dock: Element) => {
 	setTimeout(() => dock.removeEventListener("click", letNone, true), MOMENT);
 };
 
+/**
+ * Has the yes stand where it did before `place`, what the dock says, grew from `was` pixels high, or came
+ * at all: in a low window the dock rests at the end of the ask, and what comes into it pushes the yes from
+ * under the finger that has just pressed it. The page goes along by as much. Where the dock stands at the
+ * window's foot, nothing is pushed.
+ */
+const keepYes = (dock: Element, place: HTMLElement, was: number | undefined) => {
+	const yes = yesIn(dock);
+
+	if (yes === null) {
+		return;
+	}
+
+	if (was === undefined) {
+		place.hidden = true;
+	} else {
+		place.style.height = `${was}px`;
+	}
+
+	const stood = yes.getBoundingClientRect().top;
+	place.hidden = false;
+	place.style.removeProperty("height");
+	let by = yes.getBoundingClientRect().top - stood;
+
+	// The innermost first: whichever has room for it goes.
+	for (const around of scrollersOver(yes).toReversed()) {
+		const from = around.scrollTop;
+		around.scrollTop += by;
+		by -= around.scrollTop - from;
+	}
+};
+
 /** How far from the edges of a narrow window the dock's line stands by itself, in pixels. */
 const NARROW_EDGE = 8;
 
@@ -144,6 +176,7 @@ const useInSight = (
 	const isAlone = useRef(false);
 	const leads = onward !== undefined;
 	const ends = useRef(() => {});
+	const high = useRef<number | undefined>(undefined);
 
 	useLayoutEffect(() => {
 		ends.current = onward?.isAll === true ? onward.over : () => {};
@@ -172,8 +205,11 @@ const useInSight = (
 
 		let moved = false;
 		// Where the line's place in the dock stood, which tells of the person's scroll where no press has
-		// taken the page anywhere.
+		// taken the page anywhere, and how long the page was: one that has got longer or shorter since, as
+		// by another line in the dock, has moved it by itself.
 		let stood = 0;
+		let long = 0;
+		const longNow = () => scrollersOver(place).at(-1)?.scrollHeight ?? 0;
 
 		const lower = () => {
 			line.removeAttribute("popover");
@@ -253,14 +289,23 @@ const useInSight = (
 			}
 
 			stood = place.getBoundingClientRect().top;
+			long = longNow();
 		};
 
 		const scrolled = () => {
-			moved ||= sight.isMoved() ?? Math.abs(place.getBoundingClientRect().top - stood) > 1;
+			moved ||=
+				sight.isMoved() ??
+				(longNow() === long && Math.abs(place.getBoundingClientRect().top - stood) > 1);
 			settle(false);
 		};
 
 		const resized = () => settle(true);
+
+		// With a way on in it the page has gone elsewhere for the press, and the yes isn't there.
+		if (!leads) {
+			keepYes(dock, place, high.current);
+			high.current = place.offsetHeight;
+		}
 
 		settle(true);
 		window.addEventListener("scroll", scrolled, { capture: true, passive: true });
@@ -698,6 +743,13 @@ export const useSendKey = (move: (() => void) | null, busy: boolean) => {
 		}
 
 		if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) {
+			return;
+		}
+
+		// Held down, it is one press: the next ask may have opened meanwhile.
+		if (event.repeat) {
+			event.preventDefault();
+
 			return;
 		}
 

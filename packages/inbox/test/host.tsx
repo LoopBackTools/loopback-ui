@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { InboxProvider, NavigationContext } from "../src/context.tsx";
 import type { InboxNavigation, SignInAgain } from "../src/context.tsx";
+import { MOVED_MS } from "../src/presses.ts";
 import { fakeRooms } from "./fake-room.ts";
 
 /**
@@ -74,6 +75,12 @@ export const stayPut: InboxNavigation = {
 	onSelect: () => {},
 	hrefFor: (ask) => `/asks/${ask.id}`,
 };
+
+/** Waits until an answer pressed goes again, after something new has come in (`Presses`). */
+export const untilItCounts = () =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, MOVED_MS + 50);
+	});
 
 /** Who reads the asks most tests show: person-1, their owner, as `stamped` stamps them for. */
 export const READER: Whoami = { space: "acme", actor: { id: "person-1" }, credential: "person" };

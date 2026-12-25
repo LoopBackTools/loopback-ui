@@ -285,11 +285,12 @@ const useWalled = (): Walled | undefined => {
  * `loopbackPlayground.wall("owner")` or `wall("member")` walls the workspaces' replies, as `?walled`
  * does, and `loopbackPlayground.lift()` lifts the wall, as the week resetting does.
  * `loopbackPlayground.edit("b-cbs", "New words.")` has the agent edit an update in place, in whichever
- * workspace holds it.
+ * workspace holds it, and `loopbackPlayground.change("x-table", (ask) => …)` changes any ask from elsewhere.
  */
 Object.assign(window, {
 	loopbackPlayground: {
 		raise: spaces[0]?.playground.raise,
+		change: spaces[0]?.playground.change,
 		wall: (who: Wall = "owner") => setWall(who),
 		lift: () => setWall(null),
 		edit: (id: string, body: string) => {

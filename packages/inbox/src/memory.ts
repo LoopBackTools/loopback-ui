@@ -1,4 +1,6 @@
 import { createContext, useEffect, useState } from "react";
+import { newPresses } from "./presses.ts";
+import type { Presses } from "./presses.ts";
 import type { Sighted } from "./sight.ts";
 
 /**
@@ -15,12 +17,13 @@ export interface Place {
  * every draft by its key (`draftKey`), written as storage writes it, those storage won't take
  * included, and what the person had open in an ask; where each ask was scrolled to as they left it,
  * and what of it had been on screen, by the ask's key. Going to another ask and coming back finds all
- * of it as it was.
+ * of it as it was. And when they last pressed an answer, as the next ask may open under their finger.
  */
 export interface PageMemory {
 	readonly drafts: Map<string, string>;
 	readonly places: Map<string, Place>;
 	readonly sights: Map<string, Sighted>;
+	readonly presses: Presses;
 }
 
 /** Every memory a mounted inbox holds now: what signing out lets go of, and a close sweeps. */
@@ -35,6 +38,7 @@ export const useHeldMemory = (): PageMemory => {
 		drafts: new Map(),
 		places: new Map(),
 		sights: new Map(),
+		presses: newPresses(),
 	}));
 
 	useEffect(() => {

@@ -490,6 +490,8 @@ export interface Playground {
 	readonly pause: (until: string | null) => void;
 	/** Has the agent edit an update in place, its words now `body`, as a live update's change as it is read. */
 	readonly edit: (id: string, body: string) => void;
+	/** Changes an ask from elsewhere, as its agent does, or somebody it is shared with. */
+	readonly change: (id: string, changed: (ask: Ask) => Ask) => void;
 }
 
 /**
@@ -825,6 +827,14 @@ export const playgroundClient = (
 		});
 	};
 
+	const change = (id: string, changed: (ask: Ask) => Ask) => {
+		const ask = [...asks.values()].find((each) => each.id === id);
+
+		if (ask !== undefined) {
+			put(changed(ask));
+		}
+	};
+
 	/** The workspace's groups, by id, made, renamed and filled as an owner would. */
 	const groups = new Map<string, Group>(listed.map((group) => [group.id, group]));
 	let made = 0;
@@ -1004,5 +1014,5 @@ export const playgroundClient = (
 		Effect.runSync(SubscriptionRef.set(state, inboxOf()));
 	};
 
-	return { client, raise, waiting, onChange, pause, edit };
+	return { client, raise, waiting, onChange, pause, edit, change };
 };

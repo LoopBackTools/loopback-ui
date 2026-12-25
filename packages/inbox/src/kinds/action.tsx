@@ -182,7 +182,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 	// Kept for the page while the action is at this turn, so going to another ask and back finds the
 	// dock still asking, and the agent's answer, or its next version, opens with Done.
 	const [cant, setCant] = usePageDraft(ask, "cant", keptYes, false);
-	const { sending, error, send } = useSend(ask, onReplied);
+	const { sending, error, send } = useSend(ask, onReplied, comment);
 	const busy = sending !== null;
 	// Someone it is shared with says Done or can't only where its audience lets them decide, and
 	// never dismisses it.

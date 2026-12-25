@@ -211,6 +211,10 @@ export function AskDetail({
 	const walled = useWallOver(ask);
 	// Drawn afresh for whoever comes next: what the view holds, an edit or words being typed, is one person's.
 	const readers = useReaders();
+	const presses = use(PageMemoryContext)?.presses;
+	const version = `${askKey(ask)}@${ask.kind === "unknown" ? "" : ask.version}`;
+
+	useLayoutEffect(() => presses?.shows(version, ask.updatedAt), [presses, version, ask.updatedAt]);
 
 	return (
 		<WalledContext value={walled}>

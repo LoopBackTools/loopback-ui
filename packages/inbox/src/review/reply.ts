@@ -201,7 +201,7 @@ export const useDraftedReply = <R extends NotedReply>(
 			}
 		}
 
-		const went = await send(key, bodyOf(reply));
+		const went = await send(key, bodyOf(reply), true);
 
 		if (went) {
 			draft.clear();
