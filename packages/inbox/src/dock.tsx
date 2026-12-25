@@ -1529,7 +1529,8 @@ function MovesDock({
 					className={
 						phone
 							? "flex flex-wrap gap-2"
-							: "flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
+							: // At the right on a line of its own too: a hint that comes or goes beside it moves no button.
+								"ml-auto flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
 					}
 				>
 					{children}

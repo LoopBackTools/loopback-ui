@@ -641,3 +641,17 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 		expect(await tab().evaluate(HEADED, Schema.String)).toBe("true, -1, none, 0");
 	});
 });
+
+describe("where the yes stands, as the dock says what it waits for", () => {
+	const HINT = `/\\S/.test([...document.querySelectorAll(".surface-dock p[id]")].map((each) => each.innerText).join(""))`;
+
+	it("is as far to the right with those words as without them", { timeout: 120_000 }, async () => {
+		await opened("x-table", 1280, 800);
+		await until(HINT);
+		const [waiting] = await yesAt();
+		await read();
+		await until(`!${HINT}`);
+		const [free] = await yesAt();
+		expect(waiting).toBe(free);
+	});
+});

@@ -126,6 +126,9 @@
   a word in the thread that goes for a yes or a no, not for what somebody has written. A press counts from
   when it began, so one held down for longer is still for what stood there then. That goes for a question's
   choice that is sent at once, too.
+- The buttons of a wide dock stay where they are as the line beside them comes or goes that says what an answer
+  still waits for. Where there was no room for it beside them, they went over to the left a second after an
+  ask had opened, and back once it had been read, so a press on Approve could land on the button beside it.
 - As the agent sends a new version, the focus stays where it was: on the same line, comment or button, or in
   the reply with the caret between the same letters. It fell to the top of the page before. From Approve, or
   any other button that answers, it goes to the dock around it, where Enter sends nothing and Tab leads to
