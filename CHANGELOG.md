@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.1] - 2026-12-25
+
+Built on the server line's 0.14.0.
 
 - An edit of a diagram that wasn't sent goes when you sign out.
 - Words typed into an ask while the page was still loading are kept, after any you had written there
