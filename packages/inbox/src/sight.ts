@@ -17,7 +17,7 @@ import { coveredIn } from "./diagram/covered.ts";
 import { canRead } from "./diagram/readable.ts";
 import { timeOf } from "./glass.ts";
 import { PageMemoryContext } from "./memory.ts";
-import { LONG_ENOUGH, isShowing, look, unseenOf } from "./on-screen.ts";
+import { LONG_ENOUGH, isBeyond, isShowing, look, unseenOf } from "./on-screen.ts";
 import type { Looked, Strip } from "./on-screen.ts";
 import { ASIDE } from "./review/anchor.ts";
 
@@ -306,9 +306,14 @@ export interface Sight {
 	readonly back: () => boolean;
 	/** What a yes waits for now: `null` where it would go. */
 	readonly waits: () => Waits | null;
+	/**
+	 * Whether some of what a yes waits for is out of sight, so that no moment longer on screen would be
+	 * enough. Not before that is known: the browser says what is on screen a frame after it is drawn.
+	 */
+	readonly outOfSight: () => boolean;
 	/** What is left of the drawing on its stage after what the last press went to. */
 	readonly toCome: () => ToCome;
-	/** Tells `tell` each time one of the two changes, until what it gives back is called. */
+	/** Tells `tell` each time one of the three changes, until what it gives back is called. */
 	readonly follow: (tell: () => void) => () => void;
 	/** Says which diagram's stage is drawn in place of the ask, or that none is any more. */
 	readonly onStage: (stage: Stage | null) => void;
@@ -355,6 +360,7 @@ const NOT_FOLLOWED: Sight = {
 	next: () => "loading",
 	back: () => false,
 	waits: () => "loading",
+	outOfSight: () => false,
 	toCome: () => NOTHING_TO_COME,
 	follow: () => () => {},
 	onStage: () => {},
@@ -501,10 +507,10 @@ type Next =
 	| { readonly shut: Shut }
 	| { readonly shut: null; readonly part: Piece; readonly field: Field; readonly unseen: Strip };
 
-/** When all of a part had been seen, or else the first of it that hasn't. */
+/** When all of a part had been seen, or else the first of it that hasn't, and whether some is out of sight. */
 type Looks =
 	| { readonly whole: number; readonly next: null }
-	| { readonly whole: null; readonly next: Next };
+	| { readonly whole: null; readonly next: Next; readonly beyond: boolean };
 
 /** Before a press has said how to tell the person of what it can't bring on screen, no one is told. */
 const untold = () => {};
@@ -1294,6 +1300,7 @@ export const watchSight = (
 	// When all of it had been seen: `null` while some hasn't.
 	let whole: number | null = null;
 	let waits: Waits | null = null;
+	let outOfSight = false;
 	// When there last was something else to wait for, or nothing more that a press could show.
 	let turned = Number.NEGATIVE_INFINITY;
 	// Until when no press says yes, as one has just gone back to it.
@@ -1310,11 +1317,15 @@ export const watchSight = (
 	// What the browser is asked to tell of, and what of it is on screen as it last told.
 	const asked = new Set<Element>();
 	const onScreen = new Set<Element>();
+	// What it has told of at all, on screen or not.
+	const toldOf = new WeakSet<Element>();
 	// What scrolls each part whose words run on past its own edge: they may be on screen where it isn't.
 	const runsOn = new WeakMap<Element, Element>();
 
 	const tells = new IntersectionObserver((entries) => {
 		for (const { target, isIntersecting } of entries) {
+			toldOf.add(target);
+
 			if (isIntersecting && asked.has(target)) {
 				onScreen.add(target);
 			} else {
@@ -1330,6 +1341,7 @@ export const watchSight = (
 				tells.unobserve(element);
 				asked.delete(element);
 				onScreen.delete(element);
+				toldOf.delete(element);
 			}
 		}
 
@@ -1370,6 +1382,15 @@ export const watchSight = (
 		const scroller = runsOn.get(element);
 
 		return onStage || onScreen.has(element) || (scroller !== undefined && onScreen.has(scroller));
+	};
+
+	/** Whether the browser has said that a part isn't on screen: more than that it hasn't said it is. */
+	const isToldOff = (part: Piece): boolean => {
+		const scroller = runsOn.get(part.element);
+
+		return (
+			!isTold(part) && toldOf.has(part.element) && (scroller === undefined || toldOf.has(scroller))
+		);
 	};
 
 	/** Keeps what a look at a part, or at a slice of one, has come to. */
@@ -1565,6 +1586,7 @@ export const watchSight = (
 
 		const fields = fieldsOf(part.key, width, wide);
 		let first: Next | null = null;
+		let beyond = false;
 		let last = 0;
 
 		for (const field of fields) {
@@ -1602,13 +1624,15 @@ export const watchSight = (
 
 			if (looked.whole === null) {
 				first ??= { shut: null, part, field, unseen: unseenOf(looked) ?? { from: 0, to: height } };
+				// What is on screen but covered, or too small to read, isn't out of sight.
+				beyond ||= !nothing && isBeyond(looked, inRoom);
 			} else {
 				last = Math.max(last, looked.whole);
 			}
 		}
 
 		if (first !== null) {
-			return { whole: null, next: first };
+			return { whole: null, next: first, beyond };
 		}
 
 		// Seen in slices, it has been seen, however wide its box is later.
@@ -1673,12 +1697,14 @@ export const watchSight = (
 		const before = stood;
 		stood = new Set();
 		let last = 0;
+		let beyond = false;
 		next = null;
 		let aimedAt: Next | null = null;
 
 		for (const part of drawn.parts) {
 			if (isShut(part)) {
 				next ??= { shut: part };
+				beyond = true;
 
 				if (part.views !== null) {
 					views.set(part.views, false);
@@ -1690,6 +1716,8 @@ export const watchSight = (
 			// What was all seen stays so, but a picture, which may have loaded since.
 			const known = part.picture ? null : (sighted.parts.get(part.key)?.whole ?? null);
 			const told = isTold(part);
+			const isSeen = (sighted.parts.get(part.key)?.whole ?? null) !== null;
+			beyond ||= !isSeen && !part.loading && isToldOff(part);
 
 			// Of what isn't on screen, only the first is measured, for a press to go to, and what one went to.
 			if (known === null && !told && !part.picture && next !== null && part.key !== aim) {
@@ -1713,6 +1741,7 @@ export const watchSight = (
 
 			last = Math.max(last, looked.whole ?? 0);
 			next ??= looked.next;
+			beyond ||= looked.whole === null && looked.beyond;
 
 			if (part.key === aim) {
 				aimedAt = looked.next;
@@ -1747,9 +1776,15 @@ export const watchSight = (
 
 		const waited = waits;
 		waits = waitsNow();
+		const wasOut = outOfSight;
+		// On the stage of a diagram opened from an ask, what is left of the ask is behind it.
+		outOfSight = waits !== null && !hidden && (waits === "Ask" || beyond);
 
 		if (waits !== waited) {
 			turned = now;
+		}
+
+		if (waits !== waited || outOfSight !== wasOut) {
 			tell();
 		}
 	};
@@ -2586,6 +2621,7 @@ export const watchSight = (
 			return true;
 		},
 		waits: () => waits,
+		outOfSight: () => outOfSight,
 		toCome: () => toCome,
 		onStage: (next) => {
 			// The one that was on its way is gone, and won't say any more that it is there.
@@ -2709,6 +2745,7 @@ export const useSight = (
 			next: (tell) => (watched.current ?? NOT_FOLLOWED).next(tell),
 			back: () => (watched.current ?? NOT_FOLLOWED).back(),
 			waits: () => watched.current?.waits() ?? null,
+			outOfSight: () => watched.current?.outOfSight() ?? false,
 			toCome: () => watched.current?.toCome() ?? NOTHING_TO_COME,
 			follow: (tell) => {
 				tells.add(tell);
@@ -2742,30 +2779,41 @@ export const useSight = (
 	);
 };
 
-/** How long a yes has waited before its button says so. What fits the screen has all been seen by then. */
+/**
+ * How long a yes has waited before its button says so where nothing it waits for is out of sight. What is
+ * on screen has been seen by then, so nothing flashes by.
+ */
 const SAYS_SO = 1000;
 
-/** What a yes to the ask around waits for, once it has waited long enough to say so: else `null`. */
+/**
+ * What a yes to the ask around waits for, where its button says so, else `null`: at once where some of it
+ * is out of sight, and from then on until all of it has been seen, so nothing comes and goes meanwhile.
+ */
 export const useWaits = (): Waits | null => {
 	const sight = use(SightContext);
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
-	const [long, setLong] = useState(false);
+	const isOut = useSyncExternalStore(sight.follow, sight.outOfSight, sight.outOfSight);
+	const [says, setSays] = useState(false);
 	const isWaiting = waits !== null;
+
+	if (isWaiting && isOut && !says) {
+		setSays(true);
+	}
 
 	useEffect(() => {
 		if (!isWaiting) {
 			return undefined;
 		}
 
-		const timer = setTimeout(() => setLong(true), SAYS_SO);
+		const timer = setTimeout(() => setSays(true), SAYS_SO);
 
 		return () => {
 			clearTimeout(timer);
-			setLong(false);
+			setSays(false);
 		};
 	}, [isWaiting]);
 
-	return long ? waits : null;
+	return says ? waits : null;
 };
 
 /**

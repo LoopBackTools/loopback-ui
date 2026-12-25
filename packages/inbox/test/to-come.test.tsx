@@ -34,6 +34,7 @@ vi.mock("../src/sight.ts", async (original) => {
 		onSaid: () => {},
 		isMoved: () => holds.isMoved,
 		waits: () => (holds.isAllSeen ? null : "Diagram"),
+		outOfSight: () => false,
 		toCome: () => holds.toCome,
 		follow: (tell) => {
 			holds.tells.add(tell);

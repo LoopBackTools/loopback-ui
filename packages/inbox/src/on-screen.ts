@@ -78,6 +78,10 @@ export const unseenOf = (looked: Looked): Strip | null =>
 		? (gapIn(looked.seen, looked.height) ?? { from: 0, to: looked.height })
 		: null;
 
+/** Whether some of a part that hasn't been seen isn't on screen now either, by `visible`, what of it is. */
+export const isBeyond = ({ seen, height }: Looked, visible: Strip | null): boolean =>
+	gapIn(visible === null ? seen : [...seen, visible], height) !== null;
+
 /**
  * Whether the first `line` pixels of what hasn't been seen are on screen, and only need to stay there:
  * then a press needn't go anywhere. What may be missing of them is less than any strip still unseen, so

@@ -1507,9 +1507,10 @@ describe("on a stage, a drawing that is larger than its room", () => {
 	});
 });
 
-describe("what a yes waits for", () => {
-	const FOLDED = `<section ${FOLD}="a.ts" data-at="0 20 100 20"><button type="button" ${FOLDS}="" aria-expanded="false" data-at="0 20 100 20">a.ts</button></section>`;
+/** A file folded shut, as a review has it. */
+const FOLDED = `<section ${FOLD}="a.ts" data-at="0 20 100 20"><button type="button" ${FOLDS}="" aria-expanded="false" data-at="0 20 100 20">a.ts</button></section>`;
 
+describe("what a yes waits for", () => {
 	it.each([
 		["words", '<p data-at="0 150 100 20">And push it.</p>', "Text"],
 		[
@@ -1557,12 +1558,103 @@ describe("what a yes waits for", () => {
 		);
 
 		await wait(3000);
-		expect([told, ask.waits()]).toEqual([1, "Text"]);
+		// That it waits, and then, as the browser has told, that some of it is out of sight.
+		expect([told, ask.waits()]).toEqual([2, "Text"]);
 		await scrollTo(100, 2000);
-		expect([told, ask.waits()]).toEqual([2, null]);
+		expect([told, ask.waits()]).toEqual([4, null]);
 		find("box").insertAdjacentHTML("beforeend", '<p data-at="0 -200 100 100">And more.</p>');
 		await wait(2000);
-		expect([told, ask.waits()]).toEqual([3, "Text"]);
+		expect([told, ask.waits()]).toEqual([6, "Text"]);
+	});
+});
+
+const within = (html: string) =>
+	`<div id="box" style="overflow-y:auto" data-at="0 0 100 100" data-room="100 200">${html}</div>`;
+
+/** What it says at each look of the first 400 ms, before anything has stood on screen long enough. */
+const saidFirst = async () => {
+	const said: Array<boolean> = [];
+
+	for (let looks = 0; looks < 4; looks += 1) {
+		await wait(100);
+		said.push(ask.outOfSight());
+	}
+
+	return said;
+};
+
+describe("whether some of what a yes waits for is out of sight", () => {
+	it.each([
+		[
+			"words further down",
+			within('<p data-at="0 0 100 20">Read.</p><p data-at="0 150 100 20">On.</p>'),
+		],
+		["the rest of a part that is on screen", within('<p data-at="0 60 100 90">And push it.</p>')],
+		["what a shut fold holds", FOLDED],
+	])("is known from the first look that the browser has told before: %s", async (_name, html) => {
+		await draw(html);
+		expect(await saidFirst()).toEqual([true, true, true, true]);
+	});
+
+	it.each([
+		[
+			"what is all on screen, and only has to stand there",
+			'<p data-at="0 0 100 20">All of it.</p>',
+		],
+		["what is still to come", `<div ${LOADING}="" data-at="0 20 100 20"></div>`],
+	])("is not said of %s", async (_name, html) => {
+		await draw(html);
+		expect(await saidFirst()).toEqual([false, false, false, false]);
+	});
+
+	it("isn't said before the browser has told what is on screen", async () => {
+		telling = false;
+		await draw(within('<p data-at="0 0 100 20">Read.</p><p data-at="0 150 100 20">On.</p>'));
+		expect(await saidFirst()).toEqual([false, false, false, false]);
+		telling = true;
+		await wait(100);
+		expect(ask.outOfSight()).toBe(true);
+	});
+
+	it("isn't said of a page that nobody can see", async () => {
+		const shown = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+		await draw(within('<p data-at="0 0 100 20">Read.</p><p data-at="0 150 100 20">On.</p>'));
+		expect(await saidFirst()).toEqual([false, false, false, false]);
+		shown.mockRestore();
+	});
+
+	it("is said of a stage's drawing past its room, and of the ask behind it", async () => {
+		await drawStaged('<p data-at="0 110 100 20">Release</p>');
+		await wait(100);
+		expect(ask.outOfSight()).toBe(true);
+		find("ask").querySelector("p")?.setAttribute("data-at", "0 10 100 20");
+		await wait(100);
+		expect(ask.outOfSight()).toBe(false);
+
+		ask.onStage({
+			room: () => ({ top: 0, right: 200, bottom: 100, left: 0 }),
+			fit: (there) => there(),
+			stay: () => false,
+			move: () => false,
+			back: () => {},
+		});
+
+		await wait(100);
+		expect([ask.waits(), ask.outOfSight()]).toEqual(["Ask", true]);
+	});
+
+	it("isn't said of a picture that was seen and has been scrolled away", async () => {
+		await draw(
+			within(
+				'<div data-at="0 0 100 40"><svg></svg></div><p data-at="0 120 100 80">And push it.</p>',
+			),
+		);
+		await wait(700);
+		expect(ask.outOfSight()).toBe(true);
+		await scrollTo(100, 100);
+		// The words only have to stand there now.
+		expect(ask.waits()).toBe("Text");
+		expect(ask.outOfSight()).toBe(false);
 	});
 });
 

@@ -13,6 +13,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { use, useState } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { KnownAsk } from "../src/asks.ts";
 import { AskDetail } from "../src/detail.tsx";
@@ -20,7 +21,17 @@ import { loadElk } from "../src/diagram/canvas/layout.ts";
 import { queued } from "../src/diagram/mermaid.ts";
 import { drawOnce } from "../src/review/diagram.tsx";
 import { MOVED_MS } from "../src/presses.ts";
-import { DOCK, FOLDS, LAID_OUT, LOADING, OURS, saysYes, SightContext } from "../src/sight.ts";
+import {
+	DOCK,
+	FOLDS,
+	LAID_OUT,
+	LOADING,
+	OURS,
+	saysYes,
+	SightContext,
+	useWaits,
+} from "../src/sight.ts";
+import type { Sight } from "../src/sight.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common, KINDS } from "./kinds.ts";
 import { watching } from "./watching.ts";
@@ -501,9 +512,8 @@ describe.each(YESES)("a yes to a %s", (_, yes, ask) => {
 
 	it("says on the dock that it waits, and for what, until the last of it has been seen", async () => {
 		await show(ask(LONG));
-		await wait(700);
-		expect(isHeld(yes)).toBe(false);
-		await wait(600);
+		// The browser has said by now what is on screen. That there is more is known, so it is said at once.
+		await wait(200);
 		expect(button(yes)).toHaveAccessibleDescription(MORE);
 		expect(screen.getByText(MORE)).toBeVisible();
 		expect(isHeld(yes)).toBe(true);
@@ -1258,6 +1268,73 @@ describe.each(HEARD_LATE)("a press by %s that a busy page hears of late", (_, pr
 		pressed(300);
 		await wait(0);
 		expect(posts).toHaveLength(1);
+	});
+});
+
+/** What a yes waits for, and whether some of that is out of sight. */
+interface Waiting {
+	readonly waits: "Text" | null;
+	readonly isOut: boolean;
+}
+
+/** What the button says over a sight that `now` is the state of, and a way to change that. */
+const saying = () => {
+	let now: Waiting = { waits: "Text", isOut: false };
+	const tells = new Set<() => void>();
+
+	function Around({ children }: { readonly children: ReactNode }) {
+		const around = use(SightContext);
+
+		const [sight] = useState<Sight>(() => ({
+			...around,
+			waits: () => now.waits,
+			outOfSight: () => now.isOut,
+			follow: (tell) => {
+				tells.add(tell);
+
+				return () => tells.delete(tell);
+			},
+		}));
+
+		return <SightContext value={sight}>{children}</SightContext>;
+	}
+
+	const { result } = renderHook(useWaits, { wrapper: Around });
+
+	const turn = (to: Partial<Waiting>) =>
+		act(() => {
+			now = { ...now, ...to };
+
+			for (const tell of tells) {
+				tell();
+			}
+		});
+
+	return { says: () => result.current, turn };
+};
+
+describe("when a yes that waits says so", () => {
+	it("is after a second where all it waits for is on screen", async () => {
+		const { says } = saying();
+		await wait(900);
+		expect(says()).toBeNull();
+		await wait(200);
+		expect(says()).toBe("Text");
+	});
+
+	it("is at once where some of it is out of sight, and from then on until all has been seen", () => {
+		const { says, turn } = saying();
+		expect(says()).toBeNull();
+		turn({ isOut: true });
+		expect(says()).toBe("Text");
+		// The person has scrolled to the last of it, which hasn't stood there long enough.
+		turn({ isOut: false });
+		expect(says()).toBe("Text");
+		turn({ waits: null });
+		expect(says()).toBeNull();
+		// Something new has come, and all of it is on screen.
+		turn({ waits: "Text" });
+		expect(says()).toBeNull();
 	});
 });
 

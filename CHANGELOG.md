@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- **A yes that would still wait says so at once where part of the ask is out of sight.** It looked ready for the
+  first second, though a press never sent it.
+
 ## [0.14.2] - 2026-12-25
 
 Built on the server line's 0.14.2.
