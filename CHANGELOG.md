@@ -41,6 +41,9 @@
   inbox afresh, and what it held stays on screen meanwhile. Where the sign-in is what was refused, it offers the
   reload that leads to signing in. Coming back to the page tries again without a press, at most once in ten
   seconds, whatever the refusal was, and the notice stays until the inbox is live again.
+- A name or a message's words opened for editing in the first second after a Gantt chart or a sequence
+  diagram was drawn no longer puts its source in the drawing's place. The field lies on the words it edits,
+  and the page took that for a drawing that can't be read.
 - A diagram with a very long label is drawn as soon as any other, the box as tall as its words need. A
   size or a place in the source that no one could have given a box is passed over: the box is as big as
   its words need, and stands where one without a place does.

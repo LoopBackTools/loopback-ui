@@ -155,6 +155,7 @@ export function Editor({
 
 	return (
 		<div
+			{...{ [OURS]: "", [LAID_OVER]: "" }}
 			role="group"
 			aria-label={`Edit ${label.toLowerCase()}`}
 			className="absolute z-[5] flex h-11 items-center gap-1 rounded-[10px] border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#26272deb) p-1.5 shadow-[0_8px_24px_#00000066]"

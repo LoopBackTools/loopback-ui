@@ -11,7 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
-import { OURS, LOADING } from "../../sight.ts";
+import { LAID_OVER, LOADING, OURS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { HELD } from "../canvas/edits.ts";
 import type { Insets } from "../canvas/view.tsx";
@@ -1760,6 +1760,7 @@ function NameField({
 
 	return (
 		<div
+			{...{ [OURS]: "", [LAID_OVER]: "" }}
 			className="absolute top-[calc(50%-16px)] left-2 z-30 flex h-8 items-center gap-1"
 			style={{ width: "max(calc(100% - 16px), 248px)" }}
 			onPointerDown={(event) => event.stopPropagation()}
