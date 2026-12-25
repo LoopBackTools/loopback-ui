@@ -2,6 +2,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import { make } from "@loopbacktools/client";
 import type { ReviewAsk, Whoami } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Effect } from "effect";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
@@ -275,4 +276,37 @@ describe("a diagram as it was last drawn, with an edit not sent yet", () => {
 		const seen = await shownUntil(() => rerender(of(ask, clientOf(BO, Effect.never))), drawn);
 		expect(seen).not.toContain("retries");
 	}, 60_000);
+});
+
+const box = () => screen.getByRole("textbox", { name: "Comment on the review" });
+const diagram = () => screen.getAllByRole("group", { name: /webhooks/ })[0];
+
+describe("an ask opened before Loopback has said who is reading", () => {
+	it("isn't drawn a second time once it does, so the box being typed in stays that one", async () => {
+		vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+
+		const ask = drawing("w-first");
+		const whoami = Promise.withResolvers<Whoami>();
+		const user = userEvent.setup();
+		render(
+			page().of(
+				ask,
+				clientOf(
+					ADA,
+					Effect.promise(async () => whoami.promise),
+				),
+			),
+		);
+		await waitFor(drawn, PARSED);
+
+		const before = { box: box(), diagram: diagram() };
+		await user.type(box(), "Warmer, please");
+		expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+
+		await act(async () => whoami.resolve(ADA));
+		await screen.findByRole("button", { name: /^Approve/ });
+		expect(box()).toBe(before.box);
+		expect(diagram()).toBe(before.diagram);
+		expect(document.activeElement).toBe(before.box);
+	}, 30_000);
 });
