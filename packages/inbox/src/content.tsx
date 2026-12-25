@@ -626,9 +626,16 @@ const FencesContext = createContext<{ readonly fences: Fences; readonly text: st
 	null,
 );
 
-/** A fence's source with its lines set flush: markdown takes the indent of what holds a fence off them. */
+/**
+ * A fence's source with its lines set flush, as markdown takes the indent of what holds a fence off
+ * them, and nothing empty at its end: of a fence that is never closed markdown drops the last lines
+ * where they are empty, and the contract keeps them.
+ */
 const flush = (source: string): string =>
-	source.replaceAll(/\r\n?/g, "\n").replaceAll(/^[ \t]+/gm, "");
+	source
+		.replaceAll(/\r\n?/g, "\n")
+		.replaceAll(/^[ \t]+/gm, "")
+		.trimEnd();
 
 /**
  * Which of `text`'s Mermaid fences, as the contract counts them (`mermaidFences`), `node` is drawn
@@ -639,9 +646,8 @@ const fenceNumber = (text: string, node: ExtraProps["node"]): number | undefined
 	const line = node?.position?.start.line;
 	const source = flush(fencedOf(node));
 
-	return mermaidFences(text).find(
-		(fence) => fence.start === line && flush(fence.source) === source,
-	)?.fence;
+	return mermaidFences(text).find((fence) => fence.start === line && flush(fence.source) === source)
+		?.fence;
 };
 
 /** What markdown gives the element a fenced block is drawn as. */

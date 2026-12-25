@@ -59,6 +59,24 @@ const quoting: ReviewAsk = {
 	},
 };
 
+/**
+ * The same plan as it comes where the agent stopped in the middle of its last diagram, the same one as
+ * its first: that one's fence is never closed, and `end` is what the plan ends with.
+ */
+const brokenOff = (end: string): ReviewAsk => ({
+	...plan,
+	id: "r-plan-broken-off",
+	prompt: {
+		...plan.prompt,
+		content: [
+			{
+				type: "markdown",
+				text: `# Move the worker\n\nNow:\n\n\`\`\`mermaid\n${FIRST}\n\`\`\`\n\nThen:\n\n\`\`\`mermaid\n${FIRST}${end}`,
+			},
+		],
+	},
+});
+
 /** A plan's blocks drawn through the layer, as the plan's kind draws them. */
 function Card({ ask, drawn }: { readonly ask: ReviewAsk; readonly drawn: BlockDrawn }) {
 	const notes = useCommenting(ask, { commenting: true, layout: PLAN_LAYOUT, closed: false });
@@ -162,4 +180,23 @@ it("puts no Edit on a diagram in a quote, and names the one after it by its own 
 	expect(within(quoted).queryByText(/Archive/)).toBeNull();
 	await user.click(within(own).getByRole("button", { name: "Edit" }));
 	expect(onEdit).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+it.each([
+	["no line break", ""],
+	["a line break", "\n"],
+	["two line breaks", "\n\n"],
+])("puts Edit on a last diagram that is never closed and ends with %s", async (_, end) => {
+	const user = userEvent.setup();
+	const onEdit = vi.fn<(fence: number) => void>();
+	show({ onEdit }, brokenOff(end));
+	const [, last] = await figures();
+
+	if (last === undefined) {
+		throw new Error("The plan's last diagram isn't drawn.");
+	}
+
+	expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
+	await user.click(within(last).getByRole("button", { name: "Edit" }));
+	expect(onEdit).toHaveBeenCalledExactlyOnceWith(2);
 });
