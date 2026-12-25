@@ -102,9 +102,11 @@ const momentsStore = () => {
  * The keyboard's "Comment on …", shown only while it has focus. Out of the flow until then, it is
  * pinned to its part's corner, or the page's where its part isn't positioned: placed where it fell,
  * below what the ask shows in view, it would reach past the ask's own scroller and let the page
- * scroll under the inbox.
+ * scroll under the inbox. It has a size only then too: at its full one, out of sight, a long name's
+ * would let a phone's page slide sideways.
  */
-const KEYBOARD = "sr-only top-0 left-0 focus:not-sr-only";
+const KEYBOARD =
+	"sr-only top-0 left-0 text-[14px] leading-5 font-medium text-kumo-subtle hover:text-kumo-default focus:not-sr-only focus:block focus:min-h-8 focus:w-fit focus:max-w-full focus:rounded-lg focus:px-1 focus:py-1.5 focus:text-left focus:wrap-anywhere";
 
 /** How long a note a pin was pressed for stays ringed in the card. */
 const RING_MS = 2000;
@@ -1185,7 +1187,7 @@ export const useCommenting = (
 						type="button"
 						{...{ [ASIDE]: "" }}
 						onClick={() => begin({ block: number })}
-						className={`${KEYBOARD} ${BLOCK_MOVE}`}
+						className={KEYBOARD}
 					>
 						Comment on {blockName(block, number)}
 					</button>
@@ -1230,7 +1232,7 @@ export const useCommenting = (
 						type="button"
 						{...{ [ASIDE]: "" }}
 						onClick={() => begin(whole)}
-						className={`${KEYBOARD} ${BLOCK_MOVE}`}
+						className={KEYBOARD}
 					>
 						Comment on {name}
 					</button>
@@ -1362,7 +1364,7 @@ export const useCommenting = (
 							type="button"
 							{...{ [ASIDE]: "" }}
 							onClick={() => begin({ block: number })}
-							className={`${KEYBOARD} ${BLOCK_MOVE}`}
+							className={KEYBOARD}
 						>
 							Comment on the diagram
 						</button>

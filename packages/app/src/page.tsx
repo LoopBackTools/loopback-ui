@@ -38,7 +38,7 @@ export function Page({
 	const body = (
 		<>
 			{title === undefined ? null : (
-				<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
+				<h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong wrap-anywhere md:text-[34px] md:leading-[42px] md:tracking-[-0.025em]">
 					{title}
 				</h1>
 			)}
@@ -107,7 +107,7 @@ export function Section({
 	readonly children?: ReactNode;
 }) {
 	const heading = (
-		<h2 className="text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default">
+		<h2 className="text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default wrap-anywhere">
 			{title}
 		</h2>
 	);
@@ -127,7 +127,7 @@ export function Section({
 			</div>
 		) : actionAt === "heading" ? (
 			<>
-				<div className="flex items-center justify-between gap-6">
+				<div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
 					{heading}
 					{action}
 				</div>
@@ -138,11 +138,11 @@ export function Section({
 			<div
 				className={`flex flex-wrap gap-x-6 gap-y-3 ${children === undefined ? "items-center" : "items-start"}`}
 			>
-				<div className="flex min-w-60 flex-1 flex-col gap-1">
+				<div className="flex min-w-[min(15rem,100%)] flex-1 flex-col gap-1">
 					{heading}
 					{said}
 				</div>
-				<div className="flex shrink-0">{action}</div>
+				<div className="flex max-w-full shrink-0">{action}</div>
 			</div>
 		);
 
@@ -150,7 +150,7 @@ export function Section({
 		<section
 			className={`flex flex-col gap-3.5 ${
 				danger
-					? "mt-4 rounded-xl border border-[color-mix(in_srgb,var(--color-kumo-danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-kumo-danger)_5%,transparent)] px-6 py-5"
+					? "mt-4 rounded-xl border border-[color-mix(in_srgb,var(--color-kumo-danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--color-kumo-danger)_5%,transparent)] px-6 py-5 max-[16rem]:px-3"
 					: "border-t border-kumo-hairline py-7"
 			}`}
 		>

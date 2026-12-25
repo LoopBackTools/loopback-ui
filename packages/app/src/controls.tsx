@@ -29,6 +29,10 @@ const WIDE = {
 	sm: "min-h-[38px] text-[15px] leading-[22px]",
 } as const;
 
+/** Any other button there: as wide as its words, on another line where they don't fit on one. */
+const NARROW =
+	"max-[16rem]:h-auto max-[16rem]:max-w-full max-[16rem]:px-3 max-[16rem]:py-2 max-[16rem]:text-center max-[16rem]:whitespace-normal";
+
 /** A quiet button needs less room beside its words than one with a fill or an edge. */
 const padding = (tone: ButtonTone, size: ActionSize): string =>
 	Match.value(size).pipe(
@@ -41,7 +45,7 @@ const actionClass = (tone: ButtonTone, size: ActionSize, wide: boolean, classNam
 	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
 		wide
 			? `${WIDE[size]} w-full py-1.5 text-center wrap-anywhere max-[16rem]:flex-col max-[16rem]:gap-1 max-[16rem]:px-2`
-			: `${SIZE[size]} whitespace-nowrap`
+			: `${SIZE[size]} whitespace-nowrap ${NARROW}`
 	} ${padding(tone, size)} ${buttonTone[tone]} ${className}`;
 
 interface ActionLook {

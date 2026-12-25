@@ -24,6 +24,23 @@ const PAGES = {
 	"a workspace's settings": { path: "/w/playground/settings", words: "Members" },
 	"the account page": { path: "/account", words: "Passkeys" },
 	"the groups": { path: "/w/sharing/groups", words: "Backend" },
+	"a question": {
+		path: "/w/playground/asks/q-postgres?owner=person-1",
+		words: "Which Postgres host",
+	},
+	"a permission": {
+		path: "/w/playground/asks/q-deploy-staging?owner=person-1",
+		words: "wrangler deploy --env staging",
+	},
+	"a review": {
+		path: "/w/playground/asks/r-webhooks?owner=person-1",
+		words: "Retry failed webhooks with backoff",
+	},
+	"a plan": { path: "/w/playground/asks/x-table?owner=person-1", words: "control planes" },
+	"a diagram": {
+		path: "/w/playground/asks/d-architecture?owner=person-1",
+		words: "proposed architecture",
+	},
 } as const;
 
 const Laid = Schema.Struct({
@@ -31,6 +48,8 @@ const Laid = Schema.Struct({
 	beyond: Schema.Array(Schema.String),
 	/** What cuts its own words off, with no ellipsis to say so. */
 	cut: Schema.Array(Schema.String),
+	/** What scrolls sideways though it is meant to scroll down, and by how much. */
+	slides: Schema.Array(Schema.String),
 	sideways: Schema.Number,
 });
 
@@ -42,12 +61,13 @@ const LOOK = `(() => {
 		const { width, height } = element.getBoundingClientRect();
 		return element instanceof HTMLElement && width > 1 && height > 1 && styleOf(element).visibility !== "hidden";
 	});
+	// Only what is meant to go sideways: code and tables. A page or a list that scrolls down can be
+	// dragged sideways too, once something in it is too wide, and what is past its edge is as lost there.
 	const scrolls = (element) => {
-		for (let around = element.parentElement; around !== null && around !== document.body; around = around.parentElement) {
-			if (["auto", "scroll"].includes(styleOf(around).overflowX) && around.scrollWidth > around.clientWidth) return true;
-		}
-		return false;
+		const around = element.closest("pre, .cm-scroller, :has(> table)");
+		return around !== null && around !== element && ["auto", "scroll"].includes(styleOf(around).overflowX);
 	};
+	const slides = seen.filter((element) => ["auto", "scroll"].includes(styleOf(element).overflowX) && element.scrollWidth > element.clientWidth + 1 && !element.matches("pre, .cm-scroller, :has(> table)"));
 	const beyond = seen.filter((element) => {
 		const { left, right } = element.getBoundingClientRect();
 		return (right > wide + 0.5 || left < -0.5) && !scrolls(element);
@@ -60,6 +80,7 @@ const LOOK = `(() => {
 	return {
 		beyond: beyond.map(named),
 		cut: cut.map(named),
+		slides: slides.map((element) => element.tagName.toLowerCase() + " by " + (element.scrollWidth - element.clientWidth)),
 		sideways: document.documentElement.scrollWidth - wide,
 	};
 })()`;
@@ -83,7 +104,7 @@ const open = async ({ path, words }: { readonly path: string; readonly words: st
 	// Vite readies the app on its first load, which can take some seconds.
 	for (let tries = 0; tries < 600; tries += 1) {
 		const isDrawn = await tab().evaluate(
-			`location.pathname === ${JSON.stringify(path)} && document.body.innerText.includes(${JSON.stringify(words)})`,
+			`location.href === ${JSON.stringify(url.href)} && document.body.innerText.includes(${JSON.stringify(words)})`,
 			Schema.Boolean,
 		);
 
@@ -126,7 +147,12 @@ describe.each(Object.entries(WINDOWS))("on %s", (_, window) => {
 			);
 			await open(where);
 
-			expect(await tab().evaluate(LOOK, Laid)).toEqual({ beyond: [], cut: [], sideways: 0 });
+			expect(await tab().evaluate(LOOK, Laid)).toEqual({
+				beyond: [],
+				cut: [],
+				slides: [],
+				sideways: 0,
+			});
 		},
 	);
 });
