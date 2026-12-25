@@ -25,6 +25,7 @@ import {
 	useWallOver,
 	WalledContext,
 } from "./context.tsx";
+import { restIn } from "./dock.tsx";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { editableDiagrams } from "./diagram/working.ts";
@@ -247,46 +248,95 @@ function KeptFailure({ children }: { readonly children: ReactNode }) {
 	return <FailureContext value={kept}>{children}</FailureContext>;
 }
 
-/** A box the person was writing in, as the next view can find its counterpart, and their caret. */
+/** What had the focus, as the next view can find its counterpart, and the caret where they were writing in it. */
 interface Held {
 	readonly tag: string;
-	readonly label: string;
+	readonly name: string;
+	/** Which of those by that name it was, and which of all with its tag. */
 	readonly nth: number;
-	readonly start: number | null;
-	readonly end: number | null;
+	readonly at: number;
+	readonly inDock: boolean;
+	/** Whether it is a button that answers the ask: one of the dock's, or a choice, which may send at once. */
+	readonly answers: boolean;
+	readonly caret: { readonly start: number | null; readonly end: number | null } | null;
 }
 
-/** What names a box: its label, else its placeholder. */
-const labelOf = (field: Element): string =>
-	field.getAttribute("aria-label") ?? field.getAttribute("placeholder") ?? "";
+const isBox = (element: Element | undefined): element is HTMLTextAreaElement | HTMLInputElement =>
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement;
 
-/** The boxes in `within` named as `held` was. */
-const boxesLike = (within: Element, tag: string, label: string): ReadonlyArray<Element> =>
-	[...within.querySelectorAll(tag)].filter((each) => labelOf(each) === label);
+/** What names something with the focus: its label, else a box's placeholder, or the words on anything else. */
+const nameOf = (element: Element): string =>
+	element.getAttribute("aria-label") ??
+	(isBox(element) ? (element.getAttribute("placeholder") ?? "") : wordsOf(element));
 
-/** The box with focus in `within`, as `Held`; `null` where focus is on anything else. */
-const holding = (within: Element | null): Held | "elsewhere" | null => {
+/** What is in `within` by `held`'s tag, in the dock where it was there, and out of it where not. */
+const alikeIn = (within: Element, tag: string, inDock: boolean): ReadonlyArray<Element> =>
+	[...within.querySelectorAll(tag)].filter(
+		(each) => (each.closest(".surface-dock") !== null) === inDock,
+	);
+
+/** What has the focus in `within`, as `Held`. */
+const holding = (within: Element | null): Held | null => {
 	const active = document.activeElement;
 
 	if (within === null || active === null || !within.contains(active)) {
 		return null;
 	}
 
-	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-	if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
-		return "elsewhere";
-	}
-
 	const tag = active.tagName.toLowerCase();
-	const label = labelOf(active);
+	const name = nameOf(active);
+	const inDock = active.closest(".surface-dock") !== null;
+	const alike = alikeIn(within, tag, inDock);
 
 	return {
 		tag,
-		label,
-		nth: boxesLike(within, tag, label).indexOf(active),
-		start: active.selectionStart,
-		end: active.selectionEnd,
+		name,
+		nth: alike.filter((each) => nameOf(each) === name).indexOf(active),
+		at: alike.indexOf(active),
+		inDock,
+		answers: !isBox(active) && (inDock || active.closest("[data-answer] button") !== null),
+		caret: isBox(active) ? { start: active.selectionStart, end: active.selectionEnd } : null,
 	};
+};
+
+/**
+ * Puts the focus on `held`'s counterpart in `within`, a box's caret where it was. Where there is none, it
+ * rests in the dock, or by what stands where it stood in the ask: on nothing that a key would press. From
+ * a button that answers it rests in the dock too, one Tab before the first: whoever hears the page has
+ * yet to be told what they would be answering now. Answers whether the person can go on writing in it.
+ */
+const holdAgain = (
+	within: Element,
+	{ tag, name, nth, at, inDock, answers, caret }: Held,
+): boolean => {
+	const alike = alikeIn(within, tag, inDock);
+	const named = alike.filter((each) => nameOf(each) === name);
+	const same = answers ? undefined : (named[nth] ?? named[0]);
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	if (same instanceof HTMLElement) {
+		same.focus({ preventScroll: true });
+
+		if (isBox(same) && caret !== null && caret.start !== null && caret.end !== null) {
+			same.setSelectionRange(caret.start, caret.end);
+		}
+
+		return isBox(same);
+	}
+
+	const beside =
+		inDock || answers
+			? within.querySelector(".surface-dock")
+			: alike[Math.min(at, alike.length - 1)]?.parentElement;
+
+	const near = beside ?? within.querySelector("article");
+
+	if (near !== null) {
+		restIn(near);
+	}
+
+	return false;
 };
 
 /** What a person reads by: the blocks of words a view is drawn in, of which the innermost count. */
@@ -493,11 +543,10 @@ function Leaving({ onLeave }: { readonly onLeave: () => void }) {
  * view; where the new view has no thread, as a closed ask's hasn't, the line the person was reading
  * stays where it was on screen: the block of words at or nearest the top of what scrolls the ask is
  * found again in the new view, by its words, and scrolled back to as far below that top as it was,
- * whatever the new view draws above it. Focus in a box moves to
- * the same box in the new view, its caret where it was, so what they go on typing goes on into it.
- * Focus on anything else, or in a box the new view hasn't, is taken by the turn: `FocusTaken` says so
- * until the person clicks or focuses something, so a key typed meanwhile, a digit above all, answers
- * nothing.
+ * whatever the new view draws above it. Focus moves to the same control in the new view, by its name
+ * (`holdAgain`), in a box its caret where it was, so what they go on typing goes on into it. On anything
+ * else the turn put it there, and not the person: `FocusTaken` says so until they click or focus
+ * something, so a digit typed meanwhile answers nothing. What the agent's turn brought is read out, once.
  *
  * What has been on screen of the ask is followed here too, around every kind of ask there is, for each
  * yes to ask before it goes (`Sight`).
@@ -506,6 +555,7 @@ function KeepsFocus({
 	askAt,
 	turn,
 	theirs,
+	news,
 	children,
 }: {
 	/** The ask's key, which its place is kept by for the page. */
@@ -513,12 +563,16 @@ function KeepsFocus({
 	readonly turn: string;
 	/** Whether the move is the person's, who may then say yes to it (`useSight`). */
 	readonly theirs: boolean;
+	/** What the turn brought, for a screen reader. */
+	readonly news: string;
 	readonly children: ReactNode;
 }) {
 	const boxRef = useRef<HTMLDivElement | null>(null);
-	const heldRef = useRef<Held | "elsewhere" | null>(null);
+	const heldRef = useRef<Held | null>(null);
 	const placeRef = useRef<{ readonly scroller: HTMLElement; readonly place: Place } | null>(null);
 	const takenRef = useRef(false);
+	// The turn the ask opened at: what that brought is on the page as they come.
+	const [opened] = useState(turn);
 	// The turn the view was last drawn for, to tell a new turn from a render of the same one.
 	const drawnRef = useRef(turn);
 	// The ask held at a place as it lays out (`settle`), while one is.
@@ -621,24 +675,10 @@ function KeepsFocus({
 			return;
 		}
 
-		if (held !== "elsewhere" && box.contains(document.activeElement)) {
-			return;
-		}
+		const isThere = box.contains(document.activeElement);
 
-		const field = held === "elsewhere" ? undefined : boxesLike(box, held.tag, held.label)[held.nth];
-
-		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
-		if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
-			takenRef.current = true;
-
-			return;
-		}
-
-		field.focus({ preventScroll: true });
-
-		if (held !== "elsewhere" && held.start !== null && held.end !== null) {
-			field.setSelectionRange(held.start, held.end);
-		}
+		// Set last: the focus put there isn't the person's.
+		takenRef.current = !(isThere ? held.caret !== null : holdAgain(box, held));
 	});
 	useEffect(() => {
 		const given = () => {
@@ -669,9 +709,55 @@ function KeepsFocus({
 					<Leaving key={turn} onLeave={note} />
 					{children}
 				</div>
+				<div aria-live="polite" className="sr-only">
+					{turn === opened ? null : <ReadOut key={turn} words={news} />}
+				</div>
 			</SightContext>
 		</FocusTaken>
 	);
+}
+
+/** The most of the agent's own words that are read out as they come: the whole of it is on the page. */
+const READ_OUT = 200;
+
+/** The beginning of `words`, on one line, ending at a word. */
+const beginningOf = (words: string): string => {
+	const line = words.replaceAll(/\s+/g, " ").trim();
+
+	return line.length <= READ_OUT ? line : `${line.slice(0, READ_OUT).replace(/\s\S*$/, "")}…`;
+};
+
+/** What the agent's last turn brought, for a screen reader: nothing where the turn was somebody's reply. */
+const newsOf = (ask: KnownAsk): string => {
+	const last = ask.thread.at(-1);
+
+	if (last?.author !== "agent" || ask.status === "closed") {
+		return "";
+	}
+
+	const said = beginningOf(last.message ?? "");
+
+	if (last.replaced === undefined) {
+		return said === "" ? "" : `The agent replied: ${said}`;
+	}
+
+	return said === "" ? "There's a new version." : `There's a new version. The agent says: ${said}`;
+};
+
+/** How long after a turn is drawn it is read out: a screen reader drops what comes as the focus moves. */
+const READ_AFTER = 500;
+
+/** Reads `words` out, once it has been on the page for a moment. */
+function ReadOut({ words }: { readonly words: string }) {
+	const [isSaid, setIsSaid] = useState(false);
+
+	useEffect(() => {
+		const timer = setTimeout(() => setIsSaid(true), READ_AFTER);
+
+		return () => clearTimeout(timer);
+	}, []);
+
+	return isSaid ? words : null;
 }
 
 /**
@@ -687,7 +773,12 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 	const turn = turnOf(ask);
 
 	return (
-		<KeepsFocus askAt={askKey(ask)} turn={turn} theirs={ask.status === "awaiting_human"}>
+		<KeepsFocus
+			askAt={askKey(ask)}
+			turn={turn}
+			theirs={ask.status === "awaiting_human"}
+			news={newsOf(ask)}
+		>
 			<ThreadRoom key={askKey(ask)} thread={ask}>
 				<WhoIsHere ask={ask}>
 					<Turn ask={ask} turn={turn} onReplied={onReplied} />

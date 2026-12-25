@@ -117,6 +117,11 @@
   room. Leaving a diagram's editor puts the focus back where it came from.
 - On a phone at a large text size, a plan's Rendered and Raw switch goes under the file's name and no
   longer covers it.
+- As the agent sends a new version, the focus stays where it was: on the same line, comment or button, or in
+  the reply with the caret between the same letters. It fell to the top of the page before. From Approve, or
+  any other button that answers, it goes to the dock around it, where Enter sends nothing and Tab leads to
+  the first button. A screen reader is told, once, that there's a new version or that the agent replied, with
+  the beginning of what the agent wrote.
 
 ## [0.14.1] - 2026-12-25
 

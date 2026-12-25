@@ -81,12 +81,12 @@ const yesIn = (dock: Element): HTMLElement | null => {
 	return isElement(yes) ? yes : null;
 };
 
-/** Keeps the focus in the dock as what had it goes: on nothing there, so no key presses anything. */
-const restIn = (dock: Element) => {
-	if (isElement(dock)) {
-		dock.tabIndex = -1;
-		dock.focus({ preventScroll: true });
-		dock.addEventListener("blur", () => dock.removeAttribute("tabindex"), { once: true });
+/** Keeps the focus in `around`, a dock or a part of the ask, as what had it goes: on nothing there, so no key presses anything. */
+export const restIn = (around: Element) => {
+	if (isElement(around)) {
+		around.tabIndex = -1;
+		around.focus({ preventScroll: true });
+		around.addEventListener("blur", () => around.removeAttribute("tabindex"), { once: true });
 	}
 };
 

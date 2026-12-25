@@ -730,6 +730,17 @@ const review: ReviewAsk = {
 	prompt: { title: "Drop the table", content: [{ type: "markdown", text: "Drop it." }] },
 };
 
+/** A plan with a file of its own, which has a switch besides its answers. */
+const plan: ReviewAsk = {
+	...review,
+	id: "p-table",
+	plan: true,
+	prompt: {
+		title: "Drop the table",
+		content: [{ type: "markdown", filename: "~/.claude/plans/table.md", text: "Drop it." }],
+	},
+};
+
 /** The agent's next version of `ask`. */
 const revised = <Kind extends QuestionAsk | ReviewAsk>(ask: Kind): Kind => ({
 	...ask,
@@ -801,5 +812,102 @@ describe("an answer pressed just as something new comes in", () => {
 		expect(alerts().join()).toContain(HELD);
 		await user.type(box, ", please");
 		expect(alerts().join()).not.toContain(HELD);
+	});
+});
+
+/** `ask` at its next version, with what the agent wrote along with it. */
+const turned = <Kind extends QuestionAsk | ReviewAsk>(ask: Kind, message?: string): Kind => ({
+	...revised(ask),
+	thread: [
+		{
+			author: "agent",
+			at: "2026-11-21T10:05:00.000Z",
+			replaced: { kind: ask.kind, version: 1, prompt: ask.prompt },
+			...(message !== undefined && { message }),
+		},
+	],
+});
+
+/** What a screen reader is told by itself. */
+const readOut = () =>
+	[...document.querySelectorAll("[aria-live=polite]")].map(({ textContent }) => textContent);
+
+describe("where the focus goes as the agent's turn draws the ask afresh", () => {
+	it.each([
+		["Approve", review],
+		["Ask back", review],
+		["Neon, on the Scale plan", first],
+	])("goes from %s to the dock, where no key sends anything", async (name, ask) => {
+		const user = userEvent.setup();
+		const { rerender } = render(pageOf(ask));
+		(await screen.findByRole("button", { name: new RegExp(name) })).focus();
+		rerender(pageOf(turned(ask)));
+		expect(document.activeElement).toHaveClass("surface-dock");
+		await untilItCounts();
+		await user.keyboard("{Enter} 1");
+		expect(posts).toEqual([]);
+		await user.tab();
+		expect(document.activeElement?.closest(".surface-dock")).not.toBeNull();
+	});
+
+	it("stays on any other control, by its name", async () => {
+		const { rerender } = render(pageOf(plan));
+		(await screen.findByRole("button", { name: "Raw" })).focus();
+		rerender(pageOf(turned(plan)));
+		expect(screen.getByRole("button", { name: "Raw" })).toHaveFocus();
+	});
+
+	it.each([
+		["a new version", turned(review), "There's a new version."],
+		[
+			"a new version with the agent's words",
+			turned(review, "I took the index out."),
+			"There's a new version. The agent says: I took the index out.",
+		],
+		["no more than a reply", withWord(review), "The agent replied: The backup is done."],
+		[
+			"the beginning of a long one",
+			turned(review, `${"word ".repeat(39)}breaks off here`),
+			`There's a new version. The agent says: ${"word ".repeat(39).trim()}…`,
+		],
+	])("reads out %s, once, a moment after", async (_, next, says) => {
+		const { rerender } = render(pageOf(review));
+		await screen.findByRole("button", { name: /^Approve/ });
+		rerender(pageOf(next));
+		expect(readOut()).not.toContain(says);
+		await waitFor(() => expect(readOut()).toContain(says), { timeout: 2000 });
+
+		const said = [...document.querySelectorAll("[aria-live=polite]")].find(
+			({ textContent }) => textContent === says,
+		)?.firstChild;
+
+		// The same ask, read again.
+		rerender(pageOf({ ...next }));
+		expect(said?.isConnected).toBe(true);
+	});
+
+	it("reads out nothing as an ask opens, nor as the person has replied", async () => {
+		const { rerender } = render(pageOf(turned(review, "I took the index out.")));
+		await screen.findByRole("button", { name: /^Approve/ });
+		await untilItCounts();
+		expect(readOut().join("")).toBe("");
+
+		const asked = turned(review, "I took the index out.");
+
+		rerender(
+			pageOf({
+				...asked,
+				thread: [
+					...asked.thread,
+					{
+						author: "human",
+						at: "2026-11-21T10:06:00.000Z",
+						reply: { outcome: "follow_up", question: "Why?" },
+					},
+				],
+			}),
+		);
+		await untilItCounts();
+		expect(readOut().join("")).toBe("");
 	});
 });

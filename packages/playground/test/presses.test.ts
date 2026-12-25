@@ -310,3 +310,104 @@ describe("the next ask that opens", () => {
 		expect(await heldOf("q-deploy-staging")).toBe("waits");
 	});
 });
+
+/** What has the focus: the dock itself, or a control by its name, with what is written in it. */
+const FOCUS = `(() => {
+	const at = document.activeElement;
+	if (at === document.body) return "the page";
+	if (at.classList.contains("surface-dock")) return "the dock";
+	const name = at.getAttribute("aria-label") ?? at.getAttribute("placeholder") ?? at.innerText.replace(/\\s+/g, " ").trim();
+	return at.selectionStart === undefined ? name : name + ": " + at.value + ", at " + at.selectionStart;
+})()`;
+
+/** What a screen reader has been told by itself. */
+const READ_OUT = `[...document.querySelectorAll("[aria-live=polite]")].map((each) => each.textContent).join("")`;
+
+/** Puts the focus on what `where` finds, and answers what then has it. */
+const focusOn = (where: string) => tab().evaluate(`(${where}.focus(), ${FOCUS})`, Schema.String);
+
+const key = async (name: "Enter" | "Tab", code: number) => {
+	const pressed = { key: name, code: name, windowsVirtualKeyCode: code };
+
+	await tab().send(
+		"Input.dispatchKeyEvent",
+		{ type: "keyDown", ...pressed, ...(name === "Enter" && { text: "\r" }) },
+		Schema.Unknown,
+	);
+	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...pressed }, Schema.Unknown);
+};
+
+/** The agent sends the ask `id` once more, with the same in it and a word along with it. */
+const sameAgain = (id: string) =>
+	tab().evaluate(
+		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
+			...ask,
+			version: ask.version + 1,
+			updatedAt: new Date().toISOString(),
+			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), message: "I took the index out.", replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
+		})), true)`,
+		Schema.Boolean,
+	);
+
+describe("the focus, as the agent's next version comes", () => {
+	it.each([100, 900, 3000])(
+		"goes from the yes to the dock, where ↵ sends nothing after %d ms",
+		{ timeout: 120_000 },
+		async (after) => {
+			await opened("x-table", 1280, 800);
+			await read();
+			expect(await focusOn(YES)).toMatch(/^Approve/);
+			await newVersion("x-table");
+			await pause(after);
+			expect(await tab().evaluate(FOCUS, Schema.String)).toBe("the dock");
+			await key("Enter", 13);
+			await pause(200);
+			expect(await heldOf("x-table")).toBe("waits");
+			// One Tab leads to the first button.
+			await key("Tab", 9);
+			expect(
+				await tab().evaluate(
+					`document.activeElement.matches(".surface-dock button, .surface-dock textarea")`,
+					Schema.Boolean,
+				),
+			).toBe(true);
+			await pause(700);
+			expect(await tab().evaluate(READ_OUT, Schema.String)).toContain("There's a new version.");
+		},
+	);
+
+	it.each([
+		["a line of a diff", "r-webhooks", `document.querySelector("article [data-line] button")`],
+		["a comment", "r-console-2", `document.querySelector("article button[aria-expanded]")`],
+	])("stays on %s", { timeout: 120_000 }, async (_, id, where) => {
+		await opened(id, 1280, 800);
+		const on = await focusOn(where);
+		await sameAgain(id);
+		await pause(900);
+		expect(await tab().evaluate(FOCUS, Schema.String)).toBe(on);
+		expect(on).not.toBe("the page");
+		expect(await tab().evaluate(READ_OUT, Schema.String)).toContain(
+			"There's a new version. The agent says: I took the index out.",
+		);
+	});
+
+	it(
+		"stays in the reply field, with the words and the caret where they were",
+		{ timeout: 120_000 },
+		async () => {
+			await opened("x-table", 1280, 800);
+			await focusOn(`document.querySelector(".surface-dock textarea")`);
+			await tab().send("Input.insertText", { text: "Why the backups" }, Schema.Unknown);
+
+			const on = await tab().evaluate(
+				`(document.activeElement.setSelectionRange(3, 3), ${FOCUS})`,
+				Schema.String,
+			);
+
+			await newVersion("x-table");
+			await pause(900);
+			expect(on).toContain("Why the backups, at 3");
+			expect(await tab().evaluate(FOCUS, Schema.String)).toBe(on);
+		},
+	);
+});
