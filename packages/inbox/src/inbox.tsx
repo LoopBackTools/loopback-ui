@@ -1,7 +1,7 @@
-import { Loader } from "@cloudflare/kumo";
+import { Banner, Loader } from "@cloudflare/kumo";
 import { pausedUntil } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
-import { CheckCircle, Tray, User, Users } from "@phosphor-icons/react";
+import { CheckCircle, Tray, User, Users, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { askKey, needsMe } from "./asks.ts";
@@ -418,8 +418,13 @@ export function Inbox({
 	useFollowAgainOnReturn();
 	const inList = !rail && (wide || listShown);
 
-	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, each in
-	// its lane as wide as the card, unless what is open takes them (`useNoticesTaken`).
+	// Over an ask that Loopback couldn't give again: it stays on screen as it last was.
+	const notAgain =
+		selected === undefined || failure === undefined ? null : <NotLoadedAgain why={failure} />;
+
+	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, and what
+	// is said of the ask itself, each in its lane as wide as the card, unless what is open takes them
+	// (`useNoticesTaken`).
 	const notices: ReadonlyArray<Notice> = [
 		...(banner === undefined || !wide ? [] : [{ key: "host", node: banner }]),
 		...(inList || !wide
@@ -429,6 +434,7 @@ export function Inbox({
 					{ key: "stopped", node: <StoppedBanner /> },
 					{ key: "whoami", node: <WhoamiFailed /> },
 				]),
+		...(wide && notAgain !== null ? [{ key: "again", node: notAgain }] : []),
 	];
 
 	const [noticesTaken, setNoticesTaken] = useState(0);
@@ -692,6 +698,7 @@ export function Inbox({
 													<UpdateBanner />
 													<StoppedBanner />
 													<WhoamiFailed />
+													{notAgain}
 												</div>
 											)}
 											{main !== undefined ? (
@@ -749,6 +756,19 @@ export function Inbox({
 				</RailContext>
 			</NavigationContext>
 		</WallsContext>
+	);
+}
+
+/** Says that an ask on screen couldn't be loaded again, and `why`: it is shown as it was before. */
+function NotLoadedAgain({ why }: { readonly why: string }) {
+	return (
+		<Banner
+			size="sm"
+			variant="error"
+			icon={<WarningCircle />}
+			title="This thread didn't load again"
+			description={`You see it as it was before. ${why}`}
+		/>
 	);
 }
 

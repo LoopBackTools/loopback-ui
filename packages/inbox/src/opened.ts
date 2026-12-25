@@ -27,7 +27,10 @@ export interface AskFor {
 	readonly missing: boolean;
 	/** Being fetched by its owner and id. */
 	readonly loading: boolean;
-	/** Why fetching it failed, where Loopback didn't answer that it has none. */
+	/**
+	 * Why fetching it failed, where Loopback didn't answer that it has none. Beside `ask`, that is the
+	 * copy last shown, which Loopback couldn't give again.
+	 */
 	readonly failure?: string;
 	/**
 	 * Takes an ask as Loopback answered with it, for while the inbox holds no copy of it: as a search
@@ -49,10 +52,10 @@ const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(
  * What Loopback told is let go once the feeds hold the ask again, a copy once they hear the ask
  * change after it, so nothing told outlives what they heard: should the ask leave them again, it is
  * fetched afresh. While it is fetched, the copy last shown stays on screen, so an ask that leaves the
- * lists doesn't blink out before Loopback says where it went; a fetch for an ask the person has
- * moved on from is called off. One the feeds held that Loopback then has none of for the person, as
- * when its owner stops sharing it, has left: `onLeft` moves them on from it. Only one the feeds never
- * held is `missing`.
+ * lists doesn't blink out before Loopback says where it went, and it stays where the fetch fails,
+ * with what the person is writing in it; a fetch for an ask they have moved on from is called off. One
+ * the feeds held that Loopback then has none of for the person, as when its owner stops sharing it,
+ * has left: `onLeft` moves them on from it. Only one the feeds never held is `missing`.
  */
 export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): AskFor => {
 	const key = ref === null ? null : askKey(ref);
@@ -100,7 +103,12 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 
 		const failure = Cause.squash(exit.cause);
 
-		if (!(failure instanceof ApiError && failure.status === 404)) {
+		// A thread that Loopback keeps and can't show now, as after it was taken back to an earlier
+		// release, isn't gone: its answer says why.
+		const isGone =
+			failure instanceof ApiError && failure.status === 404 && failure.code !== "ask.unavailable";
+
+		if (!isGone) {
 			setTold({
 				key: was,
 				failure: failure instanceof Error ? failure.message : "no reason given",
@@ -150,7 +158,11 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 
 	if (found !== undefined) {
 		asked.ask = found;
-	} else if (wanted && shown !== null && shown.key === key) {
+	} else if (
+		(wanted || (settled !== null && "failure" in settled)) &&
+		shown !== null &&
+		shown.key === key
+	) {
 		asked.ask = shown.ask;
 	}
 

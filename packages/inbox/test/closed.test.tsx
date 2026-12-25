@@ -320,6 +320,22 @@ const showInbox = (inbox: SubscriptionRef.SubscriptionRef<InboxState>, selected:
 		</Host>,
 	);
 
+/** How a server that was taken back answers for a thread that a later release wrote on. */
+const KEPT = {
+	code: "ask.unavailable",
+	message:
+		"This thread can't be shown right now: it holds something from a later release of Loopback. It is kept as it is, and comes back with that release.",
+};
+
+/** An inbox that holds `asks`, each still open. */
+const holding = (asks: ReadonlyArray<Ask>): InboxState => ({
+	status: "live",
+	open: asks,
+	recent: [],
+	heard: new Map(),
+	paused: new Map(),
+});
+
 /** No answer yet, until a test holds one. */
 const unanswered = (_response: Response) => {};
 
@@ -671,6 +687,63 @@ describe("an ask the inbox doesn't hold", () => {
 		expect(await screen.findByText("This thread didn't load")).toBeVisible();
 		expect(screen.getByText("The store didn't answer.")).toBeVisible();
 		expect(screen.queryByText("This thread is gone")).toBeNull();
+	});
+
+	it("never says that a thread is gone which Loopback keeps and can't show right now", async () => {
+		answers.set("GET /asks/q9", () => Response.json(KEPT, { status: 404 }));
+		showInbox(feed([]), "q9");
+		expect(await screen.findByText("This thread didn't load")).toBeVisible();
+		expect(screen.getByText(KEPT.message)).toBeVisible();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
+	});
+
+	it.each([
+		["a wide screen", () => {}],
+		["a phone", phone],
+	])("leaves such a thread open on %s, with what is being typed in it", async (_screen, setUp) => {
+		setUp();
+		const user = userEvent.setup();
+		const moved = vi.fn();
+
+		const asking: QuestionAsk = {
+			...answered,
+			status: "awaiting_human",
+			waiting: true,
+			thread: [],
+			prompt: { questions: [{ question: HOST_QUESTION }] },
+		};
+
+		answers.set("GET /asks/q9", () => Response.json(KEPT, { status: 404 }));
+		const inbox = Effect.runSync(SubscriptionRef.make(holding([asking])));
+
+		render(
+			<Host inbox={SubscriptionRef.changes(inbox)}>
+				<div style={{ height: 600 }}>
+					<Inbox
+						selected={{ id: "q9", owner: ME.id }}
+						onSelect={moved}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+					/>
+				</div>
+			</Host>,
+		);
+
+		const box = await screen.findByRole("textbox", { name: "Your answer" });
+		await user.type(box, "Neon, on the Sc");
+		// The server is taken back to a release that can't read the thread, so its feed goes on without it.
+		act(() => Effect.runSync(SubscriptionRef.set(inbox, holding([]))));
+		expect(await screen.findByText(new RegExp(KEPT.message))).toBeVisible();
+		expect(screen.queryByText("This thread is gone")).toBeNull();
+		expect(moved).not.toHaveBeenCalled();
+		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which Postgres host");
+		await user.keyboard("ale plan");
+		expect(box).toHaveValue("Neon, on the Scale plan");
+		expect(box).toBeVisible();
+
+		// The later release is back, and so is the thread, with nothing said over it any more.
+		act(() => Effect.runSync(SubscriptionRef.set(inbox, holding([asking]))));
+		await waitFor(() => expect(screen.queryByText(new RegExp(KEPT.message))).toBeNull());
+		expect(box).toHaveValue("Neon, on the Scale plan");
 	});
 
 	it("offers the way back to the list on a phone while an ask loads, is gone, or didn't load", async () => {
