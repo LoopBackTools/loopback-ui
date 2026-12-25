@@ -45,6 +45,10 @@
 - The zero-width non-joiner is no hidden character where a word is spelled with it, as Persian, Urdu and Hindi do,
   also where a plan writes it as `&zwnj;`. It was shown there as "U+200C", in the middle of the word. Everywhere
   else it still is.
+- The line that says why an edit of a Gantt chart wasn't made stands over the chart alone. In a narrow window it
+  lay on Undo and Redo as well.
+- The README says that diagrams are drawn for the dark theme only, and that a page which shows them sets
+  `data-mode="dark"`. It said that they follow the light theme too, where many of their words can't be read.
 
 ## [0.14.2] - 2026-12-25
 
@@ -56,8 +60,6 @@ Built on the server line's 0.14.2.
   card, and two buttons that don't fit side by side stand one under the other. They ran over each other, and
   the words past the card's edge. A long name to pick from breaks inside its box, and a menu in a row is never
   wider than the row.
-- The line that says why an edit of a Gantt chart wasn't made stands over the chart alone. In a narrow window it
-  lay on Undo and Redo as well.
 - **Undo right after a change on a diagram's drawing shows it undone.** A box that was moved, resized or deleted
   could stay as it was changed, though the source had it back.
 - **Edit on a plan's diagram opens that diagram** also where the plan has another one in a quote, or set far in.
