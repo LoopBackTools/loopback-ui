@@ -11,6 +11,7 @@ import {
 	DockButton,
 	DockField,
 	DockRow,
+	SplitButton,
 } from "../../../inbox/src/dock.tsx";
 import { Frame } from "../../../inbox/src/frame.tsx";
 import { dockAside } from "../../../inbox/src/review/commenting.tsx";
@@ -118,6 +119,65 @@ const discarding = (
 	</Frame>
 );
 
+/** What the dock says beside a yes that waits, with its way to a diagram's text. */
+const held = {
+	id: "held",
+	says: "There's more to see in the diagram.",
+	asText: { before: "You can also", show: nothing },
+};
+
+/** A review whose yes waits for what hasn't been seen: an eye stands in it in place of its check. */
+const waiting = (
+	<Frame
+		dock={
+			<Dock phone error={null} field={field} held={held}>
+				<DockButton
+					tone="primary"
+					held={held.id}
+					icon={<Check size={16} weight="bold" />}
+					onClick={nothing}
+				>
+					Approve
+				</DockButton>
+				<DockButton tone="secondary" onClick={nothing}>
+					Request changes
+				</DockButton>
+			</Dock>
+		}
+	>
+		<p>One diagram.</p>
+	</Frame>
+);
+
+/** A plan whose yes waits, in two halves with what comes after it. */
+const waitingPlan = (
+	<Frame
+		dock={
+			<Dock phone error={null} field={field} held={held}>
+				<SplitButton
+					label="Approve"
+					held={held.id}
+					icon={<Check size={16} weight="bold" />}
+					loading={false}
+					disabled={false}
+					onClick={nothing}
+					menu={[
+						{ value: "ask", label: "Ask before edits" },
+						{ value: "edits", label: "Accept edits" },
+					]}
+					value="ask"
+					onChange={nothing}
+				/>
+				<DockButton tone="secondary" onClick={nothing}>
+					Request changes
+				</DockButton>
+			</Dock>
+		}
+	>
+		<p>One diagram.</p>
+	</Frame>
+);
+
 /** A question that everyone sees: the bar at the top says so, beside its other buttons. */
 const shared = (
 	<AskDetail
@@ -141,6 +201,8 @@ const DRAWN: ReadonlyMap<string, () => ReactNode> = new Map([
 	["shared question", () => shared] as const,
 	["review with edits", () => edited] as const,
 	["update being let go", () => discarding] as const,
+	["review with more to see", () => waiting] as const,
+	["plan with more to see", () => waitingPlan] as const,
 ]);
 
 /** The boxes an element's words take, line by line, but for what is there for a screen reader alone. */

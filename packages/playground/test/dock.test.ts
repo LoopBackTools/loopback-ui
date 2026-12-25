@@ -38,6 +38,8 @@ const DOCKS = [
 	"shared question",
 	"review with edits",
 	"update being let go",
+	"review with more to see",
+	"plan with more to see",
 ];
 
 const Laid = Schema.Struct({
