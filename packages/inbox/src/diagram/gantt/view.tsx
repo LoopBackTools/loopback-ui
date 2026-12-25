@@ -1853,10 +1853,15 @@ export function GanttView({
 				aria-label="Chart edits"
 				className={
 					said.refused
-						? "pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[min(480px,90%)] -translate-x-1/2 rounded-lg bg-[#26272DEB] px-3 py-1.5 text-center text-[14px] leading-5 text-kumo-default ring-1 ring-[#FFFFFF1F]"
+						? "pointer-events-none absolute z-20 mx-auto w-fit max-w-[480px] rounded-lg bg-[#26272DEB] px-3 py-1.5 text-center text-[14px] leading-5 text-kumo-default ring-1 ring-[#FFFFFF1F]"
 						: "sr-only"
 				}
-				style={said.refused ? { bottom: insets.bottom + 8 } : undefined}
+				// Centred over the chart alone, so it lies on none of the tools: Undo is what one goes for next.
+				style={
+					said.refused
+						? { left: insets.left, right: insets.right, bottom: insets.bottom + 8 }
+						: undefined
+				}
 			>
 				{heard(said)}
 			</p>
