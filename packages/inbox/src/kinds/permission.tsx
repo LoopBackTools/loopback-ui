@@ -81,7 +81,7 @@ const LONG_TITLE = 80;
 const LONG =
 	"text-[19px] leading-[27px] font-semibold tracking-[-0.01em] text-kumo-strong md:text-[22px] md:leading-[31px]";
 
-/** A part's name over it, as DG8-0 labels Command, "Why, in Claude Code's words" and Other input. */
+/** A part's name over it, as DG8-0 labels Command, "Why, in the agent's words" and Other input. */
 const LABEL = "text-[15px] leading-[22px] font-semibold text-kumo-subtle";
 
 /**
@@ -144,7 +144,7 @@ function Part({
 }: {
 	readonly label: string;
 	readonly beside?: string;
-	/** Between the name and the part: 8, or 6 under "Why, in Claude Code's words". */
+	/** Between the name and the part: 8, or 6 under "Why, in the agent's words". */
 	readonly gap?: string;
 	readonly children: ReactNode;
 }) {
@@ -251,7 +251,7 @@ function TerminalToo() {
 
 /**
  * The tool call a permission prompt is about, whole, as the open prompt draws it and a closed one
- * keeps it: a command and why, in Claude Code's words (DG8-0); an edit as its diff, under the file it
+ * keeps it: a command and why, in the agent's words (DG8-0); an edit as its diff, under the file it
  * changes (DLN-0); a Write's file, every line of it; a fetch's URL; input that isn't a JSON object, as
  * it came; then every other field as a row ("Other input", or "Input" where nothing is drawn on its
  * own, as for a tool this page doesn't know). Everything wraps; nothing is cut. Each character that
@@ -313,7 +313,7 @@ export function ToolCall({
 				</Part>
 			)}
 			{why === undefined ? null : (
-				<Part label="Why, in Claude Code's words" gap="gap-1.5">
+				<Part label="Why, in the agent's words" gap="gap-1.5">
 					<p className="text-[16px] leading-[25px] whitespace-pre-wrap text-(--loopback-body,#d4d4d8) md:text-[17px] md:leading-7">
 						<Characters words={why} />
 					</p>

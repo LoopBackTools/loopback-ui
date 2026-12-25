@@ -127,7 +127,7 @@ const PLAN_APPROVAL = "Claude Code · plan approval";
 
 const PERMISSION = "Claude Code · permission prompts";
 
-/** On screen once DG8-0's, DQ0-0's and DV1-0's command has drawn: why, in Claude Code's words. */
+/** On screen once DG8-0's, DQ0-0's and DV1-0's command has drawn: why, in the agent's words. */
 const DEPLOY_READY = "Deploy billing-api to production with the webhook retries.";
 
 /** On screen once the plan boards' plan has drawn, rendered. */

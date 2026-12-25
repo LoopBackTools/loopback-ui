@@ -189,7 +189,7 @@ describe("a permission prompt", () => {
 		expect(isPermission(plain)).toBe(false);
 	});
 
-	it("shows the command and why, in Claude Code's words, then the other input as rows", () => {
+	it("shows the command and why, in the agent's words, then the other input as rows", () => {
 		show(deploy);
 		expect(
 			screen.getByRole("heading", { name: 'Run "wrangler deploy --env production"?' }),
@@ -199,7 +199,7 @@ describe("a permission prompt", () => {
 		);
 		expect(screen.getByText("Waiting for your answer")).toBeVisible();
 		expect(screen.getByText("wrangler deploy --env production")).toBeVisible();
-		expect(screen.getByText("Why, in Claude Code's words")).toBeVisible();
+		expect(screen.getByText("Why, in the agent's words")).toBeVisible();
 		expect(
 			screen.getByText("Deploy billing-api to production with the webhook retries."),
 		).toBeVisible();
@@ -450,7 +450,7 @@ describe("a call holding characters that draw nothing", () => {
 	});
 
 	it.each<[string, string, string, Readonly<Record<string, string>> | string]>([
-		["why", "Why, in Claude Code's words", "Bash", { command: "ls", description: COMMAND }],
+		["why", "Why, in the agent's words", "Bash", { command: "ls", description: COMMAND }],
 		["a Write's file", "Content", "Write", { file_path: `${CWD}/src/a.ts`, content: CODE }],
 		["a file's path", "File", "Write", { file_path: `${CWD}/src/\u202Ests.exe` }],
 		["a fetch's URL", "URL", "WebFetch", { url: "https://e.example/\u2067x" }],
@@ -535,7 +535,7 @@ describe("the agent's words for a call", () => {
 		expect(line?.closest("header")).toBe(heading.closest("header"));
 		expect(before(heading, line!)).toBe(true);
 		// The call's context keeps them whole, in their own part, as before.
-		expect(screen.getByText("Why, in Claude Code's words")).toBeVisible();
+		expect(screen.getByText("Why, in the agent's words")).toBeVisible();
 	});
 
 	it("are under the command in the list, marked as the agent's", () => {
