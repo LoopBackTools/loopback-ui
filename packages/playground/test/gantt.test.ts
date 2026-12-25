@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { join } from "node:path";
 import { Schema } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { createViteServer } from "vitest/node";
 import { openChrome, pause } from "../../inbox/test/chrome.ts";
 import type { Browser, Tab } from "../../inbox/test/chrome.ts";
@@ -24,6 +24,13 @@ const tab = (): Tab => {
 	return page;
 };
 
+const sized = (width: number, height: number) =>
+	tab().send(
+		"Emulation.setDeviceMetricsOverride",
+		{ width, height, deviceScaleFactor: 1, mobile: false },
+		Schema.Unknown,
+	);
+
 beforeAll(async () => {
 	server = await createViteServer({
 		root: join(import.meta.dirname, ".."),
@@ -39,11 +46,7 @@ beforeAll(async () => {
 
 	browser = await openChrome();
 	page = await browser.open();
-	await page.send(
-		"Emulation.setDeviceMetricsOverride",
-		{ width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
-		Schema.Unknown,
-	);
+	await sized(1280, 800);
 	await page.send("Page.navigate", { url: `${origin}test/browser/gantt.html` }, Schema.Unknown);
 
 	// Vite readies Mermaid, React and the styles for the page on its first load.
@@ -176,6 +179,77 @@ describe.each([
 		expect(now.inSight).toBe(true);
 	}, 60_000);
 });
+
+/**
+ * The chart, the line that says why an edit wasn't made, and whether that lies on a task's name that
+ * scrolls with the days, as it does where the window is too narrow to keep the names at its left.
+ */
+const REFUSED = `(() => {
+	const line = document.querySelector('[role=status][aria-label="Chart edits"]');
+	const { left, right, top, bottom } = line.getBoundingClientRect();
+	const range = document.createRange();
+
+	const words = document.createTreeWalker(document.querySelector("[role=figure]"), NodeFilter.SHOW_TEXT);
+	let lies = false;
+
+	while (words.nextNode() !== null) {
+		const { parentElement } = words.currentNode;
+
+		if (parentElement.closest("[data-task]") !== null && parentElement.closest(".sticky") === null) {
+			range.selectNodeContents(words.currentNode);
+
+			lies ||= [...range.getClientRects()].some(
+				(each) => each.left < right && each.right > left && each.top < bottom && each.bottom > top,
+			);
+		}
+	}
+
+	return {
+		tasks: document.querySelectorAll("[data-task]").length,
+		words: line.textContent,
+		shows: right - left > 10,
+		lies,
+	};
+})()`;
+
+const Refused = Schema.Struct({
+	tasks: Schema.Number,
+	words: Schema.String,
+	shows: Schema.Boolean,
+	lies: Schema.Boolean,
+});
+
+it("keeps the chart under the line that says why an edit wasn't made, and lets the line go", async () => {
+	onTestFinished(async () => {
+		await sized(1280, 800);
+	});
+
+	await sized(320, 700);
+	const first = "First :first, 2026-12-01, 9d";
+	const rest = Array.from({ length: 23 }, (_, at) => `Step ${at + 1} :after first, 9d`);
+	const words = "Starts after First";
+	await open([first, ...rest], "Step 1");
+	await press(RIGHT);
+
+	let now = await tab().evaluate(REFUSED, Refused);
+
+	for (let tries = 0; tries < 100 && !now.shows; tries += 1) {
+		await pause(20);
+		now = await tab().evaluate(REFUSED, Refused);
+	}
+
+	expect(now).toMatchObject({ tasks: 24, shows: true, lies: true });
+	expect(now.words).toContain(words);
+
+	await pause(1500);
+	expect(await tab().evaluate(REFUSED, Refused)).toMatchObject({ tasks: 24, shows: true });
+
+	await pause(6000);
+	now = await tab().evaluate(REFUSED, Refused);
+	expect(now).toMatchObject({ tasks: 24, shows: false });
+	// A screen reader still finds what it said.
+	expect(now.words).toContain(words);
+}, 60_000);
 
 it("keeps a sequence diagram as it is drawn while a message's words are edited in it", async () => {
 	const source = "sequenceDiagram\n  Webhooks->>Ledger: retried\n  Ledger-->>Webhooks: noted";

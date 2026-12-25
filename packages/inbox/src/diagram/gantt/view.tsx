@@ -22,7 +22,7 @@ import { newTaskId, patch } from "../patch.ts";
 import { NotePins, pinsOn } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
 import type { GanttEdit } from "../patch.ts";
-import { colorOf, UNKNOWN_WORDS, useWho } from "../presence.tsx";
+import { colorOf, NOTICE_MS, UNKNOWN_WORDS, useWho } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
 import type { Tool, Zoom } from "../rail.tsx";
@@ -610,6 +610,20 @@ export function GanttView({
 	const say = useCallback((words: string, refused = false) => {
 		setSaid({ words, refused });
 	}, []);
+
+	// Why an edit wasn't made lies on the chart, so it goes again, as every other line over a drawing does.
+	useEffect(() => {
+		if (!said.refused) {
+			return undefined;
+		}
+
+		const timer = setTimeout(
+			() => setSaid((was) => (was === said ? { ...was, refused: false } : was)),
+			NOTICE_MS,
+		);
+
+		return () => clearTimeout(timer);
+	}, [said]);
 
 	/**
 	 * An edit, made on the working source as it is now, read first where the chart drawn is behind
@@ -1676,6 +1690,7 @@ export function GanttView({
 				</div>
 			</div>
 			<p
+				{...{ [OURS]: "" }}
 				role="status"
 				aria-label="Chart edits"
 				className={

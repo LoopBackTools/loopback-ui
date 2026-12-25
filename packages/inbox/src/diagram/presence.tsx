@@ -784,7 +784,7 @@ export function PresenceStage({
 // ---------------------------------------------------------------------------------------------
 
 /** How long a notice stays in view; it is said once, as it comes. */
-const NOTICE_MS = 6000;
+export const NOTICE_MS = 6000;
 
 /** What the notice line shows and the live region says. */
 export interface Notices {

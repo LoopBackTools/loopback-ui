@@ -1,7 +1,7 @@
 import { Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
-import { LOADING } from "../../sight.ts";
+import { LOADING, OURS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import type { Insets } from "../canvas/view.tsx";
 import { editFailed } from "../failed.ts";
@@ -11,7 +11,7 @@ import { newId, patch } from "../patch.ts";
 import { NotePins, pinsOn } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
 import type { Patched, SequenceEdit } from "../patch.ts";
-import { colorOf, useWho } from "../presence.tsx";
+import { colorOf, NOTICE_MS, useWho } from "../presence.tsx";
 import type { Tool } from "../rail.tsx";
 import { statementMap, statementsOf } from "../statements.ts";
 import type { Part, StatementMap } from "../statements.ts";
@@ -651,7 +651,7 @@ export function Sequence({
 			return undefined;
 		}
 
-		const timer = setTimeout(() => setSaid((was) => (was === said ? null : was)), 6000);
+		const timer = setTimeout(() => setSaid((was) => (was === said ? null : was)), NOTICE_MS);
 
 		return () => clearTimeout(timer);
 	}, [said]);
@@ -1816,6 +1816,7 @@ export function Sequence({
 			</p>
 			{said?.refused === true ? (
 				<div
+					{...{ [OURS]: "" }}
 					aria-hidden
 					className="pointer-events-none absolute z-20 flex justify-center px-3"
 					style={{ left: insets.left, right: insets.right, bottom: insets.bottom }}

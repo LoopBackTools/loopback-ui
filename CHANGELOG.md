@@ -47,6 +47,11 @@
 - A name or a message's words opened for editing in the first second after a Gantt chart or a sequence
   diagram was drawn no longer puts its source in the drawing's place. The field lies on the words it edits,
   and the page took that for a drawing that can't be read.
+- The line over a Gantt chart that says why a change wasn't made goes again after six seconds, as it does over
+  the other diagrams. It stayed until the next change. In a narrow window, or one zoomed far in, it lay on the
+  names of the tasks at the foot of the chart, and the dock took them for covered words that hold the yes
+  back. In the first second after the chart was drawn it could put the source in the chart's place, and so
+  could the same line over a sequence diagram.
 - A diagram with a very long label is drawn as soon as any other, the box as tall as its words need. A
   size or a place in the source that no one could have given a box is passed over: the box is as big as
   its words need, and stands where one without a place does.
