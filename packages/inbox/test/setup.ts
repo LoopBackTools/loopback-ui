@@ -50,6 +50,8 @@ vi.mock("../src/sight.ts", async (original) => {
 		...real,
 		SightContext: createContext(seen),
 		useSight: () => seen,
+		// It reads the module's own context, not the one above, and would say after a second that a yes waits.
+		useWaits: () => null,
 	};
 });
 
