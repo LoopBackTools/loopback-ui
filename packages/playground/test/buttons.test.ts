@@ -129,6 +129,8 @@ const Choices = Schema.Struct({
 	beyond: Schema.Array(Schema.String),
 	/** Whether the two buttons cover each other anywhere. */
 	overlap: Schema.Boolean,
+	/** Buttons whose words stand past their own edges. */
+	spilt: Schema.Array(Schema.String),
 	/** How tall each stands. */
 	heights: Schema.Array(Schema.Number),
 	sideways: Schema.Number,
@@ -150,6 +152,12 @@ const CHOICES = `(() => {
 			.filter((part) => [...wordsOf(part), part.getBoundingClientRect()].some((each) => each.left < left + parseFloat(paddingLeft) - 1 || each.right > right - parseFloat(paddingRight) + 1))
 			.map((part) => part.textContent),
 		overlap: one.right > other.left + 0.5 && one.left < other.right - 0.5 && one.bottom > other.top + 0.5 && one.top < other.bottom - 0.5,
+		spilt: buttons
+			.filter((button) => {
+				const own = button.getBoundingClientRect();
+				return wordsOf(button).some((each) => each.left < own.left - 0.5 || each.right > own.right + 0.5 || each.top < own.top - 0.5 || each.bottom > own.bottom + 0.5);
+			})
+			.map((button) => button.textContent),
 		heights: [one.height, other.height],
 		sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
 	};
@@ -161,12 +169,11 @@ it.each([1280, 390, 320, 195])(
 		await open("#choices", 2);
 		await sized(width);
 
-		expect(await tab().evaluate(CHOICES, Choices)).toEqual({
-			beyond: [],
-			overlap: false,
-			heights: [48, 48],
-			sideways: 0,
-		});
+		const { heights, ...laid } = await tab().evaluate(CHOICES, Choices);
+
+		expect(laid).toEqual({ beyond: [], overlap: false, spilt: [], sideways: 0 });
+		// Each on one line, but where a phone is so narrow that a button grows with its words.
+		expect(heights.filter((height) => (width < 256 ? height < 40 : height !== 48))).toEqual([]);
 	},
 	90_000,
 );
