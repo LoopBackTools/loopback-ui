@@ -29,7 +29,7 @@ catalog:
   # dependencies name it. The inbox and the app take it as a peer by a caret range on its minor line
   # (`^0.11.0` for 0.11.0), so any client of that line serves them, and a server patch on it needs no
   # release of theirs.
-  "@loopbacktools/client": 0.13.0
+  "@loopbacktools/client": 0.14.0
 
   # toolchain
   typescript: 7.1.0-beta
