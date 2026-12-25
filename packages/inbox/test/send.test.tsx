@@ -325,6 +325,56 @@ const askedBack: Entry = {
 	at: first.updatedAt,
 };
 
+/** The ask as it is drawn now: afresh, as its thread closes. */
+const main = () => within(screen.getByRole("article"));
+
+const answered = (host: string, more: Partial<Extract<ReplyBody, { outcome: "answered" }>> = {}) =>
+	({
+		outcome: "answered",
+		version: 1,
+		answers: [{ question: "Host", selected: [host] }],
+		...more,
+	}) satisfies ReplyBody;
+
+const own = (text: string) => answered("", { answers: [{ question: "Host", selected: [], text }] });
+
+const both = (host: string, region: string) =>
+	answered("", {
+		answers: [
+			{ question: "Host", selected: [host] },
+			{ question: "Region", selected: [region] },
+		],
+	});
+
+const LONG = "Neither: we run our own in Frankfurt, and it stays there until spring";
+
+/** What the page says of `sent`, none of it answered, once the thread holds `reply`, given by `by`. */
+const says = (
+	sent: ReadonlyArray<ReplyBody>,
+	reply: ReplyBody,
+	by: Actor | null = READER.actor,
+) => {
+	const entry: Entry = { author: "human", reply, at: first.updatedAt, ...(by && { by }) };
+	const shown = { failure: { title: "Lost" }, unanswered: { from: 0, tries: sent } };
+
+	const { result } = renderHook(() => useArrival({ ...first, thread: [entry] }), {
+		wrapper: ({ children }) => (
+			<Host reader={READER}>
+				<FailureContext value={[shown, () => {}]}>{children}</FailureContext>
+			</Host>
+		),
+	});
+
+	if (result.current === undefined) {
+		return undefined;
+	}
+
+	const { failure, unsent } = result.current;
+	const line = [failure.title, failure.rest].filter(hasWords).join(" ");
+
+	return unsent === undefined ? line : [line, unsent];
+};
+
 describe("a reply whose answer was lost", () => {
 	beforeEach(() => {
 		advanced = [];
@@ -388,8 +438,6 @@ describe("a reply whose answer was lost", () => {
 		await screen.findByRole("textbox", { name: "Your answer" });
 		await answerFirst(user);
 		await screen.findByRole("alert");
-		// The view is drawn afresh as the thread closes.
-		const main = () => within(screen.getByRole("article"));
 		expect(main().getByText("Waiting for your answer")).toBeVisible();
 
 		const box = screen.getByRole("textbox", { name: "Your answer" });
@@ -419,57 +467,6 @@ describe("a reply whose answer was lost", () => {
 	});
 
 	describe("is held against what was sent", () => {
-		const answered = (
-			host: string,
-			more: Partial<Extract<ReplyBody, { outcome: "answered" }>> = {},
-		) =>
-			({
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "Host", selected: [host] }],
-				...more,
-			}) satisfies ReplyBody;
-
-		const own = (text: string) =>
-			answered("", { answers: [{ question: "Host", selected: [], text }] });
-
-		const both = (host: string, region: string) =>
-			answered("", {
-				answers: [
-					{ question: "Host", selected: [host] },
-					{ question: "Region", selected: [region] },
-				],
-			});
-
-		const LONG = "Neither: we run our own in Frankfurt, and it stays there until spring";
-
-		/** What the page says of `sent`, none of it answered, once the thread holds `reply`, given by `by`. */
-		const says = (
-			sent: ReadonlyArray<ReplyBody>,
-			reply: ReplyBody,
-			by: Actor | null = READER.actor,
-		) => {
-			const entry: Entry = { author: "human", reply, at: first.updatedAt, ...(by && { by }) };
-			const shown = { failure: { title: "Lost" }, unanswered: { from: 0, tries: sent } };
-
-			const { result } = renderHook(() => useArrival({ ...first, thread: [entry] }), {
-				wrapper: ({ children }) => (
-					<Host reader={READER}>
-						<FailureContext value={[shown, () => {}]}>{children}</FailureContext>
-					</Host>
-				),
-			});
-
-			if (result.current === undefined) {
-				return undefined;
-			}
-
-			const { failure, unsent } = result.current;
-			const line = [failure.title, failure.rest].filter(hasWords).join(" ");
-
-			return unsent === undefined ? line : [line, unsent];
-		};
-
 		it.each([
 			[
 				"just what was sent last",
