@@ -606,9 +606,10 @@ const lineShown = (line: number) => `((field) => {
 	return isThere(top + 2) && isThere(top + parseFloat(look.lineHeight) - 2);
 })(document.activeElement)`;
 
-describe("eight lines written, zoomed in and out", () => {
+describe("eight lines written, zoomed in and out, and written on", () => {
 	it.each([
 		["a reply", ask("q-postgres"), [], "Your answer"],
+		["a reason", ask("q-deploy-staging"), [], "Reason"],
 		["a comment on a line", ask("r-webhooks"), ["Side", "Added line 17"], "Comment"],
 		["a comment on a diagram", ask("d-architecture"), ["Comment on the diagram"], "Comment"],
 	] as const)(
@@ -641,14 +642,16 @@ describe("eight lines written, zoomed in and out", () => {
 
 				for (const [step, width, height] of ZOOMED) {
 					await size(width, height);
-					expect({
-						line,
-						step,
-						shown: await tab().evaluate(lineShown(line), Schema.Boolean),
-					}).toEqual({
+					const shown = await tab().evaluate(lineShown(line), Schema.Boolean);
+					// The field is measured anew with each key, and grows with what is written.
+					await tab().send("Input.insertText", { text: "x" }, Schema.Unknown);
+					await pause(200);
+					const written = await tab().evaluate(lineShown(line), Schema.Boolean);
+					expect({ line, step, shown, written }).toEqual({
 						line,
 						step,
 						shown: true,
+						written: true,
 					});
 				}
 			}

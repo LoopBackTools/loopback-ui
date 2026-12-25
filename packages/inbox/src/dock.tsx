@@ -1226,8 +1226,16 @@ export function SeeOnlyLine({ owner }: { readonly owner: string }) {
 
 /** Fits a box to what is written in it, up to `max` pixels; beyond that it scrolls. */
 export const fit = (box: HTMLTextAreaElement, max: number) => {
+	// While it is measured the page is shorter, and what scrolls it may be cut back from where it stood.
+	const places = scrollersOver(box).map((scroller) => [scroller, scroller.scrollTop] as const);
 	box.style.height = "auto";
 	box.style.height = `${Math.min(box.scrollHeight + box.offsetHeight - box.clientHeight, max)}px`;
+
+	for (const [scroller, top] of places) {
+		if (scroller.scrollTop !== top) {
+			scroller.scrollTop = top;
+		}
+	}
 };
 
 /**
