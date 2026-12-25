@@ -362,7 +362,7 @@ function EditsCount({
 	return (
 		<span
 			data-edits=""
-			className="inline-flex min-h-8 shrink-0 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] whitespace-nowrap text-(--loopback-body,var(--text-color-kumo-default))"
+			className="inline-flex min-h-8 shrink-0 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] whitespace-nowrap max-[10rem]:shrink max-[10rem]:whitespace-normal max-[10rem]:px-1 text-(--loopback-body,var(--text-color-kumo-default))"
 		>
 			<PencilSimple aria-hidden size={16} className="shrink-0" />
 			<span className={short}>

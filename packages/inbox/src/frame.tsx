@@ -159,7 +159,7 @@ export function Frame({
 				<div
 					ref={docked}
 					{...{ [DOCK]: "" }}
-					className={`${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] short:static short:pt-2`}
+					className={`${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`}
 				>
 					{dock}
 				</div>

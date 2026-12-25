@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- On a phone zoomed to 200% or 400% each move of an ask's dock can be read and pressed whole. "Request
+  changes" stuck out on the right, and at 400% so did most of the others. Their words wrap there, and the
+  two halves of Send with its choice stand one over the other.
 - **An inbox that has stopped says so.** Once a refusal that no wait would change ends what it hears, as when
   somebody is taken out of the workspace, the page kept its last state as if news could still come. It now says
   "This page has stopped updating", with why, in the list, on its rail and in a phone's bar. Try again follows the

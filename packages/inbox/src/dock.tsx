@@ -404,6 +404,15 @@ export const useSendKey = (move: (() => void) | null, busy: boolean) => {
 const PhoneContext = createContext(false);
 
 /**
+ * How a phone's moves give way in a window narrower than any phone's, as one zoomed to 200% is (195
+ * pixels of the page's for a phone 390 wide): their words wrap, where on any phone a move stays one
+ * line. Zoomed to 400%, they go without their icons and most of their padding too, and a word longer
+ * than the dock breaks, so no move ever runs past the dock's edge.
+ */
+const NARROW =
+	"max-[16rem]:shrink max-[16rem]:py-1.5 max-[16rem]:text-center max-[16rem]:leading-5 max-[16rem]:wrap-break-word max-[16rem]:whitespace-normal max-[10rem]:px-1";
+
+/**
  * One of the dock's moves: the main one filled, the others outlined, dismissing plain, and
  * discarding what the person wrote in red. Every dock, on any screen, draws its moves with this, so
  * their corners and colours match.
@@ -475,8 +484,9 @@ export function DockButton({
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
 				phone
 					? // Each takes an equal share of its row, Dismiss too, as ASS-0 draws them: a row wraps
-						// where its moves' words no longer fit side by side.
-						"h-11 basis-0 grow justify-center px-3 text-[15px] leading-[22px]"
+						// where its moves' words no longer fit side by side. On a phone zoomed to 200% a move
+						// is as wide as the dock at most, and its words take a second line.
+						`min-h-11 max-w-full basis-0 grow justify-center px-3 text-[15px] leading-[22px] ${NARROW}`
 					: // Dismiss's icon sits 12 from its edge (BUB-0); every other move's words or icon, 14,
 						// Cancel's among them (C3H-0). A dock too narrow for that draws them closer
 						// (`fitMoves`).
@@ -494,7 +504,7 @@ export function DockButton({
 				// Ask back's once it is drawn by its icon alone.
 				<span
 					aria-hidden
-					className={`flex ${tone === "ghost" ? "" : "group-data-[fit=bare]/dock:hidden"} ${
+					className={`flex ${phone ? "max-[10rem]:hidden" : ""} ${tone === "ghost" ? "" : "group-data-[fit=bare]/dock:hidden"} ${
 						alone?.at === "ask" ? "group-data-[squeeze=ask]/dock:flex!" : ""
 					}`}
 				>
@@ -680,7 +690,7 @@ export function SplitButton({
 			disabled={off}
 			aria-haspopup="dialog"
 			onClick={() => setSheet(true)}
-			className={`${half} shrink-0 rounded-r-[inherit] gap-1.5 px-3.5`}
+			className={`${half} shrink-0 rounded-r-[inherit] gap-1.5 px-3.5 max-[22rem]:min-h-11 max-[22rem]:justify-center max-[22rem]:rounded-tr-none max-[22rem]:rounded-bl-[inherit] ${NARROW}`}
 		>
 			{choiceLabel}
 			{caret}
@@ -741,7 +751,8 @@ export function SplitButton({
 		<div
 			ref={anchor}
 			className={`flex shrink-0 overflow-clip rounded-lg text-[15px] leading-[22px] whitespace-nowrap transition-opacity ${
-				phone ? "h-11 basis-full" : "h-[38px]"
+				// Its halves sit one over the other on a phone too narrow for both, the smallest and one zoomed.
+				phone ? "min-h-11 max-w-full basis-full max-[22rem]:flex-col" : "h-[38px]"
 			} ${off ? "opacity-35" : ""} ${tone === "primary" ? "bg-kumo-brand text-kumo-inverse" : "border border-(--loopback-button-edge,#ffffff33) bg-(--loopback-button,#ffffff0d) text-kumo-default"}`}
 		>
 			<button
@@ -753,14 +764,17 @@ export function SplitButton({
 				onClick={onClick}
 				className={`${half} rounded-l-[inherit] gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
 					phone
-						? "grow justify-center px-3.5"
+						? `grow justify-center px-3.5 max-[22rem]:min-h-11 max-[22rem]:rounded-tr-[inherit] max-[22rem]:rounded-bl-none ${NARROW}`
 						: "px-3.5 group-data-[fit=bare]/dock:px-2.5 group-data-[fit=compact]/dock:px-3"
 				}`}
 			>
 				{loading ? (
 					<Loader size="sm" />
 				) : icon === undefined ? null : (
-					<span aria-hidden className="flex group-data-[fit=bare]/dock:hidden">
+					<span
+						aria-hidden
+						className={`flex group-data-[fit=bare]/dock:hidden ${phone ? "max-[10rem]:hidden" : ""}`}
+					>
 						{icon}
 					</span>
 				)}
@@ -770,7 +784,7 @@ export function SplitButton({
 			{/* The line between the two halves, in the button's own colour. */}
 			<span
 				aria-hidden
-				className="w-px shrink-0 bg-[color-mix(in_srgb,currentColor_12%,transparent)]"
+				className={`w-px shrink-0 bg-[color-mix(in_srgb,currentColor_12%,transparent)] ${phone ? "max-[22rem]:h-px max-[22rem]:w-full" : ""}`}
 			/>
 			{choose}
 			{phone ? (
@@ -826,7 +840,10 @@ export function DockRow({
 	const phone = use(PhoneContext);
 
 	return (
-		<div data-row="" className={phone && split ? "flex basis-full gap-2" : "contents"}>
+		<div
+			data-row=""
+			className={phone && split ? "flex min-w-0 basis-full flex-wrap gap-2" : "contents"}
+		>
 			{children}
 		</div>
 	);
@@ -944,7 +961,7 @@ export function DockField({
 			placeholder={placeholder}
 			disabled={disabled}
 			rows={1}
-			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] text-kumo-default outline-none transition-colors placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line disabled:opacity-60 ${
+			className={`block w-full min-w-0 resize-none rounded-[10px] border border-(--loopback-field-edge) bg-(--loopback-field) px-3.5 py-[11px] max-[10rem]:px-1.5 text-kumo-default outline-none transition-colors placeholder:text-(--loopback-placeholder,var(--text-color-kumo-placeholder)) focus:border-kumo-line disabled:opacity-60 ${
 				phone ? "text-[16px] leading-6" : "text-[15px] leading-[22px]"
 			} ${tall ? "min-h-[76px]" : phone ? "min-h-12" : "min-h-[46px]"}`}
 		/>
@@ -971,8 +988,8 @@ export interface DockAside {
 	readonly comments?: ReactNode;
 }
 
-/** The dock's surface, over the bottom of the ask. */
-const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3";
+/** The dock's surface, over the bottom of the ask: a phone zoomed to 400% spends no room on its edge. */
+const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3 max-[10rem]:p-1";
 
 /**
  * What is beside a dock's moves: beside them while it has room to read on a line or two; above them,
@@ -981,7 +998,7 @@ const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3";
  */
 function Hint({ children }: { readonly children: ReactNode }) {
 	return (
-		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit">
+		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit max-[10rem]:px-0">
 			{children}
 		</div>
 	);
