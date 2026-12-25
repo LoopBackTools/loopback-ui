@@ -438,7 +438,7 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 		expect(within(dock()).getByRole("status")).toHaveTextContent(LINE);
 		expect(dock().textContent).toBe(`${LINE}Subscribe`);
 		expect(dockButtons()).toEqual(["Subscribe"]);
-		expect(within(dock()).getByRole("button", { name: "Subscribe" })).toHaveClass("h-11");
+		expect(within(dock()).getByRole("button", { name: "Subscribe" })).toHaveClass("min-h-11");
 		expect(replyMoves()).toEqual([]);
 		await user.click(within(dock()).getByRole("button", { name: "Subscribe" }));
 		expect(onSubscribe).toHaveBeenCalledOnce();

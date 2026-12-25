@@ -496,7 +496,7 @@ describe("an update with a note kept for an agent that no longer follows it", ()
 		expect(moves()).toEqual(["Discard your note", "Cancel"]);
 
 		for (const name of ["Discard your note", "Cancel"]) {
-			expect(screen.getByRole("button", { name })).toHaveClass("h-11");
+			expect(screen.getByRole("button", { name })).toHaveClass("min-h-11");
 		}
 
 		await user.click(screen.getByRole("button", { name: "Discard your note" }));
