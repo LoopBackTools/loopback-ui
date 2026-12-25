@@ -7,7 +7,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
 import { parseJson } from "../src/json.ts";
 import type { Json } from "../src/json.ts";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, stamped, untilItCounts } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -654,6 +654,7 @@ describe("an agent's edit of the update under the person's comments", () => {
 		expect(within(composer()).getByText(FELL_ON_WORDS)).toBeVisible();
 		await user.click(within(composer()).getByRole("button", { name: "Comment" }));
 		expect(screen.getByText(FELL_ON_WORDS)).toBeVisible();
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(sent).toEqual([
 			{ outcome: "read", version: 2, notes: [{ on: { block: "body" }, text: "Why 30?" }] },
@@ -668,6 +669,7 @@ describe("an agent's edit of the update under the person's comments", () => {
 		drawAgain(rerender, editedTo(retries, SHORTER));
 		expect(screen.getByText("Say more.")).toBeVisible();
 		expect(screen.queryByText(/This comment is now on/)).toBeNull();
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(sent).toEqual([
 			{ outcome: "read", version: 2, notes: [{ on: { block: "body" }, text: "Say more." }] },
@@ -694,6 +696,7 @@ describe("an agent's edit of the update under the person's comments", () => {
 			),
 		).toBeVisible();
 
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /Got it/ }));
 		expect(sent).toEqual([
 			{ outcome: "read", version: 2, notes: [{ on: { block: 1 }, text: "Why six?" }] },
