@@ -196,6 +196,7 @@ describe("replies on two asks at once", () => {
 			await user.click(
 				within(screen.getByRole("navigation", { name: "Threads" })).getByText(other.id),
 			);
+			await untilItCounts();
 			await user.click(screen.getByRole("button", { name: "Dismiss" }));
 			await waitFor(() => expect(advanced).toEqual([other.id]));
 
@@ -227,6 +228,7 @@ describe("replies on two asks at once", () => {
 				</section>
 			</Host>,
 		);
+		await untilItCounts();
 		const one = within(screen.getByRole("region", { name: "First" }));
 		const two = within(screen.getByRole("region", { name: "Second" }));
 		await user.click(one.getByRole("button", { name: /Neon, on the Scale plan/ }));
