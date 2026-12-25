@@ -47,6 +47,12 @@ const WAYS = {
 	"on a phone turned on its side and back": { from: [390, 844], steps: TURNED_DOWN },
 } satisfies Record<string, Way>;
 
+/** Where a window begins wide enough for what a phone held upright doesn't have. */
+const FROM_WIDE = [
+	"zoomed in and out",
+	"on a phone turned upright and back",
+] as const satisfies ReadonlyArray<keyof typeof WAYS>;
+
 const ask = (id: string) => `/w/playground/asks/${id}?owner=person-1`;
 
 const WORDS = "half written";
@@ -62,7 +68,12 @@ const WRITTEN: ReadonlyArray<{
 	readonly on?: ReadonlyArray<keyof typeof WAYS>;
 }> = [
 	{ what: "a reply", path: ask("q-postgres"), field: "Your answer" },
-	{ what: "a reply to the ask that opened by itself", path: "/w/playground", field: "Your answer" },
+	{
+		what: "a reply to the ask that opened by itself",
+		path: "/w/playground",
+		field: "Your answer",
+		on: FROM_WIDE,
+	},
 	{ what: "a reason for a permission", path: ask("q-deploy-staging"), field: "Reason" },
 	{ what: "a reply to a review", path: ask("r-webhooks"), field: "Comment on the review" },
 	{ what: "a reply to a plan", path: ask("x-table"), field: "Comment on the plan" },
@@ -71,30 +82,42 @@ const WRITTEN: ReadonlyArray<{
 		path: ask("r-webhooks"),
 		press: ["Side", "Added line 17"],
 		field: "Comment",
+		on: FROM_WIDE,
 	},
 	{
 		what: "a comment on a line, under it",
 		path: ask("r-webhooks"),
 		press: ["Inline", "Added line 17"],
 		field: "Comment",
+		on: FROM_WIDE,
 	},
 	{
 		what: "a reply to a comment, in the column",
 		path: ask("r-console"),
 		press: ["Side", "Reply"],
 		field: "Reply",
+		on: FROM_WIDE,
 	},
 	{
 		what: "a reply to a comment, under what it is on",
 		path: ask("r-console"),
 		press: ["Inline", "Reply"],
 		field: "Reply",
+		on: FROM_WIDE,
+	},
+	{
+		what: "a comment on a line, from upright",
+		path: ask("r-webhooks"),
+		press: ["Added line 17"],
+		field: "Comment",
+		on: ["on a phone turned on its side and back"],
 	},
 	{
 		what: "a comment on a diagram",
 		path: ask("d-architecture"),
 		press: ["Comment on the diagram"],
 		field: "Comment",
+		on: FROM_WIDE,
 	},
 	{
 		what: "a new box's name",
@@ -112,6 +135,7 @@ const WRITTEN: ReadonlyArray<{
 		path: ask("q-postgres"),
 		press: ["Search"],
 		field: "Search",
+		on: FROM_WIDE,
 	},
 	{ what: "the account's name", path: "/account", field: "Name" },
 	{ what: "a workspace's name", path: "/w/playground/settings", field: "Name" },
@@ -659,24 +683,60 @@ describe("eight lines written, zoomed in and out, and written on", () => {
 	);
 });
 
-/** Lays words into what `selector` finds, where the open editor is, and says whether they are under it alone. */
-const underTheEditor = (selector: string) => `(() => {
+/** Lays words into what `selector` finds, where `lid` is, and says whether they are under it alone. */
+const wordsUnder = (selector: string, lid: string) => `(() => {
 	const words = document.createElement("p");
-	words.textContent = "To production.";
-	words.style.cssText = "position:absolute;top:0;left:0;font-size:16px;white-space:nowrap";
+	words.textContent = "Drop it.";
+	words.style.cssText = "position:absolute;top:0;left:0;font-size:16px;line-height:20px;white-space:nowrap";
 	document.querySelector(${JSON.stringify(selector)}).prepend(words);
-	const { top, bottom, left } = document.querySelector("[data-canvas-editor]").getBoundingClientRect();
-	// Between a phone's bar and its dock, so that nothing but the editor is over them.
-	const down = Math.max(top + 20, Math.min(bottom - 40, innerHeight * 0.35));
+	const { top, bottom, left } = document.querySelector(${JSON.stringify(lid)}).getBoundingClientRect();
+	// In a high one between a phone's bar and its dock, so that nothing but the editor is over them.
+	const down = bottom - top < 80 ? (top + bottom) / 2 - 10 : Math.max(top + 20, Math.min(bottom - 40, innerHeight * 0.35));
 	const at = words.getBoundingClientRect();
-	words.style.transform = \`translate(\${left + 40 - at.left}px, \${down - at.top}px)\`;
+	words.style.transform = \`translate(\${left + 20 - at.left}px, \${down - at.top}px)\`;
 	const now = words.getBoundingClientRect();
-	const over = document.elementFromPoint(now.left + 5, now.top + 5);
-	return over !== null && over.closest("[data-canvas-editor]") !== null;
+	const over = document.elementFromPoint(now.left + 5, now.top + 10);
+	return over !== null && over.closest(${JSON.stringify(lid)}) !== null;
 })()`;
 
 /** A press for yes on the dock, wherever the page is on the way there. */
 const YES = `(([...document.querySelectorAll("[data-dock] button, .surface-dock button")].filter((each) => each.getClientRects().length > 0 && /^(Next part|Back to Approve|Approve)/.test(each.innerText.trim())).at(0))?.click(), true)`;
+
+/** Presses for yes, and says whether it went: the page goes on to the next ask then. */
+const yesGoes = async (path: string) => {
+	await tab().evaluate(YES, Schema.Boolean);
+	await pause(900);
+
+	return await tab().evaluate(
+		`!${JSON.stringify(path)}.startsWith(location.pathname + "?")`,
+		Schema.Boolean,
+	);
+};
+
+/** Reads all of a diagram's ask on a wide window, for as long as its dock says that there is more. */
+const readAllOf = async (path: string) => {
+	await size(1280, 800);
+	await open(path);
+	await pause(1500);
+
+	for (let presses = 0; presses < 30; presses += 1) {
+		if (
+			!(await tab().evaluate(
+				`document.querySelector("main").innerText.includes("There's more")`,
+				Schema.Boolean,
+			))
+		) {
+			return;
+		}
+
+		expect(await yesGoes(path)).toBe(false);
+	}
+
+	throw new Error("There was always more.");
+};
+
+const isThere = (selector: string) =>
+	`document.querySelector(${JSON.stringify(selector)}) !== null`;
 
 describe.each([
 	["100%", 1280, 800],
@@ -684,36 +744,13 @@ describe.each([
 	["400%", 320, 200],
 ] as const)("words that come under a box's editor, at %s", (_, width, height) => {
 	const path = ask("d-architecture");
-	const isGone = `!location.pathname.endsWith("/d-architecture")`;
-
-	/** Presses for yes up to `most` times, and gives how many it took until the yes went. */
-	const press = async (most: number) => {
-		for (let presses = 0; presses < most; presses += 1) {
-			await tab().evaluate(YES, Schema.Boolean);
-			await pause(900);
-
-			if (await tab().evaluate(isGone, Schema.Boolean)) {
-				return presses + 1;
-			}
-		}
-
-		return most;
-	};
 
 	it.each([
 		["on the card", "main article", true],
 		["on the drawing", "[data-staged]", true],
 		["nowhere", null, false],
 	] as const)("hold the yes back: %s", { timeout: 120_000 }, async (_where, selector, holds) => {
-		await size(1280, 800);
-		// How many presses it takes, to stop at the last but one: all has been seen then, and nothing sent.
-		await open(path);
-		await pause(1000);
-		const presses = await press(30);
-		expect(presses).toBeLessThan(30);
-		await open(path);
-		await pause(1000);
-		expect(await press(presses - 1)).toBe(presses - 1);
+		await readAllOf(path);
 		await tab().evaluate(
 			`([...document.querySelectorAll(".react-flow__node")].find((each) => each.innerText.includes("DEAD_LETTERS")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true)`,
 			Schema.Boolean,
@@ -722,7 +759,9 @@ describe.each([
 		await size(width, height);
 
 		if (selector !== null) {
-			expect(await tab().evaluate(underTheEditor(selector), Schema.Boolean)).toBe(true);
+			expect(
+				await tab().evaluate(wordsUnder(selector, "[data-canvas-editor]"), Schema.Boolean),
+			).toBe(true);
 		}
 
 		await pause(1500);
@@ -731,8 +770,73 @@ describe.each([
 			Schema.Boolean,
 		);
 		await until(`document.querySelector("[data-canvas-editor]") === null`);
-		await tab().evaluate(YES, Schema.Boolean);
-		await pause(900);
-		expect(await tab().evaluate(isGone, Schema.Boolean)).toBe(!holds);
+		expect(await yesGoes(path)).toBe(!holds);
 	});
+});
+
+describe.each([
+	[
+		"a flowchart",
+		ask("d-architecture"),
+		["Stripe", "RETRIES", "DEAD_LETTERS", "retrier"],
+		"[data-canvas-editor]",
+	],
+	[
+		"a sequence",
+		ask("d-sequence"),
+		["POST /webhook", "200", "send event"],
+		'[data-staged] [role="group"]:has(> input)',
+	],
+	[
+		"a Gantt chart",
+		ask("d-rollout"),
+		["Alert on-call", "On for everyone", "DEAD_LETTERS bucket"],
+		"[data-task] div:has(> input)",
+	],
+] as const)("in %s, what is selected and edited", (_, path, parts, editor) => {
+	const tools = '[data-staged] [role="toolbar"]';
+
+	it.each([
+		["words come under its tools", tools, true],
+		["words come under its editor", editor, true],
+		["nothing comes", null, false],
+	] as const)(
+		"%s: the yes is held back, or goes",
+		{ timeout: 90_000 },
+		async (_what, lid, holds) => {
+			await readAllOf(path);
+
+			// Whichever of them the card, the dock and the tools leave free where the drawing stands now.
+			const at = await tab().evaluate(
+				`${JSON.stringify(parts)}.flatMap((words) => [...document.querySelectorAll("[data-staged] *")].filter((each) => each.childElementCount === 0 && each.textContent.trim() === words)).map((each) => [each, each.getBoundingClientRect()]).map(([each, { left, right, top, bottom }]) => [each, (left + right) / 2, (top + bottom) / 2]).filter(([each, x, y]) => each === document.elementFromPoint(x, y)).map(([, x, y]) => [x, y])`,
+				Schema.Array(Schema.Array(Schema.Number)),
+			);
+
+			expect(at.length).toBeGreaterThan(0);
+			const [x = 0, y = 0] = at[0] ?? [];
+			await clickAt(x, y);
+			await until(isThere(tools));
+
+			if (lid !== tools) {
+				await tab().evaluate(
+					`(document.querySelector(${JSON.stringify(`${tools} button`)}).click(), true)`,
+					Schema.Boolean,
+				);
+				await until(isThere(editor));
+			}
+
+			if (lid !== null) {
+				expect(await tab().evaluate(wordsUnder("[data-staged]", lid), Schema.Boolean)).toBe(true);
+			}
+
+			await pause(1500);
+
+			if (lid !== tools) {
+				await key("Escape", "", { code: "Escape", windowsVirtualKeyCode: 27 });
+				await until(`!(${isThere(editor)})`);
+			}
+
+			expect(await yesGoes(path)).toBe(!holds);
+		},
+	);
 });

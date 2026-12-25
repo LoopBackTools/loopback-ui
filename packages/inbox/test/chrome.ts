@@ -128,7 +128,7 @@ interface Call {
 	readonly format?: "png";
 	readonly clip?: Clip;
 	/** A key pressed, what it does in a field, and the mouse. */
-	readonly type?: "keyDown" | "keyUp" | "mousePressed" | "mouseReleased";
+	readonly type?: "keyDown" | "keyUp" | "mousePressed" | "mouseMoved" | "mouseReleased";
 	readonly key?: string;
 	readonly code?: string;
 	readonly windowsVirtualKeyCode?: number;
