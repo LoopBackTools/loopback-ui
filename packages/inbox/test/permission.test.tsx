@@ -180,7 +180,7 @@ const wraps = (element: Element) => element.closest('[class~="[overflow-wrap:any
 /** Whether an element sits in a box that scrolls sideways, where what is too long would hide. */
 const scrolls = (element: Element) => element.closest(".overflow-x-auto") !== null;
 
-const TERMINAL = "Claude Code is asking in your terminal too. Whichever you answer first counts.";
+const TERMINAL = "Your agent is asking in your terminal too. Whichever you answer first counts.";
 
 describe("a permission prompt", () => {
 	it("is a question carrying the tool call it is about", () => {
@@ -281,6 +281,11 @@ describe("a permission prompt", () => {
 		expect(lines[1999]).toHaveTextContent("export const line2000 = 2000;");
 		expect(lines[1999]).toBeVisible();
 		expect(document.querySelector("dt")).toBeNull();
+	});
+
+	it("names no agent in what it says of the terminal, as Codex asks there too", () => {
+		show({ ...deploy, client: "codex-mcp-client 0.173.0" });
+		expect(screen.getByText(TERMINAL)).toBeVisible();
 	});
 
 	it("shows a fetch's URL, then what it asks of the page as a row", () => {

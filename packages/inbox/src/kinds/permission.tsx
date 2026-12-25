@@ -218,7 +218,7 @@ function Rows({
 	);
 }
 
-/** That Claude Code is asking in the terminal too, beside a terminal, as DG8-0 ends the card. */
+/** That the agent is asking in the terminal too, beside a terminal, as DG8-0 ends the card. */
 function TerminalToo() {
 	return (
 		<p className="flex items-start gap-2.5 pt-1 text-[15px] leading-[22px] text-(--loopback-label,#8b8b93)">
@@ -244,7 +244,7 @@ function TerminalToo() {
 					/>
 				</svg>
 			</span>
-			Claude Code is asking in your terminal too. Whichever you answer first counts.
+			Your agent is asking in your terminal too. Whichever you answer first counts.
 		</p>
 	);
 }
