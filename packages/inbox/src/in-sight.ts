@@ -9,11 +9,77 @@ const SETTLED = 250;
 /** What stays clear around a field brought into sight, in pixels. */
 const CLEAR = 8;
 
+/** What of a text box's look says where its lines break, and how high each is. */
+const LAID_BY = [
+	"boxSizing",
+	"width",
+	"paddingTop",
+	"paddingRight",
+	"paddingBottom",
+	"paddingLeft",
+	"borderTopWidth",
+	"borderRightWidth",
+	"borderBottomWidth",
+	"borderLeftWidth",
+	"borderStyle",
+	"fontFamily",
+	"fontSize",
+	"fontStyle",
+	"fontWeight",
+	"fontVariantLigatures",
+	"fontFeatureSettings",
+	"letterSpacing",
+	"lineHeight",
+	"overflowWrap",
+	"tabSize",
+	"textIndent",
+	"wordBreak",
+	"wordSpacing",
+] as const;
+
 /**
- * Where the person writes in `field`: the line its cursor is on, in one that lays its words out as the
- * page does, as a diagram's source is; all of the field, where only the browser knows.
+ * The line the cursor is on in a text box, which no browser tells: its words up to there are laid out
+ * once more beside it, out of sight, just as it lays them out itself.
  */
+const lineOf = (field: HTMLTextAreaElement): DOMRect => {
+	const look = getComputedStyle(field);
+	const copy = document.createElement("div");
+
+	for (const each of LAID_BY) {
+		copy.style[each] = look[each];
+	}
+
+	Object.assign(copy.style, {
+		position: "fixed",
+		top: "0",
+		left: "0",
+		visibility: "hidden",
+		whiteSpace: "pre-wrap",
+	});
+
+	const cursor = document.createElement("span");
+	const at = field.selectionEnd;
+	// With the rest of the word it is in, or a word would break elsewhere than it does in the box.
+	const rest = /^\S*/u.exec(field.value.slice(at))?.[0] ?? "";
+	cursor.textContent = "\u200B";
+	copy.append(field.value.slice(0, at), cursor, rest);
+	copy.setAttribute("aria-hidden", "true");
+	document.body.append(copy);
+	const { top, height } = cursor.getBoundingClientRect();
+	copy.remove();
+
+	const box = field.getBoundingClientRect();
+
+	return new DOMRect(box.left, box.top + top - field.scrollTop, box.width, height);
+};
+
+/** The line the person's cursor is on in `field`: all of the field, where it holds one line. */
 const writingAt = (field: HTMLElement): DOMRect => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	if (field instanceof HTMLTextAreaElement) {
+		return lineOf(field);
+	}
+
 	const selection = field.isContentEditable ? getSelection() : null;
 	const line = selection?.rangeCount === 1 ? selection.getRangeAt(0).getBoundingClientRect() : null;
 
@@ -21,7 +87,8 @@ const writingAt = (field: HTMLElement): DOMRect => {
 };
 
 /**
- * Scrolls `field` into what shows of the page, clear of the bar over its top and the dock over its foot,
+ * Scrolls `field` into what shows of the page, all of it where there is room, and the line the person
+ * writes on in any case, clear of the bar over its top and the dock over its foot,
  * from the innermost box that scrolls it to the page. What is there already stays where it is.
  */
 const bringIntoSight = (field: HTMLElement): void => {
@@ -37,10 +104,10 @@ const bringIntoSight = (field: HTMLElement): void => {
 
 		const top = Math.max(shown.top, box.top, bar?.bottom ?? 0) + CLEAR;
 		const bottom = Math.min(shown.bottom, box.bottom, docked?.top ?? Infinity) - CLEAR;
-		const at = writingAt(field);
+		const whole = field.getBoundingClientRect();
+		const at = whole.height > bottom - top ? writingAt(field) : whole;
 
-		// Its top comes first, where it is higher than the room: that is where its words begin.
-		if (at.top < top || at.height > bottom - top) {
+		if (at.top < top) {
 			scroller.scrollBy({ top: at.top - top });
 		} else if (at.bottom > bottom) {
 			scroller.scrollBy({ top: at.bottom - bottom });

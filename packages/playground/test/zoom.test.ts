@@ -31,6 +31,11 @@ const TURNED = [
 	["on its side again", 844, 390],
 ] as const;
 
+const TURNED_DOWN = [
+	["on its side", 844, 390],
+	["upright again", 390, 844],
+] as const;
+
 interface Way {
 	readonly from: readonly [width: number, height: number];
 	readonly steps: ReadonlyArray<readonly [step: string, width: number, height: number]>;
@@ -39,6 +44,7 @@ interface Way {
 const WAYS = {
 	"zoomed in and out": { from: [1280, 800], steps: ZOOMED },
 	"on a phone turned upright and back": { from: [844, 390], steps: TURNED },
+	"on a phone turned on its side and back": { from: [390, 844], steps: TURNED_DOWN },
 } satisfies Record<string, Way>;
 
 const ask = (id: string) => `/w/playground/asks/${id}?owner=person-1`;
@@ -555,4 +561,63 @@ describe("a search zoomed in and out", () => {
 			expect({ step, ...(await tab().evaluate("look()", Look)) }).toEqual({ step, ...written });
 		}
 	});
+});
+
+/** Where the cursor's line stands in a field of eight short lines, `line` counted from 0. */
+const lineShown = (line: number) => `((field) => {
+	const look = getComputedStyle(field);
+	const top = field.getBoundingClientRect().top + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth) - field.scrollTop + ${line} * parseFloat(look.lineHeight);
+	const { left } = field.getBoundingClientRect();
+	const isThere = (y) => field === document.elementFromPoint(left + 20, y);
+	return isThere(top + 2) && isThere(top + parseFloat(look.lineHeight) - 2);
+})(document.activeElement)`;
+
+describe("eight lines written, zoomed in and out", () => {
+	it.each([
+		["a reply", ask("q-postgres"), [], "Your answer"],
+		["a comment on a line", ask("r-webhooks"), ["Side", "Added line 17"], "Comment"],
+		["a comment on a diagram", ask("d-architecture"), ["Comment on the diagram"], "Comment"],
+	] as const)(
+		"%s keeps the cursor's line on screen",
+		{ timeout: 90_000 },
+		async (_, path, press, field) => {
+			for (const line of [7, 0, 4]) {
+				await size(1280, 800);
+				await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+				await open(path);
+
+				for (const name of press) {
+					await pressed(name);
+				}
+
+				await until(`fieldNamed(${JSON.stringify(field)})`);
+				await tab().evaluate(
+					`(fieldNamed(${JSON.stringify(field)}).focus(), true)`,
+					Schema.Boolean,
+				);
+				await tab().send(
+					"Input.insertText",
+					{ text: [1, 2, 3, 4, 5, 6, 7, 8].map((each) => `line ${each}`).join("\n") },
+					Schema.Unknown,
+				);
+				await tab().evaluate(
+					`((field) => (field.setSelectionRange(${line * 7 + 3}, ${line * 7 + 3}), true))(document.activeElement)`,
+					Schema.Boolean,
+				);
+
+				for (const [step, width, height] of ZOOMED) {
+					await size(width, height);
+					expect({
+						line,
+						step,
+						shown: await tab().evaluate(lineShown(line), Schema.Boolean),
+					}).toEqual({
+						line,
+						step,
+						shown: true,
+					});
+				}
+			}
+		},
+	);
 });
