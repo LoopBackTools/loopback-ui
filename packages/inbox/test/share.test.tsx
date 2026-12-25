@@ -589,6 +589,37 @@ describe("the Share control", () => {
 		expect(who(sheet, "checkbox")).toEqual(["Everyone in this workspace 12", "Release 3"]);
 	});
 
+	it("on a phone, a choice keeps the focus while it is on its way, and after it was refused", async () => {
+		phone();
+		const user = userEvent.setup();
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+
+		answers.set("PUT /asks/q1/audience", async () => {
+			await gate;
+
+			return Response.json({ code: "server.error", message: "Not now." }, { status: 500 });
+		});
+
+		showAsk(postgres());
+		await user.click(await screen.findByRole("button", { name: "Share" }));
+		const sheet = await screen.findByRole("dialog", { name: "Share with" });
+		const design = within(sheet).getByRole("checkbox", { name: "Design 4" });
+		await waitFor(() => expect(design).toBeEnabled());
+		await user.click(design);
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(design).toHaveFocus();
+		expect(design).toHaveAttribute("aria-busy", "true");
+		// A press meanwhile is passed over, on it and on any other choice.
+		await user.keyboard("{Enter}");
+		await user.click(within(sheet).getByRole("radio", { name: "Can answer" }));
+		expect(sent).toHaveLength(1);
+		design.focus();
+		release();
+		await waitFor(() => expect(design).not.toHaveAttribute("aria-busy"));
+		expect(design).toHaveFocus();
+		expect(design).not.toBeChecked();
+	});
+
 	it("a deployment that lists no people offers Everyone only", async () => {
 		const user = userEvent.setup();
 		answers.set("GET /people", () => Response.json({ people: [] }));

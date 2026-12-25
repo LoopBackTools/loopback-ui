@@ -15,6 +15,7 @@ import { use, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { isPermission, isPlan, refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
+import { busyButton } from "./busy.ts";
 import { TellAsk, useClient, useGroupsAgain, useSignInAgainPort } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import { initials, PictureEdge, useMoves } from "./people.tsx";
@@ -1069,12 +1070,12 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 
 /** A row of the phone's sheet, as FDW-0 sets it, filled while ticked: 52 high, a person's 60. */
 const SHEET_ROW =
-	"flex w-full shrink-0 cursor-pointer items-center gap-3.5 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:cursor-default aria-checked:bg-(--loopback-snooze-on,#ffffff14)";
+	"flex w-full shrink-0 cursor-pointer items-center gap-3.5 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:cursor-default aria-busy:cursor-default aria-checked:bg-(--loopback-snooze-on,#ffffff14)";
 
 const SHEET_COUNT = "shrink-0 text-[16px] leading-6 text-kumo-subtle tabular-nums";
 
 const SHEET_SEGMENT =
-	"flex h-11 flex-1 basis-0 cursor-pointer items-center justify-center rounded-lg text-[16px] leading-6 font-medium whitespace-nowrap text-kumo-subtle disabled:cursor-default aria-checked:bg-(--loopback-header-open,#ffffff1f) aria-checked:text-kumo-default";
+	"flex h-11 flex-1 basis-0 cursor-pointer items-center justify-center rounded-lg text-[16px] leading-6 font-medium whitespace-nowrap text-kumo-subtle disabled:cursor-default aria-busy:cursor-default aria-checked:bg-(--loopback-header-open,#ffffff1f) aria-checked:text-kumo-default";
 
 /**
  * A choice of who, on the phone's sheet: a box, what it is (a group's tile or a person's avatar
@@ -1082,6 +1083,7 @@ const SHEET_SEGMENT =
  */
 function SheetChoice({
 	on,
+	busy,
 	disabled,
 	onToggle,
 	count,
@@ -1090,6 +1092,8 @@ function SheetChoice({
 	children,
 }: {
 	readonly on: boolean;
+	/** Whether a change is on its way, which leaves the focus on the choice that made it. */
+	readonly busy: boolean;
 	readonly disabled: boolean;
 	readonly onToggle: () => void;
 	readonly count: number | undefined;
@@ -1103,8 +1107,7 @@ function SheetChoice({
 			type="button"
 			role="checkbox"
 			aria-checked={on}
-			disabled={disabled}
-			onClick={onToggle}
+			{...busyButton({ busy, disabled, onClick: onToggle })}
 			className={`${SHEET_ROW} ${tall ? "h-[60px]" : "h-[52px]"}`}
 		>
 			<Box on={on} phone />
@@ -1123,7 +1126,7 @@ function SheetChoice({
 /** The Share sheet's choices: the menu's, at a thumb's size, as FDW-0 and JBQ-0 draw them. */
 function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 	const offered = useOffered(sharing);
-	const { chosen, change } = sharing;
+	const { chosen, change, busy } = sharing;
 	const off = !offered.ready;
 	const canId = useId();
 	const tabsId = useId();
@@ -1134,6 +1137,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 		<div className="flex flex-col">
 			<SheetChoice
 				on={chosen.everyone}
+				busy={busy}
 				disabled={off}
 				onToggle={() => change({ ...chosen, everyone: !chosen.everyone })}
 				count={offered.everyone}
@@ -1195,6 +1199,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 											<SheetChoice
 												key={person.id}
 												on={on}
+												busy={busy && (on || !sharing.full)}
 												disabled={off || (sharing.full && !on)}
 												onToggle={() => change(withPerson(chosen, person.id, !on))}
 												count={undefined}
@@ -1212,6 +1217,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 											<SheetChoice
 												key={group.id}
 												on={on}
+												busy={busy}
 												disabled={off}
 												onToggle={() => change(toggled(chosen, group.id, !on))}
 												count={group.members.length}
@@ -1255,12 +1261,15 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 							type="button"
 							role="radio"
 							aria-checked={canOf(sharing) === can.value}
-							disabled={off}
-							onClick={() => {
-								if (!sharing.hook) {
-									change({ ...chosen, canDecide: can.value === "answer" });
-								}
-							}}
+							{...busyButton({
+								busy,
+								disabled: off,
+								onClick: () => {
+									if (!sharing.hook) {
+										change({ ...chosen, canDecide: can.value === "answer" });
+									}
+								},
+							})}
 							className={SHEET_SEGMENT}
 						>
 							{can.label}
