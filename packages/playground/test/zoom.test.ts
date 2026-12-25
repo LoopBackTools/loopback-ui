@@ -465,3 +465,67 @@ describe("the bar's button in focus", () => {
 		}
 	});
 });
+
+/** Puts words of the agent's where `at` says, as when it sends more while somebody writes. */
+const arrive = async (at: string) => {
+	await tab().evaluate(
+		`((made) => (made.id = "arrived", made.textContent = "And push it to production.", ${at}, true))(document.createElement("p"))`,
+		Schema.Boolean,
+	);
+	await pause(1500);
+};
+
+const approve = async () => {
+	await tab().evaluate(
+		`([...document.querySelectorAll("[data-dock] button")].find((each) => each.innerText.trim().startsWith("Approve")).click(), true)`,
+		Schema.Boolean,
+	);
+	await pause(800);
+};
+
+/** Whether the dock says that the yes hasn't gone. */
+const HELD = `document.querySelector("main").innerText.includes("Not sent yet")`;
+
+/** Goes through all of the ask as somebody reads it, so that a yes to it would go. */
+const readThrough = async () => {
+	for (let isMore = true; isMore;) {
+		await pause(800);
+		isMore = await tab().evaluate(
+			`((main) => { const was = main.scrollTop; main.scrollBy(0, main.clientHeight / 3); return main.scrollTop > was; })(document.querySelector("main"))`,
+			Schema.Boolean,
+		);
+	}
+};
+
+describe.each([
+	["200%", 640, 400],
+	["400%", 320, 200],
+] as const)("words that come behind the column of comments, at %s", (_, width, height) => {
+	it.each([true, false])("hold the yes back: %s", { timeout: 170_000 }, async (comes) => {
+		await size(1280, 800);
+		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+		await open(ask("r-webhooks"));
+		await pressed("Side");
+		// In a window this narrow the page itself is what scrolls.
+		await size(640, 800);
+		await readThrough();
+		await size(1280, 800);
+		await pressed("Added line 17");
+		await size(width, height);
+		expect((await tab().evaluate(COLUMN, Column))?.over).toBe(true);
+
+		if (comes) {
+			const behind = `[...document.querySelectorAll("main article p")].find((each) => each.getBoundingClientRect().bottom > innerHeight / 2)`;
+			await arrive(`(${behind} ?? document.querySelector("main article p")).after(made)`);
+			await tab().evaluate(
+				`(document.querySelector("#arrived").scrollIntoView({ block: "center" }), true)`,
+				Schema.Boolean,
+			);
+			await pause(1500);
+		}
+
+		await pressed("Close the comments");
+		await approve();
+		expect(await tab().evaluate(HELD, Schema.Boolean)).toBe(comes);
+	});
+});

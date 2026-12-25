@@ -97,6 +97,9 @@ export const LOADING = "data-loading";
  */
 export const SAID = "data-said";
 
+/** Marks what is drawn over the ask from inside it, as a box's editor at the foot of the screen: what it covers isn't seen. */
+export const LAID_OVER = "data-laid-over";
+
 /** Marks a field that shows something of the agent's, with what it shows: a field's own words are no text of the page. */
 export const SHOWS = "data-shows";
 
@@ -1474,9 +1477,19 @@ export const watchSight = (
 		return to > from ? { from, to } : null;
 	};
 
-	/** Whether something is drawn over the ask, as a sheet, or a dialog and the page dimmed behind it. */
+	/**
+	 * Whether something is drawn over the ask, as a sheet, or a dialog and the page dimmed behind it. The
+	 * column of comments is drawn over it from inside, in a window too narrow for both: the card behind it
+	 * is out of reach then, and so nothing of it is seen.
+	 */
 	const covered = (): boolean => {
-		const main = box.querySelector("article")?.getBoundingClientRect();
+		const card = box.querySelector("article");
+
+		if (card !== null && card.closest("[inert]") !== null) {
+			return true;
+		}
+
+		const main = card?.getBoundingClientRect();
 
 		if (main === undefined || main.height === 0) {
 			return false;
@@ -1626,6 +1639,25 @@ export const watchSight = (
 		const shownIn = shows();
 		const room = stageRoom();
 		const hidden = document.visibilityState === "hidden" || covered();
+
+		const over = [...box.querySelectorAll(`[${LAID_OVER}]`)].map((lid) =>
+			lid.getBoundingClientRect(),
+		);
+
+		/** Whether some of a part lies under what is drawn over the ask from inside it. */
+		const isUnder = (part: Piece): boolean => {
+			if (over.length === 0) {
+				return false;
+			}
+
+			const { left, top, width, height } = extentOf(part);
+
+			return over.some(
+				(lid) =>
+					lid.left < left + width && lid.right > left && lid.top < top + height && lid.bottom > top,
+			);
+		};
+
 		const views = new Map<string, boolean>();
 		const before = stood;
 		stood = new Set();
@@ -1663,7 +1695,7 @@ export const watchSight = (
 							part,
 							freeFor(part, shownIn, room),
 							widthOf(freeFor(part, () => shownIn(staysOver(part, "across")), room)),
-							hidden || !told,
+							hidden || !told || isUnder(part),
 							now,
 						)
 					: { whole: known, next: null };
