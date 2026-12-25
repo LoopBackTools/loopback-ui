@@ -1,10 +1,10 @@
 import { useAtomSet } from "@effect/atom-react";
-import { Banner } from "@cloudflare/kumo";
 import { WarningCircle } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
 import { useClient, useInbox } from "./context.tsx";
 import { useTryOnReturn } from "./hooks.ts";
 import { NoticeMark } from "./mark.tsx";
+import { NoticeBanner } from "./notice.tsx";
 import { reloadPage } from "./page.ts";
 import { useAskWhoamiAgain, useWhoamiResult } from "./people.tsx";
 import { followedAtom } from "./state.ts";
@@ -82,13 +82,13 @@ export function StoppedBanner() {
 	}
 
 	return (
-		<Banner
-			size="sm"
-			variant="error"
+		<NoticeBanner
+			tone="danger"
 			icon={<WarningCircle />}
 			title={TITLE}
 			description={stopped.description}
-			action={<Banner.Action onClick={stopped.onPress}>{stopped.action}</Banner.Action>}
+			move={stopped.action}
+			onMove={stopped.onPress}
 		/>
 	);
 }

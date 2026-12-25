@@ -1,9 +1,9 @@
-import { Banner, Loader } from "@cloudflare/kumo";
+import { Loader } from "@cloudflare/kumo";
 import { pausedUntil } from "@loopbacktools/client";
 import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray, User, Users, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { askKey, needsMe } from "./asks.ts";
 import {
 	AboveContext,
@@ -53,6 +53,7 @@ import { HitsContext } from "./hits.tsx";
 import { useAskFor } from "./opened.ts";
 import type { Unfetched } from "./opened.ts";
 import { AskList, AskRail, RailDivider } from "./list.tsx";
+import { NoticeBanner } from "./notice.tsx";
 import { useMe, WhoamiFailed, WhoamiMark } from "./people.tsx";
 import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
@@ -420,27 +421,49 @@ export function Inbox({
 	useFollowAgainOnReturn();
 	const inList = !rail && (wide || listShown);
 
-	// Over an ask that Loopback couldn't give again: it stays on screen as it last was.
-	const notAgain =
-		selected === undefined || failure === undefined ? null : <NotLoadedAgain failure={failure} />;
-
-	// Try again goes once the ask is there, and focus would go with it to nothing: it goes to the
-	// heading of what came in its place, unless the person has put it elsewhere meanwhile.
-	const triedRef = useRef(false);
+	// Try again goes once the ask is there, whoever asked for it, and the focus would go with it to
+	// nothing: it goes to the heading of what came in its place, unless the person has put it elsewhere
+	// or opened another ask meanwhile. A click in Safari gives a button no focus, so a press counts too.
+	const openKey = focused === null ? null : askKey(focused);
+	const pressedRef = useRef<string | null>(null);
+	const leftRef = useRef<string | null>(null);
 	const trying = failure?.trying ?? false;
 	const failed = failure !== undefined;
 
+	const tryRef = useCallback(
+		(button: HTMLButtonElement) => () => {
+			leftRef.current = button === document.activeElement ? openKey : null;
+		},
+		[openKey],
+	);
+
 	useEffect(() => {
 		if (trying) {
-			triedRef.current = true;
-		} else if (triedRef.current) {
-			triedRef.current = false;
+			pressedRef.current = openKey;
 
-			if (!failed && document.activeElement === document.body && besideRef.current !== null) {
-				focusHeading(besideRef.current);
-			}
+			return;
 		}
-	}, [trying, failed]);
+
+		const wasOnIt = [pressedRef.current, leftRef.current].includes(openKey);
+		pressedRef.current = null;
+		leftRef.current = null;
+
+		if (
+			openKey !== null &&
+			wasOnIt &&
+			!failed &&
+			document.activeElement === document.body &&
+			besideRef.current !== null
+		) {
+			focusHeading(besideRef.current);
+		}
+	}, [trying, failed, openKey]);
+
+	// Over an ask that Loopback couldn't give again: it stays on screen as it last was.
+	const notAgain =
+		selected === undefined || failure === undefined ? null : (
+			<NotLoadedAgain failure={failure} tryRef={tryRef} />
+		);
 
 	// Above what is open on a wide screen: the host's notice, then whatever the list can't show, and what
 	// is said of the ask itself, each in its lane as wide as the card, unless what is open takes them
@@ -746,8 +769,18 @@ export function Inbox({
 												</InsteadOfAsk>
 											) : failure !== undefined ? (
 												<InsteadOfAsk>
-													<EmptyState title="This thread didn't load" description={failure.why}>
-														<TryAgain failure={failure} />
+													<EmptyState
+														title="This thread didn't load"
+														description={<WhyUnfetched failure={failure} />}
+													>
+														<button
+															ref={tryRef}
+															type="button"
+															onClick={failure.tryAgain}
+															className={`mt-2 min-h-11 max-w-full rounded-[10px] px-4 text-[15px] leading-[22px] transition-colors ${buttonTone.secondary}`}
+														>
+															Try again
+														</button>
 													</EmptyState>
 												</InsteadOfAsk>
 											) : loading ? (
@@ -782,52 +815,60 @@ export function Inbox({
 }
 
 /** Says that an ask on screen couldn't be loaded again, and why: it is shown as it was before. */
-function NotLoadedAgain({ failure }: { readonly failure: Unfetched }) {
+function NotLoadedAgain({
+	failure,
+	tryRef,
+}: {
+	readonly failure: Unfetched;
+	readonly tryRef: Ref<HTMLButtonElement>;
+}) {
 	return (
-		<Banner
-			size="sm"
-			variant="error"
+		<NoticeBanner
+			tone="danger"
 			icon={<WarningCircle />}
 			title="This thread didn't load again"
-			description={
-				<>
-					You see it as it was before. {failure.why} <Tried failure={failure} />
-				</>
-			}
-			action={<Banner.Action onClick={failure.tryAgain}>Try again</Banner.Action>}
+			description={<WhyUnfetched failure={failure} before="You see it as it was before. " />}
+			move="Try again"
+			onMove={failure.tryAgain}
+			moveRef={tryRef}
 		/>
 	);
 }
 
-/** Try again for an ask that isn't on screen as it didn't load, with what came of it under it. */
-function TryAgain({ failure }: { readonly failure: Unfetched }) {
-	return (
-		<>
-			<button
-				type="button"
-				onClick={failure.tryAgain}
-				className={`mt-2 min-h-11 max-w-full rounded-[10px] px-4 text-[15px] leading-[22px] transition-colors ${buttonTone.secondary}`}
-			>
-				Try again
-			</button>
-			<p className="min-h-[22px] text-[15px] leading-[22px] text-kumo-subtle">
-				<Tried failure={failure} />
-			</p>
-		</>
-	);
-}
-
 /**
- * What came of Try again, for everyone to read and for a screen reader to say, as nothing else on the
- * page changes where it fails once more. The button stays as it is meanwhile, so focus stays on it.
+ * Why an ask didn't load, after `before`, and what came of Try again: for everyone to read and for a
+ * screen reader to say as it changes, as nothing else on the page does where it fails once more. From
+ * the start it is as high as the most it may come to say, so Try again stays under the finger.
  */
-function Tried({ failure }: { readonly failure: Unfetched }) {
+function WhyUnfetched({
+	failure: { why, trying, stillFailed },
+	before = "",
+}: {
+	readonly failure: Unfetched;
+	readonly before?: string;
+}) {
+	const unreached = `Loopback ${stillFailed ? "still " : ""}couldn't be reached.`;
+	const came = trying ? ` ${TRYING}` : stillFailed && why !== null ? ` ${STILL}` : "";
+	const most = why === null ? `Loopback still couldn't be reached. ${TRYING}` : `${why} ${STILL}`;
+
 	return (
-		<span role="status">
-			{failure.trying ? "Trying again…" : failure.stillFailed ? "It still didn't load." : ""}
+		<span
+			data-most={`${before}${most}`}
+			className="max-md:grid max-md:*:[grid-area:1/1] max-md:after:invisible max-md:after:[grid-area:1/1] max-md:after:content-[attr(data-most)]"
+		>
+			<span>
+				{before}
+				<span role="status">
+					{why ?? unreached}
+					{came}
+				</span>
+			</span>
 		</span>
 	);
 }
+
+const TRYING = "Trying again…";
+const STILL = "It still didn't load.";
 
 /** Puts focus on the heading of what `place` shows, for a screen reader to say what it is. */
 const focusHeading = (place: HTMLElement): void => {
@@ -867,7 +908,7 @@ function EmptyState({
 }: {
 	readonly icon?: ReactNode;
 	readonly title: string;
-	readonly description?: string;
+	readonly description?: ReactNode;
 	/** What the person can do about it. */
 	readonly children?: ReactNode;
 }) {

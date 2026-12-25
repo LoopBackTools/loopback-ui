@@ -1,6 +1,6 @@
-import { ApiError, askKey } from "@loopbacktools/client";
-import type { Ask, AskRef } from "@loopbacktools/client";
-import { Cause, Effect, Exit } from "effect";
+import { askKey } from "@loopbacktools/client";
+import type { ApiError, Ask, AskRef } from "@loopbacktools/client";
+import { Cause, Effect, Exit, Option } from "effect";
 import type { Types } from "effect";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useClient, useInbox } from "./context.tsx";
@@ -17,11 +17,12 @@ type Told =
 	| { readonly key: string; readonly ask: Ask }
 	| { readonly key: string; readonly missing: true }
 	| { readonly key: string; readonly left: true }
-	| { readonly key: string; readonly failure: string; readonly stillFailed: boolean };
+	| { readonly key: string; readonly failure: string | null; readonly stillFailed: boolean };
 
 /** That fetching the ask open beside the list failed, and the way to have it fetched again. */
 export interface Unfetched {
-	readonly why: string;
+	/** What Loopback answered, as a sentence: `null` where it wasn't reached at all. */
+	readonly why: string | null;
 	/** Whether it is being fetched again because the person asked. */
 	readonly trying: boolean;
 	/** Whether it failed again after the person asked. */
@@ -52,6 +53,20 @@ export interface AskFor {
 	 */
 	readonly tell: (ask: Ask) => void;
 }
+
+/**
+ * What Loopback answered as a fetch failed, as a sentence. `null` where it wasn't reached: what a
+ * browser says of that is in words of its own, which help no one.
+ */
+const whyOf = (failure: ApiError | undefined): string | null => {
+	if (failure?.status === 0) {
+		return null;
+	}
+
+	const why = failure?.message.trim() ?? "";
+
+	return why === "" ? "Loopback gave no reason." : /[.!?…]$/.test(why) ? why : `${why}.`;
+};
 
 /** Whether `a` changed after `b`, by when each last changed. */
 const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
@@ -117,7 +132,7 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		key !== null && held === undefined && settled === null && inbox.status !== "connecting";
 
 	// What Loopback answered of the ask asked for, as it answers.
-	const answered = useEffectEvent((asked: AskRef, exit: Exit.Exit<Ask, unknown>) => {
+	const answered = useEffectEvent((asked: AskRef, exit: Exit.Exit<Ask, ApiError>) => {
 		const was = askKey(asked);
 		setAgain(null);
 
@@ -127,17 +142,16 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 			return;
 		}
 
-		const failure = Cause.squash(exit.cause);
+		const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
 
 		// A thread that Loopback keeps and can't show now, as after it was taken back to an earlier
 		// release, isn't gone: its answer says why.
-		const isGone =
-			failure instanceof ApiError && failure.status === 404 && failure.code !== "ask.unavailable";
+		const isGone = failure?.status === 404 && failure.code !== "ask.unavailable";
 
 		if (!isGone) {
 			setTold({
 				key: was,
-				failure: failure instanceof Error ? failure.message : "no reason given",
+				failure: whyOf(failure),
 				stillFailed: trying || (failed?.stillFailed ?? false),
 			});
 
@@ -172,7 +186,8 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		);
 
 		return () => asking.abort();
-	}, [asks, owner, id, client]);
+		// `failed`: a try may be asked for in the very step in which the last one fails.
+	}, [asks, failed, owner, id, client]);
 
 	/** Fetches again an ask whose fetch failed, by itself. One under way already goes on as it is. */
 	const tryQuietly = () => {

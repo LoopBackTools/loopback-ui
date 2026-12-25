@@ -829,9 +829,8 @@ describe("an ask the inbox doesn't hold", () => {
 
 			const again = await screen.findByRole("button", { name: "Try again" });
 
-			const said = within(again.closest("main")!)
-				.getAllByRole("status")
-				.find((each) => each.textContent === "")!;
+			const said = within(again.closest("main")!).getByText(DOWN);
+			expect(said).toHaveRole("status");
 
 			for (const times of [2, 3]) {
 				let answer = unanswered;
@@ -845,12 +844,12 @@ describe("an ask the inbox doesn't hold", () => {
 				await user.click(again);
 				// A second press while it is under way asks for nothing more.
 				await user.click(again);
-				expect(said).toHaveTextContent("Trying again…");
+				expect(said).toHaveTextContent(`${DOWN} Trying again…`);
 				await waitFor(() => expect(fetched).toBe(times));
 				await act(async () =>
 					answer(Response.json({ code: "internal", message: DOWN }, { status: 500 })),
 				);
-				await waitFor(() => expect(said).toHaveTextContent("It still didn't load."));
+				await waitFor(() => expect(said).toHaveTextContent(`${DOWN} It still didn't load.`));
 				expect(said).toBeVisible();
 				expect(screen.getByText(title)).toBeVisible();
 				expect(again).toHaveFocus();
@@ -863,7 +862,7 @@ describe("an ask the inbox doesn't hold", () => {
 			const box = screen.getByRole("textbox", { name: "Your answer" });
 			const again = screen.getByRole("button", { name: "Try again" });
 			await user.click(again);
-			expect(await screen.findByText("It still didn't load.")).toBeVisible();
+			expect(await screen.findByText(/It still didn't load\.$/)).toBeVisible();
 			expect(box).toHaveValue("Neon");
 			isUp = true;
 			await user.click(again);
@@ -910,7 +909,7 @@ describe("an ask the inbox doesn't hold", () => {
 			await act(async () =>
 				answer(Response.json({ code: "internal", message: DOWN }, { status: 500 })),
 			);
-			expect(await screen.findByText("It still didn't load.")).toBeVisible();
+			expect(await screen.findByText(/It still didn't load\.$/)).toBeVisible();
 			expect(document.body).toHaveFocus();
 		});
 
@@ -926,13 +925,143 @@ describe("an ask the inbox doesn't hold", () => {
 			await passes(100);
 			expect(fetched).toBe(2);
 			expect(screen.getByText(AGAIN)).toBeVisible();
-			expect(screen.queryByText("It still didn't load.")).toBeNull();
-			expect(screen.queryByText("Trying again…")).toBeNull();
+			expect(screen.queryByText(/It still didn't load/)).toBeNull();
+			expect(screen.queryByText(/Trying again/)).toBeNull();
 			isUp = true;
 			goes(inbox, { ...holding([]), status: "reconnecting" });
 			goes(inbox, holding([]));
 			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
 			expect(fetched).toBe(3);
+		});
+
+		it("is asked for again where the connection is back in the very step in which a try fails", async () => {
+			const user = userEvent.setup();
+			const inbox = await begun(user);
+			goes(inbox, { ...holding([]), status: "reconnecting" });
+			let answer = unanswered;
+			answers.set("GET /asks/q9", () => {
+				fetched += 1;
+
+				return new Promise<Response>((resolve) => {
+					answer = resolve;
+				});
+			});
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+			await waitFor(() => expect(fetched).toBe(2));
+			await act(async () => {
+				answers.set("GET /asks/q9", () => {
+					fetched += 1;
+
+					return Response.json(asking);
+				});
+				answer(Response.json({ code: "internal", message: DOWN }, { status: 500 }));
+				await Effect.runPromise(Effect.sleep(50));
+				Effect.runSync(SubscriptionRef.set(inbox, holding([])));
+				await Effect.runPromise(Effect.sleep(50));
+			});
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(fetched).toBe(3);
+		});
+
+		it("moves focus from Try again to its heading as it loads by itself", async () => {
+			const user = userEvent.setup();
+			await begun(user);
+			const again = screen.getByRole("button", { name: "Try again" });
+			again.focus();
+			await user.keyboard("{Enter}");
+			expect(await screen.findByText(/It still didn't load\.$/)).toBeVisible();
+			expect(again).toHaveFocus();
+			isUp = true;
+			await comesBack();
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+		});
+
+		it("moves focus to its heading where nothing had it as Try again worked, as after a click in Safari", async () => {
+			const user = userEvent.setup();
+			await begun(user);
+			let answer = unanswered;
+			answers.set(
+				"GET /asks/q9",
+				() =>
+					new Promise<Response>((resolve) => {
+						answer = resolve;
+					}),
+			);
+			const again = screen.getByRole("button", { name: "Try again" });
+			await user.click(again);
+			again.blur();
+			await act(async () => answer(Response.json(asking)));
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+		});
+
+		it("moves no focus to another thread that the person opens while it is tried again", async () => {
+			const user = userEvent.setup();
+			const other = { ...asking, id: "q8" };
+			const inbox = Effect.runSync(SubscriptionRef.make(holding([asking, other])));
+			const changes = SubscriptionRef.changes(inbox);
+
+			const at = (id: string) => (
+				<Host inbox={changes}>
+					<Inbox
+						selected={{ id, owner: ME.id }}
+						onSelect={() => {}}
+						hrefFor={(ask) => `/w/acme/asks/${ask.id}`}
+					/>
+				</Host>
+			);
+
+			const { rerender } = render(at("q9"));
+			await screen.findByRole("textbox", { name: "Your answer" });
+			goes(inbox, holding([other]));
+			const again = await screen.findByRole("button", { name: "Try again" });
+			answers.set("GET /asks/q9", () => new Promise<Response>(() => {}));
+			await user.click(again);
+			again.blur();
+			rerender(at("q8"));
+			await waitFor(() => expect(screen.queryByText(AGAIN)).toBeNull());
+			expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+			expect(document.body).toHaveFocus();
+		});
+
+		it.each([
+			["never loaded", ""],
+			["was on screen", "You see it as it was before. "],
+		])(
+			"says that Loopback wasn't reached, not what the browser says, where it %s",
+			async (what, before) => {
+				const user = userEvent.setup();
+				answers.set("GET /asks/q9", () => Promise.reject(new TypeError("Failed to fetch")));
+
+				if (what === "never loaded") {
+					showInbox(feed([]), "q9");
+				} else {
+					await begun(user);
+				}
+
+				const again = await screen.findByRole("button", { name: "Try again" });
+				const said = within(again.closest("main")!).getByText("Loopback couldn't be reached.");
+				expect(said.parentElement).toHaveTextContent(`${before}Loopback couldn't be reached.`);
+				await user.click(again);
+				await waitFor(() =>
+					expect(said.parentElement).toHaveTextContent(
+						`${before}Loopback still couldn't be reached.`,
+					),
+				);
+				expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+			},
+		);
+
+		it("ends what Loopback answered as a sentence before it says more", async () => {
+			const user = userEvent.setup();
+			answers.set("GET /asks/q9", () =>
+				Response.json({}, { status: 502, statusText: "Bad Gateway" }),
+			);
+			showInbox(feed([]), "q9");
+			const said = await screen.findByText("Bad Gateway.");
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+			await waitFor(() => expect(said).toHaveTextContent("Bad Gateway. It still didn't load."));
 		});
 
 		it("is asked for once by itself as the person comes back, and not again within ten seconds", async () => {

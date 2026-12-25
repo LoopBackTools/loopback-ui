@@ -1,5 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Banner } from "@cloudflare/kumo";
 import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
 import { Option } from "effect";
@@ -10,6 +9,7 @@ import { agentSaid, ownerOf } from "./asks.ts";
 import { useClient, useInbox, usePictureOf } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { NoticeMark } from "./mark.tsx";
+import { NoticeBanner } from "./notice.tsx";
 import { whoamiAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 
@@ -110,13 +110,13 @@ export function WhoamiFailed() {
 	}
 
 	return (
-		<Banner
-			size="sm"
-			variant="error"
+		<NoticeBanner
+			tone="danger"
 			icon={<WarningCircle />}
 			title={WHOAMI_FAILED}
 			description={failure.description}
-			action={<Banner.Action onClick={failure.askAgain}>Try again</Banner.Action>}
+			move="Try again"
+			onMove={failure.askAgain}
 		/>
 	);
 }

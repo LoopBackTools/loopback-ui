@@ -1,4 +1,3 @@
-import { Banner } from "@cloudflare/kumo";
 import type { Update } from "@loopbacktools/client";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { Effect } from "effect";
@@ -6,6 +5,7 @@ import { useEffect } from "react";
 import { useClient, useUpdate } from "./context.tsx";
 import { useOnReturn } from "./hooks.ts";
 import { NoticeMark } from "./mark.tsx";
+import { NoticeBanner } from "./notice.tsx";
 import { reloadPage } from "./page.ts";
 
 const TITLE = "Loopback has been updated";
@@ -66,12 +66,13 @@ export function UpdateBanner() {
 	}
 
 	return (
-		<Banner
-			size="sm"
+		<NoticeBanner
+			tone="info"
 			icon={<ArrowClockwise />}
 			title={TITLE}
 			description={descriptionOf(update)}
-			action={<Banner.Action onClick={reloadPage}>Reload</Banner.Action>}
+			move="Reload"
+			onMove={reloadPage}
 		/>
 	);
 }
