@@ -194,7 +194,8 @@ function SwitchIcon({ children }: { readonly children: ReactNode }) {
 /**
  * A two-way switch on its track, named for a screen reader by what it switches: "Comments". A `full`
  * track spans what holds it, as the list's My agents | Team agents does: each way half of it
- * where both fit their words, otherwise each as wide as its words and the rest shared. A `stacked`
+ * where both fit their words, otherwise each as wide as its words and the rest shared, and one under
+ * the other where even that is too wide, as on a phone zoomed to 200%. A `stacked`
  * track puts one way over the other, as that switch does on the folded list's rail.
  */
 export function Switch({
@@ -218,7 +219,7 @@ export function Switch({
 
 const TRACKS = {
 	fit: "flex",
-	full: "grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col",
+	full: "flex w-full flex-wrap *:flex-1",
 	stacked: "grid w-full grid-flow-row",
 } as const;
 

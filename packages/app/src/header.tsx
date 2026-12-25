@@ -605,7 +605,7 @@ export function Header({ workspace }: { readonly workspace: string }) {
 			<div
 				// The wordmark's loop is cut out of what it sits on: the page on a phone, the list's card
 				// beside the ask, as the opaque colour the card shows over the canvas.
-				className="flex min-h-11 items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
+				className="flex min-h-11 flex-wrap items-center gap-2 pr-1 pl-5 [--wordmark-ground:var(--color-kumo-canvas)] md:[--wordmark-ground:var(--loopback-card-solid,var(--color-kumo-canvas))]"
 			>
 				<Link to={inboxPath(workspace)} className="shrink-0 rounded-md">
 					<Wordmark />

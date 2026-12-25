@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- On a phone zoomed to 200% the list, a workspace's settings and the account page stand whole inside the
+  window. The bell, "Team agents" and a notice's words and buttons ran out on the right, and so did a
+  member's role with its Remove. They take another line there. An address too long for its row breaks inside
+  it, where the row's box cut it off.
 - In the inbox, a comment on a sequence diagram's row or a Gantt chart's task stays on it when somebody
   moves it. It fell to the whole diagram before.
 - "Connect an agent" shows no steps where it couldn't read how agents sign in: it says why, with Try again.

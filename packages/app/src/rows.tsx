@@ -22,7 +22,8 @@ export function Rows({
 /**
  * One of them: what leads it (an avatar, a tile, an icon), its name with a quiet note beside it, a
  * line about it, and what can be done to it at the end. Where the row is too narrow for all of it,
- * what can be done goes under, at the end, unless the row is `oneLine`.
+ * what can be done goes under, at the end, unless the row is `oneLine`. An address too long for its
+ * line breaks inside, as the box around the rows would cut it off.
  */
 export function Row({
 	lead,
@@ -53,7 +54,7 @@ export function Row({
 			className={`relative flex items-center gap-x-3.5 gap-y-2 border-b border-kumo-hairline px-4 last:border-b-0 ${oneLine ? "flex-nowrap" : "flex-wrap"} ${roomy ? "py-3.5" : "py-3"}`}
 		>
 			{lead}
-			<span className="flex min-w-0 flex-1 basis-40 flex-col gap-px">
+			<span className="flex min-w-0 flex-1 basis-40 flex-col gap-px wrap-anywhere">
 				<span
 					{...(oneLine && Predicate.isString(title) ? { title } : {})}
 					className={`text-[16px] leading-[23px] font-semibold text-kumo-default ${oneLine ? "truncate" : ""}`}
@@ -68,7 +69,9 @@ export function Row({
 				)}
 			</span>
 			{children === undefined ? null : (
-				<span className="ml-auto flex shrink-0 items-center gap-2">{children}</span>
+				<span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+					{children}
+				</span>
 			)}
 		</li>
 	);

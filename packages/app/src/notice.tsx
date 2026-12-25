@@ -23,14 +23,14 @@ export function Notice({
 			className="surface-card @container flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl! py-3.5 pr-3.5 pl-5"
 		>
 			{icon === undefined ? null : <IconTile>{icon}</IconTile>}
-			<div className="flex min-w-60 flex-1 flex-col gap-px">
+			<div className="flex min-w-[min(15rem,100%)] flex-1 flex-col gap-px">
 				<p className="text-[16px] leading-[23px] font-semibold text-kumo-default">{title}</p>
 				{description === undefined ? null : (
 					<p className="text-[15px] leading-[22px] text-kumo-subtle">{description}</p>
 				)}
 			</div>
 			{children === undefined ? null : (
-				<div className="flex w-full items-center gap-2.5 *:flex-1 @[34rem]:ml-auto @[34rem]:w-auto @[34rem]:gap-4 @[34rem]:*:flex-none">
+				<div className="flex w-full flex-wrap items-center gap-2.5 *:flex-1 @[34rem]:ml-auto @[34rem]:w-auto @[34rem]:gap-4 @[34rem]:*:flex-none">
 					{children}
 				</div>
 			)}
