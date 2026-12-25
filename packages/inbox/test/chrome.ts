@@ -239,6 +239,9 @@ export const openChrome = async (): Promise<Browser> => {
 			"--remote-debugging-port=0",
 			"--no-first-run",
 			"--no-default-browser-check",
+			// Its own keys, not the Mac's keychain, which could ask whoever sits there.
+			"--password-store=basic",
+			"--use-mock-keychain",
 			"about:blank",
 		],
 		{ stdio: ["ignore", "ignore", "pipe"] },
