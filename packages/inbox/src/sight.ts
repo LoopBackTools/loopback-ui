@@ -15,7 +15,7 @@ import { isPermission } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { coveredIn } from "./diagram/covered.ts";
 import { PageMemoryContext } from "./memory.ts";
-import { isShowing, look, unseenOf } from "./on-screen.ts";
+import { LONG_ENOUGH, isShowing, look, unseenOf } from "./on-screen.ts";
 import type { Looked, Strip } from "./on-screen.ts";
 import { ASIDE } from "./review/anchor.ts";
 
@@ -1242,8 +1242,9 @@ export const watchSight = (
 	let stood = new Set<string>();
 	// What of the drawing on the stage is covered, at this look: all of it is gone through at once.
 	const coveredNow = new Map<string | null, ReadonlySet<Element>>();
-	// The fields that stood long enough to have been seen, but for something of their own drawing on them.
-	const lainOn = new Set<string>();
+	// The fields on screen that stood long enough to have been seen, but for something of their own drawing on
+	// them, and when that was last looked at.
+	const lainOn = new Map<string, number>();
 	// What the browser is asked to tell of, and what of it is on screen as it last told.
 	const asked = new Set<Element>();
 	const onScreen = new Set<Element>();
@@ -1505,15 +1506,21 @@ export const watchSight = (
 					now,
 				);
 
-			const shown = lookedWith(nothing ? null : visibleOf(rect, field, room));
+			const visible = nothing ? null : visibleOf(rect, field, room);
+			const shown = lookedWith(visible);
 			// All of the drawing is gone through for this, so only for what would count as seen otherwise:
 			// what is covered stands anew from then, and is asked for again once it has for long enough.
 			const isLainOn = shown.whole !== null && isCovered(part);
 			const looked = isLainOn ? lookedWith(null) : shown;
 
-			if (isLainOn && isCovered(part, OVER_IT)) {
-				lainOn.add(field.key);
-			} else if (shown.whole !== null) {
+			// One that was covered is called so for as long as it's on screen with something on it. That's looked
+			// at anew no more often than for the rest, as what is only partly on screen never counts as seen.
+			const lainOnAt = visible === null || shown.whole !== null ? undefined : lainOn.get(field.key);
+			const isDue = isLainOn || (lainOnAt !== undefined && now - lainOnAt >= LONG_ENOUGH);
+
+			if (isDue && isCovered(part, OVER_IT)) {
+				lainOn.set(field.key, now);
+			} else if (isDue || lainOnAt === undefined) {
 				lainOn.delete(field.key);
 			}
 

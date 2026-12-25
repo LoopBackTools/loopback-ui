@@ -1093,6 +1093,26 @@ describe("on a stage, a word that something of the drawing lies on", () => {
 		expect(ask.waits()).toBe("Diagram");
 	});
 
+	it.each([
+		["out of sight, with nothing on it any more", "10 150 100 20", "110 140 50 40", "Diagram"],
+		["out of sight, with that still on it", "10 150 100 20", "90 140 50 40", "Diagram"],
+		["half out of sight, with nothing on it any more", "10 90 100 20", "110 80 50 40", "Diagram"],
+		["half out of sight, with that still on it", "10 90 100 20", "90 80 50 40", "Covered"],
+	])("is called covered only as it is on screen now: %s", async (_name, amount, over, waits) => {
+		await drawStaged(`${AMOUNT}<div id="box" style="${FILLED}" data-at="90 10 50 40"></div>`);
+		await wait(2000);
+		expect(ask.waits()).toBe("Covered");
+		find("amount").setAttribute("data-at", amount);
+		find("box").setAttribute("data-at", over);
+		await wait(2000);
+		expect(ask.waits()).toBe(waits);
+		// Back on screen with that on it, it is again.
+		find("amount").setAttribute("data-at", "10 20 100 20");
+		find("box").setAttribute("data-at", "90 10 50 40");
+		await wait(2000);
+		expect(ask.waits()).toBe("Covered");
+	});
+
 	it("isn't seen where that is another word, and neither is that", async () => {
 		await drawStaged(`${AMOUNT}<p data-at="80 22 100 20">reconcile</p>`);
 		await wait(5000);
