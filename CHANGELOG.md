@@ -147,7 +147,8 @@
 - Once an answer has gone and the next ask opens, the focus is on that ask's heading, which a screen reader
   reads out. It fell to the top of the page before. With nothing left, it is on the heading that says so.
 - A permission prompt says that your agent is asking in your terminal too. It said Claude Code, also where
-  Codex had asked, and so did the name over why it asks, which is "Why, in the agent's words" now.
+  Codex had asked, and so did the name over why it asks, which is "Why, in the agent's words" now. Sharing
+  a prompt or a plan says "Only you can answer this."
 
 ## [0.14.1] - 2026-12-25
 

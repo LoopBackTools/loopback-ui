@@ -54,7 +54,7 @@ const chosenOf = (audience: Audience): Chosen => ({
  * group since removed would have Loopback refuse the whole of it; the people `/people` still lists
  * (`listed`), sorted, for the same reason, or all those chosen where it couldn't say, for Loopback
  * to check, and no `people` at all where there are none; and on a hook's ask, a permission prompt
- * or a plan, never `canDecide`, as only the owner answers what their Claude Code asks.
+ * or a plan, never `canDecide`, as only the owner answers what their agent asks for by a hook.
  */
 export const audienceOf = (
 	chosen: Chosen,
@@ -834,7 +834,7 @@ const CAN = [
 const SEE_ONLY = [{ value: "see", label: "Can view" }] as const;
 
 /** The line under "Can view" on a hook's ask. */
-const HOOK_LINE = "Only you answer what your Claude Code asks.";
+const HOOK_LINE = "Only you can answer this.";
 
 /** What "They can" is set to, by the value of its choice. */
 const canOf = (sharing: Sharing): string =>

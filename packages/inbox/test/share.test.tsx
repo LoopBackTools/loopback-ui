@@ -372,7 +372,7 @@ describe("the Share control", () => {
 		expect(within(menu).queryByRole("menuitemradio", { name: "Can answer" })).toBeNull();
 		expect(within(menu).queryByRole("menuitemradio", { name: "Can comment" })).toBeNull();
 		expect(within(menu).getByRole("menuitemradio", { name: "Can view" })).toBeChecked();
-		expect(within(menu).getByText("Only you answer what your Claude Code asks.")).toBeVisible();
+		expect(within(menu).getByText("Only you can answer this.")).toBeVisible();
 		await user.click(within(menu).getByRole("menuitemcheckbox", { name: "Design 4" }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]?.body).toEqual({ workspace: false, groups: ["g-design"], canDecide: false });
