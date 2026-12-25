@@ -176,31 +176,56 @@ const size = (screen: Screen) =>
 		Schema.Unknown,
 	);
 
+/** What a page says and names its controls, or nothing while something on it is still loading. */
+const CONTROLS = `document.querySelector("[data-loading]") !== null ? "" : [...document.querySelectorAll("a, button, [aria-label]")]
+	.map((control) => control.getAttribute("aria-label") ?? control.textContent)
+	.join("|")`;
+
 /**
- * Opens a page of the playground and waits for its controls: the same number of them twice over, with
- * nothing on the page still loading. A run's first diagram comes seconds after the rest of its page.
+ * What a turn of the wheel says to a page. For a second and a half after it opens, an ask is held at its
+ * latest message while its pictures load (`settle`), until its person moves on it, by a key too. The focus
+ * put on a control by script is no such move, and the page would take the control out of the window again.
+ */
+const MOVED_ON = `document.querySelector("article")?.dispatchEvent(new WheelEvent("wheel", { bubbles: true })) ?? true`;
+
+/**
+ * Opens a page of the playground and waits for its controls: the same ones twice over, with nothing on
+ * the page still loading. A run's first diagram comes seconds after the rest of its page.
+ *
+ * Whoever else is in a drawing's room comes in, and edits it, a moment after the drawing is there
+ * (`ROOM_ADMITS`). A longer timer the page itself sets then is over only after that one, however busy
+ * it is, so what they changed is on the page before its controls are read.
  */
 const open = async (path: string, theme: Theme) => {
 	const url = new URL(path, origin);
 	url.searchParams.set("mode", theme);
 	await tab().send("Page.navigate", { url: url.href }, Schema.Unknown);
-	let last = 0;
+	let last = "";
+	let isRoomIn = false;
 
 	for (let tries = 0; tries < 400; tries += 1) {
 		await pause(150);
+		const now = await tab().evaluate(CONTROLS, Schema.String);
 
-		const count = await tab().evaluate(
-			`document.querySelector("[data-loading]") === null ? document.querySelectorAll("a, button").length : 0`,
-			Schema.Number,
-		);
+		if (now !== "" && now === last) {
+			if (isRoomIn) {
+				await tab().evaluate(MOVED_ON, Schema.Boolean);
+				await tab().evaluate(
+					`import("/test/browser/controls.ts").then(() => true)`,
+					Schema.Boolean,
+				);
 
-		if (count > 0 && count === last) {
-			await tab().evaluate(`import("/test/browser/controls.ts").then(() => true)`, Schema.Boolean);
+				return;
+			}
 
-			return;
+			await tab().evaluate(
+				"new Promise((over) => setTimeout(() => over(true), 200))",
+				Schema.Boolean,
+			);
+			isRoomIn = true;
 		}
 
-		last = count;
+		last = now;
 	}
 
 	throw new Error(`${path} never loaded.`);

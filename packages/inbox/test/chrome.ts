@@ -128,7 +128,13 @@ interface Call {
 	readonly format?: "png";
 	readonly clip?: Clip;
 	/** A key pressed, what it does in a field, and the mouse. */
-	readonly type?: "keyDown" | "keyUp" | "mousePressed" | "mouseMoved" | "mouseReleased";
+	readonly type?:
+		| "keyDown"
+		| "keyUp"
+		| "mousePressed"
+		| "mouseMoved"
+		| "mouseReleased"
+		| "mouseWheel";
 	readonly key?: string;
 	readonly code?: string;
 	readonly windowsVirtualKeyCode?: number;
@@ -140,6 +146,9 @@ interface Call {
 	readonly y?: number;
 	readonly button?: "left" | "right";
 	readonly clickCount?: number;
+	/** How far a turn of the wheel goes. */
+	readonly deltaX?: number;
+	readonly deltaY?: number;
 	/** What is typed, all at once. */
 	readonly text?: string;
 }

@@ -400,6 +400,9 @@ describe("the column of comments, zoomed in while one is written", () => {
 				`((button) => (button.focus(), button.click(), true))([...document.querySelectorAll("button")].find((each) => each.innerText === "Comment on the context"))`,
 				Schema.Boolean,
 			);
+			// A question's comments are under what they are on until somebody chooses the column.
+			await until(`document.querySelector("[data-note]")`);
+			await pressed("Side");
 			await until(`document.querySelector("[data-comments] [data-note]")`);
 			await pressed("Cancel");
 			expect(await tab().evaluate(COLUMN, Column)).toBeNull();
@@ -547,8 +550,15 @@ const approve = async () => {
 	await pause(800);
 };
 
-/** Whether the dock says that the yes hasn't gone. */
-const HELD = `document.querySelector("main").innerText.includes("Not sent yet")`;
+/**
+ * Whether the review still waits for its answer, as Loopback holds it. What the dock says of a yes that
+ * hasn't gone changes as soon as the words it went to have been read.
+ */
+const WAITS = `(() => {
+	let waits = false;
+	loopbackPlayground.change("r-webhooks", (ask) => ((waits = ask.status !== "closed"), ask));
+	return waits;
+})()`;
 
 /** Goes through all of the ask as somebody reads it, so that a yes to it would go. */
 const readThrough = async () => {
@@ -590,7 +600,7 @@ describe.each([
 
 		await pressed("Close the comments");
 		await approve();
-		expect(await tab().evaluate(HELD, Schema.Boolean)).toBe(comes);
+		expect(await tab().evaluate(WAITS, Schema.Boolean)).toBe(comes);
 	});
 });
 

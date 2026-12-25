@@ -45,26 +45,31 @@ describe("the server line this line is built on", () => {
 		expect(new Set(named)).toEqual(new Set([SERVER_PIN.version]));
 	});
 
-	it("is taken by the inbox and the app as their peer by a caret range on its minor line", () => {
+	it("is taken by the inbox and the app as their peer by one caret range on its minor line, which it is in", () => {
 		const catalog = /^ {2}"@loopbacktools\/client": (.*)$/m.exec(
 			readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
 		)?.[1];
 
 		expect(catalog).toBe(SERVER_PIN.version);
 
-		// Any client on the pinned version's minor line serves the inbox and the app, so a server patch
-		// on that line needs no release of theirs: `^0.11.0` for 0.11.0, and only that form.
-		const peer = SERVER_PIN.version.replace(/^(\d+)\.(\d+)\.\d+.*$/, "^$1.$2.0");
+		// A server patch on the minor line needs no release of theirs. The range begins at the first client
+		// that has all they use, which may be a patch itself: `^0.14.2` where 0.14.0 lacks some of it.
+		const peers = new Set(
+			Object.values(uiLine(root).folders).map((folder) => {
+				const manifest: { readonly peerDependencies: Readonly<Record<string, string>> } =
+					JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8"));
 
-		expect(peer).toMatch(/^\^\d+\.\d+\.0$/);
+				return manifest.peerDependencies["@loopbacktools/client"];
+			}),
+		);
 
-		for (const folder of Object.values(uiLine(root).folders)) {
-			const manifest: { readonly peerDependencies: Readonly<Record<string, string>> } = JSON.parse(
-				readFileSync(join(root, folder, "package.json"), "utf8"),
-			);
+		const [peer = ""] = peers;
+		const [, line, patch] = /^\^(\d+\.\d+)\.(\d+)$/.exec(peer) ?? [];
+		const [, pinnedLine, pinnedPatch] = /^(\d+\.\d+)\.(\d+)/.exec(SERVER_PIN.version) ?? [];
 
-			expect(manifest.peerDependencies["@loopbacktools/client"], folder).toBe(peer);
-		}
+		expect(peers.size).toBe(1);
+		expect(line, peer).toBe(pinnedLine);
+		expect(Number(patch), peer).toBeLessThanOrEqual(Number(pinnedPatch));
 	});
 });
 

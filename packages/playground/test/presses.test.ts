@@ -73,7 +73,10 @@ const pressKeys = async () => {
 	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, Schema.Unknown);
 };
 
-/** The page's clock: `hold` stops it, `later` moves it on, and `go` has it run on from there. */
+/**
+ * The page's clock: `hold` stops it, `later` moves it on, and `go` has it run on from there. `park` keeps
+ * what the page puts off by a second or more from then on, until `unpark` has it all happen.
+ */
 const CLOCK = `(() => {
 	const real = performance.now.bind(performance);
 	let held = null;
@@ -87,7 +90,27 @@ const CLOCK = `(() => {
 			return held ?? happened.call(this) + ahead;
 		},
 	});
+	const wait = window.setTimeout.bind(window);
+	const stop = window.clearTimeout.bind(window);
+	let parked = null;
+	let last = 0;
+	window.setTimeout = (then, ms = 0, ...given) => {
+		if (parked === null || ms < 1000) return wait(then, ms, ...given);
+		last -= 1;
+		parked.set(last, () => then(...given));
+		return last;
+	};
+	window.clearTimeout = (id) => {
+		if (parked?.delete(id) !== true) stop(id);
+	};
 	window.clock = {
+		park: () => (parked = new Map(), true),
+		unpark: () => {
+			const due = [...parked.values()];
+			parked = null;
+			due.forEach((then) => then());
+			return true;
+		},
 		hold: () => (held = performance.now(), true),
 		later: (by) => (held += by, true),
 		go: () => (ahead = held - real(), held = null, true),
@@ -179,13 +202,13 @@ const yesAt = () =>
 	);
 
 /** The agent sends another version of the ask `id`, a review, with less in it. */
-const newVersion = (id: string) =>
+const newVersion = (id: string, text = "Drop the table, and the backups with it.") =>
 	tab().evaluate(
 		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
 			...ask,
 			version: ask.version + 1,
 			updatedAt: new Date().toISOString(),
-			prompt: { ...ask.prompt, content: [{ type: "markdown", text: "Drop the table, and the backups with it." }] },
+			prompt: { ...ask.prompt, content: [{ type: "markdown", text: ${JSON.stringify(text)} }] },
 			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
 		})), true)`,
 		Schema.Boolean,
@@ -712,6 +735,22 @@ describe("a choice that is sent at once, held down for more than a second", () =
 	);
 });
 
+/** The agent asks the question `id` anew, its choices the other way round: a number then stands for another one. */
+const turnedRound = (id: string) =>
+	tab().evaluate(
+		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
+			...ask,
+			version: ask.version + 1,
+			updatedAt: new Date().toISOString(),
+			prompt: {
+				...ask.prompt,
+				questions: ask.prompt.questions.map((each) => ({ ...each, options: each.options.toReversed() })),
+			},
+			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
+		})), true)`,
+		Schema.Boolean,
+	);
+
 describe("a choice's number kept down", () => {
 	it("is one press: held, it isn't sent as the key repeats", { timeout: 120_000 }, async () => {
 		const one = { key: "1", code: "Digit1", windowsVirtualKeyCode: 49 };
@@ -729,7 +768,7 @@ describe("a choice's number kept down", () => {
 		await opened("q-postgres", 1280, 800);
 		await read();
 		await tab().evaluate("clock.hold()", Schema.Boolean);
-		await newWord("q-postgres", AGENT);
+		await turnedRound("q-postgres");
 		await pause(700);
 		await later(620);
 		await down(false);
@@ -750,7 +789,20 @@ describe("a choice's number kept down", () => {
 		await down(false);
 		await up();
 		await pause(200);
-		expect(await heldOf("q-postgres")).toBe("answered, version 1");
+		expect(await heldOf("q-postgres")).toBe("answered, version 2");
+		expect(
+			await tab().evaluate(
+				`(() => {
+					let picked = "";
+					loopbackPlayground.change("q-postgres", (ask) => {
+						picked = ask.thread.findLast((entry) => entry.author === "human").reply.answers[0].selected.join();
+						return ask;
+					});
+					return picked;
+				})()`,
+				Schema.String,
+			),
+		).toBe("Crunchy Bridge");
 	});
 });
 
@@ -858,13 +910,13 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 	});
 
 	it("leaves a diagram that opens next its tool keys", { timeout: 120_000 }, async () => {
-		const TAKEN = `document.querySelector('[aria-label="Diagram tools"] [aria-pressed=true]')?.getAttribute("aria-label") ?? "none"`;
+		const TAKEN = `(document.querySelector('[aria-label="Diagram tools"] [aria-pressed=true]')?.getAttribute("aria-label") ?? "none")`;
 		await opened("x-table", 1280, 800);
-		await onlyOpen("x-table", "d-queue-limit");
+		await onlyOpen("x-table", "d-release");
 		await read();
 		await focusOn(YES);
 		await key("Enter", 13);
-		await until(`location.pathname.endsWith("d-queue-limit") && ${TAKEN} !== "none"`);
+		await until(`location.pathname.endsWith("d-release") && ${TAKEN} !== "none"`);
 		await pause(400);
 		expect(await tab().evaluate(TAKEN, Schema.String)).toBe("Select");
 		await letter("h");
@@ -899,7 +951,8 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 				const { left, top } = yes.getBoundingClientRect();
 				// Of a diagram the drawing itself, which has no words that end over the dock.
 				const bottom = document.querySelector("article")?.getBoundingClientRect().bottom ?? 0;
-				if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
+				const offers = [...document.querySelectorAll(".surface-dock p[id] button")].some((each) => each.innerText === "show it as text");
+				if (was !== null && was.says !== says) window.went.push([says ? (offers ? "come with the offer" : "come") : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
 				was = { says, left, top, bottom };
 			}
 			requestAnimationFrame(look);
@@ -909,44 +962,73 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 	})()`;
 
 	it.each([
-		["a wide window", 1280, 800],
-		["200%", 640, 400],
-		["400%", 320, 200],
+		// More than the window shows at once: what it shows whole has been seen before the words would come.
+		// The dock grows upwards there, and its height is part of the page's: at the end of the ask the text
+		// goes down as the words go, and the yes stays.
+		["a wide window", 1280, 800, 40, /^come 0 0 -?\d+,go 0 0 -?\d+$/],
+		["200%", 640, 400, 1, /^come 0 0 0,go 0 0 0$/],
+		["400%", 320, 200, 1, /^come 0 0 0,go 0 0 0$/],
 	])(
 		"is the same with those words and without them: %s",
 		{ timeout: 120_000 },
-		async (_, width, height) => {
+		async (_, width, height, steps, moves) => {
 			await opened("x-table", width, height);
-			// Those words may have come by now, so something new makes the yes wait afresh.
 			await read();
 			await pause(1200);
+			// Something new makes the yes wait afresh, and its words come a second later. What the version
+			// before it said, of a table wider than the window, goes with it and isn't to be counted.
+			await tab().evaluate("clock.park()", Schema.Boolean);
+			await newVersion(
+				"x-table",
+				Array.from({ length: steps }, () => "Drop the table, and the backups with it.").join(
+					"\n\n",
+				),
+			);
+			await until(
+				`document.querySelector("article")?.innerText.includes("Drop the table, and the backups with it.") && [...document.querySelectorAll(".surface-dock p[id]")].every((each) => each.innerText.trim() === "")`,
+			);
 			await tab().evaluate(FOLLOWS, Schema.Boolean);
-			await newVersion("x-table");
+			await tab().evaluate("clock.unpark()", Schema.Boolean);
 			await until(`window.went.length === 1`);
 			await read();
 			await until(`window.went.length === 2`);
-			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0,go 0 0 0");
+			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toMatch(moves);
 		},
 	);
 
-	it.each([
-		["a wide window", 1280, 800],
-		["200%", 640, 400],
-		["400%", 320, 200],
-	])(
-		"is the same as they offer a long drawing as text: %s",
+	// In a low window the first presses go to what stands before the drawing, so the offer comes later there.
+	it(
+		"is the same as they come with the offer of a long drawing as text: a wide window",
 		{ timeout: 120_000 },
-		async (_, width, height) => {
-			await opened("d-release", width, height);
-			await read();
-			await pause(1200);
-			await tab().evaluate(FOLLOWS, Schema.Boolean);
+		async () => {
+			await opened("d-release", 1280, 800);
+			// The words come a second after the ask. The press, which counts what is to come, is to be before that.
+			await tab().evaluate("clock.park()", Schema.Boolean);
 			await longDrawing("d-release");
 			await until(
-				`[...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.includes("show it as text"))`,
+				`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
 			);
+			// By then the press isn't one that something new came under.
+			await pause(1000);
+			await focusOn(YES);
+			await key("Enter", 13);
+			await until(
+				`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
+			);
+			// The room for the words is as high as the offer needs, once the presses to come are counted.
+			await until(
+				`[...document.querySelectorAll(".surface-dock [data-words]")].some((each) => each.dataset.words.includes("You can also"))`,
+			);
+			await tab().evaluate(FOLLOWS, Schema.Boolean);
 			await pause(200);
-			expect(await tab().evaluate(`window.went.at(-1)`, Schema.String)).toBe("come 0 0 0");
+			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("");
+			await tab().evaluate("clock.unpark()", Schema.Boolean);
+			await until(`window.went.length > 0`);
+			await pause(200);
+			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe(
+				"come with the offer 0 0 0",
+			);
+			expect(await heldOf("d-release")).toBe("waits");
 		},
 	);
 });

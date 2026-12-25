@@ -53,7 +53,7 @@ window.fetch = async (input, init) => {
 		return browsers(input, init);
 	}
 
-	if (!asked.url.endsWith("/reply")) {
+	if (!new URL(asked.url).pathname.endsWith("/reply")) {
 		return new Response(null, { status: 404 });
 	}
 

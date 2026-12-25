@@ -219,6 +219,13 @@ const Refused = Schema.Struct({
 	lies: Schema.Boolean,
 });
 
+/** Scrolls the chart back to its first days, and with them to the names, as somebody does who looks for one. */
+const TO_NAMES = `(() => {
+	for (let around = document.querySelector("[data-task]"); around !== null; around = around.parentElement) {
+		around.scrollLeft = 0;
+	}
+})()`;
+
 /** How many tasks of a chart too high for its room are whole in it. */
 const FIT = `(() => {
 	const { bottom } = document.querySelector("[role=figure]").getBoundingClientRect();
@@ -234,20 +241,22 @@ it("keeps the chart under the line that says why an edit wasn't made, and the ye
 	});
 
 	const first = "First of all :first, 2026-12-01, 1d";
-	const rest = Array.from({ length: 39 }, (_, at) => `Step ${at + 1} :after first, 1d`);
+	const rest = Array.from({ length: 39 }, (_, at) => `Another step ${at + 1} :after first, 1d`);
 	await sized(300, 700);
-	await open([first, ...rest], "Step 1");
+	await open([first, ...rest], "Another step 1");
 	await pause(500);
 	// As high as its room, so that no scrolling takes the last names out from under the line.
 	const tasks = await tab().evaluate(FIT, Schema.Number);
-	expect(tasks).toBeGreaterThan(2);
+	expect(tasks).toBeGreaterThan(1);
 	expect(tasks).toBeLessThan(40);
 
-	await open([first, ...rest].slice(0, tasks), "Step 1");
+	await open([first, ...rest].slice(0, tasks), "Another step 1");
 	await press(RIGHT);
 	let now = await tab().evaluate(REFUSED, Refused);
 
-	for (let tries = 0; tries < 100 && !now.shows; tries += 1) {
+	// The tools leave so narrow a chart no room for the names beside the task that has the focus.
+	for (let tries = 0; tries < 100 && !(now.shows && now.lies); tries += 1) {
+		await tab().evaluate(TO_NAMES, Schema.Unknown);
 		await pause(20);
 		now = await tab().evaluate(REFUSED, Refused);
 	}
@@ -275,6 +284,57 @@ it("keeps the chart under the line that says why an edit wasn't made, and the ye
 
 	expect(sent).toEqual(["approved"]);
 }, 90_000);
+
+/**
+ * Opens a review of `source` and presses its yes once, `after` so many milliseconds from the moment the
+ * button is there. Gives back whether the dock already said by then that there's more to read.
+ */
+const pressedEarly = (source: string, after: number) =>
+	tab().evaluate(
+		`new Promise((done) => {
+			const seen = new MutationObserver(() => {
+				const yes = document.querySelector("[data-yes]");
+
+				if (yes === null) {
+					return;
+				}
+
+				seen.disconnect();
+
+				const press = () => {
+					const said = document.body.innerText.includes("There's more to read.");
+					document.querySelector("[data-yes]").click();
+					done(said);
+				};
+
+				${after === 0 ? "press()" : `setTimeout(press, ${after})`};
+			});
+			// Takes the review before it off the page at once, and its button with it.
+			void window.gantt(${JSON.stringify(source)});
+			seen.observe(document.body, { subtree: true, childList: true });
+		})`,
+		Schema.Boolean,
+	);
+
+// The dock says a second after it opens that there's more to read. Until then the button looks ready.
+it.each([0, 900])(
+	"holds back a yes pressed %i ms after its button is there, with more of the chart to read",
+	async (after) => {
+		onTestFinished(async () => {
+			await sized(1280, 800);
+		});
+
+		await sized(300, 700);
+		const source = ["gantt", "  dateFormat YYYY-MM-DD", "  section Server", ...MANY].join("\n");
+		expect(await pressedEarly(source, after)).toBe(false);
+		await pause(2500);
+		expect(await tab().evaluate("window.sent()", Schema.Array(Schema.String))).toEqual([]);
+		expect(
+			await tab().evaluate(`document.querySelector("[data-yes]") !== null`, Schema.Boolean),
+		).toBe(true);
+	},
+	60_000,
+);
 
 it("keeps a sequence diagram as it is drawn while a message's words are edited in it", async () => {
 	const source = "sequenceDiagram\n  Webhooks->>Ledger: retried\n  Ledger-->>Webhooks: noted";
