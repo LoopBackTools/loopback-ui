@@ -108,17 +108,21 @@ const laidAt = async (width: number) => {
 	return tab().evaluate(MEASURE, Laid);
 };
 
-it.each([390, 320, 195])("holds its words in a window %d wide", async (width) => {
-	await open("", 4);
-	const laid = await laidAt(width);
+it.each([390, 320, 195])(
+	"holds its words in a window %d wide",
+	async (width) => {
+		await open("", 4);
+		const laid = await laidAt(width);
 
-	expect(laid).toHaveLength(4);
-	expect(laid.filter((button) => button.spilt > 0.5)).toEqual([]);
-	// An address is read by its parts, so a line of it holds more than a few letters.
-	expect(laid.filter((button) => button.narrowest < 8)).toEqual([]);
-	// Words that fit take one line, as tall as ever.
-	expect(laid[0]).toMatchObject({ words: "Continue", height: 48 });
-}, 90_000);
+		expect(laid).toHaveLength(4);
+		expect(laid.filter((button) => button.spilt > 0.5)).toEqual([]);
+		// An address is read by its parts, so a line of it holds more than a few letters.
+		expect(laid.filter((button) => button.narrowest < 8)).toEqual([]);
+		// Words that fit take one line, as tall as ever.
+		expect(laid[0]).toMatchObject({ words: "Continue", height: 48 });
+	},
+	90_000,
+);
 
 const Choices = Schema.Struct({
 	/** Words of the card's title, its line and its buttons that stand past the card's own padding. */

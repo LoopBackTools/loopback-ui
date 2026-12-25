@@ -9,7 +9,6 @@ import {
 	Rows,
 	Select,
 } from "@loopbacktools/app";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import "../../src/styles.css";
@@ -108,6 +107,9 @@ const wide = (
 	</>
 );
 
-const drawn: Readonly<Record<string, ReactNode>> = { "#choices": choices, "#picks": picks };
+const drawn = new Map([
+	["#choices", choices],
+	["#picks", picks],
+]);
 
-createRoot(box).render(<MemoryRouter>{drawn[location.hash] ?? wide}</MemoryRouter>);
+createRoot(box).render(<MemoryRouter>{drawn.get(location.hash) ?? wide}</MemoryRouter>);

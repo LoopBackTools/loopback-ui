@@ -31,14 +31,14 @@ export function CardPage({
 }) {
 	const heading = (
 		<h1
-			className={`${markInline ? "min-w-0" : "pt-3.5"} text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong`}
+			className={`${markInline ? "min-w-0" : "pt-3.5"} text-[28px] leading-[34px] font-bold tracking-[-0.02em] text-kumo-strong max-[16rem]:text-[24px] max-[16rem]:leading-[30px]`}
 		>
 			{title}
 		</h1>
 	);
 
 	const card = (
-		<div className="surface-card flex w-full max-w-[440px] flex-col gap-7 p-7 max-[16rem]:p-5 md:p-10">
+		<div className="surface-card flex w-full max-w-[440px] flex-col gap-7 p-7 max-[16rem]:p-4 md:p-10">
 			<div className="flex flex-col gap-2.5 wrap-anywhere">
 				{markInline ? (
 					<div className="flex items-center gap-4">

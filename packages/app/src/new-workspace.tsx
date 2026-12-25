@@ -78,7 +78,7 @@ export function NewWorkspaceDialog({
 		<DialogRoot open={open} onOpenChange={close}>
 			<Dialog
 				size="lg"
-				className="surface-dock flex max-h-[90vh] flex-col gap-6 overflow-y-auto rounded-[20px]! p-8! sm:w-[540px]!"
+				className="surface-dock flex max-h-[90vh] flex-col gap-6 overflow-y-auto rounded-[20px]! p-8! max-[16rem]:p-4! sm:w-[540px]!"
 			>
 				<form onSubmit={(event) => void submit(event)} className="flex flex-col gap-6">
 					<div className="flex flex-col gap-1.5">
