@@ -157,11 +157,19 @@ const key = async (press: {
 };
 
 const UNDO = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 4 };
+const RIGHT = { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 };
 const DELETE = { key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 };
 
 describe("a change on the drawing, undone at once, in Chrome", { timeout: 60_000 }, () => {
 	it.each([
-		["moved", () => drag(STRIPE, 60, 90)],
+		["dragged", () => drag(STRIPE, 60, 90)],
+		[
+			"moved by a key",
+			async () => {
+				await tab().evaluate(`document.querySelector('${STRIPE}').focus()`, Schema.Unknown);
+				await key(RIGHT);
+			},
+		],
 		[
 			"resized",
 			async () => {
