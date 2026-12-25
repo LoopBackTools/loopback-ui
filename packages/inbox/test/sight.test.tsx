@@ -834,15 +834,18 @@ describe("what counts as seen", () => {
 
 	it("keeps lines above what a press goes to, from the end of an ask the dock rests at too", async () => {
 		// At the end it leaves 20 of `main` for the ask, and is out of sight where the press goes.
-		resting = 380;
-		await show(ask(LONG));
-		await wait(700);
-		await scrollTo(roomIn(main()));
-		await press(yes);
-		expect(posts).toHaveLength(0);
-		// The first 400 had been seen, and two lines of them stay in sight.
-		expect(main().scrollTop).toBeGreaterThan(400 - 3 * LINE);
-		expect(main().scrollTop).toBeLessThanOrEqual(400 - LINE);
+		await withTopLayer(async () => {
+			resting = 380;
+			await show(ask(LONG));
+			await wait(700);
+			await scrollTo(roomIn(main()));
+			await press(yes);
+			expect(posts).toHaveLength(0);
+			// The first 400 had been seen, and two lines of them stay in sight.
+			expect(main().scrollTop).toBeGreaterThan(400 - 3 * LINE);
+			expect(main().scrollTop).toBeLessThanOrEqual(400 - LINE);
+			expect(screen.getByRole("alert", { hidden: true })).toHaveTextContent("Not sent yet.");
+		});
 	});
 
 	it("says why where the dock is out of sight, once, until the person moves the page", async () => {
