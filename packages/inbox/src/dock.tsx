@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { flushSync } from "react-dom";
+import { busyButton } from "./busy.ts";
 import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
@@ -841,15 +842,13 @@ export function DockButton({
 		<button
 			ref={ref}
 			type="button"
-			disabled={disabled || loading}
-			aria-busy={loading || undefined}
+			{...busyButton({ busy: loading, disabled, onClick })}
 			aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 			aria-describedby={describedBy ?? held}
 			data-tone={tone}
 			data-yes={yes}
 			{...named}
-			onClick={onClick}
-			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
+			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 aria-busy:cursor-not-allowed aria-busy:opacity-35 ${
 				phone
 					? // Each takes an equal share of its row, Dismiss too, as ASS-0 draws them: a row wraps
 						// where its moves' words no longer fit side by side. On a phone zoomed to 200% a move

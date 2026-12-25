@@ -1,5 +1,5 @@
 import { Loader } from "@cloudflare/kumo";
-import { buttonTone } from "@loopbacktools/inbox";
+import { busyButton, buttonTone } from "@loopbacktools/inbox";
 import type { ButtonTone } from "@loopbacktools/inbox";
 import { Match } from "effect";
 import { useId } from "react";
@@ -42,7 +42,7 @@ const padding = (tone: ButtonTone, size: ActionSize): string =>
 	);
 
 const actionClass = (tone: ButtonTone, size: ActionSize, wide: boolean, className = ""): string =>
-	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+	`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 ${
 		wide
 			? `${WIDE[size]} w-full py-1.5 text-center wrap-anywhere max-[16rem]:flex-col max-[16rem]:gap-1 max-[16rem]:px-2`
 			: `${SIZE[size]} whitespace-nowrap ${NARROW}`
@@ -87,10 +87,8 @@ export function Action({
 	return (
 		<button
 			type={type === "submit" ? "submit" : "button"}
-			disabled={disabled || loading}
-			aria-busy={loading || undefined}
+			{...busyButton({ busy: loading, disabled, onClick })}
 			aria-describedby={describedBy}
-			onClick={onClick}
 			className={actionClass(tone, size, wide, className)}
 		>
 			{loading || icon !== undefined ? (
@@ -288,12 +286,15 @@ export function Switch({
 	label,
 	checked,
 	onChange,
+	busy = false,
 	disabled = false,
 	"aria-describedby": describedBy,
 }: {
 	readonly label: string;
 	readonly checked: boolean;
 	readonly onChange: (checked: boolean) => void;
+	/** Whether the last change is still being kept: a press meanwhile is passed over. */
+	readonly busy?: boolean;
 	readonly disabled?: boolean;
 	/** The id of what describes the switch, as the line that says what turning it on does. */
 	readonly "aria-describedby"?: string;
@@ -305,9 +306,8 @@ export function Switch({
 			aria-checked={checked}
 			aria-label={label}
 			aria-describedby={describedBy}
-			disabled={disabled}
-			onClick={() => onChange(!checked)}
-			className={`flex h-[26px] w-11 shrink-0 items-center rounded-full p-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+			{...busyButton({ busy, disabled, onClick: () => onChange(!checked) })}
+			className={`flex h-[26px] w-11 shrink-0 items-center rounded-full p-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 ${
 				checked ? "bg-kumo-brand" : "bg-(--loopback-edge)"
 			}`}
 		>

@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, Loader } from "@cloudflare/kumo";
 import { principalsOf } from "@loopbacktools/client";
 import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { askKey, isDiagramReview, isPermission, isPlan, turnOf } from "./asks.ts";
+import { busyButton } from "./busy.ts";
 import type { DiagramAsk, KnownAsk } from "./asks.ts";
 import {
 	FocusTaken,
@@ -133,12 +134,12 @@ function CannotShow({
 				) : null}
 				{!dismissable ? null : walled === null ? (
 					<Button
-						className="w-fit"
+						className="w-fit aria-busy:cursor-not-allowed aria-busy:opacity-50"
 						variant="ghost"
 						size="lg"
-						icon={<X />}
-						loading={sending}
-						onClick={() => void dismiss()}
+						// Not Kumo's own `loading`, which disables the button (`busyButton`).
+						icon={sending ? <Loader size="sm" /> : <X />}
+						{...busyButton({ busy: sending, disabled: false, onClick: () => void dismiss() })}
 					>
 						Dismiss
 					</Button>

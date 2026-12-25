@@ -27,6 +27,7 @@ import {
 	sectionsOf,
 	waitsOnOthers,
 } from "./asks.ts";
+import { busyButton } from "./busy.ts";
 import { AskLink, useClient, useSearch } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { AgentWords } from "./people.tsx";
@@ -438,9 +439,8 @@ function Unloaded() {
 			Some threads didn&apos;t load.
 			<button
 				type="button"
-				disabled={trying}
-				onClick={() => void again()}
-				className="cursor-pointer font-medium text-kumo-subtle hover:text-kumo-default disabled:cursor-default disabled:opacity-35"
+				{...busyButton({ busy: trying, disabled: false, onClick: () => void again() })}
+				className="cursor-pointer font-medium text-kumo-subtle hover:text-kumo-default aria-busy:cursor-default aria-busy:opacity-35"
 			>
 				Try again
 			</button>

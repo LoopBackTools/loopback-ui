@@ -51,6 +51,7 @@ import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { parseJson } from "../json.ts";
 import type { Json, JsonObject } from "../json.ts";
+import { busyButton } from "../busy.ts";
 import { buttonTone } from "../tone.ts";
 
 /** What the person has picked and written for one question, and not yet sent. */
@@ -304,9 +305,8 @@ function ChoiceRow({
 			aria-pressed={multi ? undefined : on}
 			aria-labelledby={numbered ? `${id}-number ${id}-label` : `${id}-label`}
 			aria-describedby={described.length === 0 ? undefined : described.join(" ")}
-			disabled={disabled}
-			onClick={onPick}
-			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors enabled:cursor-pointer disabled:opacity-60 md:px-5 md:py-4 ${
+			{...busyButton({ busy: loading, disabled, onClick: onPick })}
+			className={`flex w-full items-start gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors enabled:cursor-pointer disabled:opacity-60 aria-busy:cursor-default aria-busy:opacity-60 md:px-5 md:py-4 ${
 				on
 					? "border-(--loopback-choice-on-edge,var(--color-kumo-brand)) bg-(--loopback-choice-on,var(--color-kumo-tint))"
 					: "border-(--loopback-edge,var(--color-kumo-line)) bg-(--loopback-choice,var(--color-kumo-elevated)) enabled:hover:bg-(--loopback-row-hover)"

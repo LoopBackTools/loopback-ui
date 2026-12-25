@@ -436,7 +436,10 @@ describe("a change the server needs a recent sign-in for", () => {
 		await user.click(await screen.findByRole("button", { name: "Remove Billing" }));
 		const dialog = await prompt();
 		await user.click(within(dialog).getByRole("button", { name: "Sign in" }));
-		expect(within(dialog).getByRole("button", { name: "Sign in" })).toBeDisabled();
+		expect(within(dialog).getByRole("button", { name: "Sign in" })).toHaveAttribute(
+			"aria-busy",
+			"true",
+		);
 		expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
 
 		await act(async () => signedIn.resolve());

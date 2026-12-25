@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A button keeps the keyboard's focus while what it started is under way.** Send, Approve and every other
+  move of an ask's dock, the buttons of the app's pages and its `Switch` were disabled for that moment, which
+  took the focus from them, and a screen reader's place on the page: where the answer didn't go through, the
+  next key pressed nothing. They are said to be busy now, and a press meanwhile is passed over. `Switch`
+  takes `busy` for it, and `busyButton` does the same for a host's own buttons.
 - A thread that didn't load can be asked for again with Try again, where the page showed only why until it was
   reloaded. It says so if it fails once more, and keeps what you were typing. The page also asks by itself, once
   as you come back to it and once as its connection is back.

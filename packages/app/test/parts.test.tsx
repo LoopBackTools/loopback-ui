@@ -76,18 +76,28 @@ describe("buttons", () => {
 		);
 	});
 
-	it("can't be pressed again while what it started is under way", async () => {
+	it("can't be pressed again while what it started is under way, and keeps the focus", async () => {
 		const pressed = vi.fn<() => void>();
+		const submitted = vi.fn<() => void>();
+		const user = userEvent.setup();
 		render(
-			<Action tone="primary" loading onClick={pressed}>
-				Email me a sign-in link
-			</Action>,
+			<form onSubmit={submitted}>
+				<Field label="Email" />
+				<Action tone="primary" type="submit" loading onClick={pressed}>
+					Email me a sign-in link
+				</Action>
+			</form>,
 		);
 		const button = screen.getByRole("button", { name: "Email me a sign-in link" });
-		expect(button).toBeDisabled();
+		expect(button).toBeEnabled();
+		expect(button).toHaveAttribute("aria-disabled", "true");
 		expect(button).toHaveAttribute("aria-busy", "true");
-		await userEvent.setup().click(button);
+		await user.click(button);
+		expect(button).toHaveFocus();
+		await user.keyboard("{Enter}");
+		await user.type(screen.getByRole("textbox", { name: "Email" }), "sam{Enter}");
 		expect(pressed).not.toHaveBeenCalled();
+		expect(submitted).not.toHaveBeenCalled();
 	});
 
 	it("submit the form they're in when they say so, and only then", async () => {
@@ -191,6 +201,17 @@ describe("a select and a switch", () => {
 		expect(toggle).not.toBeChecked();
 		await userEvent.setup().click(toggle);
 		expect(toggle).toBeChecked();
+	});
+
+	it("passes over a press on a switch whose last change is still being kept", async () => {
+		const changed = vi.fn<(checked: boolean) => void>();
+		render(<Switch label="Share questions and answers" checked busy onChange={changed} />);
+		const toggle = screen.getByRole("switch", { name: "Share questions and answers" });
+		await userEvent.setup().click(toggle);
+		expect(toggle).toHaveFocus();
+		expect(toggle).toHaveAttribute("aria-disabled", "true");
+		expect(toggle).toHaveAttribute("aria-busy", "true");
+		expect(changed).not.toHaveBeenCalled();
 	});
 
 	it("is described by what stands beside a switch", () => {

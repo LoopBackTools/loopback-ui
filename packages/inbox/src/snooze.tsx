@@ -7,6 +7,7 @@ import { Cause, Effect, Exit } from "effect";
 import type { Types } from "effect";
 import { use, useId, useRef, useState } from "react";
 import type { KnownAsk } from "./asks.ts";
+import { busyButton } from "./busy.ts";
 import { PutAway, useClient, useWallOver } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
@@ -235,13 +236,15 @@ function Picker({
 			</div>
 			<button
 				type="button"
-				disabled={!ahead || busy}
-				aria-busy={busy || undefined}
-				onClick={() => {
-					if (until !== undefined && until.getTime() > Date.now()) {
-						onPick(until);
-					}
-				}}
+				{...busyButton({
+					busy,
+					disabled: !ahead,
+					onClick: () => {
+						if (until !== undefined && until.getTime() > Date.now()) {
+							onPick(until);
+						}
+					},
+				})}
 				className={`${BUTTON} h-10 justify-center`}
 			>
 				Snooze
@@ -252,7 +255,7 @@ function Picker({
 
 /** The card header's buttons, as Archive is drawn and E8Q-0 and EDG-0 draw Snooze and Share. */
 export const BUTTON =
-	"flex shrink-0 items-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) px-3 text-[15px] leading-[22px] font-medium whitespace-nowrap text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) disabled:opacity-60";
+	"flex shrink-0 items-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) px-3 text-[15px] leading-[22px] font-medium whitespace-nowrap text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) disabled:opacity-60 aria-busy:opacity-60";
 
 /**
  * Snooze while its menu is open, or the picker it opens, as E8Q-0 draws it: on a stronger fill with a
@@ -286,7 +289,7 @@ const NOTE =
 
 /** A row of the phone's sheet, as EPD-0 sets it; a choice's has its time on the right. */
 const SHEET_ITEM =
-	"flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:opacity-60";
+	"flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:opacity-60 aria-busy:opacity-60";
 
 export const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffffff14)";
 
@@ -351,7 +354,7 @@ function Snooze({ until, note, moves }: Parts) {
 				onOpenChange={(next) => {
 					if (!next) {
 						shut("menu");
-					} else if (wide) {
+					} else if (wide && !moves.busy) {
 						show("menu");
 					}
 				}}
@@ -360,8 +363,10 @@ function Snooze({ until, note, moves }: Parts) {
 					<button
 						ref={trigger}
 						type="button"
-						disabled={moves.busy}
+						// Its menu gives it the focus back as a choice is made, and it keeps it while that is
+						// kept: it is said to be busy, not disabled (`busyButton`), and opens nothing.
 						aria-busy={moves.busy || undefined}
+						aria-disabled={moves.busy || undefined}
 						aria-label={wide || until !== undefined ? undefined : "Snooze"}
 						{...(wide ? {} : { "aria-haspopup": "dialog", "aria-expanded": open !== null })}
 						data-picking={open === "picker" ? "" : undefined}
@@ -373,7 +378,7 @@ function Snooze({ until, note, moves }: Parts) {
 							wasOpen.current = false;
 						}}
 						onClick={() => {
-							if (!wide && !wasOpen.current) {
+							if (!wide && !wasOpen.current && !moves.busy) {
 								show("sheet");
 							}
 
@@ -382,7 +387,7 @@ function Snooze({ until, note, moves }: Parts) {
 						className={
 							wide
 								? `${BUTTON} ${OPENED} h-9`
-								: `flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default disabled:opacity-60 ${
+								: `flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default aria-busy:opacity-60 ${
 										until === undefined ? "" : "px-3"
 									}`
 						}
@@ -493,8 +498,11 @@ function Snooze({ until, note, moves }: Parts) {
 							<>
 								<button
 									type="button"
-									disabled={moves.busy}
-									onClick={() => settle(moves.wake())}
+									{...busyButton({
+										busy: moves.busy,
+										disabled: false,
+										onClick: () => settle(moves.wake()),
+									})}
 									className={SHEET_ITEM}
 								>
 									Unsnooze
@@ -506,8 +514,11 @@ function Snooze({ until, note, moves }: Parts) {
 							<button
 								key={choice.label}
 								type="button"
-								disabled={moves.busy}
-								onClick={() => settle(moves.snooze(choice.until))}
+								{...busyButton({
+									busy: moves.busy,
+									disabled: false,
+									onClick: () => settle(moves.snooze(choice.until)),
+								})}
 								className={`${SHEET_ITEM} justify-between`}
 							>
 								<span>{choice.label}</span>{" "}

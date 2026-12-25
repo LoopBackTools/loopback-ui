@@ -45,4 +45,6 @@ export { reasonOf, refusalOf } from "./refusal.ts";
 
 export { groupsAtom, peopleAtom } from "./state.ts";
 
+export { busyButton } from "./busy.ts";
+
 export { type ButtonTone, buttonTone } from "./tone.ts";

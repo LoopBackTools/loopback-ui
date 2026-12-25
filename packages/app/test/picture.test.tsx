@@ -315,7 +315,7 @@ describe("a workspace's picture control, with a picture", () => {
 		const changing = screen.getByRole("button", { name: "Change picture" });
 		const removing = screen.getByRole("button", { name: "Remove" });
 		expect(changing).toHaveAttribute("aria-busy", "true");
-		expect(changing).toBeDisabled();
+		expect(changing).toHaveAttribute("aria-disabled", "true");
 		expect(removing).toBeDisabled();
 		expect(removing).not.toHaveAttribute("aria-busy");
 
@@ -323,8 +323,8 @@ describe("a workspace's picture control, with a picture", () => {
 		expect(remove).not.toHaveBeenCalled();
 
 		change.resolve();
-		await vi.waitFor(() => expect(changing).toBeEnabled());
-		expect(changing).not.toHaveAttribute("aria-busy");
+		await vi.waitFor(() => expect(changing).not.toHaveAttribute("aria-busy"));
+		expect(changing).toBeEnabled();
 		expect(removing).toBeEnabled();
 	});
 
