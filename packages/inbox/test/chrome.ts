@@ -136,7 +136,7 @@ interface Call {
 	readonly commands?: ReadonlyArray<string>;
 	readonly x?: number;
 	readonly y?: number;
-	readonly button?: "left";
+	readonly button?: "left" | "right";
 	readonly clickCount?: number;
 	/** What is typed, all at once. */
 	readonly text?: string;

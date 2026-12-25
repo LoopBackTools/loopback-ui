@@ -148,8 +148,8 @@ const focusedIn = (root: HTMLElement | null): HTMLElement | null => {
 /**
  * Keeps what has the focus clear of what the inbox lays over the page, which no browser knows of:
  *
- * - What the keyboard, a screen reader or the page itself gives the focus to comes into sight. What is
- *   pressed stays where it is under the finger.
+ * - What the keyboard, a screen reader or the page itself gives the focus to comes into sight. What a
+ *   mouse presses stays where it is under it.
  * - The line being written stays in sight at each key, as its field grows under the dock, and the page
  *   moves by no more than that takes.
  * - The field stays as the window changes size: zoomed, turned on its side, drawn smaller, or with a
@@ -233,6 +233,8 @@ export const useFocusInSight = (rootRef: RefObject<HTMLElement | null>): void =>
 		window.addEventListener("pointerdown", pressed, true);
 		window.addEventListener("pointerup", letGo, true);
 		window.addEventListener("pointercancel", letGo, true);
+		// A press that opens the browser's own menu may never be told to have ended.
+		window.addEventListener("contextmenu", letGo, true);
 		window.addEventListener("resize", resized);
 		visualViewport?.addEventListener("resize", resized);
 
@@ -249,6 +251,7 @@ export const useFocusInSight = (rootRef: RefObject<HTMLElement | null>): void =>
 			window.removeEventListener("pointerdown", pressed, true);
 			window.removeEventListener("pointerup", letGo, true);
 			window.removeEventListener("pointercancel", letGo, true);
+			window.removeEventListener("contextmenu", letGo, true);
 			window.removeEventListener("resize", resized);
 			visualViewport?.removeEventListener("resize", resized);
 		};

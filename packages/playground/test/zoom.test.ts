@@ -928,9 +928,11 @@ const Written = Schema.Struct({ page: Schema.Number, shown: Schema.Boolean });
 
 describe.each([
 	["100%", 1280, 800],
+	// Its menu keeps the release of the button to itself, as on a Mac.
+	["100% after a right click", 1280, 800],
 	["200%", 640, 400],
 	["400%", 320, 200],
-] as const)("a reply under the line it is on, growing at %s", (_, width, height) => {
+] as const)("a reply under the line it is on, growing at %s", (at, width, height) => {
 	it("stays in sight at each line, and moves the page only then", { timeout: 90_000 }, async () => {
 		await size(1280, 800);
 		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
@@ -941,6 +943,21 @@ describe.each([
 		await size(width, height);
 		await tab().evaluate(`(fieldNamed("Reply").focus(), true)`, Schema.Boolean);
 		await pause(300);
+
+		if (at.endsWith("right click")) {
+			const [x, y] = await tab().evaluate(
+				`(({ left, top, height }) => [left + 30, top + height / 2])(document.activeElement.getBoundingClientRect())`,
+				Schema.Tuple([Schema.Number, Schema.Number]),
+			);
+
+			await tab().send(
+				"Input.dispatchMouseEvent",
+				{ type: "mousePressed", x, y, button: "right", clickCount: 1 },
+				Schema.Unknown,
+			);
+			await pause(200);
+		}
+
 		const seen: Array<boolean> = [];
 		const went: Array<number> = [];
 
@@ -965,7 +982,7 @@ describe.each([
 		expect(seen).toEqual(Array.from({ length: 12 }, () => true));
 		expect(stands).toBe(stood);
 		// At most a line at a time, with what stays clear around it, once the field stands in sight.
-		const steps = went.slice(1).map((place, at) => place - (went[at] ?? 0));
+		const steps = went.slice(1).map((place, before) => place - (went[before] ?? 0));
 		expect(Math.max(...steps)).toBeLessThanOrEqual(40);
 		expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
 	});
