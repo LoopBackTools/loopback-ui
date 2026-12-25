@@ -12,7 +12,9 @@
   own message, such as "Failed to fetch". What Loopback did answer is still said in its own words. For a host's
   pages the inbox gives `reasonOf` and `refusalOf`, which make both sentences.
 - An answer that met no reply, or a fault, says "Your answer may not have arrived", where it said that the
-  agent has nothing: it may have been taken and only its reply lost. Sent again it is still one answer.
+  agent has nothing: it may have been taken and only its reply lost. Sent again it is still one answer. If the
+  first had arrived, the page says so, where it said that the second was not accepted, and that the first one
+  counts if the two differ. Of a fault it says that something went wrong in Loopback, with its incident.
 - On a phone zoomed to 200% the list, a workspace's settings and the account page stand whole inside the
   window. The bell, "Team agents" and a notice's words and buttons ran out on the right, and so did a
   member's role with its Remove. They take another line there. An address too long for its row breaks inside

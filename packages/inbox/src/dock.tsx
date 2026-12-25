@@ -1,5 +1,5 @@
 import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
-import { ChatTeardropText, Eye, WarningCircle, X } from "@phosphor-icons/react";
+import { ChatTeardropText, CheckCircle, Eye, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
 import { createContext, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
@@ -20,6 +20,8 @@ export interface Failure {
 	readonly description?: string;
 	/** Whether nothing went wrong: it is said as calmly as the rest of the dock, not in red. */
 	readonly quiet?: boolean;
+	/** Whether it says that something is done, and not what's still to do. */
+	readonly done?: boolean;
 	/** When it was said, where the same words may be said again: each time is announced. */
 	readonly at?: number;
 }
@@ -145,7 +147,8 @@ function Said({ error }: { readonly error: Failure }) {
 	const look = {
 		role: "alert",
 		variant: error.quiet === true ? "secondary" : "error",
-		icon: error.quiet === true ? <Eye /> : <WarningCircle />,
+		icon:
+			error.done === true ? <CheckCircle /> : error.quiet === true ? <Eye /> : <WarningCircle />,
 		className: "max-[10rem]:p-1.5 max-[10rem]:has-[svg]:[&>:first-child]:hidden",
 	} as const;
 

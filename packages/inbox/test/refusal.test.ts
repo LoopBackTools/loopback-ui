@@ -23,6 +23,13 @@ describe("why a call to Loopback failed", () => {
 		expect(refusalOf(cause, UNDONE)).toBe(`${UNDONE} ${UNREACHED}`);
 	});
 
+	it("is what a sign-in was refused with, though the client has no status for it", () => {
+		const updating = "Loopback is being updated. Try again in a minute.";
+		const cause = new ApiError({ status: 0, code: "token.refused", message: updating });
+		expect(reasonOf(cause)).toBe(updating);
+		expect(refusalOf(cause, UNDONE)).toBe(updating);
+	});
+
 	it.each([
 		["The store didn't answer.", "The store didn't answer."],
 		["Bad Gateway", "Bad Gateway."],

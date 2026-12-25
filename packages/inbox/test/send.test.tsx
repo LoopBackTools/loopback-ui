@@ -1,4 +1,4 @@
-import type { Ask, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
+import type { Ask, Entry, QuestionAsk, Reply, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -74,6 +74,9 @@ let answers = new Map<string, () => Promise<Response>>();
 /** The asks Loopback holds, by id. */
 const held = new Map<string, Ask>([first, second, saved].map((ask) => [ask.id, ask]));
 
+/** What a fresh read of an ask gives, by its id: none has any, by default. */
+let reads = new Map<string, () => Response>();
+
 /** Holds the reply to `ask` until the test lets it land, with what it answers then. */
 const hold = (ask: string): ((response: Response) => void) => {
 	const { promise, resolve } = Promise.withResolvers<Response>();
@@ -87,12 +90,15 @@ const closed = (ask: Ask) => Response.json({ ...ask, status: "closed" });
 beforeEach(() => {
 	posts = [];
 	answers = new Map();
+	reads = new Map();
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
 		const path = new URL(url).pathname;
 		const replying = /^\/api\/v1\/asks\/([^/]+)\/reply$/.exec(path);
 
 		if (replying === null) {
-			return new Response(null, { status: 404 });
+			const reading = /^\/api\/v1\/asks\/([^/]+)$/.exec(path);
+
+			return reads.get(reading?.[1] ?? "")?.() ?? new Response(null, { status: 404 });
 		}
 
 		const ask = replying[1] ?? "";
@@ -195,61 +201,6 @@ describe("replies on two asks at once", () => {
 		},
 	);
 
-	it("says that an answer may not have arrived where nothing answered, and sent again it is one answer", async () => {
-		const user = userEvent.setup();
-		const recorded: Array<Reply> = [];
-		// As the server: it takes the first and refuses the second. Its first answer is lost on the way back.
-		answers.set(first.id, async () => {
-			if (recorded.length > 0) {
-				return Response.json(
-					{ code: "ask.closed", message: "This thread has already been answered." },
-					{ status: 409 },
-				);
-			}
-
-			recorded.push(posts.at(-1)!.reply);
-			throw new TypeError("Failed to fetch");
-		});
-		render(
-			<Host reader={READER}>
-				<OneAtATime asks={[first]} />
-			</Host>,
-		);
-		await answerFirst(user);
-		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent("Your answer may not have arrived");
-		expect(alert).toHaveTextContent("Loopback couldn't be reached. Send it again.");
-		expect(kept()).toContain("Scale is fine for now");
-		expect(advanced).toEqual([]);
-
-		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
-		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("This thread has already been answered."),
-		);
-		expect(posts.map(({ reply }) => reply)).toEqual([recorded[0], recorded[0]]);
-		expect(recorded).toHaveLength(1);
-	});
-
-	it("doesn't say that the agent has nothing where Loopback failed as it took the answer", async () => {
-		const user = userEvent.setup();
-		answers.set(first.id, async () =>
-			Response.json(
-				{ code: "core.retry_later", message: "A store didn't answer. Try again." },
-				{ status: 503 },
-			),
-		);
-		render(
-			<Host reader={READER}>
-				<OneAtATime asks={[first]} />
-			</Host>,
-		);
-		await answerFirst(user);
-		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent("Your answer may not have arrived");
-		expect(alert).toHaveTextContent("A store didn't answer. Try again.");
-		expect(alert).not.toHaveTextContent(/still has nothing/);
-	});
-
 	it("shows a reply's own failure, not another ask's", async () => {
 		const user = userEvent.setup();
 		const land = hold(first.id);
@@ -287,5 +238,196 @@ describe("replies on two asks at once", () => {
 			{ ask: first.id, aborted: false },
 			{ ask: second.id, aborted: false },
 		]);
+	});
+});
+
+/**
+ * Loopback as it takes the first reply to the first ask and refuses the next, as its own test has it
+ * ("takes a reply, and refuses a second one"), with its answer to the first lost on the way back. A
+ * fresh read has the reply in the thread, as `by`'s.
+ */
+const losesItsAnswer = (by = READER.actor.id) => {
+	const recorded: Array<Reply> = [];
+
+	answers.set(first.id, async () => {
+		if (recorded.length > 0) {
+			return Response.json(
+				{ code: "ask.closed", message: "This thread has already been answered." },
+				{ status: 409 },
+			);
+		}
+
+		recorded.push(posts.at(-1)!.reply);
+		throw new TypeError("Failed to fetch");
+	});
+	reads.set(first.id, () =>
+		Response.json({
+			...first,
+			status: "closed",
+			waiting: false,
+			thread: recorded.map((reply) => ({
+				author: "human",
+				reply,
+				by: { id: by },
+				at: first.updatedAt,
+			})),
+		}),
+	);
+
+	return recorded;
+};
+
+const answerAndLose = async () => {
+	const user = userEvent.setup();
+	render(
+		<Host reader={READER}>
+			<OneAtATime asks={[first]} />
+		</Host>,
+	);
+	await answerFirst(user);
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Your answer may not have arrived");
+
+	return { user, alert };
+};
+
+const again = async (user: ReturnType<typeof userEvent.setup>, choice = /Neon, on the Scale/) => {
+	await user.click(screen.getByRole("button", { name: choice }));
+	await waitFor(() => expect(posts).toHaveLength(2));
+};
+
+const drawn = (ask: Ask) => (
+	<Host reader={READER}>
+		<AskDetail ask={ask} />
+	</Host>
+);
+
+/** The person's question back on the first ask, as its thread holds it. */
+const askedBack: Entry = {
+	author: "human",
+	reply: { outcome: "follow_up", question: "Why not SQLite?" },
+	by: READER.actor,
+	at: first.updatedAt,
+};
+
+describe("a reply whose answer was lost", () => {
+	beforeEach(() => {
+		advanced = [];
+	});
+
+	it("may not have arrived, and sent again it is one answer, which had", async () => {
+		const recorded = losesItsAnswer();
+		const { user, alert } = await answerAndLose();
+		expect(alert).toHaveTextContent("Loopback couldn't be reached. Send it again.");
+		expect(kept()).toContain("Scale is fine for now");
+		expect(advanced).toEqual([]);
+
+		await again(user);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(/^Your answer had already arrived\.$/),
+		);
+		expect(screen.queryByText(/not accepted|already been answered/)).toBeNull();
+		expect(posts.map(({ reply }) => reply)).toEqual([recorded[0], recorded[0]]);
+		expect(recorded).toHaveLength(1);
+		// It has gone, so its words don't wait to be sent.
+		await waitFor(() => expect(kept()).toBeNull());
+	});
+
+	it("is the one that counts where the next says something else, whose words stay", async () => {
+		const recorded = losesItsAnswer();
+		const { user } = await answerAndLose();
+		await again(user, /Supabase, on Pro/);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(
+				"Your answer had already arrived. It's the first one you sent.",
+			),
+		);
+		expect(recorded).toMatchObject([{ answers: [{ selected: ["Neon, on the Scale plan"] }] }]);
+		expect(kept()).toContain("Scale is fine for now");
+		expect(advanced).toEqual([]);
+	});
+
+	it.each([
+		["somebody else's answer is there", () => losesItsAnswer("person-2")],
+		[
+			"the thread can't be read",
+			() => {
+				losesItsAnswer();
+				reads.clear();
+			},
+		],
+	])("says what the next was refused with where %s", async (_, lose) => {
+		lose();
+		const { user } = await answerAndLose();
+		await again(user);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(
+				/Your reply was not accepted.*This thread has already been answered\./,
+			),
+		);
+		expect(kept()).toContain("Scale is fine for now");
+	});
+
+	it("had arrived once the thread on screen holds it, and what comes after is heard again", async () => {
+		const user = userEvent.setup();
+		answers.set(first.id, async () => {
+			throw new TypeError("Failed to fetch");
+		});
+		const { rerender } = render(drawn(first));
+		await user.type(screen.getByRole("textbox", { name: "Your answer" }), "Why not SQLite?");
+		await user.click(screen.getByRole("button", { name: /Ask back/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("Your answer may not have arrived"),
+		);
+
+		rerender(drawn({ ...first, status: "awaiting_agent", waiting: false, thread: [askedBack] }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(/^Your answer had already arrived\.$/),
+		);
+		expect(posts).toHaveLength(1);
+
+		// The agent answers, and what the person sends next is refused for a reason of its own.
+		answers.set(first.id, async () =>
+			Response.json({ code: "reply.invalid", message: "Pick one choice." }, { status: 422 }),
+		);
+		rerender(
+			drawn({
+				...first,
+				thread: [askedBack, { author: "agent", message: "Too many writers.", at: first.updatedAt }],
+			}),
+		);
+		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent(
+				/Your reply was not accepted.*Pick one choice\./,
+			),
+		);
+	});
+
+	it("isn't taken for one the person gave before it", async () => {
+		const user = userEvent.setup();
+		const before = { ...first, thread: [askedBack] };
+		losesItsAnswer();
+		reads.set(first.id, () => Response.json(before));
+		render(drawn(before));
+		await answerFirst(user);
+		await screen.findByRole("alert");
+		await again(user);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("This thread has already been answered."),
+		);
+	});
+
+	it.each([
+		["A store didn't answer. Try again.", "Send it again."],
+		["Something went wrong in Loopback. Incident 8f2c-41.", "Send it again. Incident 8f2c-41."],
+	])("says that Loopback failed, and not how: %s", async (message, end) => {
+		answers.set(first.id, async () =>
+			Response.json({ code: "server.defect", message }, { status: 503 }),
+		);
+		const { alert } = await answerAndLose();
+		expect(alert.textContent).toBe(
+			`Your answer may not have arrivedSomething went wrong in Loopback. ${end}`,
+		);
 	});
 });
