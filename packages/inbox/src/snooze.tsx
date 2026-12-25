@@ -265,6 +265,9 @@ export const OPENED =
 export const MENU =
 	"flex w-[340px] flex-col rounded-[14px] border border-(--loopback-snooze-edge,#ffffff1f) bg-(--loopback-snooze,#25262c) p-2 text-kumo-default shadow-[0_16px_48px_#00000099] ring-0 outline-none";
 
+/** Keeps a menu inside a window too small for it, as a page zoomed far in is: it scrolls there. */
+export const FITTED = "max-h-(--available-height) max-w-(--available-width) overflow-y-auto";
+
 /** What the menu's times are for, at its top, as "Share with" heads the Share menu. */
 export const MENU_TITLE =
 	"px-3 pt-2 pb-1.5 text-[15px] leading-[22px] font-semibold text-kumo-subtle";
@@ -281,25 +284,75 @@ const WHEN = "shrink-0 text-[15px] leading-[22px] text-kumo-subtle tabular-nums"
 const NOTE =
 	"flex items-start gap-2.5 px-3 pt-2 pb-1.5 text-[15px] leading-[22px] text-(--loopback-snooze-note,#c4c4c8)";
 
+/** A row of the phone's sheet, as EPD-0 sets it; a choice's has its time on the right. */
+const SHEET_ITEM =
+	"flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:opacity-60";
+
+export const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffffff14)";
+
 /**
- * Snooze on a wide screen: the button in the card's header, and its menu under it, as E8Q-0 draws it.
- * "Pick a date and time" closes the menu and opens the picker where it was.
+ * Snooze: the button in the card's header with its menu under it, as E8Q-0 draws it, and on a phone the
+ * clock in the bar at the top with the menu as a sheet from the foot of the screen, with the same items,
+ * as EPD-0 draws it. "Pick a date and time" closes the menu and opens the picker where it was; the sheet
+ * holds it itself. While the ask is snoozed the button says until when.
+ *
+ * It is the same button in both, and what is open stays what it was opened as: somebody who zooms in to
+ * read the menu, or turns their phone, still has it.
  */
-function SnoozeMenu({ until, note, moves }: Parts) {
+function Snooze({ until, note, moves }: Parts) {
+	const wide = useWide();
 	const trigger = useRef<HTMLButtonElement>(null);
+	const [open, setOpen] = useState<"menu" | "picker" | "sheet" | null>(null);
+	/** Whether the sheet shows the picker. */
 	const [picking, setPicking] = useState(false);
+	// Whether something was open as the button was pressed: the press then only closes it.
+	const wasOpen = useRef(false);
 	const noteId = useId();
-	// The menu's times are from when it opened.
+	// The times offered are from when they were opened.
 	const [opened, setOpened] = useState(() => Date.now());
 	const now = new Date(opened);
 
+	const show = (what: "menu" | "sheet") => {
+		setOpened(Date.now());
+		setOpen(what);
+	};
+
+	/** Closes `what`, unless something else has opened since. */
+	const shut = (what: "menu" | "picker") => setOpen((was) => (was === what ? null : was));
+
+	const close = () => {
+		setOpen(null);
+		setPicking(false);
+	};
+
+	/** Closes the sheet once the move went; where it failed, the sheet says why. */
+	const settle = (move: Promise<boolean>) => {
+		void move.then((went) => {
+			if (went) {
+				close();
+			}
+		});
+	};
+
+	/** The menu closes as its item is pressed; on a phone, which has no room for why it failed, the sheet says it. */
+	const fromMenu = (move: Promise<boolean>) => {
+		void move.then((went) => {
+			if (!went && !wide) {
+				show("sheet");
+			}
+		});
+	};
+
 	return (
 		<>
-			<Failed failed={moves.failed} />
+			{wide && open !== "sheet" ? <Failed failed={moves.failed} /> : null}
 			<DropdownMenu
-				onOpenChange={(open) => {
-					if (open) {
-						setOpened(Date.now());
+				open={open === "menu"}
+				onOpenChange={(next) => {
+					if (!next) {
+						shut("menu");
+					} else if (wide) {
+						show("menu");
 					}
 				}}
 			>
@@ -309,23 +362,41 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 						type="button"
 						disabled={moves.busy}
 						aria-busy={moves.busy || undefined}
-						data-picking={picking ? "" : undefined}
-						className={`${BUTTON} ${OPENED} h-9`}
+						aria-label={wide || until !== undefined ? undefined : "Snooze"}
+						{...(wide ? {} : { "aria-haspopup": "dialog", "aria-expanded": open !== null })}
+						data-picking={open === "picker" ? "" : undefined}
+						onPointerDown={() => {
+							wasOpen.current = open !== null;
+						}}
+						onClick={() => {
+							if (!wide && !wasOpen.current) {
+								show("sheet");
+							}
+
+							wasOpen.current = false;
+						}}
+						className={
+							wide
+								? `${BUTTON} ${OPENED} h-9`
+								: `flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default disabled:opacity-60 ${
+										until === undefined ? "" : "px-3"
+									}`
+						}
 					>
-						<Clock size={16} stroke={2} />
-						{until ?? "Snooze"}
-						{until === undefined ? null : <Caret />}
+						<Clock size={wide ? 16 : 22} stroke={wide ? 2 : 1.9} />
+						{until ?? (wide ? "Snooze" : null)}
+						{until === undefined || !wide ? null : <Caret />}
 					</button>
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Portal>
 					<DropdownMenu.Positioner side="bottom" align="end" sideOffset={7} className="z-50">
 						<DropdownMenu.Popup
-							className={MENU}
+							className={`${MENU} ${FITTED}`}
 							{...(note === undefined ? {} : { "aria-describedby": noteId })}
 						>
 							{until === undefined ? null : (
 								<>
-									<DropdownMenu.Item className={ITEM} onClick={() => void moves.wake()}>
+									<DropdownMenu.Item className={ITEM} onClick={() => fromMenu(moves.wake())}>
 										Unsnooze
 									</DropdownMenu.Item>
 									<DropdownMenu.Separator className={RULE} />
@@ -337,7 +408,7 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 									<DropdownMenu.Item
 										key={choice.label}
 										className={`${ITEM} justify-between gap-3`}
-										onClick={() => void moves.snooze(choice.until)}
+										onClick={() => fromMenu(moves.snooze(choice.until))}
 									>
 										<span>{choice.label}</span>{" "}
 										<span className={WHEN}>{untilLabel(choice.until.toISOString(), now)}</span>
@@ -345,7 +416,7 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 								))}
 							</DropdownMenu.Group>
 							<DropdownMenu.Separator className={RULE} />
-							<DropdownMenu.Item className={`${ITEM} gap-2.5`} onClick={() => setPicking(true)}>
+							<DropdownMenu.Item className={`${ITEM} gap-2.5`} onClick={() => setOpen("picker")}>
 								<Calendar size={18} />
 								Pick a date and time
 							</DropdownMenu.Item>
@@ -362,7 +433,14 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 					</DropdownMenu.Positioner>
 				</DropdownMenu.Portal>
 			</DropdownMenu>
-			<Popover.Root open={picking} onOpenChange={setPicking}>
+			<Popover.Root
+				open={open === "picker"}
+				onOpenChange={(next) => {
+					if (!next) {
+						shut("picker");
+					}
+				}}
+			>
 				<Popover.Portal>
 					<Popover.Positioner
 						anchor={trigger}
@@ -371,14 +449,19 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 						sideOffset={7}
 						className="z-50"
 					>
-						<Popover.Popup className={MENU}>
+						<Popover.Popup className={`${MENU} ${FITTED}`}>
 							<Popover.Title className={MENU_TITLE}>Pick a date and time</Popover.Title>
+							{wide || moves.failed === null ? null : (
+								<div className="px-3 pb-2">
+									<Failed failed={moves.failed} />
+								</div>
+							)}
 							<Picker
 								busy={moves.busy}
 								onPick={(at) => {
 									void moves.snooze(at).then((went) => {
 										if (went) {
-											setPicking(false);
+											shut("picker");
 										}
 									});
 								}}
@@ -387,64 +470,9 @@ function SnoozeMenu({ until, note, moves }: Parts) {
 					</Popover.Positioner>
 				</Popover.Portal>
 			</Popover.Root>
-		</>
-	);
-}
-
-/** A row of the phone's sheet, as EPD-0 sets it; a choice's has its time on the right. */
-const SHEET_ITEM =
-	"flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[17px] leading-6 text-kumo-default transition-colors hover:bg-(--loopback-snooze-on,#ffffff14) disabled:opacity-60";
-
-export const SHEET_RULE = "mx-3 my-1.5 h-px shrink-0 border-0 bg-(--loopback-rule,#ffffff14)";
-
-/**
- * Snooze on a phone: the clock in the bar at the top, and the menu as a sheet from the foot of the
- * screen, with the same items, as EPD-0 draws it. While the ask is snoozed the clock says until when.
- */
-function SnoozeSheet({ until, note, moves }: Parts) {
-	const [open, setOpen] = useState(false);
-	const [picking, setPicking] = useState(false);
-
-	const close = () => {
-		setOpen(false);
-		setPicking(false);
-	};
-
-	/** Closes the sheet once the move went; where it failed, the sheet says why. */
-	const settle = (move: Promise<boolean>) => {
-		void move.then((went) => {
-			if (went) {
-				close();
-			}
-		});
-	};
-
-	// The sheet's times are from when it opened.
-	const [opened, setOpened] = useState(() => Date.now());
-	const now = new Date(opened);
-
-	return (
-		<>
-			<button
-				type="button"
-				aria-label={until === undefined ? "Snooze" : undefined}
-				aria-haspopup="dialog"
-				aria-expanded={open}
-				disabled={moves.busy}
-				onClick={() => {
-					setOpened(Date.now());
-					setOpen(true);
-				}}
-				className={`flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default disabled:opacity-60 ${
-					until === undefined ? "" : "px-3"
-				}`}
-			>
-				<Clock size={22} stroke={1.9} />
-				{until}
-			</button>
 			<BottomSheet
 				menu
-				open={open}
+				open={open === "sheet"}
 				onClose={close}
 				title={picking ? "Pick a date and time" : (until ?? "Snooze until")}
 			>
@@ -519,7 +547,6 @@ function SnoozeSheet({ until, note, moves }: Parts) {
  */
 export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 	const walled = useWallOver(ask) !== null;
-	const wide = useWide();
 	const me = useMe();
 	const now = useNow([ask]);
 	const moves = useMoves(ask);
@@ -541,5 +568,5 @@ export function SnoozeButton({ ask }: { readonly ask: KnownAsk }) {
 		return null;
 	}
 
-	return wide ? <SnoozeMenu {...parts} /> : <SnoozeSheet {...parts} />;
+	return <Snooze {...parts} />;
 }

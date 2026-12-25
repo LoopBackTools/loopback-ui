@@ -35,6 +35,7 @@ import { ReviewView } from "./kinds/review.tsx";
 import { UpdateView } from "./kinds/update.tsx";
 import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
+import { AskMoves } from "./moves-place.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { reasonOf } from "./refusal.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
@@ -219,7 +220,9 @@ export function AskDetail({
 				<Drawable key={`${readers}:${askKey(ask)}`} ask={ask} onReplied={onReplied}>
 					<KeptFailure>
 						<ShownAsk value={ask}>
-							<ByKind ask={ask} onReplied={onReplied} />
+							<AskMoves ask={ask}>
+								<ByKind ask={ask} onReplied={onReplied} />
+							</AskMoves>
 						</ShownAsk>
 					</KeptFailure>
 				</Drawable>

@@ -79,7 +79,8 @@ import { drawOnce, legible, mountSvg, Undrawn } from "../review/diagram.tsx";
 import type { NoDrawing } from "../review/diagram.tsx";
 import { DIAGRAM_LAYOUT } from "../review/notes.tsx";
 import { shownOn } from "../review/place.ts";
-import { ShareButton, SharedWith } from "../share.tsx";
+import { MovesPlace } from "../moves-place.tsx";
+import { SharedWith } from "../share.tsx";
 import { PhoneBar } from "../sheet.tsx";
 import {
 	FOLD,
@@ -93,7 +94,6 @@ import {
 	useLaidOut,
 	useStage,
 } from "../sight.ts";
-import { SnoozeButton } from "../snooze.tsx";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { ReviewDock } from "./review.tsx";
@@ -1702,8 +1702,7 @@ function Mode({
 								) : (
 									<>
 										<Avatars seen={seen} bare />
-										<SnoozeButton ask={ask} />
-										<ShareButton ask={ask} />
+										<MovesPlace />
 									</>
 								)
 							}

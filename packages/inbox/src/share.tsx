@@ -11,7 +11,7 @@ import type {
 } from "@loopbacktools/client";
 import { Cause, Effect, Exit, Option } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { use, useEffect, useId, useState } from "react";
+import { use, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { isPermission, isPlan, refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
@@ -20,7 +20,7 @@ import { useWide } from "./hooks.ts";
 import { initials, PictureEdge, useMoves } from "./people.tsx";
 import { reasonOf } from "./refusal.ts";
 import { BottomSheet } from "./sheet.tsx";
-import { BUTTON, Failed, MENU, MENU_TITLE, OPENED, RULE, SHEET_RULE } from "./snooze.tsx";
+import { BUTTON, Failed, MENU, MENU_TITLE, OPENED, RULE, SHEET_RULE, FITTED } from "./snooze.tsx";
 import { groupsAtom, peopleAtom } from "./state.ts";
 
 /** Whom the owner shares an ask with, and whether they may answer it, as the Share menu holds it. */
@@ -916,44 +916,6 @@ function Detail({ id, detail }: { readonly id: string; readonly detail: string |
 	);
 }
 
-/**
- * Share on a wide screen: the button in the card's header, beside Snooze, and its menu under it, as
- * EXI-0 draws it. The button says whom the ask is shared with (FA3-0's "Design"), or "Share", and
- * describes everyone it is shared with and what they can do (`whoCan`), the whole line its tooltip
- * (`sharedLine`).
- */
-export function ShareMenu({ sharing }: { readonly sharing: Sharing }) {
-	const described = useId();
-
-	return (
-		<>
-			<Failed failed={sharing.failed} />
-			<Detail id={described} detail={sharing.detail} />
-			<DropdownMenu open={sharing.open} onOpenChange={sharing.setOpen}>
-				<DropdownMenu.Trigger>
-					<button
-						type="button"
-						aria-label={sharing.shared ? `Shared with ${sharing.label}` : undefined}
-						aria-describedby={sharing.detail === null ? undefined : described}
-						title={sharing.line ?? undefined}
-						className={`${BUTTON} ${OPENED} h-9`}
-					>
-						<People size={16} stroke={2} />
-						{sharing.label}
-					</button>
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Portal>
-					<DropdownMenu.Positioner side="bottom" align="end" sideOffset={7} className="z-50">
-						<DropdownMenu.Popup className={`${MENU} max-h-(--available-height) overflow-y-auto`}>
-							<MenuChoices sharing={sharing} />
-						</DropdownMenu.Popup>
-					</DropdownMenu.Positioner>
-				</DropdownMenu.Portal>
-			</DropdownMenu>
-		</>
-	);
-}
-
 /** The Share menu's choices, as EXI-0 draws them, with J68-0's and JI3-0's tabs over the lists. */
 function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 	const offered = useOffered(sharing);
@@ -1158,48 +1120,6 @@ function SheetChoice({
 	);
 }
 
-/**
- * Share on a phone: the people in the bar at the top, beside Snooze, and the menu as a sheet from the
- * foot of the screen with the same choices, as FDW-0 draws it. While the ask is shared, the bar says
- * with whom. The sheet stays open as each change goes, as the menu does.
- */
-export function ShareSheet({ sharing }: { readonly sharing: Sharing }) {
-	const described = useId();
-
-	return (
-		<>
-			<button
-				type="button"
-				aria-label={sharing.shared ? `Shared with ${sharing.label}` : "Share"}
-				aria-describedby={sharing.detail === null ? undefined : described}
-				aria-haspopup="dialog"
-				aria-expanded={sharing.open}
-				onClick={() => sharing.setOpen(true)}
-				className={`flex h-11 min-w-11 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default ${
-					sharing.shared ? "max-w-40 px-3" : "shrink-0"
-				}`}
-			>
-				<People size={22} stroke={1.9} />
-				{sharing.shared ? <span className="min-w-0 truncate">{sharing.label}</span> : null}
-			</button>
-			<Detail id={described} detail={sharing.detail} />
-			<BottomSheet
-				menu
-				open={sharing.open}
-				onClose={() => sharing.setOpen(false)}
-				title="Share with"
-			>
-				{sharing.failed === null ? null : (
-					<div className="px-3 pb-2">
-						<Failed failed={sharing.failed} />
-					</div>
-				)}
-				<SheetChoices sharing={sharing} />
-			</BottomSheet>
-		</>
-	);
-}
-
 /** The Share sheet's choices: the menu's, at a thumb's size, as FDW-0 and JBQ-0 draw them. */
 function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 	const offered = useOffered(sharing);
@@ -1353,12 +1273,105 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 	);
 }
 
-/** Share for the ask's owner, keyed to the ask, so nothing chosen on one carries to the next. */
+/**
+ * Share for the ask's owner, keyed to the ask, so nothing chosen on one carries to the next: the button
+ * in the card's header, beside Snooze, with its menu under it, as EXI-0 draws it, and on a phone the
+ * people in the bar at the top with the menu as a sheet from the foot of the screen, with the same
+ * choices, as FDW-0 draws it. Either stays open as each change goes.
+ *
+ * The button says whom the ask is shared with (FA3-0's "Design"), or on a wide screen "Share", and
+ * describes everyone it is shared with and what they can do (`whoCan`), the whole line its tooltip there
+ * (`sharedLine`).
+ *
+ * It is the same button in both, and what is open stays what it was opened as, a menu or a sheet, with
+ * what was typed in it: somebody who zooms in to read it, or turns their phone, still has it.
+ */
 function Share({ ask }: { readonly ask: KnownAsk }) {
 	const wide = useWide();
 	const sharing = useSharing(ask);
+	const [openAs, setOpenAs] = useState<"menu" | "sheet">("menu");
+	// Whether it was open as the button was pressed: the press then only closes it.
+	const wasOpen = useRef(false);
+	const described = useId();
+	const inMenu = sharing.open && openAs === "menu";
+	const inSheet = sharing.open && openAs === "sheet";
 
-	return wide ? <ShareMenu sharing={sharing} /> : <ShareSheet sharing={sharing} />;
+	const show = (as: "menu" | "sheet") => {
+		setOpenAs(as);
+		sharing.setOpen(true);
+	};
+
+	const failed =
+		sharing.failed === null ? null : (
+			<div className="px-3 pb-2">
+				<Failed failed={sharing.failed} />
+			</div>
+		);
+
+	return (
+		<>
+			{wide && !inSheet ? <Failed failed={sharing.failed} /> : null}
+			<Detail id={described} detail={sharing.detail} />
+			<DropdownMenu
+				open={inMenu}
+				onOpenChange={(next) => {
+					if (!next) {
+						sharing.setOpen(false);
+					} else if (wide) {
+						show("menu");
+					}
+				}}
+			>
+				<DropdownMenu.Trigger>
+					<button
+						type="button"
+						aria-label={
+							sharing.shared ? `Shared with ${sharing.label}` : wide ? undefined : "Share"
+						}
+						aria-describedby={sharing.detail === null ? undefined : described}
+						{...(wide ? {} : { "aria-haspopup": "dialog", "aria-expanded": sharing.open })}
+						title={wide ? (sharing.line ?? undefined) : undefined}
+						onPointerDown={() => {
+							wasOpen.current = sharing.open;
+						}}
+						onClick={() => {
+							if (!wide && !wasOpen.current) {
+								show("sheet");
+							}
+
+							wasOpen.current = false;
+						}}
+						className={
+							wide
+								? `${BUTTON} ${OPENED} h-9`
+								: `flex h-11 min-w-11 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default ${
+										sharing.shared ? "max-w-40 px-3" : "shrink-0"
+									}`
+						}
+					>
+						<People size={wide ? 16 : 22} stroke={wide ? 2 : 1.9} />
+						{wide ? (
+							sharing.label
+						) : sharing.shared ? (
+							<span className="min-w-0 truncate">{sharing.label}</span>
+						) : null}
+					</button>
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Portal>
+					<DropdownMenu.Positioner side="bottom" align="end" sideOffset={7} className="z-50">
+						<DropdownMenu.Popup className={`${MENU} ${FITTED}`}>
+							{wide ? null : failed}
+							<MenuChoices sharing={sharing} />
+						</DropdownMenu.Popup>
+					</DropdownMenu.Positioner>
+				</DropdownMenu.Portal>
+			</DropdownMenu>
+			<BottomSheet menu open={inSheet} onClose={() => sharing.setOpen(false)} title="Share with">
+				{failed}
+				<SheetChoices sharing={sharing} />
+			</BottomSheet>
+		</>
+	);
 }
 
 /**

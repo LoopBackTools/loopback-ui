@@ -67,6 +67,13 @@ export const useFieldInSight = (rootRef: RefObject<HTMLElement | null>): void =>
 				rootRef.current?.contains(field) === true
 			) {
 				bringIntoSight(field);
+			} else if (
+				// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+				field instanceof HTMLElement &&
+				field.closest('[role="menu"], [role="dialog"]') !== null
+			) {
+				// An open menu, or a sheet, has only its own box to scroll.
+				field.scrollIntoView({ block: "nearest" });
 			}
 		};
 

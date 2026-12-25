@@ -194,15 +194,25 @@ const UNDO = {
 	modifiers: process.platform === "darwin" ? 4 : 2,
 };
 
-const key = async (name: string, command: string, held: Partial<typeof UNDO> = {}) => {
+interface Held {
+	readonly code?: string;
+	readonly windowsVirtualKeyCode?: number;
+	readonly modifiers?: number;
+	readonly text?: string;
+}
+
+const key = async (name: string, command: string, held: Held = {}) => {
 	const pressed = { key: name, ...held };
 	await tab().send(
 		"Input.dispatchKeyEvent",
-		{ type: "keyDown", ...pressed, commands: [command] },
+		{ type: "keyDown", ...pressed, commands: command === "" ? [] : [command] },
 		Schema.Unknown,
 	);
 	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...pressed }, Schema.Unknown);
 };
+
+/** Enter, which presses a button in focus. */
+const ENTER = { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
 
 const open = async (path: string) => {
 	await tab().send(
@@ -376,5 +386,82 @@ describe("a search beside an open ask, zoomed in", () => {
 			Schema.Boolean,
 		);
 		await until(main);
+	});
+});
+
+/** What is open over the ask: its role, whether the focus is in it, and whether that is on screen. */
+const OPEN = `(() => {
+	const open = [...document.querySelectorAll('[role="menu"], [role="dialog"]')].at(-1);
+	const at = document.activeElement;
+	const { left, right, top, bottom } = at.getBoundingClientRect();
+	const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+	return {
+		role: open?.getAttribute("role") ?? null,
+		same: open !== undefined && open === (window.opened ??= open),
+		on: at.innerText.split("\\n")[0],
+		shown: there !== null && at.contains(there),
+	};
+})()`;
+
+const Open = Schema.Struct({
+	role: Schema.NullOr(Schema.String),
+	same: Schema.Boolean,
+	on: Schema.String,
+	shown: Schema.Boolean,
+});
+
+describe.each<[string, Way, string]>([
+	["a menu", WAYS["zoomed in and out"], "menu"],
+	["a phone's sheet", { from: [640, 400], steps: [["100%", 1280, 800], ...ZOOMED] }, "dialog"],
+])("%s", (_, { from, steps }, role) => {
+	it.each(["Snooze", "Share"])("%s stays open, where it was", { timeout: 90_000 }, async (name) => {
+		await size(...from);
+		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+		await open(ask("q-postgres"));
+		await until(`named(${JSON.stringify(name)})`);
+		await tab().evaluate(`(named(${JSON.stringify(name)}).focus(), true)`, Schema.Boolean);
+		await key("Enter", "", ENTER);
+		await until(`document.querySelector('[role="menu"], [role="dialog"]')`);
+		await pause(300);
+		await key("ArrowDown", "", { code: "ArrowDown", windowsVirtualKeyCode: 40 });
+		await pause(100);
+		const was = await tab().evaluate(OPEN, Open);
+		expect(was.role).toBe(role);
+
+		const seen: Record<string, typeof Open.Type> = {};
+
+		for (const [step, width, height] of steps) {
+			await size(width, height);
+			seen[step] = await tab().evaluate(OPEN, Open);
+		}
+
+		expect(seen).toEqual(
+			Object.fromEntries(steps.map(([step]) => [step, { ...was, same: true, shown: true }])),
+		);
+
+		// Closed, in the other layout than it was opened in, it leaves the focus on its button.
+		await size(role === "menu" ? 640 : 1280, role === "menu" ? 400 : 800);
+		await key("Escape", "", { code: "Escape", windowsVirtualKeyCode: 27 });
+		await until(`document.querySelector('[role="menu"], [role="dialog"]') === null`);
+		await until(`document.activeElement === named(${JSON.stringify(name)})`);
+	});
+});
+
+describe("the bar's button in focus", () => {
+	it("keeps the focus as the window becomes a phone's, and back", { timeout: 90_000 }, async () => {
+		await size(1280, 800);
+		await open(ask("q-postgres"));
+		await until(`named("Share")`);
+		await tab().evaluate(`(named("Share").focus(), true)`, Schema.Boolean);
+
+		for (const [width, height] of [
+			[640, 400],
+			[1280, 800],
+		] as const) {
+			await size(width, height);
+			expect(
+				await tab().evaluate(`document.activeElement === named("Share")`, Schema.Boolean),
+			).toBe(true);
+		}
 	});
 });

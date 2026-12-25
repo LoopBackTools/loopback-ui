@@ -7,12 +7,12 @@ import type { KnownAsk } from "./asks.ts";
 import { ShownAsk, useNoticesTaken } from "./context.tsx";
 import { Avatars } from "./diagram/presence.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
+import { MovesPlace } from "./moves-place.tsx";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { useHere } from "./room/presence.ts";
-import { ShareButton, SharedWith } from "./share.tsx";
+import { SharedWith } from "./share.tsx";
 import { DOCK, OURS, scrollersOver, useLaidOut } from "./sight.ts";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
-import { SnoozeButton } from "./snooze.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
@@ -140,8 +140,7 @@ export function Frame({
 											) : (
 												<>
 													{here === null ? null : <Avatars seen={here} bare />}
-													<SnoozeButton ask={shown} />
-													<ShareButton ask={shown} />
+													<MovesPlace />
 												</>
 											),
 									})}
@@ -493,8 +492,7 @@ export function CardHeader({
 			{open ? (
 				<>
 					{here === null ? null : <Avatars seen={here} bare />}
-					<SnoozeButton ask={ask} />
-					<ShareButton ask={ask} />
+					<MovesPlace />
 				</>
 			) : (
 				<SharedWith ask={ask} />
