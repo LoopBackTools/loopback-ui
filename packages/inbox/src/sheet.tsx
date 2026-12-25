@@ -149,18 +149,22 @@ export function Sheet({ children }: { readonly children: ReactNode }) {
 	const wide = useWide();
 	const width = useSheetWidth();
 
-	if (!wide) {
-		return (
-			<article className="flex flex-1 flex-col px-5 pb-10">
-				<PhoneBar />
-				<div className="flex flex-col pt-2">{children}</div>
-			</article>
-		);
-	}
-
+	// The same elements in either layout, drawn otherwise, so what is written on the page and what is
+	// open in it outlive a phone turned on its side and a page zoomed.
 	return (
-		<div className="flex flex-1 flex-col items-center pt-3 pb-3">
-			<article className={`surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`}>
+		<div
+			className={
+				wide ? "flex flex-1 flex-col items-center pt-3 pb-3" : "flex flex-1 flex-col px-5 pb-10"
+			}
+		>
+			{wide ? null : <PhoneBar />}
+			<article
+				className={
+					wide
+						? `surface-card flex w-full ${width} flex-col px-10 pt-9 pb-10`
+						: "flex flex-col pt-2"
+				}
+			>
 				{children}
 			</article>
 		</div>

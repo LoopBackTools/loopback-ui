@@ -100,6 +100,21 @@ const WRITTEN: ReadonlyArray<{
 		on: ["zoomed in and out"],
 	},
 	{ what: "a diagram's source", path: ask("d-branches"), field: "Mermaid source" },
+	{ what: "a search", path: "/w/playground", press: ["Search"], field: "Search" },
+	{
+		what: "a search beside an open ask",
+		path: ask("q-postgres"),
+		press: ["Search"],
+		field: "Search",
+	},
+	{ what: "the account's name", path: "/account", field: "Name" },
+	{ what: "a workspace's name", path: "/w/playground/settings", field: "Name" },
+	{
+		what: "a new group's name",
+		path: "/w/sharing/groups",
+		press: ["New group"],
+		field: "Group name",
+	},
 ];
 
 const Look = Schema.Struct({
@@ -113,7 +128,7 @@ const Look = Schema.Struct({
 
 /** The page's own helpers: `named` finds what a screen reader calls by a name; `fieldNamed`, the field among those; `look`, as `Look` says. */
 const HELPERS = `(() => {
-	const nameOf = (element) => (element.getAttribute("aria-label") ?? element.innerText).replace(/\\s+/g, " ").trim();
+	const nameOf = (element) => (element.getAttribute("aria-label") ?? element.labels?.[0]?.innerText ?? element.innerText).replace(/\\s+/g, " ").trim();
 	const wordsOf = (element) => String(element.value ?? element.innerText);
 	window.named = (name) => [...document.querySelectorAll("a, button, input, textarea, [contenteditable=true]")]
 		.filter((element) => element.getClientRects().length > 0)
@@ -342,4 +357,24 @@ describe("the column of comments, zoomed in while one is written", () => {
 			expect(await tab().evaluate(COLUMN, Column)).toBeNull();
 		},
 	);
+});
+
+describe("a search beside an open ask, zoomed in", () => {
+	it("gives way to the ask as its result is pressed", { timeout: 90_000 }, async () => {
+		const main = `getComputedStyle(document.querySelector("main")).display !== "none"`;
+
+		await size(1280, 800);
+		await open(ask("q-postgres"));
+		await pressed("Search");
+		await tab().send("Input.insertText", { text: "Postgres" }, Schema.Unknown);
+		await until(`document.querySelector('[aria-label="Results"] a[href*="q-postgres"]')`);
+		await size(640, 400);
+		expect(await tab().evaluate(main, Schema.Boolean)).toBe(false);
+
+		await tab().evaluate(
+			`(document.querySelector('[aria-label="Results"] a[href*="q-postgres"]').click(), true)`,
+			Schema.Boolean,
+		);
+		await until(main);
+	});
 });

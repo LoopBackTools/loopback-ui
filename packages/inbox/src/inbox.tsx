@@ -318,13 +318,27 @@ export function Inbox({
 		}
 	}, [choosing, openedKey, openedSide, setFilter]);
 
+	// Search in the list's place: where it last started from (each start draws it afresh), the words
+	// it searched for last, and the ask the person opened from its results.
+	const [search, setSearch] = useState<{
+		readonly from: SearchFrom;
+		readonly run: number;
+		readonly query: string;
+		readonly opened: string | null;
+	} | null>(null);
+
+	// The ask the person had open as they went into search beside it, by its key. A window that becomes a
+	// phone's then keeps to the search, where they are, until they open an ask or go into the one on screen.
+	const [soughtBeside, setSoughtBeside] = useState<string | null>(null);
+	const isSought = search !== null && picked !== null && soughtBeside === askKey(picked);
+
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
 	const markedAsk = wide ? focused : drawn ? opened : null;
 	const marked = markedAsk === null ? null : askKey(markedAsk);
 	// On a phone the list takes the screen until something is open beside it.
 	// On a wide screen it already says which of the two a phone's would show: the page's styles follow the
 	// window at once, before this is drawn again, and what they hide for a moment loses the focus.
-	const listShown = picked === null && drawn && !(held !== null && isEntered);
+	const listShown = isSought || (picked === null && drawn && !(held !== null && isEntered));
 	// What needs the person: Your turn, which a reply, or an ask leaving the feeds, moves them on to.
 	const yours = awake.open.filter((ask) => needsMe(ask, now));
 
@@ -368,15 +382,6 @@ export function Inbox({
 	if (openedOut && !asked) {
 		setOpenedOut(false);
 	}
-
-	// Search in the list's place: where it last started from (each start draws it afresh), the words
-	// it searched for last, and the ask the person opened from its results.
-	const [search, setSearch] = useState<{
-		readonly from: SearchFrom;
-		readonly run: number;
-		readonly query: string;
-		readonly opened: string | null;
-	} | null>(null);
 
 	const start = useCallback(
 		(from: SearchFrom = {}) =>
@@ -581,6 +586,8 @@ export function Inbox({
 
 	/** The host's own move to another ask, or to the list, which lets go of the one that opened by itself. */
 	const select = (ask: AskRef | null) => {
+		setSoughtBeside(null);
+
 		if (ask === null) {
 			setShownByItself(null);
 		}
@@ -588,7 +595,16 @@ export function Inbox({
 		onSelect(ask);
 	};
 
+	/** The person is in the list's place: in search, if that has it. */
+	const seek = () => {
+		if (search !== null && picked !== null) {
+			setSoughtBeside(askKey(picked));
+		}
+	};
+
 	const enter = () => {
+		setSoughtBeside(null);
+
 		if (held !== null && !isEntered) {
 			setShownByItself({ client, ask: held, entered: true });
 		}
@@ -661,6 +677,8 @@ export function Inbox({
 											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
 												listShown ? "flex" : "hidden"
 											}`}
+											onFocus={seek}
+											onInput={seek}
 										>
 											<aside
 												style={sidebarStyle(width)}

@@ -637,9 +637,7 @@ export function SearchPanel() {
 
 	const box = (
 		<div
-			className={`flex h-12 min-w-0 items-center gap-2.5 rounded-xl border border-(--loopback-search-field-edge,#ffffff40) bg-(--loopback-search-field,#ffffff0f) px-3.5 text-kumo-subtle ${
-				wide ? "shrink-0" : "flex-1"
-			}`}
+			className={`flex h-12 min-w-0 items-center gap-2.5 rounded-xl border border-(--loopback-search-field-edge,#ffffff40) bg-(--loopback-search-field,#ffffff0f) px-3.5 text-kumo-subtle flex-1`}
 		>
 			<Magnifier size={20} stroke={1.9} />
 			<input
@@ -701,11 +699,9 @@ export function SearchPanel() {
 	return (
 		<div className={`flex min-h-0 flex-1 flex-col ${wide ? "gap-5 pt-6" : "gap-4 px-3 pt-2"}`}>
 			<div className={`flex shrink-0 flex-col ${wide ? "gap-3 px-1" : "gap-4"}`}>
-				{wide ? (
-					box
-				) : (
-					<div className="flex items-center gap-3">
-						{box}
+				<div className="flex items-center gap-3">
+					{box}
+					{wide ? null : (
 						<button
 							type="button"
 							onClick={close}
@@ -713,8 +709,8 @@ export function SearchPanel() {
 						>
 							Cancel
 						</button>
-					</div>
-				)}
+					)}
+				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					<Filters filter={filter} onChange={setFilter} wide={wide} />
 					<ProjectMenu project={project} projects={projects} onChange={setProject} wide={wide} />
