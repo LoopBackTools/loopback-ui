@@ -24,6 +24,8 @@ declare global {
 		/** Opens a review of a chart, once it is drawn. */
 		gantt: (source: string) => Promise<boolean>;
 		chart: () => Chart;
+		/** The source as it is now, with what the person did to it. */
+		source: () => string;
 		/** What the person sent, by its outcome. */
 		sent: () => ReadonlyArray<string>;
 	}
@@ -126,6 +128,8 @@ window.gantt = async (source) => {
 };
 
 window.sent = () => sent;
+
+window.source = () => working?.source() ?? "";
 
 window.chart = () => {
 	const focused = document.activeElement?.closest("[data-task]") ?? null;
