@@ -260,6 +260,12 @@ content security policy), so a browser without the API draws code plain.
   people out itself calls it too. A reply that reads as a secret is never kept in storage, only for
   as long as the page holds the inbox (its `InboxProvider`), so going to another ask and back finds
   it.
+- `reasonOf(cause)` and `refusalOf(cause, undone)` say why a call to Loopback failed, for pages of your
+  own: in the server's words, or that Loopback couldn't be reached. The first is a sentence to put after
+  your own, "The groups didn't load."; the second stands alone, and is your `undone` where there is
+  nothing else to say.
+- `busyButton({ busy, disabled, onClick })` is what a button of your own takes so that it keeps the
+  keyboard's focus while its press is under way.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', once Loopback says. While Loopback says its core is on
