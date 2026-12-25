@@ -368,6 +368,10 @@ function Snooze({ until, note, moves }: Parts) {
 						onPointerDown={() => {
 							wasOpen.current = open !== null;
 						}}
+						onKeyDown={() => {
+							// A pointer that was dragged off the button before it was let go made no click.
+							wasOpen.current = false;
+						}}
 						onClick={() => {
 							if (!wide && !wasOpen.current) {
 								show("sheet");

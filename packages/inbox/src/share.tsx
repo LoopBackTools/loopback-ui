@@ -1334,6 +1334,10 @@ function Share({ ask }: { readonly ask: KnownAsk }) {
 						onPointerDown={() => {
 							wasOpen.current = sharing.open;
 						}}
+						onKeyDown={() => {
+							// A pointer that was dragged off the button before it was let go made no click.
+							wasOpen.current = false;
+						}}
 						onClick={() => {
 							if (!wide && !wasOpen.current) {
 								show("sheet");
