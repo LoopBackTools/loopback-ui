@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { useWorkings } from "../src/diagram/working.ts";
 import type { WorkingDocument } from "../src/diagram/working.ts";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, readBy, stamped } from "./host.tsx";
 
 /**
  * A plan's Mermaid fences are diagrams the person edits as a review's: each has Edit on its figure,
@@ -90,7 +90,7 @@ afterEach(() => {
 
 /** The working document the tab holds for the plan's diagram `number`. */
 const workingOf = async (ask: ReviewAsk, number: number): Promise<WorkingDocument> => {
-	const { result } = renderHook(() => useWorkings(ask));
+	const { result } = renderHook(() => useWorkings(ask), { wrapper: readBy(READER) });
 	await waitFor(() => expect(result.current.get(number)).toBeDefined(), PARSED);
 	const working = result.current.get(number);
 

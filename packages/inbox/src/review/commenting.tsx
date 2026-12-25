@@ -785,7 +785,7 @@ export const useCommenting = (
 	const editedOn = (on: On): string | undefined => {
 		const number = blockNumber(on);
 
-		return number === undefined ? undefined : workingSourceOf(ask, number);
+		return number === undefined ? undefined : workingSourceOf(ask, number, me);
 	};
 
 	/**
@@ -839,7 +839,7 @@ export const useCommenting = (
 
 		const { start, end, side, file } = on.lines;
 		const at: Anchor = { block: number, lines: { start, end, ...sidedIn(block, side, file) } };
-		const stopped = anchorProblem(block, at, workingSourceOf(ask, number));
+		const stopped = anchorProblem(block, at, workingSourceOf(ask, number, me));
 
 		if (stopped === null) {
 			begin(at, file);
@@ -877,7 +877,7 @@ export const useCommenting = (
 					lines: { start: Math.min(lines.start, line), end: Math.max(lines.end, line), ...sided },
 				};
 
-				const stopped = anchorProblem(block, on, workingSourceOf(ask, number));
+				const stopped = anchorProblem(block, on, workingSourceOf(ask, number, me));
 
 				if (stopped === null) {
 					draft.place(open.key, on, heldOn(on));

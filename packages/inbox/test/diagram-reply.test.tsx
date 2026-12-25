@@ -1,6 +1,6 @@
 import { EditorView } from "@codemirror/view";
 import { foldNotes, verdictProblem } from "@loopbacktools/client";
-import type { Actor, Change, EditIn, ReviewAsk } from "@loopbacktools/client";
+import type { Actor, Change, EditIn, ReviewAsk, Whoami } from "@loopbacktools/client";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import mermaid from "mermaid";
@@ -10,7 +10,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { useWorkings } from "../src/diagram/working.ts";
 import type { WorkingDocument } from "../src/diagram/working.ts";
 import { dockAside } from "../src/review/commenting.tsx";
-import { Host, stamped } from "./host.tsx";
+import { Host, readBy, stamped } from "./host.tsx";
 
 // Mermaid as the inbox loads it, but for its drawing, which jsdom can't lay out.
 vi.spyOn(mermaid, "render").mockImplementation(async () => ({
@@ -19,6 +19,9 @@ vi.spyOn(mermaid, "render").mockImplementation(async () => ({
 }));
 
 const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
+
+/** Who reads every ask here. */
+const READING: Whoami = { space: "acme", actor: ADA, credential: "person" };
 
 const at = new Date(Date.now() - 5 * 60_000).toISOString();
 
@@ -97,14 +100,14 @@ afterEach(() => {
 
 const show = (ask: ReviewAsk) =>
 	render(
-		<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+		<Host reader={READING}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
 
 /** The working document diagram mode types in: the one the tab holds for the ask's diagram. */
 const workingOf = async (ask: ReviewAsk): Promise<WorkingDocument> => {
-	const { result } = renderHook(() => useWorkings(ask));
+	const { result } = renderHook(() => useWorkings(ask), { wrapper: readBy(READING) });
 	await waitFor(() => expect(result.current.get(1)).toBeDefined(), PARSED);
 	const working = result.current.get(1);
 
@@ -405,7 +408,7 @@ describe("the dock with edits", () => {
 		const ask = review("r-at-once");
 
 		render(
-			<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+			<Host reader={READING}>
 				<EditsAtOnce ask={ask} />
 				<AskDetail ask={ask} />
 			</Host>,

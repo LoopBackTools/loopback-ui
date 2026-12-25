@@ -3,6 +3,7 @@ import type { Ask, AskRef } from "@loopbacktools/client";
 import { use, useState } from "react";
 import { askKey, turnOf, turnsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
+import { forgetWorkings } from "./diagram/working.ts";
 import { isJsonObject, isString } from "./guards.ts";
 import { parseJson } from "./json.ts";
 import type { Json } from "./json.ts";
@@ -37,12 +38,13 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
 
 /**
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret
- * included, and every draft and place a mounted inbox holds for the page: what the app does when
- * someone signs out, so the next person to sign in finds none of it.
+ * included, every draft and place a mounted inbox holds for the page, and every edit of a diagram
+ * not sent yet: what the app does when someone signs out, so the next person to sign in finds none
+ * of it.
  *
  * With a `reader`, only theirs: what the app does when one of the accounts signed in here signs out
- * and the rest stay. Their drafts go, in this browser and on the page, and so does every place the
- * page holds, as a place is kept by its ask, not by whose it is, and keeps no words.
+ * and the rest stay. Their drafts and edits go, in this browser and on the page, and so does every
+ * place the page holds, as a place is kept by its ask, not by whose it is, and keeps no words.
  */
 export const forgetDrafts = (reader?: string): void => {
 	const prefix = reader === undefined ? DRAFTS : readerKey(reader);
@@ -56,6 +58,8 @@ export const forgetDrafts = (reader?: string): void => {
 
 		memory.places.clear();
 	}
+
+	forgetWorkings(reader);
 
 	try {
 		const kept = Array.from({ length: localStorage.length }, (_, at) => localStorage.key(at));

@@ -14,7 +14,7 @@ import { movePositions } from "../src/diagram/positions.ts";
 import { editCount, editedDiagrams, useWorkings, workingDocument } from "../src/diagram/working.ts";
 import type { Notice, WorkingDocument } from "../src/diagram/working.ts";
 import type { Family } from "../src/diagram/types.ts";
-import { stamped } from "./host.tsx";
+import { READER, readBy, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
 
 /** Board 1's source, as the agent sent it (Global Constraints, Fixtures). */
@@ -1691,6 +1691,7 @@ describe("useWorkings", () => {
 
 	it("holds one document for each Mermaid diagram of the version shown, and none for dot", async () => {
 		const { result, rerender } = renderHook(({ ask }) => useWorkings(ask), {
+			wrapper: readBy(READER),
 			initialProps: { ask: review("one-each", 1, content) },
 		});
 
@@ -1709,7 +1710,7 @@ describe("useWorkings", () => {
 
 	it("keeps them for the tab's life with the ask open, and makes new ones for a new version", async () => {
 		const ask = review("kept", 1, content);
-		const opened = renderHook(() => useWorkings(ask));
+		const opened = renderHook(() => useWorkings(ask), { wrapper: readBy(READER) });
 
 		await waitFor(() => expect(opened.result.current.size).toBe(2), MERMAID_WAIT);
 
@@ -1718,7 +1719,10 @@ describe("useWorkings", () => {
 		held?.edit({ changes: [replaceLine(BOARD, 2, '  stripe["Stripe API"]')], says: "renamed" });
 		opened.unmount();
 
-		const again = renderHook(({ shown }) => useWorkings(shown), { initialProps: { shown: ask } });
+		const again = renderHook(({ shown }) => useWorkings(shown), {
+			wrapper: readBy(READER),
+			initialProps: { shown: ask },
+		});
 
 		await waitFor(() => expect(again.result.current.get(2)).toBe(held), MERMAID_WAIT);
 		expect(again.result.current.get(2)?.changed()).toBe(true);

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- An edit of a diagram that wasn't sent goes when you sign out.
 - The app's `Switch` takes `aria-describedby`, the id of what describes it, as `Action` does, so a screen
   reader reads that text out with the switch.
 - `AccountPage` takes `refused`: what to draw with a refused change of name or address, from what it was

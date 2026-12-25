@@ -49,6 +49,8 @@ it("makes a diagram's working document once Mermaid loads, after its first load 
 	});
 
 	const { useWorkings } = await import("../src/diagram/working.ts");
+	// Loaded anew with it, as the page it reads its reader from is.
+	const { READER, readBy } = await import("./host.tsx");
 	let workings: ReadonlyMap<number, WorkingDocument> = new Map();
 
 	function Workings({ ask }: { readonly ask: ReviewAsk }) {
@@ -61,7 +63,7 @@ it("makes a diagram's working document once Mermaid loads, after its first load 
 	}
 
 	// The ask opened while the chunk can't load: no document, and the failure is handled.
-	const first = render(<Workings ask={drawing} />);
+	const first = render(<Workings ask={drawing} />, { wrapper: readBy(READER) });
 	await waitFor(() => expect(tries).toBe(1));
 	await new Promise((settled) => {
 		setTimeout(settled, 50);
@@ -70,7 +72,7 @@ it("makes a diagram's working document once Mermaid loads, after its first load 
 	first.unmount();
 
 	// The person moves away and back: the chunk loads now, and the diagram is made editable.
-	render(<Workings ask={drawing} />);
+	render(<Workings ask={drawing} />, { wrapper: readBy(READER) });
 	await waitFor(() => expect(workings.get(1)).toBeDefined(), { timeout: 10_000 });
 	expect(tries).toBe(2);
 }, 20_000);

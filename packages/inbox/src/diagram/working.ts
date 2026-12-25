@@ -19,6 +19,7 @@ import {
 	MAX_FRAME_BYTES,
 } from "@loopbacktools/client";
 import type {
+	AskRef,
 	Change,
 	Edited,
 	EditedDiagram,
@@ -32,8 +33,10 @@ import type { Types } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { carriedOn } from "../asks.ts";
 import type { DiagramAsk } from "../asks.ts";
+import { useMe } from "../people.tsx";
 import type { NotedAsk } from "../review/place.ts";
 import type { Edits } from "../review/reply.ts";
+import { keptLaid, keptViews } from "./canvas/kept.ts";
 import { parsed, read } from "./mermaid.ts";
 import { cut } from "./statements.ts";
 import type { Statement } from "./statements.ts";
@@ -1947,8 +1950,26 @@ interface Held {
 
 const NONE: ReadonlyMap<number, WorkingDocument> = new Map();
 
-/** Each ask's documents, by `askKey`, while the tab lives. */
+/**
+ * Each reader's documents of each ask (`heldKey`), while the tab lives: what one person changed and
+ * didn't send is never what the next to open the ask in this tab is shown, or sends.
+ */
 const held = new Map<string, Held>();
+
+/** What a reader's keys begin with, or everyone's until Loopback has said who is reading. */
+const heldBy = (me: string | undefined): string =>
+	`${me === undefined ? "" : encodeURIComponent(me)}\u0000`;
+
+/** What an ask's documents are held under for the reader `me`, and what else the tab keeps of them. */
+export const heldKey = (me: string | undefined, ask: AskRef): string =>
+	`${heldBy(me)}${askKey(ask)}`;
+
+/**
+ * An ask's documents as the reader has them: their own, or until they have any, those made before
+ * Loopback said who is reading, which nobody could change yet (`useMoves`).
+ */
+const heldFor = (me: string | undefined, ask: AskRef): Held | undefined =>
+	held.get(heldKey(me, ask)) ?? held.get(heldKey(undefined, ask));
 
 const watchers = new Set<() => void>();
 
@@ -1964,6 +1985,23 @@ const heldChanged = () => {
 	for (const watcher of watchers) {
 		watcher();
 	}
+};
+
+/**
+ * Lets go of every document held in this tab, whoever's, with the edits in it that weren't sent, and
+ * of every diagram as it was last drawn with them, or with a `reader`, of theirs alone: as signing
+ * out lets go of drafts (`forgetDrafts`).
+ */
+export const forgetWorkings = (reader?: string): void => {
+	for (const each of [held, keptLaid, keptViews]) {
+		for (const key of each.keys()) {
+			if (reader === undefined || key.startsWith(heldBy(reader))) {
+				each.delete(key);
+			}
+		}
+	}
+
+	heldChanged();
 };
 
 /** Whether Mermaid takes a source whole, its drawing's reads included, as typing waits on. */
@@ -2025,19 +2063,25 @@ export const editableDiagrams = (ask: DiagramAsk): ReadonlyArray<Editable> => {
 	);
 };
 
-/** The diagrams being read for a document now, by `askKey`, version and block number. */
+/** The diagrams being read for a document now, by `heldKey`, version and block number. */
 const reading = new Set<string>();
 
 /**
- * The documents of an ask's version: made once, each when Mermaid has said what type its diagram is
- * (its family says how its source is cut), and kept until the ask shows another version. A later
- * version keeps which diagrams' edits it replaced (`Replaced`). A diagram Mermaid couldn't be loaded
- * for (a dropped chunk, a deploy mid-session) has no document yet, and the next open of the same
- * version reads it again, as `loadMermaid` loads again after a failed load.
+ * The documents of an ask's version for its reader, who takes over those made before Loopback said
+ * who they are: made once, each when Mermaid has said what type its diagram is (its family says how
+ * its source is cut), and kept until the ask shows another version. A later version keeps which
+ * diagrams' edits it replaced (`Replaced`). A diagram Mermaid couldn't be loaded for (a dropped
+ * chunk, a deploy mid-session) has no document yet, and the next open of the same version reads it
+ * again, as `loadMermaid` loads again after a failed load.
  */
-const open = (ask: DiagramAsk): void => {
-	const key = askKey(ask);
-	const was = held.get(key);
+const open = (ask: DiagramAsk, me: string | undefined): void => {
+	const key = heldKey(me, ask);
+	const was = heldFor(me, ask);
+
+	if (was !== undefined && !held.has(key)) {
+		held.set(key, was);
+		held.delete(heldKey(undefined, ask));
+	}
 
 	if (was?.version !== ask.version) {
 		const lost = was === undefined || was.version > ask.version ? [] : unsent(ask, was);
@@ -2096,18 +2140,19 @@ const open = (ask: DiagramAsk): void => {
 
 /**
  * One working document per Mermaid diagram block of the version an ask shows, by block number (a dot
- * block gets none). They live for the tab's life with the ask open, whatever is drawn and redrawn,
- * and new ones are made when the ask shows a new version.
+ * block gets none), each reader's own. They live for the tab's life with the ask open, whatever is
+ * drawn and redrawn, until their reader signs out (`forgetWorkings`), and new ones are made when the
+ * ask shows a new version.
  */
 export const useWorkings = (ask: DiagramAsk): ReadonlyMap<number, WorkingDocument> => {
-	const key = askKey(ask);
+	const me = useMe();
 
 	useEffect(() => {
-		open(ask);
-	}, [ask, key]);
+		open(ask, me);
+	}, [ask, me]);
 
 	return useSyncExternalStore(watch, () => {
-		const now = held.get(key);
+		const now = heldFor(me, ask);
 
 		return now?.version === ask.version ? now.documents : NONE;
 	});
@@ -2115,12 +2160,16 @@ export const useWorkings = (ask: DiagramAsk): ReadonlyMap<number, WorkingDocumen
 
 /**
  * The working source of a review's diagram, block `block` of the version the ask shows, as the tab
- * holds it now: the source the person sees, which a note on its lines counts in (spec §5.2).
- * `undefined` for any other ask, a block with no working document, and before the tab made one.
- * Read only: it opens no document.
+ * holds it now for the reader `me`: the source they see, which a note on its lines counts in
+ * (spec §5.2). `undefined` for any other ask, a block with no working document, and before the tab
+ * made one. Read only: it opens no document.
  */
-export const workingSourceOf = (ask: NotedAsk, block: number): string | undefined => {
-	const now = ask.kind === "review" ? held.get(askKey(ask)) : undefined;
+export const workingSourceOf = (
+	ask: NotedAsk,
+	block: number,
+	me: string | undefined,
+): string | undefined => {
+	const now = ask.kind === "review" ? heldFor(me, ask) : undefined;
 
 	return now?.version === ask.version ? now.documents.get(block)?.source() : undefined;
 };
@@ -2130,10 +2179,10 @@ export const workingSourceOf = (ask: NotedAsk, block: number): string | undefine
  * round: `null` for any other ask, and where none were lost.
  */
 export const useReplaced = (ask: NotedAsk): Replaced | null => {
-	const key = askKey(ask);
+	const me = useMe();
 
 	return useSyncExternalStore(watch, () => {
-		const now = held.get(key);
+		const now = heldFor(me, ask);
 
 		return ask.kind === "review" && now?.version === ask.version ? (now.replaced ?? null) : null;
 	});

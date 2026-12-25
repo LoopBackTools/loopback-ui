@@ -12,7 +12,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { PointerEvent, ReactNode, RefObject } from "react";
-import { askKey, carriedDiagrams, ownerOf } from "../asks.ts";
+import { carriedDiagrams, ownerOf } from "../asks.ts";
 import type { DiagramAsk } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
 import { useInboxKeys, useWallOver } from "../context.tsx";
@@ -62,7 +62,7 @@ import { familyOf } from "../diagram/types.ts";
 const FLOWCHART_TYPES: ReadonlySet<string> = new Set(["flowchart-v2", "flowchart-elk", "swimlane"]);
 
 import type { Family } from "../diagram/types.ts";
-import { editableDiagrams, useWorkings } from "../diagram/working.ts";
+import { editableDiagrams, heldKey, useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
 import { CardHeader } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
@@ -1161,7 +1161,7 @@ function Mode({
 				onComment={noting ? commentOn : undefined}
 				pins={partPins}
 				onPin={showPin}
-				keep={`${askKey(ask)}:${ask.version}:${number}`}
+				keep={`${heldKey(me, ask)}:${ask.version}:${number}`}
 				outline={outlined ? outline : undefined}
 			/>
 		) : gantt ? (

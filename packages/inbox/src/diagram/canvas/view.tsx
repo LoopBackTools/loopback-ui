@@ -90,6 +90,7 @@ import {
 import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
 import { directionOf, isTyping, partKey } from "./keys.ts";
 import { boxNode, extentOf, groupNode, place } from "./layout.ts";
+import { keptLaid, keptViews } from "./kept.ts";
 import { OFFERED } from "./outlines.ts";
 import type { Placed, Rect, Size } from "./layout.ts";
 import { EditingContext } from "./toolbar.tsx";
@@ -296,7 +297,7 @@ const useCoarse = (): boolean =>
  * A diagram's source, its model and statement map, where each part of it is drawn, and what was
  * changed of it since the agent sent it.
  */
-interface Laid {
+export interface Laid {
 	readonly source: string;
 	readonly model: CanvasModel;
 	readonly map: StatementMap | undefined;
@@ -312,9 +313,6 @@ const canvasOf = async (source: string): Promise<CanvasModel | undefined> => {
 
 	return answer.ok && answer.value.family === "canvas" ? answer.value : undefined;
 };
-
-/** What each kept diagram (`keep`) last drew: drawn again at once, while what it draws now is placed. */
-const keptLaid = new Map<string, Laid>();
 
 /**
  * What `source` draws, once Mermaid has read it and its boxes are placed, with what changed since
@@ -441,16 +439,10 @@ export interface CanvasProps {
 	/**
 	 * What the person's view of the diagram is kept under while the page is open: a canvas drawn again
 	 * under the same name, as a new turn of the thread draws it, opens where they left it, not at the
-	 * first view. A diagram's own name, by its thread, version and block.
+	 * first view. A diagram's own name, by its reader, thread, version and block.
 	 */
 	readonly keep?: string | undefined;
 }
-
-/**
- * The view the person left each kept diagram at (`keep`): where they panned and zoomed it, or where
- * Fit or the zoom buttons put it.
- */
-const kept = new Map<string, Viewport>();
 
 /** What the canvas edits: the working document's source, and its edits as steps of the one history. */
 export interface WorkingEdits {
@@ -763,7 +755,7 @@ function Flow({
 
 	// Where a kept diagram drawn again opens: where the person left it.
 	const [first, setFirst] = useState<Viewport | undefined>(() =>
-		keep === undefined ? undefined : kept.get(keep),
+		keep === undefined ? undefined : keptViews.get(keep),
 	);
 
 	// What Fit and the edits read when they are made: the room left now, what is drawn, the stage's
@@ -2291,7 +2283,7 @@ function Flow({
 			onZoomed(viewport.zoom);
 
 			if (keep !== undefined) {
-				kept.set(keep, viewport);
+				keptViews.set(keep, viewport);
 			}
 		},
 		[onZoomed, keep],

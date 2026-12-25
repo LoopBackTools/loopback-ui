@@ -120,6 +120,12 @@ export function Host({
 	);
 }
 
+/** What a hook read on its own is read in, as `renderHook`'s wrapper: the inbox `reader` has. */
+export const readBy = (reader: Whoami) =>
+	function Page({ children }: { readonly children: ReactNode }) {
+		return <Host reader={reader}>{children}</Host>;
+	};
+
 /** The list as the inbox draws it, which holds whether Waiting on the agent is open. */
 export function List(props: Omit<Parameters<typeof AskList>[0], "theirs">) {
 	return <AskList {...props} theirs={useTheirsOpen()} />;

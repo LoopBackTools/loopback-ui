@@ -175,6 +175,29 @@ class Drawable extends Component<
 	}
 }
 
+/**
+ * How many times somebody else may have come to read the page while it was open, as when the account is
+ * switched in another tab: another client, as a deployment makes for another account, or another person
+ * on the same one. Finding out who is reading at first is none.
+ */
+const useReaders = (): number => {
+	const client = useClient();
+	const me = useMe();
+	const [now, setNow] = useState({ client, me, count: 0 });
+
+	const isOther =
+		client !== now.client || (me !== undefined && now.me !== undefined && me !== now.me);
+
+	if (!isOther && (me === undefined || me === now.me)) {
+		return now.count;
+	}
+
+	const next = { client, me, count: isOther ? now.count + 1 : now.count };
+	setNow(next);
+
+	return next.count;
+};
+
 export function AskDetail({
 	ask,
 	onReplied = nothing,
@@ -184,13 +207,15 @@ export function AskDetail({
 	readonly onReplied?: () => void;
 }) {
 	const walled = useWallOver(ask);
+	// Drawn afresh for whoever comes next: what the view holds, an edit or words being typed, is one person's.
+	const readers = useReaders();
 
 	return (
 		<WalledContext value={walled}>
 			{ask.kind === "unknown" ? (
 				<CannotShow ask={ask} onReplied={onReplied} newer />
 			) : (
-				<Drawable key={askKey(ask)} ask={ask} onReplied={onReplied}>
+				<Drawable key={`${readers}:${askKey(ask)}`} ask={ask} onReplied={onReplied}>
 					<KeptFailure>
 						<ShownAsk value={ask}>
 							<ByKind ask={ask} onReplied={onReplied} />

@@ -17,6 +17,7 @@ import { workingSourceOf } from "../diagram/working.ts";
 import { useDraft, useDraftKey } from "../drafts.ts";
 import { isBoolean, isFiniteNumber, isJsonObject, isNumber, isString } from "../guards.ts";
 import type { Json } from "../json.ts";
+import { useMe } from "../people.tsx";
 import {
 	blockNumber,
 	headHolds,
@@ -633,6 +634,7 @@ export interface ReviewDrafting {
  */
 export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	const { version } = ask;
+	const me = useMe();
 
 	const [kept, keepBlocks] = useDraft(
 		useDraftKey(ask, "review"),
@@ -652,13 +654,13 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 			part.version === ask.version
 				? part
 				: keptOnVersion(part, ask, shownAt(ask, part.version), (block) =>
-						workingSourceOf(ask, block),
+						workingSourceOf(ask, block, me),
 					);
 
 		const blocks = here(kept);
 
 		return { ...blocks, notes: [...blocks.notes, ...here(parts).notes] };
-	}, [ask, kept, parts]);
+	}, [ask, kept, me, parts]);
 
 	const keep = (next: ReviewDraft) => {
 		keepBlocks({ ...next, notes: next.notes.filter(onBlock) });

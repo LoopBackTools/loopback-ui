@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Actor, ReviewAsk } from "@loopbacktools/client";
+import type { Actor, ReviewAsk, Whoami } from "@loopbacktools/client";
 import {
 	act,
 	cleanup,
@@ -19,7 +19,7 @@ import { read } from "../src/diagram/mermaid.ts";
 import type { ChartModel } from "../src/diagram/model.ts";
 import { useWorkings } from "../src/diagram/working.ts";
 import type { WorkingDocument } from "../src/diagram/working.ts";
-import { Host, stamped } from "./host.tsx";
+import { Host, readBy, stamped } from "./host.tsx";
 
 /** The sources Mermaid is asked to draw, in order. */
 const drawn: Array<string> = [];
@@ -35,6 +35,9 @@ vi.spyOn(mermaid, "render").mockImplementation(async (_id, source) => {
 });
 
 const ADA: Actor = { id: "ada", name: "Ada Lovelace" };
+
+/** Who reads every ask here. */
+const READING: Whoami = { space: "acme", actor: ADA, credential: "person" };
 
 const at = new Date(Date.now() - 5 * 60_000).toISOString();
 
@@ -81,14 +84,14 @@ afterEach(() => {
 
 const show = (ask: ReviewAsk) =>
 	render(
-		<Host reader={{ space: "acme", actor: ADA, credential: "person" }}>
+		<Host reader={READING}>
 			<AskDetail ask={ask} />
 		</Host>,
 	);
 
 /** The working document diagram mode edits: the one the tab holds for the ask's diagram. */
 const workingOf = async (ask: ReviewAsk): Promise<WorkingDocument> => {
-	const { result } = renderHook(() => useWorkings(ask));
+	const { result } = renderHook(() => useWorkings(ask), { wrapper: readBy(READING) });
 	await waitFor(() => expect(result.current.get(1)).toBeDefined(), PARSED);
 	const working = result.current.get(1);
 
