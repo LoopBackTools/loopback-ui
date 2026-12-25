@@ -134,6 +134,8 @@ interface Call {
 	readonly windowsVirtualKeyCode?: number;
 	readonly modifiers?: number;
 	readonly commands?: ReadonlyArray<string>;
+	/** Whether the key is still down, and only comes again. */
+	readonly autoRepeat?: boolean;
 	readonly x?: number;
 	readonly y?: number;
 	readonly button?: "left" | "right";

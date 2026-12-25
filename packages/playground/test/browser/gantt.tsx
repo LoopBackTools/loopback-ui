@@ -1,5 +1,5 @@
 import type { ReviewAsk } from "@loopbacktools/client";
-import { Stream } from "effect";
+import { Schema, Stream } from "effect";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -29,6 +29,9 @@ declare global {
 	}
 }
 
+/** What a reply that is sent says of itself. */
+const Replied = Schema.Struct({ outcome: Schema.String });
+
 const ADA = { id: "ada", name: "Ada Lovelace" };
 const READER = { space: "acme", actor: ADA, credential: "person" } as const;
 
@@ -52,7 +55,7 @@ window.fetch = async (input, init) => {
 		return new Response(null, { status: 404 });
 	}
 
-	const { outcome }: { readonly outcome: string } = await asked.json();
+	const { outcome } = Schema.decodeUnknownSync(Replied)(await asked.json());
 	sent = [...sent, outcome];
 
 	return Response.json({ ...shown, status: "closed" });

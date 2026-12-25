@@ -201,9 +201,11 @@ const longDrawing = (id: string) =>
 			prompt: { ...ask.prompt, content: [{ type: "diagram", syntax: "mermaid", source: ${JSON.stringify(
 				[
 					"flowchart TD",
-					...Array.from({ length: 60 }, (_, at) => `S${at}[Step ${at}] --> S${at + 1}[Step ${at + 1}]`),
-				].join("
-"),
+					...Array.from(
+						{ length: 60 },
+						(_, at) => `S${at}[Step ${at}] --> S${at + 1}[Step ${at + 1}]`,
+					),
+				].join("\n"),
 			)} }] },
 			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
 		})), true)`,
@@ -800,33 +802,41 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 		["a wide window", 1280, 800],
 		["200%", 640, 400],
 		["400%", 320, 200],
-	])("is the same with those words and without them: %s", { timeout: 120_000 }, async (_, width, height) => {
-		await opened("x-table", width, height);
-		// Those words may have come by now, so something new makes the yes wait afresh.
-		await read();
-		await pause(1200);
-		await tab().evaluate(FOLLOWS, Schema.Boolean);
-		await newVersion("x-table");
-		await until(`window.went.length === 1`);
-		await read();
-		await until(`window.went.length === 2`);
-		expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0,go 0 0 0");
-	});
+	])(
+		"is the same with those words and without them: %s",
+		{ timeout: 120_000 },
+		async (_, width, height) => {
+			await opened("x-table", width, height);
+			// Those words may have come by now, so something new makes the yes wait afresh.
+			await read();
+			await pause(1200);
+			await tab().evaluate(FOLLOWS, Schema.Boolean);
+			await newVersion("x-table");
+			await until(`window.went.length === 1`);
+			await read();
+			await until(`window.went.length === 2`);
+			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0,go 0 0 0");
+		},
+	);
 
 	it.each([
 		["a wide window", 1280, 800],
 		["200%", 640, 400],
 		["400%", 320, 200],
-	])("is the same as they offer a long drawing as text: %s", { timeout: 120_000 }, async (_, width, height) => {
-		await opened("d-release", width, height);
-		await read();
-		await pause(1200);
-		await tab().evaluate(FOLLOWS, Schema.Boolean);
-		await longDrawing("d-release");
-		await until(
-			`[...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.includes("show it as text"))`,
-		);
-		await pause(200);
-		expect(await tab().evaluate(`window.went.at(-1)`, Schema.String)).toBe("come 0 0 0");
-	});
+	])(
+		"is the same as they offer a long drawing as text: %s",
+		{ timeout: 120_000 },
+		async (_, width, height) => {
+			await opened("d-release", width, height);
+			await read();
+			await pause(1200);
+			await tab().evaluate(FOLLOWS, Schema.Boolean);
+			await longDrawing("d-release");
+			await until(
+				`[...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.includes("show it as text"))`,
+			);
+			await pause(200);
+			expect(await tab().evaluate(`window.went.at(-1)`, Schema.String)).toBe("come 0 0 0");
+		},
+	);
 });
