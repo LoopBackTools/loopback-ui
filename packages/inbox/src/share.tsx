@@ -1181,8 +1181,8 @@ export function ShareSheet({ sharing }: { readonly sharing: Sharing }) {
 				aria-haspopup="dialog"
 				aria-expanded={sharing.open}
 				onClick={() => sharing.setOpen(true)}
-				className={`flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default ${
-					sharing.shared ? "max-w-40 px-3" : ""
+				className={`flex h-11 min-w-11 items-center justify-center gap-2 rounded-[10px] bg-(--loopback-bar-button,#ffffff1f) text-[15px] leading-[22px] font-medium whitespace-nowrap text-kumo-default ${
+					sharing.shared ? "max-w-40 px-3" : "shrink-0"
 				}`}
 			>
 				<People size={22} stroke={1.9} />

@@ -1,4 +1,4 @@
-import { foldNotes } from "@loopbacktools/client";
+import { foldNotes, UNSHARED } from "@loopbacktools/client";
 import { Check } from "@phosphor-icons/react";
 import { Stream } from "effect";
 import type { ReactNode } from "react";
@@ -14,8 +14,8 @@ import {
 } from "../../../inbox/src/dock.tsx";
 import { Frame } from "../../../inbox/src/frame.tsx";
 import { dockAside } from "../../../inbox/src/review/commenting.tsx";
-import { Host, READER } from "../../../inbox/test/host.tsx";
-import { KINDS } from "../../../inbox/test/kinds.ts";
+import { Host, READER, stamped } from "../../../inbox/test/host.tsx";
+import { common, KINDS } from "../../../inbox/test/kinds.ts";
 import "../../src/styles.css";
 
 /**
@@ -39,6 +39,8 @@ interface Laid {
 	readonly outside: ReadonlyArray<string>;
 	/** The moves drawn over one another, two by two. */
 	readonly over: ReadonlyArray<string>;
+	/** How far the whole page can be moved sideways, its bar at the top among it, or 0. */
+	readonly sideways: number;
 }
 
 declare global {
@@ -116,11 +118,27 @@ const discarding = (
 	</Frame>
 );
 
+/** A question that everyone sees: the bar at the top says so, beside its other buttons. */
+const shared = (
+	<AskDetail
+		ask={{
+			...common,
+			id: "k",
+			kind: "question",
+			waiting: true,
+			status: "awaiting_human",
+			...stamped("person-1", { ...UNSHARED, workspace: true }),
+			prompt: { questions: [{ question: "Which region?" }] },
+		}}
+	/>
+);
+
 const DRAWN: ReadonlyMap<string, () => ReactNode> = new Map([
 	...KINDS.map(
 		([name, ask]) =>
 			[name, () => <AskDetail ask={{ ...ask(true), status: "awaiting_human" }} />] as const,
 	),
+	["shared question", () => shared] as const,
 	["review with edits", () => edited] as const,
 	["update being let go", () => discarding] as const,
 ]);
@@ -197,6 +215,7 @@ const measured = (dock: Element): Laid => {
 			.filter((each) => past(each.box, left, right) > 0.5)
 			.map((each) => each.words),
 		over,
+		sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
 	};
 };
 

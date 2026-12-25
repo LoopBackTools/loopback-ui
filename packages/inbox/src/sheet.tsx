@@ -40,7 +40,7 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 	return (
 		<div
 			data-phone-bar=""
-			className="sticky top-0 z-10 -mx-5 flex h-11 items-center bg-kumo-canvas px-1.5"
+			className="sticky top-0 z-10 -mx-5 flex min-h-11 items-center bg-kumo-canvas px-1.5 max-[16rem]:flex-wrap"
 		>
 			<Button
 				variant="ghost"
@@ -49,9 +49,9 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 				onClick={() => onSelect(null)}
 				className="text-[17px]"
 			>
-				Inbox
+				<span className="max-[16rem]:sr-only">Inbox</span>
 			</Button>
-			<div className="ml-auto flex shrink-0 gap-1 pr-0.5">
+			<div className="ml-auto flex min-w-0 gap-1 pr-0.5">
 				<UpdateMark place="bar" />
 				<StoppedMark place="bar" />
 				<WhoamiMark place="bar" />

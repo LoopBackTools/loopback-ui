@@ -24,6 +24,9 @@ const WINDOWS = {
 /** Where every move is one line, as it is drawn on a phone that isn't zoomed. */
 const UNZOOMED = 320;
 
+/** The narrowest window whose page is read without moving it sideways: a phone at 200%. */
+const ZOOMED = 195;
+
 /** The docks the page draws, held against what it says it draws. */
 const DOCKS = [
 	"question",
@@ -32,6 +35,7 @@ const DOCKS = [
 	"review",
 	"plan",
 	"update",
+	"shared question",
 	"review with edits",
 	"update being let go",
 ];
@@ -47,6 +51,7 @@ const Laid = Schema.Struct({
 	),
 	outside: Schema.Array(Schema.String),
 	over: Schema.Array(Schema.String),
+	sideways: Schema.Number,
 });
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
@@ -110,6 +115,10 @@ describe.each(Object.entries(WINDOWS))("on %s", (_, window) => {
 			expect(laid.moves.filter((move) => move.beyond > 0.5 || move.spilt > 0.5)).toEqual([]);
 			expect(laid.outside).toEqual([]);
 			expect(laid.over).toEqual([]);
+
+			if (window.width >= ZOOMED) {
+				expect(laid.sideways).toBe(0);
+			}
 
 			if (window.width >= UNZOOMED) {
 				expect(laid.moves.filter((move) => move.lines !== 1)).toEqual([]);
