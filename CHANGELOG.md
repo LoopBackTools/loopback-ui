@@ -7,7 +7,8 @@
   as you come back to it and once as its connection is back.
   Where Loopback couldn't be reached at all, it says that, in place of the browser's own message.
 - On a phone, "Reload" and "Try again" stand under the words of the notice they belong to, as wide as it is and
-  44 high. They were 20 high, and zoomed to 200% they left the words a narrow column.
+  44 high. They were 20 high, and zoomed to 200% they left the words a narrow column. They have the look of
+  the dock's other moves now, and not the notice's red or blue.
 - On a phone zoomed to 200% the list, a workspace's settings and the account page stand whole inside the
   window. The bell, "Team agents" and a notice's words and buttons ran out on the right, and so did a
   member's role with its Remove. They take another line there. An address too long for its row breaks inside

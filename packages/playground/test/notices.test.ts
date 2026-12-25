@@ -34,6 +34,8 @@ const Laid = Schema.Struct({
 	move: Box,
 	/** What the move says, as it stands in its button. */
 	label: Box,
+	/** Whether the move looks as the dock's quiet ones do, and not in the notice's colour. */
+	quiet: Schema.Boolean,
 	sideways: Schema.Number,
 });
 
@@ -49,7 +51,17 @@ const measure = (move: string) => `(() => {
 	words.selectNodeContents(button.parentElement.previousElementSibling);
 	const label = document.createRange();
 	label.selectNode(document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode());
+	const plain = document.createElement("i");
+	plain.className = "text-kumo-default";
+	plain.style = "position: absolute; background: var(--loopback-button); border: 1px solid var(--loopback-button-edge)";
+	document.body.append(plain);
+	const [worn, wanted] = [button, plain].map((each) => {
+		const { color, backgroundColor, borderTopColor, borderTopWidth } = getComputedStyle(each);
+		return [color, backgroundColor, borderTopColor, borderTopWidth].join();
+	});
+	plain.remove();
 	return {
+		quiet: worn === wanted,
 		notice: boxOf(notice),
 		inset: parseFloat(getComputedStyle(notice).paddingLeft),
 		words: boxOf(words),
@@ -124,6 +136,7 @@ describe.each(KINDS)("%s", (kind, move) => {
 			expect(laid.move.left).toBeCloseTo(laid.notice.left + laid.inset, 0);
 			expect(laid.move.right).toBeCloseTo(laid.notice.right - laid.inset, 0);
 			expect(laid.label.left - laid.move.left).toBeCloseTo(laid.move.right - laid.label.right, 0);
+			expect(laid.quiet).toBe(true);
 			expect(laid.sideways).toBe(0);
 		},
 		90_000,
@@ -134,5 +147,6 @@ describe.each(KINDS)("%s", (kind, move) => {
 		expect(laid.move.left).toBeGreaterThanOrEqual(laid.words.right);
 		expect(laid.move.top).toBeLessThan(laid.words.bottom);
 		expect(laid.move.bottom - laid.move.top).toBeLessThan(44);
+		expect(laid.quiet).toBe(true);
 	}, 90_000);
 });

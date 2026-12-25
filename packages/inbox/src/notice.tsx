@@ -1,5 +1,6 @@
 import { Banner } from "@cloudflare/kumo";
 import type { ReactNode, Ref } from "react";
+import { buttonTone } from "./tone.ts";
 
 /**
  * On a phone the move is under the words, as wide as the notice: beside a button, a zoomed phone leaves
@@ -8,9 +9,11 @@ import type { ReactNode, Ref } from "react";
 const UNDER =
 	"max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start max-md:[&>div]:contents max-md:[&>div>:last-child]:col-span-2 max-md:[&>div>:last-child]:py-1";
 
-/** As large as a finger needs it, wherever one presses it, also on a phone on its side. */
-const MOVE =
-	"max-md:min-h-11 max-md:w-full max-md:justify-center max-md:text-[15px] pointer-coarse:min-h-11 pointer-coarse:px-4";
+/**
+ * Drawn as the dock's other moves are, not in the notice's colour: pressing it loses nothing. As large
+ * as a finger needs it, wherever one presses it, also on a phone on its side.
+ */
+const MOVE = `flex min-h-6 items-center justify-center rounded-md px-2 text-[13px] leading-4 transition-colors max-md:min-h-11 max-md:w-full max-md:rounded-[10px] max-md:text-[15px] pointer-coarse:min-h-11 pointer-coarse:px-4 ${buttonTone.secondary}`;
 
 /** What the inbox says over the list or over what is open, and the one move that may help. */
 export function NoticeBanner({
@@ -39,13 +42,14 @@ export function NoticeBanner({
 			description={description}
 			className={UNDER}
 			action={
-				<Banner.Action
+				<button
+					type="button"
 					className={MOVE}
 					onClick={onMove}
 					{...(moveRef === undefined ? {} : { ref: moveRef })}
 				>
 					{move}
-				</Banner.Action>
+				</button>
 			}
 		/>
 	);
