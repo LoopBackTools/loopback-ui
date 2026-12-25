@@ -919,7 +919,7 @@ function WhyUnfetched({
 	);
 }
 
-const TRYING = "Trying again…";
+const TRYING = "Trying again.";
 const STILL = "It still didn't load.";
 
 /** Puts focus on the heading of what `place` shows, for a screen reader to say what it is. */

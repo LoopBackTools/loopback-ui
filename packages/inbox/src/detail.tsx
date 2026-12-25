@@ -724,7 +724,7 @@ const READ_OUT = 200;
 const beginningOf = (words: string): string => {
 	const line = words.replaceAll(/\s+/g, " ").trim();
 
-	return line.length <= READ_OUT ? line : `${line.slice(0, READ_OUT).replace(/\s\S*$/, "")}…`;
+	return line.length <= READ_OUT ? line : line.slice(0, READ_OUT).replace(/\s\S*$/, "");
 };
 
 /** What the agent's last turn brought, for a screen reader: nothing where the turn was somebody's reply. */

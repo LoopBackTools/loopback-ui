@@ -25,7 +25,7 @@ export const isRefused = (cause: unknown): cause is ApiError =>
 const wordsOf = (cause: unknown): string => {
 	const words = cause instanceof Error ? cause.message.trim() : "";
 
-	return words === "" || /[.!?…]$/.test(words) ? words : `${words}.`;
+	return words === "" || /[.!?\u2026]$/.test(words) ? words : `${words}.`;
 };
 
 /**

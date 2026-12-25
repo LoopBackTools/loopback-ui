@@ -844,7 +844,7 @@ describe("an ask the inbox doesn't hold", () => {
 				await user.click(again);
 				// A second press while it is under way asks for nothing more.
 				await user.click(again);
-				expect(said).toHaveTextContent(`${DOWN} Trying again…`);
+				expect(said).toHaveTextContent(`${DOWN} Trying again.`);
 				await waitFor(() => expect(fetched).toBe(times));
 				await act(async () =>
 					answer(Response.json({ code: "internal", message: DOWN }, { status: 500 })),

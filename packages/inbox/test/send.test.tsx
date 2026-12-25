@@ -406,7 +406,7 @@ describe("a reply whose answer was lost", () => {
 		await again(user, /Supabase, on Pro/);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
-				/^Your first answer had already arrived: Neon, on the Scale plan\. “Supabase, on Pro” didn't go through\.$/,
+				/^Your first answer had already arrived: Neon, on the Scale plan\. "Supabase, on Pro" didn't go through\.$/,
 			),
 		);
 		expect(recorded).toMatchObject([{ answers: [{ selected: ["Neon, on the Scale plan"] }] }]);
@@ -448,7 +448,7 @@ describe("a reply whose answer was lost", () => {
 		await again(user, /Supabase, on Pro/);
 		await waitFor(() =>
 			expect(screen.getByRole("alert")).toHaveTextContent(
-				/^Your first answer had already arrived: Neon, on the Scale plan\. “Supabase, on Pro” didn't go through\.$/,
+				/^Your first answer had already arrived: Neon, on the Scale plan\. "Supabase, on Pro" didn't go through\.$/,
 			),
 		);
 		expect(main().queryByText("Waiting for your answer")).toBeNull();
@@ -480,25 +480,25 @@ describe("a reply whose answer was lost", () => {
 				"the first of two",
 				[answered("Neon"), answered("Supabase")],
 				answered("Neon"),
-				"Your first answer had already arrived: Neon. “Supabase” didn't go through.",
+				`Your first answer had already arrived: Neon. "Supabase" didn't go through.`,
 			],
 			[
 				"the second of three",
 				[answered("Neon"), answered("Supabase"), answered("Fly")],
 				answered("Supabase"),
-				"An earlier answer of yours had already arrived: Supabase. “Fly” didn't go through.",
+				`An earlier answer of yours had already arrived: Supabase. "Fly" didn't go through.`,
 			],
 			[
 				"one that this page never sent",
 				[answered("Neon")],
 				answered("Supabase"),
-				"You've already answered this: Supabase. “Neon” didn't go through.",
+				`You've already answered this: Supabase. "Neon" didn't go through.`,
 			],
 			[
 				"one that this page never sent, though it tried the same twice",
 				[answered("Neon"), answered("Neon")],
 				answered("Supabase"),
-				"You've already answered this: Supabase. “Neon” didn't go through.",
+				`You've already answered this: Supabase. "Neon" didn't go through.`,
 			],
 			[
 				"the same choice from elsewhere, without the words",
@@ -542,7 +542,7 @@ describe("a reply whose answer was lost", () => {
 				],
 				{ outcome: "dismissed" } satisfies ReplyBody,
 				[
-					"You've already answered this: Dismiss. “Approve” didn't go through.",
+					`You've already answered this: Dismiss. "Approve" didn't go through.`,
 					"Ship it\n\nRename this",
 				],
 			],
@@ -552,7 +552,7 @@ describe("a reply whose answer was lost", () => {
 
 		it("doesn't call one the person's own that doesn't say whose it is", () => {
 			expect(says([answered("Neon")], answered("Supabase"), null)).toBe(
-				"This is already answered: Supabase. “Neon” didn't go through.",
+				`This is already answered: Supabase. "Neon" didn't go through.`,
 			);
 		});
 
@@ -574,7 +574,7 @@ describe("a reply whose answer was lost", () => {
 		};
 
 		const SAYS =
-			/^You've already answered this: Supabase, on Pro\. “Neon, on the Scale plan” didn't go through\.$/;
+			/^You've already answered this: Supabase, on Pro\. "Neon, on the Scale plan" didn't go through\.$/;
 
 		beforeEach(() => {
 			losesItsAnswer();
@@ -868,7 +868,7 @@ describe("where the focus goes as the agent's turn draws the ask afresh", () => 
 		[
 			"the beginning of a long one",
 			turned(review, `${"word ".repeat(39)}breaks off here`),
-			`There's a new version. The agent says: ${"word ".repeat(39).trim()}…`,
+			`There's a new version. The agent says: ${"word ".repeat(39).trim()}`,
 		],
 	])("reads out %s, once, a moment after", async (_, next, says) => {
 		const { rerender } = render(pageOf(review));

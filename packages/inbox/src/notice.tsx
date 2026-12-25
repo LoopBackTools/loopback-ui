@@ -13,7 +13,7 @@ const UNDER =
  * Drawn as the dock's other moves are, not in the notice's colour: pressing it loses nothing. As large
  * as a finger needs it, wherever one presses it, also on a phone on its side.
  */
-const MOVE = `flex min-h-6 items-center justify-center rounded-md px-2 text-[13px] leading-4 transition-colors max-md:min-h-11 max-md:w-full max-md:rounded-[10px] max-md:text-[15px] pointer-coarse:min-h-11 pointer-coarse:px-4 ${buttonTone.secondary}`;
+const MOVE = `flex min-h-6 items-center justify-center rounded-md px-2 text-[14px] leading-5 transition-colors max-md:min-h-11 max-md:w-full max-md:rounded-[10px] max-md:text-[15px] pointer-coarse:min-h-11 pointer-coarse:px-4 ${buttonTone.secondary}`;
 
 /** What the inbox says over the list or over what is open, and the one move that may help. */
 export function NoticeBanner({

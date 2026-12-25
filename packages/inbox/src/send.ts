@@ -198,7 +198,7 @@ const arrivalOf = ({ reply, isTheirs }: Arrived, sent: ReadonlyArray<ReplyBody>)
 
 	const lost =
 		name !== undefined && name !== counts
-			? `“${name}”`
+			? `"${name}"`
 			: isWritten
 				? "What you wrote now"
 				: Equal.equals(picksIn(reply), picksIn(last))
