@@ -518,7 +518,7 @@ describe("the Share control", () => {
 		const menu = await openMenu(user, "Shared with Design");
 		await user.click(within(menu).getByRole("menuitemcheckbox", { name: "Release 3" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"It was not shared: An ask is shared with 100 groups at most.",
+			"It was not shared. An ask is shared with 100 groups at most.",
 		);
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
 		expect(screen.getByRole("button", { name: "Shared with Design" })).toBeVisible();

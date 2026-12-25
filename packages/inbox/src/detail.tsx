@@ -36,6 +36,7 @@ import { UpdateView } from "./kinds/update.tsx";
 import { PageMemoryContext } from "./memory.ts";
 import { reloadPage } from "./page.ts";
 import { useMe, useMoves } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
 import { ThreadRoom } from "./room/provider.tsx";
 import { writableAudience } from "./share.tsx";
@@ -81,8 +82,7 @@ function CannotShow({
 			return;
 		}
 
-		const failure = Cause.squash(exit.cause);
-		setFailed(failure instanceof Error ? failure.message : "no reason given");
+		setFailed(reasonOf(Cause.squash(exit.cause)));
 	};
 
 	return (

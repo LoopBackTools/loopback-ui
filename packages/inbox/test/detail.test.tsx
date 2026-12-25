@@ -630,8 +630,8 @@ describe("moving on", () => {
 		await user.type(screen.getByRole("textbox"), "Ship it");
 		await user.click(screen.getByRole("button", { name: "Approve" }));
 		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent("Your reply was not sent");
-		expect(alert).toHaveTextContent("the agent still has nothing");
+		expect(alert).toHaveTextContent("Your answer may not have arrived");
+		expect(alert).toHaveTextContent("Loopback couldn't be reached. Send it again.");
 		expect(screen.getByRole("textbox")).toHaveValue("Ship it");
 		expect(replied).not.toHaveBeenCalled();
 	});

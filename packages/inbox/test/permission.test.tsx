@@ -773,7 +773,7 @@ describe("its dock", () => {
 		await user.click(screen.getByRole("button", { name: /Deny/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
+			expect(screen.getByRole("alert")).toHaveTextContent("Your answer may not have arrived"),
 		);
 		expect(screen.getByRole("alert")).not.toHaveTextContent("Your words go with");
 	});

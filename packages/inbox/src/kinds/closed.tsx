@@ -23,6 +23,7 @@ import { DenyIcon, PermissionHead, ToolCall } from "./permission.tsx";
 import type { PermissionAsk } from "./permission.tsx";
 import { PlanView } from "./plan.tsx";
 import { answerLine, Folded, labelOf, QuestionHead, RULE, Waiting } from "./question.tsx";
+import { reasonOf } from "../refusal.ts";
 import { ReviewView } from "./review.tsx";
 import type { ClosedParts } from "./review.tsx";
 import { Said } from "./update.tsx";
@@ -93,8 +94,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 			return;
 		}
 
-		const failure = Cause.squash(exit.cause);
-		setFailed(failure instanceof Error ? failure.message : "no reason given");
+		setFailed(reasonOf(Cause.squash(exit.cause)));
 	};
 
 	// Nothing moves on a walled ask.
@@ -111,7 +111,7 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 				>
 					<WarningCircle aria-hidden size={16} className="shrink-0" />
 					<span>
-						It was not {archived ? "unarchived" : "archived"}: {failed}
+						It was not {archived ? "unarchived" : "archived"}. {failed}
 					</span>
 				</span>
 			)}

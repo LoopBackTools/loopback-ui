@@ -186,8 +186,10 @@ with a port, and a row with no port is drawn as it is: no `picture`, no Picture 
 name with no Save; no `changeEmail`, the address with no Change. A person with no `name` has no Name
 row, and with no picture their face is the figure, not initials, as the account menu draws someone
 the deployment shows no name for. Each port resolves once its change
-has gone through, or rejects with an `Error` whose message the page says as it is ("That did not go
-through." for anything else; a picture's refusal is the control's to say). `refused` gives what to
+has gone through, or rejects with an `Error` whose message the page says ("That did not go through."
+for anything else, and with it that Loopback couldn't be reached for the `TypeError` a browser's
+`fetch` throws; a picture's refusal is the control's to say). A deployment's own sections say theirs
+with the inbox's `refusalOf` and `reasonOf`, in the same words. `refused` gives what to
 draw under that message, from what the change was refused with, such as a link to help with it: the
 page takes both away together, at the next change or at Cancel. While one change is
 under way, every row's buttons wait. After a change of picture the page calls `reread`, so it and

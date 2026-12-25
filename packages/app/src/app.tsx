@@ -9,9 +9,10 @@ import {
 	InboxProvider,
 	useAskWhoamiAgain,
 	useWhoamiResult,
+	reasonOf,
 } from "@loopbacktools/inbox";
 import type { PictureOf, Walled } from "@loopbacktools/inbox";
-import { Option } from "effect";
+import { Cause } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, forwardRef, use, useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
@@ -195,10 +196,7 @@ function PersonOnly({
 			) : (
 				<CardPage
 					title="Loopback couldn't say who you are"
-					description={Option.match(AsyncResult.error(failed), {
-						onNone: () => "It gave no reason.",
-						onSome: (error) => error.message,
-					})}
+					description={reasonOf(Cause.squash(failed.cause))}
 				>
 					<Action tone="primary" wide onClick={askAgain}>
 						Try again
@@ -260,10 +258,7 @@ function Connect({
 		return (
 			<Page {...page}>
 				<p role="alert" className="pb-6 text-[16px] leading-[25px] text-kumo-subtle">
-					{`The steps didn't load: ${Option.match(AsyncResult.error(signIn), {
-						onNone: () => "no reason given",
-						onSome: (error) => error.message,
-					})}`}
+					{`The steps didn't load. ${reasonOf(Cause.squash(signIn.cause))}`}
 				</p>
 				<div>
 					<Action tone="primary" onClick={askAgain}>

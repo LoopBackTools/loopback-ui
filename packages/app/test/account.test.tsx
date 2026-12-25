@@ -193,6 +193,17 @@ describe("hosted's account page, every port given", () => {
 		expect(screen.queryByText("Saved.")).toBeNull();
 	});
 
+	it("says that Loopback wasn't reached where a rename met no answer, not what the browser says", async () => {
+		const port = ports();
+		port.rename.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		draw({ person: ADA, ...port });
+		await userEvent.type(screen.getByLabelText("Name"), " King");
+		await userEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			/^That did not go through\. Loopback couldn't be reached\.$/,
+		);
+	});
+
 	it("says what a refused email change was refused with, or that it didn't go through, and never what to do next", async () => {
 		const port = ports();
 		port.changeEmail.mockRejectedValueOnce(new Error("That address is someone else's."));

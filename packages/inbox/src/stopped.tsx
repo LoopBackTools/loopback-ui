@@ -7,6 +7,7 @@ import { NoticeMark } from "./mark.tsx";
 import { NoticeBanner } from "./notice.tsx";
 import { reloadPage } from "./page.ts";
 import { useAskWhoamiAgain, useWhoamiResult } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { followedAtom } from "./state.ts";
 
 const TITLE = "This page has stopped updating";
@@ -67,7 +68,9 @@ const useStopped = (): {
 
 	return {
 		description:
-			`It no longer hears of new asks and replies. ${inbox.refusal?.message ?? ""}`.trim(),
+			inbox.refusal === undefined
+				? "It no longer hears of new asks and replies."
+				: `It no longer hears of new asks and replies. ${reasonOf(inbox.refusal)}`,
 		action: "Try again",
 		onPress: () => followAgain({ quietly: false }),
 	};

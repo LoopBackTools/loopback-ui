@@ -1483,7 +1483,7 @@ describe("connecting an agent", () => {
 
 		open(deployment({ agents }).options, "/w/acme/connect");
 		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"The steps didn't load: Loopback answered 503 asked how agents sign in.",
+			"The steps didn't load. Loopback answered 503 asked how agents sign in.",
 		);
 		expect(screen.getByRole("heading", { level: 1, name: "Connect an agent" })).toBeInTheDocument();
 		// Neither kind's: a token's steps don't work where agents sign in with OAuth, nor the other way.

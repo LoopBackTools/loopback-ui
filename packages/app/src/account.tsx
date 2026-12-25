@@ -1,4 +1,5 @@
 import { Loader } from "@cloudflare/kumo";
+import { refusalOf } from "@loopbacktools/inbox";
 import { useEffect, useId, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Action, Field, Line } from "./controls.tsx";
@@ -11,10 +12,6 @@ const ABOUT = "Your name and picture show on what you answer, and to everyone in
 
 /** What a refused change says where it has no words of its own. */
 const UNSAID = "That did not go through.";
-
-/** The message a change was refused with, where it has one. */
-const refusal = (cause: unknown): string =>
-	cause instanceof Error && cause.message !== "" ? cause.message : UNSAID;
 
 /** The person, as the page draws them. */
 interface Person {
@@ -69,7 +66,8 @@ interface Ports {
  * The person's account, as every deployment draws it (board 5): "Your account", who is signed in,
  * and "You", with their picture, name and email address in that order. What the deployment lets
  * them change, it says with a port; anything else is drawn as it is. A port's promise resolves once
- * its change has gone through, or rejects with an `Error` whose message the page says as it is.
+ * its change has gone through, or rejects with an `Error` whose message the page says, or with the
+ * `TypeError` a browser's `fetch` throws where nothing answered, which it says in words of its own.
  * While one change is under way, every row's buttons wait for it. After "You" come the deployment's
  * own sections, as hosted's passkeys, agents and deleting the account, then its `footer`, as
  * hosted's legal links. Until the person is known, it draws a loader in place of their sections.
@@ -295,7 +293,7 @@ function You({
 				<Done>{said.done}</Done>
 			) : (
 				<div className="flex flex-col items-start gap-3.5">
-					<Failed>{refusal(said.refused)}</Failed>
+					<Failed>{refusalOf(said.refused, UNSAID)}</Failed>
 					{refused?.(said.refused)}
 				</div>
 			)}

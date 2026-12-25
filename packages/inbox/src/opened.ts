@@ -5,6 +5,7 @@ import type { Types } from "effect";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useClient, useInbox } from "./context.tsx";
 import { useTryOnReturn } from "./hooks.ts";
+import { isUnreached, reasonOf } from "./refusal.ts";
 
 /**
  * What Loopback last told the page of the ask open beside the list, by its key, for while the inbox
@@ -53,20 +54,6 @@ export interface AskFor {
 	 */
 	readonly tell: (ask: Ask) => void;
 }
-
-/**
- * What Loopback answered as a fetch failed, as a sentence. `null` where it wasn't reached: what a
- * browser says of that is in words of its own, which help no one.
- */
-const whyOf = (failure: ApiError | undefined): string | null => {
-	if (failure?.status === 0) {
-		return null;
-	}
-
-	const why = failure?.message.trim() ?? "";
-
-	return why === "" ? "Loopback gave no reason." : /[.!?…]$/.test(why) ? why : `${why}.`;
-};
 
 /** Whether `a` changed after `b`, by when each last changed. */
 const newer = (a: Ask, b: Ask): boolean => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
@@ -151,7 +138,7 @@ export const useAskFor = (ref: AskRef | null, onLeft: (left: AskRef) => void): A
 		if (!isGone) {
 			setTold({
 				key: was,
-				failure: whyOf(failure),
+				failure: isUnreached(failure) ? null : reasonOf(failure),
 				stillFailed: trying || (failed?.stillFailed ?? false),
 			});
 

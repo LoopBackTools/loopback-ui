@@ -18,6 +18,7 @@ import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, useGroupsAgain, useSignInAgainPort } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import { initials, PictureEdge, useMoves } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { BUTTON, Failed, MENU, MENU_TITLE, OPENED, RULE, SHEET_RULE } from "./snooze.tsx";
 import { groupsAtom, peopleAtom } from "./state.ts";
@@ -249,10 +250,7 @@ const useGroups = (wanted: boolean): Groups => {
 
 	const failed =
 		groups === undefined && AsyncResult.isFailure(result)
-			? `The groups didn't load: ${Option.match(AsyncResult.error(result), {
-					onNone: () => "no reason given",
-					onSome: (error) => error.message,
-				})}`
+			? `The groups didn't load. ${reasonOf(Cause.squash(result.cause))}`
 			: null;
 
 	return { groups, failed, refresh };
@@ -467,12 +465,8 @@ const useSharing = (ask: KnownAsk): Sharing => {
 			setPending(null);
 
 			if (Exit.isFailure(exit)) {
-				const failure = Cause.squash(exit.cause);
-
 				setFailed(
-					`It was not ${nobody(shown) ? "unshared" : "shared"}: ${
-						failure instanceof Error ? failure.message : "no reason given"
-					}`,
+					`It was not ${nobody(shown) ? "unshared" : "shared"}. ${reasonOf(Cause.squash(exit.cause))}`,
 				);
 
 				return;

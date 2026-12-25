@@ -10,6 +10,7 @@ import type { KnownAsk } from "./asks.ts";
 import { PutAway, useClient, useWallOver } from "./context.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { asker, useMe } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { snoozeChoices, untilLabel } from "./time.ts";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
@@ -136,10 +137,7 @@ const useMoves = (ask: KnownAsk): Moves => {
 			return true;
 		}
 
-		const failure = Cause.squash(exit.cause);
-		setFailed(
-			`It was not ${undone}: ${failure instanceof Error ? failure.message : "no reason given"}`,
-		);
+		setFailed(`It was not ${undone}. ${reasonOf(Cause.squash(exit.cause))}`);
 
 		return false;
 	};

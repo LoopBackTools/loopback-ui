@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mayManageGroups, inboxPath } from "@loopbacktools/client";
-import type { Actor, ApiError, Group } from "@loopbacktools/client";
+import type { Actor, Group } from "@loopbacktools/client";
 import {
 	groupsAtom,
 	peopleAtom,
+	reasonOf,
+	refusalOf,
 	useClient,
 	useGroupsAgain,
 	useWhoami,
@@ -51,11 +53,8 @@ const holds = (group: Group, names: ReadonlyMap<string, string>): string => {
 	return `${count(total, "person", "people")}${who}`;
 };
 
-const failure = (cause: Cause.Cause<unknown>): string => {
-	const error = Cause.squash(cause);
-
-	return error instanceof Error && error.message !== "" ? error.message : "That didn't go through.";
-};
+const failure = (cause: Cause.Cause<unknown>): string =>
+	refusalOf(Cause.squash(cause), "That didn't go through.");
 
 /**
  * A workspace's Groups page, as the app draws it on its own: a page titled Groups, with the way back
@@ -164,10 +163,7 @@ function List({ base }: { readonly base: string }) {
 	if (AsyncResult.isFailure(groups)) {
 		return (
 			<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-				{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
-					onNone: () => "no reason given",
-					onSome: (error: ApiError) => error.message,
-				})}`}
+				{`The groups didn't load. ${reasonOf(Cause.squash(groups.cause))}`}
 			</p>
 		);
 	}

@@ -321,7 +321,7 @@ describe("a group's page", () => {
 		);
 
 		const line = await screen.findByRole("alert");
-		expect(line).toHaveTextContent(/^Loopback is down\.$/);
+		expect(line).toHaveTextContent(/^The people didn't load\. Loopback is down\.$/);
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
 		expect(screen.queryByText("Left the workspace")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
@@ -333,7 +333,7 @@ describe("a group's page", () => {
 		open(space({ role: "owner", group: DESIGN, refuseRead: "/groups" }));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent(
-			/^The groups didn't load: Loopback is down\.$/,
+			/^The groups didn't load\. Loopback is down\.$/,
 		);
 		expect(screen.getAllByRole("alert")).toHaveLength(1);
 		expect(screen.queryByRole("list", { name: "People" })).toBeNull();

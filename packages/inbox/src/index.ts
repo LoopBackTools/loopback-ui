@@ -41,6 +41,8 @@ export {
 	whoIs,
 } from "./people.tsx";
 
+export { reasonOf, refusalOf } from "./refusal.ts";
+
 export { groupsAtom, peopleAtom } from "./state.ts";
 
 export { type ButtonTone, buttonTone } from "./tone.ts";

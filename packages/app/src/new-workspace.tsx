@@ -1,4 +1,5 @@
 import { Banner, Dialog, DialogDescription, DialogRoot, DialogTitle } from "@cloudflare/kumo";
+import { refusalOf } from "@loopbacktools/inbox";
 import { WarningCircle } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -69,7 +70,7 @@ export function NewWorkspaceDialog({
 			onMade(made);
 		} catch (error) {
 			setBusy(false);
-			setFailed(error instanceof Error ? error.message : "The workspace was not made.");
+			setFailed(refusalOf(error, "The workspace was not made."));
 		}
 	};
 

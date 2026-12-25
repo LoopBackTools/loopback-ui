@@ -1,4 +1,5 @@
 import { PICTURE_LIMIT_WORDS, PICTURE_TYPE_NAMES } from "@loopbacktools/client";
+import { refusalOf } from "@loopbacktools/inbox";
 import { useId, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import { Action } from "./controls.tsx";
@@ -66,10 +67,6 @@ export const useFileDrop = (take: (file: File) => void, disabled = false) => {
 	return { over, zone };
 };
 
-/** The message a change was refused with, where it has one. */
-const refusal = (cause: unknown, change: keyof typeof UNSAID): string =>
-	cause instanceof Error && cause.message !== "" ? cause.message : UNSAID[change];
-
 /**
  * Whose picture it is: a workspace's, drawn as its tile with its letter, or a person's, drawn as
  * their circle with their initials, or the figure where the deployment has no name for them.
@@ -98,7 +95,8 @@ const BESIDE = { workspace: "gap-x-4 sm:gap-x-5", person: "gap-x-4" } as const;
  * It is the control alone: the host heads it, with a workspace's `Section` or a person's row, and
  * makes each change through its own routes, as `upload` and `remove`. Each resolves once the change
  * has gone through, when the host has the new `picture` to draw, or rejects with an `Error` whose
- * message the control says as it is.
+ * message the control says, or with the `TypeError` a browser's `fetch` throws where nothing
+ * answered, which it says in words of its own.
  */
 export function PictureControl(
 	props: Whose & {
@@ -129,7 +127,7 @@ export function PictureControl(
 		try {
 			await changing();
 		} catch (error) {
-			setRefused(refusal(error, which));
+			setRefused(refusalOf(error, UNSAID[which]));
 		} finally {
 			setBusy(null);
 		}

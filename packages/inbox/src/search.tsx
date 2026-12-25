@@ -19,6 +19,7 @@ import { placed } from "./hits.tsx";
 import { useNow, useWide } from "./hooks.ts";
 import { KindIcon, Waiting } from "./list.tsx";
 import { useMe } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { dayLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
@@ -143,13 +144,6 @@ interface Found {
 	readonly failure?: string;
 }
 
-/** Why a request failed, in words. */
-const reasonOf = (cause: Cause.Cause<unknown>): string => {
-	const failure = Cause.squash(cause);
-
-	return failure instanceof Error ? failure.message : "no reason given";
-};
-
 /** Where a page leaves its list: the cursor of the next, while there is one. */
 const nextOf = (page: AskPage) =>
 	page.nextBefore === undefined ? {} : ({ next: page.nextBefore } as const);
@@ -186,7 +180,7 @@ const useFound = (request: Request | null) => {
 			}
 
 			if (Exit.isFailure(exit)) {
-				setFound({ request: key, items: [], failure: reasonOf(exit.cause) });
+				setFound({ request: key, items: [], failure: reasonOf(Cause.squash(exit.cause)) });
 
 				return;
 			}
@@ -220,7 +214,12 @@ const useFound = (request: Request | null) => {
 			}
 
 			if (Exit.isFailure(exit)) {
-				setFound({ request: asked, items, next: before, failure: reasonOf(exit.cause) });
+				setFound({
+					request: asked,
+					items,
+					next: before,
+					failure: reasonOf(Cause.squash(exit.cause)),
+				});
 
 				return;
 			}
@@ -731,7 +730,7 @@ export function SearchPanel() {
 						className={`flex items-start gap-2 pb-3 text-[15px] leading-[22px] text-kumo-default ${wide ? "px-5" : ""}`}
 					>
 						<WarningCircle aria-hidden size={18} className="mt-0.5 shrink-0" />
-						The search didn&apos;t load: {failure}
+						The search didn&apos;t load. {failure}
 					</p>
 				)}
 				{request === null || (failure !== undefined && results.length === 0) ? null : loading &&

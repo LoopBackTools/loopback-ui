@@ -502,7 +502,7 @@ describe("after a snooze", () => {
 		await user.click(await screen.findByRole("button", { name: "Snooze" }));
 		await user.click(await screen.findByRole("menuitem", { name: /^Tomorrow morning/ }));
 		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"It was not snoozed: Only an open ask can be snoozed.",
+			"It was not snoozed. Only an open ask can be snoozed.",
 		);
 		expect(moved).toEqual([]);
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(HOST_QUESTION);
@@ -518,7 +518,7 @@ describe("after a snooze", () => {
 		const sheet = screen.getByRole("dialog", { name: "Snooze until" });
 		await user.click(within(sheet).getByRole("button", { name: /^Tomorrow morning/ }));
 		expect(await within(sheet).findByRole("alert")).toHaveTextContent(
-			"It was not snoozed: Only an open ask can be snoozed.",
+			"It was not snoozed. Only an open ask can be snoozed.",
 		);
 		expect(sheet).toBeVisible();
 		expect(moved).toEqual([]);

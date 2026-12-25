@@ -7,6 +7,7 @@ import type { KnownAsk } from "./asks.ts";
 import { useClient, WalledContext } from "./context.tsx";
 import type { Failure } from "./dock.tsx";
 import { useMoves } from "./people.tsx";
+import { reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
 import type { PartKind } from "./sight.ts";
 
@@ -14,9 +15,10 @@ import type { PartKind } from "./sight.ts";
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
 
 /**
- * Why a reply didn't go through, in the person's terms. The agent changed the ask before it landed;
- * Loopback refused it as it is; or it never reached Loopback, or met a fault there, and can simply be
- * sent again. Whichever it was, the agent has nothing yet.
+ * Why a reply didn't go through, in the person's terms. The agent changed the ask before it landed, or
+ * Loopback refused it as it is: the agent has nothing yet. Or nothing answered, or a fault did, and then
+ * the page can't know: a reply may be recorded and its answer lost on the way back. It can be sent
+ * again either way, as Loopback refuses the second of two.
  */
 const failureOf = (cause: unknown): Failure => {
 	if (cause instanceof ApiError && cause.status === 409 && cause.code === CHANGED) {
@@ -26,13 +28,11 @@ const failureOf = (cause: unknown): Failure => {
 		};
 	}
 
-	const reason = cause instanceof Error ? cause.message : "no reason given";
-
 	return cause instanceof ApiError && cause.status >= 400 && cause.status < 500
-		? { title: "Your reply was not accepted", description: reason }
+		? { title: "Your reply was not accepted", description: reasonOf(cause) }
 		: {
-				title: "Your reply was not sent",
-				description: `Loopback could not take it just now (${reason}), so the agent still has nothing. Send it again.`,
+				title: "Your answer may not have arrived",
+				description: `${reasonOf(cause)} Send it again.`,
 			};
 };
 

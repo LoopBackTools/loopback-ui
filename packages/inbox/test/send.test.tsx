@@ -195,6 +195,61 @@ describe("replies on two asks at once", () => {
 		},
 	);
 
+	it("says that an answer may not have arrived where nothing answered, and sent again it is one answer", async () => {
+		const user = userEvent.setup();
+		const recorded: Array<Reply> = [];
+		// As the server: it takes the first and refuses the second. Its first answer is lost on the way back.
+		answers.set(first.id, async () => {
+			if (recorded.length > 0) {
+				return Response.json(
+					{ code: "ask.closed", message: "This thread has already been answered." },
+					{ status: 409 },
+				);
+			}
+
+			recorded.push(posts.at(-1)!.reply);
+			throw new TypeError("Failed to fetch");
+		});
+		render(
+			<Host reader={READER}>
+				<OneAtATime asks={[first]} />
+			</Host>,
+		);
+		await answerFirst(user);
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("Your answer may not have arrived");
+		expect(alert).toHaveTextContent("Loopback couldn't be reached. Send it again.");
+		expect(kept()).toContain("Scale is fine for now");
+		expect(advanced).toEqual([]);
+
+		await user.click(screen.getByRole("button", { name: /Neon, on the Scale plan/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("This thread has already been answered."),
+		);
+		expect(posts.map(({ reply }) => reply)).toEqual([recorded[0], recorded[0]]);
+		expect(recorded).toHaveLength(1);
+	});
+
+	it("doesn't say that the agent has nothing where Loopback failed as it took the answer", async () => {
+		const user = userEvent.setup();
+		answers.set(first.id, async () =>
+			Response.json(
+				{ code: "core.retry_later", message: "A store didn't answer. Try again." },
+				{ status: 503 },
+			),
+		);
+		render(
+			<Host reader={READER}>
+				<OneAtATime asks={[first]} />
+			</Host>,
+		);
+		await answerFirst(user);
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("Your answer may not have arrived");
+		expect(alert).toHaveTextContent("A store didn't answer. Try again.");
+		expect(alert).not.toHaveTextContent(/still has nothing/);
+	});
+
 	it("shows a reply's own failure, not another ask's", async () => {
 		const user = userEvent.setup();
 		const land = hold(first.id);

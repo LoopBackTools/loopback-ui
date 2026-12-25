@@ -8,6 +8,8 @@ import {
 	useGroupsAgain,
 	useWhoami,
 	useWhoamiResult,
+	reasonOf,
+	refusalOf,
 } from "@loopbacktools/inbox";
 import { CaretRight, MagnifyingGlass, Users } from "@phosphor-icons/react";
 import { Cause, Effect, Exit, Option } from "effect";
@@ -25,11 +27,8 @@ import { AddPeople } from "./picker.tsx";
 /** The most characters a group's name may run to, as the server holds it. */
 const NAME_LENGTH = 80;
 
-const failure = (cause: Cause.Cause<unknown>): string => {
-	const error = Cause.squash(cause);
-
-	return error instanceof Error && error.message !== "" ? error.message : "That didn't go through.";
-};
+const failure = (cause: Cause.Cause<unknown>): string =>
+	refusalOf(Cause.squash(cause), "That didn't go through.");
 
 /**
  * One group's page, as the app draws it on its own: the group (`GroupDetail`) in a page with the way
@@ -303,7 +302,7 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 				</div>
 				{AsyncResult.isFailure(people) ? (
 					<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-						{failure(people.cause)}
+						{`The people didn't load. ${reasonOf(Cause.squash(people.cause))}`}
 					</p>
 				) : null}
 				{refused === null ? null : (
@@ -392,10 +391,7 @@ function Detail({ base, id }: { readonly base: string; readonly id: string }) {
 	if (AsyncResult.isFailure(groups)) {
 		return (
 			<p role="alert" className="text-[16px] leading-[25px] text-kumo-subtle">
-				{`The groups didn't load: ${Option.match(AsyncResult.error(groups), {
-					onNone: () => "no reason given",
-					onSome: (error) => error.message,
-				})}`}
+				{`The groups didn't load. ${reasonOf(Cause.squash(groups.cause))}`}
 			</p>
 		);
 	}

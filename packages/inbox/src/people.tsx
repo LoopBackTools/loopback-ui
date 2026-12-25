@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { Actor, ApiError, Ask, Permissions, Whoami } from "@loopbacktools/client";
 import { WarningCircle } from "@phosphor-icons/react";
-import { Option } from "effect";
+import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import { useClient, useInbox, usePictureOf } from "./context.tsx";
 import { Marked } from "./hits.tsx";
 import { NoticeMark } from "./mark.tsx";
 import { NoticeBanner } from "./notice.tsx";
+import { reasonOf } from "./refusal.ts";
 import { whoamiAtom } from "./state.ts";
 import { Characters } from "./unseen.tsx";
 
@@ -91,12 +92,10 @@ const useWhoamiFailure = (): {
 		return null;
 	}
 
-	const why = Option.match(AsyncResult.error(result), {
-		onNone: () => "It gave no reason.",
-		onSome: (error) => error.message,
-	});
-
-	return { description: `Nothing can be answered until it does. ${why}`, askAgain };
+	return {
+		description: `Nothing can be answered until it does. ${reasonOf(Cause.squash(result.cause))}`,
+		askAgain,
+	};
 };
 
 /**

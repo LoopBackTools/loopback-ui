@@ -623,7 +623,7 @@ describe("a plan's approval", () => {
 		);
 		await user.click(screen.getByRole("button", { name: /Dismiss/ }));
 		await waitFor(() =>
-			expect(screen.getByRole("alert")).toHaveTextContent("Your reply was not sent"),
+			expect(screen.getByRole("alert")).toHaveTextContent("Your answer may not have arrived"),
 		);
 		expect(screen.getByRole("alert")).not.toHaveTextContent("Say what to change");
 	});
