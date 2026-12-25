@@ -133,7 +133,7 @@
   sight nothing is sent, and the dock says "Not sent yet. Something new came in. Press again to send." After
   a word in the thread that goes for a yes or a no, not for what somebody has written. A press counts from
   when it began, so one held down for longer is still for what stood there then. That goes for a question's
-  choice that is sent at once, too.
+  choice that is sent at once, too. And Enter kept down on an answer is one press, however often it repeats.
 - The buttons of a wide dock stay where they are as the line beside them comes or goes that says what an answer
   still waits for. Where there was no room for it beside them, they went over to the left a second after an
   ask had opened, and back once it had been read, so a press on Approve could land on the button beside it.

@@ -1414,29 +1414,33 @@ function Hint({
 	);
 }
 
+/** The words of the line of a yes that waits: `before` comes before the offer to show the ask as text. */
+interface Line {
+	readonly says: string;
+	readonly before: string | undefined;
+}
+
 /**
  * What the line of a yes that waits says, or would say, with the last of it once the yes waits no more: its
  * room is kept for it (`Kept`). `offersText` is whether the ask can be shown as text (`useHeld`).
  */
-const useRoom = (offersText: boolean): string => {
+const useRoom = (offersText: boolean): Line => {
 	const sight = use(SightContext);
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
 	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
 	const before = waits === null || !offersText ? undefined : beforeText(waits, toCome);
+	const now: Line | null = waits === null ? null : { says: LEFT[waits], before };
+	const [last, setLast] = useState<Line>(now ?? { says: LEFT.Ask, before: undefined });
 
-	const says =
-		waits === null
-			? null
-			: `${LEFT[waits]}${before === undefined ? "" : ` ${before} ${AS_TEXT}.`}`;
-
-	const [last, setLast] = useState(says ?? LEFT.Ask);
-
-	if (says !== null && says !== last) {
-		setLast(says);
+	if (now !== null && (now.says !== last.says || now.before !== last.before)) {
+		setLast(now);
 	}
 
-	return says ?? last;
+	return now ?? last;
 };
+
+/** Draws an element's `data-words`, which are none of the page's text. */
+const WORDS = "before:content-[attr(data-words)]";
 
 /**
  * The room for the line of what a yes waits for, while that isn't said: as high as the same words, which
@@ -1444,10 +1448,25 @@ const useRoom = (offersText: boolean): string => {
  * zoomed far in: the line would push the buttons down there as it comes, and let them up as it goes, just as
  * somebody goes for them. Docked at the window's foot, the dock grows upwards and they stay where they are.
  */
-function Kept({ words }: { readonly words: string }) {
+function Kept({ line: { says, before } }: { readonly line: Line }) {
 	return (
 		<Hint className="invisible hidden group-data-rests/place:block short:block">
-			<span aria-hidden data-words={words} className="before:content-[attr(data-words)]" />
+			<span
+				aria-hidden
+				data-words={before === undefined ? says : `${says} ${before} `}
+				className={WORDS}
+			/>
+			{before === undefined ? null : (
+				// As the button it stands for, which takes another line whole.
+				<>
+					<span
+						aria-hidden
+						data-words={AS_TEXT}
+						className={`inline-block font-semibold ${WORDS}`}
+					/>
+					<span aria-hidden data-words="." className={WORDS} />
+				</>
+			)}
 		</Hint>
 	);
 }
@@ -1566,7 +1585,7 @@ function MovesDock({
 			</p>
 		);
 
-	const kept = mayWait ? <Kept words={room} /> : null;
+	const kept = mayWait ? <Kept line={room} /> : null;
 	const says = waits === null ? kept : <Hint>{waits}</Hint>;
 	const hint = isFree ? says : <Hint>{beside}</Hint>;
 

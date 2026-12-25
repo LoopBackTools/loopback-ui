@@ -90,14 +90,15 @@ const happens = (
 	ago = 0,
 ) => {
 	const { key = "", detail = 0 } = of;
-	const init = { bubbles: true, ...of };
+	const init = { bubbles: true, cancelable: true, ...of };
 
 	const event = type.startsWith("key")
 		? new KeyboardEvent(type, { ...init, key })
 		: new MouseEvent(type, { ...init, detail });
 
 	Object.defineProperty(event, "timeStamp", { value: performance.now() - ago });
-	target.dispatchEvent(event);
+
+	return target.dispatchEvent(event);
 };
 
 const newVersion = () => presses.shows("plan, version 2", "as it is now");
@@ -252,6 +253,18 @@ describe("a press that takes a while", () => {
 		vi.advanceTimersByTime(1000);
 		happens(button, "click");
 		expect(went).toEqual([true, true]);
+	});
+
+	it("is one press of Enter for as long as that is down, on a button that answers alone", () => {
+		const elsewhere = document.createElement("button");
+		document.body.append(elsewhere);
+		const enter = { key: "Enter" };
+		// What the browser does with a key it may act on is click the button that has the focus.
+		expect(happens(button, "keydown", enter)).toBe(true);
+		expect(happens(button, "keydown", { ...enter, repeat: true })).toBe(false);
+		expect(happens(elsewhere, "keydown", { ...enter, repeat: true })).toBe(true);
+		expect(happens(button, "keydown", { key: "Tab", repeat: true })).toBe(true);
+		elsewhere.remove();
 	});
 
 	it("counts from when it happened, where the page comes to it late", () => {

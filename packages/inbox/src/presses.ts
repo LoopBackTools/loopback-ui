@@ -268,6 +268,12 @@ export const newPresses = (): Presses => {
 				"keydown",
 				(event) => {
 					if (event.repeat) {
+						// A key held down is one press. The browser clicks again each time Enter repeats, and
+						// the first of those may come long after the press, when that was held.
+						if (event.key === "Enter" && answerAt(event) !== null) {
+							event.preventDefault();
+						}
+
 						return;
 					}
 

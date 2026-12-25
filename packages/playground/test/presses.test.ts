@@ -191,6 +191,25 @@ const newVersion = (id: string) =>
 		Schema.Boolean,
 	);
 
+/** The agent sends another version of the ask `id`, a diagram that takes many presses to go through. */
+const longDrawing = (id: string) =>
+	tab().evaluate(
+		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
+			...ask,
+			version: ask.version + 1,
+			updatedAt: new Date().toISOString(),
+			prompt: { ...ask.prompt, content: [{ type: "diagram", syntax: "mermaid", source: ${JSON.stringify(
+				[
+					"flowchart TD",
+					...Array.from({ length: 60 }, (_, at) => `S${at}[Step ${at}] --> S${at + 1}[Step ${at + 1}]`),
+				].join("
+"),
+			)} }] },
+			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
+		})), true)`,
+		Schema.Boolean,
+	);
+
 /** What Loopback holds of the ask: whether it waits, and which version was answered with what. */
 const heldOf = (id: string) =>
 	tab().evaluate(
@@ -514,6 +533,45 @@ describe("a yes held down for more than a second", () => {
 	});
 });
 
+describe("Enter kept down on a yes", () => {
+	it("is one press: held, it isn't sent as the key repeats", { timeout: 120_000 }, async () => {
+		const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+
+		const down = (autoRepeat: boolean) =>
+			tab().send(
+				"Input.dispatchKeyEvent",
+				{ type: "keyDown", ...enter, text: "\r", autoRepeat },
+				Schema.Unknown,
+			);
+
+		await opened("x-table", 1280, 800);
+		await read();
+		await tab().evaluate("clock.hold()", Schema.Boolean);
+		await newVersion("x-table");
+		await pause(700);
+		await later(620);
+		await focusOn(YES);
+		await down(false);
+		await pause(100);
+
+		// As long as somebody can set a Mac to wait before a key repeats, and then a few of them.
+		for (const wait of [2000, 750, 750]) {
+			await later(wait);
+			await down(true);
+			await pause(100);
+		}
+
+		expect(await heldOf("x-table")).toBe("waits");
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+
+		await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, Schema.Unknown);
+		await later(1000);
+		await key("Enter", 13);
+		await pause(200);
+		expect(await heldOf("x-table")).toBe("approved, version 2");
+	});
+});
+
 const CHOICE = `[...document.querySelectorAll("article button")].find((each) => each.innerText.includes("Supabase, on Pro"))`;
 
 describe("a choice that is sent at once, held down for more than a second", () => {
@@ -685,7 +743,8 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 			const says = [...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.trim() !== "");
 			if (yes !== undefined) {
 				const { left, top } = yes.getBoundingClientRect();
-				const { bottom } = document.querySelector("article").getBoundingClientRect();
+				// Of a diagram the drawing itself, which has no words that end over the dock.
+				const bottom = document.querySelector("article")?.getBoundingClientRect().bottom ?? 0;
 				if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
 				was = { says, left, top, bottom };
 			}
@@ -710,5 +769,22 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 		await read();
 		await until(`window.went.length === 2`);
 		expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0,go 0 0 0");
+	});
+
+	it.each([
+		["a wide window", 1280, 800],
+		["200%", 640, 400],
+		["400%", 320, 200],
+	])("is the same as they offer a long drawing as text: %s", { timeout: 120_000 }, async (_, width, height) => {
+		await opened("d-release", width, height);
+		await read();
+		await pause(1200);
+		await tab().evaluate(FOLLOWS, Schema.Boolean);
+		await longDrawing("d-release");
+		await until(
+			`[...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.includes("show it as text"))`,
+		);
+		await pause(200);
+		expect(await tab().evaluate(`window.went.at(-1)`, Schema.String)).toBe("come 0 0 0");
 	});
 });
