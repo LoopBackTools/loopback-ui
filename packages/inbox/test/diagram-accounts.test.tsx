@@ -309,4 +309,20 @@ describe("an ask opened before Loopback has said who is reading", () => {
 		expect(diagram()).toBe(before.diagram);
 		expect(document.activeElement).toBe(before.box);
 	}, 30_000);
+
+	it("keeps the words typed meanwhile from another account that takes the first one's place", async () => {
+		vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+		localStorage.clear();
+
+		const ask = drawing("w-other");
+		const user = userEvent.setup();
+		const { of } = page();
+		const { rerender } = render(of(ask, clientOf(ADA, Effect.never)));
+		await waitFor(drawn, PARSED);
+		await user.type(box(), "Warmer, please");
+		rerender(of(ask, clientOf(BO)));
+		await screen.findByRole("button", { name: /^Approve/ });
+		expect(box()).toHaveProperty("value", "");
+		expect(JSON.stringify(Object.entries(localStorage))).not.toContain("Warmer");
+	}, 30_000);
 });

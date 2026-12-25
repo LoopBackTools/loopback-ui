@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - An edit of a diagram that wasn't sent goes when you sign out.
+- Words typed into an ask while the page was still loading are kept, after any you had written there
+  before. They went as soon as the page knew who you are.
 - An edit of a diagram that fails is said, "That edit failed. Try it again.", and can be made again. In a
   gantt chart, a chart's table and a sequence nothing was said, and on the canvas the person was told to
   fix the source, which had nothing wrong with it.

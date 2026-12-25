@@ -1,6 +1,6 @@
 import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
-import { use, useState } from "react";
+import { use, useEffect, useEffectEvent, useState } from "react";
 import { askKey, turnOf, turnsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { forgetWorkings } from "./diagram/working.ts";
@@ -154,6 +154,47 @@ const holdsSecret = (kept: Json): boolean => {
 	return isJsonObject(kept) && Object.values(kept).some(holdsSecret);
 };
 
+const isList = (value: Json): value is ReadonlyArray<Json> => Array.isArray(value);
+
+/**
+ * What was written before the draft had a key, `early`, with what is `kept` there: words stand after
+ * the kept ones on a line of their own, unless those end with them already, a list holds both, and
+ * anything else is as it was kept.
+ */
+const joined = (kept: Json, early: Json): Json => {
+	if (isString(kept) && isString(early)) {
+		const has = early === "" || kept === early || kept.endsWith(`\n${early}`);
+
+		return has ? kept : kept === "" ? early : `${kept}\n${early}`;
+	}
+
+	if (isList(kept) && isList(early)) {
+		const held = new Set(kept.map((each) => JSON.stringify(each)));
+
+		return [...kept, ...early.filter((each) => !held.has(JSON.stringify(each)))];
+	}
+
+	if (isJsonObject(kept) && isJsonObject(early)) {
+		return Object.fromEntries(
+			[...new Set([...Object.keys(kept), ...Object.keys(early)])].map((key) => [
+				key,
+				kept[key] === undefined || early[key] === undefined
+					? (kept[key] ?? early[key] ?? null)
+					: joined(kept[key], early[key]),
+			]),
+		);
+	}
+
+	return kept;
+};
+
+/** A draft as its view holds it: `isEarly` from when the key came to words already there, to the next change. */
+interface Held<T> {
+	readonly at: string | undefined;
+	readonly value: T;
+	readonly isEarly?: boolean;
+}
+
 /**
  * What `useDraft` and `usePageDraft` keep under `key`: for the life of the page, in the memory of the
  * inbox around (`PageMemory`), and where `stored`, in this browser's storage as well.
@@ -167,7 +208,7 @@ const useKept = <T>(
 	const memory = use(PageMemoryContext);
 
 	// The page's own copy first: it holds what storage won't, and is never older than storage's.
-	const load = (at: string | undefined) => {
+	const load = (at: string | undefined): Held<T> => {
 		const page = at === undefined ? undefined : memory?.drafts.get(at);
 
 		if (page !== undefined) {
@@ -184,21 +225,31 @@ const useKept = <T>(
 	const [held, setHeld] = useState(() => load(key));
 	let current = held;
 
-	// The key arrives once Loopback says who is reading: what is kept for them is read then.
+	const isEmpty = (value: T): boolean => JSON.stringify(value) === JSON.stringify(empty);
+	const asJson = (value: T): Json => parseJson(JSON.stringify(value));
+
+	// The key arrives once Loopback says who is reading: what is kept for them is read then, and what
+	// they wrote meanwhile stays, after it. It is theirs: another person's view is drawn afresh
+	// (`AskDetail`). Of what is kept for the page alone, as which view was open, only one can hold.
 	if (held.at !== key) {
-		current = load(key);
+		const kept = load(key);
+		const isFirst = isEmpty(kept.value);
+		const isEarly = held.at === undefined && !isEmpty(held.value) && (stored || isFirst);
+
+		const value = (): T =>
+			isFirst ? held.value : decode(joined(asJson(kept.value), asJson(held.value)));
+
+		current = isEarly ? { at: key, value: value(), isEarly } : kept;
 		setHeld(current);
 	}
 
-	const keep = (next: T) => {
-		setHeld({ at: key, value: next });
-
+	const store = (next: T) => {
 		if (key === undefined) {
 			return;
 		}
 
 		const kept = JSON.stringify(next);
-		const emptied = kept === JSON.stringify(empty);
+		const emptied = isEmpty(next);
 
 		if (emptied) {
 			memory?.drafts.delete(key);
@@ -221,7 +272,23 @@ const useKept = <T>(
 		}
 	};
 
-	return [current.value, keep] as const;
+	const keep = (next: T) => {
+		setHeld({ at: key, value: next });
+		store(next);
+	};
+
+	const { isEarly = false, value } = current;
+
+	// Once, as though it had been written now: a sign-out later lets go of it as of any draft.
+	const keepEarly = useEffectEvent(() => store(value));
+
+	useEffect(() => {
+		if (isEarly) {
+			keepEarly();
+		}
+	}, [isEarly]);
+
+	return [value, keep] as const;
 };
 
 /**
@@ -229,7 +296,8 @@ const useKept = <T>(
  * (`draftKey`, by `useDraftKey`): a reload onto a newer Loopback, or the agent's next turn, loses
  * none of it. Setting it back to `empty` removes it; where storage is unavailable, as in a private
  * window, it lasts as long as the page. A draft with words in it that read as a secret lasts as long
- * as the page and is never written to storage. A draft with no key yet lasts as long as its view.
+ * as the page and is never written to storage. A draft with no key yet lasts as long as its view,
+ * and is kept under the key once there is one, after what is kept there already.
  */
 export const useDraft = <T>(
 	key: string | undefined,
