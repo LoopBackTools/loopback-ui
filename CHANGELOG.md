@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Edit on a plan's diagram opens that diagram** also where the plan has another one in a quote, or set far in.
+  Such a one took the number of the next, so its Edit changed the next one, and it was drawn with the next
+  one's edits. It has Source alone now, as an answer can't name it.
 - **A button keeps the keyboard's focus while what it started is under way.** Send, Approve and every other
   move of an ask's dock, the buttons of the app's pages and its `Switch` were disabled for that moment, which
   took the focus from them, and a screen reader's place on the page: where the answer didn't go through, the

@@ -44,21 +44,36 @@ const plan: ReviewAsk = {
 	},
 };
 
-/** The plan's blocks drawn through the layer, as the plan's kind draws them. */
-function Card({ drawn }: { readonly drawn: BlockDrawn }) {
-	const notes = useCommenting(plan, { commenting: true, layout: PLAN_LAYOUT, closed: false });
+/** The same plan, its first diagram in a quote, which the contract doesn't count among its fences. */
+const quoting: ReviewAsk = {
+	...plan,
+	id: "r-plan-quoted-fence",
+	prompt: {
+		...plan.prompt,
+		content: [
+			{
+				type: "markdown",
+				text: `# Move the worker\n\nSam wrote:\n\n> \`\`\`mermaid\n${FIRST.replaceAll(/^/gm, "> ")}\n> \`\`\`\n\n- Then:\n\n  \`\`\`mermaid\n${SECOND.replaceAll(/^/gm, "  ")}\n  \`\`\`\n`,
+			},
+		],
+	},
+};
+
+/** A plan's blocks drawn through the layer, as the plan's kind draws them. */
+function Card({ ask, drawn }: { readonly ask: ReviewAsk; readonly drawn: BlockDrawn }) {
+	const notes = useCommenting(ask, { commenting: true, layout: PLAN_LAYOUT, closed: false });
 
 	return (
 		<CommentingLayer notes={notes}>
-			{plan.prompt.content.map((block, index) => notes.block(block, index, drawn))}
+			{ask.prompt.content.map((block, index) => notes.block(block, index, drawn))}
 		</CommentingLayer>
 	);
 }
 
-const show = (fences: BlockDrawn["fences"]) =>
+const show = (fences: BlockDrawn["fences"], ask = plan) =>
 	render(
 		<Host reader={READER}>
-			<Card drawn={{ plan: { title: plan.prompt.title }, fences }} />
+			<Card ask={ask} drawn={{ plan: { title: ask.prompt.title }, fences }} />
 		</Host>,
 	);
 
@@ -129,4 +144,22 @@ it("draws a fence the person edited as they left it", async () => {
 	expect(within(second).getAllByText(/Archive/).length).toBeGreaterThan(0);
 	expect(within(second).queryByText(/Store/)).toBeNull();
 	expect(within(first).getAllByText(/Queue/).length).toBeGreaterThan(0);
+});
+
+it("puts no Edit on a diagram in a quote, and names the one after it by its own number", async () => {
+	const user = userEvent.setup();
+	const onEdit = vi.fn<(fence: number) => void>();
+	show({ onEdit, sourceOf: (fence) => (fence === 1 ? EDITED : undefined) }, quoting);
+	const [quoted, own] = await figures();
+
+	if (quoted === undefined || own === undefined) {
+		throw new Error("The plan's two diagrams aren't both drawn.");
+	}
+
+	expect(within(quoted).queryByRole("button", { name: "Edit" })).toBeNull();
+	await user.click(within(quoted).getByRole("button", { name: "Source" }));
+	expect(within(quoted).getAllByText(/Queue/).length).toBeGreaterThan(0);
+	expect(within(quoted).queryByText(/Archive/)).toBeNull();
+	await user.click(within(own).getByRole("button", { name: "Edit" }));
+	expect(onEdit).toHaveBeenCalledExactlyOnceWith(1);
 });

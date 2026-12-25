@@ -626,15 +626,32 @@ const FencesContext = createContext<{ readonly fences: Fences; readonly text: st
 	null,
 );
 
+/** A fence's source with its lines set flush: markdown takes the indent of what holds a fence off them. */
+const flush = (source: string): string =>
+	source.replaceAll(/\r\n?/g, "\n").replaceAll(/^[ \t]+/gm, "");
+
+/**
+ * Which of `text`'s Mermaid fences, as the contract counts them (`mermaidFences`), `node` is drawn
+ * from: the one that opens on its line and holds the same source. None for one the contract doesn't
+ * count, such as a fence in a quote: an edit of it would be sent as another diagram's.
+ */
+const fenceNumber = (text: string, node: ExtraProps["node"]): number | undefined => {
+	const line = node?.position?.start.line;
+	const source = flush(fencedOf(node));
+
+	return mermaidFences(text).find(
+		(fence) => fence.start === line && flush(fence.source) === source,
+	)?.fence;
+};
+
 /** What markdown gives the element a fenced block is drawn as. */
 type FenceProps = ComponentProps<"pre"> & ExtraProps;
 
 /**
  * A plan's fenced block that names Mermaid, drawn as the diagram it is, as an update's or a review's
  * is: Source on its figure, or Edit while the plan is the person's, and the source the person left it
- * with where they edited it. It is numbered among the markdown's Mermaid fences as the contract
- * counts them (`mermaidFences`), by those that open before it. Any other fence is drawn as `drawn`
- * draws it.
+ * with where they edited it. One the contract doesn't count (`fenceNumber`) has Source alone. Any
+ * other fence is drawn as `drawn` draws it.
  */
 function PlanFence({
 	node,
@@ -642,14 +659,14 @@ function PlanFence({
 	...props
 }: FenceProps & { readonly drawn: ComponentType<FenceProps> | undefined }) {
 	const given = use(FencesContext);
-	const offset = node?.position?.start.offset;
 
-	if (given === null || offset === undefined || fenceLanguage(node) !== "mermaid") {
+	if (given === null || fenceLanguage(node) !== "mermaid") {
 		return drawn === undefined ? <pre {...props} /> : createElement(drawn, { node, ...props });
 	}
 
 	const { fences, text } = given;
-	const fence = mermaidFences(text.slice(0, offset)).length + 1;
+	const fence = fenceNumber(text, node);
+	const edited = fence === undefined ? undefined : fences.sourceOf?.(fence);
 	const { onEdit } = fences;
 
 	return (
@@ -657,10 +674,10 @@ function PlanFence({
 			block={{
 				type: "diagram",
 				syntax: "mermaid",
-				source: fences.sourceOf?.(fence) ?? fencedOf(node),
+				source: edited ?? fencedOf(node),
 			}}
 			withSource
-			{...(onEdit === undefined ? {} : { onEdit: () => onEdit(fence) })}
+			{...(onEdit === undefined || fence === undefined ? {} : { onEdit: () => onEdit(fence) })}
 		/>
 	);
 }
