@@ -24,6 +24,8 @@ declare global {
 		/** Opens a review of a chart, once it is drawn. */
 		gantt: (source: string) => Promise<boolean>;
 		chart: () => Chart;
+		/** What the person sent, by its outcome. */
+		sent: () => ReadonlyArray<string>;
 	}
 }
 
@@ -33,6 +35,28 @@ const READER = { space: "acme", actor: ADA, credential: "person" } as const;
 let root: Root | undefined;
 let working: WorkingDocument | undefined;
 let made = 0;
+let sent: ReadonlyArray<string> = [];
+let shown: ReviewAsk | undefined;
+
+const browsers = window.fetch.bind(window);
+
+// Loopback takes every reply, and has nothing else to say.
+window.fetch = async (input, init) => {
+	const asked = new Request(input, init);
+
+	if (!asked.url.startsWith("http://loopback.test/")) {
+		return browsers(input, init);
+	}
+
+	if (!asked.url.endsWith("/reply")) {
+		return new Response(null, { status: 404 });
+	}
+
+	const { outcome }: { readonly outcome: string } = await asked.json();
+	sent = [...sent, outcome];
+
+	return Response.json({ ...shown, status: "closed" });
+};
 
 /** The review, and the working document its chart is edited in. */
 function Review({ ask }: { readonly ask: ReviewAsk }) {
@@ -78,6 +102,8 @@ window.gantt = async (source) => {
 		},
 	};
 
+	shown = ask;
+	sent = [];
 	root = createRoot(box);
 	root.render(
 		<div style={{ width: "100vw", height: "100vh", display: "flex" }}>
@@ -95,6 +121,8 @@ window.gantt = async (source) => {
 
 	return true;
 };
+
+window.sent = () => sent;
 
 window.chart = () => {
 	const focused = document.activeElement?.closest("[data-task]") ?? null;

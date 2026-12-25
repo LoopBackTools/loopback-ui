@@ -219,18 +219,32 @@ const Refused = Schema.Struct({
 	lies: Schema.Boolean,
 });
 
-it("keeps the chart under the line that says why an edit wasn't made, and lets the line go", async () => {
+/** How many tasks of a chart too high for its room are whole in it. */
+const FIT = `(() => {
+	const { bottom } = document.querySelector("[role=figure]").getBoundingClientRect();
+
+	return [...document.querySelectorAll("[data-task]")].filter(
+		(task) => task.getBoundingClientRect().bottom < bottom,
+	).length;
+})()`;
+
+it("keeps the chart under the line that says why an edit wasn't made, and the yes goes once that has", async () => {
 	onTestFinished(async () => {
 		await sized(1280, 800);
 	});
 
-	await sized(320, 700);
-	const first = "First :first, 2026-12-01, 9d";
-	const rest = Array.from({ length: 23 }, (_, at) => `Step ${at + 1} :after first, 9d`);
-	const words = "Starts after First";
+	const first = "First of all :first, 2026-12-01, 1d";
+	const rest = Array.from({ length: 39 }, (_, at) => `Step ${at + 1} :after first, 1d`);
+	await sized(300, 700);
 	await open([first, ...rest], "Step 1");
-	await press(RIGHT);
+	await pause(500);
+	// As high as its room, so that no scrolling takes the last names out from under the line.
+	const tasks = await tab().evaluate(FIT, Schema.Number);
+	expect(tasks).toBeGreaterThan(2);
+	expect(tasks).toBeLessThan(40);
 
+	await open([first, ...rest].slice(0, tasks), "Step 1");
+	await press(RIGHT);
 	let now = await tab().evaluate(REFUSED, Refused);
 
 	for (let tries = 0; tries < 100 && !now.shows; tries += 1) {
@@ -238,18 +252,29 @@ it("keeps the chart under the line that says why an edit wasn't made, and lets t
 		now = await tab().evaluate(REFUSED, Refused);
 	}
 
-	expect(now).toMatchObject({ tasks: 24, shows: true, lies: true });
+	const words = "Starts after First of all";
+	expect(now).toMatchObject({ tasks, shows: true, lies: true });
 	expect(now.words).toContain(words);
 
 	await pause(1500);
-	expect(await tab().evaluate(REFUSED, Refused)).toMatchObject({ tasks: 24, shows: true });
+	expect(await tab().evaluate(REFUSED, Refused)).toMatchObject({ tasks, shows: true });
 
 	await pause(6000);
 	now = await tab().evaluate(REFUSED, Refused);
-	expect(now).toMatchObject({ tasks: 24, shows: false });
+	expect(now).toMatchObject({ tasks, shows: false });
 	// A screen reader still finds what it said.
 	expect(now.words).toContain(words);
-}, 60_000);
+
+	let sent: ReadonlyArray<string> = [];
+
+	for (let presses = 0; presses < 20 && sent.length === 0; presses += 1) {
+		await tab().evaluate(`document.querySelector("[data-yes]").click()`, Schema.Unknown);
+		await pause(1200);
+		sent = await tab().evaluate("window.sent()", Schema.Array(Schema.String));
+	}
+
+	expect(sent).toEqual(["approved"]);
+}, 90_000);
 
 it("keeps a sequence diagram as it is drawn while a message's words are edited in it", async () => {
 	const source = "sequenceDiagram\n  Webhooks->>Ledger: retried\n  Ledger-->>Webhooks: noted";
