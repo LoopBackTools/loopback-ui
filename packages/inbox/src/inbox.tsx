@@ -59,7 +59,7 @@ import { SearchPanel } from "./search.tsx";
 import { ResizeHandle } from "./resize.tsx";
 import { Switch, SwitchChoice } from "./review/notes.tsx";
 import { Lane, PhoneBar } from "./sheet.tsx";
-import { useFieldInSight } from "./in-sight.ts";
+import { useFocusInSight } from "./in-sight.ts";
 import { StoppedBanner, StoppedMark, useFollowAgainOnReturn } from "./stopped.tsx";
 import { untilLabel } from "./time.ts";
 import { buttonTone } from "./tone.ts";
@@ -207,7 +207,7 @@ export function Inbox({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const besideRef = useRef<HTMLElement>(null);
-	useFieldInSight(root);
+	useFocusInSight(root);
 	const everything = useInbox();
 	const me = useMe();
 	const wide = useWide();

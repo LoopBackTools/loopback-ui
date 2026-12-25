@@ -840,3 +840,175 @@ describe.each([
 		},
 	);
 });
+
+/** What has the focus, and whether it is hidden: under the dock or the bar, or past the window's edge. */
+const FOCUSED = `(() => {
+	const focused = document.activeElement;
+	if (focused === null || focused === document.body) return { name: "", place: "none", hidden: false };
+	const place = focused.closest("[data-dock]") !== null ? "dock" : focused.closest("article") !== null ? "ask" : "around";
+	const { left, right, top, bottom, height } = focused.getBoundingClientRect();
+	const x = Math.max(1, Math.min(innerWidth - 1, (left + right) / 2));
+	const dock = Math.min(innerHeight, document.querySelector("[data-dock]")?.getBoundingClientRect().top ?? innerHeight);
+	const bar = document.querySelector("[data-phone-bar]")?.getBoundingClientRect().bottom ?? 0;
+	// One taller than what is free shows its beginning.
+	const ends = height > dock - bar - 24 ? [top + 2] : [top + 2, bottom - 2];
+	const isClear = (y) => {
+		const over = document.elementFromPoint(x, y);
+		return over !== null && over.closest("[data-dock], [data-phone-bar]") === null;
+	};
+	return { name: (focused.getAttribute("aria-label") ?? focused.innerText ?? "").trim().slice(0, 40), place, hidden: place === "ask" && !ends.every(isClear) };
+})()`;
+
+const Focused = Schema.Struct({
+	name: Schema.String,
+	place: Schema.String,
+	hidden: Schema.Boolean,
+});
+
+describe.each([
+	["on a wide window", 1280, 800],
+	["on a phone", 390, 844],
+	["at 200%", 640, 400],
+	["at 400%", 320, 200],
+] as const)("the keyboard through a long ask, %s", (_, width, height) => {
+	it.each([
+		["a plan", ask("x-table")],
+		["comments", ask("r-console")],
+	] as const)(
+		"never goes under the dock or the bar: %s",
+		{ timeout: 90_000 },
+		async (_what, path) => {
+			await size(width, height);
+			await open(path);
+			await pause(800);
+			await tab().evaluate(
+				`((first) => (first.setAttribute("tabindex", "-1"), first.focus(), true))(document.querySelector("article"))`,
+				Schema.Boolean,
+			);
+
+			const walk = async (modifiers: number) => {
+				const gone: Array<string> = [];
+				let steps = 0;
+
+				for (; steps < 120; steps += 1) {
+					await key("Tab", "", { code: "Tab", windowsVirtualKeyCode: 9, modifiers });
+					await pause(40);
+					const at = await tab().evaluate(FOCUSED, Focused);
+
+					if (at.place !== "ask") {
+						break;
+					}
+
+					if (at.hidden) {
+						gone.push(at.name);
+					}
+				}
+
+				return { gone, steps };
+			};
+
+			const down = await walk(0);
+			const up = await walk(8);
+			expect({ down: down.gone, up: up.gone }).toEqual({ down: [], up: [] });
+			expect(down.steps).toBeGreaterThan(3);
+			expect(up.steps).toBeGreaterThan(3);
+		},
+	);
+});
+
+/** How far the page has gone, and whether the line of the cursor, `line` counted from 0, is free. */
+const written = (line: number) => `(() => {
+	const field = document.activeElement;
+	let page = 0;
+	for (let around = field.parentElement; around !== null; around = around.parentElement) page += around.scrollTop;
+	return { page: Math.round(page), shown: ${lineShown(line)} };
+})()`;
+
+const Written = Schema.Struct({ page: Schema.Number, shown: Schema.Boolean });
+
+describe.each([
+	["100%", 1280, 800],
+	["200%", 640, 400],
+	["400%", 320, 200],
+] as const)("a reply under the line it is on, growing at %s", (_, width, height) => {
+	it("stays in sight at each line, and moves the page only then", { timeout: 90_000 }, async () => {
+		await size(1280, 800);
+		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+		await open(ask("r-console"));
+		await pressed("Inline");
+		await pressed("Reply");
+		await until(`fieldNamed("Reply")`);
+		await size(width, height);
+		await tab().evaluate(`(fieldNamed("Reply").focus(), true)`, Schema.Boolean);
+		await pause(300);
+		const seen: Array<boolean> = [];
+		const went: Array<number> = [];
+
+		for (let line = 0; line < 12; line += 1) {
+			await tab().send(
+				"Input.insertText",
+				{ text: line === 0 ? "a" : "\n" + String(line) },
+				Schema.Unknown,
+			);
+			await pause(120);
+			const after = await tab().evaluate(written(line), Written);
+			seen.push(after.shown);
+			went.push(after.page);
+		}
+
+		const { page: stood } = await tab().evaluate(written(11), Written);
+		await tab().send("Input.insertText", { text: " more" }, Schema.Unknown);
+		await key("ArrowUp", "moveUp");
+		await pause(120);
+		const { page: stands } = await tab().evaluate(written(10), Written);
+
+		expect(seen).toEqual(Array.from({ length: 12 }, () => true));
+		expect(stands).toBe(stood);
+		// At most a line at a time, with what stays clear around it, once the field stands in sight.
+		const steps = went.slice(1).map((place, at) => place - (went[at] ?? 0));
+		expect(Math.max(...steps)).toBeLessThanOrEqual(40);
+		expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+	});
+});
+
+describe("a page left where the person was reading", () => {
+	it(
+		"stays there as its heading, or a field with its cursor, gets the focus back",
+		{ timeout: 60_000 },
+		async () => {
+			await size(1280, 800);
+			await open(ask("r-console"));
+			await pressed("Inline");
+			await pressed("Reply");
+			await until(`fieldNamed("Reply")`);
+
+			const places = await tab().evaluate(
+				`(async () => {
+					const field = fieldNamed("Reply");
+					const heading = document.querySelector("article h1, article h2, article [role=heading]");
+					const page = [...document.querySelectorAll("*")].filter((each) => each.contains(field) && each.scrollHeight > each.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(each).overflowY)).at(-1);
+					const later = () => new Promise((resolve) => setTimeout(resolve, 200));
+					document.activeElement.blur();
+					page.scrollTop = page.scrollHeight;
+					await later();
+					const places = [page.scrollTop];
+					heading.tabIndex = -1;
+					heading.focus({ preventScroll: true });
+					await later();
+					places.push(page.scrollTop);
+					field.focus({ preventScroll: true });
+					await later();
+					field.setSelectionRange(0, 0);
+					await later();
+					places.push(page.scrollTop);
+					const isAway = (each) => each.getBoundingClientRect().bottom < 0;
+					return { places, away: isAway(field) && isAway(heading) };
+				})()`,
+				Schema.Struct({ places: Schema.Array(Schema.Number), away: Schema.Boolean }),
+			);
+
+			expect(places.away).toBe(true);
+			expect(new Set(places.places).size).toBe(1);
+		},
+	);
+});

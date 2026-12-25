@@ -892,11 +892,16 @@ const within = (one: Box, other: Box): Box => ({
 	left: Math.max(one.left, other.left),
 });
 
-/** What of `scroller`'s box shows `focused`, clear of a phone's bar and of a dock that stands over it. */
-const freeOver = (scroller: HTMLElement, focused: Element): Box => {
+/**
+ * What of `scroller`'s box shows `focused`, clear of a phone's bar and of a dock that stands over it: the
+ * one place that says how much of the page the two cover. A dock out of the way, or at rest at the end
+ * of the ask, covers nothing.
+ */
+export const freeOver = (scroller: HTMLElement, focused: Element): Box => {
 	const room = within(windowShown(), scroller.getBoundingClientRect());
 	const bar = scroller.querySelector("[data-phone-bar]");
 	const dock = scroller.querySelector(`[${DOCK}]`);
+	const docked = dock?.getBoundingClientRect();
 
 	return {
 		...room,
@@ -905,9 +910,13 @@ const freeOver = (scroller: HTMLElement, focused: Element): Box => {
 				? room.top
 				: Math.max(room.top, bar.getBoundingClientRect().bottom),
 		bottom:
-			dock === null || dock.contains(focused) || getComputedStyle(dock).position !== "sticky"
+			dock === null ||
+			docked === undefined ||
+			docked.height === 0 ||
+			dock.contains(focused) ||
+			getComputedStyle(dock).position !== "sticky"
 				? room.bottom
-				: Math.min(room.bottom, dock.getBoundingClientRect().top),
+				: Math.min(room.bottom, docked.top),
 	};
 };
 
@@ -921,7 +930,7 @@ const outOf = (room: Box, top: number, bottom: number): number => {
 };
 
 /** Where the person is in what has the focus: at the caret in an editor, which may be taller than the window. */
-const caretIn = (focused: Element): Box => {
+export const caretIn = (focused: Element): Box => {
 	const selection = focused.matches("[contenteditable=true]") ? window.getSelection() : null;
 	const node = selection?.focusNode ?? null;
 
@@ -943,7 +952,7 @@ const caretIn = (focused: Element): Box => {
 };
 
 /** What the person can scroll `element` in, the innermost first. */
-const scrolledBy = (element: Element): ReadonlyArray<HTMLElement> =>
+export const scrolledBy = (element: Element): ReadonlyArray<HTMLElement> =>
 	scrollersOver(element)
 		.filter((each) => scrolls(getComputedStyle(each)))
 		.toReversed();
