@@ -212,6 +212,15 @@ const isFree = () =>
 /** Waits until the yes has gone. */
 const isSent = () => waitFor(() => expect(sent).toHaveLength(1), { timeout: 10_000 });
 
+/** What a press on the yes says while words are covered, over the dock's own line. */
+const NOTE = "Not sent yet. Some words in the diagram are covered.";
+
+/** The note a press left, where there is one. */
+const note = () =>
+	screen.queryByText(
+		(_, element) => element?.matches("p") === true && element.textContent === NOTE,
+	);
+
 it("stays a drawing, and a yes says why it doesn't go", async () => {
 	const user = userEvent.setup();
 	await openCovered();
@@ -219,11 +228,7 @@ it("stays a drawing, and a yes says why it doesn't go", async () => {
 	expect(approve()).toHaveAccessibleDescription(COVERED);
 	await user.click(approve());
 
-	await screen.findByText(
-		(_, element) =>
-			element?.matches("p") === true &&
-			element.textContent === "Not sent yet. Some words in the diagram are covered.",
-	);
+	await waitFor(() => expect(note()).not.toBeNull());
 
 	// The way out stays in sight under it, and says why: to the eye that isn't said twice.
 	expect(screen.getByText(COVERED, { selector: "p" })).not.toHaveClass("sr-only");
@@ -277,6 +282,27 @@ it("has the yes wait where one of those words was still below the window", async
 	await user.click(approve());
 	await aWhile();
 	expect(sent).toEqual([]);
+}, 60_000);
+
+it("takes back what a press said once nothing lies on a word any more", async () => {
+	const user = userEvent.setup();
+	await openCovered();
+	await user.click(approve());
+	await waitFor(() => expect(note()).not.toBeNull());
+	await aWhile();
+	expect(note()).not.toBeNull();
+	onEachOther = false;
+	await isFree();
+	await waitFor(() => expect(note()).toBeNull());
+}, 60_000);
+
+it("takes back what a press said once the drawing is shown as text", async () => {
+	const user = userEvent.setup();
+	await openCovered();
+	await user.click(approve());
+	await waitFor(() => expect(note()).not.toBeNull());
+	await user.click(screen.getByRole("button", { name: "show it as text" }));
+	await waitFor(() => expect(note()).toBeNull());
 }, 60_000);
 
 it("lets the yes go once nothing lies on a word any more", async () => {

@@ -1141,6 +1141,9 @@ describe("what counts as seen", () => {
 		held.resolve();
 		await holding;
 		await drawn("the diagram", () => document.querySelector(`[${LOADING}]`) === null);
+		// It has come, so nothing says any more that it is still to come.
+		await wait(500);
+		expect(screen.queryByText(/still loading/)).toBeNull();
 	});
 
 	// Sources of their own: a flowchart that was drawn once is drawn again at once.

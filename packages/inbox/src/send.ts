@@ -2,7 +2,7 @@ import { ApiError, hasWords } from "@loopbacktools/client";
 import type { CODES, Reply, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Equal, Exit } from "effect";
 import type { Types } from "effect";
-import { createContext, use, useState } from "react";
+import { createContext, use, useState, useSyncExternalStore } from "react";
 import { wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, WalledContext } from "./context.tsx";
@@ -10,7 +10,7 @@ import type { Failure } from "./dock.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
-import type { PartKind, Unshown } from "./sight.ts";
+import type { PartKind, Waits } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
@@ -216,16 +216,13 @@ const UNSHOWN: Record<PartKind, string> = {
  * What a yes says that can't be given, as part of the ask can't be brought on screen: what it is, and
  * what the person can still do: to ask for it another way, only where they may ask back.
  */
-const notShown = (kind: Unshown, askBack: boolean): Failure =>
-	kind === "Covered"
-		? COVERED
-		: {
-				title: `Not sent. ${UNSHOWN[kind]} in this request can't be shown here.`,
-				description: askBack
-					? "You can still say no, or ask the agent to send it another way."
-					: "You can still say no.",
-				quiet: true,
-			};
+const notShown = (kind: PartKind, askBack: boolean): Failure => ({
+	title: `Not sent. ${UNSHOWN[kind]} in this request can't be shown here.`,
+	description: askBack
+		? "You can still say no, or ask the agent to send it another way."
+		: "You can still say no.",
+	quiet: true,
+});
 
 /**
  * What the dock says went wrong: why the last reply didn't go, or why the last move the person made
@@ -239,6 +236,11 @@ export interface Shown {
 	readonly unanswered?: Unanswered;
 	/** What the person wrote that didn't go through, as the thread held another reply. */
 	readonly unsent?: string;
+	/**
+	 * What the yes waited for when the dock said so by name: that holds only while it still waits for
+	 * one of them, and isn't said of words the person has since moved apart, or of what has since come.
+	 */
+	readonly waitsFor?: ReadonlyArray<Waits | null>;
 }
 
 /** What `shown` says of a reply that the thread holds, or what the thread on screen says of it by now. */
@@ -333,6 +335,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const arrival = arrivalIn(shown, ask, me);
 	const kept = unanswered === undefined || arrival !== undefined ? {} : { unanswered };
 
+	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
+
 	const say = (failure: Failure) =>
 		setShown({ ...kept, failure: { ...failure, at: performance.now() } });
 
@@ -354,17 +358,31 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		return arrived === undefined ? undefined : { ask: now.value, says: arrivalOf(arrived, sent) };
 	};
 
+	/** Says what the yes waits for, for as long as it does. */
+	const sayWaits = (failure: Failure, what: Waits) =>
+		setShown({
+			...kept,
+			failure: { ...failure, at: performance.now() },
+			waitsFor: [what, sight.waits()],
+		});
+
 	const may = (reply: ReplyBody): boolean => {
 		if (!saysYes(ask, reply)) {
 			return true;
 		}
 
-		const asked = sight.ask((kind) => say(notShown(kind, askBack)));
+		const asked = sight.ask((kind) => {
+			if (kind === "Covered") {
+				sayWaits(COVERED, kind);
+			} else {
+				say(notShown(kind, askBack));
+			}
+		});
 
 		if (asked === "shown") {
 			say(NOT_SEEN);
 		} else if (asked === "loading") {
-			say(STILL_LOADING);
+			sayWaits(STILL_LOADING, "loading");
 		}
 
 		return asked === "yes";
@@ -420,8 +438,12 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		setShown(refused);
 	};
 
-	const isPast = shown === null || (shown.about !== undefined && shown.about !== about);
-	const error = isPast ? null : (arrival ?? shown).failure;
+	const isOver =
+		shown === null ||
+		(shown.about !== undefined && shown.about !== about) ||
+		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
+
+	const error = isOver ? null : (arrival ?? shown).failure;
 
 	return { sending, error, send, refuse, may };
 };
