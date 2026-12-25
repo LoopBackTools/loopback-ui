@@ -1393,6 +1393,9 @@ export interface DockAside {
 /** The dock's surface, over the bottom of the ask: a phone zoomed to 400% spends no room on its edge. */
 const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3 max-[10rem]:p-1";
 
+/** What a dock is to assistive technology, which says so as the focus comes to rest on it (`restIn`). */
+const ANSWERING = { role: "group", "aria-label": "Your answer" } as const;
+
 /**
  * What is beside a dock's moves: beside them while it has room to read on a line or two; above them,
  * on a line of its own, where they would squeeze it narrower than that. A count of edits (`data-edits`)
@@ -1527,7 +1530,7 @@ function WallDock({
 		);
 
 	return (
-		<div className={SURFACE}>
+		<div {...ANSWERING} className={SURFACE}>
 			{phone ? (
 				<>
 					{line}
@@ -1590,7 +1593,7 @@ function MovesDock({
 	const hint = isFree ? says : <Hint>{beside}</Hint>;
 
 	return (
-		<div ref={dock} className={SURFACE}>
+		<div ref={dock} {...ANSWERING} className={SURFACE}>
 			<SendError
 				error={error}
 				isRestBelow={held?.asText !== undefined && error?.rest === held.says}

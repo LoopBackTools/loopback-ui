@@ -853,6 +853,8 @@ describe("where the focus goes as the agent's turn draws the ask afresh", () => 
 		const { rerender } = render(pageOf(ask));
 		(await screen.findByRole("button", { name: new RegExp(name) })).focus();
 		rerender(pageOf(turned(ask)));
+		// On the dock itself, by the name a screen reader reads out.
+		expect(screen.getByRole("group", { name: "Your answer" })).toHaveFocus();
 		expect(document.activeElement).toHaveClass("surface-dock");
 		await untilItCounts();
 		await user.keyboard("{Enter} 1");

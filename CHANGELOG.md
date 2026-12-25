@@ -148,8 +148,8 @@
 - As the agent sends a new version, the focus stays where it was: on the same line, comment or button, or in
   the reply with the caret between the same letters. It fell to the top of the page before. From Approve, or
   any other button that answers, it goes to the dock around it, where Enter sends nothing and Tab leads to
-  the first button. A screen reader is told, once, that there's a new version or that the agent replied, with
-  the beginning of what the agent wrote.
+  the first button. A screen reader calls the dock "Your answer" there. It is told, once, that there's a new
+  version or that the agent replied, with the beginning of what the agent wrote.
 - Once an answer has gone and the next ask opens, the focus is on that ask's heading, which a screen reader
   reads out. It fell to the top of the page before. With nothing left, it is on the heading that says so.
 - A permission prompt says that your agent is asking in your terminal too. It said Claude Code, also where
