@@ -3,7 +3,15 @@ import { join } from "node:path";
 import { setImmediate as setImmediately } from "node:timers/promises";
 import { UNSHARED } from "@loopbacktools/client";
 import type { Ask, Block, Reply, ReplyBody, ReviewAsk } from "@loopbacktools/client";
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import {
+	act,
+	cleanup,
+	createEvent,
+	fireEvent,
+	render,
+	renderHook,
+	screen,
+} from "@testing-library/react";
 import { use, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { KnownAsk } from "../src/asks.ts";
@@ -1195,6 +1203,54 @@ describe("what counts as seen", () => {
 			await press(approve);
 		}
 
+		expect(posts).toHaveLength(1);
+	});
+});
+
+/** `event` as one that happened `ago` milliseconds before the page hears of it. */
+const begunAgo = (event: Event, ago: number): Event =>
+	Object.defineProperty(event, "timeStamp", { value: performance.now() - ago });
+
+/** Each way to press Approve, in a press that began `ago` milliseconds before the page hears of it. */
+const HEARD_LATE: ReadonlyArray<readonly [string, (ago: number) => void]> = [
+	[
+		"a pointer",
+		(ago) => {
+			const approve = button("Approve");
+			fireEvent(approve, begunAgo(createEvent.pointerDown(approve), ago));
+			fireEvent.click(approve);
+		},
+	],
+	[
+		"⌘↵",
+		(ago) => {
+			const keys = { key: "Enter", metaKey: true };
+			fireEvent(document.body, begunAgo(createEvent.keyDown(document.body, keys), ago));
+		},
+	],
+];
+
+describe.each(HEARD_LATE)("a press by %s that a busy page hears of late", (_, pressed) => {
+	const [, , plan] = kindOf("plan");
+
+	it("sends no yes to words that weren't seen yet as it began, and the next one does", async () => {
+		await show(plan(SHORT));
+		await wait(2000);
+		pressed(1900);
+		await wait(0);
+		expect(posts).toHaveLength(0);
+
+		await wait(1000);
+		pressed(0);
+		await wait(0);
+		expect(posts).toHaveLength(1);
+	});
+
+	it("sends one to words that had been seen by then", async () => {
+		await show(plan(SHORT));
+		await wait(2000);
+		pressed(300);
+		await wait(0);
 		expect(posts).toHaveLength(1);
 	});
 });

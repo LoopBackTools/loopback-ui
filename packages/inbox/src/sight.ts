@@ -15,6 +15,7 @@ import { isPermission } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { coveredIn } from "./diagram/covered.ts";
 import { canRead } from "./diagram/readable.ts";
+import { timeOf } from "./glass.ts";
 import { PageMemoryContext } from "./memory.ts";
 import { LONG_ENOUGH, isShowing, look, unseenOf } from "./on-screen.ts";
 import type { Looked, Strip } from "./on-screen.ts";
@@ -1176,16 +1177,17 @@ interface Press {
 
 /**
  * Follows the person's presses, for when the one that asks began: at the pointer's or the key's going
- * down, however long it is held. A click that neither made, as assistive technology's may be, begins
- * as it comes. Each is used up by its click, so none is taken for a later one.
+ * down, however long it is held, and however late a busy page hears of it: what came on screen in between
+ * wasn't there to be read. A click that neither made, as assistive technology's may be, begins as it
+ * comes. Each is used up by its click, so none is taken for a later one.
  */
 const followPresses = () => {
 	let press: Press | null = null;
 	let down: Press | null = null;
 	let key: { readonly press: Press; last: number } | null = null;
 
-	const pointer = () => {
-		down = { at: performance.now(), moved: false };
+	const pointer = (event: PointerEvent) => {
+		down = { at: timeOf(event), moved: false };
 	};
 
 	const cancelled = () => {
@@ -1193,21 +1195,21 @@ const followPresses = () => {
 	};
 
 	const keyed = (event: KeyboardEvent) => {
-		const now = performance.now();
+		const at = timeOf(event);
 
 		if (event.repeat && key !== null) {
-			key.last = now;
+			key.last = at;
 		} else {
-			key = { press: { at: now, moved: false }, last: now };
+			key = { press: { at, moved: false }, last: at };
 		}
 
 		press = key.press;
 	};
 
-	const clicked = () => {
-		const now = performance.now();
-		const byKey = key !== null && now - key.last < KEY_CLICK ? key.press : null;
-		press = down ?? byKey ?? { at: now, moved: false };
+	const clicked = (event: MouseEvent) => {
+		const at = timeOf(event);
+		const byKey = key !== null && at - key.last < KEY_CLICK ? key.press : null;
+		press = down ?? byKey ?? { at, moved: false };
 		down = null;
 	};
 
