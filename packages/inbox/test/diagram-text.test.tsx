@@ -4,15 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { useWorkings } from "../src/diagram/working.ts";
-import { DOCK, OURS, SAID, STAGED } from "../src/sight.ts";
+import { DOCK, hasCovered, OURS, SAID, STAGED } from "../src/sight.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
 import { watching } from "./watching.ts";
 
 /*
- * A drawing the person has changed so that something lies on a word of it: it stays, the yes waits and
- * says why, and there are two ways on. They move that off the word, or they have the drawing as its text,
- * which the keys alone can do.
+ * A drawing the person has changed so that something lies on a word of it that they haven't seen: it stays,
+ * the yes waits and says why, and there are two ways on. They move that off the word, or they have the
+ * drawing as its text, which the keys alone can do. A word they have seen stays seen, whatever they put on it.
  */
 
 // The real rule, which the setup has every other test go without.
@@ -25,6 +25,9 @@ const findLine = () => screen.findByText(COVERED, { selector: "p" }, { timeout: 
 
 /** Whether every word of the drawing is in the same place. Its lines as text are always apart. */
 let onEachOther = false;
+
+/** A word of the drawing that is laid out below the window, for as long as the words aren't on each other. */
+let below: string | undefined;
 let sent: Array<unknown> = [];
 let telling: ReturnType<typeof setInterval> | undefined;
 let lines = new Map<Node, number>();
@@ -34,7 +37,9 @@ const placeOf = (text: Node): DOMRect => {
 	const line = lines.get(text) ?? lines.size;
 	lines.set(text, line);
 	const inDrawing = text.parentElement?.closest(".react-flow") !== null;
-	const top = onEachOther && inDrawing ? 300 : 300 + 24 * (line % 12);
+	const isBelow = inDrawing && below !== undefined && text.textContent === below;
+	const apart = isBelow ? 1000 : 300 + 24 * (line % 12);
+	const top = onEachOther && inDrawing ? 300 : apart;
 
 	return new DOMRect(400, top, 8 * (text.textContent?.length ?? 0), 20);
 };
@@ -57,6 +62,7 @@ beforeEach(() => {
 	// All of the page is on screen, as the browser tells it again and again.
 	telling = setInterval(() => browser.tell(() => true), 50);
 	onEachOther = false;
+	below = undefined;
 	sent = [];
 	lines = new Map();
 	vi.stubGlobal("innerWidth", 1200);
@@ -134,8 +140,8 @@ afterEach(() => {
 /** Each its own ask: the page keeps how the person left a drawing. */
 let asks = 0;
 
-/** Opens a drawing, and has the person change a word of it, which then lies on another. */
-const openCovered = async () => {
+/** Opens a drawing whose words are apart. */
+const open = async (): Promise<ReviewAsk> => {
 	asks += 1;
 
 	const ask = {
@@ -167,6 +173,13 @@ const openCovered = async () => {
 	);
 
 	await screen.findAllByText("Ledger", undefined, { timeout: 15_000 });
+
+	return ask;
+};
+
+/** Opens a drawing, and has the person change a word of it, which then lies on another. */
+const openCovered = async () => {
+	const ask = await open();
 	const { result } = renderHook(() => useWorkings(ask));
 	await waitFor(() => expect(result.current.get(1)).toBeDefined(), { timeout: 15_000 });
 	const working = result.current.get(1);
@@ -217,6 +230,53 @@ it("stays a drawing, and a yes says why it doesn't go", async () => {
 	expect(screen.getByText(COVERED, { selector: "[role=alert] *" })).toHaveClass("sr-only");
 	expect(sent).toEqual([]);
 	expect(reportError).not.toHaveBeenCalled();
+}, 60_000);
+
+/** Has the person drag the drawing's parts, so that its words lie on each other: none of them is new. */
+const dragOnEachOther = () => {
+	onEachOther = true;
+
+	const stage = document.querySelector(`[${STAGED}]`);
+	expect(stage).not.toBeNull();
+	expect(stage !== null && hasCovered(stage)).toBe(true);
+};
+
+/** What is on screen counts as seen after a second: this is longer, in which the browser tells it 50 times. */
+const aWhile = () =>
+	act(async () => {
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 2500);
+		});
+	});
+
+it("lets the yes go where the person has seen the words that they then put something on", async () => {
+	const user = userEvent.setup();
+	await open();
+	// The button says that it waits only a second after the ask came, so that alone would say nothing.
+	await aWhile();
+	expect(approve()).not.toHaveAccessibleDescription();
+	dragOnEachOther();
+	await aWhile();
+
+	expect(approve()).not.toHaveAccessibleDescription();
+	expect(screen.queryByText(COVERED)).toBeNull();
+	await user.click(approve());
+	await isSent();
+}, 60_000);
+
+it("has the yes wait where one of those words was still below the window", async () => {
+	const user = userEvent.setup();
+	below = "Ledger";
+	await open();
+	await aWhile();
+	expect(approve()).toHaveAccessibleDescription("There's more to see in the diagram.");
+	dragOnEachOther();
+	await findLine();
+
+	expect(approve()).toHaveAccessibleDescription(COVERED);
+	await user.click(approve());
+	await aWhile();
+	expect(sent).toEqual([]);
 }, 60_000);
 
 it("lets the yes go once nothing lies on a word any more", async () => {

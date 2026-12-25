@@ -65,10 +65,11 @@
 - A yes that would wait shows it: a second after the request opens, its button isn't filled and has an eye
   for its icon, and the dock says what is left, such as "There's more to see in the diagram." A screen
   reader reads that with the button. The button still takes a press, which goes to what is left.
-- If a person moves or renames part of a diagram so that it lies on a word, the yes waits, and the dock
-  says "Some words in the diagram are covered. Move them apart, or show it as text." The text is the
-  diagram's source, in the drawing's place, and the keys scroll it. Once all of it has been on screen,
-  the yes goes. "Show the drawing" goes back.
+- If a person changes a diagram so that something lies on a word they haven't seen yet, the yes waits,
+  and the dock says "Some words in the diagram are covered. Move them apart, or show it as text." A word
+  they have just renamed counts as not seen. One they had seen stays seen, also where they put something
+  on it. The text is the diagram's source, in the drawing's place, and the keys scroll it. Once all of it
+  has been on screen, the yes goes. "Show the drawing" goes back.
 - A picture or a diagram that is still loading holds the yes back until it has come, and the dock says
   so. A file the person folded themselves isn't waited for. A plan with lines that only Raw shows opens
   Raw at them.
