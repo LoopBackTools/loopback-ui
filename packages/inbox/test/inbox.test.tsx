@@ -1388,7 +1388,9 @@ describe("an inbox that has stopped", () => {
 
 		show(client, navigation());
 		await screen.findByText(STOPPED);
-		expect(screen.getByText(/no longer accepts your sign-in/)).toBeVisible();
+		expect(
+			screen.getByText(/sign-in\. Copy anything you.ve typed, then reload to sign in again\.$/),
+		).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Reload" }));
 		expect(reloadPage).toHaveBeenCalledTimes(1);

@@ -10,7 +10,7 @@ import { common } from "../../../inbox/test/kinds.ts";
 import "../../src/styles.css";
 
 /** Each thing the inbox says with a move beside it, one at a time, for their test to measure: the page's hash names it. */
-const KINDS = ["update", "stopped", "whoami", "again"] as const;
+const KINDS = ["update", "stopped", "signed-out", "whoami", "again"] as const;
 
 const kind = KINDS.find((each) => `#${each}` === location.hash);
 const box = document.querySelector("#root");
@@ -20,6 +20,20 @@ if (box === null || kind === undefined) {
 }
 
 const DOWN = new ApiError({ status: 500, code: "internal", message: "The store didn't answer." });
+
+const SIGNED_OUT = new ApiError({
+	status: 401,
+	code: "auth.unauthorized",
+	message: "Not signed in.",
+});
+
+/** Why the inbox has stopped, by the notice that says so. */
+const REFUSALS = new Map([
+	["stopped", DOWN],
+	["signed-out", SIGNED_OUT],
+]);
+
+const refusal = REFUSALS.get(kind);
 
 const asking = {
 	...common,
@@ -42,7 +56,7 @@ const live: InboxState = {
 
 const inbox = Effect.runSync(
 	SubscriptionRef.make<InboxState>(
-		kind === "stopped" ? { ...live, status: "stopped", refusal: DOWN } : live,
+		refusal === undefined ? live : { ...live, status: "stopped", refusal },
 	),
 );
 

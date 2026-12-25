@@ -60,7 +60,7 @@ const useStopped = (): {
 	if (inbox.refusal?.status === 401) {
 		return {
 			description:
-				"It no longer hears of new asks and replies, as Loopback no longer accepts your sign-in. Reload to sign in again.",
+				"It no longer hears of new asks and replies, as Loopback no longer accepts your sign-in. Copy anything you've typed, then reload to sign in again.",
 			action: "Reload",
 			onPress: reloadPage,
 		};

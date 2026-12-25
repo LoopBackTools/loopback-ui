@@ -15,6 +15,7 @@ import type { Browser, Tab } from "../../inbox/test/chrome.ts";
 const KINDS = [
 	["update", "Reload"],
 	["stopped", "Try again"],
+	["signed-out", "Reload"],
 	["whoami", "Try again"],
 	["again", "Try again"],
 ] as const;
