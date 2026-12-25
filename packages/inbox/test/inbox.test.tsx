@@ -1336,7 +1336,9 @@ describe("an inbox that has stopped", () => {
 		const tell = (state: InboxState) =>
 			act(async () => Effect.runSync(SubscriptionRef.set(news, state)));
 
-		show(client, navigation());
+		// Loopback has the first no more, as after its owner stopped sharing it meanwhile.
+		const gone = new ApiError({ status: 404, code: "ask.not_found", message: "No such ask." });
+		show({ ...client, ask: () => Effect.fail(gone) }, navigation());
 		await screen.findByText(STOPPED);
 		await user.click(screen.getByRole("button", { name: "Try again" }));
 		await waitFor(() => expect(followed()).toBe(2));
@@ -1346,7 +1348,7 @@ describe("an inbox that has stopped", () => {
 		expect(screen.getAllByText("First?").length).toBeGreaterThan(0);
 		await tell({ ...live, open: [question("q2", "Second?", ADA)] });
 		expect((await screen.findAllByText("Second?")).length).toBeGreaterThan(0);
-		expect(screen.queryByText("First?")).toBeNull();
+		await waitFor(() => expect(screen.queryByText("First?")).toBeNull());
 	});
 
 	it("still holds its asks once it is refused again", async () => {
