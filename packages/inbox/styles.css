@@ -57,6 +57,15 @@
 	backdrop-filter: blur(24px);
 }
 
+/* The reply's line where it stands by itself over the ask: as the reply, but nothing shows through it. */
+@utility surface-note {
+	background: linear-gradient(var(--loopback-dock, transparent), var(--loopback-dock, transparent))
+		var(--color-kumo-elevated);
+	border: 1px solid var(--loopback-dock-edge, var(--color-kumo-hairline));
+	border-radius: 16px;
+	box-shadow: var(--loopback-dock-shadow, 0 16px 40px rgb(0 0 0 / 0.2));
+}
+
 /* A sheet risen from the foot of a phone's screen, over what is open: a review's comments. */
 @utility surface-sheet {
 	background-color: var(--color-kumo-base);

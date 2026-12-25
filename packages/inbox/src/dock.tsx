@@ -399,14 +399,14 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 		variant: error.quiet === true ? "secondary" : "error",
 		icon:
 			error.done === true ? <CheckCircle /> : error.quiet === true ? <Eye /> : <WarningCircle />,
-		className: "max-[10rem]:p-1.5 max-[10rem]:has-[svg]:[&>:first-child]:hidden",
+		className: `max-[10rem]:p-1.5 max-[10rem]:has-[svg]:[&>:first-child]:hidden ${error.quiet === true ? "text-kumo-default" : ""}`,
 	} as const;
 
 	return (
 		<div ref={place}>
 			<div
 				ref={line}
-				className="group/said open:surface-dock open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
+				className="group/said open:surface-note open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
 			>
 				{isAll ? (
 					<Banner key={said} {...look} title="That was all of it." />
