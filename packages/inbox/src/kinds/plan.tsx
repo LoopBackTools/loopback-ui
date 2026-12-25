@@ -354,6 +354,7 @@ function PlanDock(props: VerdictDockProps) {
 			phone={mode === "phone"}
 			error={verdicts.error}
 			held={decide ? held : null}
+			mayWait={decide}
 			{...dockAside({ ...props, count: verdicts.count })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={

@@ -576,6 +576,7 @@ function Answering({
 						phone={!wide}
 						error={error}
 						held={decide ? held : null}
+						mayWait={decide}
 						{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 						field={
 							<DockField

@@ -161,10 +161,11 @@ export function Frame({
 							<div
 								ref={docked}
 								{...{ [DOCK]: "" }}
+								data-rests={rests ? "" : undefined}
 								className={
 									wide
-										? `${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`
-										: `${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`
+										? `group/place ${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`
+										: `group/place ${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`
 								}
 							>
 								{dock}

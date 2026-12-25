@@ -673,15 +673,42 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 });
 
 describe("where the yes stands, as the dock says what it waits for", () => {
-	const HINT = `/\\S/.test([...document.querySelectorAll(".surface-dock p[id]")].map((each) => each.innerText).join(""))`;
+	/**
+	 * Notes how far the yes goes, across and down, and the end of the ask over it, in the frame in which those
+	 * words come, and in which they go.
+	 */
+	const FOLLOWS = `(() => {
+		window.went = [];
+		let was = null;
+		const look = () => {
+			const yes = ${YES};
+			const says = [...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.trim() !== "");
+			if (yes !== undefined) {
+				const { left, top } = yes.getBoundingClientRect();
+				const { bottom } = document.querySelector("article").getBoundingClientRect();
+				if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
+				was = { says, left, top, bottom };
+			}
+			requestAnimationFrame(look);
+		};
+		look();
+		return true;
+	})()`;
 
-	it("is as far to the right with those words as without them", { timeout: 120_000 }, async () => {
-		await opened("x-table", 1280, 800);
-		await until(HINT);
-		const [waiting] = await yesAt();
+	it.each([
+		["a wide window", 1280, 800],
+		["200%", 640, 400],
+		["400%", 320, 200],
+	])("is the same with those words and without them: %s", { timeout: 120_000 }, async (_, width, height) => {
+		await opened("x-table", width, height);
+		// Those words may have come by now, so something new makes the yes wait afresh.
 		await read();
-		await until(`!${HINT}`);
-		const [free] = await yesAt();
-		expect(waiting).toBe(free);
+		await pause(1200);
+		await tab().evaluate(FOLLOWS, Schema.Boolean);
+		await newVersion("x-table");
+		await until(`window.went.length === 1`);
+		await read();
+		await until(`window.went.length === 2`);
+		expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0,go 0 0 0");
 	});
 });

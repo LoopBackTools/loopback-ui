@@ -296,6 +296,8 @@ export function ReviewDock(
 			phone={mode === "phone"}
 			error={verdicts.error}
 			held={waiting}
+			mayWait={decide && !held}
+			offersText={props.asText !== undefined}
 			{...dockAside({ ...props, count: verdicts.count, edits, warning })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={

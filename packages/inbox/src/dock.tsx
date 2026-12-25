@@ -28,7 +28,7 @@ import {
 	useWaits,
 	windowShown,
 } from "./sight.ts";
-import type { Waits } from "./sight.ts";
+import type { ToCome, Waits } from "./sight.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
@@ -348,6 +348,17 @@ export interface Held {
 /** So many more parts of a drawing to go through that its text is offered as well: it scrolls. */
 const MANY = 3;
 
+/** What a line that offers a drawing as its text calls that. */
+const AS_TEXT = "show it as text";
+
+/** What comes before the offer of a drawing's text, where there is a reason for one. */
+const beforeText = (waits: Waits, { presses }: ToCome): string | undefined =>
+	waits === "Covered"
+		? "Move them apart, or"
+		: waits === "Diagram" && presses !== undefined && presses >= MANY
+			? "You can also"
+			: undefined;
+
 /**
  * What a dock with a yes says while that would wait for something of the ask that hasn't been on screen
  * (`Sight`): given to the dock and, by its id, to the button. The button still takes a press, which goes
@@ -364,12 +375,7 @@ export const useHeld = (asText?: () => void): Held | null => {
 		return null;
 	}
 
-	const before =
-		waits === "Covered"
-			? "Move them apart, or"
-			: waits === "Diagram" && toCome.presses !== undefined && toCome.presses >= MANY
-				? "You can also"
-				: undefined;
+	const before = beforeText(waits, toCome);
 
 	return {
 		id,
@@ -1365,6 +1371,10 @@ interface DockProps extends DockAside {
 	readonly field?: ReactNode;
 	/** What its yes waits for, where it does (`useHeld`). */
 	readonly held?: Held | null;
+	/** Whether it has a yes that may wait: where the dock rests, the room to say so is kept (`Kept`). */
+	readonly mayWait?: boolean;
+	/** Whether that line may offer the ask as text (`useHeld`). */
+	readonly offersText?: boolean;
 	/** The moves, the main one first. */
 	readonly children: ReactNode;
 }
@@ -1388,11 +1398,57 @@ const SURFACE = "surface-dock group/dock flex flex-col gap-2.5 p-3 max-[10rem]:p
  * on a line of its own, where they would squeeze it narrower than that. A count of edits (`data-edits`)
  * is never moved above them: it keeps its own width at the row's left, and the dock is fitted round it.
  */
-function Hint({ children }: { readonly children: ReactNode }) {
+function Hint({
+	className = "",
+	children,
+}: {
+	readonly className?: string;
+	readonly children: ReactNode;
+}) {
 	return (
-		<div className="min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit max-[10rem]:px-0">
+		<div
+			className={`min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit max-[10rem]:px-0 ${className}`}
+		>
 			{children}
 		</div>
+	);
+}
+
+/**
+ * What the line of a yes that waits says, or would say, with the last of it once the yes waits no more: its
+ * room is kept for it (`Kept`). `offersText` is whether the ask can be shown as text (`useHeld`).
+ */
+const useRoom = (offersText: boolean): string => {
+	const sight = use(SightContext);
+	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
+	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
+	const before = waits === null || !offersText ? undefined : beforeText(waits, toCome);
+
+	const says =
+		waits === null
+			? null
+			: `${LEFT[waits]}${before === undefined ? "" : ` ${before} ${AS_TEXT}.`}`;
+
+	const [last, setLast] = useState(says ?? LEFT.Ask);
+
+	if (says !== null && says !== last) {
+		setLast(says);
+	}
+
+	return says ?? last;
+};
+
+/**
+ * The room for the line of what a yes waits for, while that isn't said: as high as the same words, which
+ * nobody sees or hears. Only where the dock rests at the end of the ask (`Frame`), as in a low window or one
+ * zoomed far in: the line would push the buttons down there as it comes, and let them up as it goes, just as
+ * somebody goes for them. Docked at the window's foot, the dock grows upwards and they stay where they are.
+ */
+function Kept({ words }: { readonly words: string }) {
+	return (
+		<Hint className="invisible hidden group-data-rests/place:block short:block">
+			<span aria-hidden data-words={words} className="before:content-[attr(data-words)]" />
+		</Hint>
 	);
 }
 
@@ -1475,6 +1531,8 @@ function MovesDock({
 	error,
 	field,
 	held = null,
+	mayWait = false,
+	offersText = false,
 	aside,
 	comments,
 	children,
@@ -1482,6 +1540,7 @@ function MovesDock({
 	const dock = useRef<HTMLDivElement | null>(null);
 	const row = useRef<HTMLDivElement | null>(null);
 	useFit(dock, row, !phone);
+	const room = useRoom(offersText);
 	const beside = aside ?? comments;
 	const isFree = beside === undefined || beside === null;
 
@@ -1499,7 +1558,7 @@ function MovesDock({
 							onClick={held.asText.show}
 							className="cursor-pointer font-semibold text-kumo-default underline underline-offset-2"
 						>
-							show it as text
+							{AS_TEXT}
 						</button>
 						.
 					</>
@@ -1507,7 +1566,9 @@ function MovesDock({
 			</p>
 		);
 
-	const hint = isFree ? waits === null ? null : <Hint>{waits}</Hint> : <Hint>{beside}</Hint>;
+	const kept = mayWait ? <Kept words={room} /> : null;
+	const says = waits === null ? kept : <Hint>{waits}</Hint>;
+	const hint = isFree ? says : <Hint>{beside}</Hint>;
 
 	return (
 		<div ref={dock} className={SURFACE}>
@@ -1516,7 +1577,7 @@ function MovesDock({
 				isRestBelow={held?.asText !== undefined && error?.rest === held.says}
 			/>
 			{field}
-			{isFree || waits === null ? null : <Hint>{waits}</Hint>}
+			{isFree ? null : says}
 			{/* The same elements on a phone, so a move keeps focus as one is turned. */}
 			<div
 				className={

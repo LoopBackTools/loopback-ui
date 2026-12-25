@@ -306,6 +306,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 						phone={!wide}
 						error={error}
 						held={decide && !cant ? held : null}
+						mayWait={decide && !cant}
 						aside={
 							sharee !== null ? (
 								answersThis(sharee.owner)
