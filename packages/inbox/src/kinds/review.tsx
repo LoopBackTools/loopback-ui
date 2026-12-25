@@ -246,6 +246,7 @@ export function ReviewDock(
 		<DockButton
 			key="approve"
 			held={waiting?.id}
+			yes="Approve"
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
 			keys={capsOf("approve")}

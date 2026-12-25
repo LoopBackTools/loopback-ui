@@ -12,21 +12,47 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
-import { LAID_OUT, SAID, scrollersOver, SightContext, useWaits, windowShown } from "./sight.ts";
+import {
+	LAID_OUT,
+	MOMENT,
+	SAID,
+	scrollersOver,
+	SightContext,
+	useWaits,
+	windowShown,
+} from "./sight.ts";
 import type { Waits } from "./sight.ts";
 import { BottomSheet } from "./sheet.tsx";
 import { buttonTone } from "./tone.ts";
 import type { ButtonTone } from "./tone.ts";
+
+/** The way on from a line on a yes that hasn't gone, for where the yes itself is out of sight. */
+export interface Onward {
+	/** On to the next part, or back to the yes, where no press could show more. */
+	readonly to: "next" | "yes";
+	/** Whether it goes back as all of the ask has been seen. */
+	readonly isAll: boolean;
+	/** How many more parts there are to come, where that is known: else 0, or `Infinity`. */
+	readonly left: number;
+	/** Makes the move, and says whether this press may. None of them ever says yes. */
+	readonly go: () => boolean;
+	/** Takes the line away. */
+	readonly over: () => void;
+}
 
 /** What failed when a reply was sent, or why it can't be, in the person's terms. */
 export interface Failure {
 	readonly title: string;
 	/** What follows the title on its line, for a screen reader alone where the window is tiny. */
 	readonly rest?: string;
+	/** How many more parts of a drawing are to come after that: empty where it is the last one. */
+	readonly more?: string;
+	readonly onward?: Onward;
 	readonly description?: string;
 	/** Whether nothing went wrong: it is said as calmly as the rest of the dock, not in red. */
 	readonly quiet?: boolean;
@@ -37,6 +63,42 @@ export interface Failure {
 	/** When it was said, where the same words may be said again: each time is announced. */
 	readonly at?: number;
 }
+
+/** Marks an ask's yes, by its name. */
+const YES = "data-yes";
+
+/** Marks a dock's line that stands by itself with a way on in it (`Onward`): it says it in fewer words. */
+const ONWARD = "data-onward";
+
+const isElement = (element: Element | null): element is HTMLElement =>
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	element instanceof HTMLElement;
+
+const yesIn = (dock: Element): HTMLElement | null => {
+	const yes = dock.querySelector(`[${YES}]`);
+
+	return isElement(yes) ? yes : null;
+};
+
+/** Keeps the focus in the dock as what had it goes: on nothing there, so no key presses anything. */
+const restIn = (dock: Element) => {
+	if (isElement(dock)) {
+		dock.tabIndex = -1;
+		dock.focus({ preventScroll: true });
+		dock.addEventListener("blur", () => dock.removeAttribute("tabindex"), { once: true });
+	}
+};
+
+const letNone = (event: Event) => {
+	event.preventDefault();
+	event.stopPropagation();
+};
+
+/** Lets no click through to the dock for a moment: a second tap finds other moves under it than the first. */
+const holdStill = (dock: Element) => {
+	dock.addEventListener("click", letNone, true);
+	setTimeout(() => dock.removeEventListener("click", letNone, true), MOMENT);
+};
 
 /** How far from the edges of a narrow window the dock's line stands by itself, in pixels. */
 const NARROW_EDGE = 8;
@@ -62,20 +124,47 @@ const isInSight = (element: HTMLElement): boolean => {
  * itself at the foot of the screen, looking as the dock does, until the person moves the page. It is
  * one element all along, over the page as the browser's own top layer has it (`popover`), so it is
  * announced once, and its place in the dock is kept, so nothing there moves.
+ *
+ * Where the yes is out of sight as well, the line has a way on in it (`wayRef`), which takes the focus
+ * from the yes, and `yes` is the name of what it leads back to: `null` where it has none. It then stays
+ * until its way has come to an end, or the person moves the page, even as the dock comes into sight:
+ * else the next tap on the same spot would find the yes there.
  */
 const useInSight = (
 	placeRef: RefObject<HTMLDivElement | null>,
 	lineRef: RefObject<HTMLDivElement | null>,
+	wayRef: RefObject<HTMLDivElement | null>,
+	{ at, onward }: Failure,
 ) => {
 	const sight = use(SightContext);
 	const wide = useWide();
+	const [yes, setYes] = useState<string | null>(null);
+	const isAlone = useRef(false);
+	const leads = onward !== undefined;
+	const ends = useRef(() => {});
+
+	useLayoutEffect(() => {
+		ends.current = onward?.isAll === true ? onward.over : () => {};
+	});
+
+	useLayoutEffect(() => {
+		const line = lineRef.current;
+		const dock = placeRef.current?.closest(".surface-dock") ?? null;
+
+		return () => {
+			if (dock !== null && line?.contains(document.activeElement) === true) {
+				restIn(dock);
+			}
+		};
+	}, [placeRef, lineRef]);
 
 	useLayoutEffect(() => {
 		const place = placeRef.current;
 		const line = lineRef.current;
+		const way = wayRef.current;
 		const dock = place?.closest(".surface-dock") ?? null;
 
-		if (place === null || line === null || dock === null) {
+		if (place === null || line === null || way === null || dock === null) {
 			return undefined;
 		}
 
@@ -87,6 +176,8 @@ const useInSight = (
 		const lower = () => {
 			line.removeAttribute("popover");
 			line.removeAttribute(SAID);
+			line.removeAttribute(ONWARD);
+			way.hidden = true;
 			line.style.removeProperty("left");
 			line.style.removeProperty("width");
 			place.style.removeProperty("height");
@@ -110,6 +201,21 @@ const useInSight = (
 				line.setAttribute("popover", "manual");
 				line.setAttribute(SAID, "");
 				line.showPopover();
+
+				const back = leads ? yesIn(dock) : null;
+
+				if (back !== null && (isAlone.current || !isInSight(back))) {
+					// At once, as what the line leaves free of the page is measured next.
+					line.setAttribute(ONWARD, "");
+					way.hidden = false;
+					isAlone.current = true;
+					setYes(back.getAttribute(YES));
+
+					// From the dock too, which keeps it while nothing there had it (`restIn`).
+					if (document.activeElement === back || document.activeElement === dock) {
+						way.querySelector("button")?.focus({ preventScroll: true });
+					}
+				}
 			}
 
 			// Not at every scroll: whoever reads on is never taken back.
@@ -120,8 +226,19 @@ const useInSight = (
 
 		/** Puts the line where it can be read; `anew`, the page is laid out as it wasn't before. */
 		const settle = (anew: boolean) => {
-			if (moved || isInSight(place)) {
+			if (moved || (!isAlone.current && isInSight(place))) {
+				if (line.contains(document.activeElement)) {
+					restIn(dock);
+				}
+
 				lower();
+				isAlone.current = false;
+				setYes(null);
+
+				// It says that there is no more to see, and where to go from here: nothing the dock has to say.
+				if (moved) {
+					ends.current();
+				}
 			} else {
 				lift(anew);
 			}
@@ -147,7 +264,10 @@ const useInSight = (
 			window.removeEventListener("resize", resized);
 			window.removeEventListener(LAID_OUT, resized);
 		};
-	}, [placeRef, lineRef, sight, wide]);
+		// `at`: another press has been answered, and the page has gone elsewhere for it.
+	}, [placeRef, lineRef, wayRef, sight, wide, leads, at]);
+
+	return yes;
 };
 
 /** What a dock says beside a yes that would wait, for each thing it waits for. */
@@ -191,7 +311,7 @@ export const useHeld = (asText?: () => void): Held | null => {
 	const before =
 		waits === "Covered"
 			? "Move them apart, or"
-			: waits === "Diagram" && toCome.presses >= MANY
+			: waits === "Diagram" && toCome.presses !== undefined && toCome.presses >= MANY
 				? "You can also"
 				: undefined;
 
@@ -210,16 +330,69 @@ export const useHeld = (asText?: () => void): Held | null => {
 const HELD =
 	"bg-(--loopback-button,#ffffff0d) font-semibold text-kumo-default shadow-[inset_0_0_0_1px_var(--loopback-held-edge,#ffffff73)]";
 
+/** How long after a press has arrived what it went to has been seen, and with it perhaps all of the ask. */
+const SETTLES = 800;
+
+/**
+ * As high with its way on in it as the most that a count takes there (`data-most`), whatever the count is:
+ * the line covers some of the drawing, so another height would change what it counts.
+ */
+const COUNTS =
+	"group-data-onward/said:grid *:[grid-area:1/1] group-data-onward/said:after:invisible group-data-onward/said:after:[grid-area:1/1] group-data-onward/said:after:content-[attr(data-most)]";
+
+/** Said to a screen reader alone where the line has its way on in it: the fewer lines, the more of the ask shows. */
+const UNLESS_ONWARD = "group-data-onward/said:sr-only";
+
 /** What the dock says went wrong, or why a yes hasn't gone: on screen wherever the page is (`useInSight`). */
 function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRestBelow: boolean }) {
 	const place = useRef<HTMLDivElement | null>(null);
 	const line = useRef<HTMLDivElement | null>(null);
-	useInSight(place, line);
+	const way = useRef<HTMLDivElement | null>(null);
+	const yes = useInSight(place, line, way, error);
+	const { onward } = error;
+	const isAll = yes !== null && onward?.isAll === true;
 
 	// Read out once: while what it says may still change, it is there to see alone, and is drawn anew as
-	// an alert once that stays so.
-	const isFinal = error.isFinal !== false;
-	const said = isFinal ? "final" : "counting";
+	// an alert once that stays so. The same words, said to another press, are read out again. With a way on
+	// in it and no more to come that is known of, it may be about to say that this was all.
+	const isCounted = error.isFinal !== false;
+	const [settled, setSettled] = useState<number | undefined>(undefined);
+
+	useEffect(() => {
+		if (!isCounted) {
+			return undefined;
+		}
+
+		const timer = setTimeout(() => setSettled(error.at), SETTLES);
+
+		return () => clearTimeout(timer);
+	}, [isCounted, error.at]);
+
+	const mayEnd = yes !== null && onward?.to === "next" && !(onward.left > 0);
+	const isFinal = isCounted && (!mayEnd || settled === error.at);
+	const said = `${error.at} ${isAll ? "all" : isFinal ? "final" : "counting"}`;
+
+	const move = () => {
+		const dock = place.current?.closest(".surface-dock") ?? null;
+		const to = dock === null ? null : yesIn(dock);
+
+		if (onward?.to === "next") {
+			onward.go();
+		} else if (dock !== null && to !== null) {
+			let goes = false;
+
+			// The line goes from above the yes first, so the yes stands where it stays.
+			flushSync(() => {
+				goes = onward?.go() === true;
+			});
+
+			if (goes) {
+				holdStill(dock);
+				to.scrollIntoView({ block: "center" });
+				to.focus({ preventScroll: true });
+			}
+		}
+	};
 
 	const look = {
 		role: isFinal ? "alert" : undefined,
@@ -233,9 +406,11 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 		<div ref={place}>
 			<div
 				ref={line}
-				className="open:surface-dock open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
+				className="group/said open:surface-dock open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
 			>
-				{error.rest === undefined ? (
+				{isAll ? (
+					<Banner key={said} {...look} title="That was all of it." />
+				) : error.rest === undefined ? (
 					<Banner
 						key={said}
 						{...look}
@@ -249,12 +424,47 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 						{...look}
 						icon={<span className="flex h-[1.375em] items-center">{look.icon}</span>}
 					>
-						<p className="leading-snug font-medium">
-							{error.title}{" "}
-							<span className={isRestBelow ? "sr-only" : "max-[10rem]:sr-only"}>{error.rest}</span>
+						<p
+							className={`leading-snug font-medium ${error.more === undefined ? "" : COUNTS}`}
+							data-most={error.more === undefined ? undefined : `${error.title} 88 more parts.`}
+						>
+							<span>
+								{error.title}{" "}
+								<span className={isRestBelow ? "sr-only" : "max-[10rem]:sr-only"}>
+									{error.more === undefined ? (
+										error.rest
+									) : (
+										<>
+											<span className={UNLESS_ONWARD}>{error.rest}</span>
+											{error.more === "" ? null : (
+												<>
+													{` ${error.more}`}
+													<span className={UNLESS_ONWARD}> after this</span>.
+												</>
+											)}
+										</>
+									)}
+								</span>
+							</span>
 						</p>
 					</Banner>
 				)}
+				<div ref={way} hidden={yes === null} className="mt-1.5 flex justify-end">
+					<DockButton tone="secondary" onClick={move}>
+						{onward?.to === "yes" ? (
+							`Back to ${yes ?? ""}`
+						) : (
+							<>
+								Next part
+								{onward === undefined ||
+								onward.left === 0 ||
+								!Number.isFinite(onward.left) ? null : (
+									<span className="sr-only">{`, ${onward.left} left`}</span>
+								)}
+							</>
+						)}
+					</DockButton>
+				</div>
 			</div>
 		</div>
 	);
@@ -268,7 +478,7 @@ function SendError({
 	readonly error: Failure | null;
 	readonly isRestBelow?: boolean;
 }) {
-	return error === null ? null : <Said key={error.at} error={error} isRestBelow={isRestBelow} />;
+	return error === null ? null : <Said error={error} isRestBelow={isRestBelow} />;
 }
 
 /** Whether this keyboard has a ⌘ key: a Mac's, an iPad's. */
@@ -515,6 +725,7 @@ export function DockButton({
 	keys = false,
 	describedBy,
 	held,
+	yes,
 	ref,
 	onClick,
 	alone,
@@ -533,6 +744,8 @@ export function DockButton({
 	readonly describedBy?: string;
 	/** Where it is a yes that waits (`useHeld`): the id of what says for what. */
 	readonly held?: string | undefined;
+	/** Where it is the ask's yes: its name, for the line that leads back to it (`Onward`). */
+	readonly yes?: string;
 	/** The button itself, for a move that hands focus to it. */
 	readonly ref?: Ref<HTMLButtonElement>;
 	readonly onClick: () => void;
@@ -572,6 +785,7 @@ export function DockButton({
 			aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 			aria-describedby={describedBy ?? held}
 			data-tone={tone}
+			data-yes={yes}
 			{...named}
 			onClick={onClick}
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${
@@ -726,6 +940,7 @@ export function SplitButton({
 	loading = false,
 	disabled = false,
 	held,
+	yes,
 	onClick,
 	menu,
 	value,
@@ -741,6 +956,8 @@ export function SplitButton({
 	readonly disabled?: boolean;
 	/** Where the move is a yes that waits, as `DockButton`'s `held`. */
 	readonly held?: string | undefined;
+	/** Where the move is the ask's yes, as `DockButton`'s `yes`. */
+	readonly yes?: string;
 	readonly onClick: () => void;
 	readonly menu: ReadonlyArray<SplitChoice>;
 	readonly value: string;
@@ -859,6 +1076,7 @@ export function SplitButton({
 				aria-keyshortcuts={keys === true ? "Meta+Enter Control+Enter" : undefined}
 				aria-describedby={held}
 				data-tone={tone}
+				data-yes={yes}
 				onClick={onClick}
 				className={`${half} rounded-l-[inherit] gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
 					phone

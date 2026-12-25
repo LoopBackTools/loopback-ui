@@ -6,11 +6,11 @@ import { createContext, use, useState, useSyncExternalStore } from "react";
 import { wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, WalledContext } from "./context.tsx";
-import type { Failure } from "./dock.tsx";
+import type { Failure, Onward } from "./dock.tsx";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
 import { saysYes, SightContext } from "./sight.ts";
-import type { PartKind, ToCome, Waits } from "./sight.ts";
+import type { Asked, PartKind, ToCome, Unshown, Waits } from "./sight.ts";
 
 /** What Loopback refuses a reply with when the agent changed the ask before it landed. */
 const CHANGED = "ask.changed" satisfies (typeof CODES)[number];
@@ -198,16 +198,13 @@ const withMore = (failure: Failure, { presses, isFinal }: ToCome): Failure => {
 		return failure;
 	}
 
-	const more = presses === 1 ? "One more part" : `${presses} more parts`;
+	if (presses === undefined || !Number.isFinite(presses)) {
+		return { ...failure, isFinal };
+	}
 
-	return {
-		...failure,
-		isFinal,
-		rest:
-			presses === 0 || !Number.isFinite(presses)
-				? failure.rest
-				: `${failure.rest} ${more} after this.`,
-	};
+	const parts = presses === 1 ? "part" : "parts";
+
+	return { ...failure, isFinal, more: presses === 0 ? "" : `${presses} more ${parts}` };
 };
 
 /** The same, where what hadn't been seen is still to come. */
@@ -259,6 +256,8 @@ export interface Shown {
 	 * one of them, and isn't said of words the person has since moved apart, or of what has since come.
 	 */
 	readonly waitsFor?: ReadonlyArray<Waits | null>;
+	/** Where a yes hasn't gone: whether a press goes on from there, or back to the yes alone. */
+	readonly onward?: Onward["to"];
 }
 
 /** What `shown` says of a reply that the thread holds, or what the thread on screen says of it by now. */
@@ -356,8 +355,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
 	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
 
-	const say = (failure: Failure) =>
-		setShown({ ...kept, failure: { ...failure, at: performance.now() } });
+	const say = (failure: Failure, onward: Onward["to"]) =>
+		setShown({ ...kept, failure: { ...failure, at: performance.now() }, onward });
 
 	/** The thread as it is now, where Loopback refused `reply` as it holds another, and what that says. */
 	const hadArrived = async (cause: unknown, reply: ReplyBody) => {
@@ -378,33 +377,76 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	};
 
 	/** Says what the yes waits for, for as long as it does. */
-	const sayWaits = (failure: Failure, what: Waits) =>
+	const sayWaits = (failure: Failure, what: Waits, onward: Onward["to"]) =>
 		setShown({
 			...kept,
 			failure: { ...failure, at: performance.now() },
 			waitsFor: [what, sight.waits()],
+			onward,
 		});
+
+	const unshown = (kind: Unshown) => {
+		if (kind === "Covered") {
+			sayWaits(COVERED, kind, "yes");
+		} else {
+			say(notShown(kind, askBack), "yes");
+		}
+	};
+
+	const sayAsked = (asked: Asked) => {
+		if (asked === "shown") {
+			say(NOT_SEEN, "next");
+		} else if (asked === "loading") {
+			sayWaits(STILL_LOADING, "loading", "next");
+		}
+	};
 
 	const may = (reply: ReplyBody): boolean => {
 		if (!saysYes(ask, reply)) {
 			return true;
 		}
 
-		const asked = sight.ask((kind) => {
-			if (kind === "Covered") {
-				sayWaits(COVERED, kind);
-			} else {
-				say(notShown(kind, askBack));
-			}
-		});
-
-		if (asked === "shown") {
-			say(NOT_SEEN);
-		} else if (asked === "loading") {
-			sayWaits(STILL_LOADING, "loading");
-		}
+		const asked = sight.ask(unshown);
+		sayAsked(asked);
 
 		return asked === "yes";
+	};
+
+	const over = () => setShown(null);
+
+	/** The way on from what the dock says of a yes that hasn't gone. */
+	const onwardFrom = (to: Onward["to"]): Onward => {
+		const isAll = to === "next" && waits === null;
+
+		if (to === "next" && !isAll) {
+			return {
+				to,
+				isAll,
+				left: toCome.presses ?? 0,
+				over,
+				go: () => {
+					sayAsked(sight.next(unshown));
+
+					return true;
+				},
+			};
+		}
+
+		return {
+			to: "yes",
+			isAll,
+			left: 0,
+			over,
+			go: () => {
+				const goes = sight.back();
+
+				if (goes) {
+					over();
+				}
+
+				return goes;
+			},
+		};
 	};
 
 	const send = async (key: string, reply: ReplyBody): Promise<boolean> => {
@@ -462,7 +504,12 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		(shown.about !== undefined && shown.about !== about) ||
 		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
 
-	const error = isOver ? null : (arrival?.failure ?? withMore(shown.failure, toCome));
+	const said = isOver ? null : (arrival?.failure ?? withMore(shown.failure, toCome));
+
+	const error =
+		said === null || arrival !== undefined || shown?.onward === undefined
+			? said
+			: { ...said, onward: onwardFrom(shown.onward) };
 
 	return { sending, error, send, refuse, may };
 };

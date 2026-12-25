@@ -22,6 +22,8 @@ vi.mock("../src/sight.ts", async (original) => {
 
 	const sight: Sight = {
 		ask: () => "yes",
+		next: () => "held",
+		back: () => true,
 		onStage: (next) => {
 			holds.stage = next;
 		},

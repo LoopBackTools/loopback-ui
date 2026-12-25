@@ -314,6 +314,7 @@ function PlanDock(props: VerdictDockProps) {
 	const approveButton = (
 		<SplitButton
 			held={held?.id}
+			yes="Approve"
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}

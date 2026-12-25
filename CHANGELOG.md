@@ -86,6 +86,9 @@
 - In a low window, or with a long comment written, the answers rest at the end of the ask instead of
   staying over it, where they would leave it hardly any room. If a press there sends nothing, the reason
   shows by itself at the bottom of the screen, until the person scrolls or presses again.
+- That line has a button of its own, "Next part", which shows what else hadn't been seen, a part with each
+  press, and never sends anything. After the last one it says "That was all of it." and the button is "Back
+  to Approve", or to Allow or Done. The yes is still given on that button alone.
 - A diagram with nothing but empty groups shows its source instead of a blank canvas.
 - In a diagram, a long name wraps and is shown whole, where it was cut short or ran on past its box. In a
   chart's table, a field grows with the number in it.

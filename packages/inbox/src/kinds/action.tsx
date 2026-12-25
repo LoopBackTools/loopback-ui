@@ -360,6 +360,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 										<DockButton
 											tone="primary"
 											held={held?.id}
+											yes="Done"
 											icon={<Check size={16} weight="bold" />}
 											keys
 											loading={sending === "done"}

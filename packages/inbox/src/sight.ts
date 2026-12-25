@@ -164,6 +164,12 @@ const ARRIVED = 300;
 /** How long a stage has to say that it stands where a press took it, before that counts as not shown. */
 const LATEST = 3000;
 
+/**
+ * How long a press waits after what it is on has changed: a second tap that was already on its way was
+ * meant for what stood there before.
+ */
+export const MOMENT = 500;
+
 /** The keys that scroll a page. Space isn't one here, as after a press it presses the same button again. */
 const SCROLL_KEYS: ReadonlySet<string> = new Set([
 	"ArrowDown",
@@ -273,9 +279,10 @@ export type Waits = Unshown | "Ask" | "loading";
 export interface ToCome {
 	/**
 	 * How many more presses it takes, at the size it is read at: `Infinity` where a part of it is larger
-	 * than the room, as that is gone through by itself and nothing says in how many.
+	 * than the room, as that is gone through by itself and nothing says in how many; `undefined` where the
+	 * press went to something else of the ask, which isn't counted.
 	 */
-	readonly presses: number;
+	readonly presses: number | undefined;
 	/** Whether that stays so: not while the page is still on its way, nor before the dock's line stands. */
 	readonly isFinal: boolean;
 }
@@ -286,6 +293,13 @@ export const NOTHING_TO_COME: ToCome = { presses: 0, isFinal: true };
 export interface Sight {
 	/** `unshown` is told where the press then can't bring on screen what hadn't been seen. */
 	readonly ask: (unshown: (kind: Unshown) => void) => Asked;
+	/** Goes on to the first part that hasn't been seen, as a yes that waits does, and never says yes. */
+	readonly next: (unshown: (kind: Unshown) => void) => Exclude<Asked, "yes">;
+	/**
+	 * Whether this press goes back to the yes: not one that was on its way as there was nothing more to go
+	 * on to (`MOMENT`). It says no yes there however long it is held, nor does one right after it.
+	 */
+	readonly back: () => boolean;
 	/** What a yes waits for now: `null` where it would go. */
 	readonly waits: () => Waits | null;
 	/** What is left of the drawing on its stage after what the last press went to. */
@@ -334,6 +348,8 @@ const NOT_FOLLOWED: Sight = {
 
 		return "loading";
 	},
+	next: () => "loading",
+	back: () => false,
 	waits: () => "loading",
 	toCome: () => NOTHING_TO_COME,
 	follow: () => () => {},
@@ -1264,6 +1280,10 @@ export const watchSight = (
 	// When all of it had been seen: `null` while some hasn't.
 	let whole: number | null = null;
 	let waits: Waits | null = null;
+	// When there last was something else to wait for, or nothing more that a press could show.
+	let turned = Number.NEGATIVE_INFINITY;
+	// Until when no press says yes, as one has just gone back to it.
+	let shutUntil = Number.NEGATIVE_INFINITY;
 	// Tells the person of what the last press couldn't bring on screen.
 	let unshown: (kind: Unshown) => void = untold;
 	// What stood on screen at the last look, by its key.
@@ -1686,6 +1706,7 @@ export const watchSight = (
 		waits = waitsNow();
 
 		if (waits !== waited) {
+			turned = now;
 			tell();
 		}
 	};
@@ -1859,7 +1880,7 @@ export const watchSight = (
 		return presses;
 	};
 
-	const sayToCome = (presses: number, isFinal: boolean) => {
+	const sayToCome = (presses: ToCome["presses"], isFinal: boolean) => {
 		if (presses !== toCome.presses || isFinal !== toCome.isFinal) {
 			toCome = { presses, isFinal };
 			tell();
@@ -1871,7 +1892,7 @@ export const watchSight = (
 		const room = freeOnStage(part);
 
 		if (room === null) {
-			sayToCome(0, true);
+			sayToCome(undefined, true);
 
 			return;
 		}
@@ -1893,7 +1914,7 @@ export const watchSight = (
 
 		sayToCome(
 			room === null
-				? 0
+				? undefined
 				: pressesFor(
 						leftToRead(part, room).left.flatMap(({ at }) => (isIn(at, room) ? [] : [at])),
 						room,
@@ -2073,6 +2094,7 @@ export const watchSight = (
 	/** Says that what a press went to can't be brought on screen. */
 	const cantShow = (of: Next) => {
 		sayToCome(0, true);
+		turned = performance.now();
 
 		// Only a drawing the person has changed is left with such a word, so it is no fault to report.
 		if (of.shut === null && isCovered(of.part, OVER_IT)) {
@@ -2275,7 +2297,7 @@ export const watchSight = (
 			return;
 		}
 
-		sayToCome(0, true);
+		sayToCome(undefined, true);
 		const { folds, clips, away } = next.shut;
 		const { top } = folds.getBoundingClientRect();
 		const spot = () => (folds.isConnected ? folds.getBoundingClientRect() : null);
@@ -2433,45 +2455,85 @@ export const watchSight = (
 		wake();
 	}
 
+	/** Takes the page on to the first of it that hasn't been seen, once with each press. */
+	const goOn = (press: Press): Exclude<Asked, "yes"> => {
+		if (press.moved) {
+			return "held";
+		}
+
+		press.moved = true;
+
+		if (stage?.back !== undefined) {
+			sighted.goOn = true;
+			stage.back();
+
+			return "shown";
+		}
+
+		// Something is still to come: where it will be is the most there is to see.
+		const comes = next === null || (next.shut === null && next.part.loading);
+		go();
+		wake();
+
+		return comes ? "loading" : "shown";
+	};
+
+	const forget = () => {
+		clearTimeout(arriving);
+		sayToCome(0, true);
+		aim = null;
+
+		if (went?.underWay === true) {
+			callOff();
+		}
+
+		went = null;
+	};
+
 	return {
 		ask: (tell) => {
 			const press = presses.now();
 			unshown = tell;
+			let isSeen = sighted.whole;
 
 			// On a diagram's stage that is one part of an ask, the yes is to the ask.
-			if (stage?.back !== undefined) {
-				if (sighted.whole) {
-					return "yes";
-				}
+			if (stage?.back === undefined) {
+				measure();
+				isSeen = whole !== null && whole <= press.at;
+			}
 
-				if (press.moved) {
+			if (!isSeen) {
+				return goOn(press);
+			}
+
+			return press.moved || press.at < shutUntil ? "held" : "yes";
+		},
+		next: (tell) => {
+			unshown = tell;
+
+			if (stage?.back === undefined) {
+				measure();
+
+				if (whole !== null) {
 					return "held";
 				}
-
-				press.moved = true;
-				sighted.goOn = true;
-				stage.back();
-
-				return "shown";
 			}
 
-			measure();
+			return goOn(presses.now());
+		},
+		back: () => {
+			const press = presses.now();
 
-			if (whole !== null && whole <= press.at) {
-				return "yes";
-			}
-
-			if (press.moved) {
-				return "held";
+			if (press.moved || press.at < turned + MOMENT) {
+				return false;
 			}
 
 			press.moved = true;
-			// Something is still to come: where it will be is the most there is to see.
-			const comes = next === null || (next.shut === null && next.part.loading);
-			go();
-			wake();
+			shutUntil = performance.now() + MOMENT;
+			leaves();
+			forget();
 
-			return comes ? "loading" : "shown";
+			return true;
 		},
 		waits: () => waits,
 		toCome: () => toCome,
@@ -2501,17 +2563,7 @@ export const watchSight = (
 			}
 		},
 		isMoved,
-		forget: () => {
-			clearTimeout(arriving);
-			sayToCome(0, true);
-			aim = null;
-
-			if (went?.underWay === true) {
-				callOff();
-			}
-
-			went = null;
-		},
+		forget,
 		onLaidOut: resized,
 		isAtPress: () => presses.now().moved && isMoved() === false,
 		stop: () => {
@@ -2604,6 +2656,8 @@ export const useSight = (
 	return useMemo(
 		() => ({
 			ask: (tell) => (watched.current ?? NOT_FOLLOWED).ask(tell),
+			next: (tell) => (watched.current ?? NOT_FOLLOWED).next(tell),
+			back: () => (watched.current ?? NOT_FOLLOWED).back(),
 			waits: () => watched.current?.waits() ?? null,
 			toCome: () => watched.current?.toCome() ?? NOTHING_TO_COME,
 			follow: (tell) => {

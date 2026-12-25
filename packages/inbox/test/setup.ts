@@ -33,6 +33,8 @@ vi.mock("../src/sight.ts", async (original) => {
 
 	const seen: Sight = {
 		ask: () => "yes",
+		next: () => "held",
+		back: () => true,
 		onStage: () => {},
 		undrawn: () => {},
 		onSaid: () => {},

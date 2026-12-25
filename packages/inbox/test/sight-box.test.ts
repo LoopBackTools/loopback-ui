@@ -1419,6 +1419,32 @@ describe("on a stage, a drawing that is larger than its room", () => {
 		await drawLettered(lefts.map((left) => ({ at: `${left} 0 90 20` })));
 		expect(await newWithEach()).toEqual([["Box 3"], ["Box 2"], ["Box 1"], ["Box 0"]]);
 	});
+
+	it("is gone through from its left also where that leads up", async () => {
+		const steps = [0, 1, 2, 3];
+		await drawLettered(steps.map((n) => ({ at: `${200 * n} ${60 - 20 * n} 90 20` })));
+		expect(await newWithEach()).toEqual([["Box 1"], ["Box 2"], ["Box 3"]]);
+	});
+
+	it("goes on the way all of it is laid out, whichever way the rest of it lies", async () => {
+		// Down a column, and at its foot a row that leads down from the right.
+		await drawLettered([
+			...[0, 40, 80, 120, 160, 200, 240, 280].map((top) => ({ at: `0 ${top} 100 20` })),
+			{ at: "0 380 90 20" },
+			{ at: "150 370 90 20" },
+			{ at: "300 360 90 20" },
+		]);
+
+		const screens = await newWithEach();
+		expect(screens.slice(-3)).toEqual([["Box 10"], ["Box 9"], ["Box 8"]]);
+	});
+
+	it("is there with the press itself, where Fit leaves it out of sight", async () => {
+		const fit = await drawLettered([{ at: "0 0 100 20" }, { at: "0 300 100 20" }]);
+		expect(pressNow()).toBe("shown");
+		expect(fit).toHaveBeenCalledOnce();
+		expect(shownBoxes()).toEqual(["Box 1"]);
+	});
 });
 
 describe("what a yes waits for", () => {
@@ -1688,6 +1714,109 @@ describe("on a stage, what a chart pins over the rest", () => {
 		expect(find("box").scrollTop).toBeGreaterThan(20);
 		expect(await press()).toBe("yes");
 		expect(unshown).toEqual([]);
+	});
+});
+
+/** A tap on the dock's line: down and up again. */
+const tap = () => {
+	window.dispatchEvent(new Event("pointerdown"));
+	window.dispatchEvent(new Event("click"));
+};
+
+const tapNext = () => {
+	tap();
+
+	return ask.next((kind) => unshown.push(kind));
+};
+
+const tapBack = () => {
+	tap();
+
+	return ask.back();
+};
+
+const FAR = [{ at: "0 0 100 20" }, { at: "0 300 100 20" }, { at: "0 600 100 20" }];
+
+/** Lets time pass a look at a time, until nothing is left to see. */
+const waitForAll = async () => {
+	for (let looks = 0; ask.waits() !== null; looks += 1) {
+		expect(looks).toBeLessThan(50);
+		await wait(100);
+	}
+};
+
+/** Enter goes down on it, or goes on being held. */
+const enter = (repeat = false) => {
+	window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat }));
+	window.dispatchEvent(new Event("click"));
+};
+
+describe("the way on that says no yes", () => {
+	it("goes on part by part, and however often it is pressed then, nothing goes", async () => {
+		await drawLettered(FAR);
+		const seen: Array<ReadonlyArray<string>> = [];
+
+		while (tapNext() === "shown") {
+			await wait(1000);
+			seen.push(shownBoxes());
+		}
+
+		expect(seen).toEqual([["Box 1"], ["Box 2"]]);
+
+		for (let taps = 0; taps < 5; taps += 1) {
+			expect(tapNext()).toBe("held");
+			await wait(1000);
+		}
+
+		expect(shownBoxes()).toEqual(["Box 2"]);
+	});
+
+	it("passes no part by where it is tapped twice", async () => {
+		await drawLettered(FAR);
+		tapNext();
+		await wait(200);
+		tapNext();
+		await wait(1000);
+		expect(shownBoxes()).toEqual(["Box 1"]);
+		expect(ask.waits()).toBe("Diagram");
+	});
+
+	it("goes back to the yes only by a press that came after all had been seen", async () => {
+		await drawLettered(FAR);
+		tapNext();
+		await wait(1000);
+		tapNext();
+		await waitForAll();
+		expect(tapBack()).toBe(false);
+		await wait(300);
+		expect(tapBack()).toBe(false);
+		await wait(300);
+		expect(tapBack()).toBe(true);
+		// The second of two quick taps finds the yes under it.
+		await wait(200);
+		expect(pressNow()).toBe("held");
+		await wait(400);
+		expect(pressNow()).toBe("yes");
+	});
+
+	it("says no yes with the key that went back to it, however long it is held", async () => {
+		await drawLettered(FAR);
+		tapNext();
+		await wait(1000);
+		tapNext();
+		await wait(2000);
+
+		enter();
+		expect(ask.back()).toBe(true);
+
+		for (let repeats = 0; repeats < 30; repeats += 1) {
+			await wait(100);
+			enter(true);
+			expect(ask.ask((kind) => unshown.push(kind))).toBe("held");
+		}
+
+		enter();
+		expect(ask.ask((kind) => unshown.push(kind))).toBe("yes");
 	});
 });
 

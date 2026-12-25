@@ -540,6 +540,7 @@ function Answering({
 		<DockButton
 			key="allow"
 			held={held?.id}
+			yes="Allow"
 			tone={denying ? "secondary" : "primary"}
 			icon={<AllowIcon />}
 			keys={!denying}
