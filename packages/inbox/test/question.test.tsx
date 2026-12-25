@@ -6,7 +6,7 @@ import type { Types } from "effect";
 import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
 import { buttonTone } from "../src/tone.ts";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, stamped, untilItCounts } from "./host.tsx";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -645,6 +645,7 @@ describe("a change the agent made while the person answers", () => {
 		expect(within(question(1)).getByText("something managed")).toBeVisible();
 		expect(within(question(1)).queryByText(/Crunchy Bridge/)).toBeNull();
 		await user.click(choice("Frankfurt"));
+		await untilItCounts();
 		await user.click(screen.getByRole("button", { name: /^Send/ }));
 		await waitFor(() => expect(sent).toHaveLength(1));
 		const reply = sent[0]?.reply;
@@ -745,6 +746,7 @@ describe("an agent's change while the person types", () => {
 		});
 		expect(sent).toEqual([]);
 		// Once the person puts focus somewhere, a digit picks again.
+		await untilItCounts();
 		await user.click(screen.getByText("How long should dead letters be kept?"));
 		await user.keyboard("2");
 		await waitFor(() => expect(sent).toHaveLength(1));
