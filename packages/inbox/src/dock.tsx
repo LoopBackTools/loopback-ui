@@ -18,6 +18,7 @@ import { useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
+import { ANSWERS } from "./presses.ts";
 import {
 	LAID_OUT,
 	MOMENT,
@@ -505,7 +506,7 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 					</Banner>
 				)}
 				<div ref={way} hidden={yes === null} className="mt-1.5 flex justify-end">
-					<DockButton tone="secondary" onClick={move}>
+					<DockButton tone="secondary" answers={false} onClick={move}>
 						{onward?.to === "yes" ? (
 							`Back to ${yes ?? ""}`
 						) : (
@@ -791,6 +792,7 @@ export function DockButton({
 	ref,
 	onClick,
 	alone,
+	answers = true,
 	children,
 }: {
 	readonly tone: ButtonTone;
@@ -816,6 +818,8 @@ export function DockButton({
 	 * squeeze and Ask back from the second, and its name: still said, and its tooltip.
 	 */
 	readonly alone?: { readonly at: Squeeze; readonly name: string };
+	/** Whether it answers the ask, or may: a press on it that something new takes away is told (`Presses`). */
+	readonly answers?: boolean;
 	readonly children: ReactNode;
 }) {
 	const phone = use(PhoneContext);
@@ -847,6 +851,7 @@ export function DockButton({
 			aria-describedby={describedBy ?? held}
 			data-tone={tone}
 			data-yes={yes}
+			{...(answers && { [ANSWERS]: "" })}
 			{...named}
 			className={`inline-flex shrink-0 items-center gap-2 rounded-lg whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-35 aria-busy:cursor-not-allowed aria-busy:opacity-35 ${
 				phone
@@ -1137,6 +1142,7 @@ export function SplitButton({
 				aria-describedby={held}
 				data-tone={tone}
 				data-yes={yes}
+				{...{ [ANSWERS]: "" }}
 				onClick={onClick}
 				className={`${half} rounded-l-[inherit] gap-2 ${tone === "primary" ? "font-semibold" : "font-medium"} ${
 					phone
@@ -1440,7 +1446,7 @@ function WallDock({
 
 	const subscribe =
 		walled.onSubscribe === undefined ? null : (
-			<DockButton tone="primary" onClick={walled.onSubscribe}>
+			<DockButton tone="primary" answers={false} onClick={walled.onSubscribe}>
 				Subscribe
 			</DockButton>
 		);

@@ -349,7 +349,12 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 								>
 									Send
 								</DockButton>
-								<DockButton tone="ghost" disabled={busy} onClick={() => turn(false)}>
+								<DockButton
+									tone="ghost"
+									answers={false}
+									disabled={busy}
+									onClick={() => turn(false)}
+								>
 									Cancel
 								</DockButton>
 							</>
@@ -372,6 +377,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 										<DockButton
 											tone="secondary"
 											icon={<Prohibit size={16} />}
+											answers={false}
 											disabled={busy}
 											onClick={() => turn(true)}
 										>

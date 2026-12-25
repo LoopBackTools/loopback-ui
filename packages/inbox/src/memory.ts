@@ -43,8 +43,10 @@ export const useHeldMemory = (): PageMemory => {
 
 	useEffect(() => {
 		held.add(memory);
+		const unfollow = memory.presses.follow();
 
 		return () => {
+			unfollow();
 			held.delete(memory);
 		};
 	}, [memory]);

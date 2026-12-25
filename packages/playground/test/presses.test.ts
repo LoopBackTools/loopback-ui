@@ -79,6 +79,14 @@ const CLOCK = `(() => {
 	let held = null;
 	let ahead = 0;
 	performance.now = () => held ?? real() + ahead;
+	// An event says when it happened on the same clock.
+	const happened = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp").get;
+	Object.defineProperty(Event.prototype, "timeStamp", {
+		configurable: true,
+		get() {
+			return held ?? happened.call(this) + ahead;
+		},
+	});
 	window.clock = {
 		hold: () => (held = performance.now(), true),
 		later: (by) => (held += by, true),
@@ -410,4 +418,158 @@ describe("the focus, as the agent's next version comes", () => {
 			expect(await tab().evaluate(FOCUS, Schema.String)).toBe(on);
 		},
 	);
+});
+
+/** Something is said in the thread of the ask `id` by `who`, and nothing else changes. */
+const newWord = (id: string, who: string) =>
+	tab().evaluate(
+		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
+			...ask,
+			updatedAt: new Date().toISOString(),
+			thread: [...ask.thread, ${who}],
+		})), true)`,
+		Schema.Boolean,
+	);
+
+const AGENT = `{ author: "agent", at: new Date().toISOString(), message: "The backup is done." }`;
+
+const SOMEBODY = `{ author: "human", at: new Date().toISOString(), by: { kind: "person", id: "person-2", name: "Robin" }, reply: { outcome: "follow_up", question: "Is there a backup?" } }`;
+
+/** The mouse goes down, or comes up, at this place. */
+const mouse = (type: "mousePressed" | "mouseReleased", [x, y]: readonly [number, number]) =>
+	tab().send(
+		"Input.dispatchMouseEvent",
+		{ type, x, y, button: "left", clickCount: 1 },
+		Schema.Unknown,
+	);
+
+const space = (type: "keyDown" | "keyUp") =>
+	tab().send(
+		"Input.dispatchKeyEvent",
+		{
+			type,
+			key: " ",
+			code: "Space",
+			windowsVirtualKeyCode: 32,
+			...(type === "keyDown" && { text: " " }),
+		},
+		Schema.Unknown,
+	);
+
+describe("a yes held down for more than a second", () => {
+	const NEWS = [
+		["nothing", () => Promise.resolve(true), true],
+		["a word of the agent's", () => newWord("x-table", AGENT), false],
+		["a word of somebody else's", () => newWord("x-table", SOMEBODY), false],
+		["a new version", () => newVersion("x-table"), false],
+	] as const;
+
+	it.each(NEWS)("with the mouse, as %s comes in", { timeout: 120_000 }, async (_, comes, goes) => {
+		await opened("x-table", 1280, 800);
+		await read();
+		const at = await yesAt();
+		await mouse("mousePressed", at);
+		await pause(150);
+		await comes();
+		await pause(1050);
+		await mouse("mouseReleased", at);
+		await pause(400);
+		expect(await heldOf("x-table")).toBe(goes ? "approved, version 1" : "waits");
+
+		if (!goes) {
+			expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+		}
+	});
+
+	it.each(NEWS)("with Space, as %s comes in", { timeout: 120_000 }, async (_, comes, goes) => {
+		await opened("x-table", 1280, 800);
+		await read();
+		await focusOn(YES);
+		await space("keyDown");
+		await pause(150);
+		await comes();
+		await pause(1050);
+		await space("keyUp");
+		await pause(400);
+		expect(await heldOf("x-table")).toBe(goes ? "approved, version 1" : "waits");
+
+		if (!goes) {
+			expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+		}
+	});
+});
+
+/** Keeps the page from anything else for `ms`, once `what` is written into it: the glass still shows what was there. */
+const busyOnce = (what: string, ms: number) =>
+	tab().evaluate(
+		`(() => {
+			const seen = new MutationObserver(() => {
+				if (${what}) {
+					seen.disconnect();
+					const from = Date.now();
+					while (Date.now() - from < ${ms});
+				}
+			});
+			seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+			return true;
+		})()`,
+		Schema.Boolean,
+	);
+
+/** The ask "x-table" on screen, and the next one read before, so that nothing holds a yes to it but the time. */
+const bothRead = async () => {
+	await opened("q-deploy-staging", 1280, 800);
+	await read();
+	await tab().evaluate(
+		`(document.querySelector('a[href*="x-table"]').click(), true)`,
+		Schema.Boolean,
+	);
+	await pause(900);
+	await onlyOpen("x-table", "q-deploy-staging");
+	await read();
+};
+
+describe("a page that is busy for 900 ms once something new is written into it", () => {
+	const NEXT = `location.pathname.endsWith("q-deploy-staging") && /Allow/.test(document.querySelector(".surface-dock")?.innerText ?? "")`;
+
+	it.each([
+		["the keys pressed twice", 300, "waits"],
+		["the keys pressed again just after it was drawn", 1250, "waits"],
+		["the keys pressed again once it has been there for a second", 2200, "allowed"],
+	])("%s", { timeout: 120_000 }, async (_, after, is) => {
+		await bothRead();
+		await busyOnce(NEXT, 900);
+		void pressKeys();
+		await pause(after);
+		await pressKeys();
+		await pause(1500);
+		expect(await heldOf("x-table")).toBe("approved, version 1");
+		expect(await heldOf("q-deploy-staging")).toMatch(is === "waits" ? /^waits$/ : /^(?!waits)/);
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(is === "waits" ? HELD : "nothing");
+	});
+
+	it("a click just after a word of the agent's isn't sent", { timeout: 120_000 }, async () => {
+		await opened("x-table", 1280, 800);
+		await read();
+		const at = await yesAt();
+		await busyOnce(`document.body.innerText.includes("The backup is done.")`, 900);
+		void newWord("x-table", AGENT);
+		await pause(250);
+		await press(...at);
+		await pause(1500);
+		expect(await heldOf("x-table")).toBe("waits");
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+	});
+
+	it("a click just after it was drawn isn't sent", { timeout: 120_000 }, async () => {
+		await opened("x-table", 1280, 800);
+		await read();
+		await busyOnce(`document.body.innerText.includes("The backup is done.")`, 900);
+		await newWord("x-table", AGENT);
+		await pause(150);
+		await press(...(await yesAt()));
+		await pause(300);
+		expect(await heldOf("x-table")).toBe("waits");
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+	});
 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newPresses } from "../src/presses.ts";
-import type { Presses } from "../src/presses.ts";
+import { ANSWERS, newPresses } from "../src/presses.ts";
+import type { Held, Presses } from "../src/presses.ts";
 
 let presses: Presses;
 
@@ -37,7 +37,7 @@ describe("an answer pressed", () => {
 		expect(pressed([710], isTheirWords)).toEqual([true]);
 
 		presses.shows("another ask", "as it began");
-		expect(pressed([710], isTheirWords)).toEqual([true]);
+		expect(pressed([750], isTheirWords)).toEqual([true]);
 	});
 
 	it("is held by a word in the thread where it is a yes, and not where they wrote it", () => {
@@ -77,7 +77,167 @@ describe("an answer pressed", () => {
 		});
 
 		expect(held).toEqual([1, 2, 3].map((inARow) => ({ why: "new", inARow })));
-		vi.advanceTimersByTime(710);
+		vi.advanceTimersByTime(750);
 		expect(presses.answers(false)).toBeNull();
+	});
+});
+
+/** An event on `target` that happened `ago` milliseconds before the page came to it. */
+const happens = (
+	target: EventTarget,
+	type: string,
+	of: KeyboardEventInit & MouseEventInit = {},
+	ago = 0,
+) => {
+	const { key = "", detail = 0 } = of;
+	const init = { bubbles: true, ...of };
+
+	const event = type.startsWith("key")
+		? new KeyboardEvent(type, { ...init, key })
+		: new MouseEvent(type, { ...init, detail });
+
+	Object.defineProperty(event, "timeStamp", { value: performance.now() - ago });
+	target.dispatchEvent(event);
+};
+
+const newVersion = () => presses.shows("plan, version 2", "as it is now");
+
+describe("a press that takes a while", () => {
+	let button: HTMLButtonElement;
+	let unfollow: () => void;
+	let lost: Array<Held>;
+	/** Whether each click on the button, or a key on it, sent an answer. */
+	let went: Array<boolean>;
+
+	beforeEach(() => {
+		button = document.createElement("button");
+		button.setAttribute(ANSWERS, "");
+		button.addEventListener("click", () => went.push(presses.answers(false) === null));
+		document.body.append(button);
+		went = [];
+		lost = [];
+		unfollow = presses.follow();
+		presses.onHeld((held) => lost.push(held));
+		vi.advanceTimersByTime(5000);
+	});
+
+	afterEach(() => {
+		unfollow();
+		button.remove();
+	});
+
+	const click = () => happens(button, "click", { detail: 1 });
+
+	it("counts from when a pointer went down, however long it is held", () => {
+		happens(button, "pointerdown");
+		vi.advanceTimersByTime(100);
+		newVersion();
+		vi.advanceTimersByTime(900);
+		happens(button, "pointerup");
+		click();
+		expect(went).toEqual([false]);
+
+		vi.advanceTimersByTime(900);
+		happens(button, "pointerdown");
+		happens(button, "pointerup");
+		click();
+		expect(went).toEqual([false, true]);
+		vi.runAllTimers();
+		expect(lost).toEqual([]);
+	});
+
+	it("counts from when Space went down, and not from when it repeats", () => {
+		happens(button, "keydown", { key: " " });
+		vi.advanceTimersByTime(100);
+		newVersion();
+		vi.advanceTimersByTime(900);
+		happens(button, "keydown", { key: " ", repeat: true });
+		happens(button, "keyup", { key: " " });
+		happens(button, "click");
+		expect(went).toEqual([false]);
+	});
+
+	it("counts from its own time where nothing went down before it, as a screen reader's", () => {
+		happens(document.body, "pointerdown");
+		vi.advanceTimersByTime(100);
+		newVersion();
+		happens(document.body, "pointerup");
+		vi.advanceTimersByTime(900);
+		happens(button, "click");
+		expect(went).toEqual([true]);
+	});
+
+	it("counts from when it happened, where the page comes to it late", () => {
+		newVersion();
+		vi.advanceTimersByTime(900);
+		happens(button, "pointerdown", {}, 650);
+		happens(button, "pointerup", {}, 600);
+		happens(button, "click", { detail: 1 }, 600);
+		expect(went).toEqual([false]);
+	});
+
+	it.each([
+		["a pointer", ["pointerdown", "pointerup"], {}],
+		["Space", ["keydown", "keyup"], { key: " " }],
+	] as const)(
+		"is told of where something new takes the button from under %s",
+		(_, [down, up], of) => {
+			happens(button, down, of);
+			vi.advanceTimersByTime(100);
+			newVersion();
+			button.remove();
+			vi.advanceTimersByTime(900);
+			happens(document.body, up, of);
+			vi.runAllTimers();
+			expect(lost).toEqual([{ why: "new", inARow: 1 }]);
+		},
+	);
+
+	it.each([
+		["dragged away", () => happens(document.body, "pointerup", { clientX: 40 })],
+		["cancelled", () => happens(document.body, "pointercancel")],
+	])("isn't told of where it was %s", (_, end) => {
+		happens(button, "pointerdown");
+		newVersion();
+		button.remove();
+		end();
+		vi.runAllTimers();
+		expect(lost).toEqual([]);
+	});
+
+	it("isn't told of on a button that answers nothing, nor where nothing new has come", () => {
+		button.removeAttribute(ANSWERS);
+		happens(button, "pointerdown");
+		newVersion();
+		button.remove();
+		happens(document.body, "pointerup");
+		vi.runAllTimers();
+
+		document.body.append(button);
+		button.setAttribute(ANSWERS, "");
+		vi.advanceTimersByTime(1000);
+		happens(button, "pointerdown");
+		button.remove();
+		happens(document.body, "pointerup");
+		vi.runAllTimers();
+		expect(lost).toEqual([]);
+	});
+});
+
+describe("what waits for the pointer to come up", () => {
+	it("goes at once where none is down, and as soon as one is up", () => {
+		const unfollow = presses.follow();
+		const then = vi.fn<() => void>();
+		presses.onceUp(then);
+		expect(then).toHaveBeenCalledTimes(1);
+
+		happens(document.body, "pointerdown");
+		presses.onceUp(then);
+		vi.advanceTimersByTime(2000);
+		expect(then).toHaveBeenCalledTimes(1);
+		happens(document.body, "pointerup");
+		vi.runAllTimers();
+		expect(then).toHaveBeenCalledTimes(2);
+		unfollow();
 	});
 });

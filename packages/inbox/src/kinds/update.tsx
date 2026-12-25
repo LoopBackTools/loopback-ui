@@ -488,6 +488,7 @@ function Yours({
 					key="cancel"
 					ref={cancelRef}
 					tone="secondary"
+					answers={false}
 					disabled={busy}
 					onClick={() => step(false)}
 				>

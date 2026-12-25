@@ -3,7 +3,7 @@ import { initialInbox } from "@loopbacktools/client";
 import type { ApiError, Ask, AskRef, GroupList, InboxState, Update } from "@loopbacktools/client";
 import { Effect, Option } from "effect";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { createContext, use, useEffect, useLayoutEffect } from "react";
+import { createContext, use, useLayoutEffect } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
@@ -393,8 +393,9 @@ export const RootContext = createContext<RefObject<HTMLElement | null> | null>(n
  */
 export const useInboxKeys = (onKey: (event: KeyboardEvent) => void) => {
 	const root = use(RootContext);
-	// No dependency list: it runs after every render, to listen with its onKey.
-	useEffect(() => {
+	// No dependency list: it runs after every render, to listen with its onKey. Before the browser does
+	// anything else, or a key pressed as the next ask opens goes to the one it has just answered.
+	useLayoutEffect(() => {
 		const listener = (event: KeyboardEvent) => {
 			const target = event.target;
 			const onPage = target === document.body || target === document.documentElement;

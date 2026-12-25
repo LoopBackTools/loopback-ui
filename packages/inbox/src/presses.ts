@@ -1,3 +1,5 @@
+import { onceDrawn, timeOf } from "./glass.ts";
+
 /** How long what moved takes no press, and no answer goes after something new, in milliseconds. */
 export const MOVED_MS = 700;
 
@@ -13,6 +15,32 @@ export interface Held {
 	readonly inARow: number;
 }
 
+/**
+ * How long after a pointer has let go its click may still come, in milliseconds: a finger's comes once
+ * the browser has made a tap of it.
+ */
+const CLICK_MS = 100;
+
+/** What a button carries that answers an ask, or may. */
+export const ANSWERS = "data-answers";
+
+/** How far a pointer may slip between going down and letting go and still press what it is on, in pixels. */
+const SLIP = 10;
+
+/** A press that has begun: when, where, and on which button that answers. */
+interface Begun {
+	readonly at: number;
+	readonly x: number;
+	readonly y: number;
+	readonly on: Element | null;
+}
+
+const answerAt = ({ target }: Event): Element | null =>
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	target instanceof Element ? target.closest(`[${ANSWERS}]:enabled:not([aria-busy=true])`) : null;
+
+type Hear = (held: Held) => void;
+
 /** The presses of whoever is on the page, and what has come under their finger that they hadn't asked for. */
 export interface Presses {
 	readonly arrived: (what: News) => void;
@@ -22,25 +50,100 @@ export interface Presses {
 	readonly moved: () => void;
 	/**
 	 * An answer is pressed, by a pointer or a key: why it doesn't go, or `null` where it does. It is held
-	 * within `MOVED_MS` of something new, and from then on so is each that follows another by less than
-	 * that: a run of presses begun on what stood there never answers what stands there now. After one
-	 * short pause the next one goes. `isTheirWords` is whether they wrote it, or picked it.
+	 * where the press began within `MOVED_MS` of something new, or before it, and from then on so is each
+	 * that follows another by less than that: a run of presses begun on what stood there never answers
+	 * what stands there now. After one short pause the next one goes. `isTheirWords` is whether they
+	 * wrote it, or picked it.
 	 */
 	readonly answers: (isTheirWords: boolean) => Held | null;
+	/** Calls `then` once no pointer is down: at once, or as the press going on now has come to its end. */
+	readonly onceUp: (then: () => void) => void;
+	/**
+	 * Hears of a press that was held, to say so on screen: one of a dock's own (`tell`), and one on a button
+	 * that answers which something new took from under it, so that no click came.
+	 */
+	readonly onHeld: (hear: Hear) => () => void;
+	/**
+	 * Says that a press was held where `own` does, the dock's that heard it. If that has gone, as an answered
+	 * ask's keys are heard for a moment longer than it is seen, the one on screen now says it.
+	 */
+	readonly tell: (held: Held, own: Hear | null) => void;
+	/**
+	 * Follows when each press on the page begins, until what it answers is called. A slow press is meant
+	 * for what stood there as it began, however long it is held.
+	 */
+	readonly follow: () => () => void;
 }
 
 export const newPresses = (): Presses => {
 	const cameAt = { ask: Number.NEGATIVE_INFINITY, word: Number.NEGATIVE_INFINITY };
 	// What has come since an answer last went.
 	const news = new Set<News>();
+	// What calls off waiting for the last of each to be drawn.
+	const undrawn = { ask: () => {}, word: () => {} };
 	let pressedAt = Number.NEGATIVE_INFINITY;
 	let inARow = 0;
 	let isMoved = false;
+	// When the pointer that is down went down, and the key; and when the press of the click going on now began.
+	let pointer: Begun | null = null;
+	let key: Begun | null = null;
+	// The press that is being handled now: when it began, and when it pressed.
+	let going: { readonly beganAt: number; readonly at: number } | null = null;
+	const hearing = new Set<Hear>();
+	// Who waits for the pointer to come up (`onceUp`).
+	const waiting = new Set<() => void>();
 	let shown: { readonly ask: string; readonly changedAt: string } | undefined;
 
+	/** Something new is written into the page. It counts from when it is drawn: until then nobody has seen it. */
 	const arrived = (what: News) => {
-		cameAt[what] = performance.now();
+		// Until it is drawn nobody has seen it.
+		cameAt[what] = Number.POSITIVE_INFINITY;
 		news.add(what);
+		undrawn[what]();
+
+		undrawn[what] = onceDrawn(() => {
+			cameAt[what] = performance.now();
+		});
+	};
+
+	/** `event` presses now, in a press that began at `beganAt`: what it calls hears of both (`answers`). */
+	const presses = (event: Event, beganAt: number | undefined) => {
+		const at = timeOf(event);
+		going = { beganAt: beganAt ?? at, at };
+
+		setTimeout(() => {
+			going = null;
+		}, 0);
+	};
+
+	const hold = (why: Held["why"]): Held => {
+		inARow += 1;
+
+		return { why, inARow };
+	};
+
+	const isUp = () => {
+		pointer = null;
+
+		for (const then of waiting) {
+			then();
+		}
+
+		waiting.clear();
+	};
+
+	/** Whether something new has come since `begun` and taken its button away, so that no click comes. */
+	const isLost = ({ at, on }: Begun): boolean =>
+		on !== null && !on.isConnected && Math.max(cameAt.ask, cameAt.word) > at;
+
+	const tell = (held: Held, own: Hear | null) => {
+		const hear = own !== null && hearing.has(own) ? own : [...hearing].at(-1);
+		hear?.(held);
+	};
+
+	const lose = () => {
+		pressedAt = performance.now();
+		tell(hold("new"), null);
 	};
 
 	return {
@@ -63,13 +166,14 @@ export const newPresses = (): Presses => {
 		},
 		answers: (isTheirWords) => {
 			const now = performance.now();
-			const isRun = now - pressedAt < MOVED_MS;
+			const { beganAt, at } = going ?? { beganAt: now, at: now };
+			const isRun = beganAt - pressedAt < MOVED_MS;
 
 			const isNew = (isTheirWords ? (["ask"] as const) : (["ask", "word"] as const)).some(
-				(what) => now - cameAt[what] < MOVED_MS || (isRun && news.has(what)),
+				(what) => beganAt - cameAt[what] < MOVED_MS || (isRun && news.has(what)),
 			);
 
-			pressedAt = now;
+			pressedAt = at;
 
 			if (isMoved) {
 				// Whatever moved it, the run that began there is held like any other.
@@ -81,9 +185,109 @@ export const newPresses = (): Presses => {
 				return null;
 			}
 
-			inARow += 1;
+			return hold(isNew ? "new" : "moved");
+		},
+		onceUp: (then) => {
+			if (pointer === null) {
+				then();
+			} else {
+				waiting.add(then);
+			}
+		},
+		onHeld: (hear) => {
+			hearing.add(hear);
 
-			return { why: isNew ? "new" : "moved", inARow };
+			return () => hearing.delete(hear);
+		},
+		tell,
+		follow: () => {
+			const following = new AbortController();
+			// Heard before anything on the page hears it.
+			const first = { capture: true, signal: following.signal };
+
+			window.addEventListener(
+				"pointerdown",
+				(event) => {
+					const { clientX: x, clientY: y } = event;
+					pointer = { at: timeOf(event), x, y, on: answerAt(event) };
+				},
+				first,
+			);
+
+			window.addEventListener(
+				"pointerup",
+				({ clientX, clientY }) => {
+					const begun = pointer;
+
+					setTimeout(() => {
+						// Its click has come, or another has gone down since.
+						if (begun === null || pointer !== begun) {
+							return;
+						}
+
+						isUp();
+
+						if (Math.hypot(clientX - begun.x, clientY - begun.y) <= SLIP && isLost(begun)) {
+							lose();
+						}
+					}, CLICK_MS);
+				},
+				first,
+			);
+
+			window.addEventListener("pointercancel", isUp, first);
+
+			window.addEventListener(
+				"keydown",
+				(event) => {
+					if (!event.repeat) {
+						// Space alone presses as it is let go: any other key has pressed by now.
+						const on = event.key === " " ? answerAt(event) : null;
+						key = { at: timeOf(event), x: 0, y: 0, on };
+						presses(event, undefined);
+					}
+				},
+				first,
+			);
+
+			window.addEventListener(
+				"keyup",
+				() => {
+					const begun = key;
+
+					// Its click comes with it.
+					setTimeout(() => {
+						if (begun === null || key !== begun) {
+							return;
+						}
+
+						key = null;
+
+						if (isLost(begun)) {
+							lose();
+						}
+					}, 0);
+				},
+				first,
+			);
+
+			window.addEventListener(
+				"click",
+				(event) => {
+					const begun = event.detail === 0 ? key : pointer;
+					// One without a press before it, as a screen reader's, begins as it comes.
+					presses(event, begun?.at);
+
+					setTimeout(() => {
+						if (begun !== null && begun === pointer) {
+							isUp();
+						}
+					}, 0);
+				},
+				first,
+			);
+
+			return () => following.abort();
 		},
 	};
 };

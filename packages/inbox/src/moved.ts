@@ -65,7 +65,7 @@ export const standing = (): (() => ReadonlyArray<Moved>) => {
 };
 
 /**
- * Takes no press on `moved` for `MOVED_MS`: the next one counts. A press without a pointer, as by a key
+ * Takes no press on `moved` that began within `MOVED_MS` of now, or before: the next one counts. A press without a pointer, as by a key
  * or a screen reader, goes to what has the focus wherever that stands, and counts. In the dock, where an
  * answer may be on its way, the press goes on and `presses` hears of it: the answer is held as it is
  * sent, and the dock says so. Of anything else, a fold or a link, nothing is said.
@@ -98,7 +98,15 @@ export const holdOff = (moved: ReadonlyArray<Moved>, presses?: Presses): void =>
 		{ capture: true, signal: listening.signal },
 	);
 
-	setTimeout(() => listening.abort(), MOVED_MS);
+	const stop = () => listening.abort();
+
+	setTimeout(() => {
+		if (presses === undefined) {
+			stop();
+		} else {
+			presses.onceUp(stop);
+		}
+	}, MOVED_MS);
 };
 
 /**

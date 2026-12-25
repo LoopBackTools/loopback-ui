@@ -2,7 +2,15 @@ import { ApiError, hasWords } from "@loopbacktools/client";
 import type { CODES, Reply, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Equal, Exit } from "effect";
 import type { Types } from "effect";
-import { createContext, use, useState, useSyncExternalStore } from "react";
+import {
+	createContext,
+	use,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { isPermission, wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, WalledContext } from "./context.tsx";
@@ -447,13 +455,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		return asked === "yes";
 	};
 
-	const may = (reply: ReplyBody): boolean => {
-		const held = presses?.answers(isTheirWords(ask, reply)) ?? null;
-
-		if (held === null) {
-			return isSeen(reply);
-		}
-
+	/** Says that a press was held, and why. */
+	const sayHeld = (held: PressHeld) => {
 		const why = held.inARow < TOO_FAST ? HELD[held.why] : WAIT;
 
 		// Read out once, however often it's pressed.
@@ -464,6 +467,27 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 				...(about !== undefined && { about }),
 			});
 		}
+	};
+
+	const hearHeld = useEffectEvent(sayHeld);
+	const hears = useRef<((held: PressHeld) => void) | null>(null);
+
+	// As the dock comes and goes, and not a moment later: a press may come between.
+	useLayoutEffect(() => {
+		const hear = (held: PressHeld) => hearHeld(held);
+		hears.current = hear;
+
+		return presses?.onHeld(hear);
+	}, [presses]);
+
+	const may = (reply: ReplyBody): boolean => {
+		const held = presses?.answers(isTheirWords(ask, reply)) ?? null;
+
+		if (held === null) {
+			return isSeen(reply);
+		}
+
+		presses?.tell(held, hears.current);
 
 		return false;
 	};

@@ -117,6 +117,11 @@
   room. Leaving a diagram's editor puts the focus back where it came from.
 - On a phone at a large text size, a plan's Rendered and Raw switch goes under the file's name and no
   longer covers it.
+- **An answer pressed for what stood there before isn't sent.** Two quick clicks on Approve, or ⌘↵ twice,
+  approved the ask that opened next as well. Within 0.7 seconds of another ask or a new version coming into
+  sight nothing is sent, and the dock says "Not sent yet. Something new came in. Press again to send." After
+  a word in the thread that goes for a yes or a no, not for what somebody has written. A press counts from
+  when it began, so one held down for longer is still for what stood there then.
 - As the agent sends a new version, the focus stays where it was: on the same line, comment or button, or in
   the reply with the caret between the same letters. It fell to the top of the page before. From Approve, or
   any other button that answers, it goes to the dock around it, where Enter sends nothing and Tab leads to
