@@ -327,10 +327,18 @@ export function Inbox({
 		readonly opened: string | null;
 	} | null>(null);
 
-	// The ask the person had open as they went into search beside it, by its key. A window that becomes a
-	// phone's then keeps to the search, where they are, until they open an ask or go into the one on screen.
-	const [soughtBeside, setSoughtBeside] = useState<string | null>(null);
-	const isSought = search !== null && picked !== null && soughtBeside === askKey(picked);
+	// Whether the person is in search. A window that becomes a phone's then keeps to it, whatever stands
+	// beside it: an ask, or a page of the host's, until they open another or go into the one on screen.
+	const [seeking, setSeeking] = useState(false);
+	const [soughtBeside, setSoughtBeside] = useState(openedKey);
+
+	// Another ask opened some other way, as by the browser's own way back, shows as well.
+	if (soughtBeside !== openedKey) {
+		setSoughtBeside(openedKey);
+		setSeeking(false);
+	}
+
+	const isSought = search !== null && seeking;
 
 	// The list marks the ask on screen, by its key: on a phone, only one the person opened.
 	const markedAsk = wide ? focused : drawn ? opened : null;
@@ -586,7 +594,7 @@ export function Inbox({
 
 	/** The host's own move to another ask, or to the list, which lets go of the one that opened by itself. */
 	const select = (ask: AskRef | null) => {
-		setSoughtBeside(null);
+		setSeeking(false);
 
 		if (ask === null) {
 			setShownByItself(null);
@@ -596,14 +604,10 @@ export function Inbox({
 	};
 
 	/** The person is in the list's place: in search, if that has it. */
-	const seek = () => {
-		if (search !== null && picked !== null) {
-			setSoughtBeside(askKey(picked));
-		}
-	};
+	const seek = () => setSeeking(search !== null);
 
 	const enter = () => {
-		setSoughtBeside(null);
+		setSeeking(false);
 
 		if (held !== null && !isEntered) {
 			setShownByItself({ client, ask: held, entered: true });

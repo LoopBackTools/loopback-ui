@@ -529,3 +529,30 @@ describe.each([
 		expect(await tab().evaluate(HELD, Schema.Boolean)).toBe(comes);
 	});
 });
+
+describe("a search zoomed in and out", () => {
+	it.each([
+		["an ask that opened by itself and was gone into", "/w/playground", "Your answer"],
+		["a workspace's settings", "/w/playground/settings", undefined],
+		["the account", "/account", undefined],
+	])("beside %s keeps its field", { timeout: 90_000 }, async (_, path, before) => {
+		await size(1280, 800);
+		await open(path);
+
+		if (before !== undefined) {
+			await until(`fieldNamed(${JSON.stringify(before)})`);
+			await tab().evaluate(`(fieldNamed(${JSON.stringify(before)}).focus(), true)`, Schema.Boolean);
+		}
+
+		await pressed("Search");
+		await tab().evaluate("(window.field = document.activeElement, true)", Schema.Boolean);
+		await tab().send("Input.insertText", { text: WORDS }, Schema.Unknown);
+		const written = await tab().evaluate("look()", Look);
+		expect(written.words).toBe(WORDS);
+
+		for (const [step, width, height] of ZOOMED) {
+			await size(width, height);
+			expect({ step, ...(await tab().evaluate("look()", Look)) }).toEqual({ step, ...written });
+		}
+	});
+});
