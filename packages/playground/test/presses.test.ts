@@ -600,6 +600,48 @@ describe("a choice that is sent at once, held down for more than a second", () =
 	);
 });
 
+describe("a choice's number kept down", () => {
+	it("is one press: held, it isn't sent as the key repeats", { timeout: 120_000 }, async () => {
+		const one = { key: "1", code: "Digit1", windowsVirtualKeyCode: 49 };
+
+		const down = (autoRepeat: boolean) =>
+			tab().send(
+				"Input.dispatchKeyEvent",
+				{ type: "keyDown", ...one, text: "1", autoRepeat },
+				Schema.Unknown,
+			);
+
+		const up = () =>
+			tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...one }, Schema.Unknown);
+
+		await opened("q-postgres", 1280, 800);
+		await read();
+		await tab().evaluate("clock.hold()", Schema.Boolean);
+		await newWord("q-postgres", AGENT);
+		await pause(700);
+		await later(620);
+		await down(false);
+		await pause(100);
+
+		// As with Enter: a long wait before the key repeats, and then a few of them.
+		for (const wait of [2000, 750, 750]) {
+			await later(wait);
+			await down(true);
+			await pause(100);
+		}
+
+		expect(await heldOf("q-postgres")).toBe("waits");
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+
+		await up();
+		await later(1000);
+		await down(false);
+		await up();
+		await pause(200);
+		expect(await heldOf("q-postgres")).toBe("answered, version 1");
+	});
+});
+
 /** Keeps the page from anything else for `ms`, once `what` is written into it: the glass still shows what was there. */
 const busyOnce = (what: string, ms: number) =>
 	tab().evaluate(

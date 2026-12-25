@@ -1,5 +1,5 @@
 import type { Ask, Choice, Question, QuestionAsk, Reply } from "@loopbacktools/client";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Types } from "effect";
@@ -229,6 +229,26 @@ describe("several questions", () => {
 		await user.keyboard("1");
 		expect(within(question(2)).getByText("Frankfurt")).toBeVisible();
 		expect(sent).toHaveLength(0);
+	});
+
+	it("picks one choice by a number held down, however often it repeats", () => {
+		show(several);
+		fireEvent.keyDown(document.body, { key: "1" });
+
+		for (let repeats = 0; repeats < 3; repeats += 1) {
+			fireEvent.keyDown(document.body, { key: "1", repeat: true });
+		}
+
+		expect(within(question(1)).getByText("Neon, on the Scale plan")).toBeVisible();
+		expect(within(question(1)).getByRole("button", { name: "Change" })).toBeVisible();
+		expect(within(question(2)).queryByRole("button", { name: "Change" })).toBeNull();
+		expect(choice("Frankfurt")).toHaveAttribute("aria-pressed", "false");
+		expect(sent).toHaveLength(0);
+
+		// Let go and pressed again, it's for the question that is open now.
+		fireEvent.keyUp(document.body, { key: "1" });
+		fireEvent.keyDown(document.body, { key: "1" });
+		expect(within(question(2)).getByRole("button", { name: "Change" })).toBeVisible();
 	});
 
 	it("picks by number only where the choices are numbered: not where they are ticked, nor on a phone", async () => {

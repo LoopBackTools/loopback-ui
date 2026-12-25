@@ -1115,7 +1115,11 @@ function Answering({
 		}
 
 		event.preventDefault();
-		pick(index, option.label);
+
+		// A key held down is one press: as it repeats it picks nothing, here or in the question that opened.
+		if (!event.repeat) {
+			pick(index, option.label);
+		}
 	});
 	useSendKey(
 		decide
