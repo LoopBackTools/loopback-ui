@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { InboxProvider, NavigationContext } from "../src/context.tsx";
 import type { InboxNavigation, SignInAgain } from "../src/context.tsx";
+import { onceDrawn } from "../src/glass.ts";
 import { MOVED_MS } from "../src/presses.ts";
 import { fakeRooms } from "./fake-room.ts";
 
@@ -76,10 +77,13 @@ export const stayPut: InboxNavigation = {
 	hrefFor: (ask) => `/asks/${ask.id}`,
 };
 
-/** Waits until an answer pressed goes again, after something new has come in (`Presses`). */
+/**
+ * Waits until an answer pressed goes again, after something new has come in (`Presses`): counted, as there,
+ * from when that is drawn, which on a busy machine takes longer than any few milliseconds to spare.
+ */
 export const untilItCounts = () =>
 	new Promise<void>((resolve) => {
-		setTimeout(resolve, MOVED_MS + 50);
+		onceDrawn(() => setTimeout(resolve, MOVED_MS + 50));
 	});
 
 /** Who reads the asks most tests show: person-1, their owner, as `stamped` stamps them for. */
