@@ -72,6 +72,51 @@ export interface Placing {
 	readonly at: number;
 }
 
+/** The id Mermaid gives a task whose line has none: its number among those, from the first down. */
+const NUMBERED = /^task\d+$/;
+
+/** The numbered tasks of a chart, by name. */
+const byName = (tasks: ReadonlyArray<GanttTask>): ReadonlyMap<string, ReadonlyArray<GanttTask>> => {
+	const named = new Map<string, Array<GanttTask>>();
+
+	for (const task of tasks) {
+		named.set(task.name, [...(named.get(task.name) ?? []), task]);
+	}
+
+	return named;
+};
+
+/**
+ * Each task of the chart `was`, by its id there, on the chart as it is `now`. A number goes to another
+ * task as one before it goes or moves, so a numbered task is the one of its name, where that name is its
+ * alone on both; else the one of its number, while every other task has kept its own. One that can't be
+ * told is left out, as is one that has gone.
+ */
+export const tasksIn = (was: GanttModel, now: GanttModel): ReadonlyMap<string, GanttTask> => {
+	const before = was.sections.flatMap((section) => section.tasks);
+	const after = now.sections.flatMap((section) => section.tasks);
+	const here = new Map(after.map((task) => [task.id, task]));
+	const there = new Map(before.map((task) => [task.id, task]));
+	const namedBefore = byName(before.filter((task) => NUMBERED.test(task.id)));
+	const namedAfter = byName(after.filter((task) => NUMBERED.test(task.id)));
+
+	const changed = [...new Set([...there.keys(), ...here.keys()])].filter(
+		(id) => NUMBERED.test(id) && there.get(id)?.name !== here.get(id)?.name,
+	);
+
+	return new Map(
+		before.flatMap((task): ReadonlyArray<readonly [string, GanttTask]> => {
+			const numbered = NUMBERED.test(task.id);
+			const named = namedAfter.get(task.name) ?? [];
+			const alone = namedBefore.get(task.name)?.length === 1 && named.length === 1;
+			const kept = !numbered || changed.every((id) => id === task.id);
+			const found = numbered && alone ? named[0] : kept ? here.get(task.id) : undefined;
+
+			return found === undefined ? [] : [[task.id, found]];
+		}),
+	);
+};
+
 /** Where a task is: its section, and its place there. */
 const placeOf = (model: GanttModel, id: string): Placing | undefined => {
 	for (const [section, each] of model.sections.entries()) {

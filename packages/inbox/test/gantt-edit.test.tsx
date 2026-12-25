@@ -621,3 +621,116 @@ describe("the keys on a task", () => {
 		await waitFor(() => expect(working.source()).toBe(PLAIN), PARSED);
 	}, 30_000);
 });
+
+/** Three tasks with no id in the source: Mermaid numbers them in order, `task1` first. */
+const NUMBERED = [
+	"gantt",
+	"  dateFormat YYYY-MM-DD",
+	"  section Server",
+	"  Contract :2026-12-01, 2d",
+	"  Server text :2026-12-03, 2d",
+	"  Release :2026-12-05, 2d",
+].join("\n");
+
+const [CONTRACT = "", SERVER_TEXT = "", RELEASE = ""] = NUMBERED.split("\n")
+	.slice(3)
+	.map((line) => line.trim());
+
+/** The tasks of a source of one section, a line each. */
+const tasksOf = (working: WorkingDocument): ReadonlyArray<string> =>
+	working
+		.source()
+		.split("\n")
+		.slice(3)
+		.map((line) => line.trim());
+
+const UP = { key: "ArrowUp", altKey: true };
+
+describe("tasks with no id, which Mermaid numbers anew as one goes or moves", () => {
+	it("moves the same row twice, one key right after the other", async () => {
+		const working = await opened(NUMBERED);
+		const release = row("Release");
+		fireEvent.keyDown(release, UP);
+		fireEvent.keyDown(release, UP);
+
+		await waitFor(() => expect(tasksOf(working)).toEqual([RELEASE, CONTRACT, SERVER_TEXT]), PARSED);
+	}, 30_000);
+
+	it("keeps the focus and the selection on the row that moved, for the next key", async () => {
+		const user = userEvent.setup();
+		const working = await opened(NUMBERED);
+		row("Release").focus();
+		await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+		await waitFor(() => expect(row("Release").dataset["task"]).toBe("task2"), PARSED);
+		expect(row("Release")).toHaveFocus();
+		expect(within(row("Release")).getByRole("toolbar", { name: "Task" })).toBeInTheDocument();
+
+		await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+		await waitFor(() => expect(row("Release").dataset["task"]).toBe("task1"), PARSED);
+		expect(tasksOf(working)).toEqual([RELEASE, CONTRACT, SERVER_TEXT]);
+		expect(row("Release")).toHaveFocus();
+
+		await user.keyboard("{Delete}");
+		await waitFor(() => expect(tasksOf(working)).toEqual([CONTRACT, SERVER_TEXT]), PARSED);
+	}, 30_000);
+
+	it("deletes two, one right after the other, and moves the one after a deleted one", async () => {
+		const working = await opened(NUMBERED);
+		const next = row("Server text");
+		fireEvent.keyDown(row("Contract"), { key: "Delete" });
+		fireEvent.keyDown(next, { key: "Delete" });
+		await waitFor(() => expect(tasksOf(working)).toEqual([RELEASE]), PARSED);
+
+		cleanup();
+		const again = await opened(NUMBERED);
+		const after = row("Server text");
+		fireEvent.keyDown(row("Contract"), { key: "Delete" });
+		fireEvent.keyDown(after, { key: "ArrowRight" });
+		await waitFor(
+			() => expect(tasksOf(again)).toEqual(["Server text :2026-12-04, 2d", RELEASE]),
+			PARSED,
+		);
+	}, 60_000);
+
+	it("changes nothing for a second key on a task that went, and says to try again", async () => {
+		const working = await opened(NUMBERED);
+		const contract = row("Contract");
+		fireEvent.keyDown(contract, { key: "Delete" });
+		fireEvent.keyDown(contract, { key: "Delete" });
+
+		await waitFor(
+			() => expect(said()).toHaveTextContent("The diagram kept changing: try that again."),
+			PARSED,
+		);
+		expect(tasksOf(working)).toEqual([SERVER_TEXT, RELEASE]);
+	}, 30_000);
+
+	it("edits the task with an id, not the one of its name that has none", async () => {
+		const working = await opened(
+			NUMBERED.replace(CONTRACT, "Review :first, 2026-12-01, 2d").replace("Release", "Review"),
+		);
+
+		fireEvent.keyDown(part(document.body, '[data-task="first"]'), { key: "Delete" });
+
+		await waitFor(
+			() => expect(tasksOf(working)).toEqual([SERVER_TEXT, "Review :2026-12-05, 2d"]),
+			PARSED,
+		);
+	}, 30_000);
+
+	it("moves the bar taken hold of before the chart was drawn anew", async () => {
+		const working = await opened(NUMBERED);
+		const pressed = { clientX: 300, clientY: 300, pointerId: 1, button: 0, isPrimary: true };
+		const bar = barOf("Release");
+		fireEvent.keyDown(row("Release"), UP);
+		fireEvent.pointerDown(bar, pressed);
+		fireEvent.pointerMove(bar, { ...pressed, clientX: 348 });
+		await waitFor(() => expect(row("Release").dataset["task"]).toBe("task2"), PARSED);
+		fireEvent.pointerUp(bar, { ...pressed, clientX: 348 });
+
+		await waitFor(
+			() => expect(tasksOf(working)).toEqual([CONTRACT, "Release :2026-12-06, 2d", SERVER_TEXT]),
+			PARSED,
+		);
+	}, 30_000);
+});

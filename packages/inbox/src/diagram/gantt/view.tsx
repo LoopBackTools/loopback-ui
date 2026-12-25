@@ -37,6 +37,7 @@ import {
 	movable,
 	rowMoved,
 	startMoved,
+	tasksIn,
 } from "./keys.ts";
 import type { Placing } from "./keys.ts";
 import {
@@ -279,10 +280,11 @@ const edgesOf = (task: GanttTask, changed: string | undefined, chosen: boolean):
 		.join(", ");
 };
 
-/** A drag under way: a bar's body or end, a row by its grip, or the chart panned. */
+/** A drag under way: a bar's body or end, a row by its grip, on the chart it began on, or the chart panned. */
 type Dragging =
 	| {
 			readonly kind: "start" | "end";
+			readonly on: GanttModel;
 			readonly id: string;
 			readonly x: number;
 			readonly moved: boolean;
@@ -290,6 +292,7 @@ type Dragging =
 	  }
 	| {
 			readonly kind: "row";
+			readonly on: GanttModel;
 			readonly id: string;
 			readonly line: number;
 			readonly y: number;
@@ -304,9 +307,14 @@ type Dragging =
 			readonly top: number;
 	  };
 
-/** A name being edited in place: a task's, or a section's. */
+/** A name being edited in place: a task's, on the chart it was opened on, or a section's. */
 type Naming =
-	| { readonly kind: "task"; readonly id: string; readonly name: string }
+	| {
+			readonly kind: "task";
+			readonly on: GanttModel;
+			readonly id: string;
+			readonly name: string;
+	  }
 	| { readonly kind: "section"; readonly section: number; readonly name: string };
 
 /** An edit made on the chart as it is: the edit, or why there is none, which the person is told; or nothing. */
@@ -463,8 +471,9 @@ export function GanttView({
 	const scroller = useRef<HTMLDivElement>(null);
 	const queue = useRef<Promise<unknown>>(Promise.resolve());
 	const laidNow = useRef(laid);
-	// The task to focus, and the task to name, once the chart is read again.
-	const focusing = useRef<string | null>(null);
+	const laidBefore = useRef(laid);
+	// The task to focus, by its id on the chart it was on, and the task to name, once the chart is read again.
+	const focusing = useRef<{ readonly on: GanttModel; readonly id: string } | null>(null);
 	const toName = useRef<string | null>(null);
 	const fitted = useRef(false);
 	const chartId = useId();
@@ -686,6 +695,43 @@ export function GanttView({
 		[working, say],
 	);
 
+	// What was selected and focused on the chart drawn before stays so on this one, where Mermaid numbers
+	// its task anew: else the next key would go to the task that has its number now.
+	useLayoutEffect(() => {
+		const was = laidBefore.current;
+		laidBefore.current = laid;
+
+		if (was === undefined || laid === undefined || was === laid) {
+			return;
+		}
+
+		const now = tasksIn(was.model, laid.model);
+		const moved = (id: string) => now.get(id)?.id !== id;
+
+		if (selected.some((each) => each.kind === "task" && moved(each.id))) {
+			onSelect(
+				selected.flatMap((each): ReadonlyArray<Part> => {
+					const task = each.kind === "task" ? now.get(each.id) : undefined;
+
+					return each.kind !== "task"
+						? [each]
+						: task === undefined
+							? []
+							: [{ ...each, id: task.id }];
+				}),
+			);
+		}
+
+		const focused =
+			scroller.current?.querySelector<HTMLElement>("[data-task]:focus")?.dataset["task"];
+
+		const follows = focused === undefined ? undefined : now.get(focused);
+
+		if (follows !== undefined && follows.id !== focused) {
+			rowIn(scroller.current, follows.id)?.focus();
+		}
+	}, [laid, selected, onSelect]);
+
 	// A task added, or moved by a key, is named or focused once the chart is read again.
 	useLayoutEffect(() => {
 		if (laid === undefined) {
@@ -699,20 +745,18 @@ export function GanttView({
 		if (added !== undefined) {
 			toName.current = null;
 			onSelect([{ kind: "task", id: added.id }]);
-			setNaming({ kind: "task", id: added.id, name: added.name });
+			setNaming({ kind: "task", on: laid.model, id: added.id, name: added.name });
 		}
 
 		const focus = focusing.current;
+		const focused = focus === null ? undefined : tasksIn(focus.on, laid.model).get(focus.id);
+		const row = focused === undefined ? undefined : rowIn(scroller.current, focused.id);
 
-		if (focus !== null) {
-			const row = rowIn(scroller.current, focus);
+		if (row !== undefined) {
+			focusing.current = null;
 
-			if (row !== undefined && tasks.some((task) => task.id === focus)) {
-				focusing.current = null;
-
-				if (document.activeElement !== row) {
-					row.focus();
-				}
+			if (document.activeElement !== row) {
+				row.focus();
 			}
 		}
 	}, [laid, onSelect]);
@@ -768,11 +812,21 @@ export function GanttView({
 	// Edits.
 	// ---------------------------------------------------------------------------------------------
 
-	const moveStart = (id: string, by: number) =>
+	/** An edit of the task `id` of the chart `on`, on the chart as it is by now; none where it can't be told. */
+	const commitTask = (
+		on: GanttModel,
+		id: string,
+		make: (now: GanttModel, task: GanttTask) => Made,
+	) =>
 		commit((now) => {
-			const task = now.sections.flatMap((section) => section.tasks).find((each) => each.id === id);
+			const task = tasksIn(on, now).get(id);
 
-			if (task === undefined || by === 0) {
+			return task === undefined ? { kind: "say", words: MOVING } : make(now, task);
+		});
+
+	const moveStart = (on: GanttModel, id: string, by: number) =>
+		commitTask(on, id, (now, task) => {
+			if (by === 0) {
 				return null;
 			}
 
@@ -782,14 +836,14 @@ export function GanttView({
 				return words === undefined ? null : { kind: "say", words };
 			}
 
-			return { kind: "move-start", model: now, id, start: startMoved(task, by, axis.unit) };
+			const start = startMoved(task, by, axis.unit);
+
+			return { kind: "move-start", model: now, id: task.id, start };
 		});
 
-	const moveEnd = (id: string, by: number, how: "dropped" | "stepped") =>
-		commit((now) => {
-			const task = now.sections.flatMap((section) => section.tasks).find((each) => each.id === id);
-
-			if (task === undefined || by === 0 || task.tags.includes("milestone")) {
+	const moveEnd = (on: GanttModel, id: string, by: number, how: "dropped" | "stepped") =>
+		commitTask(on, id, (now, task) => {
+			if (by === 0 || task.tags.includes("milestone")) {
 				return null;
 			}
 
@@ -798,30 +852,47 @@ export function GanttView({
 					? endDropped(now, task, by, axis.unit)
 					: endStepped(now, task, by, axis.unit);
 
-			return timeOf(end) === timeOf(task.end) ? null : { kind: "move-end", model: now, id, end };
+			return timeOf(end) === timeOf(task.end)
+				? null
+				: { kind: "move-end", model: now, id: task.id, end };
 		});
 
-	const moveRow = (id: string, place: (now: GanttModel) => Placing | null) =>
-		commit((now) => {
-			const to = place(now);
+	const moveRow = (
+		on: GanttModel,
+		id: string,
+		place: (now: GanttModel, id: string) => Placing | null,
+	) =>
+		commitTask(on, id, (now, task) => {
+			const to = place(now, task.id);
 
-			return to === null ? null : { kind: "move-task", model: now, id, ...to };
+			return to === null ? null : { kind: "move-task", model: now, id: task.id, ...to };
 		});
 
 	const rename = (naming: Naming, name: string) =>
-		commit((now) =>
-			naming.kind === "task"
-				? { kind: "rename-task", model: now, id: naming.id, name }
-				: { kind: "rename-section", model: now, section: naming.section, name },
-		);
+		naming.kind === "task"
+			? commitTask(naming.on, naming.id, (now, task) => ({
+					kind: "rename-task",
+					model: now,
+					id: task.id,
+					name,
+				}))
+			: commit((now) => ({ kind: "rename-section", model: now, section: naming.section, name }));
 
 	const duplicate = (id: string) => {
-		focusing.current = id;
-		void commit((now) => ({ kind: "duplicate-task", model: now, id }));
+		focusing.current = { on: model, id };
+		void commitTask(model, id, (now, task) => ({
+			kind: "duplicate-task",
+			model: now,
+			id: task.id,
+		}));
 	};
 
 	const remove = (id: string) => {
-		void commit((now) => ({ kind: "delete-task", model: now, id })).then((done) => {
+		void commitTask(model, id, (now, task) => ({
+			kind: "delete-task",
+			model: now,
+			id: task.id,
+		})).then((done) => {
 			if (done === "applied") {
 				onSelect([]);
 			}
@@ -890,7 +961,7 @@ export function GanttView({
 
 		event.stopPropagation();
 		setSettling({ drag, on: laid });
-		focusing.current = drag.kind === "row" ? drag.id : null;
+		focusing.current = drag.kind === "row" ? { on: drag.on, id: drag.id } : null;
 
 		const done = letGo(drag);
 
@@ -904,12 +975,14 @@ export function GanttView({
 	/** The edit a drag let go makes: a row moved, a bar's start or its end. */
 	const letGo = (drag: Exclude<Dragging, { readonly kind: "pan" }>) => {
 		if (drag.kind === "row") {
-			return moveRow(drag.id, (now) => dropped(now, linesOf(now, adding), drag.id, drag.to));
+			return moveRow(drag.on, drag.id, (now, id) =>
+				dropped(now, linesOf(now, adding), id, drag.to),
+			);
 		}
 
 		return drag.kind === "start"
-			? moveStart(drag.id, drag.by)
-			: moveEnd(drag.id, drag.by, "dropped");
+			? moveStart(drag.on, drag.id, drag.by)
+			: moveEnd(drag.on, drag.id, drag.by, "dropped");
 	};
 
 	const cancel = () => {
@@ -989,17 +1062,17 @@ export function GanttView({
 
 		switch (key.kind) {
 			case "edit":
-				setNaming({ kind: "task", id: task.id, name: task.name });
+				setNaming({ kind: "task", on: model, id: task.id, name: task.name });
 				break;
 			case "start":
-				void moveStart(task.id, key.by);
+				void moveStart(model, task.id, key.by);
 				break;
 			case "end":
-				void moveEnd(task.id, key.by, "stepped");
+				void moveEnd(model, task.id, key.by, "stepped");
 				break;
 			case "row":
-				focusing.current = task.id;
-				void moveRow(task.id, (now) => rowMoved(now, task.id, key.by));
+				focusing.current = { on: model, id: task.id };
+				void moveRow(model, task.id, (now, id) => rowMoved(now, id, key.by));
 				break;
 			case "delete":
 				remove(task.id);
@@ -1067,7 +1140,7 @@ export function GanttView({
 				if (name === target.name) {
 					refocus(target);
 				} else {
-					focusing.current = target.kind === "task" ? target.id : null;
+					focusing.current = target.kind === "task" ? { on: target.on, id: target.id } : null;
 					void rename(target, name);
 				}
 			}}
@@ -1103,7 +1176,7 @@ export function GanttView({
 				<ToolButton
 					key="edit"
 					name="Edit"
-					onClick={() => setNaming({ kind: "task", id: task.id, name: task.name })}
+					onClick={() => setNaming({ kind: "task", on: model, id: task.id, name: task.name })}
 				>
 					<PencilSimple size={18} />
 				</ToolButton>,
@@ -1201,7 +1274,7 @@ export function GanttView({
 				}}
 				onDoubleClick={(event) => {
 					if (editable && event.target === event.currentTarget) {
-						setNaming({ kind: "task", id: task.id, name: task.name });
+						setNaming({ kind: "task", on: model, id: task.id, name: task.name });
 					}
 				}}
 				className={`group relative flex shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] focus-visible:ring-inset ${
@@ -1227,7 +1300,7 @@ export function GanttView({
 					}}
 					onDoubleClick={() => {
 						if (editable) {
-							setNaming({ kind: "task", id: task.id, name: task.name });
+							setNaming({ kind: "task", on: model, id: task.id, name: task.name });
 						}
 					}}
 				>
@@ -1243,6 +1316,7 @@ export function GanttView({
 								choose(task.id);
 								begin(event, {
 									kind: "row",
+									on: model,
 									id: task.id,
 									line: index,
 									y: event.clientY,
@@ -1278,6 +1352,7 @@ export function GanttView({
 									choose(task.id);
 									begin(event, {
 										kind: "start",
+										on: model,
 										id: task.id,
 										x: event.clientX,
 										moved: false,
@@ -1314,6 +1389,7 @@ export function GanttView({
 								if (startDrags) {
 									begin(event, {
 										kind: "start",
+										on: model,
 										id: task.id,
 										x: event.clientX,
 										moved: false,
@@ -1345,6 +1421,7 @@ export function GanttView({
 										choose(task.id);
 										begin(event, {
 											kind: "end",
+											on: model,
 											id: task.id,
 											x: event.clientX,
 											moved: false,

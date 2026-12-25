@@ -39,6 +39,9 @@
 - A diagram with a very long label is drawn as soon as any other, the box as tall as its words need. A
   size or a place in the source that no one could have given a box is passed over: the box is as big as
   its words need, and stands where one without a place does.
+- In a gantt chart whose tasks have no ids, a key pressed just after another, a second move of a row and
+  deleting two tasks in a row change the task they were meant for. They could move or delete the one next to
+  it. Where the chart can't tell which task was meant, it changes nothing and says to try again.
 - A thread that Loopback keeps and can't show right now, as after it went back to an earlier release, is no
   longer said to be gone. The page says why it didn't load. Where the thread was open already, it stays on
   screen as it was, with what you were writing in it. The same holds for any thread that can't be loaded
