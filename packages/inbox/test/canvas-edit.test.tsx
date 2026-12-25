@@ -199,6 +199,13 @@ const onScreen = (canvas: HTMLElement, point: { readonly x: number; readonly y: 
 	return { clientX: point.x * view.zoom + view.x, clientY: point.y * view.zoom + view.y };
 };
 
+/** How the box Stripe is drawn: its place, its size, and whether it can be seen. */
+const stripeDrawn = () => {
+	const style = document.querySelector<HTMLElement>('[data-id="box:stripe"]')?.style;
+
+	return [style?.transform, style?.width, style?.height, style?.visibility];
+};
+
 /** Where React Flow draws a node, relative to its group's frame. */
 const nodeAt = (element: Element) => {
 	const found = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(element.getAttribute("style") ?? "");
@@ -828,6 +835,39 @@ describe("keys", () => {
 		press("Z", { metaKey: true, shiftKey: true });
 		await waitFor(() => expect(sourceNow()).toBe(duplicated));
 	}, 30_000);
+
+	it.each<readonly [string, (stripe: HTMLElement) => void]>([
+		["moved by a key", (stripe) => void fireEvent.keyDown(stripe, { key: "ArrowRight" })],
+		["dragged", (stripe) => dragBy(stripe, { x: 0, y: 200 })],
+		[
+			"resized",
+			(stripe) => {
+				const corner = stripe.closest(".react-flow__node")?.querySelector(".handle.bottom.right");
+				dragBy(corner ?? stripe, { x: 80, y: 60 });
+			},
+		],
+		["deleted", (stripe) => void fireEvent.keyDown(stripe, { key: "Delete" })],
+	])(
+		"draws a box as it was that is %s, where that is undone before it is drawn from the source",
+		async (what, change) => {
+			const canvas = await open(`k-undo-${what.replaceAll(" ", "-")}`, PLACED);
+			const before = sourceNow();
+			const stripe = await box(canvas, "Stripe, Outside");
+
+			act(() => stripe.focus());
+			fireEvent.click(stripe);
+			const was = stripeDrawn();
+
+			change(stripe);
+			await waitFor(() => expect(sourceNow()).not.toBe(before), PARSED);
+			press("z", { metaKey: true });
+			await waitFor(() => expect(sourceNow()).toBe(before));
+
+			await waitFor(() => expect(stripeDrawn()).toEqual(was), PARSED);
+			expect(await box(canvas, "Stripe, Outside")).toBeVisible();
+		},
+		30_000,
+	);
 
 	it("edits, moves 8px or 40px with Shift, duplicates and deletes a focused box", async () => {
 		const canvas = await open("k-box", PLACED);

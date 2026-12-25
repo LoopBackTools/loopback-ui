@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Undo right after a change on a diagram's drawing shows it undone.** A box that was moved, resized or deleted
+  could stay as it was changed, though the source had it back.
 - **Edit on a plan's diagram opens that diagram** also where the plan has another one in a quote, or set far in.
   Such a one took the number of the next, so its Edit changed the next one, and it was drawn with the next
   one's edits. It has Source alone now, as an answer can't name it.

@@ -492,6 +492,8 @@ export interface WorkingEdits {
 		readonly says: string;
 		readonly remake?: (source: string) => ReadonlyArray<Change> | null;
 	}) => "applied" | "too-large";
+	/** Hears each Undo or Redo of the person's that is applied. */
+	readonly onStepped: (listener: () => void) => () => void;
 }
 
 /**
@@ -1710,6 +1712,25 @@ function Flow({
 
 	// Whether a box or a frame is being dragged: the room hears the pointer as dragging meanwhile.
 	const dragging = useRef(false);
+
+	// What the person did is shown until the source is drawn with it in. Undone before that, the source is
+	// what the drawing has already, and none comes: it is shown no longer, or a box would stay where, or
+	// as, nobody has it.
+	useEffect(
+		() =>
+			working?.onStepped(() => {
+				if (working.source() !== laidNow.current?.source) {
+					return;
+				}
+
+				unshow();
+
+				if (!dragging.current) {
+					moveTo(NO_MOVES);
+				}
+			}),
+		[working, unshow, moveTo],
+	);
 
 	const onNodeDragStart = useCallback(() => {
 		dragging.current = true;
