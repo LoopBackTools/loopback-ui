@@ -84,9 +84,9 @@ export const newPresses = (): Presses => {
 	let pressedAt = Number.NEGATIVE_INFINITY;
 	let inARow = 0;
 	let isMoved = false;
-	// When the pointer that is down went down, and the key; and when the press of the click going on now began.
+	// When the pointer that is down went down, and each key that presses, by its place on the keyboard.
 	let pointer: Begun | null = null;
-	let key: Begun | null = null;
+	const keys = new Map<string, Begun>();
 	// The press that is being handled now: when it began, and when it pressed.
 	let going: { readonly beganAt: number; readonly at: number } | null = null;
 	const hearing = new Set<Hear>();
@@ -239,7 +239,7 @@ export const newPresses = (): Presses => {
 
 			// What went down as they leave comes up elsewhere, as ⌘ does after ⌘Tab: it is no press of a click later.
 			const left = () => {
-				key = null;
+				keys.clear();
 				isUp();
 			};
 
@@ -276,12 +276,21 @@ export const newPresses = (): Presses => {
 					// Of all keys these two press what has the focus. A screen reader's own are held down for
 					// long, and what it then presses is no press of theirs.
 					if (
-						[" ", "Enter"].includes(event.key) &&
-						!(event.ctrlKey || event.altKey || event.metaKey)
+						![" ", "Enter"].includes(event.key) ||
+						event.ctrlKey ||
+						event.altKey ||
+						event.metaKey
 					) {
-						// Enter has pressed by now, Space presses as it is let go.
-						const on = event.key === " " ? answerAt(event) : null;
-						key = { at: timeOf(event), x: 0, y: 0, on };
+						return;
+					}
+
+					// Enter presses at once, Space as it is let go.
+					const isSpace = event.key === " ";
+					const on = isSpace ? answerAt(event) : null;
+					keys.set(event.code, { at: timeOf(event), x: 0, y: 0, on });
+
+					if (!isSpace) {
+						setTimeout(() => keys.delete(event.code), 0);
 					}
 				},
 				first,
@@ -289,16 +298,21 @@ export const newPresses = (): Presses => {
 
 			window.addEventListener(
 				"keyup",
-				() => {
-					const begun = key;
+				({ code, key }) => {
+					const begun = keys.get(code);
 
 					// Its click comes with it.
 					setTimeout(() => {
-						if (begun === null || key !== begun) {
+						// A Mac doesn't say that a key has come up while ⌘ is down.
+						if (key === "Meta") {
+							keys.clear();
+						}
+
+						if (begun === undefined || keys.get(code) !== begun) {
 							return;
 						}
 
-						key = null;
+						keys.delete(code);
 
 						if (isLost(begun)) {
 							lose();
@@ -311,15 +325,15 @@ export const newPresses = (): Presses => {
 			window.addEventListener(
 				"click",
 				(event) => {
-					const begun = event.detail === 0 ? key : pointer;
+					// Of two keys that are down the one that went down first counts.
+					const [longest = null] = keys.values();
+					const begun = event.detail === 0 ? longest : pointer;
 					// One without a press before it, as a screen reader's, begins as it comes.
 					presses(event, begun?.at);
 
 					setTimeout(() => {
 						if (begun !== null && begun === pointer) {
 							isUp();
-						} else if (begun === key) {
-							key = null;
 						}
 					}, 0);
 				},

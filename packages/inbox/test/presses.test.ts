@@ -207,6 +207,43 @@ describe("a press that takes a while", () => {
 		},
 	);
 
+	it("keeps the beginning of Space as another key comes up", () => {
+		happens(document.body, "keydown", { key: "Tab", code: "Tab" });
+		happens(button, "keydown", { key: " ", code: "Space" });
+		vi.advanceTimersByTime(50);
+		happens(button, "keyup", { key: "Tab", code: "Tab" });
+		vi.advanceTimersByTime(50);
+		newVersion();
+		vi.advanceTimersByTime(1000);
+		happens(button, "keyup", { key: " ", code: "Space" });
+		happens(button, "click");
+		expect(went).toEqual([false]);
+	});
+
+	it("counts from the first of two keys that are down", () => {
+		happens(button, "keydown", { key: " ", code: "Space" });
+		vi.advanceTimersByTime(50);
+		newVersion();
+		vi.advanceTimersByTime(1000);
+		happens(button, "keydown", { key: "Enter", code: "Enter" });
+		happens(button, "click");
+		vi.advanceTimersByTime(1000);
+		happens(button, "keyup", { key: " ", code: "Space" });
+		happens(button, "click");
+		expect(went).toEqual([false, false]);
+	});
+
+	it("forgets a key whose coming up a Mac kept back, as ⌘ comes up", () => {
+		happens(button, "keydown", { key: " ", code: "Space" });
+		happens(button, "keydown", { key: "Meta", code: "MetaLeft" });
+		happens(button, "keyup", { key: "Meta", code: "MetaLeft" });
+		vi.advanceTimersByTime(20_000);
+		newVersion();
+		vi.advanceTimersByTime(1000);
+		happens(button, "click");
+		expect(went).toEqual([true]);
+	});
+
 	it("begins anew after a click that Enter made, though Enter is still down", () => {
 		happens(button, "keydown", { key: "Enter" });
 		happens(button, "click");

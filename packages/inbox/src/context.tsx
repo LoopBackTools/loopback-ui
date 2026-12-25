@@ -386,6 +386,19 @@ export const useSearch = (): Search => {
 /** The element the inbox is drawn in, so its shortcuts leave the rest of the page alone. */
 export const RootContext = createContext<RefObject<HTMLElement | null> | null>(null);
 
+/** On the heading that the inbox itself has put the focus on, as what had it went (`focusHeading`). */
+export const LANDED = "data-landed";
+
+/**
+ * Whether a key pressed on `target` is the page's own: nothing has the focus, or a heading that the inbox
+ * put it on for a screen reader, which hears no key.
+ */
+export const isOnPage = (target: EventTarget | null): boolean =>
+	target === document.body ||
+	target === document.documentElement ||
+	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+	(target instanceof Element && target.hasAttribute(LANDED));
+
 /**
  * Listens for keys anywhere on the page except the host's own controls: an ask that opens by itself
  * has nothing focused, so its shortcuts must work from the page itself, but keys typed into a search

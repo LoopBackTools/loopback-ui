@@ -8,6 +8,7 @@ import { askKey, needsMe } from "./asks.ts";
 import {
 	AboveContext,
 	AskRoom,
+	LANDED,
 	NavigationContext,
 	PutAway,
 	RailContext,
@@ -945,6 +946,7 @@ const focusHeading = (place: HTMLElement | null): boolean => {
 	return headings.some((heading) => {
 		heading.tabIndex = -1;
 		heading.style.outline = "none";
+		heading.setAttribute(LANDED, "");
 		heading.focus({ preventScroll: true });
 
 		return document.activeElement === heading;

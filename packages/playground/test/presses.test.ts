@@ -345,6 +345,21 @@ const key = async (name: "Enter" | "Tab", code: number) => {
 	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...pressed }, Schema.Unknown);
 };
 
+const letter = async (name: string) => {
+	const pressed = {
+		key: name,
+		code: `Key${name.toUpperCase()}`,
+		windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0),
+	};
+
+	await tab().send(
+		"Input.dispatchKeyEvent",
+		{ type: "keyDown", ...pressed, text: name },
+		Schema.Unknown,
+	);
+	await tab().send("Input.dispatchKeyEvent", { type: "keyUp", ...pressed }, Schema.Unknown);
+};
+
 /** The agent sends the ask `id` once more, with the same in it and a word along with it. */
 const sameAgain = (id: string) =>
 	tab().evaluate(
@@ -628,6 +643,21 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 		await key("Enter", 13);
 		await pause(200);
 		expect(await heldOf("d-queue-limit")).toBe("waits");
+	});
+
+	it("leaves a diagram that opens next its tool keys", { timeout: 120_000 }, async () => {
+		const TAKEN = `document.querySelector('[aria-label="Diagram tools"] [aria-pressed=true]')?.getAttribute("aria-label") ?? "none"`;
+		await opened("x-table", 1280, 800);
+		await onlyOpen("x-table", "d-queue-limit");
+		await read();
+		await focusOn(YES);
+		await key("Enter", 13);
+		await until(`location.pathname.endsWith("d-queue-limit") && ${TAKEN} !== "none"`);
+		await pause(400);
+		expect(await tab().evaluate(TAKEN, Schema.String)).toBe("Select");
+		await letter("h");
+		await pause(200);
+		expect(await tab().evaluate(TAKEN, Schema.String)).toBe("Pan");
 	});
 
 	it("goes to the heading that says nothing is left", { timeout: 120_000 }, async () => {

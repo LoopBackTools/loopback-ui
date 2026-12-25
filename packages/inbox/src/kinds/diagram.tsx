@@ -16,7 +16,7 @@ import type { FocusEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { carriedDiagrams, ownerOf } from "../asks.ts";
 import type { DiagramAsk } from "../asks.ts";
 import { Prose, QuotedLine } from "../content.tsx";
-import { useInboxKeys, useWallOver } from "../context.tsx";
+import { isOnPage, useInboxKeys, useWallOver } from "../context.tsx";
 import { isTyping, railKey } from "../diagram/canvas/keys.ts";
 import { Canvas } from "../diagram/canvas/view.tsx";
 import type { CanvasControls, Insets } from "../diagram/canvas/view.tsx";
@@ -1330,14 +1330,12 @@ function Mode({
 			return;
 		}
 
-		const onPage = target === document.body || target === document.documentElement;
-
 		const within =
 			// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 			target instanceof Node &&
 			(stage.current?.contains(target) === true || railBox.current?.contains(target) === true);
 
-		if (!onPage && !within) {
+		if (!isOnPage(target) && !within) {
 			return;
 		}
 
