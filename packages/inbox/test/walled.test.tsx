@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { draftKey } from "../src/drafts.ts";
 import { Inbox, InboxProvider, SearchButton } from "../src/index.ts";
 import type { InboxClient, Walled } from "../src/index.ts";
@@ -386,11 +386,23 @@ describe.each(KINDS)("a walled workspace's %s", (_, ask, move, outcome) => {
 	});
 
 	it("gives its moves back as its pause ends by itself, no one saying so", async () => {
-		show(ask, { line: LINE, until: new Date(Date.now() + 1500).toISOString() });
+		vi.useFakeTimers({
+			now: Date.now(),
+			toFake: ["Date", "setTimeout", "clearTimeout"],
+			shouldAdvanceTime: true,
+		});
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+
+		show(ask, { line: LINE, until: new Date(Date.now() + 120_000).toISOString() });
 		await opened();
 		expect(within(dock()).getByText(LINE)).toBeVisible();
-		expect(await screen.findByRole("button", { name: "Snooze" }, { timeout: 4000 })).toBeVisible();
+		act(() => {
+			vi.advanceTimersByTime(120_000);
+		});
 		expect(screen.queryByText(LINE)).toBeNull();
+		expect(screen.getByRole("button", { name: "Snooze" })).toBeVisible();
 		expect(replyMoves()).not.toHaveLength(0);
 	});
 

@@ -12,14 +12,21 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { Effect, Stream } from "effect";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskRoom } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
 import { Host, noAudience, READER, stamped } from "./host.tsx";
 
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** When this file's asks are from. Each test starts there, however long the ones before it took. */
+const LOADED = Date.now();
+
+beforeEach(() => {
+	vi.setSystemTime(LOADED);
+});
+
+const minutesAgo = (minutes: number) => new Date(LOADED - minutes * 60_000).toISOString();
 
 const SAM: Actor = { id: "person-sam", name: "Sam Okafor" };
 

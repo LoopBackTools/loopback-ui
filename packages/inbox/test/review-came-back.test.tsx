@@ -8,7 +8,14 @@ import { Host, READER, stamped } from "./host.tsx";
 /** A PNG's signature: enough of an image for the inbox to take it as one. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** When this file's asks are from. Each test starts there, however long the ones before it took. */
+const LOADED = Date.now();
+
+beforeEach(() => {
+	vi.setSystemTime(LOADED);
+});
+
+const minutesAgo = (minutes: number) => new Date(LOADED - minutes * 60_000).toISOString();
 
 /** The person reading, who pinned the comments. */
 const ME = { id: "person-1" };

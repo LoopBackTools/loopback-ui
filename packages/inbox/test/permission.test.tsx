@@ -17,7 +17,14 @@ import { isString } from "../src/guards.ts";
 import { Host, List, stamped } from "./host.tsx";
 import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
 
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** When this file's asks are from. Each test starts there, however long the ones before it took. */
+const LOADED = Date.now();
+
+beforeEach(() => {
+	vi.setSystemTime(LOADED);
+});
+
+const minutesAgo = (minutes: number) => new Date(LOADED - minutes * 60_000).toISOString();
 
 const ME: Actor = { id: "person-zane", name: "Zane Brooks" };
 const BEA: Actor = { id: "person-bea", name: "Bea Ortiz" };

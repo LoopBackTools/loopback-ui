@@ -7,7 +7,14 @@ import { AskDetail } from "../src/detail.tsx";
 import { draftKey } from "../src/drafts.ts";
 import { Host, List, READER, stamped } from "./host.tsx";
 
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** When this file's asks are from. Each test starts there, however long the ones before it took. */
+const LOADED = Date.now();
+
+beforeEach(() => {
+	vi.setSystemTime(LOADED);
+});
+
+const minutesAgo = (minutes: number) => new Date(LOADED - minutes * 60_000).toISOString();
 
 /** The start of an MP4's first box: enough of a video for the inbox to take it as one. */
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
