@@ -271,7 +271,10 @@ export type Waits = Unshown | "Ask" | "loading";
 
 /** What is left of a drawing after what a press went to. */
 export interface ToCome {
-	/** How many more presses it takes, at the size it is read at. */
+	/**
+	 * How many more presses it takes, at the size it is read at: `Infinity` where a part of it is larger
+	 * than the room, as that is gone through by itself and nothing says in how many.
+	 */
 	readonly presses: number;
 	/** Whether that stays so: not while the page is still on its way, nor before the dock's line stands. */
 	readonly isFinal: boolean;
@@ -1837,22 +1840,20 @@ export const watchSight = (
 			return widthOf(grown) <= widthOf(room) && heightOf(grown) <= heightOf(room) ? grown : screen;
 		}, null);
 
-	/** How many presses go through `left`, a screen of it with each. */
+	/** How many presses go through `left`, a screen of it with each (`ToCome.presses`). */
 	const pressesFor = (left: ReadonlyArray<Extent>, room: Box): number => {
 		let rest = left;
 		let presses = 0;
 
 		while (rest.length > 0) {
 			const screen = screenOf(rest, room);
-			const [first] = rest;
 
-			// One part that is larger than the room is gone through by itself.
-			presses +=
-				screen === null && first !== undefined
-					? Math.ceil(first.width / widthOf(room)) * Math.ceil(first.height / heightOf(room))
-					: 1;
+			if (screen === null) {
+				return Number.POSITIVE_INFINITY;
+			}
 
-			rest = rest.filter((each, at) => at > 0 && (screen === null || !isIn(each, screen)));
+			presses += 1;
+			rest = rest.filter((each, at) => at > 0 && !isIn(each, screen));
 		}
 
 		return presses;

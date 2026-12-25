@@ -103,6 +103,9 @@ it("says with each press how many more are to come, and nothing of it with the l
 	expect(note).toHaveTextContent("Here's what you hadn't seen. One more part after this.");
 	comes(0);
 	expect(note).toHaveTextContent(/^Not sent yet\. Here's what you hadn't seen\.$/);
+	// Nor where nobody can say how many.
+	comes(Number.POSITIVE_INFINITY);
+	expect(note).toHaveTextContent(/^Not sent yet\. Here's what you hadn't seen\.$/);
 }, 30_000);
 
 it("is read out once, when the count stays so, and is there to see before", async () => {

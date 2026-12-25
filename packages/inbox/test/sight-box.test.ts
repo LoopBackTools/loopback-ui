@@ -1362,6 +1362,14 @@ describe("on a stage, a drawing that is larger than its room", () => {
 		expect(counts).toEqual([2, 1, 0]);
 	});
 
+	it("doesn't say how many where one of them is larger than the room", async () => {
+		await drawLettered([{ at: "0 0 100 20" }, { at: "0 300 100 20" }, { at: "0 600 500 20" }]);
+		expect(await press()).toBe("shown");
+		await wait(1000);
+		expect(ask.toCome()).toEqual({ presses: Number.POSITIVE_INFINITY, isFinal: true });
+		expect(await pressUntilYes()).toBeGreaterThan(1);
+	});
+
 	it("says as many as really follow, where the dock's line stands over some of the stage", async () => {
 		await drawLettered(Array.from({ length: 10 }, (_, n) => ({ at: `0 ${40 * n} 100 20` })));
 		// The dock takes the lower half of the stage, as its line does in a small window.

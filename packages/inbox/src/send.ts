@@ -203,7 +203,10 @@ const withMore = (failure: Failure, { presses, isFinal }: ToCome): Failure => {
 	return {
 		...failure,
 		isFinal,
-		rest: presses === 0 ? failure.rest : `${failure.rest} ${more} after this.`,
+		rest:
+			presses === 0 || !Number.isFinite(presses)
+				? failure.rest
+				: `${failure.rest} ${more} after this.`,
 	};
 };
 

@@ -519,7 +519,7 @@ function Drawing({
 		return why === undefined ? (
 			<div {...{ [LOADING]: "" }} />
 		) : (
-			<div className="flex w-[min(640px,100%)] flex-col gap-2.5">
+			<div data-lines="" className="flex w-[min(640px,100%)] min-w-0 flex-col gap-2.5">
 				{asText ?? <Undrawn why={why} />}
 				<CodeLines code={source} />
 			</div>
@@ -622,7 +622,8 @@ function Stage({
 			}`}
 		>
 			<div
-				className="box-border flex min-h-full w-max min-w-full items-center-safe justify-center-safe"
+				// A drawing is as wide as it is; its lines are no wider than the stage, and wrap.
+				className="box-border flex min-h-full w-max min-w-full items-center-safe justify-center-safe has-[>[data-lines]]:w-full"
 				style={{
 					paddingTop: insets.top,
 					paddingRight: insets.right,

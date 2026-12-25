@@ -74,8 +74,8 @@
 - If a person changes a diagram so that something lies on a word they haven't seen yet, the yes waits,
   and the dock says "Some words in the diagram are covered. Move them apart, or show it as text." A word
   they have just renamed counts as not seen. One they had seen stays seen, also where they put something
-  on it. The text is the diagram's source, in the drawing's place, and the keys scroll it. Once all of it
-  has been on screen, the yes goes. "Show the drawing" goes back.
+  on it. The text is the diagram's source, in the drawing's place, its long lines wrapped, and the keys
+  scroll it. Once all of it has been on screen, the yes goes. "Show the drawing" goes back.
 - A picture or a diagram that is still loading holds the yes back until it has come, and the dock says
   so. A file the person folded themselves isn't waited for. A plan with lines that only Raw shows opens
   Raw at them.
