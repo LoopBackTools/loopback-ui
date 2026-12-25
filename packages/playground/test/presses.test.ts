@@ -393,7 +393,117 @@ const sameAgain = (id: string) =>
 		Schema.Boolean,
 	);
 
+const Picture = Schema.Struct({ data: Schema.String });
+
+/** A part of the window, in CSS pixels. */
+interface Part {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+const picture = async (part: Part) =>
+	(
+		await tab().send(
+			"Page.captureScreenshot",
+			{ format: "png", clip: { ...part, scale: 1 } },
+			Picture,
+		)
+	).data;
+
+/**
+ * How much of each side of the dock that is in the window shows the focus, from 0 to 1, as `focus.test.ts`
+ * measures a control: from pictures with the focus and without. A dock higher than the window has no top or
+ * no foot in it.
+ */
+const ringOf = async () => {
+	const dock = await tab().evaluate(
+		`(async () => {
+			await import("/test/browser/controls.ts");
+			const { left, top, right, bottom } = document.querySelector(".surface-dock").getBoundingClientRect();
+			return { left, top, right, bottom, width: innerWidth, height: innerHeight };
+		})()`,
+		Schema.Struct({
+			left: Schema.Number,
+			top: Schema.Number,
+			right: Schema.Number,
+			bottom: Schema.Number,
+			width: Schema.Number,
+			height: Schema.Number,
+		}),
+	);
+
+	const [from, to] = [Math.max(0, dock.top), Math.min(dock.height, dock.bottom)];
+	const [near, far] = [Math.max(0, dock.left), Math.min(dock.width, dock.right)];
+	const upright = { y: from, width: 8, height: Math.max(0, to - from) };
+	const flat = { x: near, width: Math.max(0, far - near), height: 8 };
+
+	const sides = new Map<string, Part>(
+		Object.entries({
+			left: { ...upright, x: dock.left - 4 },
+			right: { ...upright, x: dock.right - 4 },
+			top: { ...flat, y: dock.top - 4 },
+			foot: { ...flat, y: dock.bottom - 4 },
+		}).filter(
+			([, { x, y, width, height }]) =>
+				x >= 0 && y >= 0 && x + width <= dock.width && y + height <= dock.height && height > 0,
+		),
+	);
+
+	const pictures = async () => {
+		const taken = new Map<string, string>();
+
+		for (const [side, part] of sides) {
+			taken.set(side, await picture(part));
+		}
+
+		return taken;
+	};
+
+	const withIt = await pictures();
+	await tab().evaluate("(document.activeElement.blur(), true)", Schema.Boolean);
+	await pause(200);
+	const without = await pictures();
+	const seen: Record<string, number> = {};
+
+	for (const [side, part] of sides) {
+		seen[side] = await tab().evaluate(
+			`changed(...${JSON.stringify([
+				without.get(side),
+				withIt.get(side),
+				{ ...part, unboxed: true, around: 0, within: 0, scale: 1 },
+			])})`,
+			Schema.Number,
+		);
+	}
+
+	return seen;
+};
+
 describe("the focus, as the agent's next version comes", () => {
+	it.each([
+		["a wide window", 1280, 800],
+		["200%", 640, 400],
+		["400%", 320, 200],
+		["a phone", 390, 844],
+		["a phone at 200%", 195, 422],
+		["a phone at 400%", 98, 211],
+	])("is seen around the dock in %s", { timeout: 120_000 }, async (_, width, height) => {
+		await opened("x-table", width, height);
+		// Somebody at the keyboard: a focus that came by the mouse has no ring.
+		await key("Tab", 9);
+		expect(await focusOn(YES)).toMatch(/^Approve/);
+		await newVersion("x-table");
+		await pause(900);
+		expect(await tab().evaluate(FOCUS, Schema.String)).toBe("the dock");
+
+		const seen = await ringOf();
+
+		expect(Object.keys(seen)).toEqual(expect.arrayContaining(["left", "right"]));
+		expect(Object.entries(seen).filter(([, part]) => part < 0.6)).toEqual([]);
+	});
+
 	it.each([100, 900, 3000])(
 		"goes from the yes to the dock, where ↵ sends nothing after %d ms",
 		{ timeout: 120_000 },
