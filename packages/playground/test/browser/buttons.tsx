@@ -1,11 +1,23 @@
-import { Action, ActionLink, Actions, Avatar, CardPage } from "@loopbacktools/app";
+import {
+	Action,
+	ActionLink,
+	Actions,
+	Avatar,
+	CardPage,
+	Options,
+	Row,
+	Rows,
+	Select,
+} from "@loopbacktools/app";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import "../../src/styles.css";
 
 /**
  * For their test to measure: wide buttons, on a card and off one, with short words and with an address in
- * full; and at `#choices`, a card with two buttons side by side and such an address over them.
+ * full; at `#choices`, a card with two buttons side by side and such an address over them; and at `#picks`,
+ * one with long names to pick from, and a select in a row.
  */
 
 /** As long an address as anybody has shown us, and then some. */
@@ -39,6 +51,34 @@ const choices = (
 	</CardPage>
 );
 
+const picks = (
+	<CardPage title="Pick a workspace">
+		<Options
+			legend="Workspaces"
+			name="workspace"
+			value="1"
+			options={[
+				{ value: "1", label: "Cartographers and Hydrographers", description: ADDRESS },
+				{ value: "2", label: ADDRESS, description: "2 people" },
+			]}
+			onChange={nothing}
+		/>
+		<Rows label="People">
+			<Row title="Maximiliana Featherstonehaugh" detail={ADDRESS}>
+				<Select
+					label="Role"
+					value="1"
+					options={[{ value: "1", label: "Answers everything, and invites others" }]}
+					onChange={nothing}
+				/>
+			</Row>
+		</Rows>
+		<Action tone="primary" wide onClick={nothing}>
+			Continue
+		</Action>
+	</CardPage>
+);
+
 const wide = (
 	<>
 		<CardPage title="What should we call you?">
@@ -68,4 +108,6 @@ const wide = (
 	</>
 );
 
-createRoot(box).render(<MemoryRouter>{location.hash === "#choices" ? choices : wide}</MemoryRouter>);
+const drawn: Readonly<Record<string, ReactNode>> = { "#choices": choices, "#picks": picks };
+
+createRoot(box).render(<MemoryRouter>{drawn[location.hash] ?? wide}</MemoryRouter>);

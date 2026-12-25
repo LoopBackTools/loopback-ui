@@ -6,9 +6,9 @@ import { openChrome, pause } from "../../inbox/test/chrome.ts";
 import type { Browser, Tab } from "../../inbox/test/chrome.ts";
 
 /**
- * A card's words and its two buttons stay inside it, whatever they are. And a wide button holds its words whatever they are, an address in full too, on a phone and
- * on one zoomed to 200%, which is half as wide in the page's own pixels. Drawn in Chrome, as jsdom
- * lays nothing out, from the page `browser/buttons.tsx`.
+ * A wide button holds its words whatever they are, an address in full too, on a phone and on one zoomed to
+ * 200%, which is half as wide in the page's own pixels. So does a card its words, its two buttons, and what
+ * there is to pick from. Drawn in Chrome, as jsdom lays nothing out, from the page `browser/buttons.tsx`.
  */
 
 const Laid = Schema.Array(
@@ -163,6 +163,42 @@ it.each([1280, 390, 320, 195])(
 			heights: [48, 48],
 			sideways: 0,
 		});
+	},
+	90_000,
+);
+
+const Picks = Schema.Struct({
+	/** What stands past the edge of the box it is in: a choice's words, a select. */
+	beyond: Schema.Array(Schema.String),
+	sideways: Schema.Number,
+});
+
+const PICKS = `(() => {
+	const past = (part, box) => {
+		const { left, right } = box.getBoundingClientRect();
+		const range = document.createRange();
+		range.selectNodeContents(part);
+		return [part.getBoundingClientRect(), ...(part.matches("select") ? [] : range.getClientRects())].some((each) => each.left < left - 0.5 || each.right > right + 0.5);
+	};
+	const card = document.querySelector(".surface-card");
+	return {
+		beyond: [
+			...[...card.querySelectorAll("label")].flatMap((label) => [[label, card], ...[...label.querySelectorAll("span")].map((words) => [words, label])]),
+			...[...card.querySelectorAll("li")].flatMap((row) => [[row, card], ...[...row.querySelectorAll("span, select")].map((part) => [part, row])]),
+		]
+			.filter(([part, box]) => past(part, box))
+			.map(([part]) => part.textContent),
+		sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+	};
+})()`;
+
+it.each([1280, 390, 320, 195])(
+	"keeps what there is to pick from inside a card in a window %d wide",
+	async (width) => {
+		await open("#picks", 1);
+		await sized(width);
+
+		expect(await tab().evaluate(PICKS, Picks)).toEqual({ beyond: [], sideways: 0 });
 	},
 	90_000,
 );

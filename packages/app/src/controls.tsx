@@ -250,13 +250,13 @@ export function Select({
 	readonly disabled?: boolean;
 }) {
 	return (
-		<span className="relative inline-flex shrink-0">
+		<span className="relative inline-flex max-w-full shrink-0">
 			<select
 				aria-label={label}
 				value={value}
 				disabled={disabled}
 				onChange={(event) => onChange(event.target.value)}
-				className={`appearance-none border border-(--loopback-field-edge) bg-(--loopback-field) text-[15px] leading-[22px] text-kumo-default transition-colors disabled:opacity-60 ${SELECT_SIZE[size]}`}
+				className={`min-w-0 appearance-none truncate border border-(--loopback-field-edge) bg-(--loopback-field) text-[15px] leading-[22px] text-kumo-default transition-colors disabled:opacity-60 ${SELECT_SIZE[size]}`}
 			>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>
@@ -355,7 +355,8 @@ export function Options({
 	readonly disabled?: boolean;
 }) {
 	return (
-		<fieldset className="flex flex-col gap-2.5">
+		// By itself a fieldset never gets narrower than its longest word.
+		<fieldset className="flex min-w-0 flex-col gap-2.5">
 			<legend
 				className={
 					legendHidden
@@ -371,7 +372,7 @@ export function Options({
 				return (
 					<label
 						key={option.value}
-						className={`flex cursor-pointer gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors has-disabled:cursor-not-allowed ${
+						className={`flex cursor-pointer gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors max-[16rem]:gap-2.5 max-[16rem]:px-3 has-disabled:cursor-not-allowed ${
 							option.mark === undefined ? "items-start" : "items-center"
 						} ${
 							on
@@ -393,7 +394,7 @@ export function Options({
 								{option.mark}
 							</span>
 						)}
-						<span className="flex min-w-0 flex-col gap-0.5">
+						<span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
 							<span className="text-[16px] leading-6 font-semibold text-kumo-default">
 								{option.label}
 							</span>
