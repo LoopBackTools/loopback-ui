@@ -220,6 +220,25 @@ const key = async (name: string, command: string, held: Held = {}) => {
 /** Enter, which presses a button in focus. */
 const ENTER = { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
 
+/** A mouse that goes down on one place and is let go on another. */
+const drag = async (from: readonly [number, number], to: readonly [number, number]) => {
+	for (const [type, [x, y]] of [
+		["mousePressed", from],
+		["mouseMoved", to],
+		["mouseReleased", to],
+	] as const) {
+		await tab().send(
+			"Input.dispatchMouseEvent",
+			{ type, x, y, button: "left", clickCount: 1 },
+			Schema.Unknown,
+		);
+	}
+};
+
+const clickAt = async (x: number, y: number) => {
+	await drag([x, y], [x, y]);
+};
+
 const open = async (path: string) => {
 	await tab().send(
 		"Page.navigate",
@@ -274,18 +293,7 @@ describe.each<[string, Way]>(Object.entries(WAYS))("%s", (way, { from, steps }) 
 			}
 
 			if (at !== undefined) {
-				const [x, y] = at;
-				const pressed = { x, y, button: "left", clickCount: 1 } as const;
-				await tab().send(
-					"Input.dispatchMouseEvent",
-					{ type: "mousePressed", ...pressed },
-					Schema.Unknown,
-				);
-				await tab().send(
-					"Input.dispatchMouseEvent",
-					{ type: "mouseReleased", ...pressed },
-					Schema.Unknown,
-				);
+				await clickAt(...at);
 			}
 
 			await until(`fieldNamed(${JSON.stringify(field)})`);
@@ -472,6 +480,32 @@ describe("the bar's button in focus", () => {
 	});
 });
 
+describe("a press on the button of an open menu, dragged off it", () => {
+	it.each(["Snooze", "Share"])(
+		"leaves %s to be opened by the next key",
+		{ timeout: 90_000 },
+		async (name) => {
+			await size(1280, 800);
+			await open(ask("q-postgres"));
+			await pressed(name);
+			await until(`document.querySelector('[role="menu"], [role="dialog"]')`);
+			await size(640, 400);
+
+			const [x = 0, y = 0] = await tab().evaluate(
+				`(({ left, right, top, bottom }) => [(left + right) / 2, (top + bottom) / 2])(named(${JSON.stringify(name)}).getBoundingClientRect())`,
+				Schema.Array(Schema.Number),
+			);
+
+			await drag([x, y], [200, 300]);
+			await until(`document.querySelector('[role="menu"], [role="dialog"]') === null`);
+			await tab().evaluate(`(named(${JSON.stringify(name)}).focus(), true)`, Schema.Boolean);
+			await key("Enter", "", ENTER);
+			await pause(500);
+			expect((await tab().evaluate(OPEN, Open)).role).not.toBeNull();
+		},
+	);
+});
+
 /** Puts words of the agent's where `at` says, as when it sends more while somebody writes. */
 const arrive = async (at: string) => {
 	await tab().evaluate(
@@ -620,4 +654,82 @@ describe("eight lines written, zoomed in and out", () => {
 			}
 		},
 	);
+});
+
+/** Lays words into what `selector` finds, where the open editor is, and says whether they are under it alone. */
+const underTheEditor = (selector: string) => `(() => {
+	const words = document.createElement("p");
+	words.textContent = "To production.";
+	words.style.cssText = "position:absolute;top:0;left:0;font-size:16px;white-space:nowrap";
+	document.querySelector(${JSON.stringify(selector)}).prepend(words);
+	const { top, bottom, left } = document.querySelector("[data-canvas-editor]").getBoundingClientRect();
+	// Between a phone's bar and its dock, so that nothing but the editor is over them.
+	const down = Math.max(top + 20, Math.min(bottom - 40, innerHeight * 0.35));
+	const at = words.getBoundingClientRect();
+	words.style.transform = \`translate(\${left + 40 - at.left}px, \${down - at.top}px)\`;
+	const now = words.getBoundingClientRect();
+	const over = document.elementFromPoint(now.left + 5, now.top + 5);
+	return over !== null && over.closest("[data-canvas-editor]") !== null;
+})()`;
+
+/** A press for yes on the dock, wherever the page is on the way there. */
+const YES = `(([...document.querySelectorAll("[data-dock] button, .surface-dock button")].filter((each) => each.getClientRects().length > 0 && /^(Next part|Back to Approve|Approve)/.test(each.innerText.trim())).at(0))?.click(), true)`;
+
+describe.each([
+	["100%", 1280, 800],
+	["200%", 640, 400],
+	["400%", 320, 200],
+] as const)("words that come under a box's editor, at %s", (_, width, height) => {
+	const path = ask("d-architecture");
+	const isGone = `!location.pathname.endsWith("/d-architecture")`;
+
+	/** Presses for yes up to `most` times, and gives how many it took until the yes went. */
+	const press = async (most: number) => {
+		for (let presses = 0; presses < most; presses += 1) {
+			await tab().evaluate(YES, Schema.Boolean);
+			await pause(900);
+
+			if (await tab().evaluate(isGone, Schema.Boolean)) {
+				return presses + 1;
+			}
+		}
+
+		return most;
+	};
+
+	it.each([
+		["on the card", "main article", true],
+		["on the drawing", "[data-staged]", true],
+		["nowhere", null, false],
+	] as const)("hold the yes back: %s", { timeout: 120_000 }, async (_where, selector, holds) => {
+		await size(1280, 800);
+		// How many presses it takes, to stop at the last but one: all has been seen then, and nothing sent.
+		await open(path);
+		await pause(1000);
+		const presses = await press(30);
+		expect(presses).toBeLessThan(30);
+		await open(path);
+		await pause(1000);
+		expect(await press(presses - 1)).toBe(presses - 1);
+		await tab().evaluate(
+			`([...document.querySelectorAll(".react-flow__node")].find((each) => each.innerText.includes("DEAD_LETTERS")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true)`,
+			Schema.Boolean,
+		);
+		await until(`document.querySelector("[data-canvas-editor]")`);
+		await size(width, height);
+
+		if (selector !== null) {
+			expect(await tab().evaluate(underTheEditor(selector), Schema.Boolean)).toBe(true);
+		}
+
+		await pause(1500);
+		await tab().evaluate(
+			`([...document.querySelectorAll("[data-canvas-editor] button")].find((each) => each.innerText.trim() === "Cancel").click(), true)`,
+			Schema.Boolean,
+		);
+		await until(`document.querySelector("[data-canvas-editor]") === null`);
+		await tab().evaluate(YES, Schema.Boolean);
+		await pause(900);
+		expect(await tab().evaluate(isGone, Schema.Boolean)).toBe(!holds);
+	});
 });

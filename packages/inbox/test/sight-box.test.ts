@@ -4,6 +4,7 @@ import {
 	FOLD,
 	FOLDS,
 	HAS_THEM,
+	LAID_OVER,
 	LEFT_OUT,
 	LOADING,
 	nothingSeen,
@@ -340,6 +341,65 @@ describe("what was there for a blink, went, and is back for one look", () => {
 		await wait(1000);
 		ask = watchSight(seen, sighted, () => {});
 		await isNewAgain();
+	});
+});
+
+/** An editor of the inbox's own, over the ask it belongs to. */
+const editor = (at: string) =>
+	`<form id="editor" ${OURS}="" ${LAID_OVER}="" data-at="${at}">Name</form>`;
+
+describe("what is drawn over the ask from inside it", () => {
+	const CARD = `<article><p data-at="0 0 100 100">The first.</p><p id="second" data-at="0 600 100 20">And push it.</p></article>`;
+
+	const LIDS = [
+		["at the foot of the screen", "0 500 1000 200"],
+		["beside a box, on some of it", "50 610 300 60"],
+	] as const;
+
+	it.each(LIDS)("hides what it touches %s, until it closes", async (_, at) => {
+		await draw(`${CARD}${editor(at)}`);
+		await wait(5000);
+		expect(pressNow()).not.toBe("yes");
+		find("editor").remove();
+		await isNewAgain();
+	});
+
+	it("hides nothing beside it", async () => {
+		await draw(`${CARD}${editor("300 500 300 200")}`);
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
+	});
+
+	it("holds what comes under it back, and none of what had been seen", async () => {
+		await draw(CARD);
+		await wait(1000);
+		find("ask").insertAdjacentHTML("beforeend", editor("0 500 1000 200"));
+		await wait(1000);
+		expect(pressNow()).toBe("yes");
+		find("second").insertAdjacentHTML("afterend", '<p data-at="0 650 100 20">To production.</p>');
+		await wait(5000);
+		expect(pressNow()).not.toBe("yes");
+		find("editor").remove();
+		await isNewAgain();
+	});
+
+	it("hides all of a card that is out of reach behind it", async () => {
+		await draw(`<div id="card" inert>${CARD}</div>`);
+		await wait(5000);
+		expect(pressNow()).not.toBe("yes");
+		find("card").removeAttribute("inert");
+		await isNewAgain();
+	});
+
+	it("is no fault to report, however often somebody presses", async () => {
+		await draw(`${CARD}${editor("0 500 1000 200")}`);
+		await wait(1000);
+
+		for (let presses = 0; presses < 4; presses += 1) {
+			expect(await press()).not.toBe("yes");
+		}
+
+		expect(reports).toEqual([]);
 	});
 });
 

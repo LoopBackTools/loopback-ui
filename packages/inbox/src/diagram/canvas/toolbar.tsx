@@ -7,6 +7,7 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { NotePins, usePins } from "../pins.tsx";
 import type { Part } from "../statements.ts";
 import type { Rect } from "./layout.ts";
+import { OURS } from "../../sight.ts";
 
 /**
  * The toolbar on a selected part (spec §7.3, d1, d5): on a box, Edit, Duplicate and Delete; on a
@@ -102,6 +103,7 @@ export function PartToolbar({
 
 	return (
 		<div
+			{...{ [OURS]: "" }}
 			role="toolbar"
 			aria-label={NAMES.get(part.kind) ?? "Tools"}
 			aria-orientation="horizontal"

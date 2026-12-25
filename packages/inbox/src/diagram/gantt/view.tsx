@@ -11,7 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
-import { LOADING } from "../../sight.ts";
+import { OURS, LOADING } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { HELD } from "../canvas/edits.ts";
 import type { Insets } from "../canvas/view.tsx";
@@ -1143,6 +1143,7 @@ export function GanttView({
 
 		return (
 			<div
+				{...{ [OURS]: "" }}
 				role="toolbar"
 				aria-label="Task"
 				onPointerDown={(event) => event.stopPropagation()}
