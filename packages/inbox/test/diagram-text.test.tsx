@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { useWorkings } from "../src/diagram/working.ts";
 import { DOCK, hasCovered, OURS, SAID, STAGED } from "../src/sight.ts";
-import { Host, READER, stamped } from "./host.tsx";
+import { Host, READER, readBy, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
 import { watching } from "./watching.ts";
 
@@ -180,7 +180,7 @@ const open = async (): Promise<ReviewAsk> => {
 /** Opens a drawing, and has the person change a word of it, which then lies on another. */
 const openCovered = async () => {
 	const ask = await open();
-	const { result } = renderHook(() => useWorkings(ask));
+	const { result } = renderHook(() => useWorkings(ask), { wrapper: readBy(READER) });
 	await waitFor(() => expect(result.current.get(1)).toBeDefined(), { timeout: 15_000 });
 	const working = result.current.get(1);
 
