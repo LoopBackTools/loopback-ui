@@ -99,6 +99,27 @@ describe("an image in an agent's markdown", () => {
 		expect(container.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
 	});
 
+	it.each(["image/jpeg", "image/webp", "image/gif", "image/avif", "IMAGE/PNG"])(
+		"draws a picture of type %s written into the words",
+		(type) => {
+			const { container } = render(<Prose text={`![x](data:${type};base64,AAAA)`} />);
+			expect(container.querySelector("img")?.getAttribute("src")).toBe(`data:${type};base64,AAAA`);
+		},
+	);
+
+	it.each([
+		"data:image/svg+xml;base64,PHN2Zy8+",
+		"data:image/svg+xml,%3Csvg/%3E",
+		"data:image/png,AAAA",
+		"data:image/pngx;base64,AAAA",
+		"data:text/html;base64,AAAA",
+		"data:,x",
+	])("draws %s as its alt text, never as an image", (url) => {
+		const { container } = render(<Prose text={`![The new page](${url})`} />);
+		expect(container.querySelector("img")).toBeNull();
+		expect(container.textContent?.trim()).toBe("The new page");
+	});
+
 	it.each([
 		["![The new page](data:image/png;base64,AAAA)", "This image could not be loaded. The new page"],
 		["![](data:image/png;base64,AAAA)", "This image could not be loaded."],

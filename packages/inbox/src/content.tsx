@@ -1,5 +1,5 @@
 import { Text } from "@cloudflare/kumo";
-import { mermaidFences } from "@loopbacktools/client";
+import { mermaidFences, PICTURE_TYPES } from "@loopbacktools/client";
 import type { Block, Spot } from "@loopbacktools/client";
 import { createContext, createElement, Fragment, use, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentType, MouseEvent, ReactNode } from "react";
@@ -44,8 +44,16 @@ const fenceLanguage = (node: HastElement | undefined): string | undefined => {
 	return named?.slice("language-".length);
 };
 
-/** The sources a markdown image may keep: `blob:` and `data:` hold their bytes in the page, so drawing one never fetches anything. */
-const UPLOADED = /^(?:blob|data):/i;
+/**
+ * The sources a markdown image may keep. Both hold their bytes in the page, so drawing one never
+ * fetches anything: a `blob:` the page made itself, and a `data:` picture an agent wrote into its
+ * words, of a type an upload may be (`PICTURE_TYPES`), which SVG is not. How large one may be is the
+ * ask's own limit (256 KB), which its bytes count towards as its words do.
+ */
+const UPLOADED = new RegExp(
+	`^(?:blob:|(?:${PICTURE_TYPES.map(({ type }) => `data:${type}`).join("|")});base64,)`,
+	"i",
+);
 
 /** A link's or image's URL as react-markdown keeps it, but an upload's image source kept as it is. */
 const keepingUploads =
@@ -81,9 +89,9 @@ const markdownComponents: Components = {
 			{children}
 		</a>
 	),
-	// Images come only from uploads, which the inbox draws itself as `blob:` (or `data:`) sources. Any
-	// other source, a path on the inbox's own origin included, would load as the person's browser
-	// (cookies and all), so it is drawn as its alt text.
+	// An image is drawn only from bytes the page has already (`UPLOADED`). Any other source, a path on
+	// the inbox's own origin included, would load as the person's browser (cookies and all), so it is
+	// drawn as its alt text.
 	img: ({ src, alt }) =>
 		isString(src) && UPLOADED.test(src) ? (
 			<InlinePicture src={src} alt={alt ?? ""} />
