@@ -1586,9 +1586,11 @@ function MovesDock({
 
 	// Beside the moves where nothing else is, so the dock is as high with it as without; and to a screen
 	// reader alone while the line on a press says it, but for one with a button in it.
+	const isShown = error === null || held?.asText !== undefined;
+
 	const waits =
 		held === null ? null : (
-			<p id={held.id} className={error === null || held.asText !== undefined ? "" : "sr-only"}>
+			<p id={held.id} className={isShown ? "" : "sr-only"}>
 				{held.says}
 				{held.asText === undefined ? null : (
 					<>
@@ -1606,8 +1608,11 @@ function MovesDock({
 			</p>
 		);
 
-	const kept = mayWait ? <Kept line={room} /> : null;
-	const says = waits === null ? kept : <Hint>{waits}</Hint>;
+	// Kept where its words would be on screen, so that they never let the buttons up as they come.
+	const isSeen = error === null || room.before !== undefined;
+	const kept = mayWait && isSeen ? <Kept line={room} /> : null;
+	// With no line of its own for a screen reader alone: one with nothing to see in it takes a gap in the dock.
+	const says = waits === null ? kept : isShown ? <Hint>{waits}</Hint> : waits;
 	const hint = isFree ? says : <Hint>{beside}</Hint>;
 
 	return (

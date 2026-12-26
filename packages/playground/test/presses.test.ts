@@ -1194,6 +1194,37 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 		},
 	);
 
+	it.each([
+		["200%", 640, 400],
+		["400%", 320, 200],
+	])(
+		"is the same as they come after a press that didn't go: %s",
+		{ timeout: 120_000 },
+		async (_, width, height) => {
+			await opened("d-release", width, height);
+			await tab().evaluate("clock.park()", Schema.Boolean);
+			await longDrawing("d-release");
+			await until(
+				`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
+			);
+			// By then the press isn't one that something new came under. It goes to the ask's words, and the
+			// line on it says why, so the dock's own words are for a screen reader alone.
+			await pause(1000);
+			await focusOn(YES);
+			await key("Enter", 13);
+			await until(
+				`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
+			);
+			await tab().evaluate(FOLLOWS, Schema.Boolean);
+			await pause(200);
+			await tab().evaluate("clock.unpark()", Schema.Boolean);
+			await until(`window.went.length > 0`);
+			await pause(200);
+			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0");
+			expect(await heldOf("d-release")).toBe("waits");
+		},
+	);
+
 	// In a low window the first presses go to what stands before the drawing, so the offer comes later there.
 	it(
 		"is the same as they come with the offer of a long drawing as text: a wide window",
