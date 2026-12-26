@@ -14,7 +14,7 @@ import {
 import type { ReactNode, Ref, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { busyButton } from "./busy.ts";
-import { useInboxKeys, WalledContext } from "./context.tsx";
+import { LANDED, useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
@@ -82,12 +82,24 @@ const yesIn = (dock: Element): HTMLElement | null => {
 	return isElement(yes) ? yes : null;
 };
 
-/** Keeps the focus in `around`, a dock or a part of the ask, as what had it goes: on nothing there, so no key presses anything. */
+/**
+ * Keeps the focus in `around`, a dock or a part of the ask, as what had it goes: on nothing there, so no
+ * key presses anything, and the page's own keys work as they do where nothing has it (`isOnPage`).
+ */
 export const restIn = (around: Element) => {
 	if (isElement(around)) {
 		around.tabIndex = -1;
+		around.setAttribute(LANDED, "");
 		around.focus({ preventScroll: true });
-		around.addEventListener("blur", () => around.removeAttribute("tabindex"), { once: true });
+
+		around.addEventListener(
+			"blur",
+			() => {
+				around.removeAttribute("tabindex");
+				around.removeAttribute(LANDED);
+			},
+			{ once: true },
+		);
 	}
 };
 

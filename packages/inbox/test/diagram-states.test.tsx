@@ -24,9 +24,10 @@ import mermaid from "mermaid";
 import { use, useState } from "react";
 import type { Context } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { WallsContext } from "../src/context.tsx";
+import { LANDED, WallsContext } from "../src/context.tsx";
 import type { Walled } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
+import { restIn } from "../src/dock.tsx";
 import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
 import type { Sight } from "../src/sight.ts";
@@ -346,6 +347,30 @@ describe("the source panel in diagram mode", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Close the source" }));
 		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
 		expect(localStorage.getItem(STORED)).toBe("closed");
+	}, 30_000);
+
+	it("opens on S where the dock has the focus because what had it went, and not from its buttons", async () => {
+		show(as("r-resting"));
+		await tool("Add a box");
+		const dock = document.querySelector(".surface-dock");
+
+		if (dock === null) {
+			throw new Error("No dock.");
+		}
+
+		const approve = screen.getByRole("button", { name: /^Approve/ });
+		act(() => restIn(dock));
+		expect(dock).toHaveFocus();
+		fireEvent.keyDown(approve, { key: "s" });
+		expect(screen.queryByRole("textbox", { name: "Mermaid source" })).toBeNull();
+
+		fireEvent.keyDown(dock, { key: "s" });
+		await sourceEditor();
+
+		// Left again, it is a dock like any other.
+		act(() => approve.focus());
+		expect(dock).not.toHaveAttribute(LANDED);
+		expect(dock).not.toHaveAttribute("tabindex");
 	}, 30_000);
 
 	it("opens and closes on S where storage refuses every read and write", async () => {
