@@ -13,6 +13,7 @@ import type { Types } from "effect";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRoom } from "../room/provider.tsx";
 import type { Room, RoomPart } from "../room/room.ts";
+import { seenText } from "../unseen.tsx";
 import type { Part } from "./statements.ts";
 import type { Author, Notice, WorkingDocument } from "./working.ts";
 
@@ -36,6 +37,21 @@ export type Who =
 const ME: Who = { kind: "me" };
 
 const UNKNOWN: Who = { kind: "unknown" };
+
+/** The most of a peer's words for an edit that is read out: as many as the room takes. */
+const READ_OUT = 140;
+
+/**
+ * What a peer's edit did, as it is read out: who made it, by the name the room knows them by, and
+ * then what their page said of it. Those words are theirs, not the inbox's, so they are kept to one
+ * line, to `READ_OUT` characters and to what a person could see of them.
+ */
+const readOut = (name: string, says: string): string => {
+	const line = seenText(says.replaceAll(/\s/g, " ")).replaceAll(/ +/g, " ").trim();
+	const did = line.slice(0, READ_OUT).trimEnd();
+
+	return `${name} ${did === "" ? "edited the diagram" : did}`;
+};
 
 /** A peer's pointer, from one of their connections, as the room last relayed it. */
 export interface PeerPointer {
@@ -450,7 +466,7 @@ export class DiagramRoom {
 
 		if (next && frame.past !== true && !own && frame.by !== this.seen.you && name !== undefined) {
 			for (const say of this.sayers) {
-				say(`${name} ${frame.says}`);
+				say(readOut(name, frame.says));
 			}
 		}
 

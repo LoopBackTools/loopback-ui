@@ -35,6 +35,10 @@ export const holdsUnseen = (texts: ReadonlyArray<string | undefined>): boolean =
 export const markedText = (text: string): string =>
 	text.replaceAll(new RegExp(UNSEEN.source, "gu"), codePoint);
 
+/** Text without the characters that draw nothing: what a person sees of it, and no more. */
+export const seenText = (text: string): string =>
+	text.replaceAll(new RegExp(UNSEEN.source, "gu"), "");
+
 /** What a screen reader names a mark: the hidden character it stands for, by its code point. */
 const nameOf = (character: string): string => `hidden character ${codePoint(character)}`;
 

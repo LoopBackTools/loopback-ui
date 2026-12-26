@@ -774,6 +774,33 @@ describe("what the tab sends of where the person points and what they select", (
 	});
 
 	it(
+		"reads a peer's words for an edit out on one line, cut short, without what draws nothing",
+		async () => {
+			const rooms = fakeRooms();
+			await openCanvas("p-says", PLACED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const end = PLACED.length;
+			const note = "\n%% a";
+
+			const edit = (rev: number, says: string) =>
+				hear(room, samEdited(rev, [{ from: end, to: end, insert: note }], says));
+
+			edit(1, "added\n\u202E box\u200B Page");
+			await waitFor(() => expect(announced()).toContain("Sam Rivera added box Page"));
+			expect(announced()).not.toMatch(/U\+20|\n/);
+
+			edit(2, "x".repeat(400));
+			await waitFor(() => expect(announced()).toContain(`Sam Rivera ${"x".repeat(140)}`));
+			expect(announced()).not.toContain("x".repeat(141));
+
+			edit(3, "\u200B");
+			await waitFor(() => expect(announced()).toContain("Sam Rivera edited the diagram"));
+		},
+		SLOW,
+	);
+
+	it(
 		"sends a selection on every change, its targets from the statement map, and the caret while the source has focus",
 		async () => {
 			const rooms = fakeRooms();
