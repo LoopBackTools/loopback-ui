@@ -1,4 +1,5 @@
 import type { Change, DiagramPosition } from "@loopbacktools/client";
+import { MAX_WORDS } from "@loopbacktools/client";
 import { Predicate } from "effect";
 import { patchCanvas } from "./patch/canvas.ts";
 import type { CanvasEdit } from "./patch/canvas.ts";
@@ -44,15 +45,16 @@ export type DiagramEdit = CanvasEdit | SequenceEdit | GanttEdit | ChartEdit;
 
 /**
  * An edit as text: the changes to the source (offsets into it before the edit, sorted, not
- * overlapping), a plain phrase of what it did (at most 140 characters), and whether it only moved
- * boxes. Or why it can't be made on the drawing.
+ * overlapping), a plain phrase of what it did (at most `MAX_WORDS` characters), and whether it only
+ * moved boxes. Or why it can't be made on the drawing.
  */
 export type Patched =
 	| { readonly changes: ReadonlyArray<Change>; readonly says: string; readonly move: boolean }
 	| { readonly refused: string };
 
-/** What an edit says, cut short past 140 characters. */
-const phrase = (text: string): string => (text.length > 140 ? text.slice(0, 140).trimEnd() : text);
+/** What an edit says, cut short past what the room takes of it. */
+const phrase = (text: string): string =>
+	text.length > MAX_WORDS ? text.slice(0, MAX_WORDS).trimEnd() : text;
 
 const isCanvasEdit = (edit: DiagramEdit): edit is CanvasEdit => edit.model.family === "canvas";
 

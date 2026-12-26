@@ -9,6 +9,7 @@ import type {
 	SourceAt,
 	Target,
 } from "@loopbacktools/client";
+import { MAX_WORDS } from "@loopbacktools/client";
 import type { Types } from "effect";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRoom } from "../room/provider.tsx";
@@ -38,17 +39,15 @@ const ME: Who = { kind: "me" };
 
 const UNKNOWN: Who = { kind: "unknown" };
 
-/** The most of a peer's words for an edit that is read out: as many as the room takes. */
-const READ_OUT = 140;
-
 /**
  * What a peer's edit did, as it is read out: who made it, by the name the room knows them by, and
  * then what their page said of it. Those words are theirs, not the inbox's, so they are kept to one
- * line, to `READ_OUT` characters and to what a person could see of them.
+ * line, to as many characters as the room takes of an edit (`MAX_WORDS`), and to what a person could
+ * see of them.
  */
 const readOut = (name: string, says: string): string => {
 	const line = seenText(says.replaceAll(/\s/g, " ")).replaceAll(/ +/g, " ").trim();
-	const did = line.slice(0, READ_OUT).trimEnd();
+	const did = line.slice(0, MAX_WORDS).trimEnd();
 
 	return `${name} ${did === "" ? "edited the diagram" : did}`;
 };
