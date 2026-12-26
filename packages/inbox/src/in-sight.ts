@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { isTyping } from "./diagram/canvas/keys.ts";
+import { boxesOf } from "./diagram/covered.ts";
 import { caretIn, freeOver, scrolledBy, windowShown } from "./sight.ts";
 
 /** How long the page takes at most to lie as it will after its window has another size, in milliseconds. */
@@ -85,10 +86,10 @@ const writingAt = (field: HTMLElement): Stretch =>
 	field instanceof HTMLTextAreaElement ? lineOf(field) : caretIn(field);
 
 /**
- * Scrolls what `placeOf` finds into what is free of the page, clear of the bar over its top and the dock
- * over its foot (`freeOver`), from the innermost box that scrolls it to the page. Where it is free already
- * nothing moves, nor where it stays put as the page goes by, as what is pinned does. One higher than
- * what is free shows its beginning.
+ * Scrolls what `placeOf` finds into what is free of the page, clear of the bar over its top and the dock,
+ * or its line, over its foot (`freeOver`), from the innermost box that scrolls it to the page. Where it is
+ * free already nothing moves, nor where it stays put as the page goes by, as what is pinned does. One
+ * higher than what is free shows its beginning, which `placeOf` may tell more closely by the room there is.
  */
 const bringIntoSight = (element: HTMLElement, placeOf: (room: number) => Stretch): void => {
 	for (const scroller of scrolledBy(element)) {
@@ -125,6 +126,37 @@ const fieldIn =
 		return whole.height > room - 2 * CLEAR ? writingAt(field) : whole;
 	};
 
+/** The line that the first words in `element` stand on: none where it has none, or none is laid out. */
+const firstLineOf = (element: HTMLElement): Stretch | undefined => {
+	const letters = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+	const words = document.createRange();
+
+	while (letters.nextNode() !== null) {
+		words.selectNodeContents(letters.currentNode);
+		const [line] = boxesOf(words);
+
+		if (line !== undefined && (letters.currentNode.nodeValue ?? "").trim() !== "") {
+			return line;
+		}
+	}
+
+	return undefined;
+};
+
+/** All of a button where there is room for it, and else its beginning, as far as its first words. */
+const buttonIn =
+	(button: HTMLElement) =>
+	(room: number): Stretch => {
+		const whole = button.getBoundingClientRect();
+		const line = whole.height > room ? firstLineOf(button) : undefined;
+
+		if (line === undefined) {
+			return whole;
+		}
+
+		return line.bottom - whole.top > room ? line : { top: whole.top, bottom: line.bottom };
+	};
+
 /**
  * Whether some of what has just got the focus is on screen, be it under the dock. A browser takes the
  * page at least that far to it, unless it was told to leave the page alone (`preventScroll`), as where
@@ -143,6 +175,18 @@ const focusedIn = (root: HTMLElement | null): HTMLElement | null => {
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
 	return focused instanceof HTMLElement && root?.contains(focused) === true ? focused : null;
+};
+
+/**
+ * Brings what has the keyboard's focus clear of what has just come to stand over the page. What a mouse or
+ * a finger has pressed stays where it is under it.
+ */
+export const bringFocusClear = (): void => {
+	const focused = focusedIn(document.body);
+
+	if (focused?.matches(":focus-visible") === true && isReached(focused)) {
+		bringIntoSight(focused, isTyping(focused) ? fieldIn(focused) : buttonIn(focused));
+	}
 };
 
 /**
@@ -176,7 +220,7 @@ export const useFocusInSight = (rootRef: RefObject<HTMLElement | null>): void =>
 
 			if (!isTyping(focused)) {
 				if (came) {
-					bringIntoSight(focused, () => focused.getBoundingClientRect());
+					bringIntoSight(focused, buttonIn(focused));
 				}
 			} else {
 				bringIntoSight(focused, came ? fieldIn(focused) : () => writingAt(focused));

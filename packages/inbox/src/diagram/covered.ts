@@ -257,7 +257,7 @@ interface Paint {
 }
 
 /** The boxes the browser draws a range in: none where it lays nothing out. */
-const boxesOf = (range: Range): ReadonlyArray<DOMRect> =>
+export const boxesOf = (range: Range): ReadonlyArray<DOMRect> =>
 	"getClientRects" in range
 		? [...range.getClientRects()].filter(({ width, height }) => width > 0 && height > 0)
 		: [];

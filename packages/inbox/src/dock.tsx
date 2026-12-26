@@ -18,6 +18,7 @@ import { LANDED, useInboxKeys, WalledContext } from "./context.tsx";
 import { useWide } from "./hooks.ts";
 import type { Walled } from "./context.tsx";
 import { isString } from "./guards.ts";
+import { bringFocusClear } from "./in-sight.ts";
 import { ANSWERS } from "./presses.ts";
 import {
 	LAID_OUT,
@@ -267,6 +268,11 @@ const useInSight = (
 					if (document.activeElement === back || document.activeElement === dock) {
 						way.querySelector("button")?.focus({ preventScroll: true });
 					}
+				}
+
+				// Where a press has taken the page to what it goes to, that is what stays in sight.
+				if (sight.isMoved() === null) {
+					bringFocusClear();
 				}
 			}
 

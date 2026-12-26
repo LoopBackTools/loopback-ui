@@ -900,15 +900,21 @@ const within = (one: Box, other: Box): Box => ({
 });
 
 /**
- * What of `scroller`'s box shows `focused`, clear of a phone's bar and of a dock that stands over it: the
- * one place that says how much of the page the two cover. A dock out of the way, or at rest at the end
- * of the ask, covers nothing.
+ * What of `scroller`'s box shows `focused`, clear of a phone's bar, of a dock that stands over it, and of
+ * the dock's line where that stands by itself: the one place that says how much of the page they cover. A
+ * dock out of the way, or at rest at the end of the ask, covers nothing.
  */
 export const freeOver = (scroller: HTMLElement, focused: Element): Box => {
 	const room = within(windowShown(), scroller.getBoundingClientRect());
 	const bar = scroller.querySelector("[data-phone-bar]");
 	const dock = scroller.querySelector(`[${DOCK}]`);
 	const docked = dock?.getBoundingClientRect();
+	const line = scroller.querySelector(`[${SAID}]`);
+
+	const foot =
+		line === null || line.contains(focused)
+			? room.bottom
+			: Math.min(room.bottom, line.getBoundingClientRect().top);
 
 	return {
 		...room,
@@ -922,8 +928,8 @@ export const freeOver = (scroller: HTMLElement, focused: Element): Box => {
 			docked.height === 0 ||
 			dock.contains(focused) ||
 			getComputedStyle(dock).position !== "sticky"
-				? room.bottom
-				: Math.min(room.bottom, docked.top),
+				? foot
+				: Math.min(foot, docked.top),
 	};
 };
 

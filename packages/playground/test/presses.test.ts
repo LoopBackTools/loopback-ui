@@ -378,8 +378,8 @@ const READ_OUT = `[...document.querySelectorAll("[aria-live=polite]")].map((each
 /** Puts the focus on what `where` finds, and answers what then has it. */
 const focusOn = (where: string) => tab().evaluate(`(${where}.focus(), ${FOCUS})`, Schema.String);
 
-const key = async (name: "Enter" | "Tab", code: number) => {
-	const pressed = { key: name, code: name, windowsVirtualKeyCode: code };
+const key = async (name: "Enter" | "Tab", code: number, modifiers = 0) => {
+	const pressed = { key: name, code: name, windowsVirtualKeyCode: code, modifiers };
 
 	await tab().send(
 		"Input.dispatchKeyEvent",
@@ -708,6 +708,204 @@ describe("Enter kept down on a yes", () => {
 });
 
 const CHOICE = `[...document.querySelectorAll("article button")].find((each) => each.innerText.includes("Supabase, on Pro"))`;
+
+/** Where Tab goes in an ask itself, above its dock. */
+const STOPS = `[...document.querySelectorAll("article a[href], article button, article [tabindex='0']")].filter((each) => each.getClientRects().length > 0 && !each.disabled && each.closest("[data-dock], .surface-dock, [data-phone-bar]") === null)`;
+
+/** By ask, what can have the focus there, and the press for an answer that somebody makes from it. */
+const PRESSED_FROM = [
+	[
+		"a question's choice",
+		"q-retention",
+		`${STOPS}.filter((each) => /Enough to replay|A quarter:|Every failed event/.test(each.innerText))`,
+		() => key("Enter", 13),
+	],
+	["a button of a plan", "x-table", STOPS, pressKeys],
+] as const;
+
+const SHIFT = 8;
+
+/** Where the first words of something stand: a row of them at most, as its box may be a whole table's. */
+const FIRST_WORDS = `((element) => {
+	const letters = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+	const words = document.createRange();
+	while (letters.nextNode()) {
+		words.selectNodeContents(letters.currentNode);
+		const seen = [...words.getClientRects()].find(({ width, height }) => width > 1 && height > 1);
+		if (seen !== undefined && letters.currentNode.data.trim() !== "") return seen;
+	}
+	return element.getBoundingClientRect();
+})`;
+
+/** How much room the inbox leaves over its line for what has the focus, clear of its edges. */
+const ROOM = `(() => {
+	const foot = document.querySelector("[data-said]")?.getBoundingClientRect().top ?? innerHeight;
+	const bar = document.querySelector("[data-phone-bar]")?.getBoundingClientRect().bottom ?? 0;
+	return { foot, high: foot - bar - 24 };
+})()`;
+
+/**
+ * What has the focus, and whether something the inbox lays over the page hides it: its first words in any
+ * case, and all of it where there is room for that.
+ */
+const HAS_FOCUS = `(() => {
+	const at = document.activeElement;
+	const box = at.getBoundingClientRect();
+	const first = ${FIRST_WORDS}(at);
+	const isClear = ({ left, right }, y) => {
+		const over = document.elementFromPoint(Math.max(1, Math.min(innerWidth - 1, (left + right) / 2)), y);
+		return over !== null && over.closest("[data-said], [data-phone-bar], [data-dock]") === null;
+	};
+	const isShown = isClear(first, (first.top + first.bottom) / 2) && (box.height > ${ROOM}.high || (isClear(box, box.top + 2) && isClear(box, box.bottom - 2)));
+	return { name: (at.getAttribute("aria-label") ?? at.innerText).replace(/\\s+/g, " ").trim().slice(0, 40), isShown };
+})()`;
+
+const HasFocus = Schema.Struct({ name: Schema.String, isShown: Schema.Boolean });
+
+/**
+ * The ask with a new version just in, so that no answer goes and the dock's line says so. The line says the
+ * same thing once, so each look has an ask of its own.
+ */
+const withNews = async (id: string, width: number, height: number) => {
+	await opened(id, width, height);
+	await tab().evaluate("clock.hold()", Schema.Boolean);
+	await tab().evaluate(
+		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
+			...ask,
+			version: ask.version + 1,
+			updatedAt: new Date().toISOString(),
+			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
+		})), true)`,
+		Schema.Boolean,
+	);
+	await pause(700);
+
+	// Somebody who scrolls, from where on the page stays where it is, and then takes the keyboard.
+	await tab().send(
+		"Input.dispatchMouseEvent",
+		{ type: "mouseWheel", x: width / 2, y: height / 2, deltaX: 0, deltaY: -40 },
+		Schema.Unknown,
+	);
+	await pause(200);
+	await key("Tab", 9);
+};
+
+/** Where something stands in the window with the focus on it, and the middle of its first words. */
+const Place = Schema.Struct({ top: Schema.Number, bottom: Schema.Number, words: Schema.Number });
+
+/**
+ * Has the page stand with `to` at the window's foot, or as near to it as the page goes, and the focus on
+ * `from`. Answers where `to` is then, as high as it gets with the focus.
+ */
+const stand = (stops: string, to: number, from: number) =>
+	tab().evaluate(
+		`(async () => {
+			const drawn = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			const stops = ${stops};
+			const [to, from] = [stops[${to}], stops[${from}]];
+			const page = [...document.querySelectorAll("*")].filter((each) => each.contains(to) && /auto|scroll/.test(getComputedStyle(each).overflowY) && each.scrollHeight > each.clientHeight + 4).at(-1);
+			to.focus({ preventScroll: true });
+			await drawn();
+			const box = to.getBoundingClientRect();
+			const first = ${FIRST_WORDS}(to);
+			const words = (first.top + first.bottom) / 2 - box.top;
+			from.focus({ preventScroll: true });
+			await drawn();
+			page.scrollTop += to.getBoundingClientRect().top - Math.max(60, innerHeight - 4 - box.height);
+			await drawn();
+			const { top } = to.getBoundingClientRect();
+			return { top, bottom: top + box.height, words: top + words };
+		})()`,
+		Place,
+	);
+
+/** Whether the line that has come would hide what stood at `place`, had the page stayed as it was. */
+const wouldHide = async ({ top, bottom, words }: typeof Place.Type) => {
+	const { foot, high } = await tab().evaluate(
+		ROOM,
+		Schema.Struct({ foot: Schema.Number, high: Schema.Number }),
+	);
+
+	return words > foot || (bottom - top <= high && bottom - 2 > foot);
+};
+
+const NOTHING_HIDDEN = "nothing would have been hidden, so this says nothing";
+
+describe.each([
+	["a phone at 200%", 195, 422],
+	["400%", 320, 200],
+] as const)(
+	"the keyboard's focus under what the dock says over the page, in %s",
+	(_, width, height) => {
+		it.each(PRESSED_FROM)(
+			"isn't left there as the line comes: %s",
+			{ timeout: 170_000 },
+			async (_what, id, stops, press) => {
+				const hidden: Array<string> = [];
+				let count = 1;
+				let covered = 0;
+
+				for (let at = 0; at < count; at += 1) {
+					await withNews(id, width, height);
+					count = await tab().evaluate(`${stops}.length`, Schema.Number);
+					const stood = await stand(stops, at, at);
+					await press();
+					await pause(250);
+					// What it says stays in sight as well.
+					expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+					covered += (await wouldHide(stood)) ? 1 : 0;
+					const { name, isShown } = await tab().evaluate(HAS_FOCUS, HasFocus);
+
+					if (!isShown) {
+						hidden.push(name);
+					}
+				}
+
+				expect(covered, NOTHING_HIDDEN).toBeGreaterThan(0);
+				expect(hidden).toEqual([]);
+				expect(await heldOf(id)).toBe("waits");
+			},
+		);
+
+		it.each(
+			PRESSED_FROM.flatMap(
+				([what, ...rest]) =>
+					[
+						["Tab", what, ...rest, 0, -1],
+						["Shift+Tab", what, ...rest, SHIFT, 1],
+					] as const,
+			),
+		)(
+			"doesn't go there by %s: %s",
+			{ timeout: 170_000 },
+			async (_by, _what, id, stops, press, modifiers, beside) => {
+				const hidden: Array<string> = [];
+				let count = 2;
+				let covered = 0;
+
+				for (let to = Math.max(0, -beside); to < count - Math.max(0, beside); to += 1) {
+					await withNews(id, width, height);
+					count = await tab().evaluate(`${stops}.length`, Schema.Number);
+					const stood = await stand(stops, to, to + beside);
+					await press();
+					await pause(250);
+					expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+					covered += (await wouldHide(stood)) ? 1 : 0;
+					await key("Tab", 9, modifiers);
+					await pause(250);
+					const { name, isShown } = await tab().evaluate(HAS_FOCUS, HasFocus);
+
+					if (!isShown) {
+						hidden.push(name);
+					}
+				}
+
+				expect(covered, NOTHING_HIDDEN).toBeGreaterThan(0);
+				expect(hidden).toEqual([]);
+			},
+		);
+	},
+);
 
 describe("a choice that is sent at once, held down for more than a second", () => {
 	const AT = `(() => {
