@@ -611,6 +611,8 @@ describe("archiving", () => {
 		archive.focus();
 		await user.keyboard("{Enter}");
 		await waitFor(() => expect(archive).toHaveAttribute("aria-busy", "true"));
+		// A browser takes the focus from a disabled button, and the page drawn here doesn't.
+		expect(archive).toBeEnabled();
 		expect(archive).toHaveFocus();
 		await user.keyboard("{Enter}");
 		await act(async () =>
