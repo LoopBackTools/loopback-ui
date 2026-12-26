@@ -28,9 +28,11 @@ import {
 	highlightSpecialChars,
 	keymap,
 	lineNumbers,
+	MatchDecorator,
+	ViewPlugin,
 	WidgetType,
 } from "@codemirror/view";
-import type { BlockInfo, DecorationSet } from "@codemirror/view";
+import type { BlockInfo, DecorationSet, PluginValue, ViewUpdate } from "@codemirror/view";
 import {
 	diagramPositionsLines,
 	isDiagramPositionLine,
@@ -874,31 +876,57 @@ const markOf = (character: string): HTMLElement => {
 	return mark;
 };
 
+class UnseenWidget extends WidgetType {
+	readonly character: string;
+
+	constructor(character: string) {
+		super();
+		this.character = character;
+	}
+
+	override eq(other: UnseenWidget): boolean {
+		return other.character === this.character;
+	}
+
+	override toDOM(): HTMLElement {
+		return markOf(this.character);
+	}
+
+	// A press on a mark puts the caret beside it, as one on a letter does.
+	override ignoreEvent(): boolean {
+		return false;
+	}
+}
+
 /**
  * Each character in the source that draws nothing (`UNSEEN`: a bidi control, a zero-width space, a
  * tag character) drawn as its mark, so the source reads as it runs and nothing in it is reordered.
- * Only what is drawn changes: the document, and what copies from it, keep the character. Any other
- * control character is drawn as CodeMirror draws one: its placeholder, named by its description.
+ * Only what is drawn changes: the document, and what copies from it, keep the character. A changed
+ * line is read whole again, as a letter typed beside a non-joiner makes it part of a word's spelling;
+ * `highlightSpecialChars` reads only what changed.
  */
-const UNSEEN_MARKS: Extension = highlightSpecialChars({
-	addSpecialChars: new RegExp(UNSEEN.source, "u"),
-	render: (code, description, placeholder) => {
-		const character = String.fromCodePoint(code);
-
-		if (UNSEEN.test(character)) {
-			return markOf(character);
-		}
-
-		// CodeMirror's own drawing of a control character, which a render given here replaces.
-		const special = document.createElement("span");
-		special.textContent = placeholder;
-		special.title = description ?? "";
-		special.setAttribute("aria-label", description ?? "");
-		special.className = "cm-specialChar";
-
-		return special;
-	},
+const unseenIn = new MatchDecorator({
+	regexp: new RegExp(UNSEEN.source, "gu"),
+	decoration: ([character]) => Decoration.replace({ widget: new UnseenWidget(character) }),
 });
+
+class UnseenMarks implements PluginValue {
+	marks: DecorationSet;
+
+	constructor(view: EditorView) {
+		this.marks = unseenIn.createDeco(view);
+	}
+
+	update(update: ViewUpdate): void {
+		this.marks = unseenIn.updateDeco(update, this.marks);
+	}
+}
+
+const UNSEEN_MARKS: Extension = [
+	ViewPlugin.fromClass(UnseenMarks, { decorations: ({ marks }) => marks }),
+	// The separators end no line here and aren't in `UNSEEN`: CodeMirror's own drawing names them.
+	highlightSpecialChars({ specialChars: /[\r\u2028\u2029]/gu }),
+];
 
 /** What the panel says it is to a screen reader: not "Source", the rail's button. */
 const NAMED = EditorView.contentAttributes.of({ "aria-label": "Mermaid source" });

@@ -140,6 +140,30 @@ describe("the source panel", () => {
 		expect(view?.state.doc.toString()).toBe(source);
 	});
 
+	it("marks a non-joiner while it ends a word, and no longer once the word goes on", () => {
+		const start = 'flowchart LR\n  A["\u0645\u06CC';
+
+		const { container } = render(
+			<SourcePanel document={`${start}"]`} readOnly place="inline" onClose={() => {}} />,
+		);
+
+		const content = container.querySelector<HTMLElement>(".cm-content") ?? container;
+		const view = EditorView.findFromDOM(content);
+
+		const type = (from: number, insert: string) =>
+			act(() => view?.dispatch({ changes: { from, insert } }));
+
+		type(start.length, "\u200C");
+		expect(marksIn(content)).toEqual(["hidden character U+200C"]);
+
+		type(start.length + 1, "\u062E");
+		expect(marksIn(content)).toEqual([]);
+		expect(content.textContent).toContain("\u0645\u06CC\u200C\u062E");
+
+		act(() => view?.dispatch({ changes: { from: start.length + 1, to: start.length + 2 } }));
+		expect(marksIn(content)).toEqual(["hidden character U+200C"]);
+	});
+
 	it("titles a peer's caret with their name marked", () => {
 		const { container } = render(
 			<SourcePanel
