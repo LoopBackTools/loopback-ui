@@ -3645,3 +3645,18 @@ describe("a group a box leaves empty", () => {
 		expect(done.after).toContain("subgraph g[G]");
 	});
 });
+
+describe("a crafted `@{ … }`", () => {
+	it("is renamed in time linear in its length: 40,000 spaces after a key with no colon take well under a second", async () => {
+		// The slow case: every length of the key was tried again with each space after it.
+		const source = `flowchart LR\n  a@{ shape: rect, w${" ".repeat(40_000)}, label: "A" }\n`;
+		const before = await beforeOf(source);
+		const started = performance.now();
+		const result = patch(source, before.map, renameFirst("a", "Start")(before.model));
+
+		expect(performance.now() - started).toBeLessThan(1000);
+		expect("refused" in result ? result.refused : applyChanges(source, result.changes)).toBe(
+			source.replace('"A"', '"Start"'),
+		);
+	});
+});

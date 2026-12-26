@@ -201,9 +201,14 @@ interface NodeAt {
 	readonly named: number;
 	readonly end: number;
 	readonly label: LabelAt | undefined;
-	/** Its `@{ … }`, where it has one: the place just inside its closing brace, and the whole of it. */
+	/** Its `@{ … }`, where it has one: the place just inside its closing brace, the whole of it, and what it gives. */
 	readonly properties:
-		| { readonly last: number; readonly empty: boolean; readonly span: Span }
+		| {
+				readonly last: number;
+				readonly empty: boolean;
+				readonly span: Span;
+				readonly given: ReadonlyArray<Property>;
+		  }
 		| undefined;
 	/** Its outline's brackets, where it is written in them: the opener and the closer. */
 	readonly brackets: { readonly open: Span; readonly close: Span } | undefined;
@@ -296,69 +301,104 @@ const idEnd = (text: string, from: number): number => {
 	return at;
 };
 
-/** The `}` that closes the `@{` at `from`, past any quoted string; or -1. */
+/** The `}` that closes the `@{` at `from`, past any string in double quotes, as Mermaid ends it; or -1. */
 const propertiesEnd = (text: string, from: number): number => {
 	let at = from + 2;
 
 	while (at < text.length) {
 		const character = text.charAt(at);
 
-		if (character === '"' || character === "'") {
-			const closing = text.indexOf(character, at + 1);
-
-			if (closing === -1) {
-				return -1;
-			}
-
-			at = closing + 1;
-			continue;
-		}
-
 		if (character === "}") {
 			return at;
 		}
 
-		at += 1;
+		if (character === '"') {
+			at = quoteEnd(text, at);
+
+			if (at === -1) {
+				return -1;
+			}
+		} else {
+			at += 1;
+		}
 	}
 
 	return -1;
 };
 
-/** The `label:` of an `@{ … }` from `from` to its `}` at `to`, where it gives one. */
-const propertyLabel = (text: string, from: number, to: number): LabelAt | undefined => {
-	const found = /(?:^|[{,\s])label\s*:\s*/.exec(text.slice(from, to));
+/** One `key: value` of an `@{ … }`: its key without quotes, and its value's span with them. */
+interface Property {
+	readonly key: string;
+	readonly value: Span;
+}
 
-	if (found === null) {
+/**
+ * A value of YAML that may hold a comma, at the start of a text: a string in double quotes, or in single
+ * ones, where two stand for one, or a list in brackets.
+ */
+const YAML_VALUE = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[[^\]]*\])/;
+
+/**
+ * A key and its colon, in quotes or plain. After a plain one the colon ends the key only before a space
+ * or at the end; one in quotes ends with them. The spaces before the colon come with a plain key, so that
+ * each letter is read once, however many spaces there are and no colon after them.
+ */
+const PROPERTY_KEY =
+	/^(?:("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*:|([^\s,"'](?:[^,:]|:(?!\s|$))*):(?=\s|$))\s*/;
+
+/** What an `@{ … }` gives from `from` to its `}` at `to`, in order, as YAML reads it: no key inside a value. */
+const propertiesIn = (text: string, from: number, to: number): ReadonlyArray<Property> => {
+	const found: Array<Property> = [];
+	let at = from;
+
+	while (at < to) {
+		at += /^[\s,]*/.exec(text.slice(at, to))?.[0].length ?? 0;
+
+		const key = PROPERTY_KEY.exec(text.slice(at, to));
+		const start = at + (key?.[0].length ?? 0);
+		const rest = text.slice(start, to);
+		const whole = YAML_VALUE.exec(rest);
+		const comma = rest.indexOf(",");
+
+		const length =
+			whole?.[0].length ?? (comma === -1 ? rest : rest.slice(0, comma)).trimEnd().length;
+
+		if (key !== null) {
+			found.push({
+				key: key[1]?.slice(1, -1) ?? key[2]?.trimEnd() ?? "",
+				value: { from: start, to: start + length },
+			});
+		}
+
+		// Past the value, and whatever stands between it and the next comma.
+		const next = text.indexOf(",", start + length);
+		at = next === -1 || next > to ? to : next + 1;
+	}
+
+	return found;
+};
+
+/** The label an `@{ … }` gives, where it gives one. */
+const propertyLabel = (text: string, properties: ReadonlyArray<Property>): LabelAt | undefined => {
+	const span = properties.find(({ key }) => key === "label")?.value;
+
+	if (span === undefined) {
 		return undefined;
 	}
 
-	const start = from + found.index + found[0].length;
-	const quote = text.charAt(start);
-
-	if (quote === '"') {
-		const end = quoteEnd(text, start);
-
-		return end === -1 ? undefined : { ...labelAt(text, start, end), yaml: true };
-	}
-
-	if (quote === "'") {
-		const end = text.indexOf("'", start + 1);
-
-		return end === -1
-			? undefined
-			: {
-					span: { from: start, to: end + 1 },
-					written: text.slice(start + 1, end).trim(),
-					quoted: false,
-					markdown: false,
-					yaml: true,
-				};
-	}
-
-	const comma = text.indexOf(",", start);
-	const stop = comma === -1 || comma > to ? to : comma;
-
-	return { ...labelAt(text, start, stop), yaml: true };
+	// In single quotes, all of it is written anew: its own escape is `''`, for one.
+	return text.charAt(span.from) === "'"
+		? {
+				span,
+				written: text
+					.slice(span.from + 1, span.to - 1)
+					.replaceAll("''", "'")
+					.trim(),
+				quoted: false,
+				markdown: false,
+				yaml: true,
+			}
+		: { ...labelAt(text, span.from, span.to), yaml: true };
 };
 
 /** A box named at `from`, with its label, its `@{ … }` and its `:::name`, as the source writes them. */
@@ -382,7 +422,8 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 			return undefined;
 		}
 
-		label = propertyLabel(text, at + 2, closing);
+		const given = propertiesIn(text, at + 2, closing);
+		label = propertyLabel(text, given);
 
 		let last = closing;
 
@@ -390,7 +431,7 @@ const nodeAt = (text: string, from: number): NodeAt | undefined => {
 			last -= 1;
 		}
 
-		properties = { last, empty: last === at + 2, span: { from: at, to: closing + 1 } };
+		properties = { last, empty: last === at + 2, span: { from: at, to: closing + 1 }, given };
 		at = closing + 1;
 	} else {
 		const opener = OPENERS.find(([open]) => text.startsWith(open, at));
@@ -970,30 +1011,6 @@ const relabelBox = (text: string, box: Box): string | null => {
 	return splice(text, [{ from: first.named, to: first.named, text: outlined(box) }]);
 };
 
-/** An `@{ … }`'s text with every quoted string in it blanked to spaces, so a search finds only its keys. */
-const keysOnly = (properties: string): string =>
-	properties.replaceAll(/"[^"]*"|'[^']*'/g, (quoted) => " ".repeat(quoted.length));
-
-/** The keys an `@{ … }` gives, in order. */
-const keysOf = (properties: string): Array<string> =>
-	[...keysOnly(properties).matchAll(/(?:^|[{,\s])([A-Za-z_][\w-]*)\s*:/g)].map(
-		(found) => found[1] ?? "",
-	);
-
-/** Where an `@{ … }` gives its `shape`: the span of its value, within the `@{ … }`'s text. */
-const outlineValue = (properties: string): Span | undefined => {
-	const found = /(?:^|[{,\s])shape\s*:\s*/.exec(keysOnly(properties));
-
-	if (found === null) {
-		return undefined;
-	}
-
-	const from = found.index + found[0].length;
-	const value = /^("[^"]*"|'[^']*'|[^,}\s]+)/.exec(properties.slice(from));
-
-	return value === null ? undefined : { from, to: from + (value[1] ?? "").length };
-};
-
 /** Whether a box's mention gives it an outline (brackets, or an `@{ … }`), as a box's last one Mermaid draws it in. */
 const outlining = (node: NodeAt): boolean =>
 	node.brackets !== undefined || node.properties !== undefined;
@@ -1066,11 +1083,10 @@ export const reoutlined = (
 	}
 
 	if (node.properties !== undefined) {
-		const { span } = node.properties;
-		const written = text.slice(span.from, span.to);
-		const others = keysOf(written).filter((key) => key !== "shape" && key !== "label");
+		const { span, given } = node.properties;
+		const more = given.some(({ key }) => key !== "shape" && key !== "label");
 
-		if (brackets !== undefined && others.length === 0) {
+		if (brackets !== undefined && !more) {
 			return {
 				text: splice(text, [
 					{ ...span, text: `${brackets[0]}${outlineLabel(label, box, false)}${brackets[1]}` },
@@ -1078,14 +1094,10 @@ export const reoutlined = (
 			};
 		}
 
-		const value = outlineValue(written);
+		const drawnAs = given.find(({ key }) => key === "shape")?.value;
 
-		if (value !== undefined) {
-			return {
-				text: splice(text, [
-					{ from: span.from + value.from, to: span.from + value.to, text: outline.id },
-				]),
-			};
+		if (drawnAs !== undefined) {
+			return { text: splice(text, [{ ...drawnAs, text: outline.id }]) };
 		}
 
 		const inside = skipSpace(text, span.from + 2);

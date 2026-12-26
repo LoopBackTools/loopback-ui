@@ -586,6 +586,82 @@ describe("a box's outline", () => {
 		expect(done.after.split("\n")).toContain(line);
 	});
 
+	it.each([
+		[
+			"a key in quotes kept with its value",
+			'  a@{ shape: doc, label: "Ingest", "assigned": "Ann" } --> b',
+			"cyl",
+			'  a@{ shape: cyl, label: "Ingest", "assigned": "Ann" } --> b',
+		],
+		[
+			"a shape and a label with their keys in quotes",
+			'  a@{ "shape": doc, "label": "Ingest" } --> b',
+			"cyl",
+			'  a[("Ingest")] --> b',
+		],
+		[
+			"a shape whose key is in quotes, and nothing between it and its value",
+			'  a@{ "shape":"doc", label: "Ingest", w: 120 } --> b',
+			"rect",
+			'  a@{ "shape":rect, label: "Ingest", w: 120 } --> b',
+		],
+		[
+			"another value that says shape and label",
+			'  a@{ ticket: "shape: x, label: y", label: "Ingest", shape: doc } --> b',
+			"cyl",
+			'  a@{ ticket: "shape: x, label: y", label: "Ingest", shape: cyl } --> b',
+		],
+		[
+			"a label with an apostrophe and no quotes",
+			"  a@{ shape: doc, label: Don't wait } --> b",
+			"cyl",
+			'  a[("Don\'t wait")] --> b',
+		],
+		[
+			"a label in single quotes with one of its own",
+			"  a@{ shape: doc, label: 'It''s here, label: and there' } --> b",
+			"cyl",
+			'  a[("It\'s here, label: and there")] --> b',
+		],
+	])("changes in an @{ … } with %s", async (_name, line, outline, wanted) => {
+		const done = await check(`flowchart LR\n${line}\n`, (model) => ({
+			kind: "reshape-box",
+			model,
+			id: "a",
+			outline,
+		}));
+
+		expect(done.after).toBe(`flowchart LR\n${wanted}\n`);
+	});
+
+	it.each([
+		[
+			"past another value that says label",
+			['  a@{ ticket: "see label: old", label: "Ingest" }'],
+			['  a@{ ticket: "see label: old", label: "Read" }'],
+		],
+		[
+			"past a list that says label",
+			["  a@{ tickets: [one, label: two], label: Ingest }"],
+			['  a@{ tickets: [one, label: two], label: "Read" }'],
+		],
+		["with its key in quotes", ['  a@{ "label": "Ingest" }'], ['  a@{ "label": "Read" }']],
+		[
+			"where none is given but another value says one",
+			['  a@{ ticket: "label: old" }'],
+			['  a@{ ticket: "label: old", label: "Read" }'],
+		],
+	])("writes a label in an @{ … } %s", async (_name, lines, wanted) => {
+		const done = await check(`flowchart LR\n${lines.join("\n")}\n`, (model) => ({
+			kind: "rename-box",
+			model,
+			id: "a",
+			name: "Read",
+		}));
+
+		expect(done.after).toBe(`flowchart LR\n${wanted.join("\n")}\n`);
+	});
+
 	it("is refused for another type, an outline Mermaid has none of, and the outline the box has", async () => {
 		expect(
 			await refusal(
