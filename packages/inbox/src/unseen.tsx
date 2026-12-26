@@ -1,9 +1,11 @@
 import { STANDS_FOR, STANDS_FOR_ATTRIBUTE } from "./hast.ts";
 import type { HastNode, HastRoot } from "./hast.ts";
+import { SPELLED_JOINER } from "./joiner.ts";
 
 /**
  * A character that draws nothing and that nothing needs: default-ignorable, but for the joiner and
- * the selectors that shape an emoji. Bidi's controls are among them, which reorder the words around
+ * the selectors that shape an emoji, and the non-joiner where a word is spelled with it
+ * (`SPELLED_JOINER`), which is told by its neighbours. Bidi's controls are among them, which reorder the words around
  * them without drawing themselves, so that a command reads as other than it runs (Trojan Source). A
  * plan's line holding one flags, and wherever a person reads what an agent or another person wrote
  * each draws as its code point (`Characters`, `markingUnseen`).
@@ -16,9 +18,10 @@ import type { HastNode, HastRoot } from "./hast.ts";
  * every style, never a new line. A carriage return that ends a line, before a new line or the text's
  * end, is that line's ending, which hides nothing.
  */
-export const UNSEEN =
-	// oxlint-disable-next-line no-control-regex -- control characters are what it finds
-	/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFF9-\uFFFC]|\r(?!\n|$)|(?!\u200D|\uFE0E|\uFE0F)\p{Default_Ignorable_Code_Point}/u;
+export const UNSEEN = new RegExp(
+	String.raw`[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFF9-\uFFFC]|\r(?!\n|$)|(?!\u200D|\uFE0E|\uFE0F|${SPELLED_JOINER})\p{Default_Ignorable_Code_Point}`,
+	"u",
+);
 
 /** A code point as the page names it: "U+E0041". */
 export const codePoint = (character: string): string =>
