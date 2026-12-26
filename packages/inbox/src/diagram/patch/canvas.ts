@@ -48,7 +48,11 @@ export type CanvasEdit = { readonly model: CanvasModel } & (
 			readonly name: string;
 			readonly second?: string;
 	  }
-	| { readonly kind: "duplicate-box"; readonly id: string }
+	/**
+	 * A copy of a box, placed at `at`, at the size the box was given; without a place, it goes where a
+	 * box without one does.
+	 */
+	| { readonly kind: "duplicate-box"; readonly id: string; readonly at?: DiagramPosition }
 	| { readonly kind: "delete-box"; readonly id: string }
 	/** A new group round boxes that share a group, named `name`. */
 	| { readonly kind: "group"; readonly ids: ReadonlyArray<string>; readonly name: string }
@@ -974,7 +978,6 @@ export const patchCanvas = (
 			const box = canvas.box(edit.id);
 			const { id: _id, ...copy } = box;
 			const id = newBoxId(text.source, model, box.name);
-			const at = placesOf(text.source).get(edit.id) ?? drawn?.get(edit.id);
 
 			const container =
 				canvas.type === "architecture" ? { open: null } : canvas.containerOf(box.group);
@@ -996,8 +999,8 @@ export const patchCanvas = (
 
 			const size = layoutOf(text.source).sizes.get(edit.id);
 
-			if (at !== undefined) {
-				added.set(id, { x: at.x + 24, y: at.y + 24 });
+			if (edit.at !== undefined) {
+				added.set(id, edit.at);
 
 				if (size !== undefined) {
 					sizes.set(id, size);

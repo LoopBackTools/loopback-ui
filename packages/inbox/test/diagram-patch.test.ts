@@ -614,16 +614,17 @@ describe("a flowchart", () => {
 		expect(done.says).toBe("moved box webhooks");
 	});
 
-	it("duplicates a box 24 down and right of where the original sits", async () => {
+	it("places a box's copy where it is given, after the box's own line", async () => {
 		const source = `---\npositions:\n  stripe: [0, 170]\n---\n${FLOW}`;
 
 		const done = await check(source, (model) => ({
 			kind: "duplicate-box",
 			model: canvas(model),
 			id: "stripe",
+			at: { x: 240, y: 170 },
 		}));
 
-		expect(done.after).toContain("  stripe: [0, 170]\n  stripe_2: [24, 194]\n---");
+		expect(done.after).toContain("  stripe: [0, 170]\n  stripe_2: [240, 170]\n---");
 	});
 });
 

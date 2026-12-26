@@ -839,6 +839,107 @@ const endsOf = (
 };
 
 /**
+ * Where a copy of the box `id` goes, among the boxes where they are now (`rects`): beside it, across the
+ * source's direction, so that it doesn't stand on the way to the next box, or along it where there is
+ * room nearer there. It overlaps no box, and no group the box isn't in. The
+ * frames of its own groups grow round it, over their whole width or height, so it goes the other way
+ * where one would come to lie over what isn't in that group.
+ */
+export const roomBeside = (
+	model: CanvasModel,
+	rects: ReadonlyMap<string, Rect>,
+	ends: ReadonlyArray<End>,
+	id: string,
+	linesIn: LabelLines = titleLines,
+): DiagramPosition | undefined => {
+	const box = model.boxes.find((each) => each.id === id);
+	const rect = rects.get(id);
+
+	if (box === undefined || rect === undefined) {
+		return undefined;
+	}
+
+	const { chain } = nesting(model);
+	const own = new Set(chain(box.group));
+	const frames = framesOf(model, rects, ends, linesIn);
+
+	const taken = [
+		...model.boxes.flatMap((each) => {
+			const at = rects.get(each.id);
+
+			return at === undefined ? [] : [at];
+		}),
+		...ends.map((end) => end.rect),
+		...[...frames].flatMap(([group, frame]) => (own.has(group) ? [] : [frame])),
+	].map((at) => ({
+		x: at.x - SPACING.frame,
+		y: at.y - SPACING.frame,
+		width: at.width + 2 * SPACING.frame,
+		height: at.height + 2 * SPACING.frame,
+	}));
+
+	const right = { ...rect, x: rect.x + rect.width + SPACING.boxes };
+	const below = { ...rect, y: rect.y + rect.height + SPACING.boxes };
+	const toRight = clearOf(right, { x: 8, y: 0 }, taken);
+	const toFoot = clearOf(below, { x: 0, y: 8 }, taken);
+
+	const placeAt = (to: Rect): DiagramPosition => ({
+		x: Math.round(to.x),
+		y: Math.round(to.y),
+	});
+
+	/** Whether a frame round the copy would newly lie over a box, an end or a group that isn't in it. */
+	const isInTheWay = (to: Rect): boolean => {
+		const copy = { ...box, id: `${id}\u0000` };
+
+		const grown = framesOf(
+			{ ...model, boxes: [...model.boxes, copy] },
+			new Map([...rects, [copy.id, { ...rect, ...placeAt(to) }]]),
+			ends,
+			linesIn,
+		);
+
+		return [...own].some((group) => {
+			const was = frames.get(group);
+			const is = grown.get(group);
+
+			const isOutside = (held: string | undefined): boolean =>
+				held === undefined || !chain(held).includes(group);
+
+			const outside = [
+				...model.boxes.flatMap((each) => {
+					const at = rects.get(each.id);
+
+					return at === undefined || !isOutside(each.group) ? [] : [at];
+				}),
+				...ends.flatMap((end) => (isOutside(end.group) ? [end.rect] : [])),
+				...[...frames].flatMap(([other, frame]) =>
+					isOutside(other) && !chain(group).includes(other) ? [frame] : [],
+				),
+			];
+
+			return (
+				is !== undefined &&
+				outside.some((at) => overlaps(is, at) && (was === undefined || !overlaps(was, at)))
+			);
+		});
+	};
+
+	// Further on the same way a frame only grows, so each way has one place to try.
+	const sideways = model.direction === "LR" || model.direction === "RL";
+
+	const ways = [
+		{ to: toFoot, past: toFoot.y - below.y },
+		{ to: toRight, past: toRight.x - right.x },
+	];
+
+	const nearest = (sideways ? ways : ways.toReversed()).toSorted((a, b) => a.past - b.past);
+	const found = nearest.find(({ to }) => !isInTheWay(to)) ?? nearest[0];
+
+	return found === undefined ? undefined : placeAt(found.to);
+};
+
+/**
  * How many lines each name takes at a width, measured once: placing boxes beside others asks for every
  * group's at each step it tries.
  */

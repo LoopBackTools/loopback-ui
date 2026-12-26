@@ -7,7 +7,14 @@ import { describe, expect, it } from "vitest";
 import { flowOf, positionsOf } from "../src/diagram/canvas/flow.ts";
 import { tileFill, tileOf } from "../src/diagram/canvas/icons.ts";
 import { labelWidth, linesOf } from "../src/diagram/canvas/label.ts";
-import { elkGraph, loadElk, place, rowsOf, sizeOf } from "../src/diagram/canvas/layout.ts";
+import {
+	elkGraph,
+	loadElk,
+	place,
+	roomBeside,
+	rowsOf,
+	sizeOf,
+} from "../src/diagram/canvas/layout.ts";
 import { labelInset, outlineOf } from "../src/diagram/canvas/outlines.ts";
 import type { Elk, Placed, Rect } from "../src/diagram/canvas/layout.ts";
 import { fitted, flowProps } from "../src/diagram/canvas/view.tsx";
@@ -117,6 +124,25 @@ const overlapsIn = (placed: Placed): Array<string> => {
 const NO_ELK = async (): Promise<Elk> => {
 	throw new Error("ELK was loaded.");
 };
+
+/** Where A's copy goes, in a group with C, with a box outside it at each of `others`. */
+const grouped = (others: ReadonlyArray<Rect>, groups: ReadonlyArray<Group>) =>
+	roomBeside(
+		flowchart(
+			"LR",
+			[box("a", "g"), box("c", "g"), ...others.map((_, at) => box(`d${at}`))],
+			[],
+			groups,
+		),
+		new Map([
+			["a", { x: 0, y: 0, width: 200, height: 64 }],
+			["c", { x: 300, y: 0, width: 200, height: 64 }],
+			...others.map((at, nth): [string, Rect] => [`d${nth}`, at]),
+		]),
+		[],
+		"a",
+		() => 1,
+	);
 
 describe("placing boxes", () => {
 	it("lays a diagram with no positions out with ELK: layered, the source's direction, 40 between boxes and 70 between layers", async () => {
@@ -565,6 +591,60 @@ describe("labels", () => {
 			width: 24,
 			height: 24,
 		});
+	});
+
+	it("has room for a copy beside its box, across the way on, clear of others and of their groups", () => {
+		const rects = new Map([
+			["a", { x: 0, y: 0, width: 200, height: 64 }],
+			["b", { x: 0, y: 100, width: 200, height: 64 }],
+			["c", { x: 300, y: 0, width: 200, height: 64 }],
+		]);
+
+		const roomIn = (direction: CanvasModel["direction"], boxes: ReadonlyArray<Box>) =>
+			roomBeside(
+				flowchart(direction, boxes, [], [{ id: "g", name: "Group" }]),
+				rects,
+				[],
+				"a",
+				() => 1,
+			);
+
+		expect(roomIn("LR", [box("a")])).toEqual({ x: 0, y: 104 });
+		expect(roomIn("TD", [box("a")])).toEqual({ x: 240, y: 0 });
+		// Past B, 24 clear of it, by steps of 8.
+		expect(roomIn("LR", [box("a"), box("b"), box("c")])).toEqual({ x: 0, y: 192 });
+		// B's group has a frame 24 round it: past that, and clear of it.
+		expect(roomIn("LR", [box("a"), box("b", "g"), box("c")])).toEqual({ x: 0, y: 216 });
+	});
+
+	it("has room for a copy where its groups' frames, grown round it, take in no other box", () => {
+		const group = { id: "g", name: "Group" };
+
+		// Under A is free, but the frame over A and C would reach down over D, which is under C.
+		expect(grouped([{ x: 300, y: 120, width: 200, height: 64 }], [group])).toEqual({
+			x: 528,
+			y: 0,
+		});
+		// The frame would end clear of D, the one of the group round it wouldn't.
+		expect(
+			grouped(
+				[{ x: 300, y: 200, width: 200, height: 64 }],
+				[
+					{ ...group, parent: "o" },
+					{ id: "o", name: "Outer" },
+				],
+			),
+		).toEqual({ x: 528, y: 0 });
+		// Nowhere is clear of it: the nearest place, as if there were no frame.
+		expect(
+			grouped(
+				[
+					{ x: 300, y: 120, width: 200, height: 64 },
+					{ x: 560, y: -100, width: 200, height: 64 },
+				],
+				[group],
+			),
+		).toEqual({ x: 0, y: 104 });
 	});
 
 	it("draws a box of another type as today: no flowchart outline, the board's box", () => {

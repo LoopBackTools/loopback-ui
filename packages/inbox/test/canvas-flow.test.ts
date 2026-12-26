@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flowOf, LAYERS } from "../src/diagram/canvas/flow.ts";
 import type { Placed, Rect } from "../src/diagram/canvas/layout.ts";
-import { firstView, flowProps } from "../src/diagram/canvas/view.tsx";
+import { broughtIn, firstView, flowProps } from "../src/diagram/canvas/view.tsx";
 import type { Arrow, Box, CanvasModel } from "../src/diagram/model.ts";
 
 /**
@@ -197,5 +197,16 @@ describe("the first view", () => {
 
 		expect(tall.zoom).toBe(0.7);
 		expect(tall.y).toBe(200);
+	});
+
+	it("is moved by as little as brings a part into the room there is, at any zoom, and else not", () => {
+		const part = { x: 240, y: 0, width: 200, height: 64 };
+
+		expect(broughtIn(part, { x: 0, y: 0, zoom: 4 }, stage, insets)).toEqual({
+			x: -520,
+			y: 216,
+			zoom: 4,
+		});
+		expect(broughtIn(part, { x: 0, y: 250, zoom: 1 }, stage, insets)).toBeUndefined();
 	});
 });

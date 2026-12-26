@@ -352,7 +352,7 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 		await waitFor(() => expect(announced()).toContain("Renamed box webhooks to hooks"));
 	}, 30_000);
 
-	it("duplicates a box 24 down and right, with a new id", async () => {
+	it("duplicates a box beside it, over no other, with a new id", async () => {
 		const canvas = await open("e-duplicate", PLACED);
 		const before = sourceNow();
 		fireEvent.click(await box(canvas, "webhooks, Worker"));
@@ -364,7 +364,22 @@ describe("each edit on the canvas, read back from the source it leaves", () => {
 			name: "webhooks",
 			second: "Worker",
 		});
-		expect(diagramPositions(sourceNow()).get("webhooks_2")).toEqual({ x: 324, y: 24 });
+		expect(diagramPositions(sourceNow()).get("webhooks_2")).toEqual({ x: 540, y: 0 });
+	}, 30_000);
+
+	it("takes the focus from Duplicate to the copy", async () => {
+		const canvas = await open("e-duplicate-key", PLACED);
+		const stripe = await box(canvas, "Stripe, Outside");
+		act(() => stripe.focus());
+		const tools = await screen.findByRole("toolbar", { name: "Box tools" }, PARSED);
+		const duplicate = within(tools).getByRole("button", { name: "Duplicate" });
+		act(() => duplicate.focus());
+		fireEvent.click(duplicate);
+
+		await waitFor(
+			() => expect(canvas.querySelector('[data-id="box:stripe_2"]')).toHaveFocus(),
+			PARSED,
+		);
 	}, 30_000);
 
 	it("deletes a box and its arrows", async () => {
@@ -900,6 +915,10 @@ describe("keys", () => {
 		fireEvent.keyDown(again, { key: "d", metaKey: true });
 		const copied = await changedFrom(before);
 		expect(copied.boxes.map((each) => each.id)).toContain("stripe_2");
+		await waitFor(
+			() => expect(canvas.querySelector('[data-id="box:stripe_2"]')).toHaveFocus(),
+			PARSED,
+		);
 
 		before = sourceNow();
 		const last = await box(canvas, "Stripe, Outside, 1 arrow out");

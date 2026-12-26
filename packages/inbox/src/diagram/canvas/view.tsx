@@ -93,7 +93,15 @@ import {
 } from "./flow.ts";
 import type { ArrowEdge, CanvasNode, Flow as Drawn } from "./flow.ts";
 import { directionOf, isTyping, partKey } from "./keys.ts";
-import { boxNode, extentOf, groupNode, place, placesNothing } from "./layout.ts";
+import {
+	boxNode,
+	extentOf,
+	groupNode,
+	place,
+	placesNothing,
+	roomBeside,
+	sizeOf,
+} from "./layout.ts";
 import { keptLaid, keptViews } from "./kept.ts";
 import { OFFERED } from "./outlines.ts";
 import type { Placed, Rect, Size } from "./layout.ts";
@@ -146,6 +154,42 @@ export const fitted = (bounds: Rect, stage: Size, insets: Insets): Viewport => {
 		y: insets.top + (height - bounds.height * zoom) / 2 - bounds.y * zoom,
 		zoom,
 	};
+};
+
+/** How much of the stage stays clear round a part that is brought into view, in screen pixels. */
+const CLEAR = 16;
+
+/** How far what begins at `from` and is `size` long goes to be between `low` and `high`, its start first. */
+const intoRoom = (from: number, size: number, low: number, high: number): number =>
+	from < low || size > high - low ? low - from : Math.min(0, high - from - size);
+
+/**
+ * The view moved by as little as brings `rect` into the room the floating parts leave, at the zoom it is
+ * at, or undefined where it is there already. One larger than the room shows its top left.
+ */
+export const broughtIn = (
+	rect: Rect,
+	view: Viewport,
+	stage: Size,
+	insets: Insets,
+): Viewport | undefined => {
+	const x = intoRoom(
+		rect.x * view.zoom + view.x,
+		rect.width * view.zoom,
+		insets.left + CLEAR,
+		stage.width - insets.right - CLEAR,
+	);
+
+	const y = intoRoom(
+		rect.y * view.zoom + view.y,
+		rect.height * view.zoom,
+		insets.top + CLEAR,
+		stage.height - insets.bottom - CLEAR,
+	);
+
+	return stage.width === 0 || (x === 0 && y === 0)
+		? undefined
+		: { ...view, x: view.x + x, y: view.y + y };
 };
 
 /**
@@ -1482,6 +1526,46 @@ function Flow({
 		[selected],
 	);
 
+	// A copy just made, until it is drawn, and the box it is of.
+	const copied = useRef<{ readonly id: string; readonly of: string } | undefined>(undefined);
+
+	// One undone before it was drawn isn't waited for: a Redo much later would move the view to it.
+	useEffect(
+		() =>
+			working?.onStepped(() => {
+				copied.current = undefined;
+			}),
+		[working],
+	);
+
+	// It is brought into view, as it can stand a screen away zoomed in, and takes the keyboard from its box.
+	useEffect(() => {
+		const copy = copied.current;
+		const rect = copy === undefined ? undefined : laid?.placed.boxes.get(copy.id);
+
+		if (copy === undefined || rect === undefined) {
+			return undefined;
+		}
+
+		// React Flow has it on the page by the next frame.
+		const frame = requestAnimationFrame(() => {
+			copied.current = undefined;
+			const to = broughtIn(rect, flow.getViewport(), stageNow.current, insetsNow.current);
+
+			if (to !== undefined) {
+				void flow.setViewport(to);
+			}
+
+			const from = nodeElement(root.current, boxNode(copy.of));
+
+			if (from?.contains(document.activeElement) === true) {
+				nodeElement(root.current, boxNode(copy.id))?.focus({ preventScroll: true });
+			}
+		});
+
+		return () => cancelAnimationFrame(frame);
+	}, [laid, flow]);
+
 	const actions = useMemo((): PartActions | undefined => {
 		if (!editable) {
 			return undefined;
@@ -1495,16 +1579,43 @@ function Flow({
 				}
 
 				let made: string | undefined;
+				const drawnAt = positionsNow();
 
 				void run([
 					({ source: text, model }) => {
 						const box = model.boxes.find((each) => each.id === part.id);
 						made = box === undefined ? undefined : newBoxId(text, model, box.name);
+						copied.current = made === undefined ? undefined : { id: made, of: part.id };
 
-						return { kind: "duplicate-box", model, id: part.id };
+						// By the source, which may hold a copy that isn't drawn yet, else by what is drawn.
+						const places = placesOf(text);
+						const { sizes } = layoutOf(text);
+
+						const rects = new Map(
+							model.boxes.flatMap((each) => {
+								const at = places.get(each.id) ?? drawnAt.get(each.id);
+
+								return at === undefined
+									? []
+									: [
+											[
+												each.id,
+												{ ...at, ...sizeOf(model.type, each, sizes.get(each.id)) },
+											] as const,
+										];
+							}),
+						);
+
+						const at = roomBeside(model, rects, laidNow.current?.placed.ends ?? [], part.id);
+
+						return at === undefined
+							? { kind: "duplicate-box", model, id: part.id }
+							: { kind: "duplicate-box", model, id: part.id, at };
 					},
 				]).then((done) => {
-					if (!("refused" in done) && made !== undefined) {
+					if ("refused" in done) {
+						copied.current = undefined;
+					} else if (made !== undefined) {
 						onSelect([{ kind: "box", id: made }]);
 					}
 				});
@@ -1565,7 +1676,7 @@ function Flow({
 			},
 			comment: onComment,
 		};
-	}, [editable, run, onSelect, onComment, removeAll, deleting, show, unshow, acts]);
+	}, [editable, run, onSelect, onComment, removeAll, deleting, show, unshow, acts, positionsNow]);
 
 	useImperativeHandle(
 		controls,
