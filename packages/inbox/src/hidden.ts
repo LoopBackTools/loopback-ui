@@ -300,9 +300,9 @@ const WIDEST_NUMBER = 4;
  * The title's heading, where it is left out, counts as shown: the card's header shows it.
  *
  * A character reference (`&#x200B;`, `&shy;`) counts as the character it stands for. Its own letters
- * and digits are shown only where it stands for a character a person can see or for whitespace that
- * draws as itself (`SPACE`), and one standing for a character in `UNSEEN` or for a letter nobody can
- * see flags its line. Raw shows it as written.
+ * and digits are shown only where it stands for a character a person can see, for whitespace that
+ * draws as itself (`SPACE`) or for a non-joiner its word is spelled with, and one standing for a
+ * character in `UNSEEN` or for a letter nobody can see flags its line. Raw shows it as written.
  *
  * Markdown's own syntax is neither drawn nor hidden, but only where the page draws what it stands
  * for:
@@ -422,19 +422,43 @@ export const hiddenLines = (markdown: string, title?: string): ReadonlyArray<num
 		open.push({ type: token.type, end: span[1] });
 	}
 
-	for (const { span, stands } of references) {
+	// The markdown with what each reference stands for in its place, and where that is: whether the
+	// non-joiner is one of `UNSEEN` is told by the letters beside it, which may be references too.
+	let written = "";
+	let read = 0;
+
+	const placed = references.map(({ span, stands }) => {
+		const from = written.length + span[0] - read;
+		written += markdown.slice(read, span[0]) + stands;
+		read = span[1];
+
+		return { span, stands, at: Array.from({ length: stands.length }, (_, each) => from + each) };
+	});
+
+	written += markdown.slice(read);
+
+	const unseenAt = new Set(
+		Array.from(written.matchAll(new RegExp(UNSEEN.source, "gu")), ({ index }) => index),
+	);
+
+	for (const { span, stands, at } of placed) {
 		const characters = Array.from(stands);
+		const unseen = at.some((each) => unseenAt.has(each));
+		// A non-joiner its word is spelled with: seen by how the letters beside it are drawn.
+		const spells = !unseen && UNSEEN.test(stands);
 
 		if (
-			characters.some(
-				(character) =>
-					UNSEEN.test(character) || (/[\p{L}\p{N}]/u.test(character) && INVISIBLE.test(character)),
-			)
+			unseen ||
+			characters.some((character) => /[\p{L}\p{N}]/u.test(character) && INVISIBLE.test(character))
 		) {
 			lines.add(lineAt(span[0]));
 		}
 
-		if (!characters.some((character) => !INVISIBLE.test(character)) && !SPACE.test(stands)) {
+		if (
+			!spells &&
+			!characters.some((character) => !INVISIBLE.test(character)) &&
+			!SPACE.test(stands)
+		) {
 			unshown.push(span);
 		}
 	}

@@ -399,6 +399,23 @@ describe("the lines of markdown that render to nothing", () => {
 			],
 		])("flags %s", (_, line) => expect(hiddenLines(third(line), TITLE)).toEqual([3]));
 
+		it.each([
+			["among letters", "\u0645\u06CC&zwnj;\u062E\u0648\u0627\u0647\u0645"],
+			["among letters written as references", "&#x645;&#x6CC;&#x200C;&#x62E;\u0648"],
+			["after a virama", "\u0915\u094D&zwnj;\u0937"],
+			["past however many marks", `\u0628${"\u064B".repeat(70)}&zwnj;\u062E`],
+		])("never flags a reference to the non-joiner a word is spelled with, %s", (_, word) =>
+			expect(hiddenLines(third(`1. ${word} first.`), TITLE)).toEqual([]),
+		);
+
+		it.each([
+			["in a Latin word", "de&zwnj;ploy"],
+			["at a word's end", "\u0645\u06CC&zwnj; \u062E"],
+			["beside another", "\u0645\u06CC&zwnj;&zwnj;\u062E"],
+		])("flags a reference to a non-joiner %s", (_, word) =>
+			expect(hiddenLines(third(`1. ${word} first.`), TITLE)).toEqual([3]),
+		);
+
 		it("never flags a reference written in code, which shows as written", () =>
 			expect(
 				hiddenLines(third("1. Run `echo &#x200B;` first.\n\n```sh\necho &#xE0041;\n```"), TITLE),
