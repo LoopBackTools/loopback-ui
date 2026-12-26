@@ -1,7 +1,7 @@
 import { buttonTone } from "@loopbacktools/inbox";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -28,9 +28,15 @@ afterEach(cleanup);
 /** The classes of a tone, each one, so a test can say an element wears all of them. */
 const classesOf = (tone: keyof typeof buttonTone) => buttonTone[tone].split(" ");
 
-/** An inbox: its list's heading, a notice above the ask, and the ask that is open. */
-function Answered({ gone = false }: { readonly gone?: boolean }) {
+/** An inbox: its list's heading, a notice above the ask, and the ask that is open. `then` runs once it was answered. */
+function Answered({ gone = false, then }: { readonly gone?: boolean; readonly then?: () => void }) {
 	const [isGone, setGone] = useState(false);
+
+	useEffect(() => {
+		if (isGone) {
+			then?.();
+		}
+	}, [isGone, then]);
 
 	return (
 		<>
@@ -540,6 +546,26 @@ describe("a box to copy from", () => {
 			const { rerender } = render(<Answered />);
 			await userEvent.click(screen.getByRole("button", { name: "Postgres" }));
 			rerender(<Answered gone />);
+			await drawnAgain();
+			await drawnAgain();
+
+			expect(screen.queryByRole("region")).toBeNull();
+			expect(screen.getByRole("button", { name: "Postgres" })).toHaveFocus();
+		});
+
+		it("takes no focus where nothing had it, as the notice goes by itself", async () => {
+			const { rerender } = render(<Answered />);
+			rerender(<Answered gone />);
+			await drawnAgain();
+			await drawnAgain();
+
+			expect(screen.queryByRole("region")).toBeNull();
+			expect(document.body).toHaveFocus();
+		});
+
+		it("leaves the focus to what takes it once the notice has gone", async () => {
+			render(<Answered then={() => screen.getByRole("button", { name: "Postgres" }).focus()} />);
+			await userEvent.click(screen.getByRole("button", { name: "Not now" }));
 			await drawnAgain();
 			await drawnAgain();
 
