@@ -4,6 +4,8 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, FocusEvent, KeyboardEvent } from "react";
 import { SHOWS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
+import { aloud, heard, SILENT } from "../aloud.ts";
+import type { Aloud } from "../aloud.ts";
 import { MERMAID } from "../mermaid.ts";
 import type { ChartModel } from "../model.ts";
 import type { ChartEdit } from "../patch.ts";
@@ -714,9 +716,8 @@ export interface ChartTableProps {
 }
 
 /** The refusal the table says, and the cell it is about. */
-interface Said {
+interface Said extends Aloud {
 	readonly id: string | null;
-	readonly words: string;
 }
 
 /**
@@ -734,6 +735,10 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 	const columns = columnsOf(model);
 	const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
 	const [said, setSaid] = useState<Said | null>(null);
+
+	const say = (id: string | null, words: string) =>
+		setSaid((was) => ({ ...aloud(was ?? SILENT, words), id }));
+
 	const [adding, setAdding] = useState<Adding | null>(null);
 	const [range, setRange] = useState<{ readonly min: string; readonly max: string } | null>(null);
 	const grid = useRef<HTMLDivElement>(null);
@@ -823,7 +828,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		const plan = planned(model, edit);
 
 		if ("refused" in plan) {
-			setSaid({ id, words: plan.refused });
+			say(id, plan.refused);
 
 			return false;
 		}
@@ -839,7 +844,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 		if (answer !== null) {
 			setDraft(id, { ...draft, sent: null });
-			setSaid({ id, words: answer });
+			say(id, answer);
 
 			return false;
 		}
@@ -865,7 +870,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 		const plan = planned(model, edit);
 
 		if ("refused" in plan) {
-			setSaid({ id: idOf(at, plan.column ?? "label"), words: plan.refused });
+			say(idOf(at, plan.column ?? "label"), plan.refused);
 
 			return false;
 		}
@@ -875,7 +880,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 		if (answer !== null) {
 			setAdding({ at, written: null });
-			setSaid({ id: idOf(at, "label"), words: answer });
+			say(idOf(at, "label"), answer);
 
 			return false;
 		}
@@ -916,7 +921,12 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 	const remove = async (row: number) => {
 		const answer = await onEdit({ kind: "delete", row });
-		setSaid(answer === null ? null : { id: null, words: answer });
+
+		if (answer === null) {
+			setSaid(null);
+		} else {
+			say(null, answer);
+		}
 	};
 
 	const isAdding = (row: number) => draftShown && row === rows;
@@ -963,7 +973,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 
 			if ("refused" in plan) {
 				event.preventDefault();
-				setSaid({ id, words: plan.refused });
+				say(id, plan.refused);
 			}
 		}
 	};
@@ -985,7 +995,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 			// A cell left with what it can't hold goes back to what it held, and the table says why.
 			if (!done) {
 				setDraft(idOf(row, key), null);
-				setSaid((was) => (was === null ? null : { id: null, words: was.words }));
+				setSaid((was) => (was === null ? null : { ...was, id: null }));
 			}
 		});
 	};
@@ -1164,7 +1174,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 			const plan = planned(model, edit);
 
 			if ("refused" in plan) {
-				setSaid({ id: "range", words: plan.refused });
+				say("range", plan.refused);
 
 				return false;
 			}
@@ -1172,7 +1182,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 			const answer = plan.edits.length === 0 ? null : await onEdit(edit);
 
 			if (answer !== null) {
-				setSaid({ id: "range", words: answer });
+				say("range", answer);
 
 				return false;
 			}
@@ -1302,7 +1312,7 @@ export function ChartTable({ model, marks, lines, stopped, onEdit, onComment }: 
 					role="status"
 					className="text-[14px] leading-5 text-kumo-subtle empty:hidden [&:not(:empty)]:mt-3"
 				>
-					{said?.words ?? ""}
+					{heard(said ?? SILENT)}
 				</p>
 				{stopped === null ? null : (
 					<span id={why} hidden>

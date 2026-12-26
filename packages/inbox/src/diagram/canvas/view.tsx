@@ -29,6 +29,7 @@ import {
 	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
+	useReducer,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -42,6 +43,7 @@ import type {
 	RefObject,
 } from "react";
 import { LOADING } from "../../sight.ts";
+import { aloud, heard, SILENT } from "../aloud.ts";
 import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
 import { PinsProvider } from "../pins.tsx";
@@ -1068,7 +1070,7 @@ function Flow({
 	// Edits: each move a step of the history, said in the live region.
 	// ---------------------------------------------------------------------------------------------
 
-	const [said, setSaid] = useState("");
+	const [said, setSaid] = useReducer(aloud, SILENT);
 
 	/**
 	 * Makes a move's steps on the working source as it is, and adds them to it as one edit: again on
@@ -2496,7 +2498,7 @@ function Flow({
 			)}
 			{asSheet ? editor : null}
 			<div aria-live="polite" aria-atomic className="sr-only">
-				{said}
+				{heard(said)}
 			</div>
 		</div>
 	);

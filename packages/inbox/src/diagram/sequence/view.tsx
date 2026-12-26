@@ -1,8 +1,10 @@
 import { Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
 import { LOADING, OURS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
+import { aloud, heard, SILENT } from "../aloud.ts";
+import type { Aloud } from "../aloud.ts";
 import type { Insets } from "../canvas/view.tsx";
 import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
@@ -463,8 +465,7 @@ interface After {
 }
 
 /** What the stage last said of an edit: what it did, or why it was refused. */
-interface Said {
-	readonly words: string;
+interface Said extends Aloud {
 	readonly refused: boolean;
 }
 
@@ -567,6 +568,11 @@ export function Sequence({
 	const [drag, setDrag] = useState<Drag | null>(null);
 	const dragNow = useRef<Drag | null>(null);
 	const [said, setSaid] = useState<Said | null>(null);
+
+	const say = useCallback((words: string, refused: boolean) => {
+		setSaid((was) => ({ ...aloud(was ?? SILENT, words), refused }));
+	}, []);
+
 	const body = useRef<HTMLDivElement>(null);
 	const pinnedAt = useRef<HTMLDivElement>(null);
 	const [pinned, setPinned] = useState(false);
@@ -641,7 +647,7 @@ export function Sequence({
 			}
 		} else if (editing.was !== undefined && placedOn(editing, laid.model, laid.source) === null) {
 			setEditing(null);
-			setSaid({ words: EDITED_AWAY, refused: true });
+			say(EDITED_AWAY, true);
 		}
 	}
 
@@ -668,7 +674,7 @@ export function Sequence({
 		}
 
 		if (working.source() !== laid.source) {
-			setSaid({ words: BEHIND, refused: true });
+			say(BEHIND, true);
 
 			return false;
 		}
@@ -682,20 +688,20 @@ export function Sequence({
 		}
 
 		if ("refused" in done) {
-			setSaid({ words: done.refused, refused: true });
+			say(done.refused, true);
 
 			return false;
 		}
 
 		if (working.edit({ changes: done.changes, says: done.says }) === "too-large") {
-			setSaid({ words: TOO_LARGE, refused: true });
+			say(TOO_LARGE, true);
 
 			return false;
 		}
 
 		const next = working.source();
 		setOwn(next);
-		setSaid({ words: sentence(done.says), refused: false });
+		say(sentence(done.says), false);
 
 		if (after.select !== undefined) {
 			onSelect(after.select === null ? [] : [after.select]);
@@ -1812,7 +1818,7 @@ export function Sequence({
 				</div>
 			</div>
 			<p role="status" className="sr-only">
-				{said?.words ?? ""}
+				{heard(said ?? SILENT)}
 			</p>
 			{said?.refused === true ? (
 				<div

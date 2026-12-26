@@ -6,12 +6,14 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useReducer,
 	useRef,
 	useState,
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { AgentAvatar, initials, Picture } from "../people.tsx";
 import { Characters, markedText } from "../unseen.tsx";
+import { aloud, heard, SILENT } from "./aloud.ts";
 import type { Insets } from "./canvas/view.tsx";
 import type { Placed, Rect } from "./canvas/layout.ts";
 import { NOBODY, noticeWords, whoOf } from "./room.ts";
@@ -804,17 +806,12 @@ export interface Notices {
  */
 export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notices => {
 	const [shown, setShown] = useState<{ readonly words: string } | null>(null);
-	// Counted, so the same words said twice (a second Undo) change the region and are said again.
-	const [said, setSaid] = useState({ words: "", count: 0 });
+	const [said, say] = useReducer(aloud, SILENT);
 	const seenNow = useRef(seen);
 
 	useLayoutEffect(() => {
 		seenNow.current = seen;
 	});
-
-	const say = useCallback((words: string) => {
-		setSaid((was) => ({ words, count: was.count + 1 }));
-	}, []);
 
 	const show = useCallback(
 		(words: string, aloud: boolean) => {
@@ -863,7 +860,7 @@ export const useNotices = (diagram: DiagramRoom | undefined, seen: Seen): Notice
 	return {
 		notify,
 		shown: shown?.words ?? null,
-		said: said.count % 2 === 0 ? said.words : `${said.words}\u00A0`,
+		said: heard(said),
 	};
 };
 
