@@ -418,29 +418,39 @@ const lengthWords = (task: GanttTask, from: number, to: number): string => {
 };
 
 /**
- * What a screen reader hears of a task (spec §7.8): its name, the days it is drawn over, and its
- * length: "Contract, 1 to 3 December, 2 days"; a milestone's day, "Release, 9 December, milestone".
+ * When a task is, as a screen reader hears it: the days it is drawn over, the last one counted as a
+ * calendar does, and its length: "1 to 2 December, 2 days"; a milestone's day, "9 December, milestone".
  */
-export const taskWords = (model: GanttModel, task: GanttTask): string => {
+const whenWords = (model: GanttModel, task: GanttTask): string => {
 	const span = spanOf(model, task);
-	const first = new Date(span.from);
-	const last = new Date(span.to);
 	const clock = span.from % DAY !== 0 || span.to % DAY !== 0;
-	const years = first.getUTCFullYear() !== last.getUTCFullYear();
 
 	if (span.milestone) {
-		return `${task.name}, ${dateWords(span.from, false, clock)}, milestone`;
+		return `${dateWords(span.from, false, clock)}, milestone`;
 	}
 
+	// A bar of whole days ends where the day after its last one starts, also where the source names the
+	// last day itself (`inclusiveEndDates`): Mermaid has added that day by then.
+	const to = clock ? span.to : Math.max(span.to - DAY, span.from);
+	const first = new Date(span.from);
+	const last = new Date(to);
+	const years = first.getUTCFullYear() !== last.getUTCFullYear();
 	const sameMonth = !years && first.getUTCMonth() === last.getUTCMonth();
+	const length = lengthWords(task, span.from, span.to);
 
-	const dates =
-		sameMonth && !clock
-			? `${first.getUTCDate()} to ${dateWords(span.to, false, false)}`
-			: `${dateWords(span.from, years, clock)} to ${dateWords(span.to, years, clock)}`;
+	if (to === span.from) {
+		return `${dateWords(to, false, clock)}, ${length}`;
+	}
 
-	return `${task.name}, ${dates}, ${lengthWords(task, span.from, span.to)}`;
+	const from =
+		sameMonth && !clock ? String(first.getUTCDate()) : dateWords(span.from, years, clock);
+
+	return `${from} to ${dateWords(to, years, clock)}, ${length}`;
 };
+
+/** What a screen reader hears of a task (spec §7.8): its name, and when it is. */
+export const taskWords = (model: GanttModel, task: GanttTask): string =>
+	`${task.name}, ${whenWords(model, task)}`;
 
 /** Names in a list, as said: "Contract", "Contract and Review", "A, B and C". */
 export const listed = (names: ReadonlyArray<string>): string =>

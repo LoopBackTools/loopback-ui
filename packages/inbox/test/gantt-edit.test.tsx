@@ -271,10 +271,10 @@ describe("the gantt chart in diagram mode", () => {
 		await opened(PLAIN);
 
 		expect(
-			screen.getByRole("group", { name: "Contract, 1 to 3 December, 2 days" }),
+			screen.getByRole("group", { name: "Contract, 1 to 2 December, 2 days" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByRole("group", { name: "Canvas, read only, 5 to 6 December, 1 day" }),
+			screen.getByRole("group", { name: "Canvas, read only, 5 December, 1 day" }),
 		).toBeInTheDocument();
 	}, 30_000);
 
@@ -283,7 +283,7 @@ describe("the gantt chart in diagram mode", () => {
 
 		expect(
 			screen.getByRole("group", {
-				name: "RETRIES queue and retrier, 30 November to 3 December, 3 days",
+				name: "RETRIES queue and retrier, 30 November to 2 December, 3 days",
 			}),
 		).toBeInTheDocument();
 		expect(
@@ -312,7 +312,7 @@ describe("dragging bars", () => {
 		await waitFor(() => expect(barOf("Contract").style.left).toBe("96px"), PARSED);
 		expect(barOf("Contract")).toHaveAttribute("data-edited", "me");
 		expect(row("Server and agent text")).toHaveAccessibleName(
-			"Server and agent text, 5 to 7 December, 2 days",
+			"Server and agent text, 5 to 6 December, 2 days",
 		);
 		expect(barOf("Server and agent text")).not.toHaveAttribute("data-edited");
 		expect(said()).toHaveTextContent("Moved bar Contract");
@@ -374,11 +374,11 @@ describe("dragging bars", () => {
 		await waitFor(
 			() =>
 				expect(row("DEAD_LETTERS bucket")).toHaveAccessibleName(
-					"DEAD_LETTERS bucket, 4 to 8 December, 2 days",
+					"DEAD_LETTERS bucket, 4 to 7 December, 2 days",
 				),
 			PARSED,
 		);
-		expect(row("Alert on-call")).toHaveAccessibleName("Alert on-call, 8 to 9 December, 1 day");
+		expect(row("Alert on-call")).toHaveAccessibleName("Alert on-call, 8 December, 1 day");
 	}, 30_000);
 
 	it("moves a row by its grip, into another section where it is dropped", async () => {
@@ -647,6 +647,19 @@ const tasksOf = (working: WorkingDocument): ReadonlyArray<string> =>
 const UP = { key: "ArrowUp", altKey: true };
 
 describe("tasks with no id, which Mermaid numbers anew as one goes or moves", () => {
+	it("names the last day of a task, also where the source gives that day itself", async () => {
+		await opened(
+			[
+				"gantt",
+				"  dateFormat YYYY-MM-DD",
+				"  inclusiveEndDates",
+				"  section Server",
+				"  Contract :2026-12-01, 2026-12-03",
+			].join("\n"),
+		);
+		expect(row("Contract")).toHaveAccessibleName("Contract, 1 to 3 December, 3 days");
+	}, 30_000);
+
 	it("moves the same row twice, one key right after the other", async () => {
 		const working = await opened(NUMBERED);
 		const release = row("Release");

@@ -399,7 +399,7 @@ describe("a row, a bar and a chart's row", () => {
 
 		const task = await screen.findByRole(
 			"group",
-			{ name: "Contract, 1 to 3 December, 2 days" },
+			{ name: "Contract, 1 to 2 December, 2 days" },
 			PARSED,
 		);
 
@@ -833,7 +833,7 @@ describe("a note held on its part as the source changes", () => {
 		const task = () =>
 			screen.findByRole(
 				"group",
-				{ name: "Server and agent text, 3 to 5 December, 2 days" },
+				{ name: "Server and agent text, 3 to 4 December, 2 days" },
 				PARSED,
 			);
 

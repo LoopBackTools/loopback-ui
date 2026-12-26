@@ -129,9 +129,9 @@ describe.each([
 			await pause(between);
 		}
 
-		const now = await chartOnce(({ focused }) => focused === "Contract, 5 to 7 December, 2 days");
+		const now = await chartOnce(({ focused }) => focused === "Contract, 5 to 6 December, 2 days");
 		expect(now.tasks).toEqual(["Contract :2026-12-05, 2d", ...THREE.slice(1)]);
-		expect(now.focused).toBe("Contract, 5 to 7 December, 2 days");
+		expect(now.focused).toBe("Contract, 5 to 6 December, 2 days");
 	}, 60_000);
 
 	it("goes on with a task whose name was changed", async () => {
@@ -148,7 +148,7 @@ describe.each([
 
 		const now = await chartOnce(({ focused }) => focused.startsWith("Words, 7 "));
 		expect(now.tasks).toEqual([THREE[0], "Words :2026-12-07, 2d", THREE[2]]);
-		expect(now.focused).toBe("Words, 7 to 9 December, 2 days");
+		expect(now.focused).toBe("Words, 7 to 8 December, 2 days");
 	}, 60_000);
 
 	it("moves the same row up each time, and keeps the focus on it", async () => {
@@ -160,7 +160,7 @@ describe.each([
 		const now = await chartOnce(({ tasks }) => tasks[0]?.startsWith("Release") === true);
 		expect(now.tasks).toEqual([THREE[2], THREE[0], THREE[1]]);
 		await pause(1200);
-		expect((await chart()).focused).toBe("Release, 5 to 7 December, 2 days");
+		expect((await chart()).focused).toBe("Release, 5 to 6 December, 2 days");
 	}, 60_000);
 
 	it("keeps a row it moves out of the window in sight, with the focus", async () => {
