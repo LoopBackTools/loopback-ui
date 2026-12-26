@@ -8,6 +8,7 @@ import { use, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { endingOf, isDiagramReview, isPermission, isPlan, lastWords, outcomeOf } from "../asks.ts";
 import type { KnownAsk } from "../asks.ts";
+import { busyButton } from "../busy.ts";
 import { Prose } from "../content.tsx";
 import { sweepDrafts } from "../drafts.ts";
 import { PutAway, TellAsk, useClient, useWallOver } from "../context.tsx";
@@ -121,10 +122,8 @@ export function ArchiveButton({ ask }: { readonly ask: KnownAsk }) {
 			)}
 			<button
 				type="button"
-				disabled={busy}
-				aria-busy={busy || undefined}
-				onClick={() => void toggle()}
-				className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) text-[15px] leading-[22px] font-medium text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) disabled:opacity-60 md:w-auto md:px-3"
+				{...busyButton({ busy, disabled: false, onClick: () => void toggle() })}
+				className="flex size-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-(--loopback-header-edge,#ffffff26) bg-(--loopback-button,#ffffff0d) text-[15px] leading-[22px] font-medium text-(--loopback-header-button,#e4e4e7) transition-colors enabled:hover:bg-(--loopback-row-on,#ffffff17) aria-busy:cursor-not-allowed aria-busy:opacity-60 aria-busy:hover:bg-(--loopback-button,#ffffff0d) md:w-auto md:px-3"
 			>
 				<ArchiveIcon />
 				<span className="max-md:sr-only">{move}</span>

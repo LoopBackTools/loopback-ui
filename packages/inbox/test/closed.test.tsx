@@ -602,6 +602,26 @@ describe("archiving", () => {
 		expect(moved).not.toHaveBeenCalled();
 	});
 
+	it("keeps the keyboard's focus while it goes, and after it didn't, and takes one press", async () => {
+		const user = userEvent.setup();
+		const { promise, resolve } = Promise.withResolvers<Response>();
+		answers.set("POST /asks/q9/archive", () => promise);
+		showInbox(feed([answered]), "q9");
+		const archive = await screen.findByRole("button", { name: "Archive" });
+		archive.focus();
+		await user.keyboard("{Enter}");
+		await waitFor(() => expect(archive).toHaveAttribute("aria-busy", "true"));
+		expect(archive).toHaveFocus();
+		await user.keyboard("{Enter}");
+		await act(async () =>
+			resolve(Response.json({ code: "server.error", message: "Try again." }, { status: 500 })),
+		);
+		expect(await screen.findByRole("alert")).toHaveTextContent("It was not archived");
+		expect(archive).toHaveFocus();
+		expect(archive).not.toHaveAttribute("aria-busy");
+		expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
+	});
+
 	it("shows an archived ask as archived wherever it is still open, and offers Unarchive", async () => {
 		const user = userEvent.setup();
 		const archivedAt = new Date().toISOString();
