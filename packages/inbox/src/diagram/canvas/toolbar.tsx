@@ -132,11 +132,15 @@ export interface PartActions {
 	readonly duplicate: (part: Part) => void;
 	readonly ungroup: (part: Part) => void;
 	readonly remove: (part: Part) => void;
+	/** One of a box's handles is taken hold of (design §7). */
+	readonly resizeStart: (part: Part) => void;
 	/**
-	 * A box resized from its handles (design §7): its size and its place in its group as React Flow
-	 * gives them, shown at once while the person drags, and kept once they let go (`done`).
+	 * The box as its handle has it now: its size, and its place in its group as that was drawn when the
+	 * handle was taken hold of, as React Flow gives them. It is shown at once.
 	 */
-	readonly resize: (part: Part, rect: Rect, done: boolean) => void;
+	readonly resize: (part: Part, rect: Rect) => void;
+	/** The handle is let go, or taken away: the box keeps the size it has. */
+	readonly resizeEnd: () => void;
 	readonly comment?: ((part: Part) => void) | undefined;
 }
 

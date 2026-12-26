@@ -11,13 +11,14 @@ import type {
 	SourceAt,
 	Target,
 } from "@loopbacktools/client";
-import { ApiError, make } from "@loopbacktools/client";
+import { ApiError, diagramPositions, make } from "@loopbacktools/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InboxProvider } from "../src/context.tsx";
 import type { PictureOf } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
+import { layoutOf } from "../src/diagram/positions.ts";
 import { Avatars, toneColor } from "../src/diagram/presence.tsx";
 import { DiagramRoom } from "../src/diagram/room.ts";
 import { useWorkings, workingDocument } from "../src/diagram/working.ts";
@@ -88,6 +89,22 @@ const PLACED = [
 	"flowchart TD",
 	'  stripe["Stripe<br>Outside"] -->|POST| webhooks["webhooks<br>Worker"]',
 	'  webhooks -->|on failure| retries["RETRIES<br>Queue"]',
+].join("\n");
+
+/** A box in a group in a group, and one in none. */
+const GROUPED = [
+	"---",
+	"positions:",
+	"  a: [100, 100]",
+	"  b: [500, 100]",
+	"---",
+	"flowchart LR",
+	"  subgraph outer",
+	"    subgraph inner",
+	"      a",
+	"    end",
+	"  end",
+	"  a --> b",
 ].join("\n");
 
 /** A class in a namespace of its own, which it can't be dragged out of: Mermaid refuses an empty one. */
@@ -365,6 +382,16 @@ const translated = (element: Element) => {
 	return { x: Number(found?.[1]), y: Number(found?.[2]) };
 };
 
+/** What React Flow draws of a part of the canvas, by its id there. */
+const nodeAt = (id: string): HTMLElement =>
+	found(document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`), id);
+
+/** A place 40 to the right of another and 30 under it. */
+const moved = (at: { readonly x: number; readonly y: number } | undefined) => ({
+	x: (at?.x ?? 0) + 40,
+	y: (at?.y ?? 0) + 30,
+});
+
 /** A cursor drawn on the canvas, where it is on the screen: canvas pixels through the view. */
 const onScreen = (canvas: HTMLElement, element: Element) => {
 	const view = viewport(canvas);
@@ -392,6 +419,64 @@ const mouse = (type: string, init: MouseEventInit) => {
 
 const spot = (x: number, y: number) => ({ clientX: 100 + x, clientY: 100 + y });
 
+/** Fingers on the screen, as a browser tells of them: `on` all that are there, `changed` those it is about. */
+const fingers = (
+	type: "touchstart" | "touchmove" | "touchend",
+	on: ReadonlyArray<ReturnType<typeof spot>>,
+	changed: ReadonlyArray<number>,
+	lifted: ReadonlyArray<ReturnType<typeof spot>> = [],
+) => {
+	const all = [...on, ...lifted].map((at, identifier) => ({ identifier, ...at }));
+	const event = new Event(type, { bubbles: true, cancelable: true });
+
+	Object.defineProperties(event, {
+		view: { value: window },
+		touches: { value: all.slice(0, on.length) },
+		changedTouches: { value: changed.map((index) => all[index]) },
+	});
+
+	return event;
+};
+
+/** How large a part is drawn, by what React Flow gives it. */
+const drawnSize = (element: HTMLElement) => ({
+	width: Number.parseFloat(element.style.width),
+	height: Number.parseFloat(element.style.height),
+});
+
+/**
+ * Every box drawn where the source has it, at the size it has there: what holds once no finger and no
+ * button is down, or a person could say yes to another drawing than the one they see.
+ */
+const asWritten = () =>
+	waitFor(() => {
+		const source = doc().source();
+		const { sizes } = layoutOf(source);
+		const places = diagramPositions(source);
+
+		expect(places.size).toBeGreaterThan(0);
+
+		for (const [id, at] of places) {
+			const node = nodeAt(`box:${id}`);
+			const size = sizes.get(id);
+
+			expect({ id, ...translated(node) }).toEqual({ id, ...at });
+
+			if (size !== undefined) {
+				expect({ id, ...drawnSize(node) }).toEqual({ id, ...size });
+			}
+		}
+	}, PARSED);
+
+/** The corner of a selected box it is resized by, once the box is selected. */
+const cornerOf = async (id: string, corner: "top.left" | "bottom.right") => {
+	fireEvent.click(nodeAt(id));
+
+	return waitFor(() =>
+		found(nodeAt(id).querySelector<HTMLElement>(`.loopback-resize-handle.${corner}`), corner),
+	);
+};
+
 /** A mouse drag of `element` by `by`, past React Flow's threshold. */
 const dragBy = (element: Element, by: { readonly x: number; readonly y: number }) => {
 	fireEvent(element, mouse("mousedown", spot(0, 0)));
@@ -410,6 +495,26 @@ const laidOut = (element: Element, rect: { x: number; y: number; width: number; 
 		bottom: rect.y + rect.height,
 		toJSON: () => rect,
 	});
+
+/** A box under a finger, dragged some way: where it stood before, and the finger. */
+const dragged = async (id: string) => {
+	const rooms = fakeRooms();
+	const canvas = await openCanvas(id, PLACED, rooms);
+	laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+	const room = only(rooms);
+	admit(room, [ADA_PEER, SAM]);
+	const box = nodeAt("box:retries");
+	const start = translated(box);
+
+	fireEvent(box, fingers("touchstart", [spot(500, 300)], [0]));
+	fireEvent(box, fingers("touchmove", [spot(520, 300)], [0]));
+	fireEvent(box, fingers("touchmove", [spot(560, 330)], [0]));
+	expect(translated(box)).not.toEqual(start);
+
+	const lift = () => fireEvent(box, fingers("touchend", [], [0], [spot(560, 330)]));
+
+	return { room, start, lift };
+};
 
 describe("the diagram's working document as a part of the thread's room", () => {
 	it(
@@ -979,6 +1084,526 @@ describe("where the others point and what they select", () => {
 		},
 		SLOW,
 	);
+
+	it(
+		"moves a group a peer drags as they drag it, with what it holds and its ring, once each",
+		async () => {
+			const rooms = fakeRooms();
+			await openCanvas("p-drag-group", GROUPED, rooms);
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+
+			const drawn = () =>
+				["group:outer", "group:inner", "box:a", "box:b"].map((id) => translated(nodeAt(id)));
+
+			const [outer, inner, a, b] = drawn();
+
+			// The frame, a frame in it and a box in that: each is theirs, and moves as far as the pointer.
+			hear(
+				room,
+				selection({
+					targets: [
+						{ kind: "group", id: "outer" },
+						{ kind: "group", id: "inner" },
+						{ kind: "box", id: "a" },
+					],
+				}),
+			);
+			hear(room, pointer({ x: 100, y: 100 }));
+			hear(room, pointer({ x: 140, y: 130, dragging: true }));
+
+			await waitFor(() => expect(drawn()).toEqual([moved(outer), moved(inner), moved(a), b]));
+
+			// They glide together, and the ring goes along.
+			for (const id of ["group:outer", "group:inner", "box:a"]) {
+				expect(nodeAt(id).style.transition, id).toContain("transform");
+				const ring = document.querySelector<HTMLElement>(`[data-peer-ring="${id}"]`);
+				expect(translated(found(ring, `The ring of ${id}`)), id).toEqual(translated(nodeAt(id)));
+			}
+
+			expect(nodeAt("box:b").style.transition).toBe("");
+
+			// Let go, it stays there until the edit that puts it there.
+			hear(room, pointer({ x: 140, y: 130 }));
+			expect(drawn()).toEqual([moved(outer), moved(inner), moved(a), b]);
+
+			hear(
+				room,
+				samEdited(1, [replacing(GROUPED, "a: [100, 100]", "a: [140, 130]")], "moved box a"),
+			);
+			await waitFor(() => expect(nodeAt("box:a").style.transition).toBe(""), PARSED);
+			expect(drawn()).toEqual([moved(outer), moved(inner), moved(a), b]);
+		},
+		SLOW,
+	);
+
+	it(
+		"keeps a box the person drags under their pointer while a peer drags the group it is in",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-drag-both", GROUPED, rooms);
+			// With no size, its edge would be under the pointer, where React Flow pans along.
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const start = translated(nodeAt("box:a"));
+			const outer = translated(nodeAt("group:outer"));
+
+			fireEvent(nodeAt("box:a"), mouse("mousedown", spot(200, 200)));
+			fireEvent(nodeAt("box:a"), mouse("mousemove", spot(220, 210)));
+			fireEvent(nodeAt("box:a"), mouse("mousemove", spot(250, 220)));
+			// The first move past a few pixels begins the drag, and it is dragged from there.
+			const under = { x: start.x + 30, y: start.y + 10 };
+			expect(translated(nodeAt("box:a"))).toEqual(under);
+
+			hear(room, selection({ targets: [{ kind: "group", id: "outer" }] }));
+			hear(room, pointer({ x: 100, y: 100 }));
+			hear(room, pointer({ x: 140, y: 130, dragging: true }));
+			await waitFor(() => expect(translated(nodeAt("group:outer"))).toEqual(moved(outer)));
+			expect(translated(nodeAt("box:a"))).toEqual(under);
+
+			// It follows the pointer from there, and is let go where the pointer is.
+			fireEvent(nodeAt("box:a"), mouse("mousemove", spot(260, 220)));
+			expect(translated(nodeAt("box:a"))).toEqual({ x: under.x + 10, y: under.y });
+			fireEvent(nodeAt("box:a"), mouse("mouseup", spot(260, 220)));
+
+			const [edit] = await waitFor(() => {
+				const sent = editsSent(room);
+				expect(sent).toHaveLength(1);
+
+				return sent;
+			}, PARSED);
+
+			expect(JSON.stringify(edit)).toContain(`${Math.round(under.x + 10)}, ${Math.round(under.y)}`);
+		},
+		SLOW,
+	);
+
+	it(
+		"keeps a box the person drags under their pointer when a peer's edit is drawn, and lets it go there",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-drag-edited", GROUPED, rooms);
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const start = translated(nodeAt("box:a"));
+			const outer = translated(nodeAt("group:outer"));
+
+			fireEvent(nodeAt("box:a"), mouse("mousedown", spot(200, 200)));
+			fireEvent(nodeAt("box:a"), mouse("mousemove", spot(220, 210)));
+			fireEvent(nodeAt("box:a"), mouse("mousemove", spot(250, 220)));
+			const under = { x: start.x + 30, y: start.y + 10 };
+			expect(translated(nodeAt("box:a"))).toEqual(under);
+
+			// Sam drags the group it is in and lets go: his edit places the group, and the box in it.
+			hear(room, selection({ targets: [{ kind: "group", id: "outer" }] }));
+			hear(room, pointer({ x: 100, y: 100 }));
+			hear(room, pointer({ x: 140, y: 130, dragging: true }));
+			hear(room, pointer({ x: 140, y: 130 }));
+			hear(
+				room,
+				samEdited(1, [replacing(GROUPED, "a: [100, 100]", "a: [140, 130]")], "moved group outer"),
+			);
+			await waitFor(() => expect(nodeAt("group:outer").style.transition).toBe(""), PARSED);
+			expect(translated(nodeAt("group:outer"))).toEqual(moved(outer));
+			expect(translated(nodeAt("box:a"))).toEqual(under);
+
+			// Let go with no move after the edit, it goes where the pointer is.
+			fireEvent(nodeAt("box:a"), mouse("mouseup", spot(250, 220)));
+			expect(translated(nodeAt("box:a"))).toEqual(under);
+
+			const [edit] = await waitFor(() => {
+				const sent = editsSent(room);
+				expect(sent).toHaveLength(1);
+
+				return sent;
+			}, PARSED);
+
+			expect(JSON.stringify(edit)).toContain(`${Math.round(under.x)}, ${Math.round(under.y)}`);
+			await asWritten();
+		},
+		SLOW,
+	);
+
+	it(
+		"places a box a peer moves while the person drags another, and moves theirs alone",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-drag-after", PLACED, rooms);
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const start = translated(nodeAt("box:retries"));
+
+			fireEvent(nodeAt("box:retries"), mouse("mousedown", spot(200, 200)));
+			fireEvent(nodeAt("box:retries"), mouse("mousemove", spot(220, 210)));
+			fireEvent(nodeAt("box:retries"), mouse("mousemove", spot(250, 220)));
+
+			hear(
+				room,
+				samEdited(
+					1,
+					[replacing(PLACED, "webhooks: [300, 0]", "webhooks: [360, 60]")],
+					"moved box webhooks",
+				),
+			);
+			await waitFor(
+				() => expect(translated(nodeAt("box:webhooks"))).toEqual({ x: 360, y: 60 }),
+				PARSED,
+			);
+			expect(translated(nodeAt("box:retries"))).toEqual({ x: start.x + 30, y: start.y + 10 });
+			fireEvent(nodeAt("box:retries"), mouse("mouseup", spot(250, 220)));
+
+			const [edit] = await waitFor(() => {
+				const sent = editsSent(room);
+				expect(sent).toHaveLength(1);
+
+				return sent;
+			}, PARSED);
+
+			// Hers moves her own box alone, and leaves his where he put it.
+			expect(JSON.stringify(edit)).not.toContain("webhooks: [300, 0]");
+			expect(translated(nodeAt("box:webhooks"))).toEqual({ x: 360, y: 60 });
+			await asWritten();
+		},
+		SLOW,
+	);
+
+	it(
+		"ends a drag, and says so, when a peer removes the box under the pointer",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-drag-removed", GROUPED, rooms);
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const box = nodeAt("box:b");
+			const other = translated(nodeAt("box:a"));
+
+			fireEvent(box, mouse("mousedown", spot(600, 200)));
+			fireEvent(box, mouse("mousemove", spot(620, 210)));
+			fireEvent(box, mouse("mousemove", spot(650, 220)));
+
+			hear(
+				room,
+				samEdited(
+					1,
+					[replacing(GROUPED, "  b: [500, 100]\n", ""), replacing(GROUPED, "\n  a --> b", "")],
+					"removed box b",
+				),
+			);
+			await waitFor(
+				() => expect(announced()).toContain("The box you were moving was removed."),
+				PARSED,
+			);
+			expect(document.querySelector('.react-flow__node[data-id="box:b"]')).toBeNull();
+
+			// Going on with the pointer, or letting go, moves nothing.
+			fireEvent(document.body, mouse("mousemove", spot(700, 300)));
+			fireEvent(document.body, mouse("mouseup", spot(700, 300)));
+			await past(300);
+			expect(editsSent(room)).toHaveLength(0);
+			expect(translated(nodeAt("box:a"))).toEqual(other);
+			await asWritten();
+		},
+		SLOW,
+	);
+
+	it(
+		"keeps a box the person resizes under their hand when a peer's edit is drawn, and keeps its size",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-size-edited", GROUPED, rooms);
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const start = translated(nodeAt("box:a"));
+			const was = drawnSize(nodeAt("box:a"));
+			const outer = translated(nodeAt("group:outer"));
+			const corner = await cornerOf("box:a", "top.left");
+
+			fireEvent(corner, mouse("mousedown", spot(200, 200)));
+			fireEvent(window, mouse("mousemove", spot(180, 190)));
+			const held = { x: start.x - 20, y: start.y - 10 };
+			const size = { width: was.width + 20, height: was.height + 10 };
+			expect(translated(nodeAt("box:a"))).toEqual(held);
+			expect(drawnSize(nodeAt("box:a"))).toEqual(size);
+
+			// Sam's edit moves the group it is in, and the box with it.
+			hear(
+				room,
+				samEdited(1, [replacing(GROUPED, "a: [100, 100]", "a: [140, 130]")], "moved group outer"),
+			);
+			await waitFor(() => expect(translated(nodeAt("group:outer"))).toEqual(moved(outer)), PARSED);
+			expect(translated(nodeAt("box:a"))).toEqual(held);
+			expect(drawnSize(nodeAt("box:a"))).toEqual(size);
+
+			// Going on, it goes on from the hand, and let go it stays there.
+			fireEvent(window, mouse("mousemove", spot(170, 180)));
+			const last = { x: start.x - 30, y: start.y - 20 };
+			expect(translated(nodeAt("box:a"))).toEqual(last);
+			fireEvent(window, mouse("mouseup", spot(170, 180)));
+			expect(translated(nodeAt("box:a"))).toEqual(last);
+
+			await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+			expect(doc().source()).toContain(
+				`a: [${last.x}, ${last.y}, ${was.width + 30}, ${was.height + 20}]`,
+			);
+			await asWritten();
+		},
+		SLOW,
+	);
+
+	it(
+		"ends a resizing, and says so, when a peer removes the box, and makes no edit of a press on a handle alone",
+		async () => {
+			const rooms = fakeRooms();
+			const canvas = await openCanvas("p-size-removed", GROUPED, rooms);
+			laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+			const room = only(rooms);
+			admit(room, [ADA_PEER, SAM]);
+			const corner = await cornerOf("box:b", "bottom.right");
+
+			fireEvent(corner, mouse("mousedown", spot(600, 200)));
+			fireEvent(window, mouse("mouseup", spot(600, 200)));
+			await past(300);
+			expect(editsSent(room)).toHaveLength(0);
+
+			fireEvent(corner, mouse("mousedown", spot(600, 200)));
+			fireEvent(window, mouse("mousemove", spot(620, 210)));
+
+			hear(
+				room,
+				samEdited(
+					1,
+					[replacing(GROUPED, "  b: [500, 100]\n", ""), replacing(GROUPED, "\n  a --> b", "")],
+					"removed box b",
+				),
+			);
+			await waitFor(
+				() => expect(announced()).toContain("The box you were resizing was removed."),
+				PARSED,
+			);
+
+			fireEvent(window, mouse("mousemove", spot(700, 300)));
+			fireEvent(window, mouse("mouseup", spot(700, 300)));
+			await past(300);
+			expect(editsSent(room)).toHaveLength(0);
+			await asWritten();
+		},
+		SLOW,
+	);
+
+	describe("with fingers", () => {
+		beforeEach(() => {
+			Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true });
+		});
+
+		afterEach(() => {
+			Reflect.deleteProperty(navigator, "maxTouchPoints");
+		});
+
+		it(
+			"resizes a box for as long as the finger moves, and keeps the size",
+			async () => {
+				const rooms = fakeRooms();
+				const canvas = await openCanvas("p-size-finger", PLACED, rooms);
+				laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+				const room = only(rooms);
+				admit(room, [ADA_PEER]);
+				const was = drawnSize(nodeAt("box:retries"));
+				const corner = await cornerOf("box:retries", "bottom.right");
+
+				fireEvent(corner, fingers("touchstart", [spot(500, 300)], [0]));
+
+				for (const by of [10, 20, 30]) {
+					fireEvent(corner, fingers("touchmove", [spot(500 + by, 300 + by)], [0]));
+
+					expect(drawnSize(nodeAt("box:retries"))).toEqual({
+						width: was.width + by,
+						height: was.height + by,
+					});
+				}
+
+				fireEvent(corner, fingers("touchend", [], [0], [spot(530, 330)]));
+				await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+				expect(doc().source()).toContain(
+					`retries: [300, 150, ${was.width + 30}, ${was.height + 30}]`,
+				);
+				await asWritten();
+			},
+			SLOW,
+		);
+
+		it(
+			"drops a box where it is when a second finger comes down, and pans at the edge no longer",
+			async () => {
+				const rooms = fakeRooms();
+				const canvas = await openCanvas("p-drag-fingers", PLACED, rooms);
+				laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+				const room = only(rooms);
+				admit(room, [ADA_PEER]);
+				const box = nodeAt("box:retries");
+				const view = viewport(canvas);
+
+				fireEvent(box, fingers("touchstart", [spot(500, 300)], [0]));
+				fireEvent(box, fingers("touchmove", [spot(520, 300)], [0]));
+				// The canvas ends at 1,200, which is 1,100 from where `spot` counts.
+				fireEvent(box, fingers("touchmove", [spot(1095, 300)], [0]));
+				await waitFor(() => expect(viewport(canvas).x).toBeLessThan(view.x - 20));
+
+				fireEvent(box, fingers("touchstart", [spot(1095, 300), spot(600, 500)], [1]));
+				fireEvent(box, fingers("touchmove", [spot(1095, 302), spot(600, 505)], [0, 1]));
+				fireEvent(box, fingers("touchend", [], [0, 1], [spot(1095, 302), spot(600, 505)]));
+				await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+
+				const at = translated(nodeAt("box:retries"));
+				const { x } = viewport(canvas);
+				await past(400);
+				expect(viewport(canvas).x).toBe(x);
+				expect(at.x).toBeGreaterThan(800);
+				// The source has whole numbers, and the box is drawn at them once it is drawn from there.
+				expect(doc().source()).toContain(`retries: [${Math.round(at.x)}, ${Math.round(at.y)}]`);
+				expect(editsSent(room)).toHaveLength(1);
+				await asWritten();
+			},
+			SLOW,
+		);
+
+		it(
+			"leaves a move undone that is taken back while a finger drags another box",
+			async () => {
+				const rooms = fakeRooms();
+				const canvas = await openCanvas("p-drag-undo", PLACED, rooms);
+				laidOut(canvas, { x: 0, y: 0, width: 1200, height: 800 });
+				const room = only(rooms);
+				admit(room, [ADA_PEER, SAM]);
+				const stripe = nodeAt("box:stripe");
+				const start = translated(stripe);
+				act(() => stripe.focus());
+				fireEvent.keyDown(stripe, { key: "ArrowRight" });
+				await waitFor(() => expect(doc().source()).not.toBe(PLACED), PARSED);
+
+				// Before the drawing has the move.
+				const box = nodeAt("box:retries");
+				fireEvent(box, fingers("touchstart", [spot(500, 300)], [0]));
+				fireEvent(box, fingers("touchmove", [spot(520, 300)], [0]));
+				fireEvent(box, fingers("touchmove", [spot(560, 330)], [0]));
+				press("z", { metaKey: true });
+				expect(doc().source()).toBe(PLACED);
+				await waitFor(() => expect(translated(stripe)).toEqual(start));
+				fireEvent(box, fingers("touchend", [], [0], [spot(560, 330)]));
+
+				await waitFor(() => expect(doc().source()).not.toBe(PLACED), PARSED);
+				await asWritten();
+				expect(translated(stripe)).toEqual(start);
+				expect(doc().source()).toContain("stripe: [0, 0]");
+			},
+			SLOW,
+		);
+
+		it(
+			"drops a box as a second finger comes down on that box, where neither moves again",
+			async () => {
+				const { room, start } = await dragged("p-drag-same");
+				const box = nodeAt("box:retries");
+				fireEvent(box, fingers("touchstart", [spot(560, 330), spot(600, 340)], [1]));
+				fireEvent(box, fingers("touchend", [], [0, 1], [spot(560, 330), spot(600, 340)]));
+
+				await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+				await asWritten();
+				expect(translated(box)).not.toEqual(start);
+				expect(editsSent(room)).toHaveLength(1);
+			},
+			SLOW,
+		);
+
+		it(
+			"puts a box back, and says why, when the source can't be read while a finger drags it",
+			async () => {
+				const { room, start, lift } = await dragged("p-drag-unread");
+				const broken = PLACED.replace("flowchart TD", "flowchart TD\n  a[");
+
+				hear(
+					room,
+					samEdited(1, [replacing(PLACED, "flowchart TD", "flowchart TD\n  a[")], "typed"),
+				);
+				await waitFor(
+					() =>
+						expect(announced()).toContain(
+							"The box you were moving went back. Fix the source to edit the drawing.",
+						),
+					PARSED,
+				);
+				expect(translated(nodeAt("box:retries"))).toEqual(start);
+				lift();
+
+				hear(room, samEdited(2, [replacing(broken, "\n  a[", "")], "typed"));
+				await waitFor(
+					() => expect(document.querySelector(".opacity-50 .react-flow__node")).toBeNull(),
+					PARSED,
+				);
+				await asWritten();
+				expect(editsSent(room)).toHaveLength(0);
+			},
+			SLOW,
+		);
+
+		it.each([
+			[
+				"the ask is answered elsewhere",
+				(room: FakeRoom) => room.finish(),
+				/This thread is closed\./,
+			],
+			[
+				"they may no longer decide",
+				(room: FakeRoom) => room.refuse(NOT_FOUND),
+				/Only .+ and those they let decide can change it\./,
+			],
+		])(
+			"puts a box back, and says why as the tools do, when %s while a finger drags it",
+			async (what, ends, why) => {
+				const { room, start, lift } = await dragged(`p-drag-${what.replaceAll(" ", "-")}`);
+
+				act(() => ends(room));
+				await waitFor(
+					() => expect(announced()).toContain("The box you were moving went back."),
+					PARSED,
+				);
+				expect(announced()).toMatch(why);
+				expect(translated(nodeAt("box:retries"))).toEqual(start);
+				lift();
+				await asWritten();
+				expect(editsSent(room)).toHaveLength(0);
+			},
+			SLOW,
+		);
+
+		it(
+			"places a box where it is when another tool is chosen while a finger drags it",
+			async () => {
+				const { room, start, lift } = await dragged("p-drag-tool");
+
+				press("h");
+				await waitFor(() => expect(editsSent(room)).toHaveLength(1), PARSED);
+				lift();
+				await asWritten();
+				expect(translated(nodeAt("box:retries"))).not.toEqual(start);
+				// One edit, which the others hear of like any drag, and one step to take back.
+				expect(editsSent(room)).toHaveLength(1);
+				expect(JSON.stringify(editsSent(room)[0])).toContain("retries: [");
+				echo(room, 1);
+
+				// Taken back before it is drawn from there, it is drawn back all the same.
+				press("z", { metaKey: true });
+				await waitFor(() => expect(doc().source()).toBe(PLACED), PARSED);
+				await asWritten();
+				expect(translated(nodeAt("box:retries"))).toEqual(start);
+			},
+			SLOW,
+		);
+	});
 
 	it(
 		"draws a peer's caret in the source panel, in their tone",

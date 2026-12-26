@@ -457,14 +457,6 @@ const useLaid = (
 
 const UNMEASURED = { width: 0, height: 0 } as const;
 
-/** Nothing placed: what the others are drawn on before the diagram is. */
-const EMPTY_PLACED: Placed = {
-	boxes: new Map(),
-	groups: new Map(),
-	ends: [],
-	labels: new Map(),
-};
-
 /** What the canvas's rail and keys ask of it. */
 export interface CanvasControls {
 	/** A step in or out, back to 100%, or to fit. */
@@ -502,6 +494,8 @@ export interface CanvasProps {
 	readonly dotted: boolean;
 	/** The working document the person edits on the canvas: none while they can't change it. */
 	readonly working?: WorkingEdits | undefined;
+	/** Why they can't, as the greyed tools say it. */
+	readonly locked?: string | undefined;
 	/** The agent's source, which what was changed is drawn against. */
 	readonly sent?: string | undefined;
 	/**
@@ -597,11 +591,66 @@ const NO_MOVES: ReadonlyMap<string, XYPosition> = new Map();
 
 /** Where boxes are being moved to, on the placing they were moved on. */
 interface Moves {
-	readonly on: unknown;
+	readonly on: Laid | undefined;
 	readonly at: ReadonlyMap<string, XYPosition>;
+	/** Where on the canvas the pointer has those it drags, whatever is placed under it meanwhile. */
+	readonly dragged: ReadonlyMap<string, XYPosition>;
 }
 
-const STILL: Moves = { on: undefined, at: NO_MOVES };
+const STILL: Moves = { on: undefined, at: NO_MOVES, dragged: NO_MOVES };
+
+/** `nodes`, those being moved at where they are being moved to. */
+const movedNodes = (
+	nodes: ReadonlyArray<CanvasNode>,
+	moves: ReadonlyMap<string, XYPosition>,
+): Array<CanvasNode> =>
+	nodes.map((node) => {
+		const at = moves.get(node.id);
+
+		return at === undefined ? node : { ...node, position: at };
+	});
+
+/**
+ * Where boxes are being moved to on what is placed now. A new placing has every box where the source
+ * puts it, but for those the pointer still has: they stay under it, wherever their group is now.
+ */
+const movesOn = (
+	held: Moves,
+	laid: Laid | undefined,
+	nodes: ReadonlyArray<CanvasNode>,
+): ReadonlyMap<string, XYPosition> => {
+	if (held.on === laid) {
+		return held.at;
+	}
+
+	if (held.dragged.size === 0) {
+		return NO_MOVES;
+	}
+
+	return new Map(
+		nodes.flatMap((node): Array<readonly [string, XYPosition]> => {
+			const at = held.dragged.get(node.id);
+
+			if (at === undefined) {
+				return [];
+			}
+
+			const from = absoluteOf(nodes, { ...node, position: { x: 0, y: 0 } });
+
+			return [[node.id, { x: at.x - from.x, y: at.y - from.y }]];
+		}),
+	);
+};
+
+/** A box one of whose handles the person holds. */
+interface Resizing {
+	/** Its React Flow id. */
+	readonly id: string;
+	/** Where its group was drawn as they took hold: React Flow counts its place from there throughout. */
+	readonly from: XYPosition;
+	/** Where on the canvas they have it, whatever is placed under it meanwhile, once they moved it. */
+	readonly rect: Rect | undefined;
+}
 
 /**
  * What the person has just done that the drawing shows at once (design §12), on the placing they did
@@ -620,19 +669,37 @@ const NOTHING_SHOWN: Shown = { on: undefined, drawn: [], gone: new Set(), sized:
 const NO_PEER_MOVES: ReadonlyMap<string, XYPosition> = new Map();
 
 /**
- * How a box another person moves follows their pointer between its frames (design §13): over one
+ * How a part another person moves follows their pointer between its frames (design §13): over one
  * frame's interval at the room's rate, so it glides from frame to frame without stopping or lagging.
  */
 const peerMove = (rate: number): string =>
 	`transform ${Math.round(1000 / Math.max(rate, 1))}ms linear`;
 
 /**
- * How far each box another person is moving is from where the source drawn puts it: by their
- * pointer's travel while they drag the boxes they have selected, and, once they let go, by where
- * they left them while the source they let go on is still the one drawn.
+ * How far each box and group another person is moving is from where the source drawn puts it, by its
+ * React Flow id: by their pointer's travel while they drag what they have selected, and, once they let
+ * go, by where they left it while the source they let go on is still the one drawn. What a group holds
+ * moves with it, so a part they have selected in a group they have selected too has no move of its own.
  */
-const peerMoves = (seen: Seen, source: string): ReadonlyMap<string, XYPosition> => {
+const peerMoves = (seen: Seen, { source, model }: Laid): ReadonlyMap<string, XYPosition> => {
 	const moves = new Map<string, XYPosition>();
+	const parents = new Map(model.groups.map((group) => [group.id, group.parent]));
+	const holders = new Map(model.boxes.map((box) => [box.id, box.group]));
+
+	/** Whether `group`, or one it is in, is among `ids`. */
+	const within = (group: string | undefined, ids: ReadonlySet<string>): boolean => {
+		const passed = new Set<string>();
+
+		for (let at = group; at !== undefined && !passed.has(at); at = parents.get(at)) {
+			if (ids.has(at)) {
+				return true;
+			}
+
+			passed.add(at);
+		}
+
+		return false;
+	};
 
 	for (const pointer of seen.pointers.values()) {
 		const selection = seen.selections.get(pointer.client);
@@ -651,14 +718,44 @@ const peerMoves = (seen: Seen, source: string): ReadonlyMap<string, XYPosition> 
 			continue;
 		}
 
+		const groups = new Set(
+			selection.targets.flatMap((target) => (target.kind === "group" ? [target.id] : [])),
+		);
+
 		for (const target of selection.targets) {
-			if (target.kind === "box") {
+			if (target.kind === "box" && !within(holders.get(target.id), groups)) {
 				moves.set(boxNode(target.id), by);
+			} else if (target.kind === "group" && !within(parents.get(target.id), groups)) {
+				moves.set(groupNode(target.id), by);
 			}
 		}
 	}
 
 	return moves;
+};
+
+/**
+ * How far the groups that hold `node` are drawn from where the source has them, as another person drags
+ * them (`peers`). A group the person moves themselves (`moving`) is drawn where they have it.
+ */
+const carriedBy = (
+	node: CanvasNode,
+	nodes: ReadonlyArray<CanvasNode>,
+	peers: ReadonlyMap<string, XYPosition>,
+	moving: ReadonlyMap<string, XYPosition>,
+): XYPosition => {
+	const byId = new Map(nodes.map((each) => [each.id, each]));
+	const passed = new Set([node.id]);
+	const by = { x: 0, y: 0 };
+
+	for (let at = node.parentId; at !== undefined && !passed.has(at); at = byId.get(at)?.parentId) {
+		const peer = moving.has(at) ? undefined : peers.get(at);
+		by.x += peer?.x ?? 0;
+		by.y += peer?.y ?? 0;
+		passed.add(at);
+	}
+
+	return by;
 };
 
 /** The words of an edit the room can't take whole. */
@@ -826,6 +923,7 @@ function Flow({
 	stage: stageRef,
 	dotted,
 	working,
+	locked = HELD,
 	sent,
 	authors,
 	onTool,
@@ -853,6 +951,8 @@ function Flow({
 	const laidNow = useRef(laid);
 	const stageNow = useRef(stage);
 	const workingNow = useRef(editable ? working : undefined);
+	// Why there is no document to edit, where there is none.
+	const lockedNow = useRef(locked);
 	const root = useRef<HTMLDivElement | null>(null);
 
 	useLayoutEffect(() => {
@@ -860,7 +960,8 @@ function Flow({
 		laidNow.current = laid;
 		stageNow.current = stage;
 		workingNow.current = editable ? working : undefined;
-	}, [insets, laid, stage, editable, working]);
+		lockedNow.current = locked;
+	}, [insets, laid, stage, editable, working, locked]);
 
 	const measured = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -922,24 +1023,6 @@ function Flow({
 	// What is drawn: the diagram as placed, boxes being moved where they are being moved to.
 	// ---------------------------------------------------------------------------------------------
 
-	// Where boxes and frames are being dragged or moved by keys, on the placing they were moved on,
-	// until the source places them there: a new placing has every box where the source puts it.
-	const [held, setHeld] = useState<Moves>(STILL);
-	const heldNow = useRef(held);
-	const moving = held.on === laid ? held.at : NO_MOVES;
-
-	/** Where boxes are being moved to now, on what is placed now. */
-	const movingNow = useCallback(
-		(): ReadonlyMap<string, XYPosition> =>
-			heldNow.current.on === laidNow.current ? heldNow.current.at : NO_MOVES,
-		[],
-	);
-
-	const moveTo = useCallback((next: ReadonlyMap<string, XYPosition>) => {
-		heldNow.current = { on: laidNow.current, at: next };
-		setHeld(heldNow.current);
-	}, []);
-
 	const arrowsFrom = !editable
 		? undefined
 		: tool === "connect"
@@ -971,17 +1054,79 @@ function Flow({
 		[laid, selected, marks],
 	);
 
-	// Boxes another person is dragging, where their drag has them, and where they let go until their
-	// edit places them there: the boxes themselves move, as they would under the person's own hand.
+	const baseNow = useRef(base);
+
+	useLayoutEffect(() => {
+		baseNow.current = base;
+	}, [base]);
+
+	// The box or frame the pointer drags, with every other that goes along: the room hears the pointer
+	// as dragging meanwhile.
+	const dragging = useRef<
+		{ readonly grabbed: string; readonly ids: ReadonlySet<string> } | undefined
+	>(undefined);
+
+	// Where boxes and frames are being dragged or moved by keys, until the source places them there.
+	const [held, setHeld] = useState<Moves>(STILL);
+	const heldNow = useRef(held);
+	const moving = useMemo(() => movesOn(held, laid, base?.nodes ?? []), [held, laid, base]);
+
+	/** Where boxes are being moved to now, on what is placed now. */
+	const movingNow = useCallback(
+		(): ReadonlyMap<string, XYPosition> =>
+			movesOn(heldNow.current, laidNow.current, baseNow.current?.nodes ?? []),
+		[],
+	);
+
+	const moveTo = useCallback((next: ReadonlyMap<string, XYPosition>) => {
+		const ids = dragging.current?.ids;
+		const nodes = movedNodes(baseNow.current?.nodes ?? [], next);
+
+		heldNow.current = {
+			on: laidNow.current,
+			at: next,
+			dragged: new Map(
+				nodes.flatMap((node) =>
+					ids?.has(node.id) === true && next.has(node.id)
+						? [[node.id, absoluteOf(nodes, node)] as const]
+						: [],
+				),
+			),
+		};
+
+		setHeld(heldNow.current);
+	}, []);
+
+	// Boxes and groups another person is dragging, where their drag has them, and where they let go until
+	// their edit places them there: the parts themselves move, as they would under the person's own hand.
 	const seen = use(SeenContext);
 
 	const peers = useMemo(
-		() => (laid === undefined ? NO_PEER_MOVES : peerMoves(seen, laid.source)),
+		() => (laid === undefined ? NO_PEER_MOVES : peerMoves(seen, laid)),
 		[seen, laid],
 	);
 
 	const [instantState, setInstant] = useState<Shown>(NOTHING_SHOWN);
 	const instant = instantState.on === laid ? instantState : NOTHING_SHOWN;
+
+	// The box the person is resizing: as with a drag, what they hold stays under their hand on every new
+	// placing.
+	const [resizing, setResizing] = useState<Resizing | undefined>();
+	const resizingNow = useRef(resizing);
+
+	const holdSize = useCallback((next: Resizing | undefined) => {
+		resizingNow.current = next;
+		setResizing(next);
+	}, []);
+
+	// With the drawing gone altogether there is nothing left to resize. This comes before its handles say
+	// that they are.
+	useLayoutEffect(
+		() => () => {
+			resizingNow.current = undefined;
+		},
+		[],
+	);
 
 	/** Shows what the person just did at once, on what is placed now, with what was shown already. */
 	const show = useCallback(
@@ -1007,11 +1152,33 @@ function Flow({
 	/** Stops showing what an edit the patch refused would have done. */
 	const unshow = useCallback(() => setInstant(NOTHING_SHOWN), []);
 
+	// What the person did is shown until the source is drawn with it in. Undone before that, the source is
+	// what the drawing has already, and none comes: it is shown no longer, or a box would stay where, or
+	// as, nobody has it.
+	useEffect(
+		() =>
+			working?.onStepped(() => {
+				if (working.source() !== laidNow.current?.source) {
+					return;
+				}
+
+				unshow();
+
+				// What is being dragged stays under the pointer. A move taken back isn't written again with it.
+				const ids = dragging.current?.ids;
+				moveTo(
+					ids === undefined ? NO_MOVES : new Map([...movingNow()].filter(([id]) => ids.has(id))),
+				);
+			}),
+		[working, unshow, moveTo, movingNow],
+	);
+
 	const drawn = useMemo((): Drawn | undefined => {
 		if (
 			base === undefined ||
 			(moving.size === 0 &&
 				peers.size === 0 &&
+				resizing?.rect === undefined &&
 				instant.drawn.length === 0 &&
 				instant.gone.size === 0 &&
 				instant.sized.size === 0)
@@ -1020,6 +1187,7 @@ function Flow({
 		}
 
 		const byId = new Map(base.nodes.map((node) => [node.id, node]));
+		const gliding = new Set<string>();
 
 		return {
 			...base,
@@ -1037,17 +1205,20 @@ function Flow({
 					return [];
 				}
 
-				const sized = instant.sized.get(node.id);
+				const sized =
+					(resizing?.id === node.id ? resizing.rect : undefined) ?? instant.sized.get(node.id);
 
 				if (sized !== undefined) {
-					// The rect is on the canvas; React Flow places a node in its group relative to the group.
+					// The rect is on the canvas; React Flow places a node in its group relative to the group,
+					// wherever someone else has that.
 					const parent = node.parentId === undefined ? undefined : byId.get(node.parentId);
 					const offset = parent === undefined ? { x: 0, y: 0 } : absoluteOf(base.nodes, parent);
+					const by = carriedBy(node, base.nodes, peers, moving);
 
 					return [
 						{
 							...node,
-							position: { x: sized.x - offset.x, y: sized.y - offset.y },
+							position: { x: sized.x - offset.x - by.x, y: sized.y - offset.y - by.y },
 							width: sized.width,
 							height: sized.height,
 							measured: { width: sized.width, height: sized.height },
@@ -1059,44 +1230,48 @@ function Flow({
 				const at = moving.get(node.id);
 
 				if (at !== undefined) {
-					return [{ ...node, position: at }];
+					// Where the person has it, whatever the group it is in does under someone else's hand.
+					const by = carriedBy(node, base.nodes, peers, moving);
+
+					return [{ ...node, position: { x: at.x - by.x, y: at.y - by.y } }];
 				}
 
 				const by = peers.get(node.id);
 
+				// What a group holds is placed by it, so it moves with it, and glides as it does. A group
+				// comes before what it holds.
+				if (by === undefined && (node.parentId === undefined || !gliding.has(node.parentId))) {
+					return [node];
+				}
+
+				gliding.add(node.id);
+
 				return [
-					by === undefined
-						? node
-						: {
-								...node,
-								position: { x: node.position.x + by.x, y: node.position.y + by.y },
-								style: { ...node.style, transition: peerMove(seen.rate) },
-							},
+					{
+						...node,
+						position: { x: node.position.x + (by?.x ?? 0), y: node.position.y + (by?.y ?? 0) },
+						style: { ...node.style, transition: peerMove(seen.rate) },
+					},
 				];
 			}),
 		};
-	}, [base, moving, peers, instant, seen.rate]);
+	}, [base, moving, peers, resizing, instant, seen.rate]);
 
 	// What is selected as React Flow last said it, by its ids: a click selects a node and clears
 	// the edges at once, in two calls before the next draw.
 	const chosen = useRef<ReadonlySet<string>>(new Set());
-	const baseNow = useRef(base);
+	const peersNow = useRef(peers);
 
 	useLayoutEffect(() => {
 		chosen.current = new Set(selected.flatMap((part) => idOfPart(part) ?? []));
-		baseNow.current = base;
-	}, [selected, base]);
+		peersNow.current = peers;
+	}, [selected, peers]);
 
 	/** The nodes as they are drawn this moment, boxes being moved where they are being moved to. */
-	const nodesNow = useCallback((): Array<CanvasNode> => {
-		const over = movingNow();
-
-		return (baseNow.current?.nodes ?? []).map((node) => {
-			const at = over.get(node.id);
-
-			return at === undefined ? node : { ...node, position: at };
-		});
-	}, [movingNow]);
+	const nodesNow = useCallback(
+		(): Array<CanvasNode> => movedNodes(baseNow.current?.nodes ?? [], movingNow()),
+		[movingNow],
+	);
 
 	/** Every box's top left on the canvas this moment, in whole pixels, as a positions line has it. */
 	const positionsNow = useCallback(
@@ -1131,7 +1306,7 @@ function Flow({
 			const document = workingNow.current;
 
 			if (document === undefined) {
-				return { refused: HELD };
+				return { refused: lockedNow.current };
 			}
 
 			const at = options.drawn ?? positionsNow();
@@ -1526,6 +1701,50 @@ function Flow({
 		[selected],
 	);
 
+	/** Ends the resizing, where one is still on: the box goes where the person has it, at its size. */
+	const letGoSize = useCallback(() => {
+		const held = resizingNow.current;
+
+		if (held === undefined) {
+			return;
+		}
+
+		holdSize(undefined);
+
+		if (baseNow.current?.nodes.every((node) => node.id !== held.id) === true) {
+			const words = "The box you were resizing was removed.";
+			setSaid(words);
+			acts.notify(words);
+
+			return;
+		}
+
+		const { rect } = held;
+		const id = boxOf(held.id);
+
+		// A handle pressed and let go where it was changes nothing.
+		if (rect === undefined || id === undefined) {
+			return;
+		}
+
+		show({ sized: new Map([[held.id, rect]]) });
+
+		void run([
+			({ model }) => ({
+				kind: "resize-box",
+				model,
+				id,
+				at: { x: rect.x, y: rect.y },
+				size: { width: rect.width, height: rect.height },
+			}),
+		]).then((made) => {
+			if ("refused" in made) {
+				unshow();
+				acts.notify(made.refused);
+			}
+		});
+	}, [holdSize, show, unshow, run, acts]);
+
 	// A copy just made, until it is drawn, and the box it is of.
 	const copied = useRef<{ readonly id: string; readonly of: string } | undefined>(undefined);
 
@@ -1630,53 +1849,62 @@ function Flow({
 				}
 			},
 			remove: (part) => removeAll(deleting(part)),
-			resize: (part, rect, done) => {
-				const now = laidNow.current;
+			resizeStart: (part) => {
 				const id = idOfPart(part);
-
-				const node =
-					id === undefined ? undefined : baseNow.current?.nodes.find((each) => each.id === id);
-
-				if (now === undefined || part.kind !== "box" || id === undefined || node === undefined) {
-					return;
-				}
-
-				// React Flow gives a box's place in its group; the layout block keeps it on the canvas.
 				const nodes = baseNow.current?.nodes ?? [];
-				const parent = nodes.find((each) => each.id === node.parentId);
-				const offset = parent === undefined ? { x: 0, y: 0 } : absoluteOf(nodes, parent);
+				const node = nodes.find((each) => each.id === id);
 
-				const sized: Rect = {
-					x: Math.round(rect.x + offset.x),
-					y: Math.round(rect.y + offset.y),
-					width: Math.round(rect.width),
-					height: Math.round(rect.height),
-				};
-
-				show({ sized: new Map([[id, sized]]) });
-
-				if (!done) {
+				if (part.kind !== "box" || node === undefined) {
 					return;
 				}
 
-				void run([
-					({ model }) => ({
-						kind: "resize-box",
-						model,
-						id: part.id,
-						at: { x: sized.x, y: sized.y },
-						size: { width: sized.width, height: sized.height },
-					}),
-				]).then((made) => {
-					if ("refused" in made) {
-						unshow();
-						acts.notify(made.refused);
-					}
+				const over = movingNow();
+				const drawnNow = movedNodes(nodes, over);
+				const parent = drawnNow.find((each) => each.id === node.parentId);
+				const group = parent === undefined ? { x: 0, y: 0 } : absoluteOf(drawnNow, parent);
+
+				const by = carriedBy(node, nodes, peersNow.current, over);
+				const was = resizingNow.current;
+
+				holdSize({
+					id: node.id,
+					from: { x: group.x + by.x, y: group.y + by.y },
+					// A second finger on a handle takes over from the first.
+					rect: was?.id === node.id ? was.rect : undefined,
 				});
 			},
+			resize: (part, rect) => {
+				const held = resizingNow.current;
+
+				if (held === undefined || held.id !== idOfPart(part)) {
+					return;
+				}
+
+				holdSize({
+					...held,
+					rect: {
+						x: Math.round(rect.x + held.from.x),
+						y: Math.round(rect.y + held.from.y),
+						width: Math.round(rect.width),
+						height: Math.round(rect.height),
+					},
+				});
+			},
+			resizeEnd: letGoSize,
 			comment: onComment,
 		};
-	}, [editable, run, onSelect, onComment, removeAll, deleting, show, unshow, acts, positionsNow]);
+	}, [
+		editable,
+		run,
+		onSelect,
+		onComment,
+		removeAll,
+		deleting,
+		movingNow,
+		positionsNow,
+		holdSize,
+		letGoSize,
+	]);
 
 	useImperativeHandle(
 		controls,
@@ -1794,25 +2022,134 @@ function Flow({
 		[onSelect],
 	);
 
+	// Whether the view goes along where a drag comes to its edge: only during one, as React Flow goes on
+	// panning after a drag that ended without its own stop.
+	const [pans, setPans] = useState(false);
+
+	const onNodeDragStart = useCallback(
+		(_event: MouseEvent | TouchEvent, node: CanvasNode, nodes: Array<CanvasNode>) => {
+			dragging.current = { grabbed: node.id, ids: new Set(nodes.map((each) => each.id)) };
+			setPans(true);
+		},
+		[],
+	);
+
+	/** Ends the drag, where one is still on: what was dragged goes where the pointer has it. */
+	const letGo = useCallback(() => {
+		const drag = dragging.current;
+
+		if (drag === undefined) {
+			return;
+		}
+
+		dragging.current = undefined;
+		setPans(false);
+		// From here it is held on what is placed now, until its own edit is.
+		moveTo(movingNow());
+		void settle([...drag.ids]);
+	}, [moveTo, movingNow, settle]);
+
+	// React Flow begins a drag anew as a second finger comes down on the same box, and never ends the
+	// first. So the fingers are heard here too: a second one ends the drag, and so does the last to go.
+	useEffect(() => {
+		if (!pans) {
+			return undefined;
+		}
+
+		const onFingers = ({ type, touches }: TouchEvent) => {
+			if (type === "touchstart" ? touches.length > 1 : touches.length === 0) {
+				letGo();
+			}
+		};
+
+		const heard = ["touchstart", "touchend", "touchcancel"] as const;
+
+		// Before the box's own listeners, which let none of these go on.
+		for (const type of heard) {
+			window.addEventListener(type, onFingers, { capture: true, passive: true });
+		}
+
+		return () => {
+			for (const type of heard) {
+				window.removeEventListener(type, onFingers, { capture: true });
+			}
+		};
+	}, [pans, letGo]);
+
+	// A drag may be ended under the person's hand: what they drag is taken away, or nothing is dragged
+	// any more. React Flow never hears of a finger's end then, as it listens for it on the box itself.
+	const draggable = editable && tool === "select";
+
+	useEffect(() => {
+		const drag = dragging.current;
+
+		if (drag === undefined || base === undefined) {
+			return;
+		}
+
+		const there = base.nodes.some((node) => node.id === drag.grabbed);
+
+		if (there && draggable) {
+			return;
+		}
+
+		// With another tool chosen it can still be placed: it goes where they have it.
+		if (there && editable) {
+			letGo();
+
+			return;
+		}
+
+		dragging.current = undefined;
+		setPans(false);
+		moveTo(NO_MOVES);
+
+		const what = boxOf(drag.grabbed) === undefined ? "group" : "box";
+
+		const words = there
+			? `The ${what} you were moving went back. ${lockedNow.current}.`
+			: `The ${what} you were moving was removed.`;
+
+		setSaid(words);
+		acts.notify(words);
+	}, [base, draggable, editable, letGo, moveTo, acts]);
+
 	const onNodesChange = useCallback(
 		(changes: NodeChangeset<CanvasNode>) => {
 			choose(changes.getByType("select"));
 
-			const moves = changes.getByType("position");
+			const placed = changes.getByType("position");
 
-			if (moves.length > 0 && workingNow.current !== undefined) {
+			// As a drag ends, React Flow says again where each box was at its last move, counted from its group
+			// as that stood then: what is held already is right, wherever the group is now. A drag that a
+			// second finger ended has no other word of its end.
+			if (placed.some((change) => change.dragging === false)) {
+				letGo();
+
+				return;
+			}
+
+			// A box being resized is placed too, and by no drag: `resizing` has that.
+			const moves = placed.filter((change) => change.dragging === true);
+
+			if (moves.length > 0 && dragging.current !== undefined && workingNow.current !== undefined) {
 				const next = new Map(movingNow());
+				const nodes = baseNow.current?.nodes ?? [];
 
 				for (const change of moves) {
-					if (change.position !== undefined) {
-						next.set(change.id, change.position);
+					const node = nodes.find((each) => each.id === change.id);
+
+					if (change.position !== undefined && node !== undefined) {
+						// React Flow places it in its group as drawn: here it is held as the source would place it.
+						const by = carriedBy(node, nodes, peersNow.current, next);
+						next.set(change.id, { x: change.position.x + by.x, y: change.position.y + by.y });
 					}
 				}
 
 				moveTo(next);
 			}
 		},
-		[choose, moveTo, movingNow],
+		[choose, letGo, moveTo, movingNow],
 	);
 
 	const onEdgesChange = useCallback(
@@ -1822,40 +2159,6 @@ function Flow({
 
 	/** Where the pointer last was on the page, for a line let go back on its own box. */
 	const pointerNow = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined);
-
-	// Whether a box or a frame is being dragged: the room hears the pointer as dragging meanwhile.
-	const dragging = useRef(false);
-
-	// What the person did is shown until the source is drawn with it in. Undone before that, the source is
-	// what the drawing has already, and none comes: it is shown no longer, or a box would stay where, or
-	// as, nobody has it.
-	useEffect(
-		() =>
-			working?.onStepped(() => {
-				if (working.source() !== laidNow.current?.source) {
-					return;
-				}
-
-				unshow();
-
-				if (!dragging.current) {
-					moveTo(NO_MOVES);
-				}
-			}),
-		[working, unshow, moveTo],
-	);
-
-	const onNodeDragStart = useCallback(() => {
-		dragging.current = true;
-	}, []);
-
-	const onNodeDragStop = useCallback(
-		(_event: MouseEvent | TouchEvent, _node: CanvasNode, nodes: Array<CanvasNode>) => {
-			dragging.current = false;
-			void settle(nodes.map((node) => node.id));
-		},
-		[settle],
-	);
 
 	const onConnect = useCallback(
 		(connection: Connection) => {
@@ -2135,7 +2438,9 @@ function Flow({
 		pointerNow.current = { x: event.clientX, y: event.clientY };
 		// Where the person points, in canvas pixels, which any pan and zoom of another's agree on.
 		const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-		acts.point(dragging.current ? { x: at.x, y: at.y, dragging: true } : { x: at.x, y: at.y });
+		acts.point(
+			dragging.current === undefined ? { x: at.x, y: at.y } : { x: at.x, y: at.y, dragging: true },
+		);
 
 		if (pressed.current === undefined) {
 			return;
@@ -2583,7 +2888,8 @@ function Flow({
 						onNodesChange={onNodesChange}
 						onEdgesChange={onEdgesChange}
 						onNodeDragStart={onNodeDragStart}
-						onNodeDragStop={onNodeDragStop}
+						onNodeDragStop={letGo}
+						autoPanOnNodeDrag={pans}
 						onConnect={onConnect}
 						onConnectEnd={onConnectEnd}
 						onReconnect={onReconnect}
@@ -2596,7 +2902,7 @@ function Flow({
 						onMove={onMove}
 					>
 						<ViewportPortal>
-							<CanvasPresence placed={laid?.placed ?? EMPTY_PLACED} />
+							<CanvasPresence />
 							{framing === null ? null : <Draft rect={framing} />}
 							{draft === null ? null : (
 								<Draft rect={draft.rect} outlined={draft.outlined}>

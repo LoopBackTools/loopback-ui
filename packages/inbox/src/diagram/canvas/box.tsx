@@ -1,11 +1,13 @@
 import { Handle, NodeResizer, Position, useConnection } from "@xyflow/react";
-import type { NodeProps } from "@xyflow/react";
+import type { NodeProps, OnResize } from "@xyflow/react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Characters, markedText } from "../../unseen.tsx";
 import type { Side } from "../model.ts";
 import { LEAST_SIZE, MOST_SIZE } from "../positions.ts";
 import { colorOf, UNKNOWN_WORDS } from "../presence.tsx";
 import type { Who } from "../room.ts";
+import type { Part } from "../statements.ts";
 import type { Marked } from "./edits.ts";
 import type { BoxNode, EndNode, FrameNode } from "./flow.ts";
 import { COVER, SIDES } from "./flow.ts";
@@ -225,6 +227,49 @@ function Outline({
 }
 
 /**
+ * What a selected box is resized by: its edges and its corners. React Flow lets go of a finger that
+ * holds one as soon as it is given another function to call, so each stays the same one however often
+ * the box is drawn meanwhile.
+ */
+function SizeHandles({ part }: { readonly part: Part }) {
+	const { actions } = useEditing();
+	const now = useRef({ actions, part });
+
+	useLayoutEffect(() => {
+		now.current = { actions, part };
+	}, [actions, part]);
+
+	const onResizeStart = useCallback(() => {
+		now.current.actions?.resizeStart(now.current.part);
+	}, []);
+
+	const onResize = useCallback<OnResize>((_event, rect) => {
+		now.current.actions?.resize(now.current.part, rect);
+	}, []);
+
+	const onResizeEnd = useCallback(() => {
+		now.current.actions?.resizeEnd();
+	}, []);
+
+	// Taken away under a finger, they never hear of its end.
+	useEffect(() => onResizeEnd, [onResizeEnd]);
+
+	return (
+		<NodeResizer
+			minWidth={LEAST_SIZE.width}
+			minHeight={LEAST_SIZE.height}
+			maxWidth={MOST_SIZE}
+			maxHeight={MOST_SIZE}
+			lineClassName="loopback-resize-line"
+			handleClassName="loopback-resize-handle"
+			onResizeStart={onResizeStart}
+			onResize={onResize}
+			onResizeEnd={onResizeEnd}
+		/>
+	);
+}
+
+/**
  * A box: its tile at the left where its type gives one, its name and second line beside it, and
  * its lines under them, a line each (a class's members, an entity's attributes). Each wraps inside
  * the room its outline leaves it (`labelInset`), centred where Mermaid centres it; the layout makes
@@ -254,17 +299,7 @@ export function BoxView({ id, data, selected, width = 0, height = 0 }: NodeProps
 	return (
 		<Outline outline={outline} width={width} height={height} chosen={selected} mark={mark}>
 			<Dots joined={sides} cover />
-			<NodeResizer
-				isVisible={editable && selected && actions !== undefined}
-				minWidth={LEAST_SIZE.width}
-				minHeight={LEAST_SIZE.height}
-				maxWidth={MOST_SIZE}
-				maxHeight={MOST_SIZE}
-				lineClassName="loopback-resize-line"
-				handleClassName="loopback-resize-handle"
-				onResize={(_event, rect) => actions?.resize(part, rect, false)}
-				onResizeEnd={(_event, rect) => actions?.resize(part, rect, true)}
-			/>
+			{editable && selected && actions !== undefined ? <SizeHandles part={part} /> : null}
 			<PartChrome id={id} part={part} />
 			{look.labelled ? (
 				<div

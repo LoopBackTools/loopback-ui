@@ -1,5 +1,5 @@
 import type { Peer, Target } from "@loopbacktools/client";
-import { useViewportStore } from "@xyflow/react";
+import { useInternalNode, useViewportStore } from "@xyflow/react";
 import {
 	createContext,
 	use,
@@ -15,7 +15,8 @@ import { AgentAvatar, initials, Picture } from "../people.tsx";
 import { Characters, markedText } from "../unseen.tsx";
 import { aloud, heard, SILENT } from "./aloud.ts";
 import type { Insets } from "./canvas/view.tsx";
-import type { Placed, Rect } from "./canvas/layout.ts";
+import { boxNode, groupNode } from "./canvas/layout.ts";
+import type { Rect } from "./canvas/layout.ts";
 import { NOBODY, noticeWords, whoOf } from "./room.ts";
 import type { DiagramRoom, PeerPointer, Pointing, Seen, Who } from "./room.ts";
 import type { Family } from "./types.ts";
@@ -24,8 +25,9 @@ import type { Author } from "./working.ts";
 /**
  * What a diagram's stage draws of its room (spec §11.6, §7.9): who is in it, as avatars; where each
  * other person points, as a cursor in their tone with their whole name; what they select, ringed in
- * their tone; what they drag moves with them (the canvas's own boxes); and what everyone changed, in their own colour: the person
- * white, each other person their tone, a change no one present made grey.
+ * their tone; what they drag moves with them (the canvas's own boxes and frames); and what
+ * everyone changed, in their own colour: the person white, each other person their tone, a change no one
+ * present made grey.
  */
 
 // ---------------------------------------------------------------------------------------------
@@ -353,12 +355,13 @@ const EASED = "transform 50ms linear";
 /** Over every box, arrow and label, a selected one too, and under an open editor. */
 const OVER_PARTS = 1002;
 
-const rectOf = (placed: Placed, target: Target): Rect | undefined => {
+/** The React Flow node a target is drawn as, or undefined for one that is no node of the canvas. */
+const nodeOf = (target: Target): string | undefined => {
 	switch (target.kind) {
 		case "box":
-			return placed.boxes.get(target.id);
+			return boxNode(target.id);
 		case "group":
-			return placed.groups.get(target.id);
+			return groupNode(target.id);
 		default:
 			return undefined;
 	}
@@ -384,12 +387,52 @@ const nameOfTarget = (target: Target): string => {
 };
 
 /**
+ * A ring round a box or a frame another person has selected, in their tone: where the canvas draws it
+ * this moment, so it goes along with whoever drags it, gliding as it does.
+ */
+function Ring({
+	node,
+	name,
+	color,
+	width,
+}: {
+	readonly node: string;
+	readonly name: string;
+	readonly color: string;
+	readonly width: number;
+}) {
+	const drawn = useInternalNode(node);
+
+	if (drawn === undefined) {
+		return null;
+	}
+
+	const { x, y } = drawn.internals.positionAbsolute;
+
+	return (
+		<div
+			aria-hidden
+			data-peer-ring={name}
+			className="pointer-events-none absolute top-0 left-0 rounded-xl"
+			style={{
+				transform: `translate(${x}px, ${y}px)`,
+				transition: drawn.style?.transition,
+				width: drawn.measured.width,
+				height: drawn.measured.height,
+				boxShadow: `0 0 0 ${width}px ${color}`,
+				zIndex: OVER_PARTS,
+			}}
+		/>
+	);
+}
+
+/**
  * The others on the canvas, in canvas pixels, drawn in its view so any pan and zoom agree (spec
  * §11.8): each connection's cursor at the same size whatever the zoom, each selection's boxes and
- * frames ringed 1.5px in their tone. What they drag, the canvas moves itself, under their ring.
+ * frames ringed 1.5px in their tone. What they drag, the canvas moves itself, and its ring with it.
  * Drawn in React Flow's viewport.
  */
-export function CanvasPresence({ placed }: { readonly placed: Placed }) {
+export function CanvasPresence() {
 	const seen = use(SeenContext);
 	const zoom = useViewportStore((state) => state.transform[2]);
 
@@ -403,23 +446,18 @@ export function CanvasPresence({ placed }: { readonly placed: Placed }) {
 		return person === undefined
 			? []
 			: selection.targets.flatMap((target) => {
-					const rect = rectOf(placed, target);
+					const node = nodeOf(target);
+					const name = nameOfTarget(target);
 
-					return rect === undefined
+					return node === undefined
 						? []
 						: [
-								<div
-									key={`${selection.client}:${nameOfTarget(target)}`}
-									aria-hidden
-									data-peer-ring={nameOfTarget(target)}
-									className="pointer-events-none absolute top-0 left-0 rounded-xl"
-									style={{
-										transform: `translate(${rect.x}px, ${rect.y}px)`,
-										width: rect.width,
-										height: rect.height,
-										boxShadow: `0 0 0 ${1.5 / zoom}px ${person.color}`,
-										zIndex: OVER_PARTS,
-									}}
+								<Ring
+									key={`${selection.client}:${name}`}
+									node={node}
+									name={name}
+									color={person.color}
+									width={1.5 / zoom}
 								/>,
 							];
 				});

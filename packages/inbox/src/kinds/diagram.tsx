@@ -1581,6 +1581,7 @@ function Mode({
 				stage={stage}
 				dotted={!wide}
 				working={readOnly === null ? working : undefined}
+				locked={readOnly ?? undefined}
 				sent={working?.sent}
 				onTool={setTool}
 				phone={!wide}
