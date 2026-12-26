@@ -19,6 +19,7 @@ import { busyButton } from "./busy.ts";
 import type { DiagramAsk, KnownAsk } from "./asks.ts";
 import {
 	FocusTaken,
+	LANDED,
 	ShownAsk,
 	useClient,
 	useNavigation,
@@ -26,6 +27,7 @@ import {
 	WalledContext,
 } from "./context.tsx";
 import { restIn } from "./dock.tsx";
+import { onceDrawn } from "./glass.ts";
 import { ActionView } from "./kinds/action.tsx";
 import { ClosedView } from "./kinds/closed.tsx";
 import { editableDiagrams } from "./diagram/working.ts";
@@ -45,7 +47,7 @@ import { useReplying } from "./replying.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
 import { ThreadRoom } from "./room/provider.tsx";
 import { writableAudience } from "./share.tsx";
-import { SightContext, useSight } from "./sight.ts";
+import { LOADING, SightContext, useSight } from "./sight.ts";
 import { SaidContext } from "./send.ts";
 import type { Said } from "./send.ts";
 
@@ -464,8 +466,14 @@ const latestTop = (box: Element, scroller: HTMLElement): number => {
 	return Math.max(0, scroller.scrollTop + by);
 };
 
-/** The moves that say the person is scrolling for themselves. */
-const SCROLLING = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+/** The moves that say the person is on their way for themselves. */
+const MOVES = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/** Whether something in `box` is still to come that may move what is under it as it does. */
+const isLoading = (box: Element): boolean =>
+	box.querySelector(`[${LOADING}]`) !== null ||
+	[...box.querySelectorAll("img")].some((image) => !image.complete) ||
+	document.fonts?.status === "loading";
 
 /**
  * The boxes in `element` that what scrolls lays out: each child, and in place of one that draws no
@@ -483,39 +491,38 @@ type Aim = number | "latest";
 /** An ask held at its aim (`settle`). */
 interface Hold {
 	readonly aim: Aim;
-	/** Whether it still holds: the person hasn't scrolled for themselves, and the time isn't up. */
+	/** Whether it still holds: something in it is still to come, and the person hasn't moved for themselves. */
 	readonly holding: () => boolean;
 	/** Lets it go, as the ask is let go or held anew. */
 	readonly stop: () => void;
 }
 
 /**
- * Holds `scroller` at `aim` in `box`'s ask as what it scrolls finishes laying out (a picture, a
- * diagram or a highlighted block of code that loads late moves what is under it), until the person
- * scrolls for themselves or a second and a half has passed, which `ended` hears of.
+ * Holds `scroller` at `aim` in `box`'s ask while what it scrolls is still laying out, as a picture, a
+ * diagram or a font that comes late moves what is under it. It holds until all of that has come
+ * (`isLoading`), or the person moves for themselves, whichever is first, and `ended` hears of either.
+ *
+ * They move by a wheel, a finger, a pointer or a key, by putting the focus somewhere, as a screen reader
+ * does with none of those, or by scrolling some other way, as a search in the page does. The focus that
+ * the inbox puts on a heading itself isn't theirs (`LANDED`), nor is a scroll that comes of the page
+ * changing size, as a browser keeps the words on screen where they are, or can't scroll as far any more.
  */
 const settle = (box: Element, scroller: HTMLElement, aim: Aim, ended: () => void): Hold => {
 	let holding = true;
+	// Whether it has been drawn once: until then, a part with something to come may not have said so.
+	let isDrawn = false;
+	// Where it was last put, and how large what it scrolls and it itself were then.
+	let was = { top: 0, height: 0, room: 0 };
+
+	const now = () => ({
+		top: scroller.scrollTop,
+		height: scroller.scrollHeight,
+		room: scroller.clientHeight,
+	});
 
 	const put = () => {
 		scroller.scrollTop = aim === "latest" ? latestTop(box, scroller) : aim;
-	};
-
-	put();
-	const observer = new ResizeObserver(put);
-
-	for (const each of boxesIn(scroller)) {
-		observer.observe(each);
-	}
-
-	const stop = () => {
-		holding = false;
-		observer.disconnect();
-		clearTimeout(timer);
-
-		for (const move of SCROLLING) {
-			scroller.removeEventListener(move, end);
-		}
+		was = now();
 	};
 
 	const end = () => {
@@ -523,11 +530,70 @@ const settle = (box: Element, scroller: HTMLElement, aim: Aim, ended: () => void
 		ended();
 	};
 
-	const timer = setTimeout(end, 1500);
+	/** Something in it has come, or there is more of it: it is put where it was, and let go with the last. */
+	const came = () => {
+		put();
 
-	for (const move of SCROLLING) {
+		if (isDrawn && !isLoading(box)) {
+			end();
+		}
+	};
+
+	const focused = ({ target }: FocusEvent) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- a shape check would also pass other realms' nodes
+		if (!(target instanceof Element && target.hasAttribute(LANDED))) {
+			end();
+		}
+	};
+
+	const scrolled = () => {
+		const { top, height, room } = now();
+
+		if (height === was.height && room === was.room && top !== was.top) {
+			end();
+		}
+	};
+
+	put();
+	const sizes = new ResizeObserver(put);
+
+	for (const each of boxesIn(scroller)) {
+		sizes.observe(each);
+	}
+
+	const marks = new MutationObserver(came);
+	marks.observe(box, { subtree: true, childList: true, attributeFilter: [LOADING] });
+	// Neither goes up from the image, so both are heard on their way down.
+	scroller.addEventListener("load", came, true);
+	scroller.addEventListener("error", came, true);
+	document.fonts?.addEventListener("loadingdone", came);
+	scroller.addEventListener("focusin", focused);
+	scroller.addEventListener("scroll", scrolled, { passive: true });
+
+	for (const move of MOVES) {
 		scroller.addEventListener(move, end, { passive: true });
 	}
+
+	const undrawn = onceDrawn(() => {
+		isDrawn = true;
+		came();
+	});
+
+	const stop = () => {
+		holding = false;
+		undrawn();
+		sizes.disconnect();
+		marks.disconnect();
+		scroller.removeEventListener("load", came, true);
+		scroller.removeEventListener("error", came, true);
+		document.fonts?.removeEventListener("loadingdone", came);
+		scroller.removeEventListener("focusin", focused);
+		scroller.removeEventListener("scroll", scrolled);
+
+		for (const move of MOVES) {
+			scroller.removeEventListener(move, end);
+		}
+	};
 
 	return { aim, holding: () => holding, stop };
 };
@@ -667,6 +733,14 @@ function KeepsFocus({
 			return;
 		}
 
+		if (held !== null && box !== null) {
+			const isThere = box.contains(document.activeElement);
+
+			// Set after the focus is: it was put there by the turn, and not by the person.
+			takenRef.current = !(isThere ? held.caret !== null : holdAgain(box, held));
+		}
+
+		// After the focus, which lets go of a hold where the person moves it.
 		if (box !== null && scroller !== null && box.querySelector("[data-turn]") !== null) {
 			hold(box, scroller, "latest");
 		} else if (read !== null && box !== null && read.scroller.contains(box)) {
@@ -676,15 +750,6 @@ function KeepsFocus({
 			keepPlace(box, read.scroller, read.place);
 			lastRef.current = read.scroller.scrollTop;
 		}
-
-		if (held === null || box === null) {
-			return;
-		}
-
-		const isThere = box.contains(document.activeElement);
-
-		// Set last: the focus put there isn't the person's.
-		takenRef.current = !(isThere ? held.caret !== null : holdAgain(box, held));
 	});
 	useEffect(() => {
 		const given = () => {

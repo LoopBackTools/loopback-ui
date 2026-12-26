@@ -1,10 +1,11 @@
 import type { ActionAsk, Ask, Entry, QuestionAsk, ReviewAsk } from "@loopbacktools/client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { forgetDrafts, sweepDrafts } from "../src/drafts.ts";
+import { focusHeading } from "../src/heading.ts";
 import { Host, READER, stamped } from "./host.tsx";
 
 beforeEach(() => {
@@ -376,5 +377,112 @@ describe("going to another ask and coming back", () => {
 		expect(main.scrollTop).toBe(250);
 		rerender(opened(other));
 		expect(main.scrollTop).toBe(40);
+	});
+});
+
+/** A review with a picture in the agent's words, which comes when the test says so. */
+const pictured: ReviewAsk = {
+	...review,
+	id: "r-pictured",
+	prompt: {
+		title: "Pricing page",
+		content: [{ type: "markdown", text: "![The page](data:image/png;base64,AAAA)\n\nPer seat." }],
+	},
+};
+
+describe("an ask held in place while it loads", () => {
+	let isIn = false;
+
+	beforeEach(() => {
+		isIn = false;
+		vi.useFakeTimers();
+		vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockImplementation(() => isIn);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** The ask left at 250 and opened again, its picture still to come, and drawn since. */
+	const held = () => {
+		const { rerender, container } = render(opened(pictured));
+		const main = mainOf(container);
+		const page = laidOut(main);
+		scrollTo(main, 250);
+		rerender(opened(other));
+		rerender(opened(pictured));
+		act(() => {
+			vi.advanceTimersByTime(3000);
+		});
+
+		/** Its picture comes, or fails to, and with it the ask is as high as this. */
+		const comes = (event: "load" | "error", height: number) => {
+			isIn = true;
+			main.querySelector("img")?.dispatchEvent(new Event(event));
+			page.grow(height);
+		};
+
+		/** Whether it still goes back to where it is held as something in it changes size. */
+		const isHeld = () => {
+			const at = main.scrollTop;
+			main.scrollTop = 90;
+			page.grow(page.height + 100);
+			const is = main.scrollTop === 250;
+			main.scrollTop = is ? at : 90;
+
+			return is;
+		};
+
+		return { main, page, comes, isHeld };
+	};
+
+	it("is still held when a picture takes three seconds, and let go once it has come", () => {
+		const { isHeld, comes } = held();
+		expect(isHeld()).toBe(true);
+		comes("load", 2600);
+		expect(isHeld()).toBe(false);
+	});
+
+	it("is let go once its picture has failed to come", () => {
+		const { isHeld, comes } = held();
+		comes("error", 2100);
+		expect(isHeld()).toBe(false);
+	});
+
+	it("is let go at once where nothing in it is still to come", () => {
+		isIn = true;
+		expect(held().isHeld()).toBe(false);
+	});
+
+	it("is let go as the focus moves with no key, as by a screen reader", () => {
+		const { isHeld } = held();
+		expect(isHeld()).toBe(true);
+		act(() => screen.getByRole("button", { name: "Approve" }).focus());
+		expect(isHeld()).toBe(false);
+	});
+
+	it("is held on as the inbox puts the focus on its heading", () => {
+		const { main, isHeld } = held();
+		act(() => {
+			focusHeading(main);
+		});
+		expect(document.activeElement).toHaveTextContent("Pricing page");
+		expect(isHeld()).toBe(true);
+	});
+
+	it("is let go as the page is scrolled some other way, as by a search in it", () => {
+		const { main, isHeld } = held();
+		main.scrollTop = 700;
+		main.dispatchEvent(new Event("scroll"));
+		expect(isHeld()).toBe(false);
+	});
+
+	it("is held on where the browser scrolls it itself, as what is in it changes size", () => {
+		const { main, page, isHeld } = held();
+		page.height = 600;
+		main.dispatchEvent(new Event("scroll"));
+		expect(main.scrollTop).toBe(100);
+		page.height = 2000;
+		expect(isHeld()).toBe(true);
 	});
 });

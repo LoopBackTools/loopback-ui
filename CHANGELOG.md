@@ -54,6 +54,9 @@
   nothing said that the answer hadn't gone.
 - An answer that Loopback doesn't take or refuse within 30 seconds is given up, and the thread says that it may
   not have arrived. The button stayed busy until the page was reloaded.
+- A thread opens at its latest message and stays there until everything in it has loaded, however long a picture
+  or a diagram takes, or until you move. It was held for a second and a half: too short for a slow picture, and
+  long enough to take what the keyboard or a screen reader had gone to out of view.
 
 ## [0.14.2] - 2026-12-25
 

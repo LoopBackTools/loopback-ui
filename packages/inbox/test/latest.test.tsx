@@ -1,5 +1,5 @@
 import type { ActionAsk, Ask, Entry, QuestionAsk } from "@loopbacktools/client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
@@ -326,6 +326,50 @@ describe("where an ask opens", () => {
 		rerender(strictly(next));
 		rerender(strictly({ ...next, updatedAt: minutes(12) }));
 		// Something above it laid out late and moved it; the hold puts it back.
+		main.scrollTop = 0;
+
+		for (const each of heard) {
+			// SAFETY: what a browser passes is not read by the inbox.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the observer is never read back
+			each([], {} as ResizeObserver);
+		}
+
+		expect(latestFoot(main)).toBe(DOCK_TOP - 16);
+	});
+
+	it("holds a new turn's latest message in view where the focus was in the dock, and is put back there", () => {
+		const heard = new Set<ResizeObserverCallback>();
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				readonly #heard: ResizeObserverCallback;
+				constructor(callback: ResizeObserverCallback) {
+					this.#heard = callback;
+				}
+				observe() {
+					heard.add(this.#heard);
+				}
+				unobserve() {}
+				disconnect() {
+					heard.delete(this.#heard);
+				}
+			},
+		);
+
+		const { container, rerender } = render(opened(retention));
+		const main = mainOf(container);
+		act(() => screen.getByRole("textbox").focus());
+		rerender(
+			opened({
+				...retention,
+				version: 3,
+				thread: [
+					...retention.thread,
+					{ author: "agent", message: "One more thing: 90 days is the default.", at: minutes(11) },
+				],
+			}),
+		);
+		expect(screen.getByRole("textbox")).toHaveFocus();
 		main.scrollTop = 0;
 
 		for (const each of heard) {
