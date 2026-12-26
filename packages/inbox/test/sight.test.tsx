@@ -1346,13 +1346,16 @@ describe("the one place every yes asks", () => {
 			.map(String)
 			.filter((name) => /\.tsx?$/.test(name));
 
-		const sending = sources.flatMap((name) =>
-			[...readFileSync(join(src, name), "utf8").matchAll(/\.reply\(ask, (.*?)\)\)/g)].map(
-				([, reply]) => `${name}: ${reply}`,
-			),
-		);
+		const holding = (what: RegExp) =>
+			sources.filter((name) => what.test(readFileSync(join(src, name), "utf8"))).toSorted();
 
-		expect(sending.toSorted()).toEqual(['detail.tsx: { outcome: "dismissed" }', "send.ts: reply"]);
+		// One place asks Loopback, for whoever takes its `post`: every dock's `send`, and that Dismiss.
+		expect(holding(/client\.reply\b|\breply\(ask,/)).toEqual(["replying.ts"]);
+		expect(holding(/\bpost\(/)).toEqual(["detail.tsx", "send.ts"]);
+		const detail = readFileSync(join(src, "detail.tsx"), "utf8");
+		expect([...detail.matchAll(/\bpost\((.*)\)/g)].map(([, sent]) => sent)).toEqual([
+			'"dismiss", { outcome: "dismissed" }',
+		]);
 	});
 
 	it("covers every kind of ask the inbox draws, or says why it needn't", () => {

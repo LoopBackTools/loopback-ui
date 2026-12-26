@@ -2,7 +2,7 @@ import { Banner, Button, Loader } from "@cloudflare/kumo";
 import { principalsOf } from "@loopbacktools/client";
 import type { Ask } from "@loopbacktools/client";
 import { ArrowClockwise, ArrowLeft, WarningCircle, X } from "@phosphor-icons/react";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Exit } from "effect";
 import {
 	Component,
 	use,
@@ -41,12 +41,13 @@ import { AskMoves } from "./moves-place.tsx";
 import { ANSWERS } from "./presses.ts";
 import { useMe, useMoves } from "./people.tsx";
 import { reasonOf } from "./refusal.ts";
+import { useReplying } from "./replying.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
 import { ThreadRoom } from "./room/provider.tsx";
 import { writableAudience } from "./share.tsx";
 import { SightContext, useSight } from "./sight.ts";
-import { FailureContext } from "./send.ts";
-import type { Shown } from "./send.ts";
+import { SaidContext } from "./send.ts";
+import type { Said } from "./send.ts";
 
 const nothing = () => {};
 
@@ -69,24 +70,24 @@ function CannotShow({
 	// Dismissed only by someone the ask says may: one of a kind this page can't read may not say.
 	const dismissable = useMoves(ask).dismiss && ask.status !== "closed";
 	const walled = use(WalledContext);
-	const client = useClient();
-	const [sending, setSending] = useState(false);
-	const [failed, setFailed] = useState<string | null>(null);
+	const { replying, post } = useReplying(ask);
+	const { sending, failure } = replying;
 
 	const dismiss = async () => {
-		setSending(true);
-		setFailed(null);
-		// A call of its own, as every reply is (`useSend`): another ask's reply never settles it.
-		const exit = await Effect.runPromiseExit(client.reply(ask, { outcome: "dismissed" }));
-		setSending(false);
+		const posted = await post("dismiss", { outcome: "dismissed" });
 
-		if (Exit.isSuccess(exit)) {
-			onReplied();
-
+		if (posted === undefined) {
 			return;
 		}
 
-		setFailed(reasonOf(Cause.squash(exit.cause)));
+		const { exit, end } = posted;
+
+		if (Exit.isFailure(exit)) {
+			const description = reasonOf(Cause.squash(exit.cause));
+			end({ failure: { title: "It was not dismissed", description } });
+		} else if (end()) {
+			onReplied();
+		}
 	};
 
 	return (
@@ -108,13 +109,13 @@ function CannotShow({
 						: "It doesn't match what this inbox knows how to draw, perhaps because it was sent while Loopback was being updated. Dismiss it, and the agent can send it again."
 				}
 			/>
-			{failed === null ? null : (
+			{failure === undefined ? null : (
 				<Banner
 					role="alert"
 					variant="error"
 					icon={<WarningCircle />}
-					title="It was not dismissed"
-					description={failed}
+					title={failure.title}
+					description={failure.description}
 				/>
 			)}
 			{dismissable && walled !== null ? (
@@ -140,8 +141,12 @@ function CannotShow({
 						variant="ghost"
 						size="lg"
 						// Not Kumo's own `loading`, which disables the button (`busyButton`).
-						icon={sending ? <Loader size="sm" /> : <X />}
-						{...busyButton({ busy: sending, disabled: false, onClick: () => void dismiss() })}
+						icon={sending !== null ? <Loader size="sm" /> : <X />}
+						{...busyButton({
+							busy: sending !== null,
+							disabled: false,
+							onClick: () => void dismiss(),
+						})}
 					>
 						Dismiss
 					</Button>
@@ -225,13 +230,13 @@ export function AskDetail({
 				<CannotShow ask={ask} onReplied={onReplied} newer />
 			) : (
 				<Drawable key={`${readers}:${askKey(ask)}`} ask={ask} onReplied={onReplied}>
-					<KeptFailure>
+					<KeptSaid>
 						<ShownAsk value={ask}>
 							<AskMoves ask={ask}>
 								<ByKind ask={ask} onReplied={onReplied} />
 							</AskMoves>
 						</ShownAsk>
-					</KeptFailure>
+					</KeptSaid>
 				</Drawable>
 			)}
 		</WalledContext>
@@ -239,14 +244,14 @@ export function AskDetail({
 }
 
 /**
- * What went wrong with the last move on this ask, kept for as long as the ask is on screen, past the
- * turns that draw its view afresh (`FailureContext`).
+ * What the dock says of a move that wasn't sent, kept for as long as the ask is on screen, past the turns
+ * that draw its view afresh (`SaidContext`).
  */
-function KeptFailure({ children }: { readonly children: ReactNode }) {
-	const [shown, setShown] = useState<Shown | null>(null);
-	const kept = useMemo(() => [shown, setShown] as const, [shown]);
+function KeptSaid({ children }: { readonly children: ReactNode }) {
+	const [said, setSaid] = useState<Said | null>(null);
+	const kept = useMemo(() => [said, setSaid] as const, [said]);
 
-	return <FailureContext value={kept}>{children}</FailureContext>;
+	return <SaidContext value={kept}>{children}</SaidContext>;
 }
 
 /** What had the focus, as the next view can find its counterpart, and the caret where they were writing in it. */

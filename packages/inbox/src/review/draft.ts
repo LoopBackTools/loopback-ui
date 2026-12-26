@@ -598,6 +598,21 @@ const withReply = (draft: ReviewDraft, reply: DraftReply): ReviewDraft => {
 	};
 };
 
+/** The draft as it is `now`, without what of it was `sent`: what was written since, or changed, stays. */
+const lessDraft = (now: ReviewDraft, sent: ReviewDraft): ReviewDraft => ({
+	version: now.version,
+	comment: now.comment === sent.comment ? "" : now.comment,
+	notes: now.notes.filter(
+		({ key, text }) => !sent.notes.some((each) => each.key === key && each.text === text),
+	),
+	replies: now.replies.filter(
+		({ note, text, resolved }) =>
+			!sent.replies.some(
+				(each) => each.note === note && each.text === text && each.resolved === resolved,
+			),
+	),
+});
+
 /** An ask's draft, and the moves that change it (`useReviewDraft`). */
 export interface ReviewDrafting {
 	readonly draft: ReviewDraft;
@@ -628,7 +643,7 @@ export interface ReviewDrafting {
  * on a diagram (`Held`); `write` and `drop` change and remove it, and `place` moves it, as a pick of
  * lines runs on; `carry` moves any, as a diagram's source changes under them. `reply` writes on a comment already
  * sent, `resolve` resolves it or takes that back, and `comment` is the dock's box. `clear` lets go of
- * everything, once it has been sent. Several changes in one event build on each other. `dropped` is
+ * what was sent, once it has gone: what was written meanwhile stays. Several changes in one event build on each other. `dropped` is
  * what the moves to this version took away, for the person to be told, with their words: on an ask
  * edited in place, every move this visit.
  */
@@ -636,13 +651,13 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 	const { version } = ask;
 	const me = useMe();
 
-	const [kept, keepBlocks] = useDraft(
+	const [kept, keepBlocks, changeBlocks] = useDraft(
 		useDraftKey(ask, "review"),
 		keptReview(version),
 		emptyAt(version),
 	);
 
-	const [parts, keepParts] = useDraft(
+	const [parts, keepParts, changeParts] = useDraft(
 		useDraftKey(ask, "reviewParts"),
 		keptReview(version),
 		emptyAt(version),
@@ -764,7 +779,10 @@ export const useReviewDraft = (ask: NotedAsk): ReviewDrafting => {
 				});
 			}),
 		comment: (text) => change((was) => ({ ...was, comment: text })),
-		clear: () => change(() => emptyAt(version)),
+		clear: () => {
+			changeBlocks((now) => lessDraft(now, kept));
+			changeParts((now) => lessDraft(now, parts));
+		},
 		dropped,
 	};
 };

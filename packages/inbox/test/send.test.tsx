@@ -1,7 +1,9 @@
-import { hasWords } from "@loopbacktools/client";
+import { RegistryProvider } from "@effect/atom-react";
+import { hasWords, make } from "@loopbacktools/client";
 import type {
 	Actor,
 	Ask,
+	AskRef,
 	Entry,
 	InboxState,
 	QuestionAsk,
@@ -9,16 +11,26 @@ import type {
 	ReplyBody,
 	ReviewAsk,
 } from "@loopbacktools/client";
-import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, SubscriptionRef } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InboxProvider } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
-import { draftKey } from "../src/drafts.ts";
+import { draftKey, forgetDrafts } from "../src/drafts.ts";
 import { Inbox } from "../src/inbox.tsx";
-import { FailureContext, useArrival } from "../src/send.ts";
-import { Host, READER, stamped, untilItCounts } from "./host.tsx";
+import { usePageMemory } from "../src/memory.ts";
+import { useReviewDraft } from "../src/review/draft.ts";
+import { useArrival } from "../src/send.ts";
+import { ANSWER_WITHIN_MS } from "../src/replying.ts";
+import { fakeRooms } from "./fake-room.ts";
+import { Host, READER, readBy, stamped, untilItCounts } from "./host.tsx";
+
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 const base = {
 	waiting: true,
@@ -256,6 +268,375 @@ describe("replies on two asks at once", () => {
 	});
 });
 
+/** Opens the ask `id`, by its link beside the one on screen. */
+const go = async (user: ReturnType<typeof userEvent.setup>, id: string) =>
+	user.click(within(screen.getByRole("navigation", { name: "Threads" })).getByText(id));
+
+const neon = () => screen.getByRole("button", { name: /Neon, on the Scale plan/ });
+const answerBox = () => screen.getByRole("textbox", { name: "Your answer" });
+
+/** An ask of a kind this page doesn't know, which may be dismissed. */
+const unknown = (id: string): Ask => ({ ...base, id, kind: "unknown", was: "poll" });
+
+/** The first ask answered, and its answer held: what lets it land. */
+const answeredAndHeld = async () => {
+	const user = userEvent.setup();
+	const land = hold(first.id);
+	render(
+		<Host reader={READER}>
+			<OneAtATime asks={[first, second]} />
+		</Host>,
+	);
+	await answerFirst(user);
+
+	return { user, land };
+};
+
+const dismiss = () => screen.findByRole("button", { name: /Dismiss/ });
+
+describe("an ask left while the answer to it is on its way", () => {
+	beforeEach(() => {
+		advanced = [];
+	});
+
+	it("still has it on its way once they come back, and sends no second", async () => {
+		const { user, land } = await answeredAndHeld();
+		await go(user, second.id);
+		await go(user, first.id);
+		await untilItCounts();
+		expect(neon()).toHaveAttribute("aria-busy", "true");
+		await user.click(neon());
+		await user.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(posts).toHaveLength(1);
+
+		land(closed(first));
+		await waitFor(() => expect(advanced).toEqual([first.id]));
+		expect(posts).toHaveLength(1);
+	});
+
+	it("says what went wrong once they come back, though it did while they were away", async () => {
+		const { user, land } = await answeredAndHeld();
+		await go(user, second.id);
+		land(Response.json({ code: "ask.changed", message: "It changed." }, { status: 409 }));
+		await act(() => pause(50));
+		expect(screen.queryByText("It changed before your answer landed")).toBeNull();
+
+		await go(user, first.id);
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"It changed before your answer landed",
+		);
+		expect(neon()).not.toHaveAttribute("aria-busy", "true");
+		expect(answerBox()).toHaveValue("Scale is fine for now");
+	});
+
+	it("lets go of the words that went from the view that is there by then", async () => {
+		const { user, land } = await answeredAndHeld();
+		await go(user, second.id);
+		await go(user, first.id);
+		expect(answerBox()).toHaveValue("Scale is fine for now");
+
+		land(closed(first));
+		await waitFor(() => expect(answerBox()).toHaveValue(""));
+		expect(kept()).toBeNull();
+	});
+
+	it("takes no more words in its box, there or once they come back", async () => {
+		const { user, land } = await answeredAndHeld();
+		expect(answerBox()).toBeDisabled();
+		await go(user, second.id);
+		await go(user, first.id);
+		expect(answerBox()).toBeDisabled();
+
+		land(Response.json({ code: "ask.changed", message: "It changed." }, { status: 409 }));
+		await waitFor(() => expect(answerBox()).toBeEnabled());
+	});
+
+	it("lets go of the comments that went, and keeps one written since", async () => {
+		const { result } = renderHook(
+			() => ({ left: useReviewDraft(saved), back: useReviewDraft(saved) }),
+			{ wrapper: readBy(READER) },
+		);
+
+		const write = (text: string) =>
+			act(() => {
+				const { add, write: put } = result.current.back;
+				put(add({ block: 1 }), text);
+			});
+
+		const notes = () => result.current.back.draft.notes.map(({ text }) => text);
+		write("Say which host");
+		const { left } = result.current;
+		write("And the region");
+		expect(notes()).toEqual(["Say which host", "And the region"]);
+
+		// The view the reply was sent from, as it was then.
+		act(() => left.clear());
+		expect(notes()).toEqual(["And the region"]);
+	});
+
+	it("gives it up after 30 seconds without an answer, counted from when it was sent", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+
+		try {
+			const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+			hold(first.id);
+			render(
+				<Host reader={READER}>
+					<OneAtATime asks={[first, second]} />
+				</Host>,
+			);
+			await answerFirst(user);
+			await act(() => vi.advanceTimersByTimeAsync(ANSWER_WITHIN_MS - 10_000));
+			await go(user, second.id);
+			await go(user, first.id);
+			expect(neon()).toHaveAttribute("aria-busy", "true");
+			expect(posts[0]?.aborted).toBe(false);
+
+			await act(() => vi.advanceTimersByTimeAsync(10_000));
+			expect(screen.getByRole("alert")).toHaveTextContent(
+				"Your answer may not have arrivedLoopback couldn't be reached. Send it again.",
+			);
+			expect(posts[0]?.aborted).toBe(true);
+			expect(neon()).not.toHaveAttribute("aria-busy", "true");
+			expect(answerBox()).toHaveValue("Scale is fine for now");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		["goes through", () => closed(first)],
+		["is refused", () => Response.json({ code: "ask.changed", message: "" }, { status: 409 })],
+	])(
+		"keeps nothing of it, and moves nobody on, where they signed out before it %s",
+		async (_, how) => {
+			const { land } = await answeredAndHeld();
+			act(() => forgetDrafts());
+			land(how());
+			await act(() => pause(50));
+			expect(advanced).toEqual([]);
+			expect(screen.queryByText("It changed before your answer landed")).toBeNull();
+			expect(localStorage.length).toBe(0);
+		},
+	);
+
+	it("is nobody else's: whoever reads the page next can answer", async () => {
+		const other = { ...READER, actor: { ...READER.actor, id: "person-2" } };
+		const api = make({ baseUrl: "http://loopback.test", token: "token" });
+
+		const client = (reader: typeof READER) => ({
+			...api,
+			whoami: Effect.succeed(reader),
+			room: fakeRooms().room,
+		});
+
+		const [mine, theirs] = [client(READER), client(other)];
+
+		const page = (of: typeof mine) => (
+			<RegistryProvider>
+				<InboxProvider client={of}>
+					<AskDetail ask={first} />
+				</InboxProvider>
+			</RegistryProvider>
+		);
+
+		const user = userEvent.setup();
+		hold(first.id);
+		const { rerender } = render(page(mine));
+		await answerFirst(user);
+		await waitFor(() => expect(neon()).toHaveAttribute("aria-busy", "true"));
+		rerender(page(theirs));
+		await waitFor(() => expect(neon()).not.toHaveAttribute("aria-busy", "true"));
+		expect(answerBox()).toHaveValue("");
+	});
+
+	it("has its own Dismiss where the page can't draw it, not the next one's", async () => {
+		const user = userEvent.setup();
+		const [one, two] = [unknown("u-one"), unknown("u-two")];
+		hold(one.id);
+		render(
+			<Host reader={READER}>
+				<OneAtATime asks={[one, two]} />
+			</Host>,
+		);
+		await user.click(await dismiss());
+		await waitFor(() => expect(posts.map(({ ask }) => ask)).toEqual([one.id]));
+		await go(user, two.id);
+		expect(await dismiss()).not.toHaveAttribute("aria-busy", "true");
+		await go(user, one.id);
+		expect(await dismiss()).toHaveAttribute("aria-busy", "true");
+	});
+});
+
+/** The inbox with both asks open, the first picked, and each ask it is told to go to. */
+function Picking({ went }: { readonly went: Array<string | null> }) {
+	const [selected, select] = useState<AskRef | null>({ id: first.id, owner: first.owner });
+
+	return (
+		<Inbox
+			selected={selected}
+			onSelect={(ask) => {
+				went.push(ask?.id ?? null);
+				select(ask);
+			}}
+			hrefFor={(ask) => ask.id}
+		/>
+	);
+}
+
+/** Both asks open, as the feed has them however an answer went. */
+const bothOpen = () =>
+	Stream.succeed<InboxState>({
+		status: "live",
+		open: [first, second],
+		recent: [],
+		heard: new Map(),
+		paused: new Map(),
+	}).pipe(Stream.concat(Stream.never));
+
+const row = (words: RegExp) => screen.getAllByRole("link", { name: words })[0] ?? document.body;
+
+/** What Loopback answers a reply to an ask that has changed since. */
+const refusedAsChanged = async () =>
+	Response.json({ code: "ask.changed", message: "It changed." }, { status: 409 });
+
+/** An answer that never comes back. */
+const lostOnTheWay = async (): Promise<Response> => {
+	throw new TypeError("Failed to fetch");
+};
+
+describe("what is said of an answer, once the agent has asked again", () => {
+	const at = first.updatedAt;
+
+	const theirs = (by: Actor = READER.actor): Entry => ({
+		author: "human",
+		reply: answered("Neon, on the Scale plan", {
+			answers: [
+				{
+					question: "Host",
+					selected: ["Neon, on the Scale plan"],
+					text: "Scale is fine for now",
+				},
+			],
+		}),
+		by,
+		at,
+	});
+
+	const asksAgain: Entry = { author: "agent", message: "And which plan for staging?", at };
+
+	const withThread = (...thread: ReadonlyArray<Entry>): QuestionAsk => ({
+		...first,
+		version: 1 + thread.length,
+		thread,
+	});
+
+	/** The first ask answered, with `answer` for it, and left; then opened again as `later`. */
+	const leftAndBack = async (answer: () => Promise<Response>, ...later: ReadonlyArray<Ask>) => {
+		const user = userEvent.setup();
+		answers.set(first.id, answer);
+		const { rerender } = render(drawn(first));
+		await answerFirst(user);
+		await screen.findByRole("alert");
+
+		for (const ask of [second, ...later]) {
+			rerender(drawn(ask));
+		}
+
+		await screen.findByRole("button", { name: /Neon, on the Scale plan/ });
+	};
+
+	it("is nothing where it was lost, and had arrived", async () => {
+		await leftAndBack(lostOnTheWay, withThread(theirs(), asksAgain));
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("is nothing where it was refused, and they answered elsewhere since", async () => {
+		await leftAndBack(
+			refusedAsChanged,
+			withThread(asksAgain),
+			withThread(asksAgain, theirs(), asksAgain),
+		);
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("is still why it was refused, where no answer of theirs has come since", async () => {
+		await leftAndBack(refusedAsChanged, withThread(asksAgain, asksAgain));
+		expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed");
+	});
+
+	it("is still why it was refused, where only somebody else has answered since", async () => {
+		await leftAndBack(
+			refusedAsChanged,
+			withThread(asksAgain, theirs({ id: "person-2" }), asksAgain),
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed");
+	});
+
+	/** Lost, then sent again with `choice`, as Loopback holds the first and the agent has asked again. */
+	const sentAgain = async (choice: RegExp) => {
+		const user = userEvent.setup();
+		const since = withThread(theirs(), asksAgain);
+		answers.set(first.id, lostOnTheWay);
+		reads.set(first.id, () => Response.json(since));
+		const { rerender } = render(drawn(first));
+		await answerFirst(user);
+		await screen.findByRole("alert");
+		answers.set(first.id, refusedAsChanged);
+		await again(user, choice);
+		await waitFor(() => expect(screen.queryByText("Your answer may not have arrived")).toBeNull());
+		rerender(drawn(since));
+		await screen.findByText("And which plan for staging?");
+	};
+
+	it("is nothing where it had arrived, and the page only then hears of the next question", async () => {
+		await sentAgain(/Neon, on the Scale plan/);
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("is still what didn't go through, where another had arrived", async () => {
+		await sentAgain(/Supabase, on Pro/);
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			/Your first answer had already arrived.*"Supabase, on Pro" didn't go through\./,
+		);
+	});
+
+	it("is still why it was refused, where the page only now hears of what the agent had asked by then", async () => {
+		const since = withThread(theirs(), asksAgain);
+		reads.set(first.id, () => Response.json(since));
+		await leftAndBack(refusedAsChanged, since);
+		expect(screen.getByRole("alert")).toHaveTextContent("It changed before your answer landed");
+	});
+});
+
+describe("the inbox as an answer goes through that somebody left", () => {
+	it.each([
+		["stays where they are", false],
+		["goes on to the next where they have come back", true],
+	])("%s", async (_, isBack) => {
+		const user = userEvent.setup();
+		const land = hold(first.id);
+		const went: Array<string | null> = [];
+		render(
+			<Host reader={READER} inbox={bothOpen()}>
+				<Picking went={went} />
+			</Host>,
+		);
+		await screen.findByRole("textbox", { name: "Your answer" });
+		await answerFirst(user);
+		await user.click(row(/Which region first/));
+
+		if (isBack) {
+			await user.click(row(/Which Postgres host/));
+		}
+
+		const before = went.length;
+		land(closed(first));
+		await act(() => pause(50));
+		expect(went.slice(before)).toEqual(isBack ? [second.id] : []);
+	});
+});
+
 /**
  * Loopback as it takes the first reply to the first ask and refuses the next, as its own test has it
  * ("takes a reply, and refuses a second one"), with its answer to the first lost on the way back. A
@@ -357,15 +738,23 @@ const says = (
 	by: Actor | null = READER.actor,
 ) => {
 	const entry: Entry = { author: "human", reply, at: first.updatedAt, ...(by && { by }) };
-	const shown = { failure: { title: "Lost" }, unanswered: { from: 0, tries: sent } };
 
-	const { result } = renderHook(() => useArrival({ ...first, thread: [entry] }), {
-		wrapper: ({ children }) => (
-			<Host reader={READER}>
-				<FailureContext value={[shown, () => {}]}>{children}</FailureContext>
-			</Host>
-		),
-	});
+	const lost = {
+		sending: null,
+		from: 0,
+		failure: { title: "Lost" },
+		unanswered: { from: 0, tries: sent },
+	};
+
+	const { result } = renderHook(
+		() => {
+			const { replies } = usePageMemory();
+			useState(() => replies.set(draftKey(READER.actor.id, first, "reply"), lost));
+
+			return useArrival({ ...first, thread: [entry] });
+		},
+		{ wrapper: readBy(READER) },
+	);
 
 	if (result.current === undefined) {
 		return undefined;

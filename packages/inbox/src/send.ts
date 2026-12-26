@@ -1,24 +1,24 @@
 import { ApiError, hasWords } from "@loopbacktools/client";
 import type { CODES, Reply, ReplyBody } from "@loopbacktools/client";
 import { Cause, Effect, Equal, Exit } from "effect";
-import type { Types } from "effect";
 import {
 	createContext,
 	use,
 	useEffectEvent,
 	useLayoutEffect,
 	useRef,
-	useState,
 	useSyncExternalStore,
 } from "react";
 import { isPermission, wordsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, WalledContext } from "./context.tsx";
 import type { Failure, Onward } from "./dock.tsx";
-import { PageMemoryContext } from "./memory.ts";
+import { usePageMemory } from "./memory.ts";
 import type { Held as PressHeld } from "./presses.ts";
 import { useMe, useMoves } from "./people.tsx";
 import { isRefused, lostOf, reasonOf } from "./refusal.ts";
+import { inTime, isMine, useReplying } from "./replying.ts";
+import type { Came } from "./replying.ts";
 import { saysYes, SightContext } from "./sight.ts";
 import type { Asked, PartKind, ToCome, Unshown, Waits } from "./sight.ts";
 
@@ -67,13 +67,6 @@ const failureOf = (cause: unknown): Failure => {
 		: { title: "Your answer may not have arrived", description: lostOf(cause) };
 };
 
-/** The replies to an ask that came back with no answer, so that one of them may have been recorded. */
-export interface Unanswered {
-	/** How many entries the thread had as the first of them was sent. */
-	readonly from: number;
-	readonly tries: ReadonlyArray<ReplyBody>;
-}
-
 /** A reply in the thread since the first of those that came back with no answer. */
 interface Arrived {
 	readonly reply: Reply;
@@ -96,9 +89,9 @@ const arrivedOf = (
 			return [];
 		}
 
-		const isKnown = each.by !== undefined && me !== undefined;
+		const mine = isMine(each, me);
 
-		return isKnown && each.by.id !== me ? [] : [{ reply: each.reply, isTheirs: isKnown }];
+		return mine === false ? [] : [{ reply: each.reply, isTheirs: mine === true }];
 	});
 
 	return maybe.find(({ reply }) => sent.some((each) => Equal.equals(each, reply))) ?? maybe[0];
@@ -273,17 +266,13 @@ const notShown = (kind: PartKind, askBack: boolean): Failure => ({
 });
 
 /**
- * What the dock says went wrong: why the last reply didn't go, or why the last move the person made
- * can't (a refusal), with what the refusal was about, as `useSend`'s `about` names it.
+ * What the dock says of a move the person made that wasn't sent: why it can't be (a refusal), or not yet,
+ * with what the refusal was about, as `useSend`'s `about` names it.
  */
-export interface Shown {
+export interface Said {
 	readonly failure: Failure;
 	/** What the dock held when the move was refused: the refusal holds while it still does. */
 	readonly about?: string;
-	/** The replies sent so far that came back with no answer, whatever was said since. */
-	readonly unanswered?: Unanswered;
-	/** What the person wrote that didn't go through, as the thread held another reply. */
-	readonly unsent?: string;
 	/**
 	 * What the yes waited for when the dock said so by name: that holds only while it still waits for
 	 * one of them, and isn't said of words the person has since moved apart, or of what has since come.
@@ -293,43 +282,53 @@ export interface Shown {
 	readonly onward?: Onward["to"];
 }
 
-/** What `shown` says of a reply that the thread holds, or what the thread on screen says of it by now. */
+/** What `came` says of a reply that the thread holds, or what the thread on screen says of it by now. */
 const arrivalIn = (
-	shown: Shown | null,
+	{ failure, unanswered, unsent }: Came,
 	ask: KnownAsk,
 	me: string | undefined,
 ): Arrival | undefined => {
-	if (shown?.failure.done === true) {
-		return shown;
+	if (failure?.done === true) {
+		return unsent === undefined ? { failure } : { failure, unsent };
 	}
 
-	if (shown?.unanswered === undefined) {
+	if (unanswered === undefined) {
 		return undefined;
 	}
 
-	const { from, tries } = shown.unanswered;
+	const { from, tries } = unanswered;
 	const arrived = arrivedOf(ask.thread, from, tries, me);
 
 	return arrived === undefined ? undefined : arrivalOf(arrived, tries);
 };
 
 /**
- * What the dock of the ask on screen says went wrong, held above the view that sent it. That view is
- * drawn afresh for each of the agent's turns, and the turn that made a reply fail (a new version, as
- * a 409 says) is what draws it afresh: the person must still read why, there.
+ * What the dock of the ask on screen says of a move that wasn't sent, held above the view it was made in.
+ * That view is drawn afresh for each of the agent's turns, and the person must still read why, there. It
+ * goes with the ask as they leave it: it is about that moment. What came of a reply stays (`useReplying`).
  */
-export const FailureContext = createContext<
-	readonly [Shown | null, (shown: Shown | null) => void] | null
+export const SaidContext = createContext<
+	readonly [Said | null, (said: Said | null) => void] | null
 >(null);
+
+const useSaid = () => {
+	const said = use(SaidContext);
+
+	if (said === null) {
+		throw new Error("A dock renders inside an ask's detail.");
+	}
+
+	return said;
+};
 
 /**
  * That the thread holds a reply since one of the person's was lost, for a view with no dock to say it,
  * as a closed ask's: `undefined` where none was lost, or none is there.
  */
 export const useArrival = (ask: KnownAsk): Arrival | undefined => {
-	const [shown] = use(FailureContext) ?? [null];
+	const { replying } = useReplying(ask);
 
-	return arrivalIn(shown, ask, useMe());
+	return arrivalIn(replying, ask, useMe());
 };
 
 /** A reply on its way to an ask, and what went wrong (`useSend`). */
@@ -359,7 +358,8 @@ export interface Sending {
  *
  * Each reply is a call of its own, which nothing but its own end settles: a reply sent meanwhile on
  * another ask, from another dock or by a Dismiss, neither calls it off nor answers for it, so a draft
- * is cleared only once its own reply has gone.
+ * is cleared only once its own reply has gone. That it is on its way, and what came of it, is the page's
+ * and not this view's (`useReplying`): whoever leaves the ask and comes back finds both.
  *
  * A reply that came back with no answer may have been recorded all the same. So once the thread holds one
  * by this person since then, as the page follows it or as it's read again where the next is refused,
@@ -375,18 +375,16 @@ export interface Sending {
 export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Sending => {
 	const client = useClient();
 	const walled = use(WalledContext) !== null;
-	const [sending, setSending] = useState<string | null>(null);
-	const held = use(FailureContext);
-	const [own, setOwn] = useState<Shown | null>(null);
-	const [shown, setShown] = held ?? [own, setOwn];
+	const { replying, post, quiet } = useReplying(ask);
+	const { sending, unanswered } = replying;
+	const [said, setSaid] = useSaid();
 	const sight = use(SightContext);
 	const { askBack } = useMoves(ask);
 	const me = useMe();
 	const tell = use(TellAsk);
-	const presses = use(PageMemoryContext)?.presses;
-	const unanswered = shown?.unanswered;
+	const { presses } = usePageMemory();
 	// The thread as the page follows it may hold the reply before anything is sent again.
-	const arrival = arrivalIn(shown, ask, me);
+	const arrival = arrivalIn(replying, ask, me);
 	const kept = unanswered === undefined || arrival !== undefined ? {} : { unanswered };
 	// What came back with no answer so far, and from where in the thread one of those would stand.
 	const before = unanswered ?? { from: ask.thread.length, tries: [] };
@@ -395,43 +393,51 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
 
 	const isOver =
-		shown === null ||
-		(shown.about !== undefined && shown.about !== about) ||
-		(shown.waitsFor !== undefined && !shown.waitsFor.includes(waits));
+		said === null ||
+		(said.about !== undefined && said.about !== about) ||
+		(said.waitsFor !== undefined && !said.waitsFor.includes(waits));
+
+	/** Says one thing of a move that isn't sent, in place of what came of the last reply. */
+	const sayOnly = (next: Said) => {
+		quiet(kept);
+		setSaid(next);
+	};
 
 	const say = (failure: Failure, onward: Onward["to"]) =>
-		setShown({ ...kept, failure: { ...failure, at: performance.now() }, onward });
+		sayOnly({ failure: { ...failure, at: performance.now() }, onward });
 
 	/**
-	 * The thread as it is now, where Loopback refused `reply` as it holds another, and what that says. The
-	 * other may be the person's own with no reply of theirs lost, as from their phone or another tab. One
-	 * refused only as the ask has changed is still wanted, so that says nothing of an earlier one.
+	 * The thread as it is now, where Loopback refused `reply` as it has moved on, and what that says where
+	 * it holds another. The other may be the person's own with no reply of theirs lost, as from their phone
+	 * or another tab. One refused only as the ask has changed is still wanted, so that says nothing of an
+	 * earlier one.
 	 */
-	const hadArrived = async (cause: unknown, reply: ReplyBody) => {
+	const readAgain = async (cause: unknown, reply: ReplyBody) => {
 		if (!isRefused(cause) || cause.status !== 409) {
 			return undefined;
 		}
 
-		if (unanswered === undefined && cause.code === CHANGED) {
-			return undefined;
-		}
-
-		const now = await Effect.runPromiseExit(client.ask(ask));
+		const now = await Effect.runPromiseExit(inTime(client.ask(ask)));
 
 		if (Exit.isFailure(now) || now.value.kind === "unknown") {
 			return undefined;
 		}
 
+		const { thread } = now.value;
 		const sent = [...before.tries, reply];
-		const arrived = arrivedOf(now.value.thread, before.from, sent, me);
+		const isWanted = unanswered === undefined && cause.code === CHANGED;
+		const arrived = isWanted ? undefined : arrivedOf(thread, before.from, sent, me);
 
-		return arrived === undefined ? undefined : { ask: now.value, says: arrivalOf(arrived, sent) };
+		return {
+			ask: now.value,
+			heard: thread.length,
+			...(arrived !== undefined && { says: arrivalOf(arrived, sent) }),
+		};
 	};
 
 	/** Says what the yes waits for, for as long as it does. */
 	const sayWaits = (failure: Failure, what: Waits, onward: Onward["to"]) =>
-		setShown({
-			...kept,
+		sayOnly({
 			failure: { ...failure, at: performance.now() },
 			waitsFor: [what, sight.waits()],
 			onward,
@@ -470,9 +476,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		const why = held.inARow < TOO_FAST ? HELD[held.why] : WAIT;
 
 		// Read out once, however often it's pressed.
-		if (isOver || shown.failure.title !== why.title) {
-			setShown({
-				...kept,
+		if (isOver || said.failure.title !== why.title) {
+			sayOnly({
 				failure: { ...why, at: performance.now() },
 				...(about !== undefined && { about }),
 			});
@@ -487,22 +492,22 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		const hear = (held: PressHeld) => hearHeld(held);
 		hears.current = hear;
 
-		return presses?.onHeld(hear);
+		return presses.onHeld(hear);
 	}, [presses]);
 
 	const may = (reply: ReplyBody): boolean => {
-		const held = presses?.answers(isTheirWords(ask, reply)) ?? null;
+		const held = presses.answers(isTheirWords(ask, reply));
 
 		if (held === null) {
 			return isSeen(reply);
 		}
 
-		presses?.tell(held, hears.current);
+		presses.tell(held, hears.current);
 
 		return false;
 	};
 
-	const over = () => setShown(null);
+	const over = () => setSaid(null);
 
 	/** The way on from what the dock says of a yes that hasn't gone. */
 	const onwardFrom = (to: Onward["to"]): Onward => {
@@ -545,56 +550,68 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		}
 
 		sight.forget();
-		setSending(key);
-		setShown(null);
-		const exit = await Effect.runPromiseExit(client.reply(ask, reply));
+		setSaid(null);
+		const posted = await post(key, reply);
+
+		if (posted === undefined) {
+			return false;
+		}
+
+		const { exit, end } = posted;
 
 		if (Exit.isSuccess(exit)) {
-			setSending(null);
-			onSent();
+			const isTheirs = end();
 
-			return true;
+			if (isTheirs) {
+				onSent();
+			}
+
+			return isTheirs;
 		}
 
 		const cause = Cause.squash(exit.cause);
-		const arrived = await hadArrived(cause, reply);
-		setSending(null);
+		const read = await readAgain(cause, reply);
 
-		if (arrived !== undefined) {
-			setShown(arrived.says);
-			// The page's own copy of the thread may be behind, as after the connection was lost.
-			tell(arrived.ask);
+		if (read?.says !== undefined) {
+			const { says, heard } = read;
+			// Only that something didn't go through is still said under a question asked by then: that an
+			// answer had arrived would read as if it were one to that question.
+			const isTheirs = end(says.failure.rest === undefined ? says : { ...says, heard });
 
-			return arrived.says.failure === ARRIVED;
+			if (isTheirs) {
+				// The page's own copy of the thread may be behind, as after the connection was lost.
+				tell(read.ask);
+			}
+
+			return isTheirs && says.failure === ARRIVED;
 		}
 
 		if (isRefused(cause)) {
-			setShown({ ...kept, failure: failureOf(cause) });
+			end({
+				...kept,
+				failure: failureOf(cause),
+				...(read !== undefined && { heard: read.heard }),
+			});
 		} else {
 			const { from, tries } = before;
-			setShown({ failure: failureOf(cause), unanswered: { from, tries: [...tries, reply] } });
+			end({ failure: failureOf(cause), unanswered: { from, tries: [...tries, reply] } });
 		}
 
 		return false;
 	};
 
 	const refuse = (title: string) => {
-		const refused: Types.Mutable<Shown> = { ...kept, failure: { title } };
-
-		if (about !== undefined) {
-			refused.about = about;
-		}
-
 		sight.forget();
-		setShown(refused);
+		sayOnly(about === undefined ? { failure: { title } } : { failure: { title }, about });
 	};
 
-	const said = isOver ? null : (arrival?.failure ?? withMore(shown.failure, toCome));
+	const move = isOver ? null : withMore(said.failure, toCome);
+	const says = arrival?.failure ?? move ?? replying.failure ?? null;
 
 	const error =
-		said === null || arrival !== undefined || shown?.onward === undefined
-			? said
-			: { ...said, onward: onwardFrom(shown.onward) };
+		move === null || arrival !== undefined || said?.onward === undefined
+			? says
+			: { ...move, onward: onwardFrom(said.onward) };
 
 	return { sending, error, send, refuse, may };
 };

@@ -1,6 +1,6 @@
 import { refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
-import { use, useEffect, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { askKey, turnOf, turnsOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { forgetWorkings } from "./diagram/working.ts";
@@ -38,7 +38,7 @@ export const useDraftKey = (ask: AskRef, part: string): string | undefined => {
 
 /**
  * Lets go of every draft kept in this browser, whoever's, a reply flagged as looking like a secret
- * included, every draft and place a mounted inbox holds for the page, and every edit of a diagram
+ * included, every draft, reply and place a mounted inbox holds for the page, and every edit of a diagram
  * not sent yet: what the app does when someone signs out, so the next person to sign in finds none
  * of it.
  *
@@ -51,9 +51,11 @@ export const forgetDrafts = (reader?: string): void => {
 	const prefix = reader === undefined ? DRAFTS : readerKey(reader);
 
 	for (const memory of heldMemories()) {
-		for (const key of memory.drafts.keys()) {
-			if (key.startsWith(prefix)) {
-				memory.drafts.delete(key);
+		for (const kept of [memory.drafts, memory.replies]) {
+			for (const key of kept.keys()) {
+				if (key.startsWith(prefix)) {
+					kept.delete(key);
+				}
 			}
 		}
 
@@ -194,8 +196,22 @@ const joined = (kept: Json, early: Json): Json => {
 interface Held<T> {
 	readonly at: string | undefined;
 	readonly value: T;
+	/** The page's own copy as the value was read from it, or written to it: another since is another view's. */
+	readonly page: string | undefined;
 	readonly isEarly?: boolean;
 }
+
+/** A draft as it is, what keeps another in its place, and what changes it as it is by now (`useDraft`). */
+export type Draft<T> = readonly [
+	value: T,
+	keep: (next: T) => void,
+	change: (how: (now: T) => T) => void,
+];
+
+const unfollowed = () => () => {};
+
+/** Whether two drafts would be kept as the same words. */
+const isSame = <T>(one: T, other: T): boolean => JSON.stringify(one) === JSON.stringify(other);
 
 /**
  * What `useDraft` and `usePageDraft` keep under `key`: for the life of the page, in the memory of the
@@ -206,28 +222,39 @@ const useKept = <T>(
 	decode: (kept: Json) => T,
 	empty: T,
 	stored: boolean,
-): readonly [T, (next: T) => void] => {
+): Draft<T> => {
 	const memory = use(PageMemoryContext);
+
+	const pageAt = (at: string | undefined) =>
+		at === undefined ? undefined : memory?.drafts.get(at);
+
+	// Followed, as another view of the ask may change it: the one a reply was sent from lets go of what
+	// went, though the person has left it and come back to a new one.
+	const onPage = useSyncExternalStore(
+		memory?.drafts.follow ?? unfollowed,
+		() => pageAt(key),
+		() => pageAt(key),
+	);
 
 	// The page's own copy first: it holds what storage won't, and is never older than storage's.
 	const load = (at: string | undefined): Held<T> => {
-		const page = at === undefined ? undefined : memory?.drafts.get(at);
+		const page = pageAt(at);
 
 		if (page !== undefined) {
 			try {
-				return { at, value: decode(parseJson(page)) };
+				return { at, page, value: decode(parseJson(page)) };
 			} catch {
 				// Read from storage instead, as though the page had none.
 			}
 		}
 
-		return { at, value: at === undefined || !stored ? empty : readDraft(at, decode, empty) };
+		return { at, page, value: at === undefined || !stored ? empty : readDraft(at, decode, empty) };
 	};
 
 	const [held, setHeld] = useState(() => load(key));
 	let current = held;
 
-	const isEmpty = (value: T): boolean => JSON.stringify(value) === JSON.stringify(empty);
+	const isEmpty = (value: T): boolean => isSame(value, empty);
 	const asJson = (value: T): Json => parseJson(JSON.stringify(value));
 
 	// The key arrives once Loopback says who is reading: what is kept for them is read then, and what
@@ -241,7 +268,10 @@ const useKept = <T>(
 		const value = (): T =>
 			isFirst ? held.value : decode(joined(asJson(kept.value), asJson(held.value)));
 
-		current = isEarly ? { at: key, value: value(), isEarly } : kept;
+		current = isEarly ? { at: key, page: kept.page, value: value(), isEarly } : kept;
+		setHeld(current);
+	} else if (held.page !== onPage) {
+		current = load(key);
 		setHeld(current);
 	}
 
@@ -253,11 +283,8 @@ const useKept = <T>(
 		const kept = JSON.stringify(next);
 		const emptied = isEmpty(next);
 
-		if (emptied) {
-			memory?.drafts.delete(key);
-		} else {
-			memory?.drafts.set(key, kept);
-		}
+		// An emptied one too: that it is empty now is news to another view, which may have read it from storage.
+		memory?.drafts.set(key, kept);
 
 		if (!stored) {
 			return;
@@ -275,8 +302,17 @@ const useKept = <T>(
 	};
 
 	const keep = (next: T) => {
-		setHeld({ at: key, value: next });
 		store(next);
+		setHeld({ at: key, page: pageAt(key), value: next });
+	};
+
+	const change = (how: (now: T) => T) => {
+		const now = key === undefined ? held.value : load(key).value;
+		const next = how(now);
+
+		if (!isSame(next, now)) {
+			keep(next);
+		}
 	};
 
 	const { isEarly = false, value } = current;
@@ -290,7 +326,7 @@ const useKept = <T>(
 		}
 	}, [isEarly]);
 
-	return [value, keep] as const;
+	return [value, keep, change];
 };
 
 /**
@@ -300,12 +336,16 @@ const useKept = <T>(
  * window, it lasts as long as the page. A draft with words in it that read as a secret lasts as long
  * as the page and is never written to storage. A draft with no key yet lasts as long as its view,
  * and is kept under the key once there is one, after what is kept there already.
+ *
+ * Every view of a draft shows it as it is by now, whichever changed it: a reply lets go of what it sent
+ * from the view it was sent in, and the person may have left that and come back meanwhile. `change`
+ * changes it as it is by now, and not as its own view last drew it.
  */
 export const useDraft = <T>(
 	key: string | undefined,
 	decode: (kept: Json) => T,
 	empty: T,
-): readonly [T, (next: T) => void] => useKept(key, decode, empty, true);
+): Draft<T> => useKept(key, decode, empty, true);
 
 /**
  * What the person had open in `ask`, kept for the life of the page and never in storage, as `part`
@@ -322,8 +362,7 @@ export const usePageDraft = <T>(
 	part: string,
 	decode: (kept: Json) => T,
 	empty: T,
-): readonly [T, (next: T) => void] =>
-	useKept(useDraftKey(ask, `${part}@${turnsOf(ask)}`), decode, empty, false);
+): Draft<T> => useKept(useDraftKey(ask, `${part}@${turnsOf(ask)}`), decode, empty, false);
 
 /** A yes or no kept as a draft: `true`, or anything else as no. */
 export const keptYes = (kept: Json): boolean => kept === true;

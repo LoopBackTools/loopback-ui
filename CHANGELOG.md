@@ -49,6 +49,11 @@
   lay on Undo and Redo as well.
 - The README says that diagrams are drawn for the dark theme only, and that a page which shows them sets
   `data-mode="dark"`. It said that they follow the light theme too, where many of their words can't be read.
+- An answer you send stays on its way when you go to another thread and come back: its button is busy, and no
+  second one goes. If it failed meanwhile, the thread says so once you're back. The button was free again, and
+  nothing said that the answer hadn't gone.
+- An answer that Loopback doesn't take or refuse within 30 seconds is given up, and the thread says that it may
+  not have arrived. The button stayed busy until the page was reloaded.
 
 ## [0.14.2] - 2026-12-25
 
