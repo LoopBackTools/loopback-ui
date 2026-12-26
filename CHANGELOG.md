@@ -27,6 +27,24 @@
   A label with an apostrophe and no quotes can be changed there too.
 - A diagram's keys, such as S for its source, work on after the button or the line that had the focus has gone.
   They did nothing until the person pressed somewhere.
+- What has the keyboard's focus never stays under the line that says what a yes waits for, where that stands by
+  itself at the window's foot, as zoomed to 200%. And the buttons no longer go up by a line as those words come
+  after a press that didn't go.
+- An answer that Loopback refuses because the thread already has one of yours, as from your phone, is told as what
+  it is: that it had already arrived, or which answer counts. It said "Your reply was not accepted".
+- As a notice goes with the button that was pressed in it, the keyboard's focus goes to what comes after it, and a
+  screen reader says what that is. The focus fell to the page, so the next Tab began at the top. `Notice` does it
+  by itself, and a host's own notice can with `useFocusPast`, from `@loopbacktools/inbox`.
+- Archive and Unarchive keep the keyboard's focus while they go.
+- A picture written into an agent's words is drawn where it is a PNG, JPEG, GIF, WebP, HEIC or AVIF, as an upload
+  may be. Any other, SVG among them, shows its description.
+- What somebody else's edit of a diagram did is read out in one line, without characters that draw nothing. It
+  was read out as their page had sent it.
+- Copy leaves out the characters of a command, a message or code that draw nothing, and a line under it says so.
+  They were shown by their code point, and Copy still took them along.
+- The zero-width non-joiner is no hidden character where a word is spelled with it, as Persian, Urdu and Hindi do,
+  also where a plan writes it as `&zwnj;`. It was shown there as "U+200C", in the middle of the word. Everywhere
+  else it still is.
 
 ## [0.14.2] - 2026-12-25
 
