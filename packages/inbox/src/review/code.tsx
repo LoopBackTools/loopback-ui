@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Characters } from "../unseen.tsx";
+import { Characters, seenText } from "../unseen.tsx";
 import { useColouredLines, useColouredWhole } from "./paint.ts";
 
 /**
@@ -129,11 +129,15 @@ const clipboard = (): Clipboard | undefined => {
 };
 
 /**
- * A button that copies `text`, as BOQ-0's command has, saying so for a moment once it has. Where the
- * browser has no clipboard, or refuses to write to it, it copies nothing and says nothing.
+ * What a box with Copy holds beside its words: a button that copies `text` as a person sees it, as
+ * BOQ-0's command has, saying so for a moment once it has. Where the browser has no clipboard, or
+ * refuses to write to it, it copies nothing and says nothing. Text that holds characters that draw
+ * nothing is copied without them, which a line of its own says from the start, across the box: the
+ * box wraps (`flex-wrap`) where it is a row.
  */
 export function CopyButton({ text }: { readonly text: string }) {
 	const [copied, setCopied] = useState(false);
+	const seen = seenText(text);
 	useEffect(() => {
 		if (!copied) {
 			return undefined;
@@ -144,12 +148,12 @@ export function CopyButton({ text }: { readonly text: string }) {
 		return () => clearTimeout(timer);
 	}, [copied]);
 
-	return (
+	const button = (
 		<button
 			type="button"
 			onClick={() => {
 				clipboard()
-					?.writeText(text)
+					?.writeText(seen)
 					.then(
 						() => setCopied(true),
 						() => {},
@@ -178,13 +182,24 @@ export function CopyButton({ text }: { readonly text: string }) {
 			{copied ? "Copied" : "Copy"}
 		</button>
 	);
+
+	return seen === text ? (
+		button
+	) : (
+		<>
+			{button}
+			<p className="w-full text-[14px] leading-5 text-(--loopback-caution-text,#f7d8a0)">
+				Copy leaves the hidden characters out.
+			</p>
+		</>
+	);
 }
 
 /**
  * Code with no file and no lines to number, shown as it came: a snippet in markdown, or a diff that
  * can't be read as one. In the code box's greys, in colour where `language` names one a grammar
  * knows, each character that draws nothing as its code point, with a Copy button beside it that
- * copies the code as it came. Lines too long for the box wrap inside it: words scrolled past its edge
+ * leaves those out. Lines too long for the box wrap inside it: words scrolled past its edge
  * are words the person approving them never sees.
  */
 export function PlainCode({
@@ -200,7 +215,7 @@ export function PlainCode({
 	useColouredWhole(words, text, language);
 
 	return (
-		<div className="flex items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
+		<div className="flex flex-wrap items-start gap-3 rounded-xl border border-(--loopback-lines-edge,var(--color-kumo-hairline)) bg-(--loopback-lines,var(--color-kumo-recessed)) py-2 pr-2 pl-4">
 			<pre className="loopback-code min-w-0 flex-1 py-1.5 text-[14px] leading-5 wrap-anywhere whitespace-pre-wrap [tab-size:4]">
 				<code
 					ref={words}

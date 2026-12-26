@@ -337,12 +337,12 @@ const stepping = () => (tree: HastRoot) => {
  * dark ground, with Copy beside it, or under it on a phone (C8S-0).
  */
 const COPYABLE =
-	"flex flex-col items-start gap-2.5 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-3.5 py-3 md:flex-row md:gap-3 md:pr-3 md:pl-4";
+	"flex flex-col items-start gap-2.5 rounded-[10px] border border-(--loopback-field-edge,var(--color-kumo-hairline)) bg-(--loopback-figure,var(--color-kumo-recessed)) px-3.5 py-3 md:flex-row md:flex-wrap md:gap-3 md:pr-3 md:pl-4";
 
 /**
- * A command among an action's steps, as BOQ-0 draws one: with Copy, which copies it as it came, each
- * character of it that draws nothing as its code point, in the colours of the language its fence
- * names.
+ * A command among an action's steps, as BOQ-0 draws one: with Copy, in the colours of the language
+ * its fence names. Each character of it that draws nothing is drawn as its code point, and left out of
+ * what Copy copies.
  */
 function Command({ node }: { readonly node: HastElement | undefined }) {
 	const command = fencedOf(node);
@@ -363,7 +363,7 @@ function Command({ node }: { readonly node: HastElement | undefined }) {
 
 /**
  * A quote as a message to pass on, as C3K-0 draws one: its words in the box, with Copy, which copies
- * them as they came, each paragraph apart.
+ * them as they are seen, each paragraph apart.
  */
 function MessageQuote({
 	node,
@@ -391,7 +391,7 @@ function MessageQuote({
 /**
  * An action's steps, as BOQ-0 sets them: each list item a step under a rule, with a box to tick in
  * place of its number, its words muted once ticked; a fenced block a command (`Command`), and a quote
- * a message to pass on, each with Copy, which copies it as it came.
+ * a message to pass on, each with Copy, which copies it as it is seen.
  */
 const stepComponents: Components = {
 	...markdownComponents,
@@ -990,7 +990,7 @@ function CodeBlock({
 
 	return (
 		<figure aria-label={block.filename ?? "Code"} className="flex flex-col gap-2">
-			<div className="flex min-h-8 items-center gap-3">
+			<div className="flex min-h-8 flex-wrap items-center gap-3">
 				<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
 					{block.filename === undefined ? null : <FileName>{block.filename}</FileName>}
 				</span>

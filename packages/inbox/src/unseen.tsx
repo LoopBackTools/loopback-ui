@@ -35,7 +35,7 @@ export const holdsUnseen = (texts: ReadonlyArray<string | undefined>): boolean =
 export const markedText = (text: string): string =>
 	text.replaceAll(new RegExp(UNSEEN.source, "gu"), codePoint);
 
-/** Text without the characters that draw nothing: what a person sees of it, and no more. */
+/** Text without the characters that draw nothing (`UNSEEN`): what a person sees of it, and no more. */
 export const seenText = (text: string): string =>
 	text.replaceAll(new RegExp(UNSEEN.source, "gu"), "");
 
@@ -85,8 +85,8 @@ const runsOf = (words: string): ReadonlyArray<Run> => {
 /**
  * Text an agent or another person wrote, as it is, each character that draws nothing (`UNSEEN`: a
  * bidi control, a tag character, a zero-width space) shown as its code point in the hidden line's
- * style, so nothing a person reads hides one or is reordered by one. The text itself is unchanged:
- * what copies it copies it as it came.
+ * style, so nothing a person reads hides one or is reordered by one. The text itself is unchanged,
+ * and Copy leaves them out (`seenText`).
  */
 export function Characters({ words }: { readonly words: string }) {
 	if (!UNSEEN.test(words)) {
@@ -135,7 +135,7 @@ const markedNodes = (text: string): Array<HastNode> =>
 /**
  * A rehype plugin for markdown an agent or another person wrote: each character that draws nothing,
  * in its words and its inline code, is drawn as `Characters` draws it, a mark naming its code point
- * that stands for it (`STANDS_FOR`), so what is copied from the tree (`wordsOf`) is copied as it came.
+ * that stands for it (`STANDS_FOR`), so what is read from the tree (`wordsOf`) is read as it came.
  * Raw HTML, which the page shows as written, is marked as its text is. A fenced block is left as it
  * is: its own box draws it through `Characters`. It runs on what the page draws alone, after a plan's
  * comments are dropped, and never in `planMarkdown`, which `hiddenLines` measures.

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, stamped } from "./host.tsx";
-import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_SHOWN } from "./unseen.ts";
+import { BIDI, CODE, CODE_SHOWN, COMMAND, COMMAND_COPIED, COMMAND_SHOWN } from "./unseen.ts";
 
 const RETRY = `diff --git a/src/webhooks/retry.ts b/src/webhooks/retry.ts
 --- a/src/webhooks/retry.ts
@@ -161,13 +161,13 @@ describe("a review's diffs", () => {
 		expect(fold.textContent).not.toMatch(BIDI);
 	});
 
-	it("draws them as their code points in a diff it can't read too, and copies it as it came", async () => {
+	it("draws them as their code points in a diff it can't read too, and copies it without them", async () => {
 		const user = userEvent.setup();
 		show(review([{ type: "diff", diff: COMMAND, filename: "notes" }]));
 		expect(document.querySelector("pre code")?.textContent).toBe(COMMAND_SHOWN);
 		expect(document.body.textContent).not.toMatch(BIDI);
 		await user.click(screen.getByRole("button", { name: "Copy" }));
-		expect(await navigator.clipboard.readText()).toBe(COMMAND);
+		expect(await navigator.clipboard.readText()).toBe(COMMAND_COPIED);
 	});
 });
 
