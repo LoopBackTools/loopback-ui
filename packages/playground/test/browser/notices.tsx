@@ -2,7 +2,10 @@ import { ApiError, make } from "@loopbacktools/client";
 import type { InboxState } from "@loopbacktools/client";
 import { RegistryProvider } from "@effect/atom-react";
 import { Effect, Stream, SubscriptionRef } from "effect";
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
+import { SignInAgainPrompt, useSignInAgain } from "../../../app/src/sign-in-again.tsx";
 import { InboxProvider } from "../../../inbox/src/context.tsx";
 import { Inbox } from "../../../inbox/src/inbox.tsx";
 import { noAudience, READER, stamped } from "../../../inbox/test/host.tsx";
@@ -10,7 +13,7 @@ import { common } from "../../../inbox/test/kinds.ts";
 import "../../src/styles.css";
 
 /** Each thing the inbox says with a move beside it, one at a time, for their test to measure: the page's hash names it. */
-const KINDS = ["update", "stopped", "signed-out", "whoami", "again"] as const;
+const KINDS = ["update", "stopped", "signed-out", "whoami", "again", "sign-in"] as const;
 
 const kind = KINDS.find((each) => `#${each}` === location.hash);
 const box = document.querySelector("#root");
@@ -70,6 +73,23 @@ const client = {
 	ask: () => Effect.fail(DOWN),
 };
 
+const STALE = new ApiError({
+	status: 403,
+	code: "auth.reauthenticate",
+	message: "Sign in again to do this.",
+});
+
+/** Makes a change that wants a fresh sign-in, as soon as it is drawn. */
+function Changes() {
+	const signInAgain = useSignInAgain();
+
+	useEffect(() => {
+		void Effect.runPromise(signInAgain(Effect.fail(STALE)));
+	}, [signInAgain]);
+
+	return null;
+}
+
 createRoot(box).render(
 	<RegistryProvider>
 		<InboxProvider client={client}>
@@ -80,6 +100,13 @@ createRoot(box).render(
 					hrefFor={(ask) => `/asks/${ask.id}`}
 				/>
 			</div>
+			{kind === "sign-in" ? (
+				<MemoryRouter>
+					<SignInAgainPrompt reauthenticate={() => Promise.resolve()}>
+						<Changes />
+					</SignInAgainPrompt>
+				</MemoryRouter>
+			) : null}
 		</InboxProvider>
 	</RegistryProvider>,
 );

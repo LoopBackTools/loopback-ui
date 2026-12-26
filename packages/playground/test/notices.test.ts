@@ -100,7 +100,53 @@ afterAll(async () => {
 	await server?.close();
 });
 
-const laidAt = async (kind: string, move: string, width: number, height: number) => {
+const Reach = Schema.Struct({
+	/** What the notice asks for, in its own words. */
+	says: Schema.String,
+	/** Whether the words, and then the move, are in the window, whole, with nothing over them. */
+	words: Schema.Boolean,
+	move: Schema.Boolean,
+	/** Whether the page or anything in it stands scrolled away from where it opened. */
+	scrolled: Schema.Boolean,
+});
+
+/** Whether the words of a notice and its move can be read and pressed as the page stands, or `null` before it is drawn. */
+const reach = (move: string) => `(() => {
+	const button = [...document.querySelectorAll("button")].find((each) => each.textContent === ${JSON.stringify(move)} && each.offsetHeight > 0);
+	if (button === undefined || button.getAnimations({ subtree: true }).length > 0) return null;
+	const dialog = button.closest("[role=alertdialog]");
+	if (dialog !== null && getComputedStyle(dialog).opacity !== "1") return null;
+	const words = dialog === null ? button.parentElement.previousElementSibling : dialog.querySelector("h1, h2");
+	const isIn = (what) => {
+		const lines = document.createRange();
+		lines.selectNodeContents(what);
+		// Each line's two ends and its middle.
+		return [...lines.getClientRects(), ...(what === button ? [button.getBoundingClientRect()] : [])]
+			.filter(({ width, height }) => width > 2 && height > 2)
+			.every(({ left, right, top, bottom }) =>
+				left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+				[left + 1, (left + right) / 2, right - 1].every((x) => {
+					const there = document.elementFromPoint(x, (top + bottom) / 2);
+					return there !== null && (what.contains(there) || there.contains(what));
+				}),
+			);
+	};
+	return {
+		says: words.textContent.trim(),
+		words: isIn(words),
+		move: isIn(button),
+		scrolled: scrollY > 0 || [...document.querySelectorAll("main, article")].some((each) => each.scrollTop > 0),
+	};
+})()`;
+
+/** What `read` tells of the notice `kind`, in a window of this size, once it is drawn. */
+const seenAt = async <S extends Schema.Decoder<unknown>>(
+	kind: string,
+	read: string,
+	as: S,
+	width: number,
+	height: number,
+): Promise<S["Type"]> => {
 	await tab().send(
 		"Emulation.setDeviceMetricsOverride",
 		{ width, height, deviceScaleFactor: 2, mobile: width < 768 },
@@ -112,17 +158,20 @@ const laidAt = async (kind: string, move: string, width: number, height: number)
 
 	// Vite readies the app on the page's first load, which can take some seconds.
 	for (let tries = 0; tries < 600; tries += 1) {
-		const laid = await tab().evaluate(measure(move), Schema.NullOr(Laid));
+		const seen = await tab().evaluate(read, Schema.NullOr(as));
 
-		if (laid !== null) {
-			return laid;
+		if (seen !== null) {
+			return seen;
 		}
 
 		await pause(100);
 	}
 
-	throw new Error(`The page never said "${move}".`);
+	throw new Error(`The page never drew its notice: ${kind}.`);
 };
+
+const laidAt = (kind: string, move: string, width: number, height: number) =>
+	seenAt(kind, measure(move), Laid, width, height);
 
 describe.each(KINDS)("%s", (kind, move) => {
 	it.each([
@@ -150,4 +199,34 @@ describe.each(KINDS)("%s", (kind, move) => {
 		expect(laid.move.bottom - laid.move.top).toBeLessThan(44);
 		expect(laid.quiet).toBe(true);
 	}, 90_000);
+});
+
+/** Every notice that asks for something, with what it asks and the button that does it. */
+const ASKING = [
+	["update", "Reload", /./],
+	["stopped", "Try again", /./],
+	["signed-out", "Reload", /./],
+	["whoami", "Try again", /./],
+	["again", "Try again", /./],
+	["sign-in", "Sign in", /^Sign in again to do this$/],
+] as const;
+
+describe.each([
+	["a phone", 390, 844],
+	["a phone zoomed to 200%", 195, 422],
+	["a desk zoomed to 400%", 320, 200],
+])("a notice that asks for something, on %s", (_, width, height) => {
+	it.each(ASKING)(
+		"has its words and its button in view at once: %s",
+		async (kind, move, asks) => {
+			const seen = await seenAt(kind, reach(move), Reach, width, height);
+			expect(seen).toEqual({
+				says: expect.stringMatching(asks),
+				words: true,
+				move: true,
+				scrolled: false,
+			});
+		},
+		90_000,
+	);
 });
