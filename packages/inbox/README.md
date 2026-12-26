@@ -266,6 +266,8 @@ content security policy), so a browser without the API draws code plain.
   nothing else to say.
 - `busyButton({ busy, disabled, onClick })` is what a button of your own takes so that it keeps the
   keyboard's focus while its press is under way.
+- `useFocusPast(ref)` is for a notice of your own that goes once it is answered: the focus, which would fall to
+  the page with the button that was pressed, goes on to the heading of what stands under it.
 - `useMe()` and `whoIs(actor, me)` name people as the inbox does: "You", or their name.
   `useWhoami()` is who the client signed in as, whole: their role, and whether the credential is
   the person's own or one of their agents', once Loopback says. While Loopback says its core is on

@@ -47,4 +47,6 @@ export { groupsAtom, peopleAtom } from "./state.ts";
 
 export { busyButton } from "./busy.ts";
 
+export { useFocusPast } from "./heading.ts";
+
 export { type ButtonTone, buttonTone } from "./tone.ts";

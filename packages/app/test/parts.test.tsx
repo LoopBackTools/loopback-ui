@@ -1,5 +1,5 @@
 import { buttonTone } from "@loopbacktools/inbox";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
@@ -27,6 +27,32 @@ afterEach(cleanup);
 
 /** The classes of a tone, each one, so a test can say an element wears all of them. */
 const classesOf = (tone: keyof typeof buttonTone) => buttonTone[tone].split(" ");
+
+/** An inbox: its list's heading, a notice above the ask, and the ask that is open. */
+function Answered({ gone = false }: { readonly gone?: boolean }) {
+	const [isGone, setGone] = useState(false);
+
+	return (
+		<>
+			<h1>Inbox</h1>
+			{gone || isGone ? null : (
+				<Notice title="Sign in with a passkey next time">
+					<Action tone="ghost" size="sm" onClick={() => setGone(true)}>
+						Not now
+					</Action>
+				</Notice>
+			)}
+			<h2>Which database?</h2>
+			<button type="button">Postgres</button>
+		</>
+	);
+}
+
+/** Until the page has been drawn once more. */
+const drawnAgain = () =>
+	new Promise<void>((done) => {
+		requestAnimationFrame(() => done());
+	});
 
 describe("a card page", () => {
 	it("heads the page with its title, under the loop's mark unless it has its own", () => {
@@ -493,5 +519,32 @@ describe("a box to copy from", () => {
 				Object.defineProperty(navigator, "clipboard", had);
 			}
 		}
+	});
+
+	describe("answered and gone", () => {
+		it("takes the focus on to the heading of what stands under it", async () => {
+			render(<Answered />);
+			await userEvent.tab();
+			expect(screen.getByRole("button", { name: "Not now" })).toHaveFocus();
+			await userEvent.keyboard("{Enter}");
+
+			await waitFor(() =>
+				expect(screen.getByRole("heading", { name: "Which database?" })).toHaveFocus(),
+			);
+
+			await userEvent.tab();
+			expect(screen.getByRole("button", { name: "Postgres" })).toHaveFocus();
+		});
+
+		it("leaves the focus where somebody has put it, as the notice goes by itself", async () => {
+			const { rerender } = render(<Answered />);
+			await userEvent.click(screen.getByRole("button", { name: "Postgres" }));
+			rerender(<Answered gone />);
+			await drawnAgain();
+			await drawnAgain();
+
+			expect(screen.queryByRole("region")).toBeNull();
+			expect(screen.getByRole("button", { name: "Postgres" })).toHaveFocus();
+		});
 	});
 });
