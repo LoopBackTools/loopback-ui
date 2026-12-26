@@ -121,15 +121,15 @@ const reach = (move: string) => `(() => {
 		const lines = document.createRange();
 		lines.selectNodeContents(what);
 		// Each line's two ends and its middle.
-		return [...lines.getClientRects(), ...(what === button ? [button.getBoundingClientRect()] : [])]
-			.filter(({ width, height }) => width > 2 && height > 2)
-			.every(({ left, right, top, bottom }) =>
-				left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
-				[left + 1, (left + right) / 2, right - 1].every((x) => {
-					const there = document.elementFromPoint(x, (top + bottom) / 2);
-					return there !== null && (what.contains(there) || there.contains(what));
-				}),
-			);
+		const drawn = [...lines.getClientRects(), ...(what === button ? [button.getBoundingClientRect()] : [])]
+			.filter(({ width, height }) => width > 2 && height > 2);
+		// Words cut off by a box around them have that box, or the page, at their place.
+		return drawn.length > 0 && drawn.every(({ left, right, top, bottom }) =>
+			left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+			[left + 1, (left + right) / 2, right - 1].every((x) =>
+				what.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+			),
+		);
 	};
 	return {
 		says: words.textContent.trim(),
