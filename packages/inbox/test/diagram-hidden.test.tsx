@@ -7,6 +7,7 @@ import { InboxProvider } from "../src/context.tsx";
 import { AskDetail } from "../src/detail.tsx";
 import { Avatars } from "../src/diagram/presence.tsx";
 import { SourcePanel } from "../src/diagram/source.tsx";
+import { workingDocument } from "../src/diagram/working.ts";
 import { markedText } from "../src/unseen.tsx";
 import { fakeRooms } from "./fake-room.ts";
 import type { FakeRoom } from "./fake-room.ts";
@@ -93,6 +94,10 @@ const review = (id: string, source: string): ReviewAsk => ({
 	},
 });
 
+/** A diagram somebody types in, which Mermaid is taken to accept as it is typed. */
+const typedInto = (source: string) =>
+	workingDocument({ version: 1, block: 1, source, parses: async () => true, family: "canvas" });
+
 /** The marks `Characters` draws, each naming the character it stands for. */
 const marksIn = (element: Element) =>
 	[...element.querySelectorAll('[role="img"][aria-label^="hidden character"]')].map((each) =>
@@ -144,7 +149,12 @@ describe("the source panel", () => {
 		const start = 'flowchart LR\n  A["\u0645\u06CC';
 
 		const { container } = render(
-			<SourcePanel document={`${start}"]`} readOnly place="inline" onClose={() => {}} />,
+			<SourcePanel
+				document={typedInto(`${start}"]`)}
+				readOnly={false}
+				place="inline"
+				onClose={() => {}}
+			/>,
 		);
 
 		const content = container.querySelector<HTMLElement>(".cm-content") ?? container;
