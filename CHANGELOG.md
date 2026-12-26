@@ -4,6 +4,29 @@
 
 - **A yes that would still wait says so at once where part of the ask is out of sight.** It looked ready for the
   first second, though a press never sent it.
+- A box or a group you drag in a diagram stays under your pointer when somebody else's edit arrives meanwhile,
+  and goes where you let go. It jumped back, and a drag that ended without another move was lost. The same goes
+  for a box you resize. If their edit removed what you hold, the page says so. Where the diagram can't be edited
+  any more while a finger drags a box, the box goes back to where the source has it.
+- A box in a diagram can be resized with a finger. It stopped after the first step, and the size wasn't kept.
+  Pressing one of its handles without moving it no longer counts as an edit.
+- A group somebody else drags moves on your page while they drag it, with everything in it. It jumped to its new
+  place once they let go. The ring round what they selected goes along.
+- A copy of a box goes beside it or below it, where there is room. It lay over its original. It comes into view
+  and has the keyboard, so the next key moves the copy.
+- Changing a gantt chart just as somebody else takes the task off it says that the task is no longer in the
+  chart. In a chart whose tasks have no ids, a drag, a name open to edit and the keyboard's focus stay with their
+  own task or section, where they could go to the next one.
+- After a task of a gantt chart is deleted by a key, the focus goes to the next one. It was lost. A row that a key
+  moves out of the window comes back into view.
+- By ear a task of a gantt chart has its last day, as a calendar does: "1 to 2 December, 2 days". It had the day
+  after it.
+- A screen reader hears every edit of a diagram. The same one twice in a row was said once.
+- A box of a flowchart written with `@{ … }` keeps everything it is given when its words or its outline change on
+  the drawing. A key in quotes could be dropped, and a new label could go into another value that said `label:`.
+  A label with an apostrophe and no quotes can be changed there too.
+- A diagram's keys, such as S for its source, work on after the button or the line that had the focus has gone.
+  They did nothing until the person pressed somewhere.
 
 ## [0.14.2] - 2026-12-25
 
