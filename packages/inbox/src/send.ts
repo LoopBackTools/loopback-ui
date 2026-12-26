@@ -388,6 +388,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	// The thread as the page follows it may hold the reply before anything is sent again.
 	const arrival = arrivalIn(shown, ask, me);
 	const kept = unanswered === undefined || arrival !== undefined ? {} : { unanswered };
+	// What came back with no answer so far, and from where in the thread one of those would stand.
+	const before = unanswered ?? { from: ask.thread.length, tries: [] };
 
 	const waits = useSyncExternalStore(sight.follow, sight.waits, sight.waits);
 	const toCome = useSyncExternalStore(sight.follow, sight.toCome, sight.toCome);
@@ -400,9 +402,17 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 	const say = (failure: Failure, onward: Onward["to"]) =>
 		setShown({ ...kept, failure: { ...failure, at: performance.now() }, onward });
 
-	/** The thread as it is now, where Loopback refused `reply` as it holds another, and what that says. */
+	/**
+	 * The thread as it is now, where Loopback refused `reply` as it holds another, and what that says. The
+	 * other may be the person's own with no reply of theirs lost, as from their phone or another tab. One
+	 * refused only as the ask has changed is still wanted, so that says nothing of an earlier one.
+	 */
 	const hadArrived = async (cause: unknown, reply: ReplyBody) => {
-		if (unanswered === undefined || !isRefused(cause) || cause.status !== 409) {
+		if (!isRefused(cause) || cause.status !== 409) {
+			return undefined;
+		}
+
+		if (unanswered === undefined && cause.code === CHANGED) {
 			return undefined;
 		}
 
@@ -412,8 +422,8 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 			return undefined;
 		}
 
-		const sent = [...unanswered.tries, reply];
-		const arrived = arrivedOf(now.value.thread, unanswered.from, sent, me);
+		const sent = [...before.tries, reply];
+		const arrived = arrivedOf(now.value.thread, before.from, sent, me);
 
 		return arrived === undefined ? undefined : { ask: now.value, says: arrivalOf(arrived, sent) };
 	};
@@ -561,7 +571,7 @@ export const useSend = (ask: KnownAsk, onSent: () => void, about?: string): Send
 		if (isRefused(cause)) {
 			setShown({ ...kept, failure: failureOf(cause) });
 		} else {
-			const { from, tries } = unanswered ?? { from: ask.thread.length, tries: [] };
+			const { from, tries } = before;
 			setShown({ failure: failureOf(cause), unanswered: { from, tries: [...tries, reply] } });
 		}
 

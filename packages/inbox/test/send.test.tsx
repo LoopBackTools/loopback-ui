@@ -605,6 +605,22 @@ describe("a reply whose answer was lost", () => {
 			expect(kept()).toContain("Scale is fine for now");
 		});
 
+		it.each([
+			["the same", "Supabase, on Pro", /^Your answer had already arrived\.$/],
+			["another", "Neon, on the Scale plan", SAYS],
+		])("says so of %s answer here too, where none was lost", async (_, choice, says) => {
+			answers.set(first.id, async () =>
+				Response.json(
+					{ code: "ask.closed", message: "This thread has already been answered." },
+					{ status: 409 },
+				),
+			);
+			render(drawn(first));
+			await userEvent.setup().click(screen.getByRole("button", { name: new RegExp(choice) }));
+			await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(says));
+			expect(posts).toHaveLength(1);
+		});
+
 		it("shows what they wrote over the thread once that has closed", async () => {
 			const { rerender } = render(drawn(first));
 			await answerFirst(userEvent.setup());
