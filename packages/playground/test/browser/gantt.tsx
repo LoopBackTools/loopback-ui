@@ -133,7 +133,14 @@ window.source = () => working?.source() ?? "";
 
 window.chart = () => {
 	const focused = document.activeElement?.closest("[data-task]") ?? null;
-	const { top, bottom } = focused?.getBoundingClientRect() ?? { top: -1, bottom: -1 };
+	const { top = -1, bottom = -1 } = focused?.getBoundingClientRect() ?? {};
+	const names = (document.querySelector("[role=figure]")?.getBoundingClientRect().left ?? 0) + 24;
+
+	// Whether its name is on screen from top to bottom, under nothing else.
+	const inSight = [top + 2, bottom - 2].every(
+		(y) =>
+			focused !== null && focused === document.elementFromPoint(names, y)?.closest("[data-task]"),
+	);
 
 	return {
 		tasks: (working?.source() ?? "")
@@ -141,6 +148,6 @@ window.chart = () => {
 			.filter((line) => line.includes(" :"))
 			.map((line) => line.trim()),
 		focused: focused?.getAttribute("aria-label") ?? "",
-		inSight: top >= 0 && bottom <= window.innerHeight,
+		inSight,
 	};
 };

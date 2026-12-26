@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tasksIn } from "../src/diagram/gantt/keys.ts";
+import { rowKeysOf, sectionIn, taskIn } from "../src/diagram/gantt/keys.ts";
 import type { GanttModel } from "../src/diagram/model.ts";
 
 /** A chart of one section, its tasks numbered as Mermaid does, or each with the id given (`id: name`). */
@@ -44,16 +44,18 @@ describe("which task of a chart is which on the chart as it is now", () => {
 			["Test", "Test", "Release"],
 			["Test", "Release"],
 			"task1",
-			undefined,
+			"untold",
 		],
-		["itself deleted", ABC, ["Contract", "Release"], "task2", undefined],
+		["itself deleted", ABC, ["Contract", "Release"], "task2", "gone"],
 		[
 			"itself deleted, one added at the end",
 			ABC,
 			["Contract", "Release", "Docs"],
 			"task2",
-			undefined,
+			"untold",
 		],
+		["itself renamed, one before it deleted", ABC, ["Words", "Release"], "task2", "untold"],
+		["every task deleted", ABC, [], "task2", "gone"],
 		[
 			"a copy of it made, which has an id",
 			ABC,
@@ -82,8 +84,55 @@ describe("which task of a chart is which on the chart as it is now", () => {
 			"task1",
 			"task1",
 		],
-		["an id of its own that has gone", ["a: Text", "b: Words"], ["b: Text"], "a", undefined],
+		["an id of its own that has gone", ["a: Text", "b: Words"], ["b: Text"], "a", "gone"],
 	])("%s", (_name, was, now, id, wanted) => {
-		expect(tasksIn(chart(...was), chart(...now)).get(id)?.id).toBe(wanted);
+		const found = taskIn(chart(...was), chart(...now), id);
+
+		expect(found.now === undefined ? found.lost : found.now.id).toBe(wanted);
+	});
+});
+
+/** A chart of sections with no task in them. */
+const sections = (...names: ReadonlyArray<string>): GanttModel => ({
+	...chart(),
+	sections: names.map((name) => ({ name, tasks: [] })),
+});
+
+describe("which section of a chart is which on the chart as it is now", () => {
+	it.each([
+		["one before it deleted", ABC, ["Text", "Release"], 1, { now: 0 }],
+		["one before it moved below it", ABC, ["Text", "Contract", "Release"], 1, { now: 0 }],
+		["itself renamed", ABC, ["Contract", "Words", "Release"], 1, { now: 1 }],
+		["one before it deleted, one added", ABC, ["Text", "Release", "Docs"], 1, { now: 0 }],
+		["itself deleted", ABC, ["Contract", "Release"], 1, { lost: "gone" }],
+		["itself deleted, one added", ABC, ["Contract", "Release", "Docs"], 1, { lost: "untold" }],
+	])("%s", (_name, was, now, section, wanted) => {
+		expect(sectionIn(sections(...was), sections(...now), section)).toEqual(wanted);
+	});
+});
+
+describe("the keys of a chart's rows", () => {
+	it("go along with their tasks and sections, and are never used twice", () => {
+		const first = rowKeysOf(undefined, chart(...ABC));
+		const second = rowKeysOf(first, chart("Text", "Docs", "Contract"));
+		const third = rowKeysOf(second, chart("Docs", "Release", "Contract"));
+
+		expect(second.tasks.get("task1")).toBe(first.tasks.get("task2"));
+		expect(second.tasks.get("task3")).toBe(first.tasks.get("task1"));
+		expect(second.sections.get(0)).toBe(first.sections.get(0));
+		expect(third.tasks.get("task1")).toBe(second.tasks.get("task2"));
+		expect(third.tasks.get("task3")).toBe(first.tasks.get("task1"));
+
+		const all = [first, second, third].flatMap(({ tasks, sections: drawn }) => [
+			...tasks.values(),
+			...drawn.values(),
+		]);
+
+		// Three tasks and a section at first, then two tasks that weren't there before.
+		expect(new Set(all).size).toBe(6);
+
+		for (const { tasks, sections: drawn } of [first, second, third]) {
+			expect(new Set([...tasks.values(), ...drawn.values()]).size).toBe(4);
+		}
 	});
 });

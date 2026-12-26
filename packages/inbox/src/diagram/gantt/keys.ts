@@ -72,49 +72,188 @@ export interface Placing {
 	readonly at: number;
 }
 
-/** The id Mermaid gives a task whose line has none: its number among those, from the first down. */
-const NUMBERED = /^task\d+$/;
+/** What an earlier chart has a number for, and its name there. */
+interface Numbered<T> {
+	readonly number: string;
+	readonly name: string;
+	readonly each: T;
+}
 
-/** The numbered tasks of a chart, by name. */
-const byName = (tasks: ReadonlyArray<GanttTask>): ReadonlyMap<string, ReadonlyArray<GanttTask>> => {
-	const named = new Map<string, Array<GanttTask>>();
+/** Where a task or a section of an earlier chart is now: there, gone for sure, or not to be told. */
+export type Found<T> =
+	| { readonly now: T }
+	| { readonly now: undefined; readonly lost: "gone" | "untold" };
 
-	for (const task of tasks) {
-		named.set(task.name, [...(named.get(task.name) ?? []), task]);
+/** Those of a name, for each name. */
+const byName = <T>(all: ReadonlyArray<Numbered<T>>): ReadonlyMap<string, ReadonlyArray<T>> => {
+	const named = new Map<string, Array<T>>();
+
+	for (const { name, each } of all) {
+		named.set(name, [...(named.get(name) ?? []), each]);
 	}
 
 	return named;
 };
 
 /**
- * Each task of the chart `was`, by its id there, on the chart as it is `now`. A number goes to another
- * task as one before it goes or moves, so a numbered task is the one of its name, where that name is its
- * alone on both; else the one of its number, while every other task has kept its own. One that can't be
- * told is left out, as is one that has gone.
+ * What each number of an earlier chart stands for now. A number goes to another as one before it goes
+ * or moves, so each is the one of its name, where that name is its alone on both charts; else the one
+ * of its number, while every other number has kept its name. One that can't be told is left out.
+ *
+ * What it can't tell: one deleted and another added in its very place, in the same change. That looks
+ * like one given a new name, as only its number has another name now, and is taken for that.
  */
-export const tasksIn = (was: GanttModel, now: GanttModel): ReadonlyMap<string, GanttTask> => {
-	const before = was.sections.flatMap((section) => section.tasks);
-	const after = now.sections.flatMap((section) => section.tasks);
-	const here = new Map(after.map((task) => [task.id, task]));
-	const there = new Map(before.map((task) => [task.id, task]));
-	const namedBefore = byName(before.filter((task) => NUMBERED.test(task.id)));
-	const namedAfter = byName(after.filter((task) => NUMBERED.test(task.id)));
+const numberedIn = <T>(
+	before: ReadonlyArray<Numbered<T>>,
+	after: ReadonlyArray<Numbered<T>>,
+): ReadonlyMap<string, T> => {
+	const there = new Map(before.map((each) => [each.number, each]));
+	const here = new Map(after.map((each) => [each.number, each]));
+	const namedBefore = byName(before);
+	const namedAfter = byName(after);
 
 	const changed = [...new Set([...there.keys(), ...here.keys()])].filter(
-		(id) => NUMBERED.test(id) && there.get(id)?.name !== here.get(id)?.name,
+		(number) => there.get(number)?.name !== here.get(number)?.name,
 	);
 
 	return new Map(
-		before.flatMap((task): ReadonlyArray<readonly [string, GanttTask]> => {
-			const numbered = NUMBERED.test(task.id);
-			const named = namedAfter.get(task.name) ?? [];
-			const alone = namedBefore.get(task.name)?.length === 1 && named.length === 1;
-			const kept = !numbered || changed.every((id) => id === task.id);
-			const found = numbered && alone ? named[0] : kept ? here.get(task.id) : undefined;
+		before.flatMap(({ number, name }): ReadonlyArray<readonly [string, T]> => {
+			const named = namedAfter.get(name) ?? [];
+			const alone = namedBefore.get(name)?.length === 1 && named.length === 1;
+			const same = here.get(number);
 
-			return found === undefined ? [] : [[task.id, found]];
+			if (alone) {
+				return named.map((each) => [number, each]);
+			}
+
+			return same !== undefined && changed.every((each) => each === number)
+				? [[number, same.each]]
+				: [];
 		}),
 	);
+};
+
+/**
+ * What finds each number of an earlier chart now, the two compared once for all of them. One has gone for
+ * sure where all there is now is another's.
+ */
+const finding = <T>(
+	before: ReadonlyArray<Numbered<T>>,
+	after: ReadonlyArray<Numbered<T>>,
+): ((number: string) => Found<T>) => {
+	const found = numberedIn(before, after);
+	const lost = found.size === after.length ? "gone" : "untold";
+
+	return (number) => {
+		const now = found.get(number);
+
+		return now === undefined ? { now: undefined, lost } : { now };
+	};
+};
+
+/** The id Mermaid gives a task whose line has none: its number among those, from the first down. */
+const NUMBERED = /^task\d+$/;
+
+const tasksOf = (model: GanttModel): ReadonlyArray<GanttTask> =>
+	model.sections.flatMap((section) => section.tasks);
+
+const numberedTasks = (model: GanttModel): ReadonlyArray<Numbered<GanttTask>> =>
+	tasksOf(model).flatMap((task) =>
+		NUMBERED.test(task.id) ? [{ number: task.id, name: task.name, each: task }] : [],
+	);
+
+const numberedSections = (model: GanttModel): ReadonlyArray<Numbered<number>> =>
+	model.sections.map(({ name }, at) => ({ number: String(at), name, each: at }));
+
+/** What finds each task of the chart `was`, by its id, on the chart as it is `now`. */
+const tasksIn = (was: GanttModel, now: GanttModel): ((id: string) => Found<GanttTask>) => {
+	const numbered = finding(numberedTasks(was), numberedTasks(now));
+
+	// The first of an id that several have.
+	const named = new Map(
+		tasksOf(now)
+			.map((task) => [task.id, task] as const)
+			.toReversed(),
+	);
+
+	return (id) => {
+		if (NUMBERED.test(id)) {
+			return numbered(id);
+		}
+
+		const same = named.get(id);
+
+		return same === undefined ? { now: same, lost: "gone" } : { now: same };
+	};
+};
+
+/** What finds each section of the chart `was`, by its number, on the chart as it is `now`. */
+const sectionsIn = (was: GanttModel, now: GanttModel): ((section: number) => Found<number>) => {
+	const numbered = finding(numberedSections(was), numberedSections(now));
+
+	return (section) => numbered(String(section));
+};
+
+/** The task `id` of the chart `was`, on the chart as it is `now`. */
+export const taskIn = (was: GanttModel, now: GanttModel, id: string): Found<GanttTask> =>
+	tasksIn(was, now)(id);
+
+/** A section of the chart `was`, by its number, on the chart as it is `now`. */
+export const sectionIn = (was: GanttModel, now: GanttModel, section: number): Found<number> =>
+	sectionsIn(was, now)(section);
+
+/** A key for the row of each task, by its id, and of each section of a chart, by its number. */
+export interface RowKeys {
+	readonly model: GanttModel;
+	readonly tasks: ReadonlyMap<string, string>;
+	readonly sections: ReadonlyMap<number, string>;
+	/** How many keys were made so far: each is made once. */
+	readonly made: number;
+}
+
+/**
+ * The keys of a chart's rows, those of the chart drawn before it going along with their tasks and
+ * sections: so a row stays the one it was, with the focus and what is being typed in it, as Mermaid
+ * numbers its task anew.
+ */
+export const rowKeysOf = (was: RowKeys | undefined, model: GanttModel): RowKeys => {
+	const kept = new Map<string | number, string>();
+
+	if (was !== undefined) {
+		const task = tasksIn(was.model, model);
+		const section = sectionsIn(was.model, model);
+
+		for (const [id, key] of was.tasks) {
+			const { now } = task(id);
+
+			if (now !== undefined) {
+				kept.set(now.id, key);
+			}
+		}
+
+		for (const [number, key] of was.sections) {
+			const { now } = section(number);
+
+			if (now !== undefined) {
+				kept.set(now, key);
+			}
+		}
+	}
+
+	let made = was?.made ?? 0;
+
+	const keyOf = (each: string | number): string => {
+		made += 1;
+
+		return kept.get(each) ?? `row:${made}`;
+	};
+
+	return {
+		model,
+		tasks: new Map(tasksOf(model).map((task) => [task.id, keyOf(task.id)])),
+		sections: new Map(model.sections.map((_section, at) => [at, keyOf(at)])),
+		made,
+	};
 };
 
 /** Where a task is: its section, and its place there. */

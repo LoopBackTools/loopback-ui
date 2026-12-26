@@ -307,10 +307,11 @@ describe("dragging bars", () => {
 			PARSED,
 		);
 
-		// The chart is read again: Contract is drawn on its new days, the person's move edged white, and
-		// the task after it moves as Mermaid says, unedged.
-		await waitFor(() => expect(barOf("Contract").style.left).toBe("96px"), PARSED);
-		expect(barOf("Contract")).toHaveAttribute("data-edited", "me");
+		// The chart is read again: Contract is drawn on its new days, which the axis now begins with, the
+		// person's move edged white, and the task after it moves as Mermaid says, unedged.
+		await waitFor(() => expect(barOf("Contract")).toHaveAttribute("data-edited", "me"), PARSED);
+		expect(row("Contract")).toHaveAccessibleName("Contract, 3 to 4 December, 2 days");
+		expect(barOf("Contract").style.left).toBe("0px");
 		expect(row("Server and agent text")).toHaveAccessibleName(
 			"Server and agent text, 5 to 6 December, 2 days",
 		);
@@ -356,6 +357,17 @@ describe("dragging bars", () => {
 			() => expect(lineOf(dated.source(), "Contract")).toBe("Contract :s1, 2026-12-01, 2026-12-05"),
 			PARSED,
 		);
+	}, 30_000);
+
+	it("shows a reason for a while only, and doesn't say it again", async () => {
+		const user = userEvent.setup();
+		await opened(PLAIN);
+		row("Server and agent text").focus();
+		await user.keyboard("{ArrowRight}");
+		await waitFor(() => expect(said()).not.toHaveClass("sr-only"), PARSED);
+		const { textContent: words } = said();
+		await waitFor(() => expect(said()).toHaveClass("sr-only"), { timeout: 8000 });
+		expect(said().textContent).toBe(words);
 	}, 30_000);
 
 	it("works the dates out as Mermaid does after each change, the excluded days included", async () => {
@@ -622,6 +634,202 @@ describe("the keys on a task", () => {
 	}, 30_000);
 });
 
+/** Two tasks, neither after the other, each with an id. */
+const APART = [
+	"gantt",
+	"  dateFormat YYYY-MM-DD",
+	"  section Server",
+	"  Contract :s1, 2026-12-01, 2d",
+	"  Release :r1, 2026-12-05, 2d",
+].join("\n");
+
+/** Three tasks with no id in the source: Mermaid numbers them in order, `task1` first. */
+const UNNAMED = [
+	"gantt",
+	"  dateFormat YYYY-MM-DD",
+	"  section Server",
+	"  Contract :2026-12-01, 2d",
+	"  Server text :2026-12-03, 2d",
+	"  Release :2026-12-05, 2d",
+].join("\n");
+
+/** Sam's edit as the room relays it, the first here: `was`, once in the source, is `now`. */
+const samMakes = (working: WorkingDocument, was: string, now: string) => {
+	const from = working.source().indexOf(was);
+	expect(from).not.toBe(-1);
+
+	act(() => {
+		working.admitted("c1", ADA.id);
+		working.attach(() => {});
+		working.receive({
+			v: 1,
+			t: "edited",
+			at: { block: 1, version: 1, rev: working.rev() + 1 },
+			changes: [{ from, to: from + was.length, insert: now }],
+			says: "changed the chart",
+			by: "sam",
+			client: "c-sam",
+		});
+	});
+};
+
+const PRESSED = { clientX: 300, clientY: 300, pointerId: 1, button: 0, isPrimary: true };
+
+/** A bar pressed and dragged two days on, still held; what comes back lets it go. */
+const hold = (name: string) => {
+	const bar = barOf(name);
+	fireEvent.pointerDown(bar, PRESSED);
+	fireEvent.pointerMove(bar, { ...PRESSED, clientX: PRESSED.clientX + 2 * 48 });
+
+	return () => fireEvent.pointerUp(bar, { ...PRESSED, clientX: PRESSED.clientX + 2 * 48 });
+};
+
+describe("a task somebody else deletes meanwhile", () => {
+	it("says and shows that it has gone where its bar is let go before the chart is drawn again", async () => {
+		const working = await opened(APART);
+		const letGo = hold("Release");
+		samMakes(working, "\n  Release :r1, 2026-12-05, 2d", "");
+		const after = working.source();
+		letGo();
+
+		await waitFor(() => expect(said()).toHaveTextContent("Release is no longer in the chart."));
+		expect(said()).not.toHaveClass("sr-only");
+		expect(working.source()).toBe(after);
+	}, 30_000);
+
+	it.each([
+		["its start", { key: "ArrowRight" }],
+		["its end", { key: "ArrowRight", altKey: true }],
+		["its row", { key: "ArrowUp", altKey: true }],
+		["a copy", { key: "d", metaKey: true }],
+		["deleting it", { key: "Delete" }],
+	])(
+		"says that it has gone for a key: %s",
+		async (_what, key) => {
+			const working = await opened(APART);
+			samMakes(working, "\n  Release :r1, 2026-12-05, 2d", "");
+			const after = working.source();
+			fireEvent.keyDown(row("Release"), key);
+
+			await waitFor(() => expect(said()).toHaveTextContent("Release is no longer in the chart."));
+			expect(working.source()).toBe(after);
+		},
+		30_000,
+	);
+
+	it("says that it has gone where the chart is drawn without it under the person's hand", async () => {
+		const working = await opened(APART);
+		hold("Release");
+		samMakes(working, "\n  Release :r1, 2026-12-05, 2d", "");
+
+		await waitFor(
+			() => expect(said()).toHaveTextContent("Release is no longer in the chart."),
+			PARSED,
+		);
+		expect(screen.queryByRole("group", { name: /^Release,/ })).toBeNull();
+
+		// The drag is over: the next bar moves by its own drag.
+		drag(barOf("Contract"), 48);
+		await waitFor(
+			() => expect(lineOf(working.source(), "Contract")).toBe("Contract :s1, 2026-12-02, 2d"),
+			PARSED,
+		);
+	}, 30_000);
+
+	it("says that it has gone where its name was open to edit", async () => {
+		const user = userEvent.setup();
+		const working = await opened(APART);
+		await user.dblClick(within(row("Release")).getByText("Release"));
+		await user.type(screen.getByRole("textbox", { name: "Task name" }), " two");
+		samMakes(working, "\n  Release :r1, 2026-12-05, 2d", "");
+
+		await waitFor(
+			() => expect(said()).toHaveTextContent("Release is no longer in the chart."),
+			PARSED,
+		);
+	}, 30_000);
+
+	it("moves the bar that was dragged, not the next, where the tasks have no ids", async () => {
+		const working = await opened(UNNAMED);
+		const letGo = hold("Server text");
+		samMakes(working, "  Contract :2026-12-01, 2d\n", "");
+		letGo();
+
+		await waitFor(
+			() => expect(lineOf(working.source(), "Server text")).toBe("Server text :2026-12-05, 2d"),
+			PARSED,
+		);
+		expect(lineOf(working.source(), "Release")).toBe("Release :2026-12-05, 2d");
+	}, 30_000);
+
+	it("goes on with a bar's drag where the chart is drawn with the task's number on the next", async () => {
+		const working = await opened(UNNAMED);
+		const letGo = hold("Server text");
+		const { left } = barOf("Server text").style;
+		samMakes(working, "  Contract :2026-12-01, 2d\n", "");
+		await waitFor(() => expect(row("Server text").dataset["task"]).toBe("task1"), PARSED);
+
+		// The chart begins with it now, and it is still drawn two days on, and the next one where it is.
+		expect(left).toBe(`${4 * 48}px`);
+		expect(barOf("Server text").style.left).toBe(`${2 * 48}px`);
+		expect(barOf("Release").style.left).toBe(`${2 * 48}px`);
+		letGo();
+
+		await waitFor(
+			() => expect(lineOf(working.source(), "Server text")).toBe("Server text :2026-12-05, 2d"),
+			PARSED,
+		);
+		expect(lineOf(working.source(), "Release")).toBe("Release :2026-12-05, 2d");
+	}, 30_000);
+
+	it("goes on with a task the person renamed themselves, though it has no id", async () => {
+		const user = userEvent.setup();
+		const working = await opened(UNNAMED);
+		await user.dblClick(within(row("Release")).getByText("Release"));
+		const field = screen.getByRole("textbox", { name: "Task name" });
+		await user.clear(field);
+		await user.type(field, "Launch");
+		const drawn = row("Release");
+
+		// Both before the chart is drawn again.
+		fireEvent.keyDown(field, { key: "Enter" });
+		fireEvent.keyDown(drawn, { key: "ArrowRight" });
+
+		await waitFor(
+			() => expect(lineOf(working.source(), "Launch")).toBe("Launch :2026-12-06, 2d"),
+			PARSED,
+		);
+	}, 30_000);
+
+	it("renames the section whose name was edited, not the next", async () => {
+		const user = userEvent.setup();
+
+		const working = await opened(
+			`${UNNAMED}\n  section UI\n  Colours :2026-12-01, 1d\n  section Docs`,
+		);
+
+		await user.dblClick(screen.getByText("UI"));
+		const field = screen.getByRole("textbox", { name: "Section name" });
+		await user.clear(field);
+		await user.type(field, "Interface");
+
+		samMakes(working, UNNAMED.slice(UNNAMED.indexOf("  section Server")) + "\n", "");
+		fireEvent.keyDown(field, { key: "Enter" });
+
+		await waitFor(() => expect(working.source()).toContain("section Interface\n"), PARSED);
+		expect(working.source()).toContain("section Docs");
+	}, 30_000);
+
+	it("says so where somebody's change left a source no chart can be drawn from", async () => {
+		const working = await opened(APART);
+		const letGo = hold("Release");
+		samMakes(working, "gantt\n", "gant\n");
+		letGo();
+
+		await waitFor(() => expect(said()).toHaveTextContent("Fix the source to edit the drawing"));
+	}, 30_000);
+});
+
 /** Three tasks with no id in the source: Mermaid numbers them in order, `task1` first. */
 const NUMBERED = [
 	"gantt",
@@ -647,19 +855,6 @@ const tasksOf = (working: WorkingDocument): ReadonlyArray<string> =>
 const UP = { key: "ArrowUp", altKey: true };
 
 describe("tasks with no id, which Mermaid numbers anew as one goes or moves", () => {
-	it("names the last day of a task, also where the source gives that day itself", async () => {
-		await opened(
-			[
-				"gantt",
-				"  dateFormat YYYY-MM-DD",
-				"  inclusiveEndDates",
-				"  section Server",
-				"  Contract :2026-12-01, 2026-12-03",
-			].join("\n"),
-		);
-		expect(row("Contract")).toHaveAccessibleName("Contract, 1 to 3 December, 3 days");
-	}, 30_000);
-
 	it("moves the same row twice, one key right after the other", async () => {
 		const working = await opened(NUMBERED);
 		const release = row("Release");
@@ -687,6 +882,123 @@ describe("tasks with no id, which Mermaid numbers anew as one goes or moves", ()
 		await waitFor(() => expect(tasksOf(working)).toEqual([CONTRACT, SERVER_TEXT]), PARSED);
 	}, 30_000);
 
+	it("brings a row that a key moved back into view, as the focus never left it", async () => {
+		const brought = vi.spyOn(Element.prototype, "scrollIntoView");
+		const user = userEvent.setup();
+		await opened(NUMBERED);
+		const moved = row("Release");
+		moved.focus();
+		brought.mockClear();
+		await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+		await waitFor(() => expect(row("Release").dataset["task"]).toBe("task2"), PARSED);
+
+		expect(row("Release")).toBe(moved);
+		expect(brought.mock.contexts).toEqual([moved]);
+		brought.mockRestore();
+	}, 30_000);
+
+	it("says an edit made twice in a row twice", async () => {
+		const user = userEvent.setup();
+		const working = await opened(NUMBERED);
+		row("Release").focus();
+		await user.keyboard("{ArrowRight}");
+		await waitFor(() => expect(said()).toHaveTextContent("Moved bar Release"), PARSED);
+		const { textContent: once } = said();
+
+		await waitFor(() => expect(tasksOf(working)).toContain("Release :2026-12-06, 2d"), PARSED);
+		await user.keyboard("{ArrowRight}");
+		await waitFor(() => expect(tasksOf(working)).toContain("Release :2026-12-07, 2d"), PARSED);
+		await waitFor(() => expect(said().textContent).not.toBe(once));
+		expect(said()).toHaveTextContent("Moved bar Release");
+	}, 30_000);
+
+	it("names the last day of a task, also where the source gives that day itself", async () => {
+		await opened(
+			[
+				"gantt",
+				"  dateFormat YYYY-MM-DD",
+				"  inclusiveEndDates",
+				"  section Server",
+				"  Contract :2026-12-01, 2026-12-03",
+			].join("\n"),
+		);
+		expect(row("Contract")).toHaveAccessibleName("Contract, 1 to 3 December, 3 days");
+	}, 30_000);
+
+	it("takes the focus from a deleted task to the one in its place, else the one before, else the chart", async () => {
+		const user = userEvent.setup();
+		const working = await opened(NUMBERED);
+		row("Server text").focus();
+		await user.keyboard("{Delete}");
+		await waitFor(() => expect(row("Release")).toHaveFocus(), PARSED);
+		expect(tasksOf(working)).toEqual([CONTRACT, RELEASE]);
+
+		// The key still held down deletes no more.
+		fireEvent.keyDown(row("Release"), { key: "Delete", repeat: true });
+		await pause(300);
+		expect(tasksOf(working)).toEqual([CONTRACT, RELEASE]);
+
+		await user.keyboard("{Delete}");
+		await waitFor(() => expect(row("Contract")).toHaveFocus(), PARSED);
+		await user.keyboard("{Delete}");
+		await waitFor(
+			() => expect(screen.getByRole("figure", { name: "A gantt chart" })).toHaveFocus(),
+			PARSED,
+		);
+	}, 30_000);
+
+	it("takes the focus to the next task where Delete is pressed twice, or a task comes in above", async () => {
+		const working = await opened(NUMBERED);
+		const going = row("Server text");
+		going.focus();
+		fireEvent.keyDown(going, { key: "Delete" });
+		fireEvent.keyDown(going, { key: "Delete" });
+		await waitFor(() => expect(tasksOf(working)).toEqual([CONTRACT, RELEASE]), PARSED);
+
+		act(() => {
+			const at = working.source().indexOf("  Contract");
+
+			working.edit({
+				changes: [{ from: at, to: at, insert: "  Design :2026-11-30, 1d\n" }],
+				says: "added task Design",
+			});
+		});
+		await waitFor(() => expect(row("Design")).toBeVisible(), PARSED);
+		await waitFor(() => expect(row("Release")).toHaveFocus(), PARSED);
+		expect(said()).not.toHaveTextContent("no longer in the chart");
+	}, 30_000);
+
+	it("deletes a task that has come in where another was deleted just now", async () => {
+		const working = await opened(NUMBERED);
+		row("Release").focus();
+		fireEvent.keyDown(row("Release"), { key: "Delete" });
+		await act(async () => {
+			while (tasksOf(working).includes(RELEASE)) {
+				await Promise.resolve();
+			}
+
+			// Before the chart is drawn without the one, so that the other takes its row's key.
+			samMakes(working, SERVER_TEXT, `${SERVER_TEXT}\n  Design :2026-12-05, 2d`);
+		});
+		await waitFor(() => expect(row("Design")).toBeVisible(), PARSED);
+
+		row("Design").focus();
+		fireEvent.keyDown(row("Design"), { key: "Delete" });
+		await waitFor(() => expect(tasksOf(working)).toEqual([CONTRACT, SERVER_TEXT]), PARSED);
+	}, 30_000);
+
+	it("leaves the focus where it is when another task than its own is deleted", async () => {
+		const working = await opened(NUMBERED);
+		row("Release").focus();
+		fireEvent.keyDown(row("Contract"), { key: "Delete" });
+		await waitFor(() => expect(tasksOf(working)).toEqual([SERVER_TEXT, RELEASE]), PARSED);
+		await waitFor(
+			() => expect(screen.queryByRole("group", { name: /^Contract,/ })).toBeNull(),
+			PARSED,
+		);
+		expect(row("Release")).toHaveFocus();
+	}, 30_000);
+
 	it("deletes two, one right after the other, and moves the one after a deleted one", async () => {
 		const working = await opened(NUMBERED);
 		const next = row("Server text");
@@ -705,14 +1017,14 @@ describe("tasks with no id, which Mermaid numbers anew as one goes or moves", ()
 		);
 	}, 60_000);
 
-	it("changes nothing for a second key on a task that went, and says to try again", async () => {
+	it("changes nothing for a second key on a task that went, and says that it has gone", async () => {
 		const working = await opened(NUMBERED);
 		const contract = row("Contract");
 		fireEvent.keyDown(contract, { key: "Delete" });
 		fireEvent.keyDown(contract, { key: "Delete" });
 
 		await waitFor(
-			() => expect(said()).toHaveTextContent("The diagram kept changing: try that again."),
+			() => expect(said()).toHaveTextContent("Contract is no longer in the chart."),
 			PARSED,
 		);
 		expect(tasksOf(working)).toEqual([SERVER_TEXT, RELEASE]);
@@ -731,6 +1043,18 @@ describe("tasks with no id, which Mermaid numbers anew as one goes or moves", ()
 		);
 	}, 30_000);
 
+	it("moves the bar that was dragged where somebody moves the row above it below it", async () => {
+		const working = await opened(NUMBERED);
+		const letGo = hold("Server text");
+		samMakes(working, `  ${CONTRACT}\n  ${SERVER_TEXT}\n`, `  ${SERVER_TEXT}\n  ${CONTRACT}\n`);
+		letGo();
+
+		await waitFor(
+			() => expect(tasksOf(working)).toEqual(["Server text :2026-12-05, 2d", CONTRACT, RELEASE]),
+			PARSED,
+		);
+	}, 30_000);
+
 	it("moves the bar taken hold of before the chart was drawn anew", async () => {
 		const working = await opened(NUMBERED);
 		const pressed = { clientX: 300, clientY: 300, pointerId: 1, button: 0, isPrimary: true };
@@ -745,5 +1069,65 @@ describe("tasks with no id, which Mermaid numbers anew as one goes or moves", ()
 			() => expect(tasksOf(working)).toEqual([CONTRACT, "Release :2026-12-06, 2d", SERVER_TEXT]),
 			PARSED,
 		);
+	}, 30_000);
+
+	it("ends a row's drag where the chart is drawn with that row moved, and says so", async () => {
+		const working = await opened(NUMBERED);
+		const grip = part(row("Server text"), "[data-grip]");
+		fireEvent.pointerDown(grip, PRESSED);
+		fireEvent.pointerMove(grip, { ...PRESSED, clientY: PRESSED.clientY + 40 });
+		samMakes(working, `  ${CONTRACT}\n  ${SERVER_TEXT}\n`, `  ${SERVER_TEXT}\n  ${CONTRACT}\n`);
+
+		await waitFor(
+			() => expect(said()).toHaveTextContent("The diagram kept changing: try that again."),
+			PARSED,
+		);
+		fireEvent.pointerUp(grip, { ...PRESSED, clientY: PRESSED.clientY + 40 });
+		await act(() => pause(50));
+		expect(tasksOf(working)).toEqual([SERVER_TEXT, CONTRACT, RELEASE]);
+	}, 30_000);
+
+	it.each([
+		["goes", ""],
+		["moves below it", `  ${SERVER_TEXT}\n  ${CONTRACT}\n`],
+	])(
+		"keeps an open name with its task, and what was typed, where the row above it %s",
+		async (_what, sam) => {
+			const user = userEvent.setup();
+			const working = await opened(NUMBERED);
+			await user.dblClick(within(row("Server text")).getByText("Server text"));
+			const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Task name" });
+			await user.clear(field);
+			await user.type(field, "Server words");
+			field.setSelectionRange(2, 4);
+
+			samMakes(working, sam === "" ? `  ${CONTRACT}\n` : `  ${CONTRACT}\n  ${SERVER_TEXT}\n`, sam);
+			await waitFor(() => expect(row("Server text").dataset["task"]).toBe("task1"), PARSED);
+
+			const now = within(row("Server text")).getByRole<HTMLInputElement>("textbox");
+			expect(now).toBe(field);
+			expect(now).toHaveValue("Server words");
+			expect(now).toHaveFocus();
+			expect([now.selectionStart, now.selectionEnd]).toEqual([2, 4]);
+
+			await user.keyboard("{Enter}");
+			await waitFor(() => expect(tasksOf(working)[0]).toBe("Server words :2026-12-03, 2d"), PARSED);
+		},
+		30_000,
+	);
+
+	it("keeps an open section name with its section where the one before it goes", async () => {
+		const user = userEvent.setup();
+		const working = await opened(`${NUMBERED}\n  section UI\n  Colours :2026-12-01, 1d`);
+		await user.dblClick(screen.getByText("UI"));
+		const field = screen.getByRole("textbox", { name: "Section name" });
+		await user.clear(field);
+		await user.type(field, "Screens");
+		samMakes(working, `${NUMBERED.slice(NUMBERED.indexOf("  section Server"))}\n`, "");
+
+		await waitFor(() => expect(screen.queryByText("Server")).toBeNull(), PARSED);
+		expect(screen.getByRole("textbox", { name: "Section name" })).toBe(field);
+		await user.keyboard("{Enter}");
+		await waitFor(() => expect(working.source()).toContain("section Screens\n"), PARSED);
 	}, 30_000);
 });

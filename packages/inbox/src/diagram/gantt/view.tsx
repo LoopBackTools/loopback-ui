@@ -13,6 +13,8 @@ import {
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
 import { LAID_OVER, LOADING, OURS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
+import { aloud, heard, SILENT } from "../aloud.ts";
+import type { Aloud } from "../aloud.ts";
 import { HELD } from "../canvas/edits.ts";
 import type { Insets } from "../canvas/view.tsx";
 import { editFailed } from "../failed.ts";
@@ -22,6 +24,7 @@ import { newTaskId, patch } from "../patch.ts";
 import { NotePins, pinsOn } from "../pins.tsx";
 import type { PartPin } from "../pins.tsx";
 import type { GanttEdit } from "../patch.ts";
+import { said as named } from "../patch/text.ts";
 import { colorOf, NOTICE_MS, UNKNOWN_WORDS, useWho } from "../presence.tsx";
 import type { Who } from "../room.ts";
 import { ZOOM_LEVELS } from "../rail.tsx";
@@ -35,11 +38,13 @@ import {
 	endStepped,
 	ganttKeyOf,
 	movable,
+	rowKeysOf,
 	rowMoved,
+	sectionIn,
 	startMoved,
-	tasksIn,
+	taskIn,
 } from "./keys.ts";
-import type { Placing } from "./keys.ts";
+import type { Found, Placing, RowKeys } from "./keys.ts";
 import {
 	afterWords,
 	axisOf,
@@ -307,29 +312,31 @@ type Dragging =
 			readonly top: number;
 	  };
 
-/** A name being edited in place: a task's, on the chart it was opened on, or a section's. */
-type Naming =
-	| {
-			readonly kind: "task";
-			readonly on: GanttModel;
-			readonly id: string;
-			readonly name: string;
-	  }
-	| { readonly kind: "section"; readonly section: number; readonly name: string };
+/** A name being edited in place: a task's, or a section's, on the chart it was opened on. */
+type Naming = { readonly on: GanttModel; readonly name: string } & (
+	| { readonly kind: "task"; readonly id: string }
+	| { readonly kind: "section"; readonly section: number }
+);
 
 /** An edit made on the chart as it is: the edit, or why there is none, which the person is told; or nothing. */
 type Made = GanttEdit | { readonly kind: "say"; readonly words: string } | null;
 
 /** What the live region says: an edit, or why one wasn't made, which shows too. */
-interface Said {
-	readonly words: string;
+interface Said extends Aloud {
 	readonly refused: boolean;
 }
 
 const TOO_LARGE = "That change would make the diagram larger than a review can send.";
 
-/** Said of an edit that someone's changes kept overtaking while the chart was read for it. */
+/** Said of an edit that someone's changes overtook: again and again, or so that it can't be told whose it was. */
 const MOVING = "The diagram kept changing: try that again.";
+
+/** Said of an edit of a task or a section that someone's change took off the chart meanwhile. */
+const gone = (name: string | undefined): string =>
+	`${named(name ?? "") || "That part"} is no longer in the chart.`;
+
+const nameIn = (model: GanttModel, id: string): string | undefined =>
+	model.sections.flatMap((section) => section.tasks).find((task) => task.id === id)?.name;
 
 const capitalised = (words: string): string =>
 	words === "" ? words : `${words[0]?.toUpperCase() ?? ""}${words.slice(1)}`;
@@ -389,6 +396,23 @@ const rowIn = (chart: HTMLElement | null, id: string): HTMLElement | undefined =
 	);
 
 const noChange = () => () => {};
+
+/** What is said where the task or the section an edit was begun on isn't there to be edited. */
+const lostWords = (lost: "gone" | "untold", name: string | undefined): string =>
+	lost === "gone" ? gone(name) : MOVING;
+
+/** The name being edited, on the chart as it is `now`. */
+const namingIn = (naming: Naming, now: GanttModel): Found<Naming> => {
+	if (naming.kind === "task") {
+		const found = taskIn(naming.on, now, naming.id);
+
+		return found.now === undefined ? found : { now: { ...naming, on: now, id: found.now.id } };
+	}
+
+	const found = sectionIn(naming.on, now, naming.section);
+
+	return found.now === undefined ? found : { now: { ...naming, on: now, section: found.now } };
+};
 
 /**
  * A gantt chart, drawn from Mermaid's own dates and edited on them (spec §7.5). It opens fitted to
@@ -458,7 +482,13 @@ export function GanttView({
 
 	const [hovered, setHovered] = useState<string | null>(null);
 	const [naming, setNaming] = useState<Naming | null>(null);
-	const [said, setSaid] = useState<Said>({ words: "", refused: false });
+	const [keys, setKeys] = useState<RowKeys | undefined>(undefined);
+
+	if (laid !== undefined && keys?.model !== laid.model) {
+		setKeys(rowKeysOf(keys, laid.model));
+	}
+
+	const [said, setSaid] = useState<Said>({ ...SILENT, refused: false });
 
 	// Who each author is in the room: what their marks are drawn in.
 	const who = useWho();
@@ -474,6 +504,15 @@ export function GanttView({
 	const laidBefore = useRef(laid);
 	// The task to focus, by its id on the chart it was on, and the task to name, once the chart is read again.
 	const focusing = useRef<{ readonly on: GanttModel; readonly id: string } | null>(null);
+
+	// A task deleted with the focus in its row: the row, by its key, and those the focus may go to, the
+	// nearest first. By their keys, as Mermaid may number them anew, and others may add and take away some.
+	const leaving = useRef<{
+		readonly on: GanttModel;
+		readonly row: string;
+		readonly next: ReadonlyArray<string>;
+	} | null>(null);
+
 	const toName = useRef<string | null>(null);
 	const fitted = useRef(false);
 	const chartId = useId();
@@ -608,22 +647,8 @@ export function GanttView({
 	);
 
 	const say = useCallback((words: string, refused = false) => {
-		setSaid({ words, refused });
+		setSaid((was) => ({ ...aloud(was, words), refused }));
 	}, []);
-
-	// Why an edit wasn't made lies on the chart, so it goes again, as every other line over a drawing does.
-	useEffect(() => {
-		if (!said.refused) {
-			return undefined;
-		}
-
-		const timer = setTimeout(
-			() => setSaid((was) => (was === said ? { ...was, refused: false } : was)),
-			NOTICE_MS,
-		);
-
-		return () => clearTimeout(timer);
-	}, [said]);
 
 	/**
 	 * An edit, made on the working source as it is now, read first where the chart drawn is behind
@@ -709,43 +734,6 @@ export function GanttView({
 		[working, say],
 	);
 
-	// What was selected and focused on the chart drawn before stays so on this one, where Mermaid numbers
-	// its task anew: else the next key would go to the task that has its number now.
-	useLayoutEffect(() => {
-		const was = laidBefore.current;
-		laidBefore.current = laid;
-
-		if (was === undefined || laid === undefined || was === laid) {
-			return;
-		}
-
-		const now = tasksIn(was.model, laid.model);
-		const moved = (id: string) => now.get(id)?.id !== id;
-
-		if (selected.some((each) => each.kind === "task" && moved(each.id))) {
-			onSelect(
-				selected.flatMap((each): ReadonlyArray<Part> => {
-					const task = each.kind === "task" ? now.get(each.id) : undefined;
-
-					return each.kind !== "task"
-						? [each]
-						: task === undefined
-							? []
-							: [{ ...each, id: task.id }];
-				}),
-			);
-		}
-
-		const focused =
-			scroller.current?.querySelector<HTMLElement>("[data-task]:focus")?.dataset["task"];
-
-		const follows = focused === undefined ? undefined : now.get(focused);
-
-		if (follows !== undefined && follows.id !== focused) {
-			rowIn(scroller.current, follows.id)?.focus();
-		}
-	}, [laid, selected, onSelect]);
-
 	// A task added, or moved by a key, is named or focused once the chart is read again.
 	useLayoutEffect(() => {
 		if (laid === undefined) {
@@ -763,17 +751,133 @@ export function GanttView({
 		}
 
 		const focus = focusing.current;
-		const focused = focus === null ? undefined : tasksIn(focus.on, laid.model).get(focus.id);
+		const focused = focus === null ? undefined : taskIn(focus.on, laid.model, focus.id).now;
 		const row = focused === undefined ? undefined : rowIn(scroller.current, focused.id);
 
 		if (row !== undefined) {
 			focusing.current = null;
-
-			if (document.activeElement !== row) {
-				row.focus();
-			}
+			row.focus({ preventScroll: true });
+			// Moved with the focus in it, it may be out of the chart's window, and gets no focus to be brought back.
+			row.scrollIntoView({ block: "nearest" });
 		}
 	}, [laid, onSelect]);
+
+	// Once a deleted task's row has gone, and the focus with it, the focus goes to the task that has taken
+	// its place, to the one before where it was the last, and to the chart where it was the only one.
+	useLayoutEffect(() => {
+		const left = leaving.current;
+
+		if (laid === undefined || left === null || keys?.model !== laid.model) {
+			return;
+		}
+
+		const ids = new Map([...keys.tasks].map(([id, row]) => [row, id]));
+
+		if (ids.has(left.row)) {
+			return;
+		}
+
+		leaving.current = null;
+
+		if (document.activeElement !== null && document.activeElement !== document.body) {
+			return;
+		}
+
+		const next = left.next.map((row) => ids.get(row)).find((id) => id !== undefined);
+		const row = next === undefined ? undefined : rowIn(scroller.current, next);
+
+		(row ?? scroller.current)?.focus();
+	}, [laid, keys]);
+
+	// A delete stepped back before it was drawn leaves its row where it is: nothing waits for it to go.
+	useEffect(
+		() =>
+			working?.onStepped(() => {
+				leaving.current = null;
+			}),
+		[working],
+	);
+
+	// A refusal is seen for a while, as it can stand over a task. The words stay as they are, so that it
+	// isn't said again.
+	useEffect(() => {
+		if (!said.refused) {
+			return undefined;
+		}
+
+		const timer = setTimeout(
+			() => setSaid((was) => (was === said ? { ...was, refused: false } : was)),
+			NOTICE_MS,
+		);
+
+		return () => clearTimeout(timer);
+	}, [said]);
+
+	// What was selected on the chart drawn before stays so, where Mermaid numbers its task anew.
+	useLayoutEffect(() => {
+		const was = laidBefore.current;
+		laidBefore.current = laid;
+
+		if (was === undefined || laid === undefined || was === laid) {
+			return;
+		}
+
+		const next = selected.flatMap((each): ReadonlyArray<Part> => {
+			if (each.kind !== "task") {
+				return [each];
+			}
+
+			const { now } = taskIn(was.model, laid.model, each.id);
+
+			if (now === undefined) {
+				return [];
+			}
+
+			return [now.id === each.id ? each : { ...each, id: now.id }];
+		});
+
+		if (next.length !== selected.length || next.some((each, at) => each !== selected[at])) {
+			onSelect(next);
+		}
+	}, [laid, selected, onSelect]);
+
+	// The task under the person's hand, or whose name they are editing, may go from the chart with
+	// someone's change, and its row with it: the drag or the edit is over, and they are told. A bar whose
+	// task only has another number now is dragged on, as its row went along. A row that was dragged isn't:
+	// where it was taken hold of is another's place now.
+	useLayoutEffect(() => {
+		if (laid === undefined) {
+			return;
+		}
+
+		const drag = draggingNow.current;
+
+		if (drag !== null && drag.kind !== "pan") {
+			const found = taskIn(drag.on, laid.model, drag.id);
+
+			if (found.now === undefined) {
+				setDragging(null);
+				say(lostWords(found.lost, nameIn(drag.on, drag.id)), true);
+			} else if (found.now.id !== drag.id) {
+				if (drag.kind === "row") {
+					setDragging(null);
+					say(MOVING, true);
+				} else {
+					setDragging({ ...drag, on: laid.model, id: found.now.id });
+				}
+			}
+		}
+
+		if (naming !== null && naming.on !== laid.model) {
+			const found = namingIn(naming, laid.model);
+
+			setNaming(found.now ?? null);
+
+			if (found.now === undefined) {
+				say(lostWords(found.lost, naming.name), true);
+			}
+		}
+	}, [laid, naming, setDragging, say]);
 
 	const chosen = useMemo(
 		() => new Set(selected.flatMap((each) => (each.kind === "task" ? [each.id] : []))),
@@ -826,16 +930,18 @@ export function GanttView({
 	// Edits.
 	// ---------------------------------------------------------------------------------------------
 
-	/** An edit of the task `id` of the chart `on`, on the chart as it is by now; none where it can't be told. */
+	/** An edit of the task `id` of the chart `on`, made on it as it is by now; or that it has gone. */
 	const commitTask = (
 		on: GanttModel,
 		id: string,
 		make: (now: GanttModel, task: GanttTask) => Made,
 	) =>
 		commit((now) => {
-			const task = tasksIn(on, now).get(id);
+			const found = taskIn(on, now, id);
 
-			return task === undefined ? { kind: "say", words: MOVING } : make(now, task);
+			return found.now === undefined
+				? { kind: "say", words: lostWords(found.lost, nameIn(on, id)) }
+				: make(now, found.now);
 		});
 
 	const moveStart = (on: GanttModel, id: string, by: number) =>
@@ -850,9 +956,12 @@ export function GanttView({
 				return words === undefined ? null : { kind: "say", words };
 			}
 
-			const start = startMoved(task, by, axis.unit);
-
-			return { kind: "move-start", model: now, id: task.id, start };
+			return {
+				kind: "move-start",
+				model: now,
+				id: task.id,
+				start: startMoved(task, by, axis.unit),
+			};
 		});
 
 	const moveEnd = (on: GanttModel, id: string, by: number, how: "dropped" | "stepped") =>
@@ -882,15 +991,24 @@ export function GanttView({
 			return to === null ? null : { kind: "move-task", model: now, id: task.id, ...to };
 		});
 
-	const rename = (naming: Naming, name: string) =>
-		naming.kind === "task"
-			? commitTask(naming.on, naming.id, (now, task) => ({
-					kind: "rename-task",
-					model: now,
-					id: task.id,
-					name,
-				}))
-			: commit((now) => ({ kind: "rename-section", model: now, section: naming.section, name }));
+	const rename = (naming: Naming, name: string) => {
+		if (naming.kind === "task") {
+			return commitTask(naming.on, naming.id, (now, task) => ({
+				kind: "rename-task",
+				model: now,
+				id: task.id,
+				name,
+			}));
+		}
+
+		return commit((now) => {
+			const found = sectionIn(naming.on, now, naming.section);
+
+			return found.now === undefined
+				? { kind: "say", words: lostWords(found.lost, naming.name) }
+				: { kind: "rename-section", model: now, section: found.now, name };
+		});
+	};
 
 	const duplicate = (id: string) => {
 		focusing.current = { on: model, id };
@@ -902,6 +1020,30 @@ export function GanttView({
 	};
 
 	const remove = (id: string) => {
+		const row = keys?.tasks.get(id);
+
+		// Pressed again on this same chart, the row is going already. In a newer one its key may be another's.
+		if (row !== undefined && leaving.current?.row === row && leaving.current.on === model) {
+			return;
+		}
+
+		if (
+			row !== undefined &&
+			rowIn(scroller.current, id)?.contains(document.activeElement) === true
+		) {
+			const rows = model.sections.flatMap((section) =>
+				section.tasks.flatMap((task) => keys?.tasks.get(task.id) ?? []),
+			);
+
+			const at = rows.indexOf(row);
+
+			leaving.current = {
+				on: model,
+				row,
+				next: [...rows.slice(at + 1), ...rows.slice(0, at).toReversed()],
+			};
+		}
+
 		void commitTask(model, id, (now, task) => ({
 			kind: "delete-task",
 			model: now,
@@ -909,6 +1051,8 @@ export function GanttView({
 		})).then((done) => {
 			if (done === "applied") {
 				onSelect([]);
+			} else {
+				leaving.current = null;
 			}
 		});
 	};
@@ -916,12 +1060,18 @@ export function GanttView({
 	const add = (section: number, time: number) => {
 		onTool("select");
 		void commit((now) => {
+			const found = sectionIn(model, now, section);
+
+			if (found.now === undefined) {
+				return { kind: "say", words: lostWords(found.lost, model.sections[section]?.name) };
+			}
+
 			toName.current = newTaskId(now);
 
 			return {
 				kind: "add-task",
 				model: now,
-				section,
+				section: found.now,
 				name: "New task",
 				start: isoOf(time, axis.unit === "hour"),
 				duration: axis.unit === "hour" ? "1h" : "1d",
@@ -1089,7 +1239,11 @@ export function GanttView({
 				void moveRow(model, task.id, (now, id) => rowMoved(now, id, key.by));
 				break;
 			case "delete":
-				remove(task.id);
+				// Held down, it is one press: the focus is on the next task by the time it repeats.
+				if (!event.repeat) {
+					remove(task.id);
+				}
+
 				break;
 			case "duplicate":
 				duplicate(task.id);
@@ -1104,7 +1258,7 @@ export function GanttView({
 
 		event.preventDefault();
 		event.stopPropagation();
-		setNaming({ kind: "section", section, name });
+		setNaming({ kind: "section", on: model, section, name });
 	};
 
 	// ---------------------------------------------------------------------------------------------
@@ -1143,9 +1297,11 @@ export function GanttView({
 		}
 	};
 
+	// As drawn on this chart: the row of its task, whichever number that has now.
+	const open = naming === null ? undefined : namingIn(naming, model).now;
+
 	const nameField = (target: Naming) => (
 		<NameField
-			key={target.kind === "task" ? `task:${target.id}` : `section:${target.section}`}
 			kind={target.kind}
 			name={target.name}
 			onDone={(name) => {
@@ -1272,7 +1428,7 @@ export function GanttView({
 
 		return (
 			<div
-				key={`task:${task.id}`}
+				key={keys?.tasks.get(task.id)}
 				role="group"
 				aria-roledescription="task"
 				aria-label={markedText(taskWords(model, task))}
@@ -1354,7 +1510,7 @@ export function GanttView({
 					>
 						<Characters words={task.name} />
 					</span>
-					{naming?.kind === "task" && naming.id === task.id ? nameField(naming) : null}
+					{open?.kind === "task" && open.id === task.id ? nameField(open) : null}
 				</div>
 				<div className="relative shrink-0" style={{ width }}>
 					{bar.milestone ? (
@@ -1476,7 +1632,7 @@ export function GanttView({
 
 	const sectionLine = (line: Extract<Line, { readonly kind: "section" }>, index: number) => (
 		<div
-			key={`section:${line.section}`}
+			key={keys?.sections.get(line.section)}
 			role="group"
 			aria-roledescription="section"
 			aria-label={markedText(line.name)}
@@ -1494,7 +1650,7 @@ export function GanttView({
 				style={{ width: names, background: GROUND }}
 				onDoubleClick={() => {
 					if (editable) {
-						setNaming({ kind: "section", section: line.section, name: line.name });
+						setNaming({ kind: "section", on: model, section: line.section, name: line.name });
 					}
 				}}
 			>
@@ -1504,7 +1660,7 @@ export function GanttView({
 				>
 					<Characters words={line.name} />
 				</span>
-				{naming?.kind === "section" && naming.section === line.section ? nameField(naming) : null}
+				{open?.kind === "section" && open.section === line.section ? nameField(open) : null}
 			</div>
 		</div>
 	);
@@ -1609,6 +1765,7 @@ export function GanttView({
 					ref={scroller}
 					role="figure"
 					aria-label={caption ?? "A gantt chart"}
+					tabIndex={-1}
 					onKeyDown={(event) => {
 						if (event.key === "Escape" && naming === null) {
 							if (tool !== "select") {
@@ -1619,10 +1776,11 @@ export function GanttView({
 						}
 					}}
 					{...pan}
-					className={`relative max-h-full max-w-full overflow-auto rounded-xl border border-[#FFFFFF17] shadow-[0_8px_32px_#00000066] select-none ${
+					className={`relative max-h-full max-w-full overflow-auto rounded-xl border border-[#FFFFFF17] shadow-[0_8px_32px_#00000066] outline-none select-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF99] ${
 						faded ? "opacity-50" : ""
 					} ${tool === "pan" ? "cursor-grab active:cursor-grabbing" : ""}`}
-					style={{ background: GROUND }}
+					// What is brought into view goes under the axis, which stays at the top.
+					style={{ background: GROUND, scrollPaddingTop: AXIS }}
 				>
 					<div className="relative" style={{ width: names + width }}>
 						<div
@@ -1700,7 +1858,7 @@ export function GanttView({
 				}
 				style={said.refused ? { bottom: insets.bottom + 8 } : undefined}
 			>
-				{said.words}
+				{heard(said)}
 			</p>
 		</div>
 	);
