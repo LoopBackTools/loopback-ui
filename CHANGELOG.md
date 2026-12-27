@@ -16,6 +16,8 @@
   you've written something in it and not sent it, it stays, and shows what you wrote so that you can copy it. No
   answer goes for the first 2 seconds after the page has gone on, so a press meant for the last request never
   answers the next.
+- Whoever you share an ask with can look at it, and only you answer it: Share says "Can view", and offers no choice of
+  what they can do. "Can answer" and "Can comment" are gone.
 - What waits for your answer is under "Needs you" in the list. It said "Your turn".
 
 ## [0.14.3] - 2026-12-27

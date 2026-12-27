@@ -39,35 +39,6 @@ import type { Types } from "effect";
 import { changeOf, ME, OWN, fixtures as teamFixtures } from "./fixtures.ts";
 import type { Fixtures, RoomScript } from "./fixtures.ts";
 
-/** How long a sign-in counts as recent, for a change that needs one: changing who may answer an ask. */
-const FRESH = 10 * 60_000;
-
-/** Until when Sam's sign-in counts as recent: the playground opens signed in long before. */
-let freshUntil = 0;
-
-/**
- * Signs Sam in again, as a deployment's way in would once the app's prompt to sign in again is
- * answered: their sign-in counts as recent for ten minutes, in every workspace.
- */
-export const signInAgain = (): void => {
-	freshUntil = Date.now() + FRESH;
-};
-
-/** Whether a hook opened an ask, as the store that holds it knows: a permission prompt, or a plan. */
-const hookOpened = (ask: Ask): boolean =>
-	(ask.kind === "question" && ask.permission !== undefined) || (ask.kind === "review" && ask.plan);
-
-/** Who may give an ask a final answer under an audience, as the server reads it. */
-const decidersOf = (audience: Audience): ReadonlySet<string> =>
-	new Set(audience.canDecide ? [...(audience.workspace ? ["w"] : []), ...audience.groups] : []);
-
-/** Whether two audiences let the same people give an ask a final answer. */
-const sameDeciders = (before: Audience, after: Audience): boolean => {
-	const [was, is] = [decidersOf(before), decidersOf(after)];
-
-	return was.size === is.size && [...was].every((principal) => is.has(principal));
-};
-
 /** How long the playground's agent takes to take its turn. */
 const AGENT_THINKS = 4000;
 
@@ -532,9 +503,7 @@ const changedAt = (ask: Ask): Position => ({ at: Date.parse(ask.updatedAt), id: 
  * few seconds later and hands it back, with a message: on an update as on any other kind, and on a
  * review with a move on each comment it owes one on. Snoozing, archiving and search work on what it
  * holds, and so do groups and sharing, Sam being the workspace's owner, its people and groups those
- * the fixtures give. Sharing is refused as the server refuses it: a group the workspace doesn't have,
- * a hook's ask for others to answer, and a change of who may answer while Sam's sign-in isn't recent
- * (`signInAgain`). `raise` has an agent ask something new, as one would while the person is
+ * the fixtures give. Sharing with a group the workspace doesn't have is refused, as the server refuses it. `raise` has an agent ask something new, as one would while the person is
  * elsewhere: what the tab's count and notifications are for. `files` are the uploads it holds, each
  * the path the playground serves it at, by its upload id.
  */
@@ -855,8 +824,8 @@ export const playgroundClient = (
 	};
 
 	/**
-	 * Shares one of Sam's own asks, as only its owner may, keeping each group once, in order, as the
-	 * server keeps them.
+	 * Shares one of Sam's own asks for others to see, as only its owner may, keeping each group once, in
+	 * order, as the server keeps them.
 	 */
 	const setAudience = (ref: AskRef, audience: Audience) =>
 		Effect.flatMap(found(ref), (ask) => {
@@ -874,26 +843,10 @@ export const playgroundClient = (
 				);
 			}
 
-			if (audience.canDecide && hookOpened(ask)) {
-				return refuse(
-					422,
-					"audience.hook_undecidable",
-					"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
-				);
-			}
-
-			if (!sameDeciders(ask.audience, audience) && Date.now() >= freshUntil) {
-				return refuse(
-					403,
-					"auth.reauthenticate",
-					"Sign in again to change who may decide this thread: it needs a recent sign-in.",
-				);
-			}
-
 			const kept: Audience = {
 				workspace: audience.workspace,
 				groups: [...new Set(audience.groups)].toSorted(),
-				canDecide: audience.canDecide,
+				canDecide: false,
 			};
 
 			return Effect.succeed(put({ ...ask, audience: kept, updatedAt: new Date().toISOString() }));

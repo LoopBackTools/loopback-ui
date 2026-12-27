@@ -8,7 +8,7 @@ import { Stream } from "effect";
 import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { boardFixtures, SIDEBARS, searchFixtures } from "./boards.ts";
-import { playgroundClient, signInAgain } from "./client.ts";
+import { playgroundClient } from "./client.ts";
 import {
 	emptyFixtures,
 	fixtures,
@@ -336,9 +336,8 @@ function Passkey({ workspace }: { readonly workspace: string }) {
 const session: Session = {
 	useSignedIn: () => ({ name: ME.name, signOut: () => {} }),
 	SignIn: () => null,
-	// Signing in again makes Sam's sign-in recent, for the changes the in-memory client refuses
-	// without one, as a deployment's way in would.
-	reauthenticate: () => signInAgain(),
+	// The in-memory client asks for no recent sign-in.
+	reauthenticate: () => {},
 };
 
 const App = createLoopbackApp({

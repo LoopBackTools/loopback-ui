@@ -96,8 +96,8 @@ const own = (audience: Audience = UNSHARED, hook = false) => {
 /** Sam's own ask, shared with no one, as every ask is when it opens. */
 export const OWN = own();
 
-/** Shared with the Design group, its people able to answer it. */
-const DESIGN_ANSWERS: Audience = { workspace: false, groups: ["g-design"], canDecide: true };
+/** Shared with the Design group. */
+const DESIGN_SEES: Audience = { workspace: false, groups: ["g-design"], canDecide: false };
 
 /** When the playground opened, read once: asks of the same minute stand in the same order on every load. */
 const OPENED = Date.now();
@@ -962,7 +962,7 @@ export const fixtures = (): Fixtures => ({
 			project: "billing-api",
 			client: CLIENT,
 			owner: ME.id,
-			...own(DESIGN_ANSWERS),
+			...own(DESIGN_SEES),
 			thread: [],
 			createdAt: ago(14),
 			updatedAt: ago(14),
@@ -1360,7 +1360,7 @@ export const fixtures = (): Fixtures => ({
 		closed("c-2", "Name the dead-letter bucket", "billing-api", 140, {
 			workspace: false,
 			groups: ["g-backend"],
-			canDecide: true,
+			canDecide: false,
 		}),
 		closed("c-3", "Ship the OG card as D?", "marketing-site", 210),
 		closed("c-4", "Split the edge from the core now or after 0.8?", "loopback", 320),
