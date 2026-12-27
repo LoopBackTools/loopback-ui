@@ -42,7 +42,7 @@ import type {
 	Ref,
 	RefObject,
 } from "react";
-import { LOADING } from "../../sight.ts";
+import { LOADING } from "../../marks.ts";
 import { aloud, heard, SILENT } from "../aloud.ts";
 import { editFailed } from "../failed.ts";
 import { read } from "../mermaid.ts";
@@ -461,10 +461,6 @@ const UNMEASURED = { width: 0, height: 0 } as const;
 export interface CanvasControls {
 	/** A step in or out, back to 100%, or to fit. */
 	readonly zoom: (to: Zoom) => void;
-	/** As the first view opens: all of it where that can be read, else its start at the least that can. */
-	readonly open: () => void;
-	/** Moves the drawing by so many pixels of the screen, at the zoom it is. */
-	readonly move: (right: number, down: number) => void;
 	/** ⌘G: the selected boxes become a group named "Group". */
 	readonly group: () => void;
 	/** ⇧⌘G: the selected group is taken away, what it holds kept. */
@@ -1921,21 +1917,6 @@ function Flow({
 				} else {
 					void flow.zoomTo(ZOOM_LEVELS.findLast((level) => level < now - 0.001) ?? now);
 				}
-			},
-			open: () => {
-				const drawnLaid = laidNow.current;
-
-				if (drawnLaid !== undefined) {
-					const { placed, model } = drawnLaid;
-
-					void flow.setViewport(
-						firstView(extentOf(placed), stageNow.current, insetsNow.current, model.direction),
-					);
-				}
-			},
-			move: (right: number, down: number) => {
-				const { x, y, zoom } = flow.getViewport();
-				void flow.setViewport({ x: x + right, y: y + down, zoom });
 			},
 			group: () => {
 				const ids = selected.flatMap((part) => (part.kind === "box" ? [part.id] : []));

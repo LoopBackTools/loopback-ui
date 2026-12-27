@@ -4,7 +4,7 @@ import { BottomSheet } from "../../sheet.tsx";
 import type { Field, Values } from "./edits.ts";
 import { OutlineIcon } from "./outline-icon.tsx";
 import type { Outline } from "./outlines.ts";
-import { LAID_OVER, OURS } from "../../sight.ts";
+import { OURS } from "../../marks.ts";
 
 /**
  * A part's words, to edit (spec §7.3): a box's name, its second line and its lines, a flowchart
@@ -249,7 +249,7 @@ export function PartEditor({ title, phone, low = false, ...form }: EditorProps) 
 	return (
 		<div
 			ref={popover}
-			{...{ [OURS]: "", [LAID_OVER]: "" }}
+			{...{ [OURS]: "" }}
 			role="dialog"
 			aria-label={title}
 			data-canvas-editor=""

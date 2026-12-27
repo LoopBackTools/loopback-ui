@@ -15,7 +15,6 @@ import {
 	SplitButton,
 	answersThis,
 	askTheAgent,
-	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import { hiddenLines } from "../hidden.ts";
@@ -25,7 +24,6 @@ import { useEdits } from "../diagram/working.ts";
 import { dockAside } from "../review/commenting.tsx";
 import type { Fences } from "../review/commenting.tsx";
 import { PLAN_LAYOUT, Switch, SwitchChoice } from "../review/notes.tsx";
-import { HAS_THEM, LEFT_OUT } from "../sight.ts";
 import { Characters, Warning } from "../unseen.tsx";
 import { Commented, takeKeys, useVerdicts } from "./review.tsx";
 import type { ClosedParts, VerdictDockProps } from "./review.tsx";
@@ -142,13 +140,10 @@ const breakable = (path: string): Array<ReactNode> => {
 function PlanFile({
 	name,
 	view,
-	hides,
 	onView,
 }: {
 	readonly name: string | undefined;
 	readonly view: View;
-	/** Whether Rendered leaves lines out, which only Raw shows. */
-	readonly hides: boolean;
 	readonly onView: (view: View) => void;
 }) {
 	const views = (
@@ -156,12 +151,7 @@ function PlanFile({
 			<SwitchChoice on={view === "rendered"} onClick={() => onView("rendered")}>
 				Rendered
 			</SwitchChoice>
-			<SwitchChoice
-				on={view === "raw"}
-				onClick={() => onView("raw")}
-				// A press for yes opens Raw for the lines Rendered left out (`Sight`).
-				mark={hides && view === "rendered" ? HAS_THEM : undefined}
-			>
+			<SwitchChoice on={view === "raw"} onClick={() => onView("raw")}>
 				Raw
 			</SwitchChoice>
 		</Switch>
@@ -258,7 +248,7 @@ function Written({
 						>
 							{run.lines.map((line) => (
 								// A blank line inside a comment keeps a line's height.
-								<div key={line.number} {...{ [LEFT_OUT]: "" }} className={`min-h-6 ${LINE}`}>
+								<div key={line.number} data-hidden="" className={`min-h-6 ${LINE}`}>
 									<Characters words={line.words} />
 								</div>
 							))}
@@ -309,12 +299,9 @@ function PlanDock(props: VerdictDockProps) {
 		busy,
 	);
 
-	const held = useHeld();
-
 	const approveButton = (
 		<SplitButton
-			held={held?.id}
-			yes="Approve"
+			yes
 			tone={changing ? "secondary" : "primary"}
 			label="Approve"
 			icon={<Check size={16} weight="bold" />}
@@ -353,8 +340,6 @@ function PlanDock(props: VerdictDockProps) {
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			held={decide ? held : null}
-			mayWait={decide}
 			{...dockAside({ ...props, count: verdicts.count })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
@@ -461,7 +446,6 @@ export function PlanView({
 				<PlanFile
 					name={file?.type === "markdown" ? file.filename : undefined}
 					view={view}
-					hides={hides}
 					onView={setView}
 				/>
 			}

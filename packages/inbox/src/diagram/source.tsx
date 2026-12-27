@@ -46,7 +46,7 @@ import { isNumber, isString } from "../guards.ts";
 import { STANDS_FOR_ATTRIBUTE } from "../hast.ts";
 import { personTone } from "../people.tsx";
 import { codePoint, markedText, UNSEEN } from "../unseen.tsx";
-import { TOGETHER } from "../sight.ts";
+import { TOGETHER } from "../marks.ts";
 import { parsed } from "./mermaid.ts";
 import type { LinePin } from "./pins.tsx";
 import { partsAt, statementMap, statementsOf } from "./statements.ts";

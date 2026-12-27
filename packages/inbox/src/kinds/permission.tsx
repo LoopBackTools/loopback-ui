@@ -20,7 +20,6 @@ import {
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
-	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, useDraft, useDraftKey } from "../drafts.ts";
@@ -33,7 +32,7 @@ import { CodeLines } from "../review/code.tsx";
 import { replaceDiff } from "../review/lines.ts";
 import { useColouredWhole } from "../review/paint.ts";
 import { languageOfPath } from "../review/syntax.ts";
-import { OURS } from "../sight.ts";
+import { OURS } from "../marks.ts";
 import { useSend } from "../send.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
@@ -534,13 +533,10 @@ function Answering({
 	// Someone who can't answer it asks back with ⌘↵, which takes them to the box until they've written.
 	useSendKey(decide ? (denying ? deny : allow) : sharee?.canAsk === true ? askBack : null, busy);
 
-	const held = useHeld();
-
 	const allowButton = (
 		<DockButton
 			key="allow"
-			held={held?.id}
-			yes="Allow"
+			yes
 			tone={denying ? "secondary" : "primary"}
 			icon={<AllowIcon />}
 			keys={!denying}
@@ -575,8 +571,6 @@ function Answering({
 					<Dock
 						phone={!wide}
 						error={error}
-						held={decide ? held : null}
-						mayWait={decide}
 						{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 						field={
 							<DockField

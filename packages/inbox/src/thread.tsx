@@ -7,7 +7,7 @@ import type { KnownAsk } from "./asks.ts";
 import { Prose } from "./content.tsx";
 import type { BlockHooks } from "./content.tsx";
 import { EditLines } from "./diff-view.tsx";
-import { OURS } from "./sight.ts";
+import { OURS } from "./marks.ts";
 import { Characters } from "./unseen.tsx";
 import { WaitingDot } from "./waiting.tsx";
 import { age, ago, useNow } from "./hooks.ts";

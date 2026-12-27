@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from "react";
 import { personTone } from "../people.tsx";
-import { OURS } from "../sight.ts";
+import { OURS } from "../marks.ts";
 import type { Part } from "./statements.ts";
 
 /**

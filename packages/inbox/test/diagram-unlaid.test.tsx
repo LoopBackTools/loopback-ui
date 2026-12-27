@@ -1,11 +1,10 @@
 import type { Block, ReviewAsk } from "@loopbacktools/client";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
-import { LOADING } from "../src/sight.ts";
+import { LOADING } from "../src/marks.ts";
 import { Host, READER, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
-import { watching } from "./watching.ts";
 
 /** Whether Mermaid's own file loads. */
 const mermaid = vi.hoisted(() => ({ loads: false }));
@@ -24,13 +23,6 @@ vi.mock("mermaid", async (original) => {
 // oxlint-disable-next-line anti-slop/no-module-mocking -- as above, for the `import` loadElk makes
 vi.mock("elkjs/lib/elk.bundled.js", () => {
 	throw new Error(GONE);
-});
-
-// The rule that reports it, which the setup has other tests go without.
-vi.unmock("../src/sight.ts");
-
-beforeEach(() => {
-	watching();
 });
 
 afterEach(() => {

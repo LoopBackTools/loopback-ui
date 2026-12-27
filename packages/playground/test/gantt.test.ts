@@ -274,67 +274,10 @@ it("keeps the chart under the line that says why an edit wasn't made, and the ye
 	// A screen reader still finds what it said.
 	expect(now.words).toContain(words);
 
-	let sent: ReadonlyArray<string> = [];
-
-	for (let presses = 0; presses < 20 && sent.length === 0; presses += 1) {
-		await tab().evaluate(`document.querySelector("[data-yes]").click()`, Schema.Unknown);
-		await pause(1200);
-		sent = await tab().evaluate("window.sent()", Schema.Array(Schema.String));
-	}
-
-	expect(sent).toEqual(["approved"]);
+	await tab().evaluate(`document.querySelector("[data-yes]").click()`, Schema.Unknown);
+	await pause(1200);
+	expect(await tab().evaluate("window.sent()", Schema.Array(Schema.String))).toEqual(["approved"]);
 }, 90_000);
-
-/**
- * Opens a review of `source` and presses its yes once, `after` so many milliseconds from the moment the
- * button is there.
- */
-const pressedEarly = (source: string, after: number) =>
-	tab().evaluate(
-		`new Promise((done) => {
-			const seen = new MutationObserver(() => {
-				const yes = document.querySelector("[data-yes]");
-
-				if (yes === null) {
-					return;
-				}
-
-				seen.disconnect();
-
-				const press = () => {
-					document.querySelector("[data-yes]").click();
-					done(true);
-				};
-
-				${after === 0 ? "press()" : `setTimeout(press, ${after})`};
-			});
-			// Takes the review before it off the page at once, and its button with it.
-			void window.gantt(${JSON.stringify(source)});
-			seen.observe(document.body, { subtree: true, childList: true });
-		})`,
-		Schema.Boolean,
-	);
-
-// What is out of sight is known a frame or two after the button is there, and what is in sight has to
-// stay there for a moment. A press that comes before either doesn't go through.
-it.each([0, 900])(
-	"holds back a yes pressed %i ms after its button is there, with more of the chart to read",
-	async (after) => {
-		onTestFinished(async () => {
-			await sized(1280, 800);
-		});
-
-		await sized(300, 700);
-		const source = ["gantt", "  dateFormat YYYY-MM-DD", "  section Server", ...MANY].join("\n");
-		await pressedEarly(source, after);
-		await pause(2500);
-		expect(await tab().evaluate("window.sent()", Schema.Array(Schema.String))).toEqual([]);
-		expect(
-			await tab().evaluate(`document.querySelector("[data-yes]") !== null`, Schema.Boolean),
-		).toBe(true);
-	},
-	60_000,
-);
 
 it("keeps a sequence diagram as it is drawn while a message's words are edited in it", async () => {
 	const source = "sequenceDiagram\n  Webhooks->>Ledger: retried\n  Ledger-->>Webhooks: noted";

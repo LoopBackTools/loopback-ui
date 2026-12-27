@@ -8,7 +8,6 @@ import type { ReviewDraft } from "../src/review/draft.ts";
 import { askKey } from "../src/asks.ts";
 import { draftKey, forgetDrafts, sweepDrafts } from "../src/drafts.ts";
 import { heldMemories } from "../src/memory.ts";
-import { nothingSeen } from "../src/sight.ts";
 import { Host, stamped } from "./host.tsx";
 
 const person = (id: string): Whoami => ({ space: "acme", actor: { id }, credential: "person" });
@@ -101,16 +100,15 @@ describe("drafts", () => {
 		);
 	});
 
-	it("go with what had been on screen, so none of it counts as seen by the next person", () => {
+	it("go with where each ask was scrolled to, so it opens anew for the next person", () => {
 		open(BO);
 		const [memory, ...others] = heldMemories();
 		expect(others).toEqual([]);
 		memory?.places.set(askKey(shared), { top: 40, turn: "1" });
-		memory?.sights.set(askKey(shared), nothingSeen("1"));
 
 		forgetDrafts("ada");
 
-		expect([memory?.places.size, memory?.sights.size]).toEqual([0, 0]);
+		expect(memory?.places.size).toBe(0);
 	});
 
 	it("in a shape draftKey never writes are let go of by one sweep, and nothing else kept here is", () => {

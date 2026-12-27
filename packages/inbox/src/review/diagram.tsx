@@ -10,7 +10,7 @@ import type { Linear } from "../diagram/readable.ts";
 import { putBack } from "../diagram/spelled.ts";
 import { SourcePanel } from "../diagram/source.tsx";
 import { isElement } from "../guards.ts";
-import { LOADING } from "../sight.ts";
+import { LOADING } from "../marks.ts";
 import { markedText, UNSEEN } from "../unseen.tsx";
 import { CodeLines } from "./code.tsx";
 import { Caption } from "./media.tsx";

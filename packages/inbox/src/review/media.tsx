@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { use } from "react";
 import type { MouseEvent, ReactNode, SyntheticEvent } from "react";
 import { ShownAsk, useClient } from "../context.tsx";
-import { LOADING } from "../sight.ts";
+import { LOADING } from "../marks.ts";
 import { fileAtom } from "../state.ts";
 import { Characters, markedText } from "../unseen.tsx";
 import { pointOf } from "./anchor.ts";

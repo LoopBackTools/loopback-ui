@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { RefObject } from "react";
 import { isTyping } from "./diagram/canvas/keys.ts";
 import { boxesOf } from "./diagram/covered.ts";
-import { caretIn, freeOver, scrolledBy, windowShown } from "./sight.ts";
+import { caretIn, freeOver, scrolledBy, windowShown } from "./in-view.ts";
 
 /** How long the page takes at most to lie as it will after its window has another size, in milliseconds. */
 const SETTLED = 250;

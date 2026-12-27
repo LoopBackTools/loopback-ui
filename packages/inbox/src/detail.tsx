@@ -47,7 +47,8 @@ import { useReplying } from "./replying.ts";
 import { HereContext, useThreadPresence } from "./room/presence.ts";
 import { ThreadRoom } from "./room/provider.tsx";
 import { writableAudience } from "./share.tsx";
-import { LOADING, SightContext, useSight } from "./sight.ts";
+import { LaidOutContext, useFocusLaidOut } from "./laid-out.ts";
+import { LOADING } from "./marks.ts";
 import { SaidContext } from "./send.ts";
 import type { Said } from "./send.ts";
 
@@ -619,22 +620,16 @@ function Leaving({ onLeave }: { readonly onLeave: () => void }) {
  * (`holdAgain`), in a box its caret where it was, so what they go on typing goes on into it. On anything
  * else the turn put it there, and not the person: `FocusTaken` says so until they click or focus
  * something, so a digit typed meanwhile answers nothing. What the agent's turn brought is read out, once.
- *
- * What has been on screen of the ask is followed here too, around every kind of ask there is, for each
- * yes to ask before it goes (`Sight`).
  */
 function KeepsFocus({
 	askAt,
 	turn,
-	theirs,
 	news,
 	children,
 }: {
 	/** The ask's key, which its place is kept by for the page. */
 	readonly askAt: string;
 	readonly turn: string;
-	/** Whether the move is the person's, who may then say yes to it (`useSight`). */
-	readonly theirs: boolean;
 	/** What the turn brought, for a screen reader. */
 	readonly news: string;
 	readonly children: ReactNode;
@@ -765,17 +760,17 @@ function KeepsFocus({
 		};
 	}, []);
 
-	// A press that goes to what hasn't been seen moves the ask from where it was being held.
+	// Bringing the focus back into view moves the ask from where it was being held.
 	const letGo = useCallback(() => {
 		holdRef.current?.stop();
 		holdRef.current = null;
 	}, []);
 
-	const sight = useSight(boxRef, { askAt, turn, theirs }, letGo);
+	const laidOut = useFocusLaidOut(boxRef, letGo);
 
 	return (
 		<FocusTaken value={takenRef}>
-			<SightContext value={sight}>
+			<LaidOutContext value={laidOut}>
 				<div ref={boxRef} className="contents">
 					<Leaving key={turn} onLeave={note} />
 					{children}
@@ -783,7 +778,7 @@ function KeepsFocus({
 				<div aria-live="polite" className="sr-only">
 					{turn === opened ? null : <ReadOut key={turn} words={news} />}
 				</div>
-			</SightContext>
+			</LaidOutContext>
 		</FocusTaken>
 	);
 }
@@ -844,12 +839,7 @@ function ByKind({ ask, onReplied }: { readonly ask: KnownAsk; readonly onReplied
 	const turn = turnOf(ask);
 
 	return (
-		<KeepsFocus
-			askAt={askKey(ask)}
-			turn={turn}
-			theirs={ask.status === "awaiting_human"}
-			news={newsOf(ask)}
-		>
+		<KeepsFocus askAt={askKey(ask)} turn={turn} news={newsOf(ask)}>
 			<ThreadRoom key={askKey(ask)} thread={ask}>
 				<WhoIsHere ask={ask}>
 					<Turn ask={ask} turn={turn} onReplied={onReplied} />
@@ -905,26 +895,14 @@ function WithDiagramMode({
 	const next = useRef<(() => void) | null>(null);
 
 	/**
-	 * Back to the ask. A yes given on the stage goes on there, so the button of its dock that gave it
-	 * hands focus to the same one in the ask's. Left in any other way, as by Esc, focus goes where it
-	 * came from: to Edit on that very diagram, and never to a button that answers.
+	 * Back to the ask: focus goes where it came from, to Edit on that very diagram, and never to a button
+	 * that answers.
 	 */
-	const back = (yes: boolean) => {
-		const pressed = document.activeElement?.closest(".surface-dock button")?.textContent;
+	const back = () => {
 		const at = editableDiagrams(ask).findIndex((diagram) => diagram.number === editing);
 
 		next.current = () => {
-			const buttons = [
-				...document.querySelectorAll<HTMLElement>(
-					yes ? ".surface-dock button" : "[data-opens-stage]",
-				),
-			];
-
-			if (yes) {
-				buttons.find((button) => button.textContent === pressed)?.focus({ preventScroll: true });
-			} else {
-				buttons[at]?.focus();
-			}
+			document.querySelectorAll<HTMLElement>("[data-opens-stage]")[at]?.focus();
 		};
 
 		setEditing(null);

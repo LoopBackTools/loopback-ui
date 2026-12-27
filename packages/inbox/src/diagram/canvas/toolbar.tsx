@@ -7,7 +7,7 @@ import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { NotePins, usePins } from "../pins.tsx";
 import type { Part } from "../statements.ts";
 import type { Rect } from "./layout.ts";
-import { OURS } from "../../sight.ts";
+import { OURS } from "../../marks.ts";
 
 /**
  * The toolbar on a selected part (spec §7.3, d1, d5): on a box, Edit, Duplicate and Delete; on a

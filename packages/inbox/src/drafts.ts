@@ -60,7 +60,6 @@ export const forgetDrafts = (reader?: string): void => {
 		}
 
 		memory.places.clear();
-		memory.sights.clear();
 	}
 
 	forgetWorkings(reader);

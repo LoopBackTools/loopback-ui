@@ -1,4 +1,6 @@
 import { isElement } from "../guards.ts";
+import { DOCK, OURS } from "../marks.ts";
+import { ASIDE } from "../review/anchor.ts";
 
 /**
  * Whether the words of a drawing can be read where they are drawn: none under another part of it, and
@@ -664,3 +666,12 @@ export const coveredIn = (root: Element, beside: string | null = null): Readonly
 
 	return covered;
 };
+
+/** What the inbox puts over a drawing, for good or for a while: a selected part's tools, and where the others are. */
+const OVER_IT = `[${ASIDE}], [${OURS}], [${DOCK}], .surface-dock, [data-phone-bar], [data-note], [role="toolbar"], [data-peer-ring], [data-peer-cursor]`;
+
+/**
+ * Whether a drawing on its stage has a word that can't be read, however it is moved: something of the
+ * drawing lies on it. What the inbox puts over it goes again, so that isn't asked.
+ */
+export const hasCovered = (drawing: Element): boolean => coveredIn(drawing, OVER_IT).size > 0;

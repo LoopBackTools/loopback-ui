@@ -23,7 +23,6 @@ import {
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
-	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import type { Keycaps } from "../dock.tsx";
@@ -37,7 +36,7 @@ import { verdictOf } from "../review/draft.ts";
 import { REVIEW_LAYOUT } from "../review/notes.tsx";
 import type { Layouts } from "../review/notes.tsx";
 import { oversize, sizeWarning, useDraftedReply } from "../review/reply.ts";
-import { OURS, VIEWS } from "../sight.ts";
+import { OURS } from "../marks.ts";
 import { Thread } from "../thread.tsx";
 
 /**
@@ -197,8 +196,6 @@ export const useVerdicts = (
 export function ReviewDock(
 	props: VerdictDockProps & {
 		readonly placeholder?: string;
-		/** Shows a diagram on its stage as its text (`useHeld`). */
-		readonly asText?: () => void;
 	},
 ) {
 	const { draft, mode } = props;
@@ -238,15 +235,10 @@ export function ReviewDock(
 		busy || held,
 	);
 
-	const waits = useHeld(props.asText);
-	// A reply too large to go says that of its moves, and nothing else.
-	const waiting = decide && !held ? waits : null;
-
 	const approveButton = (
 		<DockButton
 			key="approve"
-			held={waiting?.id}
-			yes="Approve"
+			yes
 			tone={changing ? "secondary" : "primary"}
 			icon={<Check size={16} weight="bold" />}
 			keys={capsOf("approve")}
@@ -295,9 +287,6 @@ export function ReviewDock(
 		<Dock
 			phone={mode === "phone"}
 			error={verdicts.error}
-			held={waiting}
-			mayWait={decide && !held}
-			offersText={props.asText !== undefined}
 			{...dockAside({ ...props, count: verdicts.count, edits, warning })}
 			{...(sharee === null ? {} : { aside: answersThis(sharee.owner) })}
 			field={
@@ -500,9 +489,6 @@ export function Commented({
 
 	const blocks = (
 		<div
-			{...(plan === undefined
-				? {}
-				: { [VIEWS]: asWritten === undefined ? "content/rendered" : "content/raw" })}
 			className={`flex flex-col gap-4 text-[17px] ${
 				closed?.snapshot !== undefined
 					? ""

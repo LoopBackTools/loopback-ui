@@ -16,7 +16,6 @@ import {
 	SeeOnlyLine,
 	answersThis,
 	askTheAgent,
-	useHeld,
 	useSendKey,
 } from "../dock.tsx";
 import { keptText, keptYes, useDraft, useDraftKey, usePageDraft } from "../drafts.ts";
@@ -269,8 +268,6 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 		busy,
 	);
 
-	const held = useHeld();
-
 	const warning = looksLikeSecret(comment) ? (
 		// An output is a status: assistive technology says the warning as it appears.
 		<output className="flex items-center gap-2.5 rounded-[10px] border border-(--loopback-caution-edge,#f2b65a40) bg-(--loopback-caution,#f2b65a14) px-3 py-2.5">
@@ -305,8 +302,6 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 					<Dock
 						phone={!wide}
 						error={error}
-						held={decide && !cant ? held : null}
-						mayWait={decide && !cant}
 						aside={
 							sharee !== null ? (
 								answersThis(sharee.owner)
@@ -365,8 +360,7 @@ function Doing({ ask, onReplied }: { readonly ask: ActionAsk; readonly onReplied
 									<>
 										<DockButton
 											tone="primary"
-											held={held?.id}
-											yes="Done"
+											yes
 											icon={<Check size={16} weight="bold" />}
 											keys
 											loading={sending === "done"}

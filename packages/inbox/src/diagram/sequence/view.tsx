@@ -1,7 +1,7 @@
 import { Copy, DotsSixVertical, PencilSimple, Trash } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject, UIEvent } from "react";
-import { LOADING, OURS } from "../../sight.ts";
+import { LOADING, OURS } from "../../marks.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { aloud, heard, SILENT } from "../aloud.ts";
 import type { Aloud } from "../aloud.ts";
@@ -732,8 +732,7 @@ export function Sequence({
 	const strip = layout.boxHeader + layout.header;
 
 	// Headers that long names make higher than usual stay pinned while they leave the rows half the
-	// stage. Higher still, they scroll along: the rows would never all come out from under them, and a
-	// yes that waits for all of the diagram (`sight.ts`) would never go.
+	// stage. Higher still, they scroll along: the rows would never all come out from under them.
 	const pinsHeaders =
 		strip <= BOX_HEADER_HEIGHT + NAMED_HEADER_HEIGHT ||
 		strip * zoom <= (stageHigh - insets.top - insets.bottom) / 2;

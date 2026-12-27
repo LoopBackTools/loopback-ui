@@ -2,7 +2,6 @@ import { ChatCircle, Plus, X } from "@phosphor-icons/react";
 import { Option, Predicate, Schema } from "effect";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, FocusEvent, KeyboardEvent } from "react";
-import { SHOWS } from "../../sight.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { aloud, heard, SILENT } from "../aloud.ts";
 import type { Aloud } from "../aloud.ts";
@@ -616,6 +615,9 @@ type Field = HTMLInputElement | HTMLTextAreaElement;
  */
 const ROOM =
 	"relative grid min-h-8 min-w-0 text-[15px] leading-[22px] after:invisible after:border after:py-1 after:wrap-anywhere after:whitespace-pre-wrap after:content-[attr(data-shows)]";
+
+/** What carries a field's words for the room it takes. */
+const SHOWS = "data-shows";
 
 /** The field over that room. */
 const OVER =

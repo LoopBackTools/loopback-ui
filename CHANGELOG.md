@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+- **Allow, Approve and Done answer with one press, however long the request is.** A press used to go to the part
+  that hadn't been on screen yet, and only one after all of it had been sent the answer. An answer pressed just as
+  something new comes in still isn't sent: the dock says so, and the next press sends it.
+- "Next part", "Back to Approve" and "Show it as text" are gone from the dock with that. A diagram's text is under
+  "Source", in every window.
+- The page's `reportError` no longer hears `TextNotShown`, `TableNotShown`, `PictureNotShown` or `DiagramNotShown`.
+  A diagram that can't be drawn is still told as `DiagramNotDrawn`.
+
 ## [0.14.3] - 2026-12-27
 
 Built on the server line's 0.14.3.

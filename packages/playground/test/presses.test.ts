@@ -160,15 +160,14 @@ const onlyOpen = (...ids: ReadonlyArray<string>) =>
 		Schema.Boolean,
 	);
 
-/** Has everything of the ask on screen for long enough to count as seen, a window at a time. */
+/** Goes down all of the ask, a window at a time, as somebody reads it. */
 const read = () =>
 	tab().evaluate(
 		`(async () => {
 			let page = document.querySelector("article");
 			while (page !== null && !(page.scrollHeight > page.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(page).overflowY))) page = page.parentElement;
 			for (let top = 0; page !== null && top <= page.scrollHeight; top += Math.max(60, page.clientHeight * 0.4)) {
-				const scroll = () => page.scrollTo({ top, behavior: "instant" });
-				(window.scrolling ?? ((go) => go()))(scroll);
+				page.scrollTo({ top, behavior: "instant" });
 				await new Promise((resolve) => setTimeout(resolve, 620));
 			}
 			return true;
@@ -199,27 +198,6 @@ const newVersion = (id: string, text = "Drop the table, and the backups with it.
 			version: ask.version + 1,
 			updatedAt: new Date().toISOString(),
 			prompt: { ...ask.prompt, content: [{ type: "markdown", text: ${JSON.stringify(text)} }] },
-			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
-		})), true)`,
-		Schema.Boolean,
-	);
-
-/** The agent sends another version of the ask `id`, a diagram that takes many presses to go through. */
-const longDrawing = (id: string) =>
-	tab().evaluate(
-		`(loopbackPlayground.change(${JSON.stringify(id)}, (ask) => ({
-			...ask,
-			version: ask.version + 1,
-			updatedAt: new Date().toISOString(),
-			prompt: { ...ask.prompt, content: [{ type: "diagram", syntax: "mermaid", source: ${JSON.stringify(
-				[
-					"flowchart TD",
-					...Array.from(
-						{ length: 60 },
-						(_, at) => `S${at}[Step ${at}] --> S${at + 1}[Step ${at + 1}]`,
-					),
-				].join("\n"),
-			)} }] },
 			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: ask.kind, version: ask.version, prompt: ask.prompt } }],
 		})), true)`,
 		Schema.Boolean,
@@ -263,7 +241,6 @@ describe.each([
 		await read();
 		await tab().evaluate("clock.hold()", Schema.Boolean);
 		await newVersion("x-table");
-		// Long enough for it to count as seen, all of it where the window holds it.
 		await pause(700);
 		await later(620);
 		await press(...(await yesAt()));
@@ -309,7 +286,6 @@ describe.each([
 		// What the dock says doesn't push the yes from under the finger.
 		expect(under).toEqual(Array(6).fill(true));
 
-		// Where the window doesn't hold all of the new version, it has to be read first.
 		await tab().evaluate("clock.go()", Schema.Boolean);
 		await read();
 		await pause(750);
@@ -1171,147 +1147,6 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 	});
 });
 
-describe("where the yes stands, as the dock says what it waits for", () => {
-	const NEW = "Drop the table, and the backups with it.";
-
-	/**
-	 * Notes how far the yes goes, across and down, and the end of the ask over it, in the frame in which those
-	 * words come, and in which they go. It looks at every frame from before the new version is there: some of
-	 * that is out of sight in a low window, or with high letters, and the dock then says so at once. What the
-	 * version before it said, of a table wider than the window, goes with it and isn't counted. Nor is how far
-	 * the test itself scrolls (`scrolling`), which may fall into the same frame.
-	 */
-	const FOLLOWS = `(() => {
-		window.went = [];
-		let was = null;
-		const look = () => {
-			const yes = ${YES};
-			const article = document.querySelector("article");
-			if (yes === undefined || article?.innerText.includes(${JSON.stringify(NEW)}) !== true) return;
-			const says = [...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.trim() !== "");
-			// Not before the dock has said nothing of the new version.
-			if (was === null && says) return;
-			const { left, top } = yes.getBoundingClientRect();
-			const { bottom } = article.getBoundingClientRect();
-			if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
-			was = { says, left, top, bottom };
-		};
-		window.scrolling = (go) => {
-			look();
-			go();
-			look();
-		};
-		const each = () => {
-			look();
-			requestAnimationFrame(each);
-		};
-		each();
-		return true;
-	})()`;
-
-	it.each([
-		// More than the window shows at once: what it shows whole has been seen before the words would come.
-		// The dock grows upwards there, and its height is part of the page's: at the end of the ask the text
-		// goes down as the words go, and the yes stays.
-		["a wide window", 1280, 800, 40, /^come 0 0 -?\d+,go 0 0 -?\d+$/],
-		["200%", 640, 400, 1, /^come 0 0 0,go 0 0 0$/],
-		["400%", 320, 200, 1, /^come 0 0 0,go 0 0 0$/],
-	])(
-		"is the same with those words and without them: %s",
-		{ timeout: 120_000 },
-		async (_, width, height, steps, moves) => {
-			await opened("x-table", width, height);
-			await read();
-			await pause(1200);
-			await tab().evaluate(FOLLOWS, Schema.Boolean);
-			// Something new makes the yes wait afresh.
-			await newVersion("x-table", Array.from({ length: steps }, () => NEW).join("\n\n"));
-			await until(`window.went.length > 0`);
-			await read();
-			await until(`window.went.length === 2`);
-			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toMatch(moves);
-		},
-	);
-
-	/** Presses Enter on the yes of a long drawing, once that has been there for long enough to be no news. */
-	const pressLong = async () => {
-		await longDrawing("d-release");
-		await until(
-			`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
-		);
-		await drawn();
-		await tab().evaluate("clock.hold()", Schema.Boolean);
-		await later(1500);
-		await tab().evaluate("clock.go()", Schema.Boolean);
-		await focusOn(YES);
-		await key("Enter", 13);
-		await until(
-			`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
-		);
-	};
-
-	// The line on the press says it on screen, so the dock's own words are for a screen reader alone, and
-	// what they took of the dock goes: between the field and the yes is the dock's own gap, and no more.
-	it.each([
-		["200%", 640, 400],
-		["400%", 320, 200],
-	])(
-		"has no room for those words over it after a press that didn't go: %s",
-		{ timeout: 120_000 },
-		async (_, width, height) => {
-			await opened("d-release", width, height);
-			await pressLong();
-
-			const { gap, over, words } = await tab().evaluate(
-				`(() => {
-					const dock = document.querySelector(".surface-dock");
-					const field = dock.querySelector("textarea");
-					return {
-						gap: parseFloat(getComputedStyle(dock).rowGap),
-						over: ${YES}.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
-						words: document.getElementById(${YES}.getAttribute("aria-describedby"))?.innerText.trim() ?? "",
-					};
-				})()`,
-				Schema.Struct({ gap: Schema.Number, over: Schema.Number, words: Schema.String }),
-			);
-
-			expect(words).toMatch(/^There's more to /);
-			expect(gap).toBeGreaterThan(0);
-			expect(Math.abs(over - gap)).toBeLessThanOrEqual(1);
-			expect(await heldOf("d-release")).toBe("waits");
-		},
-	);
-
-	it(
-		"is the same as they come with the offer of a long drawing as text: a wide window",
-		{ timeout: 120_000 },
-		async () => {
-			await opened("d-release", 1280, 800);
-			await until(`${YES} !== undefined`);
-			await tab().evaluate(
-				`(() => {
-					window.stood = new Set();
-					const look = () => {
-						const { left, top } = ${YES}.getBoundingClientRect();
-						window.stood.add(Math.round(left) + " " + Math.round(top));
-						requestAnimationFrame(look);
-					};
-					look();
-					return true;
-				})()`,
-				Schema.Boolean,
-			);
-			await pressLong();
-			await until(
-				`[...document.querySelectorAll(".surface-dock p[id] button")].some((each) => each.innerText === "show it as text")`,
-			);
-			await pause(500);
-			expect(await tab().evaluate("window.stood.size", Schema.Number)).toBe(1);
-			expect(await heldOf("d-release")).toBe("waits");
-		},
-	);
-});
-
 /** So many paragraphs of a new version: more than a window holds, or nearly none. */
 const paragraphs = (many: number) =>
 	Array.from(
@@ -1426,9 +1261,9 @@ const pressed = async (at: readonly [number, number], go: () => Promise<void>) =
 };
 
 /**
- * A press on a yes that waits for the rest of the ask, just as something new came: it is held, and the page
- * stays. What the dock said goes, what it says of the press comes, and in a low window it may move to the
- * end of the ask for want of room. The next press comes at the same place, by whoever hasn't looked.
+ * A press on a yes just as something new came: it is held, and the page stays. What the dock says of the
+ * press comes, and in a low window it may move to the end of the ask for want of room. The next press comes
+ * at the same place, by whoever hasn't looked.
  */
 describe.each([
 	["a wide window", 1280, 800, 30],
@@ -1437,59 +1272,49 @@ describe.each([
 	["a small phone", 320, 568, 30],
 	["a phone", 390, 844, 30],
 	["a phone that nearly holds the ask", 390, 844, 7],
-] as const)(
-	"a yes that says what it waits for, as a press on it is held, in %s",
-	(_, width, height, many) => {
-		const waiting = async () => {
-			await opened("x-table", width, height);
-			await read();
-			await tab().evaluate("clock.hold()", Schema.Boolean);
-			await newVersion("x-table", paragraphs(many));
-			await until(
-				`document.getElementById(${YES}.getAttribute("aria-describedby"))?.innerText.trim()`,
-			);
-			await later(400);
-			const [x, middle] = await yesAt();
-			await pause(300);
+] as const)("a yes, as a press on it is held, in %s", (_, width, height, many) => {
+	const ready = async () => {
+		await opened("x-table", width, height);
+		await read();
+		await tab().evaluate("clock.hold()", Schema.Boolean);
+		await newVersion("x-table", paragraphs(many));
+		await until(`document.querySelector("article")?.innerText.includes("Step ${many - 1}:")`);
+		await drawn();
+		await later(400);
+		const [x, middle] = await yesAt();
+		await pause(300);
 
-			// Low on the button, where the move below it is nearest.
-			return [x, middle + 14] as const;
-		};
+		// Low on the button, where the move below it is nearest.
+		return [x, middle + 14] as const;
+	};
 
-		it(
-			"stays under the finger, or under the line that says why",
-			{ timeout: 120_000 },
-			async () => {
-				const at = await waiting();
-				const was = await standing(at);
-				expect(was.under).toBe("the yes");
-				const { stood, says } = await pressed(at, () => press(...at));
-				expect(stood.filter(({ under }) => under !== "the yes" && under !== "the line")).toEqual(
-					[],
-				);
-				expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
-				expect(says).toEqual([HELD, HELD, WAIT]);
-				expect(await heldOf("x-table")).toBe("waits");
-			},
-		);
+	it("stays under the finger, or under the line that says why", { timeout: 120_000 }, async () => {
+		const at = await ready();
+		const was = await standing(at);
+		expect(was.under).toBe("the yes");
+		const { stood, says } = await pressed(at, () => press(...at));
+		expect(stood.filter(({ under }) => under !== "the yes" && under !== "the line")).toEqual([]);
+		expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
+		expect(says).toEqual([HELD, HELD, WAIT]);
+		expect(await heldOf("x-table")).toBe("waits");
+	});
 
-		it("keeps the focus, all of it in sight", { timeout: 120_000 }, async () => {
-			const at = await waiting();
-			await focusOn(YES);
-			const was = await standing(at);
-			const { stood, says } = await pressed(at, () => key("Enter", 13));
-			expect(stood.filter(({ seen }) => !seen)).toEqual([]);
+	it("keeps the focus, all of it in sight", { timeout: 120_000 }, async () => {
+		const at = await ready();
+		await focusOn(YES);
+		const was = await standing(at);
+		const { stood, says } = await pressed(at, () => key("Enter", 13));
+		expect(stood.filter(({ seen }) => !seen)).toEqual([]);
 
-			// In the lowest window that line stands over the page, and the yes comes out from under it.
-			if (height > 200) {
-				expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
-			}
+		// In the lowest window that line stands over the page, and the yes comes out from under it.
+		if (height > 200) {
+			expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
+		}
 
-			expect(says).toEqual([HELD, HELD, WAIT]);
-			expect(await heldOf("x-table")).toBe("waits");
-		});
-	},
-);
+		expect(says).toEqual([HELD, HELD, WAIT]);
+		expect(await heldOf("x-table")).toBe("waits");
+	});
+});
 
 const rests = () =>
 	tab().evaluate(`document.querySelector("[data-rests]") !== null`, Schema.Boolean);
@@ -1582,31 +1407,6 @@ describe("what is read after a press on a yes was held", () => {
 			expect(bottom).toBeLessThanOrEqual(500);
 		},
 	);
-
-	it(
-		"is what the press went to, where it went to the rest of the ask",
-		{ timeout: 120_000 },
-		async () => {
-			await opened("x-table", 640, 400);
-			await read();
-			await newVersion("x-table", paragraphs(30));
-			await until(`document.querySelector("article")?.innerText.includes("Step 29:")`);
-			await drawn();
-			await tab().evaluate("clock.hold()", Schema.Boolean);
-			await later(1500);
-			await tab().evaluate("clock.go()", Schema.Boolean);
-			await yesAt();
-			await focusOn(YES);
-			await key("Enter", 13);
-			await until(
-				`/Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent ?? "")`,
-			);
-			await pause(500);
-			const { top } = await standing([1, 1]);
-			expect(top).toBeGreaterThan(400);
-			expect(await heldOf("x-table")).toBe("waits");
-		},
-	);
 });
 
 /** The agent sends `x-table` again, as an action with these steps. */
@@ -1644,7 +1444,7 @@ describe("an action, as its dock gets higher after Done was held", () => {
 		tab().evaluate(
 			`({
 				rests: document.querySelector("[data-rests]") !== null,
-				stays: document.querySelector("[data-pressed^=stays]") !== null,
+				stays: document.querySelector("[data-pressed]") !== null,
 				step: ${STEP}.getBoundingClientRect().top,
 				done: ${DONE}.getBoundingClientRect().top,
 			})`,

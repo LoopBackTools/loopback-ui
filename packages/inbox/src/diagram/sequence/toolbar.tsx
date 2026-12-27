@@ -4,7 +4,7 @@ import type { Icon } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { markedText } from "../../unseen.tsx";
-import { LAID_OVER, OURS } from "../../sight.ts";
+import { OURS } from "../../marks.ts";
 
 /**
  * A sequence's toolbars and its editor of words in place (spec §7.4, board d2): a part's actions on
@@ -67,7 +67,7 @@ export function Toolbar({
 	return (
 		<div
 			// Kept in view it is pinned, and what is pinned covers nothing by itself (`coveredIn`).
-			{...{ [OURS]: "", [LAID_OVER]: "" }}
+			{...{ [OURS]: "" }}
 			role="toolbar"
 			aria-label={markedText(name)}
 			className={`${place} pointer-events-auto z-[4] flex h-10 shrink-0 items-center gap-0.5 rounded-[10px] border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#26272deb) p-1 shadow-[0_8px_24px_#00000066]`}
@@ -155,7 +155,7 @@ export function Editor({
 
 	return (
 		<div
-			{...{ [OURS]: "", [LAID_OVER]: "" }}
+			{...{ [OURS]: "" }}
 			role="group"
 			aria-label={`Edit ${label.toLowerCase()}`}
 			className="absolute z-[5] flex h-11 items-center gap-1 rounded-[10px] border border-(--loopback-dock-edge,#ffffff1f) bg-(--loopback-dock,#26272deb) p-1.5 shadow-[0_8px_24px_#00000066]"

@@ -27,7 +27,7 @@ import { isJsonObject, isNumber, isString } from "../guards.ts";
 import { COMMENTS, commentsRoomIn, useWide } from "../hooks.ts";
 import type { Json } from "../json.ts";
 import { useMe } from "../people.tsx";
-import { DOCK, OURS } from "../sight.ts";
+import { DOCK, OURS } from "../marks.ts";
 import type { Around } from "../thread.tsx";
 import { ASIDE, blockName, lineOf, linesIn, passageOf, quoteIn, timeLabel } from "./anchor.ts";
 import type { PickedLines } from "./anchor.ts";

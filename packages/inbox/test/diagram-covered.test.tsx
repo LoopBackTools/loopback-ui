@@ -4,16 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AskDetail } from "../src/detail.tsx";
 import { Host, READER, stamped } from "./host.tsx";
 import { common } from "./kinds.ts";
-import { watching } from "./watching.ts";
 
 /*
  * What becomes of a drawing the inbox lays out itself where a word of it can't be read: its source
  * shows. Which words those are is tested in covered.test.ts; jsdom lays nothing out, so here either all
  * of a drawing's words are in one place, or each has a line to itself.
  */
-
-// The rule that reports it, which the setup has other tests go without.
-vi.unmock("../src/sight.ts");
 
 const NOTICE = "This diagram could not be drawn. Here is its source.";
 
@@ -22,7 +18,6 @@ let onEachOther = false;
 let reported: Array<string> = [];
 
 beforeEach(() => {
-	watching();
 	reported = [];
 	vi.stubGlobal("reportError", (error: Error) => reported.push(error.name));
 	const lines = new Map<Node, number>();

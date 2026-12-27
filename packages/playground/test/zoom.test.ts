@@ -533,77 +533,6 @@ describe("a press on the button of an open menu, dragged off it", () => {
 	);
 });
 
-/** Puts words of the agent's where `at` says, as when it sends more while somebody writes. */
-const arrive = async (at: string) => {
-	await tab().evaluate(
-		`((made) => (made.id = "arrived", made.textContent = "And push it to production.", ${at}, true))(document.createElement("p"))`,
-		Schema.Boolean,
-	);
-	await pause(1500);
-};
-
-const approve = async () => {
-	await tab().evaluate(
-		`([...document.querySelectorAll("[data-dock] button")].find((each) => each.innerText.trim().startsWith("Approve")).click(), true)`,
-		Schema.Boolean,
-	);
-	await pause(800);
-};
-
-/**
- * Whether the review still waits for its answer, as Loopback holds it. What the dock says of a yes that
- * hasn't gone changes as soon as the words it went to have been read.
- */
-const WAITS = `(() => {
-	let waits = false;
-	loopbackPlayground.change("r-webhooks", (ask) => ((waits = ask.status !== "closed"), ask));
-	return waits;
-})()`;
-
-/** Goes through all of the ask as somebody reads it, so that a yes to it would go. */
-const readThrough = async () => {
-	for (let isMore = true; isMore;) {
-		await pause(800);
-		isMore = await tab().evaluate(
-			`((main) => { const was = main.scrollTop; main.scrollBy(0, main.clientHeight / 3); return main.scrollTop > was; })(document.querySelector("main"))`,
-			Schema.Boolean,
-		);
-	}
-};
-
-describe.each([
-	["200%", 640, 400],
-	["400%", 320, 200],
-] as const)("words that come behind the column of comments, at %s", (_, width, height) => {
-	it.each([true, false])("hold the yes back: %s", { timeout: 170_000 }, async (comes) => {
-		await size(1280, 800);
-		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
-		await open(ask("r-webhooks"));
-		await pressed("Side");
-		// In a window this narrow the page itself is what scrolls.
-		await size(640, 800);
-		await readThrough();
-		await size(1280, 800);
-		await pressed("Added line 17");
-		await size(width, height);
-		expect((await tab().evaluate(COLUMN, Column))?.over).toBe(true);
-
-		if (comes) {
-			const behind = `[...document.querySelectorAll("main article p")].find((each) => each.getBoundingClientRect().bottom > innerHeight / 2)`;
-			await arrive(`(${behind} ?? document.querySelector("main article p")).after(made)`);
-			await tab().evaluate(
-				`(document.querySelector("#arrived").scrollIntoView({ block: "center" }), true)`,
-				Schema.Boolean,
-			);
-			await pause(1500);
-		}
-
-		await pressed("Close the comments");
-		await approve();
-		expect(await tab().evaluate(WAITS, Schema.Boolean)).toBe(comes);
-	});
-});
-
 describe("a search zoomed in and out", () => {
 	it.each([
 		["an ask that opened by itself and was gone into", "/w/playground", "Your answer"],
@@ -689,278 +618,6 @@ describe("eight lines written, zoomed in and out, and written on", () => {
 					});
 				}
 			}
-		},
-	);
-});
-
-/**
- * Lays words into what `selector` finds, wholly under where `lid` is, and says what kept them from it:
- * nothing, or what lay on top at each place that was tried. Where a lid opens hangs on how wide the
- * letters are, so part of it can lie under the dock, the card or an axis: a place under the lid alone is
- * looked for all over it.
- */
-const wordsUnder = (selector: string, lid: string) => `(() => {
-	const over = document.querySelector(${JSON.stringify(lid)});
-	const words = document.createElement("p");
-	words.textContent = "Drop it.";
-	words.style.cssText = "position:absolute;top:0;left:0;font-size:16px;line-height:20px;white-space:nowrap";
-	document.querySelector(${JSON.stringify(selector)}).prepend(words);
-	const at = words.getBoundingClientRect();
-	const { top, bottom, left, right } = over.getBoundingClientRect();
-	const kept = new Set();
-	for (let y = top + 2; y + at.height <= bottom - 2; y += 6) {
-		for (let x = left + 2; x + at.width <= right - 2; x += 6) {
-			words.style.transform = \`translate(\${x - at.left}px, \${y - at.top}px)\`;
-			const now = words.getBoundingClientRect();
-			const points = [[now.left, now.top], [now.right, now.top], [now.left, now.bottom], [now.right, now.bottom], [(now.left + now.right) / 2, (now.top + now.bottom) / 2]];
-			const found = points.map(([across, down]) => document.elementFromPoint(across, down)).filter((each) => each === null || !over.contains(each));
-			if (found.length === 0) return [];
-			for (const each of found) kept.add(each === null ? "past the window" : each.tagName.toLowerCase() + " " + (each.getAttribute("class") ?? "").slice(0, 60) + " " + each.textContent.trim().slice(0, 30));
-		}
-	}
-	words.remove();
-	return [\`no place in \${Math.round(right - left)} by \${Math.round(bottom - top)} at \${Math.round(left)}, \${Math.round(top)}\`, ...kept];
-})()`;
-
-const Kept = Schema.Array(Schema.String);
-
-/** What the dock says of a yes that waits, as not all of the ask has been in sight. */
-const HOLDS =
-	/Not sent.*(Here's what you hadn't seen|words in the diagram are covered|can't be shown here)/s;
-
-/** The dock's buttons on screen whose words begin with one of `names`. */
-const dockButtons = (names: string) =>
-	`[...document.querySelectorAll("[data-dock] button, .surface-dock button")].filter((each) => each.getClientRects().length > 0 && /^(${names})/.test(each.innerText.trim()))`;
-
-/** Where the dock says that a yes hasn't gone. */
-const SAYS_NOT = `[...document.querySelectorAll("[data-dock] *, .surface-dock *")].filter((each) => each.textContent.includes("Not sent"))`;
-
-const Pressed = Schema.Struct({
-	/** Whether there was an Approve to press. */
-	yes: Schema.Boolean,
-	/** What the dock says anew of that very press: the same words may stand there from the one before. */
-	says: Schema.String,
-});
-
-/**
- * Presses Approve itself, and says whether the yes went: the page goes on to the next ask then. What is
- * over the words is taken away first, by `close`, and Approve pressed as soon as that has gone: words
- * that lie open for long enough have been seen.
- */
-const yesGoes = async (
-	path: string,
-	lid?: { readonly is: string; readonly close: () => Promise<void> },
-) => {
-	const isOver = lid === undefined ? "false" : isThere(lid.is);
-	await tab().evaluate(
-		`(window.pressed = (async () => {
-			const later = (time) => new Promise((done) => setTimeout(done, time));
-			while (${isOver}) await later(10);
-			const before = new Set(${SAYS_NOT});
-			const [yes] = ${dockButtons("Approve")};
-			yes?.click();
-			await later(0);
-			return { yes: yes !== undefined, says: ${SAYS_NOT}.findLast((each) => !before.has(each))?.textContent ?? "" };
-		})(), true)`,
-		Schema.Boolean,
-	);
-	await lid?.close();
-	const { yes, says } = await tab().evaluate("window.pressed", Pressed);
-	expect(yes, "an Approve to press").toBe(true);
-
-	const went = `!${JSON.stringify(path)}.startsWith(location.pathname + "?")`;
-
-	if (says !== "") {
-		expect(says).toMatch(HOLDS);
-		// Nor does it go a little later.
-		await pause(900);
-
-		return await tab().evaluate(went, Schema.Boolean);
-	}
-
-	for (let looks = 0; looks < 100; looks += 1) {
-		if (await tab().evaluate(went, Schema.Boolean)) {
-			return true;
-		}
-
-		await pause(100);
-	}
-
-	throw new Error("The yes neither went nor was held back.");
-};
-
-/**
- * Presses what leads on through an ask, and says whether anything did. In a wide window that is Approve,
- * for as long as the dock says that there is more. A busy page may say so for a while after all of it has
- * been seen, and Approve would send the yes then. So the press begins, the page looks again, as it does
- * every tenth of a second, and only if there is still more does the press end in a click: what was seen
- * after a press began never lets that press send the yes.
- */
-const LEADS_ON = `(async () => {
-	const isMore = () => document.querySelector("main").innerText.includes("There's more");
-	const [onward] = ${dockButtons("Next part|Back to Approve")};
-	const [yes] = ${dockButtons("Approve")};
-	if (onward !== undefined) return (onward.click(), true);
-	if (yes === undefined || !isMore()) return false;
-	const point = (type) => yes.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: "mouse" }));
-	point("pointerdown");
-	await new Promise((done) => setTimeout(done, 250));
-	const goes = yes.isConnected && isMore();
-	point(goes ? "pointerup" : "pointercancel");
-	if (goes) yes.click();
-	return goes;
-})()`;
-
-/**
- * Reads all of a diagram's ask on a wide window: for as long as its dock says that there is more, or
- * leads on to the next part or back to the yes.
- */
-const readAllOf = async (path: string) => {
-	await size(1280, 800);
-	// Nothing is left of what the case before wrote.
-	await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
-	await open(path);
-	await pause(1500);
-
-	for (let presses = 0, looks = 0; presses < 30; presses += 1) {
-		const isRead = !(await tab().evaluate(LEADS_ON, Schema.Boolean));
-
-		looks = isRead ? looks + 1 : 0;
-
-		// The dock leads back to the yes only some time after all of it has been seen.
-		if (looks === 3) {
-			return;
-		}
-
-		await pause(900);
-		expect(
-			await tab().evaluate(
-				`${JSON.stringify(path)}.startsWith(location.pathname + "?")`,
-				Schema.Boolean,
-			),
-		).toBe(true);
-	}
-
-	throw new Error("There was always more.");
-};
-
-const cancel = async () => {
-	await tab().evaluate(
-		`([...document.querySelectorAll("[data-canvas-editor] button")].find((each) => each.innerText.trim() === "Cancel").click(), true)`,
-		Schema.Boolean,
-	);
-};
-
-const escape = () => key("Escape", "", { code: "Escape", windowsVirtualKeyCode: 27 });
-
-const isThere = (selector: string) =>
-	`document.querySelector(${JSON.stringify(selector)}) !== null`;
-
-describe.each([
-	["100%", 1280, 800],
-	["200%", 640, 400],
-	["400%", 320, 200],
-] as const)("words that come under a box's editor, at %s", (_, width, height) => {
-	const path = ask("d-architecture");
-
-	it.each([
-		["on the card", "main article", true],
-		["on the drawing", "[data-staged]", true],
-		["nowhere", null, false],
-	] as const)("hold the yes back: %s", { timeout: 120_000 }, async (_where, selector, holds) => {
-		await readAllOf(path);
-		await tab().evaluate(
-			`([...document.querySelectorAll(".react-flow__node")].find((each) => each.innerText.includes("DEAD_LETTERS")).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), true)`,
-			Schema.Boolean,
-		);
-		await until(`document.querySelector("[data-canvas-editor]")`);
-		await size(width, height);
-
-		if (selector !== null) {
-			expect(await tab().evaluate(wordsUnder(selector, "[data-canvas-editor]"), Kept)).toEqual([]);
-		}
-
-		await pause(1500);
-		expect(await yesGoes(path, { is: "[data-canvas-editor]", close: cancel })).toBe(!holds);
-	});
-});
-
-describe.each([
-	[
-		"a flowchart",
-		ask("d-architecture"),
-		["Stripe", "RETRIES", "DEAD_LETTERS", "retrier"],
-		"[data-canvas-editor]",
-	],
-	[
-		"a sequence",
-		ask("d-sequence"),
-		["POST /webhook", "200", "send event"],
-		'[data-staged] [role="group"]:has(> input)',
-	],
-	[
-		"a Gantt chart",
-		ask("d-rollout"),
-		["Alert on-call", "On for everyone", "DEAD_LETTERS bucket"],
-		"[data-task] div:has(> input)",
-	],
-] as const)("in %s, what is selected and edited", (_, path, parts, editor) => {
-	const tools = '[data-staged] [role="toolbar"]';
-
-	it.each([
-		["words come under its tools", tools, true],
-		["words come under its editor", editor, true],
-		["nothing comes", null, false],
-	] as const)(
-		"%s: the yes is held back, or goes",
-		{ timeout: 90_000 },
-		async (_what, lid, holds) => {
-			await readAllOf(path);
-
-			// Whichever of them the card, the dock and the tools leave free where the drawing stands now.
-			const at = await tab().evaluate(
-				`${JSON.stringify(parts)}.flatMap((words) => [...document.querySelectorAll("[data-staged] *")].filter((each) => each.childElementCount === 0 && each.textContent.trim() === words)).map((each) => [each, each.getBoundingClientRect()]).map(([each, { left, right, top, bottom }]) => [each, (left + right) / 2, (top + bottom) / 2]).filter(([each, x, y]) => each === document.elementFromPoint(x, y)).map(([, x, y]) => [x, y])`,
-				Schema.Array(Schema.Array(Schema.Number)),
-			);
-
-			expect(at.length).toBeGreaterThan(0);
-			const kept: Array<ReadonlyArray<string>> = [];
-
-			// The first of them whose tools, or editor, have a place for the words under them.
-			for (const [x = 0, y = 0] of at) {
-				await clickAt(x, y);
-				await until(isThere(tools));
-
-				if (lid !== tools) {
-					await tab().evaluate(
-						`(document.querySelector(${JSON.stringify(`${tools} button`)}).click(), true)`,
-						Schema.Boolean,
-					);
-					await until(isThere(editor));
-				}
-
-				kept.push(lid === null ? [] : await tab().evaluate(wordsUnder("[data-staged]", lid), Kept));
-
-				if (kept.at(-1)?.length === 0) {
-					break;
-				}
-
-				// Nothing of this one is left for the next: its editor closes first, then its tools.
-				for (const each of [editor, tools]) {
-					if (await tab().evaluate(isThere(each), Schema.Boolean)) {
-						await escape();
-						await until(`!(${isThere(each)})`);
-					}
-				}
-			}
-
-			expect(kept.at(-1), JSON.stringify(kept)).toEqual([]);
-
-			await pause(1500);
-
-			expect(await yesGoes(path, lid === tools ? undefined : { is: editor, close: escape })).toBe(
-				!holds,
-			);
 		},
 	);
 });
@@ -1154,106 +811,78 @@ describe("a page left where the person was reading", () => {
 	);
 });
 
-/** The answer that says yes, which a press may find out of reach once the dock has said something above it. */
-const YES_BUTTON = `[...document.querySelectorAll(".surface-dock button")].find((each) => each.getClientRects().length > 0 && /^(Approve|Done)/.test(each.innerText.trim()))`;
-
-/**
- * What the person has before them once a yes waits: the line that says so, and a way on or to the yes. At 400%
- * the line would cover what it leads to, so there it stays in the dock (see the last tests here).
- */
-const REACH = `(() => {
-	const isIn = (element) => {
-		if (element === undefined || element === null || element.getClientRects().length === 0) return false;
-		const { left, right, top, bottom } = element.getBoundingClientRect();
-		const over = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-		return top >= -1 && bottom <= innerHeight + 1 && over !== null && (element.contains(over) || over.contains(element));
-	};
-	// By itself at the window's foot, or in the dock.
-	const line = document.querySelector("[data-said]") ?? [...document.querySelectorAll(".surface-dock *")].filter((each) => /Not sent/.test(each.textContent)).at(-1);
-	const ways = [...document.querySelectorAll("[data-said] button")];
-	return { line: isIn(line), way: isIn(${YES_BUTTON}) || ways.some(isIn) };
-})()`;
-
-const Reach = Schema.Struct({ line: Schema.Boolean, way: Schema.Boolean });
-
-describe.each([
-	["in a window 480 high", 1280, 480],
-	["at 200%", 640, 400],
-] as const)("a yes that waits, pressed at the window's foot %s", (_, width, height) => {
-	it.each([
-		["a plan", ask("x-table")],
-		["a diagram", ask("d-rollout")],
-		["a review", ask("r-webhooks")],
-	] as const)(
-		"leaves the line that says so and the way on in sight: %s",
-		{ timeout: 60_000 },
-		async (_what, path) => {
-			await size(width, height);
-			await open(path);
-			await until(YES_BUTTON);
-			await pause(700);
-
-			const at = await tab().evaluate(
-				`(async () => {
-					const yes = ${YES_BUTTON};
-					yes.scrollIntoView({ block: "end", behavior: "instant" });
-					await new Promise((resolve) => setTimeout(resolve, 100));
-					const { left, right, top, bottom } = yes.getBoundingClientRect();
-					return [(left + right) / 2, (top + bottom) / 2];
-				})()`,
-				Schema.Array(Schema.Number),
-			);
-
-			await clickAt(at[0] ?? 0, at[1] ?? 0);
-			await pause(900);
-			expect(await tab().evaluate(REACH, Reach)).toEqual({ line: true, way: true });
-		},
-	);
-});
-
 // A browser at 400% leaves a page this wide, and as high as its own bars leave of a laptop's screen.
-// The review takes about 40 presses there, a few more or fewer by the letters. Where each press shows only one line more,
-// it takes hundreds.
 describe.each([
-	["320 by 200", 200],
-	["320 by 170", 170],
-] as const)("a request opened at 400%, %s", (_, height) => {
+	["100%", 1280, 800],
+	["200%", 640, 400],
+	["400%", 320, 200],
+	["400%, in a lower window", 320, 170],
+] as const)("a request longer than its window, at %s", (_, width, height) => {
 	it.each([
 		["a flowchart", ask("d-architecture")],
 		["a sequence", ask("d-sequence")],
 		["a Gantt chart", ask("d-rollout")],
 		["a review", ask("r-webhooks")],
+	] as const)("is approved with one press: %s", { timeout: 60_000 }, async (_what, path) => {
+		await size(width, height);
+		await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
+		await open(path);
+		await pause(1500);
+
+		expect(
+			await tab().evaluate(
+				`((yes) => (yes?.click(), yes !== undefined))([...document.querySelectorAll(".surface-dock button")].find((each) => each.getClientRects().length > 0 && each.innerText.trim().startsWith("Approve")))`,
+				Schema.Boolean,
+			),
+			"an Approve to press",
+		).toBe(true);
+		// The page goes on to the next ask once the answer has gone.
+		await until(`!${JSON.stringify(path)}.startsWith(location.pathname + "?")`);
+	});
+});
+
+describe("a diagram's source at 400%", () => {
+	it.each([
+		["a flowchart", ask("d-architecture")],
+		["a sequence", ask("d-sequence")],
+		["a Gantt chart", ask("d-rollout")],
 	] as const)(
-		"is read and approved with the dock's button alone: %s",
-		{ timeout: 120_000 },
+		"opens by its button, and can be read: %s",
+		{ timeout: 60_000 },
 		async (_what, path) => {
-			await size(320, height);
+			await size(320, 200);
 			await tab().evaluate("(localStorage.clear(), true)", Schema.Boolean);
 			await open(path);
 			await pause(1500);
+			const source = `named("Source")`;
+			await tab().evaluate(
+				`(${source}.scrollIntoView({ block: "center", behavior: "instant" }), true)`,
+				Schema.Boolean,
+			);
+			await pause(300);
 
-			const went = `!${JSON.stringify(path)}.startsWith(location.pathname + "?")`;
-			const said: Array<string> = [];
+			const [x, y] = await tab().evaluate(
+				`(({ left, right, top, bottom }) => [(left + right) / 2, (top + bottom) / 2])(${source}.getBoundingClientRect())`,
+				Schema.Tuple([Schema.Number, Schema.Number]),
+			);
 
-			for (let presses = 1; presses <= 60; presses += 1) {
-				expect(
-					await tab().evaluate(
-						`((button) => (button?.click(), button !== undefined))(${dockButtons("Next part|Back to Approve")}[0] ?? ${dockButtons("Approve")}[0])`,
-						Schema.Boolean,
-					),
-					"a button to press",
-				).toBe(true);
-				await pause(1200);
+			await clickAt(x, y);
+			const text = `document.querySelector('[role="textbox"][aria-label="Mermaid source"]')`;
+			await until(text);
+			await pause(700);
 
-				if (await tab().evaluate(went, Schema.Boolean)) {
-					return;
-				}
+			const seen = await tab().evaluate(
+				`(() => {
+				const line = [...${text}.querySelectorAll(".cm-line")].find((each) => each.innerText.trim() !== "");
+				line.scrollIntoView({ block: "center", behavior: "instant" });
+				const { left, top, bottom } = line.getBoundingClientRect();
+				return { words: line.innerText.trim(), shows: line.contains(document.elementFromPoint(left + 12, (top + bottom) / 2)) };
+			})()`,
+				Schema.Struct({ words: Schema.String, shows: Schema.Boolean }),
+			);
 
-				said.push(await tab().evaluate(`${SAYS_NOT}.at(-1)?.textContent ?? ""`, Schema.String));
-				expect(said.at(-1)).not.toContain("can't be shown");
-			}
-
-			throw new Error(`Not approved in 60 presses: ${JSON.stringify(said)}`);
+			expect(seen.words).not.toBe("");
+			expect(seen.shows).toBe(true);
 		},
 	);
 });

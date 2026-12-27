@@ -1,10 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DOCK, SightContext, TOGETHER, useLaidOut, useSight } from "../src/sight.ts";
-import type { Sight } from "../src/sight.ts";
-import { watching } from "./watching.ts";
+import { LaidOutContext, useFocusLaidOut, useLaidOut } from "../src/laid-out.ts";
+import { DOCK, TOGETHER } from "../src/marks.ts";
 
 /*
  * What has the focus as an ask goes over to another layout, as where a phone's keyboard comes up and the
@@ -13,17 +12,12 @@ import { watching } from "./watching.ts";
  * page or rests after the ask. `data-at` says how far down the ask something is, and how high.
  */
 
-// The real rule, which the setup has every other test go without.
-vi.unmock("../src/sight.ts");
-
 /** How high the window is: a phone's keyboard and its address bar take of it as they come. */
 let windowHigh = 400;
 const BAR = 44;
 const ASK = 1000;
 const DOCK_HIGH = 150;
 
-let sight: Sight;
-let browser: ReturnType<typeof watching>;
 let left: ReturnType<typeof vi.fn<() => void>>;
 
 interface Layout {
@@ -31,30 +25,20 @@ interface Layout {
 	readonly drawnFor?: number;
 	readonly rests?: boolean;
 	readonly wide?: boolean;
-	readonly theirs?: boolean;
 }
 
-function Laid({
-	rests,
-	wide,
-	drawnFor,
-	children,
-}: Required<Omit<Layout, "theirs">> & { children: ReactNode }) {
+function Laid({ rests, wide, drawnFor, children }: Required<Layout> & { children: ReactNode }) {
 	useLaidOut(`${rests} ${wide} ${drawnFor}`);
 
 	return children;
 }
 
-function Page({ rests = false, wide = false, theirs = true, drawnFor = windowHigh }: Layout) {
+function Page({ rests = false, wide = false, drawnFor = windowHigh }: Layout) {
 	const box = useRef<HTMLDivElement>(null);
-	const followed = useSight(box, { askAt: "k", turn: "1", theirs }, left);
-
-	useLayoutEffect(() => {
-		sight = followed;
-	}, [followed]);
+	const laidOut = useFocusLaidOut(box, left);
 
 	return (
-		<SightContext value={followed}>
+		<LaidOutContext value={laidOut}>
 			<button type="button">Elsewhere</button>
 			<div ref={box}>
 				<main style={{ overflowY: "auto" }}>
@@ -86,7 +70,7 @@ function Page({ rests = false, wide = false, theirs = true, drawnFor = windowHig
 					</Laid>
 				</main>
 			</div>
-		</SightContext>
+		</LaidOutContext>
 	);
 }
 
@@ -117,18 +101,6 @@ const placed = (element: Element): DOMRect => {
 	return at === null
 		? new DOMRect(0, 0, 360, windowHigh)
 		: new DOMRect(0, top - page.scrollTop, 360, high);
-};
-
-const wait = async (ms: number) => {
-	for (let gone = 0; gone < ms; gone += 100) {
-		browser.tell((element) => {
-			const { top, bottom } = placed(element);
-
-			return bottom > 0 && top < windowHigh;
-		});
-
-		await act(async () => vi.advanceTimersByTimeAsync(100));
-	}
 };
 
 /** Draws the ask with the page `from` down it, and gives how to draw it in another layout. */
@@ -173,13 +145,11 @@ const field = () => screen.getByRole("textbox", { name: "Reply" });
 beforeEach(() => {
 	windowHigh = 400;
 	left = vi.fn<() => void>();
-	browser = watching();
 	vi.useFakeTimers({
 		toFake: ["performance", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
 	});
 	vi.stubGlobal("innerWidth", 360);
 	vi.stubGlobal("innerHeight", windowHigh);
-	vi.stubGlobal("reportError", vi.fn<(error: Error) => void>());
 	vi.spyOn(document.documentElement, "scrollTop", "set").mockImplementation(() => {});
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function at(
 		this: Element,
@@ -267,13 +237,6 @@ describe("what has the focus, as the page goes over to another layout", () => {
 		expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
 	});
 
-	it("comes into view where the move isn't theirs too", () => {
-		const draw = open({ theirs: false }, 0);
-		focus(field());
-		draw({ theirs: false, rests: true });
-		expect(main().scrollTop).toBe(ASK + DOCK_HIGH - windowHigh);
-	});
-
 	it.each([
 		["with all of its panel where there's room", 200, 950 - 300],
 		["alone where the panel is taller than that", 600, 920 - 300],
@@ -347,50 +310,5 @@ describe("what the person scrolled away from themselves", () => {
 		fireEvent.scroll(main());
 		draw({ rests: true });
 		expect(placed(field()).bottom).toBeLessThanOrEqual(150);
-	});
-});
-
-describe("what has been seen, as the page goes over to another layout", () => {
-	it("holds back a yes to what the page only went past", async () => {
-		const draw = open({}, 0);
-		await wait(700);
-		focus(field());
-		draw({ rests: true });
-		await wait(700);
-		fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-		expect(sight.ask(() => {})).toBe("shown");
-		// To what hadn't been on screen, right under the dock at first.
-		expect(main().scrollTop).toBeLessThan(ASK + DOCK_HIGH - windowHigh);
-	});
-
-	it("leaves the page where a press for yes has just taken it", async () => {
-		const draw = open({}, 0);
-		await wait(700);
-		const approve = screen.getByRole("button", { name: "Approve" });
-		focus(approve);
-		fireEvent.click(approve);
-		expect(sight.ask(() => {})).toBe("shown");
-		const went = main().scrollTop;
-		draw({ rests: true });
-		await wait(700);
-		expect(main().scrollTop).toBe(went);
-		expect(sight.isMoved()).toBe(false);
-	});
-
-	it("isn't the person's scroll, after a press for yes", async () => {
-		const draw = open({}, 0);
-		await wait(700);
-		fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-		expect(sight.ask(() => {})).toBe("shown");
-		// Then they go into the field, and the keyboard comes up.
-		fireEvent.click(field());
-		focus(field());
-		draw({ rests: true });
-		fireEvent.scroll(main());
-		expect(main().scrollTop).toBe(ASK + DOCK_HIGH - windowHigh);
-		expect(sight.isMoved()).toBe(false);
-		main().scrollTop -= 100;
-		fireEvent.scroll(main());
-		expect(sight.isMoved()).toBe(true);
 	});
 });

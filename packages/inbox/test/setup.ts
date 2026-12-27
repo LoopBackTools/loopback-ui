@@ -1,6 +1,5 @@
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, vi } from "vitest";
-import type { Sight, ToCome } from "../src/sight.ts";
 
 // Every test file's clock starts at noon, and runs on in real time from there. Fixtures stamp their
 // times as their module loads ("a minute ago"), and the inbox says a time of today as "at 14:05" and
@@ -22,39 +21,6 @@ const pinClock = () => {
 pinClock();
 
 beforeEach(pinClock);
-
-// Nor has jsdom a screen, so nothing of an ask is ever on it, and no yes would go: here all of it has
-// been seen from the first. The rule itself is tested in sight.test.tsx and sight-box.test.ts, which
-// take the real one back and lay an ask out by hand.
-// oxlint-disable-next-line anti-slop/no-module-mocking -- a seam in the inbox to hand it another rule would be a way around the rule
-vi.mock("../src/sight.ts", async (original) => {
-	const { createContext } = await import("react");
-	const real = await original<{ readonly NOTHING_TO_COME: ToCome }>();
-
-	const seen: Sight = {
-		ask: () => "yes",
-		next: () => "held",
-		back: () => true,
-		onStage: () => {},
-		undrawn: () => {},
-		onSaid: () => {},
-		isMoved: () => null,
-		waits: () => null,
-		outOfSight: () => false,
-		toCome: () => real.NOTHING_TO_COME,
-		follow: () => () => {},
-		forget: () => {},
-		onLaidOut: () => {},
-	};
-
-	return {
-		...real,
-		SightContext: createContext(seen),
-		useSight: () => seen,
-		// It reads the module's own context, not the one above, and would say after a second that a yes waits.
-		useWaits: () => null,
-	};
-});
 
 // jsdom lays nothing out, so nothing is at a point of it. A test that drives a real browser runs in
 // Node, with no document of its own.
@@ -97,5 +63,13 @@ if ("Element" in globalThis && !("scrollIntoView" in Element.prototype)) {
 		configurable: true,
 		value: () => {},
 		writable: true,
+	});
+}
+
+// Nor says it where a caret is, which an editor that has the focus is asked as the page is laid out anew.
+if ("Range" in globalThis && !("getBoundingClientRect" in Range.prototype)) {
+	Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+		configurable: true,
+		value: () => new DOMRect(0, 0, 0, 0),
 	});
 }

@@ -3,7 +3,6 @@ import type { EditorState } from "@codemirror/state";
 import type { DiagramBlock } from "@loopbacktools/client";
 import { ArrowLeft, CaretDown, CaretUp } from "@phosphor-icons/react";
 import {
-	use,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -50,7 +49,6 @@ import {
 } from "../diagram/presence.tsx";
 import type { StageActs } from "../diagram/presence.tsx";
 import { DiagramRail, TOOLS, ZOOM_LEVELS } from "../diagram/rail.tsx";
-import { READABLE } from "../diagram/readable.ts";
 import { NOBODY, useDiagramRoom, useSeen, whoOf } from "../diagram/room.ts";
 import type { DiagramRoom, Seen } from "../diagram/room.ts";
 import { Sequence } from "../diagram/sequence/view.tsx";
@@ -77,24 +75,15 @@ import { CommentingLayer, useCommenting } from "../review/commenting.tsx";
 import type { DiagramPin } from "../review/commenting.tsx";
 import { drawOnce, legible, mountSvg, Undrawn } from "../review/diagram.tsx";
 import type { NoDrawing } from "../review/diagram.tsx";
+import { leavesNoRoom, scrollersOver } from "../in-view.ts";
+import { useLaidOut } from "../laid-out.ts";
+import { LOADING, OURS, STAGED } from "../marks.ts";
+import { hasCovered } from "../diagram/covered.ts";
 import { DIAGRAM_LAYOUT } from "../review/notes.tsx";
 import { shownOn } from "../review/place.ts";
 import { MovesPlace } from "../moves-place.tsx";
 import { SharedWith } from "../share.tsx";
 import { PhoneBar } from "../sheet.tsx";
-import {
-	FOLD,
-	FOLDS,
-	hasCovered,
-	leavesNoRoom,
-	LOADING,
-	OURS,
-	scrollersOver,
-	SightContext,
-	STAGED,
-	useLaidOut,
-	useStage,
-} from "../sight.ts";
 import { Thread } from "../thread.tsx";
 import { useWaitingDock } from "../waiting-dock.tsx";
 import { ReviewDock } from "./review.tsx";
@@ -233,12 +222,6 @@ const useWorkingState = (working: WorkingDocument | undefined): EditorState | un
 /** The room an open source panel takes beside the rail: 360, and 12 between it and the rail. */
 const SOURCE_ROOM = 360 + 12;
 
-/** How far a Fit has come that a yes asked for (`Stage`), and who is told once it is drawn. */
-interface Fitting {
-	readonly step: "room" | "zoom" | "drawn";
-	readonly there: () => void;
-}
-
 /** The least Fit zooms a drawing to: the rail's lowest level. */
 const LEAST = ZOOM_LEVELS[0];
 
@@ -247,41 +230,32 @@ const UNMEASURED = { width: 0, height: 0 } as const;
 /**
  * The size of the element its ref is on, as laid out, kept as it changes: 0 while it isn't drawn,
  * and until it is laid out, as in jsdom. Whichever element the ref is on now is the one measured: a
- * dock that comes and goes, or a card drawn for a phone after a wide screen. `measure` measures it
- * now, for who can't wait until the browser tells of its new size.
+ * dock that comes and goes, or a card drawn for a phone after a wide screen.
  */
 const useSize = () => {
 	const [size, setSize] = useState<{ readonly width: number; readonly height: number }>(UNMEASURED);
-	const measured = useRef<HTMLElement | null>(null);
 
-	const measure = useCallback(() => {
-		if (measured.current !== null) {
-			const { offsetWidth: width, offsetHeight: height } = measured.current;
-			setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+	const ref = useCallback((element: HTMLElement | null) => {
+		if (element === null) {
+			return undefined;
 		}
+
+		const measure = () => {
+			const { offsetWidth: width, offsetHeight: height } = element;
+			setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+		};
+
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+
+		return () => {
+			observer.disconnect();
+			setSize(UNMEASURED);
+		};
 	}, []);
 
-	const ref = useCallback(
-		(element: HTMLElement | null) => {
-			if (element === null) {
-				return undefined;
-			}
-
-			measured.current = element;
-			measure();
-			const observer = new ResizeObserver(measure);
-			observer.observe(element);
-
-			return () => {
-				observer.disconnect();
-				measured.current = null;
-				setSize(UNMEASURED);
-			};
-		},
-		[measure],
-	);
-
-	return [ref, size, measure] as const;
+	return [ref, size] as const;
 };
 
 const nameOf = (button: Element): string =>
@@ -371,6 +345,16 @@ const usePage = () => {
 const SETTLES = 1000;
 
 /**
+ * Reports that the inbox couldn't lay out a diagram it draws itself, whose source shows instead, as the
+ * page's other errors are: a fault of the inbox's own, by its name alone.
+ */
+const reportNotDrawn = () => {
+	const error = new Error("A diagram couldn't be laid out: its source shows.");
+	error.name = "DiagramNotDrawn";
+	reportError(error);
+};
+
+/**
  * Tells `onCovered` where a word of what is drawn in `stage` can't be read, as another part of the
  * drawing lies on it (`hasCovered`): asked as it comes and until it has settled, of the drawing of
  * `source`, and not at all where that is undefined.
@@ -434,7 +418,6 @@ function Drawing({
 	zoom,
 	faded,
 	unlaid = false,
-	asText,
 	onDrawn,
 }: {
 	readonly source: string;
@@ -444,8 +427,6 @@ function Drawing({
 	readonly faded: boolean;
 	/** Whether its family's own view couldn't lay it out: its lines show, and nothing is drawn. */
 	readonly unlaid?: boolean;
-	/** What stands over its lines where the person has them in place of the drawing. */
-	readonly asText?: ReactNode;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
 }) {
 	const [last, setLast] = useState<{ readonly of: string; readonly svg: SVGSVGElement } | null>(
@@ -521,7 +502,7 @@ function Drawing({
 			<div {...{ [LOADING]: "" }} />
 		) : (
 			<div data-lines="" className="flex w-[min(640px,100%)] min-w-0 flex-col gap-2.5">
-				{asText ?? <Undrawn why={why} />}
+				<Undrawn why={why} />
 				<CodeLines code={source} />
 			</div>
 		);
@@ -552,7 +533,6 @@ function Stage({
 	zoom,
 	faded,
 	unlaid,
-	asText,
 	insets,
 	stage,
 	onDrawn,
@@ -565,8 +545,6 @@ function Stage({
 	readonly zoom: number;
 	readonly faded: boolean;
 	readonly unlaid: boolean;
-	/** What stands over its lines where the person has them in place of the drawing (`AsText`). */
-	readonly asText: ReactNode | undefined;
 	readonly insets: Insets;
 	readonly stage: RefObject<HTMLDivElement | null>;
 	readonly onDrawn: (size: { readonly width: number; readonly height: number }) => void;
@@ -610,10 +588,6 @@ function Stage({
 	return (
 		<div
 			ref={stage}
-			// The keys scroll what has the focus, and nothing in the lines takes it.
-			{...(asText === undefined
-				? {}
-				: { role: "region", "aria-label": "The diagram as text", tabIndex: 0 })}
 			onPointerDown={down}
 			onPointerMove={move}
 			onPointerUp={up}
@@ -638,29 +612,9 @@ function Stage({
 					zoom={zoom}
 					faded={faded}
 					unlaid={unlaid}
-					asText={asText}
 					onDrawn={onDrawn}
 				/>
 			</div>
-		</div>
-	);
-}
-
-/** What stands over a diagram's lines where the person has them in place of its drawing, and the way back. */
-function AsText({ onDrawing }: { readonly onDrawing: () => void }) {
-	return (
-		<div
-			{...{ [OURS]: "" }}
-			className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-[5px] text-[15px] leading-[22px] text-kumo-subtle"
-		>
-			<p>This is the diagram as text.</p>
-			<button
-				type="button"
-				onClick={onDrawing}
-				className="cursor-pointer font-semibold text-kumo-default underline underline-offset-2"
-			>
-				Show the drawing
-			</button>
 		</div>
 	);
 }
@@ -683,7 +637,6 @@ function FoldButton({
 	return (
 		<button
 			type="button"
-			{...{ [FOLDS]: "" }}
 			aria-label={folded ? "Unfold" : "Fold"}
 			aria-expanded={!folded}
 			onClick={onToggle}
@@ -694,8 +647,8 @@ function FoldButton({
 	);
 }
 
-/** Goes back to the ask a diagram is one part of; `yes`, where a yes given on its stage goes on there. */
-type Back = (yes: boolean) => void;
+/** Goes back to the ask a diagram is one part of. */
+type Back = () => void;
 
 /**
  * A review of one Mermaid diagram (`isDiagramReview`), in diagram mode, in every state: the
@@ -852,27 +805,23 @@ function Mode({
 	const typed = useFamily(typing);
 	// The source its family's own view couldn't lay out, which shows as one Mermaid can't draw.
 	const [without, setWithout] = useState<string | null>(null);
-	const { undrawn } = use(SightContext);
 
 	const onUnlaid = useCallback(() => {
 		setWithout(typing);
-		undrawn();
-	}, [typing, undrawn]);
+		reportNotDrawn();
+	}, [typing]);
 
 	const unlaid = without === typing;
 	const drawnOn = useRef<HTMLDivElement>(null);
-	// Whether the person has its text in place of the drawing, as something they moved lies on a word.
-	const [asText, setAsText] = useState(false);
-	const drawnAs = unlaid ? "source" : typed?.family;
-	const family = asText ? "source" : drawnAs;
+	const family = unlaid ? "source" : typed?.family;
 	// What Mermaid made of the source once typing paused: the drawing shows its last good one.
 	const settled = useSettled(source);
 	const faded = settled !== undefined && settled.error !== null;
 	// The drawing as the agent sent it, or as the ask closed: one the person has changed stays, for them
-	// to move what lies on a word, and no yes goes until it is off it (`Sight`).
+	// to move what lies on a word.
 	useUncovered(
 		drawnOn,
-		unlaid || asText || (settled?.good ?? source) !== typing ? undefined : typing,
+		unlaid || (settled?.good ?? source) !== typing ? undefined : typing,
 		onUnlaid,
 	);
 	// A plan's fences take no comments in diagram mode: a comment names a block, and a fence is one
@@ -914,25 +863,8 @@ function Mode({
 
 	// Open at first where the source is the only editor: a type only it edits, or one that won't parse.
 	const [sourceOpen, toggleSource] = useSourceOpen(
-		drawnAs === undefined ? undefined : drawnAs === "source",
+		family === undefined ? undefined : family === "source",
 	);
-
-	const showAsText = () => {
-		setTool("select");
-		setAsText(true);
-	};
-
-	// The button that was pressed has gone with what it was in: on to the lines, for the keys to scroll.
-	useEffect(() => {
-		if (asText) {
-			stage.current?.focus();
-		}
-	}, [asText]);
-
-	const showDrawing = () => {
-		setAsText(false);
-		railBox.current?.querySelector<HTMLElement>('[aria-label="Source"]')?.focus();
-	};
 
 	// What is selected, on the drawing or by the caret in a statement.
 	const [selected, setSelected] = useState<ReadonlyArray<Part>>([]);
@@ -1004,11 +936,11 @@ function Mode({
 	const gantt = family === "gantt";
 	const ganttControls = useRef<GanttControls>(null);
 	const stage = useRef<HTMLDivElement>(null);
-	const [card, cardSize, measureCard] = useSize();
-	const [docked, dockSize, measureDock] = useSize();
-	const [railed, railSize, measureRail] = useSize();
-	const [sheeted, sheetSize, measureSheet] = useSize();
-	const [headed, headSize, measureHead] = useSize();
+	const [card, cardSize] = useSize();
+	const [docked, dockSize] = useSize();
+	const [railed, railSize] = useSize();
+	const [sheeted, sheetSize] = useSize();
+	const [headed, headSize] = useSize();
 	const [paged, page] = usePage();
 	const kept = useKeptFocus(wide);
 	const railBox = useRef<HTMLDivElement | null>(null);
@@ -1126,7 +1058,6 @@ function Mode({
 				onReplied={onReplied}
 				{...notes.dock}
 				placeholder={`Tell ${agentOf(ask, me)} what to change`}
-				asText={showAsText}
 			/>
 		) : (
 			(waitingDock ?? null)
@@ -1228,98 +1159,6 @@ function Mode({
 		}
 	};
 
-	// What a yes given over the stage goes to, where not all of the diagram has been on screen (`Sight`).
-	const [fitting, setFitting] = useState<Fitting | null>(null);
-	useStage({
-		room: () => {
-			const element = stage.current;
-
-			if (element === null) {
-				return null;
-			}
-
-			const { top, right, bottom, left } = element.getBoundingClientRect();
-
-			return {
-				top: top + insets.top,
-				right: right - insets.right,
-				bottom: bottom - insets.bottom,
-				left: left + insets.left,
-			};
-		},
-		fit: (there) => {
-			// A phone's card, opened, leaves the drawing little room: it folds first.
-			if (!wide && !rests) {
-				setFolded(true);
-			}
-
-			setFitting({ step: "room", there });
-		},
-		stay: () => {
-			setFitting(null);
-
-			return fitting !== null && fitting.step !== "drawn";
-		},
-		move: (right, down, there) => {
-			if (canvasControls.current === null) {
-				return false;
-			}
-
-			// The canvas stands there at once: it is told its place, and draws nothing anew for it.
-			canvasControls.current.move(right, down);
-			there();
-
-			return true;
-		},
-		back: onBack === undefined ? undefined : () => onBack(true),
-	});
-
-	const fitNow = useRef(() => {});
-
-	// No dependency list: it runs after every render, for the room as it is then.
-	useLayoutEffect(() => {
-		// A yes that waits shows no more at once than can be read. A Gantt chart's zoom is its days' alone.
-		fitNow.current = () => {
-			if (canvas) {
-				canvasControls.current?.open();
-			} else if (gantt) {
-				ganttControls.current?.zoom("fit");
-			} else {
-				fitTo(READABLE);
-			}
-		};
-	}, undefined);
-
-	// A frame for each step, once the one before it is drawn: the card has folded and the dock says its
-	// line, so the room they leave is measured; the drawing takes its new zoom in that; and it stands
-	// there. No clock says when, as a slow device would still be on its way by then.
-	useEffect(() => {
-		if (fitting === null) {
-			return undefined;
-		}
-
-		const { step, there } = fitting;
-
-		const frame = requestAnimationFrame(() => {
-			if (step === "room") {
-				measureCard();
-				measureDock();
-				measureRail();
-				measureSheet();
-				measureHead();
-				setFitting({ step: "zoom", there });
-			} else if (step === "zoom") {
-				fitNow.current();
-				setFitting({ step: "drawn", there });
-			} else {
-				setFitting(null);
-				there();
-			}
-		});
-
-		return () => cancelAnimationFrame(frame);
-	}, [fitting, measureCard, measureDock, measureRail, measureSheet, measureHead]);
-
 	// The rail's keys (spec §7.3, §7.8), where a tool key works: the stage or the rail has focus, or
 	// nothing has. Never while a field or the source is typed in. A tool the person can't use now,
 	// greyed on the rail, does nothing; the view's keys and the source always work.
@@ -1393,7 +1232,7 @@ function Mode({
 				} else if (selected.length > 0) {
 					setSelected([]);
 				} else {
-					onBack?.(false);
+					onBack?.();
 				}
 
 				break;
@@ -1409,7 +1248,7 @@ function Mode({
 		onBack === undefined ? null : (
 			<button
 				type="button"
-				onClick={() => onBack(false)}
+				onClick={() => onBack()}
 				className="-ml-2 flex h-8 w-fit shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] leading-5 font-medium text-kumo-subtle transition-colors hover:bg-(--loopback-row-on,#ffffff17) hover:text-kumo-default md:mb-1.5"
 			>
 				<ArrowLeft size={16} aria-hidden />
@@ -1615,15 +1454,13 @@ function Mode({
 			/>
 		) : (
 			<Stage
-				// Its text is what a yes takes along, whether or not it can be drawn.
-				source={asText ? source : (settled?.good ?? source)}
+				source={settled?.good ?? source}
 				caption={block.caption}
 				family={family}
 				tool={tool}
 				zoom={zoom}
 				faded={faded}
-				unlaid={unlaid || asText}
-				asText={asText ? <AsText onDrawing={showDrawing} /> : undefined}
+				unlaid={unlaid}
 				insets={insets}
 				stage={stage}
 				onDrawn={onDrawn}
@@ -1720,7 +1557,6 @@ function Mode({
 					key="card"
 					ref={card}
 					{...(rests ? {} : { style: { maxHeight: `${cardMost}dvh` } })}
-					{...{ [FOLD]: "card" }}
 					className={`surface-card flex flex-col ${rests ? "" : "overflow-y-auto"} ${
 						wide ? "px-5 pt-[18px] pb-5" : "px-4 pt-3 pb-4"
 					} ${

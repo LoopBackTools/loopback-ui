@@ -38,8 +38,7 @@ const DOCKS = [
 	"shared question",
 	"review with edits",
 	"update being let go",
-	"review with more to see",
-	"plan with more to see",
+	"plan with a yes in two halves",
 ];
 
 const Laid = Schema.Struct({
@@ -55,15 +54,6 @@ const Laid = Schema.Struct({
 	over: Schema.Array(Schema.String),
 	sideways: Schema.Number,
 });
-
-const Beside = Schema.Array(
-	Schema.Struct({
-		lines: Schema.Number,
-		level: Schema.Boolean,
-		rests: Schema.Boolean,
-		top: Schema.Number,
-	}),
-);
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
 let browser: Browser | undefined;
@@ -136,28 +126,4 @@ describe.each(Object.entries(WINDOWS))("on %s", (_, window) => {
 			}
 		},
 	);
-});
-
-// What a yes waits for is said beside it, and gets longer while somebody's pointer is on its way there: "You can
-// also show it as text" comes a moment after the rest.
-describe("a yes that waits stands still as what is said beside it gets longer", () => {
-	it.each([
-		["floats at the window's foot", 800, false],
-		["rests at the end of the ask, in a low window", 260, true],
-	])("in a dock that %s", { timeout: 60_000 }, async (_, height, rests) => {
-		await tab().send(
-			"Emulation.setDeviceMetricsOverride",
-			{ width: 1100, height, deviceScaleFactor: 2, mobile: false },
-			Schema.Unknown,
-		);
-		const said = await tab().evaluate("window.beside()", Beside);
-
-		// What is looked at is what it says: from less than the yes is high to well over it, and beside it.
-		expect(said.map(({ level }) => level)).toEqual([true, true, true, true]);
-		expect(said.map((each) => each.rests)).toEqual(said.map(() => rests));
-		expect(said[0]?.lines).toBe(1);
-		expect(said[1]?.lines).toBe(2);
-		expect(said.at(-1)?.lines).toBeGreaterThan(3);
-		expect(new Set(said.map(({ top }) => Math.round(top * 10) / 10)).size).toBe(1);
-	});
 });

@@ -11,7 +11,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, Ref, RefObject } from "react";
-import { LAID_OVER, LOADING, OURS } from "../../sight.ts";
+import { LOADING, OURS } from "../../marks.ts";
 import { Characters, markedText } from "../../unseen.tsx";
 import { aloud, heard, SILENT } from "../aloud.ts";
 import type { Aloud } from "../aloud.ts";
@@ -460,7 +460,7 @@ export function GanttView({
 
 	// The names stay at the left as the days scroll by under them, for as long as that leaves the days
 	// their least room. On a window narrower still, they scroll along: next to nowhere would be left to
-	// see the days, and a yes that waits for all of the chart (`sight.ts`) would never go.
+	// see the days.
 	const pinsNames = stage.width - insets.left - insets.right - names >= LEAST_DAYS;
 	const nameCell = `${pinsNames ? "sticky left-0" : "relative"} z-10 flex shrink-0 items-center border-r border-[#FFFFFF14]`;
 
@@ -1938,7 +1938,7 @@ function NameField({
 
 	return (
 		<div
-			{...{ [OURS]: "", [LAID_OVER]: "" }}
+			{...{ [OURS]: "" }}
 			className="absolute top-[calc(50%-16px)] left-2 z-30 flex h-8 items-center gap-1"
 			style={{ width: "max(calc(100% - 16px), 248px)" }}
 			onPointerDown={(event) => event.stopPropagation()}

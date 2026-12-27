@@ -9,20 +9,10 @@ import type {
 	ReviewAsk,
 	UpdateAsk,
 } from "@loopbacktools/client";
-import {
-	act,
-	cleanup,
-	fireEvent,
-	render,
-	renderHook,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Effect, Stream } from "effect";
 import mermaid from "mermaid";
-import { use, useState } from "react";
-import type { Context } from "react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LANDED, WallsContext } from "../src/context.tsx";
 import type { Walled } from "../src/context.tsx";
@@ -30,7 +20,7 @@ import { AskDetail } from "../src/detail.tsx";
 import { restIn } from "../src/dock.tsx";
 import { FoldButton, Inbox, InboxProvider } from "../src/index.ts";
 import type { InboxClient } from "../src/index.ts";
-import type { Sight } from "../src/sight.ts";
+import { LAID_OUT } from "../src/laid-out.ts";
 import { fakeRooms } from "./fake-room.ts";
 import { Host, noAudience, stamped } from "./host.tsx";
 
@@ -555,15 +545,9 @@ describe("the source panel as the window changes", () => {
 	it("stays the same editor, with the focus, the caret and what was typed", async () => {
 		const turn = turning({ wide: false, height: 0 });
 
-		// The rule's own context, which the hook that tells it reads: the setup stands in for the others'.
-		const { SightContext } = await vi.importActual<{ readonly SightContext: Context<Sight> }>(
-			"../src/sight.ts",
-		);
-
-		const { result: sight } = renderHook(() => use(SightContext));
-		const laidOut = vi.spyOn(sight.current, "onLaidOut");
-
-		onTestFinished(() => laidOut.mockRestore());
+		const laidOut = vi.fn<() => void>();
+		window.addEventListener(LAID_OUT, laidOut);
+		onTestFinished(() => window.removeEventListener(LAID_OUT, laidOut));
 
 		staged("r-turned-source");
 		await tool("Add a box");

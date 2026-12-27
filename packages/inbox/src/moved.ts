@@ -2,12 +2,11 @@ import { use, useLayoutEffect, useRef } from "react";
 import { PageMemoryContext } from "./memory.ts";
 import { MOVED_MS } from "./presses.ts";
 import type { Presses } from "./presses.ts";
-import { DOCK } from "./sight.ts";
+import { DOCK } from "./marks.ts";
 
 /*
  * A button that something other than the person moves takes no press at first: their finger was on its way
- * to what stood there before. Being asked for what they haven't seen doesn't stand in for that, as what
- * comes into sight with the button has been seen half a second later.
+ * to what stood there before.
  */
 
 /** What the person can press or write in. */
