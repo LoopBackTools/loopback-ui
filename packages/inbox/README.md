@@ -189,6 +189,12 @@ one their colours stay dark, and many of their words can't be read.
   opens and as it sends a share. `useGroupsAgain()` reads the groups again into `groupsAtom` and
   gives back the list it read: run it after any change to the groups, so nothing shows the list from
   before it.
+- `ShareMenu` is the Share button with its menu, or its sheet on a phone, for something of your own.
+  You say whom it is shared with (`shared`, a `Chosen`), what they can do (`can`, one `Can` for each
+  choice) and how a change is made (`send`), which is given the new `Chosen` and the groups and
+  people it reaches (a `Reach`). Where a change can't be made, fail with a `NotShared`, whose `said`
+  is what the menu then says. `WhoHasAccess` is the same button for somebody who can only read the
+  list, which you give it as an `Access`.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
   a header or footer that draws itself compact there.
 - `SearchButton` is the magnifier that opens search, for your `header`: put it before your
@@ -232,7 +238,7 @@ one their colours stay dark, and many of their words can't be read.
   on a review, which can still be written, and a phone's way to them stays. Once the feeds say the asks
   carry on, each dock is back as it was, with their drafts in it and nothing to reload.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsMe`): no snoozed ask, and none shared
+  title counts what needs them, as "Needs you" lists it (`needsMe`): no snoozed ask, and none shared
   with them to see only. A new ask raises a notification while they're looking elsewhere, in another
   tab or another app; clicking it opens the ask, and it goes once the ask no longer needs them. A
   snoozed ask counts and notifies the moment it wakes. A browser that only notifies through a
@@ -242,7 +248,7 @@ one their colours stay dark, and many of their words can't be read.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
-  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
+  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as "Needs you" and
   the tab's count have it: their move and not snoozed, an update among them but not one that only
   tells them something, and theirs to decide, so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
   ask and its agent in the inbox's words; `initials(name)` is an avatar's. `PictureEdge` is the line

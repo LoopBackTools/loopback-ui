@@ -153,7 +153,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 		page: "Playground",
 		path: "/w/playground",
 		viewport: "desktop",
-		ready: "Your turn",
+		ready: "Needs you",
 	},
 	// Not boards: the review blocks no board draws on its own, in the playground's own inbox. Code
 	// numbered from where it starts, under a markdown block's file.
@@ -530,7 +530,7 @@ export const BOARDS: ReadonlyArray<Board> = [
 		ready: STEPS_READY,
 		steps: TICK_TWO,
 	},
-	// An update with a table and a chart, in Your turn: the dock's three moves, Got it, Ask back and
+	// An update with a table and a chart, in "Needs you": the dock's three moves, Got it, Ask back and
 	// Dismiss.
 	{
 		id: "CBS-0",

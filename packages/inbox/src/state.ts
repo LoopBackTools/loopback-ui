@@ -34,7 +34,7 @@ export type Unloaded = { readonly [list in List]: boolean };
 /**
  * Loads the next page of the inbox's lists wherever the inbox carries on from a place no page is
  * loading from. The open list is followed to its end, whatever the length of its first page: every
- * open ask counts, in Your turn, the tab's title and what wakes from a snooze. Recent loads its next
+ * open ask counts, in "Needs you", the tab's title and what wakes from a snooze. Recent loads its next
  * page only while it came back short, as a page the server cut short, past asks the person archived
  * or a scan's bound, or a merge of the two feeds that stopped early, would leave it; Show all
  * searches the rest. The client's `more` carries on until a page's worth has come or the list ends,

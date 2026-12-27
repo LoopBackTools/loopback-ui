@@ -131,7 +131,7 @@ describe("a share the reader can only see", () => {
 		const waiting = await screen.findByRole("heading", { level: 2, name: /^Waiting on others/ });
 		expect(waiting).toBeVisible();
 		expect(within(section("Waiting on others")).getByText("Which region?")).toBeVisible();
-		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Needs you/ })).toBeNull();
 	});
 
 	it("a see-only share neither counts nor notifies", async () => {
@@ -171,7 +171,7 @@ describe("a share the reader can only see", () => {
 		expect(await screen.findByRole("heading", { level: 1, name: "Which host?" })).toBeVisible();
 		expect(screen.queryByText("This thread is gone")).toBeNull();
 		expect(screen.queryByText("Which region?")).toBeNull();
-		expect(within(section("Your turn")).getByText("Which host?")).toBeVisible();
+		expect(within(section("Needs you")).getByText("Which host?")).toBeVisible();
 	});
 
 	it("an ask the owner stops sharing, with nothing else to answer, goes back to the list", async () => {
@@ -189,7 +189,7 @@ describe("a share the reader can only see", () => {
 		showInbox(inbox, null);
 		await screen.findByText("All done");
 		hears(inbox, live(beas("s2", "Which host?", ANSWERABLE)));
-		expect(await within(section("Your turn")).findByText("Which host?")).toBeVisible();
+		expect(await within(section("Needs you")).findByText("Which host?")).toBeVisible();
 		expect(screen.queryByRole("heading", { level: 2, name: /^Waiting on others/ })).toBeNull();
 		expect(document.title).toBe("(1) Loopback");
 		expect(Shown.made.map((note) => note.options.body)).toEqual(["Which host?"]);
@@ -206,12 +206,12 @@ describe("a share the reader can only see", () => {
 		expect(
 			await within(section("Waiting on others")).findByText("Deployed to staging"),
 		).toBeVisible();
-		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Needs you/ })).toBeNull();
 		expect(document.title).toBe("Loopback");
 	});
 
 	it("the reader's own ask is their turn", async () => {
 		showInbox(feed(live(mine("m1", "Ship it?"))), null);
-		expect(await within(section("Your turn")).findByText("Ship it?")).toBeVisible();
+		expect(await within(section("Needs you")).findByText("Ship it?")).toBeVisible();
 	});
 });

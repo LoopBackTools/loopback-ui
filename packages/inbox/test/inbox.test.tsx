@@ -550,10 +550,10 @@ describe("the list beside the ask", () => {
 		const user = userEvent.setup();
 		const { client } = space(ADA, [question("q1", "First?", ADA), question("q2", "Second?", ADA)]);
 		show(client, navigation("q2"));
-		expect(await screen.findByRole("heading", { name: /Your turn/ })).toBeInTheDocument();
+		expect(await screen.findByRole("heading", { name: /Needs you/ })).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
-		expect(screen.queryByRole("heading", { name: /Your turn/ })).toBeNull();
+		expect(screen.queryByRole("heading", { name: /Needs you/ })).toBeNull();
 		const asks = screen.getByRole("navigation", { name: "Threads" });
 		expect(within(asks).getByRole("link", { name: "First?" })).toHaveAttribute(
 			"href",
@@ -566,7 +566,7 @@ describe("the list beside the ask", () => {
 		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBe("yes");
 
 		await user.click(screen.getByRole("button", { name: "Expand the inbox list" }));
-		expect(screen.getByRole("heading", { name: /Your turn/ })).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: /Needs you/ })).toBeInTheDocument();
 		expect(localStorage.getItem("loopback.sidebar.collapsed")).toBeNull();
 	});
 
@@ -577,7 +577,7 @@ describe("the list beside the ask", () => {
 		expect(
 			await screen.findByRole("button", { name: "Expand the inbox list" }),
 		).toBeInTheDocument();
-		expect(screen.queryByRole("heading", { name: /Your turn/ })).toBeNull();
+		expect(screen.queryByRole("heading", { name: /Needs you/ })).toBeNull();
 	});
 
 	it("resizes from its edge with the arrow keys, within its bounds, and remembers the width", async () => {
@@ -693,7 +693,7 @@ describe("the list beside the ask", () => {
 		show(client, navigation("q1"));
 		const list = await screen.findByRole("complementary");
 		expect(list).toHaveClass("short:overflow-y-auto");
-		const rows = screen.getByRole("heading", { name: /Your turn/ }).closest(".overflow-y-auto");
+		const rows = screen.getByRole("heading", { name: /Needs you/ }).closest(".overflow-y-auto");
 		expect(rows).toHaveClass("short:flex-none", "short:overflow-visible");
 	});
 

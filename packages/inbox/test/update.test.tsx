@@ -679,7 +679,7 @@ const ReadByOwner = ({ children }: { readonly children: ReactNode }) => (
 	<Host reader={READER}>{children}</Host>
 );
 
-describe("an update in Your turn", () => {
+describe("an update in Needs you", () => {
 	it("lists an update the agent is editing by when it last did", () => {
 		render(<List inbox={inbox([retries, progress])} selected={null} />, {
 			wrapper: ReadByOwner,

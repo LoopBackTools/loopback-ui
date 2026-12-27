@@ -317,19 +317,19 @@ describe("the sections", () => {
 
 	const deployed = closedBy(update("u-deployed", "Deployed"), { outcome: "read", version: 1 });
 
-	it("orders the sections Your turn, Waiting on the agent, Snoozed and Recent, an update in Your turn, and hides an empty one", () => {
+	it("orders the sections Needs you, Waiting on the agent, Snoozed and Recent, an update in Needs you, and hides an empty one", () => {
 		const { unmount } = show(
 			[question("q-a", "Which region first?"), live, routes, postgres],
 			[shipped, landing],
 		);
 
 		expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-			expect.stringMatching(/^Your turn\s*2$/),
+			expect.stringMatching(/^Needs you\s*2$/),
 			expect.stringMatching(/^Waiting on the agent/),
 			expect.stringMatching(/^Snoozed/),
 			expect.stringMatching(/^Recent/),
 		]);
-		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+		expect(within(section("Needs you")).getByText("Webhook retries are live")).toBeVisible();
 		expect(screen.queryByRole("button", { name: "Mark all read" })).toBeNull();
 		unmount();
 
@@ -378,9 +378,9 @@ describe("the sections", () => {
 		expect(within(row("Stale")).queryByText("Agent waiting")).toBeNull();
 	});
 
-	it("lists an update under Your turn, with no dot, never as an agent waiting", () => {
+	it("lists an update under Needs you, with no dot, never as an agent waiting", () => {
 		show([{ ...live, waiting: true }], []);
-		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+		expect(within(section("Needs you")).getByText("Webhook retries are live")).toBeVisible();
 		expect(
 			within(row("Webhook retries are live")).queryByRole("img", { name: "Unread" }),
 		).toBeNull();
@@ -402,7 +402,7 @@ describe("the sections", () => {
 
 		show([...blocked], [shipped, landing]);
 		expect(screen.getByText("Nothing needs you right now.")).toBeVisible();
-		expect(screen.queryByRole("heading", { level: 2, name: /^Your turn/ })).toBeNull();
+		expect(screen.queryByRole("heading", { level: 2, name: /^Needs you/ })).toBeNull();
 		await user.click(screen.getByRole("button", { name: /^Recent\s*8/ }));
 
 		for (const at of blocked.keys()) {
@@ -425,15 +425,15 @@ describe("the sections", () => {
 	it("lists an update shared with the person, who may only see it, where any update is", () => {
 		const { permissions } = live;
 		show([{ ...live, permissions: { ...permissions, askBack: false, dismiss: false } }], []);
-		expect(within(section("Your turn")).getByText("Webhook retries are live")).toBeVisible();
+		expect(within(section("Needs you")).getByText("Webhook retries are live")).toBeVisible();
 	});
 
-	it("lists a snoozed ask under Snoozed with when it wakes, and not under Your turn", () => {
+	it("lists a snoozed ask under Snoozed with when it wakes, and not under Needs you", () => {
 		show([databases, postgres], []);
 		const name = "Which Postgres host should billing-api use in production?";
 		expect(row(name)).toHaveTextContent("billing-api · until Thu 09:00");
 		expect(within(section("Snoozed")).getByText(name)).toBeVisible();
-		expect(within(section("Your turn")).queryByText(name)).toBeNull();
+		expect(within(section("Needs you")).queryByText(name)).toBeNull();
 	});
 
 	it("shows Recent's first four rows open, then Show all for every one, as DXI-0 and E40-0 draw it", async () => {

@@ -447,8 +447,8 @@ describe("a list that comes back short", () => {
 				{ method: "GET", url: `/asks?open=true&before=${cursor}&limit=50` },
 			]),
 		);
-		expect(await screen.findByRole("heading", { name: /Your turn/ })).toHaveTextContent(
-			"Your turn51",
+		expect(await screen.findByRole("heading", { name: /Needs you/ })).toHaveTextContent(
+			"Needs you51",
 		);
 	});
 
@@ -460,7 +460,7 @@ describe("a list that comes back short", () => {
 		showLive();
 		await snapshots({ open: first, recent: [], nextOpen: cursor });
 		await waitFor(() =>
-			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+			expect(screen.getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you51"),
 		);
 		// The person's feed reconnects: the server sends the same snapshot again, its first page and its
 		// place.
@@ -477,7 +477,7 @@ describe("a list that comes back short", () => {
 			]),
 		);
 		await waitFor(() =>
-			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+			expect(screen.getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you51"),
 		);
 	});
 
@@ -533,7 +533,7 @@ describe("a list that comes back short", () => {
 		up = true;
 		await user.click(within(alert).getByRole("button", { name: "Try again" }));
 		await waitFor(() =>
-			expect(screen.getByRole("heading", { name: /Your turn/ })).toHaveTextContent("Your turn51"),
+			expect(screen.getByRole("heading", { name: /Needs you/ })).toHaveTextContent("Needs you51"),
 		);
 		expect(screen.queryByRole("alert")).toBeNull();
 	});

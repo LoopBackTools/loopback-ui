@@ -26,7 +26,7 @@ interface Page {
 }
 
 const PAGES = {
-	"the list": { path: "/w/playground", words: "Your turn" },
+	"the list": { path: "/w/playground", words: "Needs you" },
 	"a workspace's settings": { path: "/w/playground/settings", words: "Members" },
 	"the account page": { path: "/account", words: "Passkeys" },
 	"the groups": { path: "/w/sharing/groups", words: "Backend" },

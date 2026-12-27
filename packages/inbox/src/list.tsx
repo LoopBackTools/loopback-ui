@@ -481,7 +481,7 @@ export function AskList({
 					Nothing needs you right now.
 				</p>
 			) : null}
-			<Section title="Your turn" asks={yours} selected={selected} now={now} />
+			<Section title="Needs you" asks={yours} selected={selected} now={now} />
 			<Section title="Waiting on others" asks={others} selected={selected} now={now} />
 			<Section
 				title="Waiting on the agent"
