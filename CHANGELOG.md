@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.3] - 2026-12-27
+
+Built on the server line's 0.14.3.
 
 0.14.2 was never published: what it held is here.
 

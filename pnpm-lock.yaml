@@ -141,14 +141,14 @@ importers:
         specifier: 'catalog:'
         version: 0.1.0(eslint@10.15.0(jiti@2.7.0))(oxlint@1.94.0)(tsrs@0.25.0-ts7.1.0-beta)(typescript@7.1.0-beta)
       '@loopbacktools/connect':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@loopbacktools/messages':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@loopbacktools/server':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@oxlint/plugins':
         specifier: 'catalog:'
         version: 1.94.0
@@ -184,8 +184,8 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
       '@loopbacktools/client':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@loopbacktools/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -293,8 +293,8 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
       '@loopbacktools/client':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@testing-library/jest-dom':
         specifier: 'catalog:'
         version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.5(@types/node@24.19.2)(jsdom@30.1.3)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)))
@@ -347,11 +347,11 @@ importers:
         specifier: workspace:*
         version: link:../app
       '@loopbacktools/client':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@loopbacktools/contract':
-        specifier: 0.14.2
-        version: 0.14.2(effect@4.2.0)
+        specifier: 0.14.3
+        version: 0.14.3(effect@4.2.0)
       '@loopbacktools/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -705,18 +705,18 @@ packages:
   '@lezer/lr@1.4.12':
     resolution: {integrity: sha512-On9HU4oMMiHPMkQDgoTnGahjgG5n/MkN38CgG77sMraKLL+3JBbeQNi1FcCXV9QRqwF9/BUXP3caHyJC1fBOTQ==}
 
-  '@loopbacktools/client@0.14.2':
-    resolution: {integrity: sha512-xx99BSpMfVAhqgN34ovzDIKl4xOaz5OXyKfEHLtDCkNEkpgKRfA50w/2miNuJoGS156wnJyXDQiCNbU93Lg6Fw==}
+  '@loopbacktools/client@0.14.3':
+    resolution: {integrity: sha512-LoqTp20IicxRyzigGw4Lfb9I5IhvLQ88T8pFYWx+mSA/1Ny1+BLyB4qj9qqxtLeJMmzitMWmC0Y9Qc1KprDgZA==}
     peerDependencies:
       effect: ^4.2.0
 
-  '@loopbacktools/connect@0.14.2':
-    resolution: {integrity: sha512-MhmDj7G3Qcf8ncEHrSAb38crI1mvlc5eQ3cmX4lUr3G7hP7PLgYxzs2fYh39mQqHLjVhNS9z3V6NBvYJGsevzA==}
+  '@loopbacktools/connect@0.14.3':
+    resolution: {integrity: sha512-/ETwzxNMbOBPUnMYoCtWuYzpGbw4bgopSt86BRj7kdIjmgzsQ7x2G24762Ls9UcsszhasA1a7AB2r17R+aAUcg==}
     peerDependencies:
       effect: ^4.2.0
 
-  '@loopbacktools/contract@0.14.2':
-    resolution: {integrity: sha512-l4/sIJJBtuyhcb05bvfyZADpC3N5cGGYDskGHvbmTiJMlNALZTfDviwNAkJh5VUXGoRPxG+/R7XhzS02hZL++g==}
+  '@loopbacktools/contract@0.14.3':
+    resolution: {integrity: sha512-HFbxC/MiA1tB+gn9D4Bq1RLWmVRKNoLh501ZNuS4RZzaiTGrSpTcBAL86Xw/vgfpLy9MvW9o3yaa3UwwwUMb/w==}
     peerDependencies:
       '@typespec/compiler': ^1.17.0
       '@typespec/http': ^1.17.0
@@ -733,13 +733,13 @@ packages:
       '@typespec/versioning':
         optional: true
 
-  '@loopbacktools/messages@0.14.2':
-    resolution: {integrity: sha512-tQTrTPn9vRbmK9Jqdp3HO2HbMxpBLZaTK70w7hUNzXEmcZPUR2s7QvdIT8xyH5yTE4i4vnca9ifbFmKSzc3vNg==}
+  '@loopbacktools/messages@0.14.3':
+    resolution: {integrity: sha512-8epgTi4gD5xMS5/kJN6wWYxbsfhcYpyJVUpT0e5XLjpBMsSkaWo+2AFbIzxEeBQy0rZqHfLHhqwUsP4Z/jg4EA==}
     peerDependencies:
       effect: ^4.2.0
 
-  '@loopbacktools/server@0.14.2':
-    resolution: {integrity: sha512-pvM8NUCN2d19BGSoDRt5UbjmNurDjGkE1ArRVI3410k8YkS2v/zQ0NMV2dqBFdpNAdqtNERLrbvCK82Zg3UGIA==}
+  '@loopbacktools/server@0.14.3':
+    resolution: {integrity: sha512-ErMz3hHv5t8kCT98+RI8+ZDn1WKh3nkHk0Yn1PtXkcT+zLUlcDX3eOYmGEVnWTnd5jZTpxMAvDv72FJEB67otw==}
     peerDependencies:
       effect: ^4.2.0
 
@@ -2230,8 +2230,8 @@ packages:
     resolution: {integrity: sha512-oaXMACAU0kzOMXBjWpNcX+vlwSBCIAiZ9BHa7gA15NOTtT2L/l8OSZDuqS2XppOhZBPJ7hm4o8ep2kyuip2uEQ==}
     engines: {node: '>=12.0.0'}
 
-  hono@4.13.19:
-    resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
+  hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -3497,9 +3497,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@hono/zod-validator@0.9.1(hono@4.13.19)(zod@4.6.7)':
+  '@hono/zod-validator@0.9.1(hono@4.13.26)(zod@4.6.7)':
     dependencies:
-      hono: 4.13.19
+      hono: 4.13.26
       zod: 4.6.7
 
   '@humanfs/core@0.19.2':
@@ -3565,9 +3565,9 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.5
 
-  '@loopbacktools/client@0.14.2(effect@4.2.0)':
+  '@loopbacktools/client@0.14.3(effect@4.2.0)':
     dependencies:
-      '@loopbacktools/contract': 0.14.2(effect@4.2.0)
+      '@loopbacktools/contract': 0.14.3(effect@4.2.0)
       effect: 4.2.0
     transitivePeerDependencies:
       - '@typespec/compiler'
@@ -3575,13 +3575,13 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/connect@0.14.2(effect@4.2.0)':
+  '@loopbacktools/connect@0.14.3(effect@4.2.0)':
     dependencies:
       '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/server': 0.14.2(effect@4.2.0)
+      '@hono/zod-validator': 0.9.1(hono@4.13.26)(zod@4.6.7)
+      '@loopbacktools/server': 0.14.3(effect@4.2.0)
       effect: 4.2.0
-      hono: 4.13.19
+      hono: 4.13.26
       secure-json-parse: 4.1.1
       zod: 4.6.7
     transitivePeerDependencies:
@@ -3590,19 +3590,19 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/contract@0.14.2(effect@4.2.0)':
+  '@loopbacktools/contract@0.14.3(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
 
-  '@loopbacktools/messages@0.14.2(effect@4.2.0)':
+  '@loopbacktools/messages@0.14.3(effect@4.2.0)':
     dependencies:
       '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.14.2(effect@4.2.0)
-      '@loopbacktools/server': 0.14.2(effect@4.2.0)
+      '@hono/zod-validator': 0.9.1(hono@4.13.26)(zod@4.6.7)
+      '@loopbacktools/contract': 0.14.3(effect@4.2.0)
+      '@loopbacktools/server': 0.14.3(effect@4.2.0)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.2.0
-      hono: 4.13.19
+      hono: 4.13.26
       secure-json-parse: 4.1.1
       zod: 4.6.7
     transitivePeerDependencies:
@@ -3611,14 +3611,14 @@ snapshots:
       - '@typespec/openapi'
       - '@typespec/versioning'
 
-  '@loopbacktools/server@0.14.2(effect@4.2.0)':
+  '@loopbacktools/server@0.14.3(effect@4.2.0)':
     dependencies:
       '@effect/sql-sqlite-do': 4.2.0(effect@4.2.0)
-      '@hono/zod-validator': 0.9.1(hono@4.13.19)(zod@4.6.7)
-      '@loopbacktools/contract': 0.14.2(effect@4.2.0)
+      '@hono/zod-validator': 0.9.1(hono@4.13.26)(zod@4.6.7)
+      '@loopbacktools/contract': 0.14.3(effect@4.2.0)
       '@modelcontextprotocol/server': 2.4.0
       effect: 4.2.0
-      hono: 4.13.19
+      hono: 4.13.26
       jose: 6.2.13
       secure-json-parse: 4.1.1
       semver: 7.8.6
@@ -4891,7 +4891,7 @@ snapshots:
 
   highlight.js@11.11.2: {}
 
-  hono@4.13.19: {}
+  hono@4.13.26: {}
 
   hookified@1.15.1: {}
 
