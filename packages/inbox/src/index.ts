@@ -50,3 +50,13 @@ export { busyButton } from "./busy.ts";
 export { useFocusPast } from "./heading.ts";
 
 export { type ButtonTone, buttonTone } from "./tone.ts";
+
+export {
+	type Access,
+	type Can,
+	type Chosen,
+	NotShared,
+	type Reach,
+	ShareMenu,
+	WhoHasAccess,
+} from "./share-menu.tsx";
