@@ -287,7 +287,7 @@ it("keeps the chart under the line that says why an edit wasn't made, and the ye
 
 /**
  * Opens a review of `source` and presses its yes once, `after` so many milliseconds from the moment the
- * button is there. Gives back whether the dock already said by then that there's more to read.
+ * button is there.
  */
 const pressedEarly = (source: string, after: number) =>
 	tab().evaluate(
@@ -302,9 +302,8 @@ const pressedEarly = (source: string, after: number) =>
 				seen.disconnect();
 
 				const press = () => {
-					const said = document.body.innerText.includes("There's more to read.");
 					document.querySelector("[data-yes]").click();
-					done(said);
+					done(true);
 				};
 
 				${after === 0 ? "press()" : `setTimeout(press, ${after})`};
@@ -316,7 +315,8 @@ const pressedEarly = (source: string, after: number) =>
 		Schema.Boolean,
 	);
 
-// The dock says a second after it opens that there's more to read. Until then the button looks ready.
+// What is out of sight is known a frame or two after the button is there, and what is in sight has to
+// stay there for a moment. A press that comes before either doesn't go through.
 it.each([0, 900])(
 	"holds back a yes pressed %i ms after its button is there, with more of the chart to read",
 	async (after) => {
@@ -326,7 +326,7 @@ it.each([0, 900])(
 
 		await sized(300, 700);
 		const source = ["gantt", "  dateFormat YYYY-MM-DD", "  section Server", ...MANY].join("\n");
-		expect(await pressedEarly(source, after)).toBe(false);
+		await pressedEarly(source, after);
 		await pause(2500);
 		expect(await tab().evaluate("window.sent()", Schema.Array(Schema.String))).toEqual([]);
 		expect(
