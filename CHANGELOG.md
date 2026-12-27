@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+0.14.2 was never published: what it held is here.
+
+- The inbox and the app now peer `@loopbacktools/client` at `^0.14.3`: an inbox that has stopped and a
+  diagram's edits need what that client says of them.
 - **A yes that would still wait says so at once where part of the ask is out of sight.** It looked ready for the
   first second, though a press never sent it.
 - A box or a group you drag in a diagram stays under your pointer when somebody else's edit arrives meanwhile,
@@ -57,13 +61,6 @@
 - A thread opens at its latest message and stays there until everything in it has loaded, however long a picture
   or a diagram takes, or until you move. It was held for a second and a half: too short for a slow picture, and
   long enough to take what the keyboard or a screen reader had gone to out of view.
-
-## [0.14.2] - 2026-12-25
-
-Built on the server line's 0.14.2.
-
-- The inbox and the app now peer `@loopbacktools/client` at `^0.14.2`: an inbox that has stopped needs what
-  that client says of it.
 - On a card page in a narrow window, or a zoomed one, a long address or a workspace's name breaks inside the
   card, and two buttons that don't fit side by side stand one under the other. They ran over each other, and
   the words past the card's edge. A long name to pick from breaks inside its box, and a menu in a row is never

@@ -53,7 +53,7 @@ describe("the server line this line is built on", () => {
 		expect(catalog).toBe(SERVER_PIN.version);
 
 		// A server patch on the minor line needs no release of theirs. The range begins at the first client
-		// that has all they use, which may be a patch itself: `^0.14.2` where 0.14.0 lacks some of it.
+		// that has all they use, which may be a patch itself: `^0.14.3` where 0.14.0 lacks some of it.
 		const peers = new Set(
 			Object.values(uiLine(root).folders).map((folder) => {
 				const manifest: { readonly peerDependencies: Readonly<Record<string, string>> } =
