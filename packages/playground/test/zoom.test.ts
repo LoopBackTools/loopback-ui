@@ -790,6 +790,28 @@ const yesGoes = async (
 };
 
 /**
+ * Presses what leads on through an ask, and says whether anything did. In a wide window that is Approve,
+ * for as long as the dock says that there is more. A busy page may say so for a while after all of it has
+ * been seen, and Approve would send the yes then. So the press begins, the page looks again, as it does
+ * every tenth of a second, and only if there is still more does the press end in a click: what was seen
+ * after a press began never lets that press send the yes.
+ */
+const LEADS_ON = `(async () => {
+	const isMore = () => document.querySelector("main").innerText.includes("There's more");
+	const [onward] = ${dockButtons("Next part|Back to Approve")};
+	const [yes] = ${dockButtons("Approve")};
+	if (onward !== undefined) return (onward.click(), true);
+	if (yes === undefined || !isMore()) return false;
+	const point = (type) => yes.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: "mouse" }));
+	point("pointerdown");
+	await new Promise((done) => setTimeout(done, 250));
+	const goes = yes.isConnected && isMore();
+	point(goes ? "pointerup" : "pointercancel");
+	if (goes) yes.click();
+	return goes;
+})()`;
+
+/**
  * Reads all of a diagram's ask on a wide window: for as long as its dock says that there is more, or
  * leads on to the next part or back to the yes.
  */
@@ -801,10 +823,7 @@ const readAllOf = async (path: string) => {
 	await pause(1500);
 
 	for (let presses = 0, looks = 0; presses < 30; presses += 1) {
-		const isRead = await tab().evaluate(
-			`((onward) => (onward?.click(), onward === undefined))(${dockButtons("Next part|Back to Approve")}[0] ?? (document.querySelector("main").innerText.includes("There's more") ? ${dockButtons("Approve")}[0] : undefined))`,
-			Schema.Boolean,
-		);
+		const isRead = !(await tab().evaluate(LEADS_ON, Schema.Boolean));
 
 		looks = isRead ? looks + 1 : 0;
 

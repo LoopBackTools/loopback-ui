@@ -260,7 +260,13 @@ const Picture = Schema.Struct({ data: Schema.String });
 const picture = async (clip: Clip) =>
 	(await tab().send("Page.captureScreenshot", { format: "png", clip }, Picture)).data;
 
-/** How much of the control with the focus shows it, from 0 to 1: of the box that shows it least. */
+/** Where what has the focus stands now. */
+const PLACE = `(({ x, y, width, height }) => ({ x, y, width, height }))(document.activeElement.getBoundingClientRect())`;
+
+/**
+ * How much of the control with the focus shows it, from 0 to 1: of the box that shows it least. Nothing
+ * where it had left its place by the time of the first picture.
+ */
 const shown = async (control: typeof Control.Type, screen: Screen) => {
 	const x = Math.max(0, control.x - AROUND);
 	const y = Math.max(0, control.y - AROUND);
@@ -273,6 +279,17 @@ const shown = async (control: typeof Control.Type, screen: Screen) => {
 
 	const clip = { x, y, width, height, scale: 1 };
 	const withIt = await picture(clip);
+	const now = await tab().evaluate(PLACE, Place);
+
+	if (
+		now.x !== control.x ||
+		now.y !== control.y ||
+		now.width !== control.width ||
+		now.height !== control.height
+	) {
+		return undefined;
+	}
+
 	await tab().evaluate("focusOff()", Schema.Boolean);
 	const without = await picture(clip);
 
@@ -300,6 +317,48 @@ const shown = async (control: typeof Control.Type, screen: Screen) => {
 	}
 
 	return least;
+};
+
+/** How often a control is measured anew where the page moves it meanwhile. */
+const MOVES = 10;
+
+const stands = ({ boxes, height, width, x, y }: typeof Control.Type) =>
+	JSON.stringify([x, y, width, height, boxes]);
+
+/**
+ * Gives the nth control the focus, and says how much of it shows that. A page may still move it once it
+ * stands: a chart is drawn anew at the size there is for it, a moment after its first drawing, and takes
+ * the table beside it along. The pictures are then of a place it has left. So it gets the focus once more
+ * after them, and what they show counts only where it stands as it did, seen or not.
+ */
+const focusOn = async (nth: number, screen: Screen) => {
+	const take = () => tab().evaluate(`focusOn(${nth})`, Schema.NullOr(Control));
+	let wasBrought = false;
+
+	for (let tries = 0; tries < MOVES; tries += 1) {
+		const control = await take();
+
+		if (control === null) {
+			return null;
+		}
+
+		wasBrought ||= control.brought;
+
+		if (control.beyond) {
+			return { isBeyond: true, wasBrought, part: 0 };
+		}
+
+		const part = await shown(control, screen);
+		const again = await take();
+		await tab().evaluate("focusOff()", Schema.Boolean);
+
+		// Null is one that goes as it loses the focus: it was there for the first picture.
+		if (part !== undefined && (again === null || stands(again) === stands(control))) {
+			return { isBeyond: false, wasBrought, part };
+		}
+	}
+
+	throw new Error("A control that the page goes on moving.");
 };
 
 /** Every ask the playground's list links to, so one added there is measured too. */
@@ -390,25 +449,19 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 				}
 
 				met.add(key);
-				const control = await tab().evaluate(`focusOn(${nth})`, Schema.NullOr(Control));
+				const control = await focusOn(nth, screen);
 
 				if (control === null) {
 					unseen.push(`${where}: ${words}, doesn't keep the focus`);
 					continue;
 				}
 
-				if (control.beyond || control.brought) {
+				if (control.isBeyond || control.wasBrought) {
 					hidden.set(where, (hidden.get(where) ?? 0) + 1);
 				}
 
-				if (control.beyond) {
-					continue;
-				}
-
-				const part = await shown(control, screen);
-
-				if (part < ENOUGH) {
-					unseen.push(`${where}: ${words}, ${Math.round(part * 100)}%`);
+				if (!control.isBeyond && control.part < ENOUGH) {
+					unseen.push(`${where}: ${words}, ${Math.round(control.part * 100)}%`);
 				}
 			}
 		};
@@ -511,8 +564,7 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 
 			for (const tool of tools) {
 				const nth = found.findIndex(({ called }) => called === tool);
-				const control = await tab().evaluate(`focusOn(${nth})`, Schema.NullOr(Control));
-				const part = control === null ? 0 : await shown(control, screen);
+				const part = (await focusOn(nth, screen))?.part ?? 0;
 
 				if (part < ENOUGH) {
 					unseen.push(`${tool}, ${Math.round(part * 100)}%`);
@@ -536,9 +588,49 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 		await tab().evaluate("controls()", Found);
 		const found = await tab().evaluate(`opened(${JSON.stringify([BOX])})`, Found);
 		const save = found.findIndex(({ words }) => words === 'button "Save"');
-		const control = await tab().evaluate(`focusOn(${save})`, Schema.NullOr(Control));
+		const control = await focusOn(save, screen);
 
-		expect(control).toMatchObject({ beyond: false });
-		expect(control === null ? 0 : await shown(control, screen)).toBeGreaterThanOrEqual(ENOUGH);
+		expect(control).toMatchObject({ isBeyond: false });
+		expect(control?.part).toBeGreaterThanOrEqual(ENOUGH);
+	});
+
+	// The page is laid out anew meanwhile, as one with a chart is, and takes the control along.
+	it.each([
+		["as it was measured, its ring is found at its new place", "focusOn", true],
+		["as it was measured, one without a ring is missed there", "focusOn", false],
+		["as the focus goes, one without a ring is missed", "focusOff", false],
+		["never, one without a ring is missed", null, false],
+	] as const)("is looked for where the page moves a control %s", async (_, during, hasRing) => {
+		await size("desk");
+		await open("/w/playground/asks/q-postgres?owner=person-1", "light");
+		const found = await tab().evaluate("controls()", Found);
+		const nth = found.findIndex(({ words }) => words === 'button "Snooze"');
+
+		if (!hasRing) {
+			await tab().evaluate(
+				`(document.head.append(Object.assign(document.createElement("style"), { textContent: "*, *:focus-visible { outline: none !important; box-shadow: none !important; border-color: gray !important; }" })), true)`,
+				Schema.Boolean,
+			);
+		}
+
+		if (during !== null) {
+			await tab().evaluate(
+				`((name, first) => {
+					window[name] = async (nth) => {
+						const answer = await first(nth);
+						document.querySelector("article").style.paddingTop = "120px";
+						window[name] = first;
+						return answer;
+					};
+					return true;
+				})("${during}", window.${during})`,
+				Schema.Boolean,
+			);
+		}
+
+		const control = await focusOn(nth, "desk");
+
+		expect(control).toMatchObject({ isBeyond: false });
+		expect((control?.part ?? 0) >= ENOUGH, String(control?.part)).toBe(hasRing);
 	});
 });
