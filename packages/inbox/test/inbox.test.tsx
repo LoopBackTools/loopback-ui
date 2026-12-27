@@ -226,6 +226,28 @@ const threeAsks = () => [
 	question("q3", "Third?", ADA),
 ];
 
+const ANSWERED_AT = "2026-10-31T10:10:00.000Z";
+
+/** An ask closed by an answer that didn't come from this page: the person's own, or `by` another. */
+const answered = (ask: Extract<Ask, { readonly kind: "question" }>, by: Actor = ADA) => ({
+	...ask,
+	status: "closed" as const,
+	closedAt: ANSWERED_AT,
+	updatedAt: ANSWERED_AT,
+	thread: [
+		{
+			author: "human" as const,
+			by,
+			reply: {
+				outcome: "answered" as const,
+				version: 1,
+				answers: [{ question: "1", selected: ["Yes"] }],
+			},
+			at: ANSWERED_AT,
+		},
+	],
+});
+
 /**
  * The space of `threeAsks`, its reply to q1 held until the test lets it land, and the asks a reply
  * was sent to.
@@ -351,7 +373,7 @@ describe("a reply that lands once the person has moved on", () => {
 				SubscriptionRef.set(feed, {
 					status: "live",
 					open: rest,
-					recent: first === undefined ? [] : [{ ...first, status: "closed" }],
+					recent: first === undefined ? [] : [answered(first)],
 					heard: new Map(),
 					paused: new Map(),
 				}),
@@ -395,7 +417,7 @@ describe("a reply that lands once the person has moved on", () => {
  * headline.
  */
 const fed = (open: Array<Ask>) => {
-	const { client } = space(ADA, open);
+	const { client, replies } = space(ADA, open);
 
 	const feed = Effect.runSync(
 		SubscriptionRef.make<InboxState>({
@@ -433,7 +455,7 @@ const fed = (open: Array<Ask>) => {
 			),
 		);
 
-	return { moves, hear };
+	return { moves, hear, replies };
 };
 
 /** The headline of the ask open beside the list. */
@@ -521,6 +543,150 @@ describe("the ask the inbox shows by itself, with nothing picked", () => {
 		await user.click(screen.getByRole("link", { name: /Second\?/ }));
 		expect(moves).toEqual(["q2"]);
 		expect(onScreen()).toHaveTextContent("Second?");
+	});
+});
+
+/** The page has heard who is reading: nothing goes on by itself before. */
+const known = async () =>
+	expect(await screen.findByRole("textbox", { name: "Your answer" })).toBeEnabled();
+
+describe("an ask on screen that is answered elsewhere", () => {
+	const first = question("q1", "First?", ADA);
+	const second = question("q2", "Second?", ADA);
+	const third = question("q3", "Third?", ADA);
+
+	it("goes to All done with nothing else waiting, and says so once", async () => {
+		const { moves, hear } = fed([first]);
+		await known();
+
+		await hear({ open: [], recent: [answered(first)] });
+		expect(within(screen.getByRole("main")).getByText("All done")).toBeVisible();
+		expect(moves).toEqual([null]);
+		expect(screen.getAllByText("Answered on another device. All done.")).toHaveLength(1);
+	});
+
+	it("goes on to the ask below it, as an answer here does, and says which", async () => {
+		const user = userEvent.setup();
+		const { moves, hear } = fed([first, second, third]);
+		await known();
+		await user.click(screen.getByRole("link", { name: /Second\?/ }));
+
+		await hear({ open: [first, third], recent: [answered(second)] });
+		expect(moves).toEqual(["q2", "q3"]);
+		expect(onScreen()).toHaveTextContent("Third?");
+		expect(screen.getByText("Answered on another device. Next: Third?")).toBeInTheDocument();
+	});
+
+	it("sends no press that was meant for the ask before, and says so", async () => {
+		const user = userEvent.setup();
+		const { hear, replies } = fed([first, second]);
+		await known();
+
+		await hear({ open: [second], recent: [answered(first)] });
+		expect(onScreen()).toHaveTextContent("Second?");
+		await user.click(screen.getByRole("button", { name: /Yes/ }));
+		expect(
+			screen.getByText(/Not sent yet\. Something new came in\. Press again to send\./),
+		).toBeInTheDocument();
+		expect(replies).toEqual([]);
+	});
+
+	it("says who or what answered, where that wasn't the person", async () => {
+		const { hear } = fed([first, second]);
+		await known();
+
+		await hear({
+			open: [second],
+			recent: [answered(first, BEA)],
+		});
+		expect(onScreen()).toHaveTextContent("Second?");
+		expect(screen.getByText("Answered by someone else. Next: Second?")).toBeInTheDocument();
+
+		await hear({
+			open: [],
+			recent: [
+				{
+					...second,
+					status: "closed",
+					closedAt: ANSWERED_AT,
+					thread: [
+						{
+							author: "agent",
+							closed: "Answered in the terminal.",
+							origin: "terminal",
+							at: ANSWERED_AT,
+						},
+					],
+				},
+			],
+		});
+		expect(screen.getByText("Answered in the terminal. All done.")).toBeInTheDocument();
+	});
+
+	it("goes on from a question asked back elsewhere, which waits for the agent", async () => {
+		const { moves, hear } = fed([first, second]);
+		await known();
+
+		await hear({ open: [askedBack(first), second], recent: [] });
+		expect(moves).toEqual(["q2"]);
+		expect(onScreen()).toHaveTextContent("Second?");
+	});
+
+	it("stays with what they wrote and didn't send, and shows it", async () => {
+		const user = userEvent.setup();
+		const { moves, hear } = fed([first, second]);
+		await known();
+		await user.type(screen.getByRole("textbox", { name: "Your answer" }), "Ship it on Friday.");
+
+		await hear({ open: [second], recent: [answered(first)] });
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Answered on another device. What you wrote here wasn't sent.",
+		);
+		expect(
+			within(screen.getByRole("region", { name: "What didn't go through" })).getByText(
+				"Ship it on Friday.",
+			),
+		).toBeVisible();
+		expect(moves).toEqual([]);
+
+		// What the feeds say next changes nothing about it.
+		await hear({ open: [second, third], recent: [answered(first)] });
+		expect(screen.getByText("Ship it on Friday.")).toBeVisible();
+		expect(moves).toEqual([]);
+	});
+
+	it("goes on over a choice that was only picked", async () => {
+		const user = userEvent.setup();
+
+		const both = {
+			...first,
+			prompt: {
+				questions: [
+					{ question: "First?", options: [{ label: "Yes" }, { label: "No" }] },
+					{ question: "And then?", options: [{ label: "Now" }, { label: "Later" }] },
+				],
+			},
+		};
+
+		const { hear } = fed([both, second]);
+		await user.click((await screen.findAllByText("Yes"))[0]!);
+
+		await hear({ open: [second], recent: [answered(both)] });
+		expect(onScreen()).toHaveTextContent("Second?");
+	});
+
+	it("leaves an answered ask on screen that they opened to read", async () => {
+		const user = userEvent.setup();
+		const { moves, hear } = fed([second]);
+		await known();
+		await hear({ open: [second], recent: [answered(first)] });
+		await user.click(screen.getByRole("button", { name: /Recent/ }));
+		await user.click(screen.getByRole("link", { name: /First\?/ }));
+
+		await hear({ open: [second, third], recent: [answered(first)] });
+		expect(onScreen()).toHaveTextContent("First?");
+		expect(moves).toEqual(["q1"]);
 	});
 });
 

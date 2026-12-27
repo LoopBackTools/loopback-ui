@@ -40,6 +40,19 @@ describe("an answer pressed", () => {
 		expect(pressed([750], isTheirWords)).toEqual([true]);
 	});
 
+	it.each([
+		["a yes", false],
+		["what they wrote", true],
+	])(
+		"is held for 2 s after the page went on by itself, and goes after that: %s",
+		(_, isTheirWords) => {
+			presses.wentOn();
+			presses.shows("another ask", "as it began");
+			expect(pressed([1950], isTheirWords)).toEqual([false]);
+			expect(pressed([710], isTheirWords)).toEqual([true]);
+		},
+	);
+
 	it("is held by a word in the thread where it is a yes, and not where they wrote it", () => {
 		presses.shows("plan, version 1", "with a word more");
 		expect(pressed([100], true)).toEqual([true]);

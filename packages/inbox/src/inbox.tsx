@@ -4,7 +4,7 @@ import type { Ask, AskRef, InboxState } from "@loopbacktools/client";
 import { CheckCircle, Tray, User, Users, WarningCircle } from "@phosphor-icons/react";
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
-import { askKey, needsMe } from "./asks.ts";
+import { askKey, headline, needsMe } from "./asks.ts";
 import {
 	AboveContext,
 	AskRoom,
@@ -30,6 +30,7 @@ import type {
 } from "./context.tsx";
 import { AskDetail } from "./detail.tsx";
 import { sweepDrafts } from "./drafts.ts";
+import { useAnsweredElsewhere } from "./elsewhere.ts";
 import {
 	CANVAS_AROUND,
 	SIDEBAR,
@@ -230,8 +231,9 @@ export function Inbox({
 	// first. A page of the host's open beside the list stands in for an ask: none opens by itself.
 	// Once on screen, the ask that opened by itself is the one the person is on, as one they picked
 	// is, until they move: a newer ask, another handed back to them, its own agent closing it, the host's
-	// cover or a reconnect never swaps it for another, and closed it stays on screen as it closed. It is let go
-	// as they move: picking an ask, a reply that moves them on (`advance`), a snooze or an archive that
+	// cover or a reconnect never swaps it for another, and closed by its agent it stays on screen as it
+	// closed. It is let go as they move: picking an ask, a reply that moves them on (`advance`), one from
+	// another device that does (`useAnsweredElsewhere`), a snooze or an archive that
 	// takes them home (`home`), a page of the host's, a phone's list, another workspace. Once they have
 	// been in it (`entered`), as by writing a reply, it stays open where the window becomes a phone's, as
 	// when they zoom in to read what they write, and lets go as they go back to the list.
@@ -558,6 +560,10 @@ export function Inbox({
 		selection.current = choice;
 	}, [choice]);
 
+	// What a screen reader says as the page goes on by itself from an ask answered elsewhere: how it was
+	// answered, and what is in front now. Nothing once the person moves on themselves.
+	const [wentOn, setWentOn] = useState("");
+
 	/** Keeps an ask the person's move took off the screen from opening by itself before the feeds hear. */
 	const leave = (ask: Ask) =>
 		setMoved((was) => [
@@ -570,14 +576,31 @@ export function Inbox({
 	// host's selection is still the one the reply was sent from: a reply that lands after the person
 	// moved on, to another ask or back to the list, never moves them. With nothing picked, the
 	// selection stays unset while the next ask opens by itself, and the host is moved on to it.
-	const advance = (answered: Ask, sentFrom: string | null | undefined) => {
+	const advance = (
+		answered: Ask,
+		sentFrom: string | null | undefined,
+		queue: ReadonlyArray<Ask> = yours,
+	) => {
 		if (selection.current === sentFrom) {
 			movedOn.current = askKey(answered);
+			setWentOn("");
 			setShownByItself(null);
 			leave(answered);
-			onSelect(nextAfter(yours, answered));
+			onSelect(nextAfter(queue, answered));
 		}
 	};
+
+	// The feeds have taken it out of those that need the person by then: what comes next is what stood
+	// after it.
+	useAnsweredElsewhere(selected, openedKey, yours, (answered, at, how) => {
+		const key = askKey(answered);
+		const rest = yours.filter((ask) => askKey(ask) !== key);
+		const queue = [...rest.slice(0, at), answered, ...rest.slice(at)];
+		const next = nextAfter(queue, answered) ?? focusOf(awakeAll, null, now);
+		const front = awakeAll.open.find((ask) => next !== null && askKey(ask) === askKey(next));
+		advance(answered, choice, queue);
+		setWentOn(`${how} ${front === undefined ? "All done." : `Next: ${headline(front)}`}`);
+	});
 
 	// As a reply moves the person on, the button they pressed goes, and the focus with it: it goes to the
 	// heading of what stands there now, which a screen reader reads out. Whoever has put the focus
@@ -613,6 +636,7 @@ export function Inbox({
 	/** The host's own move to another ask, or to the list, which lets go of the one that opened by itself. */
 	const select = (ask: AskRef | null) => {
 		setSeeking(false);
+		setWentOn("");
 
 		if (ask === null) {
 			setShownByItself(null);
@@ -696,8 +720,11 @@ export function Inbox({
 									 */}
 									<div
 										ref={root}
-										className="flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-4 md:pr-4 md:pl-3 md:has-[[data-stage]]:gap-0 md:has-[[data-stage]]:pr-3"
+										className="relative flex h-full min-h-0 flex-1 bg-kumo-canvas md:canvas-dots md:gap-4 md:pr-4 md:pl-3 md:has-[[data-stage]]:gap-0 md:has-[[data-stage]]:pr-3"
 									>
+										<div aria-live="polite" className="sr-only">
+											{wentOn}
+										</div>
 										<div
 											className={`relative min-h-0 w-full md:flex md:w-auto md:shrink-0 md:py-3 ${
 												listShown ? "flex" : "hidden"

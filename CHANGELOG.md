@@ -11,6 +11,11 @@
   A diagram that can't be drawn is still told as `DiagramNotDrawn`.
 - The menu that shares an ask with people, groups or the workspace can be drawn for something else as well, with a
   choice of what they may do. An app gives it who has access and what to call, and it says why a change wasn't made.
+- **A request you answer on another device leaves the page by itself.** The next one that needs you opens, or
+  "All done". It used to stay open, closed. The same goes for one answered in the terminal or by somebody else. If
+  you've written something in it and not sent it, it stays, and shows what you wrote so that you can copy it. No
+  answer goes for the first 2 seconds after the page has gone on, so a press meant for the last request never
+  answers the next.
 - What waits for your answer is under "Needs you" in the list. It said "Your turn".
 
 ## [0.14.3] - 2026-12-27

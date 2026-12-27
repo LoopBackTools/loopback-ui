@@ -4,6 +4,12 @@ import { onceDrawn, timeOf } from "./glass.ts";
 export const MOVED_MS = 700;
 
 /**
+ * How long no answer goes after the page went on by itself, in milliseconds, as the ask on screen was
+ * answered elsewhere: nobody waits for that, so whoever was about to press needs longer to see it.
+ */
+export const WENT_ON_MS = 2000;
+
+/**
  * What has come: another ask or another version of it, which any answer waits for; or a word in the
  * thread, which changes nothing about what the person wrote or picked, and holds a yes or a no alone.
  */
@@ -46,11 +52,14 @@ export interface Presses {
 	readonly arrived: (what: News) => void;
 	/** `ask` is on screen, a version of one, as it was `changedAt`: what wasn't there before is something new. */
 	readonly shows: (ask: string, changedAt: string) => void;
+	/** The page goes on to another ask by itself: no answer goes for `WENT_ON_MS`. */
+	readonly wentOn: () => void;
 	/** The press going on now is on something that has only just moved (`holdOff`). */
 	readonly moved: () => void;
 	/**
 	 * An answer is pressed, by a pointer or a key: why it doesn't go, or `null` where it does. It is held
-	 * where the press began within `MOVED_MS` of something new, or before it, and from then on so is each
+	 * where the press began within `MOVED_MS` of something new (`WENT_ON_MS` where the page went on by
+	 * itself), or before it, and from then on so is each
 	 * that follows another by less than that: a run of presses begun on what stood there never answers
 	 * what stands there now. After one short pause the next one goes. `isTheirWords` is whether they
 	 * wrote it, or picked it.
@@ -81,6 +90,7 @@ export const newPresses = (): Presses => {
 	const news = new Set<News>();
 	// What calls off waiting for the last of each to be drawn.
 	const undrawn = { ask: () => {}, word: () => {} };
+	let wentOnAt = Number.NEGATIVE_INFINITY;
 	let pressedAt = Number.NEGATIVE_INFINITY;
 	let inARow = 0;
 	let isMoved = false;
@@ -157,6 +167,10 @@ export const newPresses = (): Presses => {
 
 			shown = { ask, changedAt };
 		},
+		wentOn: () => {
+			wentOnAt = performance.now();
+			news.add("ask");
+		},
 		moved: () => {
 			isMoved = true;
 			// Whatever hears the press has heard it by then.
@@ -169,9 +183,11 @@ export const newPresses = (): Presses => {
 			const { beganAt, at } = going ?? { beganAt: now, at: now };
 			const isRun = beganAt - pressedAt < MOVED_MS;
 
-			const isNew = (isTheirWords ? (["ask"] as const) : (["ask", "word"] as const)).some(
-				(what) => beganAt - cameAt[what] < MOVED_MS || (isRun && news.has(what)),
-			);
+			const isNew =
+				beganAt - wentOnAt < WENT_ON_MS ||
+				(isTheirWords ? (["ask"] as const) : (["ask", "word"] as const)).some(
+					(what) => beganAt - cameAt[what] < MOVED_MS || (isRun && news.has(what)),
+				);
 
 			pressedAt = at;
 

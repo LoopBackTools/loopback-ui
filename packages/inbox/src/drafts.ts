@@ -1,4 +1,4 @@
-import { refOfKey } from "@loopbacktools/client";
+import { hasWords, refOfKey } from "@loopbacktools/client";
 import type { Ask, AskRef } from "@loopbacktools/client";
 import { use, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { askKey, turnOf, turnsOf } from "./asks.ts";
@@ -8,6 +8,7 @@ import { isJsonObject, isString } from "./guards.ts";
 import { parseJson } from "./json.ts";
 import type { Json } from "./json.ts";
 import { heldMemories, PageMemoryContext } from "./memory.ts";
+import type { PageMemory } from "./memory.ts";
 import { useMe } from "./people.tsx";
 import { looksLikeSecret } from "./secrets.ts";
 
@@ -143,6 +144,41 @@ const readDraft = <T>(key: string, decode: (kept: Json) => T, empty: T): T => {
 		return empty;
 	}
 };
+
+/** The words of each answer, comment or reply in a list or by its key. */
+const textsOf = (each: Json = null): ReadonlyArray<Json | undefined> =>
+	(isJsonObject(each) ? Object.values(each) : isList(each) ? each : []).map((one) =>
+		isJsonObject(one) ? one.text : undefined,
+	);
+
+/** The words in what one part of a draft keeps: none of what was picked or ticked. */
+const wordsIn = (kept: Json): ReadonlyArray<string> => {
+	const all = isJsonObject(kept)
+		? [...textsOf(kept), kept.comment, ...textsOf(kept.notes), ...textsOf(kept.replies)]
+		: [kept];
+
+	return all.filter((each) => isString(each)).filter(hasWords);
+};
+
+/** The parts of a draft that hold words: a box's, a question's answers', and a review's comments. */
+const WORDED = ["answers", "comment", "review", "reviewParts"];
+
+/** What `reader` has written to `ask` and not sent, as the page holds it, or else this browser. */
+export const unsentWords = (
+	memory: PageMemory,
+	reader: string,
+	ask: AskRef,
+): ReadonlyArray<string> =>
+	WORDED.flatMap((part) => {
+		const key = draftKey(reader, ask, part);
+		const page = memory.drafts.get(key);
+
+		try {
+			return page === undefined ? readDraft(key, wordsIn, []) : wordsIn(parseJson(page));
+		} catch {
+			return [];
+		}
+	});
 
 /** Whether any words in `kept`, at any depth, read as a secret. */
 const holdsSecret = (kept: Json): boolean => {

@@ -32,7 +32,7 @@ import { Option, Schema } from "effect";
 import type { Types } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { carriedOn } from "../asks.ts";
-import type { DiagramAsk } from "../asks.ts";
+import type { DiagramAsk, KnownAsk } from "../asks.ts";
 import { useMe } from "../people.tsx";
 import type { NotedAsk } from "../review/place.ts";
 import type { Edits } from "../review/reply.ts";
@@ -2020,6 +2020,19 @@ const unsent = (ask: DiagramAsk, was: Held): Array<number> => {
 
 		return source !== working.sent && source !== carried.get(block) ? [block] : [];
 	});
+};
+
+/** The sources of an ask's diagrams with the edits the reader `me` made and never sent. */
+export const unsentEdits = (me: string, ask: KnownAsk): ReadonlyArray<string> => {
+	if (ask.kind !== "review" && ask.kind !== "update") {
+		return [];
+	}
+
+	const now = heldFor(me, ask);
+
+	return now === undefined || now.version !== ask.version
+		? []
+		: unsent(ask, now).flatMap((block) => now.documents.get(block)?.source() ?? []);
 };
 
 /** A diagram of an ask the person may edit, by the number its working document is held under. */
