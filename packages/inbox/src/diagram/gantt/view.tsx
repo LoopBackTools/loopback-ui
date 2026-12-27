@@ -2,6 +2,7 @@ import { ChatCircle, Copy, DotsSixVertical, PencilSimple, Trash } from "@phospho
 import {
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useImperativeHandle,
 	useLayoutEffect,
@@ -247,6 +248,69 @@ const WHITE = "var(--loopback-avatar-me)";
  * wide, has just over it.
  */
 const LEAST_DAYS = 96;
+
+/** How far a task's tools stand from the middle of its line, above it and under it, in pixels. */
+const TOOLS_ABOVE = 14;
+const TOOLS_UNDER = 16;
+
+/**
+ * A chosen task's tools: above its bar, as d3 draws them, and under it where the axis would cover them.
+ * The axis stays at the top as the chart scrolls, so that can be any line, and changes as it does.
+ */
+function TaskTools({
+	chart,
+	axis,
+	across,
+	children,
+}: {
+	readonly chart: RefObject<HTMLElement | null>;
+	readonly axis: RefObject<HTMLElement | null>;
+	readonly across: { readonly left: number } | { readonly right: number };
+	readonly children: ReactNode;
+}) {
+	const tools = useRef<HTMLDivElement>(null);
+	const [above, setAbove] = useState(true);
+
+	const place = useEffectEvent(() => {
+		const line = tools.current?.parentElement?.getBoundingClientRect();
+		const covered = axis.current?.getBoundingClientRect().bottom;
+
+		if (tools.current !== null && line !== undefined && covered !== undefined) {
+			const middle = (line.top + line.bottom) / 2;
+			setAbove(middle - TOOLS_ABOVE - tools.current.offsetHeight >= covered);
+		}
+	});
+
+	// At each drawing too: the task may have moved to another line.
+	useLayoutEffect(() => place());
+
+	useEffect(() => {
+		const scrolls = chart.current;
+		const placed = () => place();
+		scrolls?.addEventListener("scroll", placed, { passive: true });
+
+		return () => scrolls?.removeEventListener("scroll", placed);
+	}, [chart]);
+
+	return (
+		<div
+			ref={tools}
+			{...{ [OURS]: "" }}
+			role="toolbar"
+			aria-label="Task"
+			onPointerDown={(event) => event.stopPropagation()}
+			className="absolute z-20 flex h-10 items-center gap-0.5 rounded-[10px] bg-[#26272DEB] px-1 shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
+			style={{
+				...across,
+				...(above
+					? { bottom: `calc(50% + ${TOOLS_ABOVE}px)` }
+					: { top: `calc(50% + ${TOOLS_UNDER}px)` }),
+			}}
+		>
+			{children}
+		</div>
+	);
+}
 
 /** The card's ground, under the names and the axis, so the bars scroll beneath them. */
 const GROUND = "#0E0E11";
@@ -499,6 +563,7 @@ export function GanttView({
 	}>({ of: undefined, marks: new Map() });
 
 	const scroller = useRef<HTMLDivElement>(null);
+	const axisLine = useRef<HTMLDivElement>(null);
 	const queue = useRef<Promise<unknown>>(Promise.resolve());
 	const laidNow = useRef(laid);
 	const laidBefore = useRef(laid);
@@ -1330,11 +1395,7 @@ export function GanttView({
 			? { right: Math.max(width - bar.left - bar.width, 0) }
 			: { left: Math.max(bar.left, 0) };
 
-	const toolbarFor = (
-		task: GanttTask,
-		line: number,
-		bar: { readonly left: number; readonly width: number },
-	) => {
+	const toolbarFor = (task: GanttTask, bar: { readonly left: number; readonly width: number }) => {
 		if (naming !== null || (dragging !== null && dragging.kind !== "pan")) {
 			return null;
 		}
@@ -1381,23 +1442,10 @@ export function GanttView({
 			return null;
 		}
 
-		// Above the bar, as d3 draws it; under it on the first line, where the axis would cover it.
-		const above = line > 0;
-
 		return (
-			<div
-				{...{ [OURS]: "" }}
-				role="toolbar"
-				aria-label="Task"
-				onPointerDown={(event) => event.stopPropagation()}
-				className="absolute z-20 flex h-10 items-center gap-0.5 rounded-[10px] bg-[#26272DEB] px-1 shadow-[0_8px_24px_#00000066] ring-1 ring-[#FFFFFF1F]"
-				style={{
-					...alongside(bar),
-					...(above ? { bottom: "calc(50% + 14px)" } : { top: "calc(50% + 16px)" }),
-				}}
-			>
+			<TaskTools chart={scroller} axis={axisLine} across={alongside(bar)}>
 				{buttons}
-			</div>
+			</TaskTools>
 		);
 	};
 
@@ -1624,7 +1672,7 @@ export function GanttView({
 							{after}
 						</span>
 					) : null}
-					{on && chosen.size === 1 ? toolbarFor(task, index, bar) : null}
+					{on && chosen.size === 1 ? toolbarFor(task, bar) : null}
 				</div>
 			</div>
 		);
@@ -1784,6 +1832,7 @@ export function GanttView({
 				>
 					<div className="relative" style={{ width: names + width }}>
 						<div
+							ref={axisLine}
 							aria-hidden
 							className="sticky top-0 z-30 flex"
 							style={{ minHeight: AXIS, background: GROUND, borderBottom: `1px solid ${HAIRLINE}` }}
