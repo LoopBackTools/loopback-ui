@@ -26,11 +26,17 @@ const CAN = [
 /** What `/people` answers. */
 let people: ReadonlyArray<Person> = [];
 
+/** What can't be read. */
+let broken: ReadonlyArray<string> = [];
+
 beforeEach(() => {
 	people = [SAM, PRIYA, ALEX];
+	broken = [];
 
 	vi.stubGlobal("fetch", async (url: string) =>
-		Response.json(url.endsWith("/groups") ? { groups: [DESIGN] } : { people }),
+		broken.some((path) => url.endsWith(path))
+			? new Response(null, { status: 503 })
+			: Response.json(url.endsWith("/groups") ? { groups: [DESIGN] } : { people }),
 	);
 });
 
@@ -188,6 +194,66 @@ describe("a Share menu of a host's own", () => {
 		await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
 		expect(send.mock.calls[1]?.[1].people).toEqual([ALEX.id, PRIYA.id]);
 	});
+
+	it("keeps a deleted group until it is unticked, and never looks shared with no one for it", async () => {
+		const send = vi.fn((next: Chosen, _reach: Reach) => Effect.succeed(next));
+
+		render(
+			<Host>
+				<Handbook first={chosen({ groups: ["g-gone"] })} send={send} />
+			</Host>,
+		);
+
+		const { user, menu } = await open("Handbook, shared with Deleted group");
+		const gone = () => within(menu).getByRole("menuitemcheckbox", { name: "Deleted group" });
+		expect(gone()).toHaveAttribute("aria-checked", "true");
+
+		// Another tick leaves it as it is.
+		await user.click(within(menu).getByRole("menuitemcheckbox", { name: /^Design/ }));
+		await waitFor(() => expect(send).toHaveBeenCalledOnce());
+		expect(send.mock.calls[0]?.[1].groups).toEqual(["g-gone", DESIGN.id]);
+
+		await waitFor(() => expect(gone()).not.toHaveAttribute("aria-disabled"));
+		await user.click(within(menu).getByRole("menuitemcheckbox", { name: /^Design/ }));
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+
+		// The last one it is shared with: unticked, that is sent as well.
+		await waitFor(() => expect(gone()).not.toHaveAttribute("aria-disabled"));
+		await user.click(gone());
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+		expect(send.mock.calls[2]?.[1]).toEqual({ everyone: false, groups: [], people: [] });
+		expect(
+			await screen.findByRole("button", { name: "Share Handbook", hidden: true }),
+		).toBeTruthy();
+	});
+
+	it.each([
+		["the people", ["/people"], { people: new Set([PRIYA.id, SAM.id]) }, "2 people"],
+		["the groups", ["/groups"], { groups: [DESIGN.id] }, "1 group"],
+		[
+			"either",
+			["/people", "/groups"],
+			{ groups: [DESIGN.id], people: new Set([PRIYA.id]) },
+			"1 group, 1 person",
+		],
+	] as const)(
+		"counts whom it is shared with where %s can't be read",
+		async (_, paths, more, says) => {
+			broken = paths;
+
+			render(
+				<Host>
+					<Handbook first={chosen(more)} send={Effect.succeed} />
+				</Host>,
+			);
+
+			await new Promise((resolve) => {
+				setTimeout(resolve, 100);
+			});
+
+			expect(screen.getByRole("button", { name: `Handbook, shared with ${says}` })).toBeVisible();
+		},
+	);
 
 	it("says why a change wasn't made in the host's words, in the open menu, and shows what stands", async () => {
 		const said = "It has changed.";

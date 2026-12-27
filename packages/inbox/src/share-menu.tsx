@@ -61,14 +61,15 @@ export interface Shareable {
 	/** The line under "They can". */
 	readonly note?: string | undefined;
 	/**
-	 * Whether somebody it is shared with who has left the workspace is still listed, as "Former member",
-	 * until they are unticked. Otherwise they are left out, and go with the next change.
+	 * Whether somebody it is shared with who has left the workspace, or a group since deleted, is still
+	 * listed, as "Former member" or "Deleted group", until they are unticked, so what is still shared never
+	 * looks as if it weren't. Otherwise they are left out, and go with the next change.
 	 */
 	readonly keepsFormer?: boolean;
 	/** Makes a change: whom it is shared with from then on, or `null` where the person has to sign in again. */
 	readonly send: (
 		next: Chosen,
-		/** `next`'s groups and people, but those the workspace no longer lists. */
+		/** `next`'s groups and people, but those the workspace no longer lists, unless they are kept. */
 		reach: Reach,
 	) => Effect.Effect<Chosen | null, ApiError | NotShared>;
 }
@@ -86,23 +87,36 @@ const formerMember = (id: string): Someone => ({
 	former: true,
 });
 
+/** A group the menu lists, which may have been deleted. */
+interface SomeGroup extends Group {
+	readonly former?: true;
+}
+
+/** A group it is shared with that the workspace no longer lists. */
+const deletedGroup = (id: string): SomeGroup => ({
+	id,
+	name: "Deleted group",
+	members: [],
+	former: true,
+});
+
 /**
  * Whom the menu's choices reach: the groups `/groups` still lists (`known`), each once, as a group since
  * removed would have Loopback refuse the whole of it; and the people `/people` still lists (`listed`),
- * sorted, for the same reason, or all those chosen where it couldn't say, for Loopback to check, or where
- * those who have left are kept.
+ * sorted, for the same reason, or all those chosen where it couldn't say, for Loopback to check. All of
+ * both where those that are gone are kept.
  */
 export const reachOf = (
 	chosen: Omit<Chosen, "can">,
-	known: ReadonlyArray<Group>,
+	known: ReadonlyArray<Group> | undefined,
 	listed: ReadonlyArray<Person> | undefined,
 ): Reach => {
-	const groups = new Set(known.map((group) => group.id));
+	const groups = known === undefined ? undefined : new Set(known.map((group) => group.id));
 	const people = listed === undefined ? undefined : new Set(listed.map((person) => person.id));
 
 	return {
 		everyone: chosen.everyone,
-		groups: [...new Set(chosen.groups)].filter((id) => groups.has(id)),
+		groups: [...new Set(chosen.groups)].filter((id) => groups === undefined || groups.has(id)),
 		people: [...chosen.people].filter((id) => people === undefined || people.has(id)).toSorted(),
 	};
 };
@@ -163,6 +177,17 @@ export const shareLabel = (
 	groups: ReadonlyArray<Group>,
 	people: ReadonlyArray<Person>,
 ): string => sharedWith(reach, groups, people) ?? "Share";
+
+/** How many a share reaches, where none of them can be named: "2 people", "1 group", "1 group, 2 people". */
+const countLabel = ({ groups, people }: Reach): string =>
+	[
+		...(groups.length === 0
+			? []
+			: [`${groups.length} ${groups.length === 1 ? "group" : "groups"}`]),
+		...(people.length === 0
+			? []
+			: [`${people.length} ${people.length === 1 ? "person" : "people"}`]),
+	].join(", ");
 
 /** Names in a line: "Design", "Design and Priya Shah", "Design, Backend and Priya Shah". */
 const inLine = (names: ReadonlyArray<string>): string => {
@@ -324,7 +349,7 @@ interface Sharing {
 	readonly can: ReadonlyArray<Can>;
 	readonly note: string | undefined;
 	/** The workspace's groups, once listed. */
-	readonly groups: ReadonlyArray<Group> | undefined;
+	readonly groups: ReadonlyArray<SomeGroup> | undefined;
 	/** Why the groups didn't load, where they didn't. */
 	readonly groupsFailed: string | null;
 	/** How many people the workspace lists, once it has. */
@@ -396,13 +421,18 @@ const useSharing = ({
 
 	// People it is shared with that the list read so far doesn't hold, such as someone who joined after it
 	// was read: `/people` is read once more for each distinct set of them, never again for the same set, so
-	// someone truly gone stays unlisted after that one read.
+	// someone truly gone stays unlisted after that one read. So too the groups, where a deleted one is kept.
 	const missing =
 		people === undefined
 			? []
 			: [...current.people].filter((id) => !people.some((person) => person.id === id));
 
-	const missingKey = missing.toSorted().join("\n");
+	const missingGroups =
+		groups === undefined || !keepsFormer
+			? []
+			: [...new Set(current.groups)].filter((id) => !groups.some((group) => group.id === id));
+
+	const missingKey = [...missing, ...missingGroups].toSorted().join("\n");
 
 	const [reread, setReread] = useState("");
 
@@ -414,7 +444,16 @@ const useSharing = ({
 		const key = missingKey;
 		let live = true;
 
-		void Effect.runPromise(peopleAgain).then(() => {
+		const again = Effect.all(
+			[
+				...(missing.length === 0 ? [] : [peopleAgain]),
+				// Where they can't be read, the menu says so.
+				...(missingGroups.length === 0 ? [] : [Effect.ignore(groupsAgain)]),
+			],
+			{ concurrency: "unbounded" },
+		);
+
+		void Effect.runPromise(again).then(() => {
 			if (live) {
 				setReread(key);
 			}
@@ -423,7 +462,7 @@ const useSharing = ({
 		return () => {
 			live = false;
 		};
-		// `peopleAgain` is a new effect each render; the set of missing ids is what triggers a read.
+		// Both are new effects each render; the set of missing ids is what triggers a read.
 		// oxlint-disable-next-line react-hooks/exhaustive-deps
 	}, [missingKey]);
 
@@ -434,15 +473,23 @@ const useSharing = ({
 			? [...people, ...missing.map(formerMember)]
 			: people;
 
-	const known = groups ?? [];
+	const offered: ReadonlyArray<SomeGroup> | undefined =
+		groups !== undefined && isReread ? [...groups, ...missingGroups.map(deletedGroup)] : groups;
+
+	const known = offered ?? [];
 	const reach = { ...current, people: [...current.people] };
 	const named = sharedWith(reach, known, listed ?? []);
 
-	// While that read is out, a share naming people is never "Share": it counts them instead.
+	// While that read is out, a share naming people is never "Share": it counts them instead. Nor is one that
+	// keeps whoever is gone, while the names are read or where they can't be.
 	const label =
-		named === null && !isReread
-			? `${missing.length} ${missing.length === 1 ? "person" : "people"}`
-			: named;
+		named !== null
+			? named
+			: keepsFormer && !nobody(reach)
+				? countLabel(reach)
+				: isReread
+					? null
+					: countLabel({ everyone: false, groups: [], people: missing });
 
 	const does = can.find((each) => each.value === current.can)?.does;
 	const chosen = pending ?? current;
@@ -452,9 +499,12 @@ const useSharing = ({
 			return;
 		}
 
-		const isUnshared = nobody(reachOf(next, groups, listed));
+		const reaches = (each: Chosen) =>
+			keepsFormer ? reachOf(each, undefined, undefined) : reachOf(each, groups, listed);
 
-		if (isUnshared && nobody(reachOf(current, groups, listed))) {
+		const isUnshared = nobody(reaches(next));
+
+		if (isUnshared && nobody(reaches(current))) {
 			setPending(next);
 
 			return;
@@ -465,11 +515,16 @@ const useSharing = ({
 		setFailed(null);
 
 		// What is sent names only the groups and people `/groups` and `/people` list now, read as it
-		// is sent.
+		// is sent, or all those chosen where those that are gone are kept.
 		const fresh = Effect.all([groupsAgain, peopleAgain], { concurrency: "unbounded" });
 
 		const sending = Effect.flatMap(fresh, ([groupList, peopleNow]) =>
-			send(next, reachOf(next, groupList.groups, keepsFormer ? undefined : peopleNow)),
+			send(
+				next,
+				keepsFormer
+					? reachOf(next, undefined, undefined)
+					: reachOf(next, groupList.groups, peopleNow),
+			),
 		);
 
 		void Effect.runPromiseExit(sending).then((exit) => {
@@ -526,7 +581,7 @@ const useSharing = ({
 		chosen,
 		can,
 		note,
-		groups,
+		groups: offered,
 		groupsFailed,
 		everyone: people?.length,
 		others: (listed ?? []).filter((person) => person.id !== owner),
@@ -692,7 +747,7 @@ interface Offered {
 	readonly setTab: (tab: Tab) => void;
 	/** How many each tab holds: every group, and everyone but the owner. */
 	readonly counts: Readonly<Record<Tab, number>>;
-	readonly groups: Found<Group>;
+	readonly groups: Found<SomeGroup>;
 	readonly people: Found<Someone>;
 }
 
@@ -1051,7 +1106,7 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 											<Box on={on} phone={false} />
 											<GroupTile />
 											<span className="min-w-0 flex-1 truncate">{group.name}</span>{" "}
-											<span className={COUNT}>{group.members.length}</span>
+											{group.former ? null : <span className={COUNT}>{group.members.length}</span>}
 										</DropdownMenu.CheckboxItem>
 									);
 								})}
@@ -1255,7 +1310,7 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 												busy={busy}
 												disabled={off}
 												onToggle={() => change(toggled(chosen, group.id, !on))}
-												count={group.members.length}
+												count={group.former ? undefined : group.members.length}
 												lead={<GroupTile />}
 											>
 												<span className="min-w-0 flex-1 truncate">{group.name}</span>
