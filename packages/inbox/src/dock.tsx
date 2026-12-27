@@ -226,9 +226,10 @@ const isInSight = (element: HTMLElement): boolean => {
  *
  * It does so too where the line itself has pushed the yes out of a low window.
  *
- * The line gives way, never the ask: where it would leave no room to read by itself (`leavesNoRoom`), as in a
- * window zoomed to 400%, it stays in its place in the dock. What the press went to would else be under it for
- * good, and no yes would ever go. It is announced there all the same.
+ * A line that leads on through the ask gives way to it: where it would leave no room to read by itself
+ * (`leavesNoRoom`), as in a window zoomed to 400%, it stays in its place in the dock. What the press went to
+ * would else be under it for good, and no yes would ever go. It is announced there all the same. One that leads
+ * nowhere, as when something new came in, has nothing under it that a press went to, and stands there still.
  *
  * Where the yes is out of sight, the line has a way on in it (`wayRef`), which takes the focus
  * from the yes, and `yes` is the name of what it leads back to: `null` where it has none. It then stays
@@ -357,7 +358,7 @@ const useInSight = (
 					way.hidden = false;
 				}
 
-				isCrowding = crowds();
+				isCrowding = leads && crowds();
 
 				if (isCrowding) {
 					rest();

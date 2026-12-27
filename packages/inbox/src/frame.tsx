@@ -164,7 +164,7 @@ export function Frame({
 								className={
 									wide
 										? `group/place ${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`
-										: `group/place ${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-5 short:static short:pt-2`
+										: `group/place ${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-4 short:static short:pt-2`
 								}
 							>
 								{dock}

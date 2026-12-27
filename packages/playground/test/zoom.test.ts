@@ -1193,6 +1193,8 @@ describe.each([
 });
 
 // A browser at 400% leaves a page this wide, and as high as its own bars leave of a laptop's screen.
+// The review takes about 40 presses there, a few more or fewer by the letters. Where each press shows only one line more,
+// it takes hundreds.
 describe.each([
 	["320 by 200", 200],
 	["320 by 170", 170],
@@ -1214,7 +1216,7 @@ describe.each([
 			const went = `!${JSON.stringify(path)}.startsWith(location.pathname + "?")`;
 			const said: Array<string> = [];
 
-			for (let presses = 1; presses <= 40; presses += 1) {
+			for (let presses = 1; presses <= 60; presses += 1) {
 				expect(
 					await tab().evaluate(
 						`((button) => (button?.click(), button !== undefined))(${dockButtons("Next part|Back to Approve")}[0] ?? ${dockButtons("Approve")}[0])`,
@@ -1232,7 +1234,7 @@ describe.each([
 				expect(said.at(-1)).not.toContain("can't be shown");
 			}
 
-			throw new Error(`Not approved in 40 presses: ${JSON.stringify(said)}`);
+			throw new Error(`Not approved in 60 presses: ${JSON.stringify(said)}`);
 		},
 	);
 });

@@ -74,8 +74,7 @@ const pressKeys = async () => {
 };
 
 /**
- * The page's clock: `hold` stops it, `later` moves it on, and `go` has it run on from there. `park` keeps
- * what the page puts off by a second or more from then on, until `unpark` has it all happen.
+ * The page's clock: `hold` stops it, `later` moves it on, and `go` has it run on from there.
  */
 const CLOCK = `(() => {
 	const real = performance.now.bind(performance);
@@ -90,27 +89,7 @@ const CLOCK = `(() => {
 			return held ?? happened.call(this) + ahead;
 		},
 	});
-	const wait = window.setTimeout.bind(window);
-	const stop = window.clearTimeout.bind(window);
-	let parked = null;
-	let last = 0;
-	window.setTimeout = (then, ms = 0, ...given) => {
-		if (parked === null || ms < 1000) return wait(then, ms, ...given);
-		last -= 1;
-		parked.set(last, () => then(...given));
-		return last;
-	};
-	window.clearTimeout = (id) => {
-		if (parked?.delete(id) !== true) stop(id);
-	};
 	window.clock = {
-		park: () => (parked = new Map(), true),
-		unpark: () => {
-			const due = [...parked.values()];
-			parked = null;
-			due.forEach((then) => then());
-			return true;
-		},
 		hold: () => (held = performance.now(), true),
 		later: (by) => (held += by, true),
 		go: () => (ahead = held - real(), held = null, true),
@@ -188,7 +167,8 @@ const read = () =>
 			let page = document.querySelector("article");
 			while (page !== null && !(page.scrollHeight > page.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(page).overflowY))) page = page.parentElement;
 			for (let top = 0; page !== null && top <= page.scrollHeight; top += Math.max(60, page.clientHeight * 0.4)) {
-				page.scrollTo({ top, behavior: "instant" });
+				const scroll = () => page.scrollTo({ top, behavior: "instant" });
+				(window.scrolling ?? ((go) => go()))(scroll);
 				await new Promise((resolve) => setTimeout(resolve, 620));
 			}
 			return true;
@@ -805,7 +785,9 @@ const Place = Schema.Struct({ top: Schema.Number, bottom: Schema.Number, words: 
 
 /**
  * Has the page stand with `to` at the window's foot, or as near to it as the page goes, and the focus on
- * `from`. Answers where `to` is then, as high as it gets with the focus.
+ * `from`. Of one higher than two fifths of the window the beginning stands there, as the line may leave no
+ * room for all of it, and then only its first words have to be clear of the line. Answers where `to` is
+ * then, as high as it gets with the focus.
  */
 const stand = (stops: string, to: number, from: number) =>
 	tab().evaluate(
@@ -821,7 +803,7 @@ const stand = (stops: string, to: number, from: number) =>
 			const words = (first.top + first.bottom) / 2 - box.top;
 			from.focus({ preventScroll: true });
 			await drawn();
-			page.scrollTop += to.getBoundingClientRect().top - Math.max(60, innerHeight - 4 - box.height);
+			page.scrollTop += to.getBoundingClientRect().top - Math.max(60, innerHeight - 4 - Math.min(box.height, innerHeight * 0.4));
 			await drawn();
 			const { top } = to.getBoundingClientRect();
 			return { top, bottom: top + box.height, words: top + words };
@@ -1014,22 +996,61 @@ describe("a choice's number kept down", () => {
 	});
 });
 
-/** Keeps the page from anything else for `ms`, once `what` is written into it: the glass still shows what was there. */
+/**
+ * Keeps the page from anything else for `ms`, once `what` is written into it: the glass still shows what was
+ * there. `isWritten` hears of it before the page is busy, as nothing does while it is.
+ */
 const busyOnce = (what: string, ms: number) =>
 	tab().evaluate(
 		`(() => {
-			const seen = new MutationObserver(() => {
-				if (${what}) {
-					seen.disconnect();
-					const from = Date.now();
-					while (Date.now() - from < ${ms});
-				}
+			window.written = new Promise((then) => {
+				const seen = new MutationObserver(async () => {
+					if (${what}) {
+						seen.disconnect();
+						then(true);
+						// Before any frame, but after whoever waits for it has been told.
+						for (let turn = 0; turn < 10; turn += 1) await null;
+						const from = Date.now();
+						while (Date.now() - from < ${ms});
+					}
+				});
+				seen.observe(document.body, { subtree: true, childList: true, characterData: true });
 			});
-			seen.observe(document.body, { subtree: true, childList: true, characterData: true });
 			return true;
 		})()`,
 		Schema.Boolean,
 	);
+
+const isWritten = () => tab().evaluate("window.written", Schema.Boolean);
+
+/** What was written into the page has been drawn, however long the page took to it: `then` is run at once. */
+const asDrawn = (then: string) =>
+	tab().evaluate(
+		`(async () => {
+			await window.written;
+			for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+			return ${then};
+		})()`,
+		Schema.Boolean,
+	);
+
+/** The page is busy with what was written into it, and will be for a while. */
+const whileBusy = async () => {
+	await isWritten();
+	await pause(100);
+};
+
+/** The page's clock stands still a moment after the drawing. */
+const justDrawn = async () => {
+	await asDrawn("clock.hold()");
+	await later(100);
+};
+
+/** Long enough after the drawing for a yes: it has to count as seen too, which takes time on a clock that runs. */
+const aSecondLater = async () => {
+	await asDrawn("true");
+	await pause(1000);
+};
 
 /** The ask "x-table" on screen, and the next one read before, so that nothing holds a yes to it but the time. */
 const bothRead = async () => {
@@ -1048,14 +1069,16 @@ describe("a page that is busy for 900 ms once something new is written into it",
 	const NEXT = `location.pathname.endsWith("q-deploy-staging") && /Allow/.test(document.querySelector(".surface-dock")?.innerText ?? "")`;
 
 	it.each([
-		["the keys pressed twice", 300, "waits"],
-		["the keys pressed again just after it was drawn", 1250, "waits"],
-		["the keys pressed again once it has been there for a second", 2200, "allowed"],
-	])("%s", { timeout: 120_000 }, async (_, after, is) => {
+		["the keys pressed twice", whileBusy, "waits"],
+		["the keys pressed again just after it was drawn", justDrawn, "waits"],
+		["the keys pressed again once it has been there for a second", aSecondLater, "allowed"],
+	])("%s", { timeout: 120_000 }, async (_, then, is) => {
 		await bothRead();
 		await busyOnce(NEXT, 900);
+		// Asked for before the page is busy, when it answers nothing.
+		const comes = then();
 		void pressKeys();
-		await pause(after);
+		await comes;
 		await pressKeys();
 		await pause(1500);
 		expect(await heldOf("x-table")).toBe("approved, version 1");
@@ -1068,8 +1091,9 @@ describe("a page that is busy for 900 ms once something new is written into it",
 		await read();
 		const at = await yesAt();
 		await busyOnce(`document.body.innerText.includes("The backup is done.")`, 900);
+		const comes = whileBusy();
 		void newWord("x-table", AGENT);
-		await pause(250);
+		await comes;
 		await press(...at);
 		await pause(1500);
 		expect(await heldOf("x-table")).toBe("waits");
@@ -1081,7 +1105,7 @@ describe("a page that is busy for 900 ms once something new is written into it",
 		await read();
 		await busyOnce(`document.body.innerText.includes("The backup is done.")`, 900);
 		await newWord("x-table", AGENT);
-		await pause(150);
+		await justDrawn();
 		await press(...(await yesAt()));
 		await pause(300);
 		expect(await heldOf("x-table")).toBe("waits");
@@ -1145,26 +1169,40 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 });
 
 describe("where the yes stands, as the dock says what it waits for", () => {
+	const NEW = "Drop the table, and the backups with it.";
+
 	/**
 	 * Notes how far the yes goes, across and down, and the end of the ask over it, in the frame in which those
-	 * words come, and in which they go.
+	 * words come, and in which they go. It looks at every frame from before the new version is there: some of
+	 * that is out of sight in a low window, or with high letters, and the dock then says so at once. What the
+	 * version before it said, of a table wider than the window, goes with it and isn't counted. Nor is how far
+	 * the test itself scrolls (`scrolling`), which may fall into the same frame.
 	 */
 	const FOLLOWS = `(() => {
 		window.went = [];
 		let was = null;
 		const look = () => {
 			const yes = ${YES};
+			const article = document.querySelector("article");
+			if (yes === undefined || article?.innerText.includes(${JSON.stringify(NEW)}) !== true) return;
 			const says = [...document.querySelectorAll(".surface-dock p[id]")].some((each) => each.innerText.trim() !== "");
-			if (yes !== undefined) {
-				const { left, top } = yes.getBoundingClientRect();
-				// Of a diagram the drawing itself, which has no words that end over the dock.
-				const bottom = document.querySelector("article")?.getBoundingClientRect().bottom ?? 0;
-				if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
-				was = { says, left, top, bottom };
-			}
-			requestAnimationFrame(look);
+			// Not before the dock has said nothing of the new version.
+			if (was === null && says) return;
+			const { left, top } = yes.getBoundingClientRect();
+			const { bottom } = article.getBoundingClientRect();
+			if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
+			was = { says, left, top, bottom };
 		};
-		look();
+		window.scrolling = (go) => {
+			look();
+			go();
+			look();
+		};
+		const each = () => {
+			look();
+			requestAnimationFrame(each);
+		};
+		each();
 		return true;
 	})()`;
 
@@ -1182,21 +1220,10 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 			await opened("x-table", width, height);
 			await read();
 			await pause(1200);
-			// Something new makes the yes wait afresh, and its words come a second later. What the version
-			// before it said, of a table wider than the window, goes with it and isn't to be counted.
-			await tab().evaluate("clock.park()", Schema.Boolean);
-			await newVersion(
-				"x-table",
-				Array.from({ length: steps }, () => "Drop the table, and the backups with it.").join(
-					"\n\n",
-				),
-			);
-			await until(
-				`document.querySelector("article")?.innerText.includes("Drop the table, and the backups with it.") && [...document.querySelectorAll(".surface-dock p[id]")].every((each) => each.innerText.trim() === "")`,
-			);
 			await tab().evaluate(FOLLOWS, Schema.Boolean);
-			await tab().evaluate("clock.unpark()", Schema.Boolean);
-			await until(`window.went.length === 1`);
+			// Something new makes the yes wait afresh.
+			await newVersion("x-table", Array.from({ length: steps }, () => NEW).join("\n\n"));
+			await until(`window.went.length > 0`);
 			await read();
 			await until(`window.went.length === 2`);
 			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toMatch(moves);
