@@ -235,6 +235,48 @@ const FIT = `(() => {
 	).length;
 })()`;
 
+/** Scrolls the chart until the task's line is `under` the axis by so much: what covers its tools then. */
+const covered = (under: number, choose: boolean) =>
+	tab().evaluate(
+		`(async () => {
+			const row = document.querySelector('[data-task][aria-label^="Step 12,"]');
+			const chart = row.closest('[role="figure"]');
+			const axis = chart.querySelector(".sticky");
+			const drawn = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+			chart.scrollTop += row.getBoundingClientRect().top - axis.getBoundingClientRect().bottom - ${under};
+			await drawn();
+			if (${choose}) {
+				row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+				await drawn();
+			}
+			const buttons = [...row.querySelectorAll('[role="toolbar"] button')];
+			return {
+				under: Math.round(row.getBoundingClientRect().top - axis.getBoundingClientRect().bottom),
+				tools: buttons.length,
+				covered: buttons.filter((button) => {
+					const { left, right, top, bottom } = button.getBoundingClientRect();
+					return [top + 2, bottom - 2].some(
+						(y) => !button.contains(document.elementFromPoint((left + right) / 2, y)),
+					);
+				}).length,
+			};
+		})()`,
+		Schema.Struct({ under: Schema.Number, tools: Schema.Number, covered: Schema.Number }),
+	);
+
+/** A task `under` the axis by so much, with all of its tools to be pressed. */
+const clear = (under: number) => ({ under, tools: 4, covered: 0 });
+
+it.each([
+	["chosen under the axis", 0],
+	["chosen in the middle, and then scrolled there", 200],
+])("keeps a task's tools clear of the axis: %s", async (_when, first) => {
+	await open(MANY, "Step 12");
+	expect(await covered(first, true)).toEqual(clear(first));
+	expect(await covered(0, false)).toEqual(clear(0));
+	expect(await covered(120, false)).toEqual(clear(120));
+});
+
 it("keeps the chart under the line that says why an edit wasn't made, and the yes goes once that has", async () => {
 	onTestFinished(async () => {
 		await sized(1280, 800);

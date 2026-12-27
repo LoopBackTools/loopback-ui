@@ -19,6 +19,7 @@
 - Whoever you share an ask with can look at it, and only you answer it: Share says "Can view", and offers no choice of
   what they can do. "Can answer" and "Can comment" are gone.
 - What waits for your answer is under "Needs you" in the list. It said "Your turn".
+- In a gantt chart you have scrolled, a task's tools open under its bar where the dates at the top would cover them.
 
 ## [0.14.3] - 2026-12-27
 
