@@ -1,0 +1,68 @@
+name: Gate
+
+# **The full gate: what has to be green on `main` and before a release.** `ci.yml` and `release.yml`
+# both call it, so a release is held to what every push is.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # Everything but the tests.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      # The server line is installed from npm, so a fresh clone typechecks and tests with nothing
+      # generated or built first.
+      - run: pnpm install --frozen-lockfile
+      # A dependency with a published advisory fails here, unless pnpm-workspace.yaml skips it, with why.
+      - run: pnpm audit
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+
+  # **The tests, in parts, each on a machine of its own.** The playground's drive a real Chrome, one
+  # file after another, and wait as a person would, so a faster machine doesn't shorten them. Its three
+  # longest files, of 9 to 12 minutes each, have a part to themselves. The last part is every other
+  # file, and the first every other package, so a new one of either is never left out.
+  tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: root, and every package but the playground
+            run: pnpm exec vitest run scripts tools/architecture && pnpm --filter '!@loopbacktools/playground' --workspace-concurrency=1 test
+          - name: playground, presses
+            run: pnpm --filter @loopbacktools/playground test test/presses.test.ts
+          - name: playground, zoom
+            run: pnpm --filter @loopbacktools/playground test test/zoom.test.ts
+          - name: playground, focus
+            run: pnpm --filter @loopbacktools/playground test test/focus.test.ts
+          - name: playground, the rest
+            run: pnpm --filter @loopbacktools/playground test --exclude test/presses.test.ts --exclude test/zoom.test.ts --exclude test/focus.test.ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.run }}
