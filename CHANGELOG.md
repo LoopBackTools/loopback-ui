@@ -1,7 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.4] - 2026-12-28
 
+Built on the server line's 0.14.4.
+
+- The inbox and the app now peer `@loopbacktools/client` at `^0.14.4`.
 - **Allow, Approve and Done answer with one press, however long the request is.** A press used to go to the part
   that hadn't been on screen yet, and only one after all of it had been sent the answer. An answer pressed just as
   something new comes in still isn't sent: the dock says so, and the next press sends it.
