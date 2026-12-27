@@ -1,11 +1,12 @@
 import { allowsCall } from "@loopbacktools/client";
 import type { Reply } from "@loopbacktools/client";
-import { use, useMemo, useState } from "react";
+import { use, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefCallback } from "react";
 import { editedAt, endingOf, isDiagramReview, isPermission, isPlan, lastChange } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { ShownAsk, useNoticesTaken } from "./context.tsx";
 import { Avatars } from "./diagram/presence.tsx";
+import { YesStays } from "./dock.tsx";
 import { ago, useNow, useWide } from "./hooks.ts";
 import { MovesPlace } from "./moves-place.tsx";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
@@ -108,6 +109,7 @@ export function Frame({
 	const beside = aside !== undefined && !over;
 	const notices = useNoticesTaken(beside);
 	const [rests, docked] = useRests(wide, beside);
+	const sheet = useRef<HTMLDivElement | null>(null);
 
 	return (
 		// The card scrolls in its own column, so the comments beside it stay where they are.
@@ -117,6 +119,7 @@ export function Frame({
 				className={beside ? "flex min-w-0 flex-1 flex-col overflow-y-auto" : "contents"}
 			>
 				<div
+					ref={sheet}
 					className={
 						wide
 							? "flex flex-1 flex-col items-center pt-3 pb-3"
@@ -157,6 +160,7 @@ export function Frame({
 					</article>
 					{dock === undefined ? null : (
 						<>
+							<YesStays around={sheet} on={`${rests}`} />
 							<div aria-hidden className={wide ? "min-h-6 flex-1" : "hidden"} />
 							<div
 								ref={docked}

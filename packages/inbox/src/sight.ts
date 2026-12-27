@@ -1045,11 +1045,15 @@ const followFocus = (box: RefObject<Element | null>) => {
 	window.addEventListener("touchmove", byHand, passive);
 
 	return {
-		/** What has the focus, where that was in sight before the page went over to another layout. */
+		/**
+		 * What has the focus, where that was in sight before the page went over to another layout. Not what a
+		 * mouse or a finger has pressed: whoever did may be reading elsewhere since, and the dock stays in
+		 * sight as they scroll. A field counts however the focus came to it, as somebody writes there.
+		 */
 		kept: (): Element | null => {
 			const focused = focus();
 
-			return focused === shown ? focused : null;
+			return focused === shown && focused?.matches(":focus-visible") === true ? focused : null;
 		},
 		/** The page is laid out: what has come into sight by that is in sight. */
 		laidOut: () => {

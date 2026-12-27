@@ -1149,8 +1149,7 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 				const { left, top } = yes.getBoundingClientRect();
 				// Of a diagram the drawing itself, which has no words that end over the dock.
 				const bottom = document.querySelector("article")?.getBoundingClientRect().bottom ?? 0;
-				const offers = [...document.querySelectorAll(".surface-dock p[id] button")].some((each) => each.innerText === "show it as text");
-				if (was !== null && was.says !== says) window.went.push([says ? (offers ? "come with the offer" : "come") : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
+				if (was !== null && was.says !== says) window.went.push([says ? "come" : "go", Math.round(left - was.left), Math.round(top - was.top), Math.round(bottom - was.bottom)].join(" "));
 				was = { says, left, top, bottom };
 			}
 			requestAnimationFrame(look);
@@ -1194,70 +1193,310 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 		},
 	);
 
+	/** Presses Enter on the yes of a long drawing, once that has been there for long enough to be no news. */
+	const pressLong = async () => {
+		await longDrawing("d-release");
+		await until(
+			`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
+		);
+		await tab().evaluate("clock.hold()", Schema.Boolean);
+		await later(1500);
+		await tab().evaluate("clock.go()", Schema.Boolean);
+		await focusOn(YES);
+		await key("Enter", 13);
+		await until(
+			`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
+		);
+	};
+
+	// The line on the press says it on screen, so the dock's own words are for a screen reader alone, and
+	// what they took of the dock goes: between the field and the yes is the dock's own gap, and no more.
 	it.each([
 		["200%", 640, 400],
 		["400%", 320, 200],
 	])(
-		"is the same as they come after a press that didn't go: %s",
+		"has no room for those words over it after a press that didn't go: %s",
 		{ timeout: 120_000 },
 		async (_, width, height) => {
 			await opened("d-release", width, height);
-			await tab().evaluate("clock.park()", Schema.Boolean);
-			await longDrawing("d-release");
-			await until(
-				`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
+			await pressLong();
+
+			const { gap, over, words } = await tab().evaluate(
+				`(() => {
+					const dock = document.querySelector(".surface-dock");
+					const field = dock.querySelector("textarea");
+					return {
+						gap: parseFloat(getComputedStyle(dock).rowGap),
+						over: ${YES}.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
+						words: document.getElementById(${YES}.getAttribute("aria-describedby"))?.innerText.trim() ?? "",
+					};
+				})()`,
+				Schema.Struct({ gap: Schema.Number, over: Schema.Number, words: Schema.String }),
 			);
-			// By then the press isn't one that something new came under. It goes to the ask's words, and the
-			// line on it says why, so the dock's own words are for a screen reader alone.
-			await pause(1000);
-			await focusOn(YES);
-			await key("Enter", 13);
-			await until(
-				`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
-			);
-			await tab().evaluate(FOLLOWS, Schema.Boolean);
-			await pause(200);
-			await tab().evaluate("clock.unpark()", Schema.Boolean);
-			await until(`window.went.length > 0`);
-			await pause(200);
-			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("come 0 0 0");
+
+			expect(words).toMatch(/^There's more to /);
+			expect(gap).toBeGreaterThan(0);
+			expect(Math.abs(over - gap)).toBeLessThanOrEqual(1);
 			expect(await heldOf("d-release")).toBe("waits");
 		},
 	);
 
-	// In a low window the first presses go to what stands before the drawing, so the offer comes later there.
 	it(
 		"is the same as they come with the offer of a long drawing as text: a wide window",
 		{ timeout: 120_000 },
 		async () => {
 			await opened("d-release", 1280, 800);
-			// The words come a second after the ask. The press, which counts what is to come, is to be before that.
-			await tab().evaluate("clock.park()", Schema.Boolean);
-			await longDrawing("d-release");
-			await until(
-				`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
+			await until(`${YES} !== undefined`);
+			await tab().evaluate(
+				`(() => {
+					window.stood = new Set();
+					const look = () => {
+						const { left, top } = ${YES}.getBoundingClientRect();
+						window.stood.add(Math.round(left) + " " + Math.round(top));
+						requestAnimationFrame(look);
+					};
+					look();
+					return true;
+				})()`,
+				Schema.Boolean,
 			);
-			// By then the press isn't one that something new came under.
-			await pause(1000);
+			await pressLong();
+			await until(
+				`[...document.querySelectorAll(".surface-dock p[id] button")].some((each) => each.innerText === "show it as text")`,
+			);
+			await pause(500);
+			expect(await tab().evaluate("window.stood.size", Schema.Number)).toBe(1);
+			expect(await heldOf("d-release")).toBe("waits");
+		},
+	);
+});
+
+/** So many paragraphs of a new version: more than a window holds, or nearly none. */
+const paragraphs = (many: number) =>
+	Array.from(
+		{ length: many },
+		(_, at) =>
+			`Step ${at}: drop the table, and the backups with it, once its last reader has gone.`,
+	).join("\n\n");
+
+/** Where the yes is, what a press at `at` would go to, and whether all of the yes can be seen and has the focus. */
+const standing = (at: readonly [number, number]) =>
+	tab().evaluate(
+		`(() => {
+			const yes = ${YES};
+			const { left, top, bottom, width } = yes.getBoundingClientRect();
+			const under = document.elementFromPoint(${at.join()});
+			const line = document.querySelector("[role=alert]")?.parentElement;
+			const move = under?.closest("button");
+			const inSight = [top + 1, bottom - 1].every((y) => yes.contains(document.elementFromPoint(left + width / 2, y)));
+			return {
+				top,
+				under: yes.contains(under) ? "the yes" : line?.contains(under) ? "the line" : move ? move.innerText.trim() : "no move",
+				seen: inSight && document.activeElement === yes,
+			};
+		})()`,
+		Schema.Struct({ top: Schema.Number, under: Schema.String, seen: Schema.Boolean }),
+	);
+
+/** Presses three times, the last of them too fast, and says how the yes stood after each, and later. */
+const pressed = async (at: readonly [number, number], go: () => Promise<void>) => {
+	const stood = [];
+	const says = [];
+
+	for (const by of [50, 250, 250]) {
+		await later(by);
+		await go();
+		await pause(60);
+		stood.push(await standing(at));
+		await pause(400);
+		stood.push(await standing(at));
+		says.push(await tab().evaluate(SAYS, Schema.String));
+	}
+
+	await pause(1100);
+	stood.push(await standing(at));
+
+	return { stood, says };
+};
+
+/**
+ * A press on a yes that waits for the rest of the ask, just as something new came: it is held, and the page
+ * stays. What the dock said goes, what it says of the press comes, and in a low window it may move to the
+ * end of the ask for want of room. The next press comes at the same place, by whoever hasn't looked.
+ */
+describe.each([
+	["a wide window", 1280, 800, 30],
+	["200%", 640, 400, 30],
+	["400%", 320, 200, 30],
+	["a small phone", 320, 568, 30],
+	["a phone", 390, 844, 30],
+	["a phone that nearly holds the ask", 390, 844, 7],
+] as const)(
+	"a yes that says what it waits for, as a press on it is held, in %s",
+	(_, width, height, many) => {
+		const waiting = async () => {
+			await opened("x-table", width, height);
+			await read();
+			await tab().evaluate("clock.hold()", Schema.Boolean);
+			await newVersion("x-table", paragraphs(many));
+			await until(
+				`document.getElementById(${YES}.getAttribute("aria-describedby"))?.innerText.trim()`,
+			);
+			await later(400);
+			const [x, middle] = await yesAt();
+			await pause(300);
+
+			// Low on the button, where the move below it is nearest.
+			return [x, middle + 14] as const;
+		};
+
+		it(
+			"stays under the finger, or under the line that says why",
+			{ timeout: 120_000 },
+			async () => {
+				const at = await waiting();
+				const was = await standing(at);
+				expect(was.under).toBe("the yes");
+				const { stood, says } = await pressed(at, () => press(...at));
+				expect(stood.filter(({ under }) => under !== "the yes" && under !== "the line")).toEqual(
+					[],
+				);
+				expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
+				expect(says).toEqual([HELD, HELD, WAIT]);
+				expect(await heldOf("x-table")).toBe("waits");
+			},
+		);
+
+		it("keeps the focus, all of it in sight", { timeout: 120_000 }, async () => {
+			const at = await waiting();
+			await focusOn(YES);
+			const was = await standing(at);
+			const { stood, says } = await pressed(at, () => key("Enter", 13));
+			expect(stood.filter(({ seen }) => !seen)).toEqual([]);
+
+			// In the lowest window that line stands over the page, and the yes comes out from under it.
+			if (height > 200) {
+				expect(stood.filter(({ top }) => Math.abs(top - was.top) > 1)).toEqual([]);
+			}
+
+			expect(says).toEqual([HELD, HELD, WAIT]);
+			expect(await heldOf("x-table")).toBe("waits");
+		});
+	},
+);
+
+const rests = () =>
+	tab().evaluate(`document.querySelector("[data-rests]") !== null`, Schema.Boolean);
+
+/** Opens an ask in a window 844 high, with a new version of it that is much longer than that. */
+const long = async (width: number) => {
+	await opened("x-table", width, 844);
+	await read();
+	await tab().evaluate("clock.hold()", Schema.Boolean);
+	await newVersion("x-table", paragraphs(30));
+	await later(400);
+};
+
+describe("what is read after a press on a yes was held", () => {
+	/** Where the words `Step 9` of the ask are, in the window. */
+	const STEP = `[...document.querySelectorAll("article p")].find((each) => each.innerText.startsWith("Step 9:"))`;
+
+	const stepAt = () => tab().evaluate(`${STEP}.getBoundingClientRect().top`, Schema.Number);
+
+	const scrollUp = async () => {
+		await tab().evaluate(
+			`(${STEP}.scrollIntoView({ block: "start", behavior: "instant" }), true)`,
+			Schema.Boolean,
+		);
+		await pause(300);
+	};
+
+	// The button that was pressed has the focus in Chrome, and none has it in Safari.
+	it.each([
+		["with the focus on the button", "true"],
+		["with none", "(document.activeElement.blur(), true)"],
+	])(
+		"stays where it is as the window gets too low for the dock, %s",
+		{ timeout: 120_000 },
+		async (_, then) => {
+			await long(320);
+			await press(...(await yesAt()));
+			await pause(200);
+			expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+			await tab().evaluate(then, Schema.Boolean);
+			await scrollUp();
+			expect(await rests()).toBe(false);
+			const was = await stepAt();
+			await size(320, 560);
+			expect(await rests()).toBe(true);
+			expect(Math.abs((await stepAt()) - was)).toBeLessThanOrEqual(24);
+		},
+	);
+
+	// The field is held by `useFocusInSight` as well, which follows it through any change of the window.
+	it.each([
+		["the button a key went to", "key"],
+		["the button a screen reader went to", "reader"],
+		["the field somebody writes in", "field"],
+	])(
+		"gives way to %s, as the window gets too low for the dock",
+		{ timeout: 120_000 },
+		async (_, by) => {
+			await long(320);
+
+			if (by === "field") {
+				const field = `document.querySelector(".surface-dock textarea")`;
+
+				await press(
+					...(await tab().evaluate(
+						`(() => { const { left, top } = ${field}.getBoundingClientRect(); return [left + 20, top + 10]; })()`,
+						Schema.Tuple([Schema.Number, Schema.Number]),
+					)),
+				);
+				await letter("a");
+			} else {
+				await focusOn(YES);
+
+				if (by === "key") {
+					await key("Tab", 9);
+					await key("Tab", 9, 8);
+				}
+			}
+
+			await scrollUp();
+			// In a window as low as this the dock is always at the end of the ask, out of sight from here.
+			await size(320, 500);
+
+			const [top, bottom] = await tab().evaluate(
+				`(() => { const { top, bottom } = document.activeElement.getBoundingClientRect(); return [top, bottom]; })()`,
+				Schema.Tuple([Schema.Number, Schema.Number]),
+			);
+
+			expect(top).toBeGreaterThanOrEqual(0);
+			expect(bottom).toBeLessThanOrEqual(500);
+		},
+	);
+
+	it(
+		"is what the press went to, where it went to the rest of the ask",
+		{ timeout: 120_000 },
+		async () => {
+			await opened("x-table", 640, 400);
+			await read();
+			await newVersion("x-table", paragraphs(30));
+			await tab().evaluate("clock.hold()", Schema.Boolean);
+			await later(1500);
+			await tab().evaluate("clock.go()", Schema.Boolean);
+			await yesAt();
 			await focusOn(YES);
 			await key("Enter", 13);
 			await until(
-				`/^Not sent yet\\. Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent.trim() ?? "")`,
+				`/Here's what you hadn't seen/.test(document.querySelector("[role=alert]")?.textContent ?? "")`,
 			);
-			// The room for the words is as high as the offer needs, once the presses to come are counted.
-			await until(
-				`[...document.querySelectorAll(".surface-dock [data-words]")].some((each) => each.dataset.words.includes("You can also"))`,
-			);
-			await tab().evaluate(FOLLOWS, Schema.Boolean);
-			await pause(200);
-			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe("");
-			await tab().evaluate("clock.unpark()", Schema.Boolean);
-			await until(`window.went.length > 0`);
-			await pause(200);
-			expect(await tab().evaluate(`window.went.join()`, Schema.String)).toBe(
-				"come with the offer 0 0 0",
-			);
-			expect(await heldOf("d-release")).toBe("waits");
+			await pause(500);
+			const { top } = await standing([1, 1]);
+			expect(top).toBeGreaterThan(400);
+			expect(await heldOf("x-table")).toBe("waits");
 		},
 	);
 });

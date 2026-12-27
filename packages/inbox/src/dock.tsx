@@ -2,6 +2,7 @@ import { Banner, DropdownMenu, Loader } from "@cloudflare/kumo";
 import { ChatTeardropText, CheckCircle, Eye, WarningCircle, X } from "@phosphor-icons/react";
 import { Predicate } from "effect";
 import {
+	Component,
 	createContext,
 	use,
 	useEffect,
@@ -116,36 +117,80 @@ const holdStill = (dock: Element) => {
 };
 
 /**
- * Has the yes stand where it did before `place`, what the dock says, grew from `was` pixels high, or came
- * at all: in a low window the dock rests at the end of the ask, and what comes into it pushes the yes from
- * under the finger that has just pressed it. The page goes along by as much. Where the dock stands at the
- * window's foot, nothing is pushed.
+ * Marks the place in a dock of what it says of a press, by whether the page stays there for it (`STAYS`).
+ * It goes as the person moves the page or changes the window: they are doing something else by then.
  */
-const keepYes = (dock: Element, place: HTMLElement, was: number | undefined) => {
-	const yes = yesIn(dock);
+const PRESSED = "data-pressed";
 
-	if (yes === null) {
-		return;
+const STAYS = "stays";
+
+/** The place of the yes of an ask on screen, and what is said there of a press on it. */
+interface Stood {
+	readonly top: number;
+	readonly pressed: string | null;
+}
+
+/**
+ * Has the yes stand where it stood, as `on` changes at a press that leaves the page where it is: what the
+ * dock says of the press comes, changes or goes, another line gives way to it, or the dock moves from the
+ * window's foot to the end of the ask, as it has no room there any more. Any of these would take the yes
+ * from under the finger that has just pressed it, and put another move there. The page goes along by as
+ * much instead. Where it stood is read before the page changes, which only a class is told of.
+ *
+ * It is drawn before what it is about in `around`, so the yes is back before that is measured.
+ */
+export class YesStays extends Component<{
+	readonly around: RefObject<Element | null>;
+	readonly on: string;
+}> {
+	override getSnapshotBeforeUpdate(was: Readonly<{ on: string }>): Stood | null {
+		const { around, on } = this.props;
+		const yes = around.current === null ? null : yesIn(around.current);
+
+		if (was.on === on || yes === null) {
+			return null;
+		}
+
+		const { top, bottom } = yes.getBoundingClientRect();
+
+		// One that is out of sight is under no finger, and what is read instead is to stay.
+		return bottom > 0 && top < window.innerHeight ? { top, pressed: this.pressed() } : null;
 	}
 
-	if (was === undefined) {
-		place.hidden = true;
-	} else {
-		place.style.height = `${was}px`;
+	override componentDidUpdate(
+		_was: Readonly<{ on: string }>,
+		_state: Readonly<object>,
+		stood: Stood | null,
+	) {
+		const yes = this.props.around.current === null ? null : yesIn(this.props.around.current);
+
+		// With a way on in what is said the page has gone elsewhere for the press.
+		if (
+			stood === null ||
+			yes === null ||
+			(this.pressed() ?? stood.pressed)?.startsWith(STAYS) !== true
+		) {
+			return;
+		}
+
+		let by = yes.getBoundingClientRect().top - stood.top;
+
+		// The innermost first: whichever has room for it goes.
+		for (const over of scrollersOver(yes).toReversed()) {
+			const from = over.scrollTop;
+			over.scrollTop += by;
+			by -= over.scrollTop - from;
+		}
 	}
 
-	const stood = yes.getBoundingClientRect().top;
-	place.hidden = false;
-	place.style.removeProperty("height");
-	let by = yes.getBoundingClientRect().top - stood;
-
-	// The innermost first: whichever has room for it goes.
-	for (const around of scrollersOver(yes).toReversed()) {
-		const from = around.scrollTop;
-		around.scrollTop += by;
-		by -= around.scrollTop - from;
+	private pressed(): string | null {
+		return this.props.around.current?.querySelector(`[${PRESSED}]`)?.getAttribute(PRESSED) ?? null;
 	}
-};
+
+	override render() {
+		return null;
+	}
+}
 
 /** How far from the edges of a narrow window the dock's line stands by itself, in pixels. */
 const NARROW_EDGE = 8;
@@ -191,7 +236,6 @@ const useInSight = (
 	const isAlone = useRef(false);
 	const leads = onward !== undefined;
 	const ends = useRef(() => {});
-	const high = useRef<number | undefined>(undefined);
 
 	useLayoutEffect(() => {
 		ends.current = onward?.isAll === true ? onward.over : () => {};
@@ -316,27 +360,31 @@ const useInSight = (
 			moved ||=
 				sight.isMoved() ??
 				(longNow() === long && Math.abs(place.getBoundingClientRect().top - stood) > 1);
+
+			if (moved) {
+				place.removeAttribute(PRESSED);
+			}
+
 			settle(false);
 		};
 
-		const resized = () => settle(true);
+		const laidOut = () => settle(true);
 
-		// With a way on in it the page has gone elsewhere for the press, and the yes isn't there.
-		if (!leads) {
-			keepYes(dock, place, high.current);
-			high.current = place.offsetHeight;
-		}
+		const resized = () => {
+			place.removeAttribute(PRESSED);
+			settle(true);
+		};
 
 		settle(true);
 		window.addEventListener("scroll", scrolled, { capture: true, passive: true });
 		window.addEventListener("resize", resized);
-		window.addEventListener(LAID_OUT, resized);
+		window.addEventListener(LAID_OUT, laidOut);
 
 		return () => {
 			lower();
 			window.removeEventListener("scroll", scrolled, true);
 			window.removeEventListener("resize", resized);
-			window.removeEventListener(LAID_OUT, resized);
+			window.removeEventListener(LAID_OUT, laidOut);
 		};
 		// `at`: another press has been answered, and the page has gone elsewhere for it.
 	}, [placeRef, lineRef, wayRef, sight, wide, leads, at]);
@@ -483,7 +531,7 @@ function Said({ error, isRestBelow }: { readonly error: Failure; readonly isRest
 	} as const;
 
 	return (
-		<div ref={place}>
+		<div ref={place} {...{ [PRESSED]: onward === undefined ? `${STAYS} ${error.at}` : "leads" }}>
 			<div
 				ref={line}
 				className="group/said open:surface-note open:fixed open:inset-auto open:bottom-[max(env(safe-area-inset-bottom),8px)] md:open:bottom-3 open:m-0 open:overflow-hidden open:p-1.5 max-[10rem]:open:p-0.5 md:open:p-3"
@@ -1617,6 +1665,7 @@ function MovesDock({
 
 	return (
 		<div ref={dock} {...ANSWERING} className={SURFACE}>
+			<YesStays around={dock} on={error === null ? "" : `${error.at} ${error.title}`} />
 			<SendError
 				error={error}
 				isRestBelow={held?.asText !== undefined && error?.rest === held.says}

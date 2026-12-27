@@ -34,8 +34,10 @@ Built on the server line's 0.14.3.
 - A diagram's keys, such as S for its source, work on after the button or the line that had the focus has gone.
   They did nothing until the person pressed somewhere.
 - What has the keyboard's focus never stays under the line that says what a yes waits for, where that stands by
-  itself at the window's foot, as zoomed to 200%. And the buttons no longer go up by a line as those words come
-  after a press that didn't go.
+  itself at the window's foot, as zoomed to 200%.
+- After a press on a yes that isn't sent and leaves the page where it is, the yes stays under your finger, also in
+  a low window, on a small phone and zoomed in. The buttons could move up or down as the dock said why, so that a
+  second press met another one.
 - An answer that Loopback refuses because the thread already has one of yours, as from your phone, is told as what
   it is: that it had already arrived, or which answer counts. It said "Your reply was not accepted".
 - As a notice goes with the button that was pressed in it, the keyboard's focus goes to what comes after it, and a
