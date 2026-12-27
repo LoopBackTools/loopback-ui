@@ -198,6 +198,12 @@ one their colours stay dark, and many of their words can't be read.
   opens and as it sends a share. `useGroupsAgain()` reads the groups again into `groupsAtom` and
   gives back the list it read: run it after any change to the groups, so nothing shows the list from
   before it.
+- `ShareMenu` is the Share button with its menu, or its sheet on a phone, for something of your own.
+  You say whom it is shared with (`shared`, a `Chosen`), what they can do (`can`, one `Can` for each
+  choice) and how a change is made (`send`), which is given the new `Chosen` and the groups and
+  people it reaches (a `Reach`). Where a change can't be made, fail with a `NotShared`, whose `said`
+  is what the menu then says. `WhoHasAccess` is the same button for somebody who can only read the
+  list, which you give it as an `Access`.
 - `useSidebar()` says whether the list is folded to a rail, and folds or opens it (a `Sidebar`), for
   a header or footer that draws itself compact there.
 - `SearchButton` is the magnifier that opens search, for your `header`: put it before your

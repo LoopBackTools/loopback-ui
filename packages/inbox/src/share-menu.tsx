@@ -841,18 +841,14 @@ const AVATAR_TONES = [
 const hashOf = (id: string): number =>
 	id.split("").reduce((hash, unit) => (hash * 31 + unit.charCodeAt(0)) % 1_000_003, 7);
 
-/** A person's initials: the first letters of their name's first two words, or of their id, and none for one who has left. */
-const lettersOf = (person: Someone): string => {
-	if (person.former) {
-		return "–";
-	}
-
+/** A person's initials: the first letters of their name's first two words, or of their id. */
+const lettersOf = (person: Person): string => {
 	const named = person.name === undefined ? "" : initials(person.name);
 
 	return named === "" ? person.id.slice(0, 2).toUpperCase() : named;
 };
 
-/** Someone to share with, as a square tile of their initials, at 28. */
+/** Someone to share with, as a square tile of their initials, or of a line for one who has left, at 28. */
 function Avatar({ person }: { readonly person: Someone }) {
 	const tone = AVATAR_TONES[hashOf(person.id) % AVATAR_TONES.length] ?? AVATAR_TONES[0];
 
@@ -861,7 +857,7 @@ function Avatar({ person }: { readonly person: Someone }) {
 			aria-hidden
 			className={`relative flex size-7 shrink-0 items-center justify-center rounded-lg text-[14px] leading-[18px] font-semibold text-(--loopback-share-avatar-text,#f3f2ef) ${tone}`}
 		>
-			{lettersOf(person)}
+			{person.former ? <span className="h-[1.5px] w-2 bg-current" /> : lettersOf(person)}
 			<PictureEdge />
 		</span>
 	);

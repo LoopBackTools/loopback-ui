@@ -178,8 +178,8 @@ describe("a Share menu of a host's own", () => {
 		);
 
 		const { user, menu } = await open("Handbook, shared with Former member +1");
-		const gone = /^– ?Former member No longer in this workspace$|^Former member/;
-		expect(rows(menu)).toContain("–Former member No longer in this workspace");
+		const gone = /^Former member/;
+		expect(rows(menu)).toContain("Former member No longer in this workspace");
 		await user.click(within(menu).getByRole("menuitemcheckbox", { name: /^You/ }));
 		await waitFor(() => expect(send).toHaveBeenCalledOnce());
 		expect(send.mock.calls[0]?.[1].people).toEqual([ALEX.id, "gone", PRIYA.id]);
@@ -311,7 +311,7 @@ describe("who has access, for somebody who can't change it", () => {
 			"SOSam Okafor Owner",
 			"Design Can view 2",
 			"ARYou Can edit",
-			"–Former member Can view",
+			"Former member Can view",
 		]);
 
 		expect(within(list).queryAllByRole("button")).toEqual([]);
