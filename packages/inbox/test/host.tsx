@@ -46,29 +46,38 @@ export const noAudience: Pick<
 };
 
 /**
- * What the server stamps on an ask in `owner`'s store as `reader` reads it, its owner unless named:
+ * What a server stamps on an ask in `owner`'s store as `reader` reads it, its owner unless named:
  * raised by the owner's agent, shared as `audience` says, with no one unless it says, and what the
- * contract's rule lets the reader do with it (`permissionsOf`). The inbox holds only asks shared with
- * its reader, so they are taken to be in the groups it is shared with. `hook` is whether a hook raised it, a
- * permission prompt or a plan, which only its owner may answer or ask back on.
+ * reader may do with it. The inbox holds only asks shared with its reader, so whoever isn't the owner
+ * is taken to be among those it is shared with. `hook` is whether a hook raised it, a permission
+ * prompt or a plan, which only its owner may answer or ask back on.
+ *
+ * A server up to 0.14.3 let a sharee ask back, and answer where the audience said so (`canDecide`). A
+ * later one lets them see it and no more, as `hook` does here. The page draws what `permissions` say,
+ * whichever server says it, so its tests hold both.
  */
 export const stamped = (
 	owner: string,
 	audience: Audience = UNSHARED,
 	reader: string = owner,
 	hook = false,
-) => {
-	const groups = [...audience.groups];
-
-	return {
-		raisedBy: { id: owner },
-		audience,
-		permissions: permissionsOf(
-			{ owner, hook, audience: writableAudience(audience) },
-			{ id: reader, groups },
-		),
-	};
-};
+) => ({
+	raisedBy: { id: owner },
+	audience,
+	permissions:
+		reader === owner
+			? permissionsOf(
+					{ owner, hook, audience: writableAudience(audience) },
+					{ id: reader, groups: [] },
+				)
+			: {
+					see: true,
+					askBack: !hook,
+					decide: audience.canDecide && !hook,
+					dismiss: false,
+					share: false,
+				},
+});
 
 /** Where a component drawn on its own is told to go; nowhere, unless a test says. */
 export const stayPut: InboxNavigation = {

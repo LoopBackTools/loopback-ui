@@ -1119,8 +1119,7 @@ export const fixtures = (): Fixtures => ({
 				],
 			},
 		},
-		// Priya's, shared with the workspace without letting anyone else decide: Sam may ask back, and
-		// nothing more, as the server stamps it for Sam.
+		// Priya's, shared with the workspace: Sam may look at it, and nothing more, as the server stamps it.
 		{
 			id: "q-priya-flags",
 			kind: "question",
