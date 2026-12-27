@@ -1290,6 +1290,71 @@ const paragraphs = (many: number) =>
 			`Step ${at}: drop the table, and the backups with it, once its last reader has gone.`,
 	).join("\n\n");
 
+// A scroll bar takes room from the page on Windows, on Linux, and on a Mac with a mouse, and lies over it on
+// any other. An agent's new version makes the page longer than the window, or shorter again, as somebody's
+// pointer is on its way to the yes: the bar that comes or goes must not move it. The page is given a bar that
+// takes room, so that this looks at one on every machine.
+describe("where the yes stands, as the page's scroll bar comes and goes", () => {
+	it.each([
+		["Side", true],
+		["Inline", false],
+	])("is the same, with the comments drawn %s", { timeout: 120_000 }, async (drawn, beside) => {
+		await opened("x-table", 1280, 800);
+		await tab().evaluate(
+			`(() => {
+				document.head.append(Object.assign(document.createElement("style"), { textContent: "::-webkit-scrollbar { width: 15px; height: 15px; }" }));
+				[...document.querySelectorAll("main button")].find((each) => each.innerText.trim() === ${JSON.stringify(drawn)}).click();
+				return true;
+			})()`,
+			Schema.Boolean,
+		);
+		const seen = [];
+
+		for (const many of [1, 60, 1, 60]) {
+			await newVersion("x-table", paragraphs(many));
+			await until(
+				`document.querySelector("article")?.innerText.includes("Step ${many - 1}:") && !document.querySelector("article").innerText.includes("Step ${many}:")`,
+			);
+			await pause(700);
+			seen.push(
+				await tab().evaluate(
+					`(() => {
+						const yes = ${YES};
+						// What scrolls around the ask, the column beside the comments or the whole page: from the inside out.
+						const around = [];
+						for (let each = yes.parentElement; each !== null; each = each.parentElement) {
+							if (/auto|scroll/.test(getComputedStyle(each).overflowY)) around.push(each);
+						}
+						return {
+							left: Math.round(yes.getBoundingClientRect().left),
+							dock: Math.round(yes.closest(".surface-dock").getBoundingClientRect().width),
+							column: around[0].tagName !== "MAIN",
+							long: around[0].scrollHeight > around[0].clientHeight,
+							kept: around.reduce((sum, each) => sum + each.offsetWidth - each.clientWidth, 0),
+						};
+					})()`,
+					Schema.Struct({
+						left: Schema.Number,
+						dock: Schema.Number,
+						column: Schema.Boolean,
+						long: Schema.Boolean,
+						kept: Schema.Number,
+					}),
+				),
+			);
+		}
+
+		// What is looked at is a page that gets longer than the window and shorter again, with a bar when it is.
+		expect(seen.map(({ long }) => long)).toEqual([false, true, false, true]);
+		expect(seen.map(({ column }) => column)).toEqual(seen.map(() => beside));
+		expect(seen.filter(({ long, kept }) => long && kept === 0)).toEqual([]);
+		expect([...new Set(seen.map(({ left }) => left))]).toHaveLength(1);
+		expect([...new Set(seen.map(({ dock }) => dock))]).toHaveLength(1);
+		// The bar's room is kept once, by what scrolls.
+		expect(seen.map(({ kept }) => kept)).toEqual([15, 15, 15, 15]);
+	});
+});
+
 /** Where the yes is, what a press at `at` would go to, and whether all of the yes can be seen and has the focus. */
 const standing = (at: readonly [number, number]) =>
 	tab().evaluate(

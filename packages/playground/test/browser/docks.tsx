@@ -44,12 +44,26 @@ interface Laid {
 	readonly sideways: number;
 }
 
+/** A yes that waits, and what is said beside it. */
+interface Beside {
+	/** On how many lines that is said. */
+	readonly lines: number;
+	/** Whether it stands beside the yes, and not over it on lines of its own. */
+	readonly level: boolean;
+	/** Whether the dock rests at the end of the ask, in place of floating at the window's foot. */
+	readonly rests: boolean;
+	/** The yes's upper edge in the window, in CSS pixels. */
+	readonly top: number;
+}
+
 declare global {
 	interface Window {
 		/** The docks there are to draw, by name. */
 		docks: ReadonlyArray<string>;
 		/** One of them drawn by itself, and measured. */
 		dock: (name: string) => Promise<Laid>;
+		/** Where the yes of a wide dock stands with each of `HINTS` beside it, one after the other. */
+		beside: () => Promise<ReadonlyArray<Beside>>;
 	}
 }
 
@@ -178,6 +192,43 @@ const waitingPlan = (
 	</Frame>
 );
 
+/** What a wide dock says beside a yes that waits, from the shortest to longer than it ever is. */
+const HINTS = [
+	{ ...held, says: "There's more to read.", asText: undefined },
+	{ ...held, asText: undefined },
+	held,
+	{
+		...held,
+		says: "There's more to see in the diagram, and in the two tables that come after it.",
+	},
+];
+
+/** A diagram's dock on a wide screen, as wide as it gets. */
+const wide = (hint: (typeof HINTS)[number]) => (
+	<Frame
+		dock={
+			<Dock error={null} field={field} held={hint}>
+				<DockButton
+					tone="primary"
+					held={hint.id}
+					keys
+					icon={<Check size={16} weight="bold" />}
+					onClick={nothing}
+				>
+					Approve
+				</DockButton>
+				<DockButton tone="secondary" onClick={nothing}>
+					Request changes
+				</DockButton>
+				<AskBackButton loading={false} disabled={false} onClick={nothing} />
+				<DismissButton loading={false} disabled={false} onClick={nothing} />
+			</Dock>
+		}
+	>
+		<p>One diagram.</p>
+	</Frame>
+);
+
 /** A question that everyone sees: the bar at the top says so, beside its other buttons. */
 const shared = (
 	<AskDetail
@@ -291,6 +342,66 @@ const root = createRoot(box);
 
 window.docks = [...DRAWN.keys()];
 
+/** Waits for two frames: one to lay the page out, one for what measures itself as it is laid out. */
+const laidOut = () =>
+	new Promise<void>((done) => {
+		requestAnimationFrame(() => requestAnimationFrame(() => done()));
+	});
+
+/** How much room what is said beside the yes is given, in CSS pixels: two lines of what a diagram's says. */
+const ROOM = 200;
+
+window.beside = async () => {
+	const key = crypto.randomUUID();
+	const found: Array<Beside> = [];
+	await document.fonts.ready;
+
+	// The same page each time, so its dock is the one that was there, saying something else.
+	const drawnWith = async (hint: (typeof HINTS)[number], width: number) => {
+		root.render(
+			<Host key={key} reader={READER} inbox={Stream.never}>
+				<div className="flex min-h-dvh flex-col bg-kumo-canvas" style={{ width }}>
+					{wide(hint)}
+				</div>
+			</Host>,
+		);
+
+		for (let tries = 0; tries < 10; tries += 1) {
+			await laidOut();
+		}
+
+		const said = document.querySelector(`.surface-dock p[id="${hint.id}"]`);
+		const yes = document.querySelector('.surface-dock button[data-tone="primary"]');
+
+		if (said === null || yes === null) {
+			throw new Error(`No yes that waits: ${hint.says}`);
+		}
+
+		return { said, yes };
+	};
+
+	// As wide as its moves are with that room beside them, whatever the letters: so it is one case on every machine.
+	const most = 960;
+	const { said: first } = await drawnWith(held, most);
+	const width = most - (first.parentElement ?? first).getBoundingClientRect().width + ROOM;
+
+	for (const hint of HINTS) {
+		const { said, yes } = await drawnWith(hint, width);
+
+		const words = said.getBoundingClientRect();
+		const button = yes.getBoundingClientRect();
+
+		found.push({
+			lines: Math.round(words.height / Number.parseFloat(getComputedStyle(said).lineHeight)),
+			level: words.right <= button.left && words.bottom > button.top,
+			rests: getComputedStyle(yes.closest('[class~="group/place"]') ?? yes).position === "static",
+			top: button.top,
+		});
+	}
+
+	return found;
+};
+
 window.dock = async (name) => {
 	root.render(
 		<Host key={crypto.randomUUID()} reader={READER} inbox={Stream.never}>
@@ -301,10 +412,7 @@ window.dock = async (name) => {
 	await document.fonts.ready;
 
 	for (let tries = 0; tries < 200; tries += 1) {
-		// Two frames: one to lay it out, one for what measures itself as it is laid out.
-		await new Promise<void>((done) => {
-			requestAnimationFrame(() => requestAnimationFrame(() => done()));
-		});
+		await laidOut();
 
 		const dock = document.querySelector(".surface-dock");
 

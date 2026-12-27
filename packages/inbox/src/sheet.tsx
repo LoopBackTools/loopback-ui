@@ -51,7 +51,7 @@ export function PhoneBar({ end }: { readonly end?: ReactNode }) {
 			>
 				<span className="max-[16rem]:sr-only">Inbox</span>
 			</Button>
-			<div className="ml-auto flex min-w-0 gap-1 pr-0.5">
+			<div className="ml-auto flex min-w-0 gap-1 pr-0.5 max-[16rem]:gap-0 max-[16rem]:pr-0">
 				<UpdateMark place="bar" />
 				<StoppedMark place="bar" />
 				<WhoamiMark place="bar" />

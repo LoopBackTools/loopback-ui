@@ -69,6 +69,14 @@ Built on the server line's 0.14.3.
   card, and two buttons that don't fit side by side stand one under the other. They ran over each other, and
   the words past the card's edge. A long name to pick from breaks inside its box, and a menu in a row is never
   wider than the row.
+- **"Approve" stays where it is as the words beside it get longer.** It moved up by half of every line they
+  gained, and to the side as the page's scroll bar came, so a press could meet another button. The buttons now
+  stand at the lower edge of those words, and the scroll bar's room is kept free.
+- In a narrow window, or a zoomed one, the buttons at an ask's foot, the names in the list and the headings hold
+  their words where a system's letters are wide, as on many Linux machines. Some stood past the edge.
+- The list has one scroll bar in a low, narrow window. It had two, one for the list and one for the page around it.
+- "Reload" and the other buttons under a notice's words are lower at a desk zoomed to 200% or more, where the
+  window is narrow, so that they stand in view at 400% with wide letters too. By touch they are as high as before.
 - **Undo right after a change on a diagram's drawing shows it undone.** A box that was moved, resized or deleted
   could stay as it was changed, though the source had it back.
 - **Edit on a plan's diagram opens that diagram** also where the plan has another one in a quote, or set far in.

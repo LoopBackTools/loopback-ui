@@ -675,7 +675,7 @@ export function CommentsButton({
 			className={
 				inline
 					? "-my-2 inline-flex items-center gap-1 py-2 align-middle font-medium text-(--loopback-body,var(--text-color-kumo-default))"
-					: "flex min-h-9 max-w-full items-center gap-2 text-[15px] leading-[22px] font-medium text-(--loopback-body,var(--text-color-kumo-default)) max-[10rem]:min-w-0 max-[10rem]:text-left max-[10rem]:wrap-anywhere"
+					: "flex min-h-9 max-w-full items-center gap-2 text-[15px] leading-[22px] font-medium text-(--loopback-body,var(--text-color-kumo-default)) max-[16rem]:min-w-0 max-[16rem]:text-left max-[16rem]:wrap-anywhere"
 			}
 		>
 			{inline ? null : (
@@ -684,7 +684,7 @@ export function CommentsButton({
 					width="16"
 					height="16"
 					viewBox="0 0 24 24"
-					className="shrink-0 max-[10rem]:hidden"
+					className="shrink-0 max-[16rem]:hidden"
 				>
 					<path
 						d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12Z"

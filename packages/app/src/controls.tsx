@@ -372,7 +372,7 @@ export function Options({
 				return (
 					<label
 						key={option.value}
-						className={`flex cursor-pointer gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors max-[16rem]:flex-wrap max-[16rem]:gap-2.5 max-[16rem]:px-3 has-disabled:cursor-not-allowed ${
+						className={`flex cursor-pointer gap-3.5 rounded-[10px] border px-4 py-3.5 transition-colors max-[16rem]:flex-wrap max-[16rem]:gap-2.5 max-[16rem]:px-2.5 has-disabled:cursor-not-allowed ${
 							option.mark === undefined ? "items-start" : "items-center"
 						} ${
 							on

@@ -891,6 +891,16 @@ export const windowShown = (): Box => {
 			};
 };
 
+/** The least of an ask what stays on screen over it leaves to read, in pixels: a few lines of it. */
+const LEAST_ROOM = 96;
+
+/**
+ * Whether what stays on screen over an ask, `stays` pixels high in all, leaves no room to read it in a
+ * window `height` high: then it goes along with the page instead.
+ */
+export const leavesNoRoom = (height: number, stays: number): boolean =>
+	height > 0 && height - stays < LEAST_ROOM;
+
 /** What two boxes share. */
 const within = (one: Box, other: Box): Box => ({
 	top: Math.max(one.top, other.top),

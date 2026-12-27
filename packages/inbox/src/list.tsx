@@ -150,7 +150,7 @@ export function Waiting({ ask }: { readonly ask: Ask }) {
 	}
 
 	return (
-		<span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold text-kumo-brand">
+		<span className="inline-flex max-w-full shrink-0 items-center gap-1.5 text-[15px] leading-[22px] font-semibold wrap-anywhere text-kumo-brand">
 			<WaitingDot />
 			{words}
 		</span>
@@ -162,7 +162,11 @@ function Trailing({ ask }: { readonly ask: Ask }) {
 	const outcome = outcomeOf(ask);
 
 	if (outcome !== null) {
-		return <span className="shrink-0 text-[15px] leading-[22px] text-kumo-subtle">{outcome}</span>;
+		return (
+			<span className="max-w-full shrink-0 text-[15px] leading-[22px] wrap-anywhere text-kumo-subtle">
+				{outcome}
+			</span>
+		);
 	}
 
 	return <Waiting ask={ask} />;
@@ -297,7 +301,7 @@ function Row({
 }
 
 const TITLE = "text-[20px] leading-7 font-bold tracking-[-0.01em] text-kumo-default";
-const COUNT = `text-[20px] leading-7 ${countTone}`;
+const COUNT = `shrink-0 text-[20px] leading-7 ${countTone}`;
 
 /** The fold of a section that opens and closes: down while open, right while closed. */
 function Chevron({ open }: { readonly open: boolean }) {
@@ -358,11 +362,11 @@ function Section({
 						type="button"
 						aria-expanded={open}
 						onClick={collapse.toggle}
-						className={`flex w-full items-center gap-2 rounded-xl px-5 text-left transition-colors hover:bg-(--loopback-row-hover) ${
-							open ? "pb-1.5" : "h-11"
+						className={`flex w-full items-center gap-2 rounded-xl px-5 text-left transition-colors hover:bg-(--loopback-row-hover) max-[16rem]:gap-1 max-[16rem]:pr-1 ${
+							open ? "pb-1.5" : "min-h-11 max-[16rem]:py-2"
 						}`}
 					>
-						<span className={TITLE}>{title}</span>
+						<span className={`min-w-0 wrap-break-word ${TITLE}`}>{title}</span>
 						<span className={COUNT}>{asks.length}</span>
 						<Chevron open={open} />
 					</button>

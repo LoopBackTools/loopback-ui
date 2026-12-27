@@ -43,7 +43,7 @@ export function Page({
 				</h1>
 			)}
 			{description === undefined ? null : (
-				<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3 md:text-[17px] md:leading-7">
+				<p className="pt-2 text-[16px] leading-6 text-(--loopback-body,var(--text-color-kumo-subtle)) md:pt-3 md:text-[17px] md:leading-7 wrap-anywhere">
 					{description}
 				</p>
 			)}
@@ -114,7 +114,7 @@ export function Section({
 
 	const said =
 		description === undefined ? null : (
-			<p className="text-[16px] leading-[25px] text-kumo-subtle [&_a]:text-kumo-default [&_a]:underline [&_a]:underline-offset-2">
+			<p className="text-[16px] leading-[25px] text-kumo-subtle [&_a]:text-kumo-default [&_a]:underline [&_a]:underline-offset-2 wrap-anywhere">
 				{description}
 			</p>
 		);

@@ -86,10 +86,15 @@ const LOOK = `(() => {
 		// A field shows the end of what's too long for it as somebody moves through it.
 		return !element.matches("input, textarea, .loopback-canvas") && ["hidden", "clip"].includes(overflowX) && textOverflow !== "ellipsis" && element.scrollWidth > element.clientWidth + 1;
 	});
+	// What sticks out of something that slides, past its own inner edge: a scroll bar may take room from it.
+	const pastIn = (around) => {
+		const edge = around.getBoundingClientRect().left + around.clientLeft + around.clientWidth;
+		return seen.filter((element) => around !== element && around.contains(element) && element.getBoundingClientRect().right > edge + 0.5);
+	};
 	return {
 		beyond: beyond.map(named),
 		cut: cut.map(named),
-		slides: slides.map((element) => element.tagName.toLowerCase() + " by " + (element.scrollWidth - element.clientWidth)),
+		slides: slides.map((element) => element.tagName.toLowerCase() + " by " + (element.scrollWidth - element.clientWidth) + ": " + pastIn(element).map(named).join(", ")),
 		sideways: document.documentElement.scrollWidth - wide,
 	};
 })()`;
@@ -112,8 +117,9 @@ const open = async ({ path, words, last = "body" }: Page) => {
 
 	// Vite readies the app on its first load, which can take some seconds.
 	for (let tries = 0; tries < 600; tries += 1) {
+		// For a moment the page has its new address, and no body yet.
 		const isDrawn = await tab().evaluate(
-			`location.href === ${JSON.stringify(url.href)} && document.body.innerText.includes(${JSON.stringify(words)}) && document.querySelector(${JSON.stringify(last)}) !== null`,
+			`location.href === ${JSON.stringify(url.href)} && document.body !== null && document.body.innerText.includes(${JSON.stringify(words)}) && document.querySelector(${JSON.stringify(last)}) !== null`,
 			Schema.Boolean,
 		);
 
@@ -165,6 +171,93 @@ describe.each(Object.entries(WINDOWS))("on %s", (_, window) => {
 		},
 	);
 });
+
+/** Shows the list on a phone at 200%, or a desk at 400%, both lower than it takes to hold it. */
+const openList = async (window: { readonly width: number; readonly height: number }) => {
+	await tab().send(
+		"Emulation.setDeviceMetricsOverride",
+		{ ...window, deviceScaleFactor: 2, mobile: false },
+		Schema.Unknown,
+	);
+	await open(PAGES["the list"]);
+};
+
+const pageScrollsBy = () =>
+	tab().evaluate(
+		"document.documentElement.scrollHeight - document.documentElement.clientHeight",
+		Schema.Number,
+	);
+
+it.each([
+	["a phone at 200%", WINDOWS["a phone at 200%"]],
+	["a desk at 400%", { width: 320, height: 200 }],
+])(
+	"the list and its search scroll, and the page around them doesn't, on %s",
+	{ timeout: 90_000 },
+	async (_, window) => {
+		await openList(window);
+		expect(await pageScrollsBy()).toBe(0);
+
+		await tab().evaluate(
+			`document.querySelector('aside button[aria-label="Search"]').click()`,
+			Schema.Unknown,
+		);
+		await expect
+			.poll(
+				() =>
+					tab().evaluate(`document.querySelector("aside [type=radio]") !== null`, Schema.Boolean),
+				{ timeout: 5000 },
+			)
+			.toBe(true);
+		expect(await pageScrollsBy()).toBe(0);
+	},
+);
+
+/** A folded heading's words, by the lines each stands on, and whether its button holds all of it. */
+const HEADING = `(() => {
+	const button = document.querySelector('aside h2 button[aria-expanded="false"]');
+	const { right, top, bottom } = button.getBoundingClientRect();
+	const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+	const broken = [];
+	while (texts.nextNode()) {
+		const text = texts.currentNode;
+		for (const { index, 0: word } of text.data.matchAll(/\\S+/g)) {
+			const range = document.createRange();
+			range.setStart(text, index);
+			range.setEnd(text, index + word.length);
+			if (range.getClientRects().length > 1) broken.push(word);
+		}
+	}
+	const sticksOut = [...button.children].some((part) => {
+		const place = part.getBoundingClientRect();
+		return place.right > right || place.top < top || place.bottom > bottom;
+	});
+	return { words: button.innerText.replace(/\\s+/g, " "), broken, sticksOut };
+})()`;
+
+const Heading = Schema.Struct({
+	words: Schema.String,
+	broken: Schema.Array(Schema.String),
+	sticksOut: Schema.Boolean,
+});
+
+it.each(["1", "12"])(
+	"a folded heading holds its words whole beside a count of %s on a phone at 200%",
+	{ timeout: 90_000 },
+	async (count) => {
+		await openList(WINDOWS["a phone at 200%"]);
+		await tab().evaluate(
+			`document.querySelector('aside h2 button[aria-expanded="false"]').children[1].textContent = "${count}"`,
+			Schema.Unknown,
+		);
+
+		expect(await tab().evaluate(HEADING, Heading)).toEqual({
+			words: `Waiting on the agent ${count}`,
+			broken: [],
+			sticksOut: false,
+		});
+	},
+);
 
 const Boxes = Schema.Struct({
 	/** Where the stage's middle is, and each box's, from the window's left and top. */

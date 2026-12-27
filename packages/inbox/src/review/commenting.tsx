@@ -366,7 +366,7 @@ function EditsCount({
 			data-edits=""
 			className="inline-flex min-h-8 shrink-0 items-center gap-2 rounded-lg bg-(--loopback-button,#ffffff0d) px-3 py-1 text-[15px] leading-[22px] whitespace-nowrap max-[10rem]:shrink max-[10rem]:whitespace-normal max-[10rem]:px-1 text-(--loopback-body,var(--text-color-kumo-default))"
 		>
-			<PencilSimple aria-hidden size={16} className="shrink-0" />
+			<PencilSimple aria-hidden size={16} className="shrink-0 max-[10rem]:hidden" />
 			<span className={short}>
 				{comments > 0 ? `${editsWords(edits)}, ${commentsWords(comments)}` : editsWords(edits)}
 			</span>

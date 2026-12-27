@@ -236,14 +236,33 @@ export interface Browser {
 	readonly close: () => Promise<void>;
 }
 
-/** Starts a headless Chrome with a profile of its own, which goes with it, however the tests end. */
-export const openChrome = async (): Promise<Browser> => {
+/** What a page is pointed with: a mouse, as on a desk, or a finger, as on a phone or a tablet. */
+type Pointer = "mouse" | "finger";
+
+/**
+ * What Chrome tells a page of what it is pointed with, by Blink's own numbers. Without this it asks the
+ * machine, and a runner has no mouse where a Mac has one: the same window was laid out in two ways.
+ */
+const pointedWith = (pointer: Pointer): string => {
+	const [kind, hover] = pointer === "mouse" ? [4, 2] : [2, 1];
+
+	return `--blink-settings=primaryPointerType=${kind},availablePointerTypes=${kind},primaryHoverType=${hover},availableHoverTypes=${hover}`;
+};
+
+/**
+ * Starts a headless Chrome with a profile of its own, which goes with it, however the tests end. It has
+ * a mouse on every machine, unless `pointer` says that it is a finger.
+ */
+export const openChrome = async ({
+	pointer = "mouse",
+}: { readonly pointer?: Pointer } = {}): Promise<Browser> => {
 	const home = await mkdtemp(join(tmpdir(), "loopback-chrome-"));
 
 	const running = spawn(
 		chrome(),
 		[
 			"--headless=new",
+			pointedWith(pointer),
 			`--user-data-dir=${join(home, "profile")}`,
 			"--remote-debugging-port=0",
 			"--no-first-run",

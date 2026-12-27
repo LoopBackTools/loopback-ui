@@ -66,7 +66,7 @@ const FLOWCHART_TYPES: ReadonlySet<string> = new Set(["flowchart-v2", "flowchart
 import type { Family } from "../diagram/types.ts";
 import { editableDiagrams, heldKey, useWorkings } from "../diagram/working.ts";
 import type { Author, WorkingDocument } from "../diagram/working.ts";
-import { CardHeader, leavesNoRoom } from "../frame.tsx";
+import { CardHeader } from "../frame.tsx";
 import { useWide } from "../hooks.ts";
 import { asker, useMe, useMoves } from "../people.tsx";
 import { FIELD_NAMES } from "../review/anchor.ts";
@@ -86,6 +86,7 @@ import {
 	FOLD,
 	FOLDS,
 	hasCovered,
+	leavesNoRoom,
 	LOADING,
 	OURS,
 	scrollersOver,
@@ -339,7 +340,7 @@ const usePage = () => {
 
 			const next = {
 				height: scroller.clientHeight,
-				// With its scrollbar's room, which comes and goes as the page has more or less to scroll.
+				// With its scrollbar's room, which the page keeps whether it scrolls or not.
 				width: scroller.offsetWidth,
 				above,
 				windowHeight: window.innerHeight,

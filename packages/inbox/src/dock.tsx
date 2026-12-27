@@ -23,6 +23,7 @@ import { bringFocusClear } from "./in-sight.ts";
 import { ANSWERS } from "./presses.ts";
 import {
 	LAID_OUT,
+	leavesNoRoom,
 	MOMENT,
 	SAID,
 	scrollersOver,
@@ -225,6 +226,10 @@ const isInSight = (element: HTMLElement): boolean => {
  *
  * It does so too where the line itself has pushed the yes out of a low window.
  *
+ * The line gives way, never the ask: where it would leave no room to read by itself (`leavesNoRoom`), as in a
+ * window zoomed to 400%, it stays in its place in the dock. What the press went to would else be under it for
+ * good, and no yes would ever go. It is announced there all the same.
+ *
  * Where the yes is out of sight, the line has a way on in it (`wayRef`), which takes the focus
  * from the yes, and `yes` is the name of what it leads back to: `null` where it has none. It then stays
  * until its way has come to an end, or the person moves the page, even as the dock comes into sight:
@@ -289,6 +294,9 @@ const useInSight = (
 		const farNow = () => scrollersOver(place).at(-1)?.scrollTop ?? 0;
 		const longNow = () => scrollersOver(place).at(-1)?.scrollHeight ?? 0;
 
+		// Whether the line would leave no room to read, by itself: found as the page is laid out, not at a scroll.
+		let isCrowding = false;
+
 		const lower = () => {
 			line.removeAttribute("popover");
 			line.removeAttribute(SAID);
@@ -297,6 +305,28 @@ const useInSight = (
 			line.style.removeProperty("left");
 			line.style.removeProperty("width");
 			place.style.removeProperty("height");
+		};
+
+		/** Puts the line back in its place in the dock, and the focus with it where the line had it. */
+		const rest = () => {
+			if (line.contains(document.activeElement)) {
+				restIn(dock);
+			}
+
+			lower();
+			isAlone.current = false;
+			setYes(null);
+		};
+
+		/** Whether the line, by itself now, leaves no room to read between it and a phone's bar. */
+		const crowds = () => {
+			const shown = windowShown();
+			const bar = scrollersOver(place).at(-1)?.querySelector("[data-phone-bar]");
+
+			return leavesNoRoom(
+				shown.bottom - shown.top,
+				(bar?.getBoundingClientRect().height ?? 0) + line.offsetHeight + NARROW_EDGE,
+			);
 		};
 
 		const lift = (anew: boolean) => {
@@ -319,11 +349,23 @@ const useInSight = (
 				line.showPopover();
 
 				const back = leads ? yesIn(dock) : null;
+				const leadsBack = back !== null && (isAlone.current || !isInSight(back));
 
-				if (back !== null && (isAlone.current || !isInSight(back))) {
+				if (leadsBack) {
 					// At once, as what the line leaves free of the page is measured next.
 					line.setAttribute(ONWARD, "");
 					way.hidden = false;
+				}
+
+				isCrowding = crowds();
+
+				if (isCrowding) {
+					rest();
+
+					return;
+				}
+
+				if (leadsBack) {
 					isAlone.current = true;
 					setYes(back.getAttribute(YES));
 
@@ -355,19 +397,13 @@ const useInSight = (
 		/** Puts the line where it can be read; `anew`, the page is laid out as it wasn't before. */
 		const settle = (anew: boolean) => {
 			if (moved || (!isAlone.current && isInReach())) {
-				if (line.contains(document.activeElement)) {
-					restIn(dock);
-				}
-
-				lower();
-				isAlone.current = false;
-				setYes(null);
+				rest();
 
 				// It says that there is no more to see, and where to go from here: nothing the dock has to say.
 				if (moved) {
 					ends.current();
 				}
-			} else {
+			} else if (anew || !isCrowding) {
 				lift(anew);
 			}
 
@@ -863,11 +899,11 @@ const PhoneContext = createContext(false);
 /**
  * How a phone's moves give way in a window narrower than any phone's, as one zoomed to 200% is (195
  * pixels of the page's for a phone 390 wide): their words wrap, where on any phone a move stays one
- * line. Zoomed to 400%, they go without their icons and most of their padding too, and a word longer
+ * line. Zoomed to 400%, they go without their icons and their side padding too, and a word longer
  * than the dock breaks, so no move ever runs past the dock's edge.
  */
 const NARROW =
-	"max-[16rem]:shrink max-[16rem]:py-1.5 max-[16rem]:text-center max-[16rem]:leading-5 max-[16rem]:wrap-break-word max-[16rem]:whitespace-normal max-[10rem]:px-1";
+	"max-[16rem]:shrink max-[16rem]:px-2 max-[16rem]:py-1.5 max-[16rem]:text-center max-[16rem]:leading-5 max-[16rem]:wrap-break-word max-[16rem]:whitespace-normal max-[10rem]:px-0";
 
 /**
  * One of the dock's moves: the main one filled, the others outlined, dismissing plain, and
@@ -923,14 +959,14 @@ export function DockButton({
 	// Its words, hidden from sight, never from assistive technology, where it is drawn by its icon alone.
 	const words =
 		alone === undefined ? (
-			children
+			<span className="min-w-0">{children}</span>
 		) : (
 			<span
-				className={
+				className={`min-w-0 ${
 					alone.at === "dismiss"
 						? "group-data-squeeze/dock:sr-only"
 						: "group-data-[squeeze=ask]/dock:sr-only"
-				}
+				}`}
 			>
 				{children}
 			</span>
@@ -1155,7 +1191,7 @@ export function SplitButton({
 		</svg>
 	);
 
-	const choiceLabel = <span className="font-medium">{chosen?.label}</span>;
+	const choiceLabel = <span className="min-w-0 font-medium">{chosen?.label}</span>;
 
 	const choose = phone ? (
 		<button
@@ -1254,7 +1290,7 @@ export function SplitButton({
 						{held === undefined ? icon : <Eye size={16} />}
 					</span>
 				)}
-				{label}
+				<span className="min-w-0">{label}</span>
 				{keys === false || phone ? null : <Keys held={keys === "held"} />}
 			</button>
 			{/* The line between the two halves, in the button's own colour. */}
@@ -1496,9 +1532,11 @@ function Hint({
 	readonly className?: string;
 	readonly children: ReactNode;
 }) {
+	const phone = use(PhoneContext);
+
 	return (
 		<div
-			className={`min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) has-[[data-edits]]:min-w-fit max-[10rem]:px-0 ${className}`}
+			className={`min-w-[min(100%,12rem)] flex-1 px-1 text-[14px] leading-5 text-(--loopback-label,var(--text-color-kumo-subtle)) ${phone ? "" : "has-[[data-edits]]:min-w-fit"} max-[10rem]:px-0 ${className}`}
 		>
 			{children}
 		</div>
@@ -1707,7 +1745,7 @@ function MovesDock({
 						phone
 							? "flex flex-wrap gap-2"
 							: // At the right on a line of its own too: a hint that comes or goes beside it moves no button.
-								"ml-auto flex flex-wrap items-center justify-end gap-2 group-data-fit/dock:gap-1.5"
+								"ml-auto flex flex-wrap items-center justify-end gap-2 self-end group-data-rests/place:self-start group-data-fit/dock:gap-1.5 short:self-start"
 					}
 				>
 					{children}

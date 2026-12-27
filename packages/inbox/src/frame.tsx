@@ -12,21 +12,11 @@ import { MovesPlace } from "./moves-place.tsx";
 import { asker, useMe, useSharee, whoIs } from "./people.tsx";
 import { useHere } from "./room/presence.ts";
 import { SharedWith } from "./share.tsx";
-import { DOCK, OURS, scrollersOver, useLaidOut } from "./sight.ts";
+import { DOCK, leavesNoRoom, OURS, scrollersOver, useLaidOut } from "./sight.ts";
 import { PhoneBar, useSheetWidth } from "./sheet.tsx";
 import { stampLabel, whenLabel } from "./time.ts";
 import { Characters } from "./unseen.tsx";
 import { useWaiting, WaitingDot } from "./waiting.tsx";
-
-/** The least of an ask its docked reply leaves to read, in pixels: a few lines of it. */
-const LEAST_ROOM = 96;
-
-/**
- * Whether what stays on screen over an ask, `stays` pixels high in all, leaves no room to read it in a
- * window `height` high: then it goes along with the page instead.
- */
-export const leavesNoRoom = (height: number, stays: number): boolean =>
-	height > 0 && height - stays < LEAST_ROOM;
 
 /**
  * Whether the reply rests at the end of the ask, for docked it would leave no room to read it in: a
@@ -116,7 +106,12 @@ export function Frame({
 		<div className={beside ? "flex min-h-0 flex-1 gap-3" : "contents"}>
 			<div
 				inert={over}
-				className={beside ? "flex min-w-0 flex-1 flex-col overflow-y-auto" : "contents"}
+				data-beside={beside ? "" : undefined}
+				className={
+					beside
+						? "flex min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]"
+						: "contents"
+				}
 			>
 				<div
 					ref={sheet}
@@ -169,7 +164,7 @@ export function Frame({
 								className={
 									wide
 										? `group/place ${rests ? "" : "sticky bottom-3"} z-10 w-full short:static ${width}`
-										: `group/place ${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-3 short:static short:pt-2`
+										: `group/place ${rests ? "" : "sticky bottom-0"} z-10 mt-auto bg-linear-to-b from-transparent via-kumo-canvas/90 via-40% to-kumo-canvas pt-8 pb-[max(env(safe-area-inset-bottom),24px)] max-[10rem]:-mx-5 short:static short:pt-2`
 								}
 							>
 								{dock}

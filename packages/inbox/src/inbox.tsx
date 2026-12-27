@@ -705,9 +705,10 @@ export function Inbox({
 											onFocus={seek}
 											onInput={seek}
 										>
+											{/* `relative`, so that it holds its hidden labels too: past it, they make the page scroll. */}
 											<aside
 												style={sidebarStyle(width)}
-												className={`flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
+												className={`relative flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
 													rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
 												}`}
 											>
@@ -801,7 +802,7 @@ export function Inbox({
 										<main
 											ref={besideRef}
 											onFocus={enter}
-											className={`min-w-0 flex-1 flex-col overflow-y-auto md:flex ${listShown ? "hidden" : "flex"}`}
+											className={`min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] has-[[data-beside]]:[scrollbar-gutter:auto] md:flex ${listShown ? "hidden" : "flex"}`}
 										>
 											{above}
 											{wide || inList ? null : (

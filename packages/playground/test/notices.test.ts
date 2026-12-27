@@ -73,15 +73,19 @@ const measure = (move: string) => `(() => {
 })()`;
 
 let server: Awaited<ReturnType<typeof createViteServer>> | undefined;
-let browser: Browser | undefined;
-let page: Tab | undefined;
 
-const tab = (): Tab => {
-	if (page === undefined) {
+/** A desk's Chrome, with a mouse, and a phone's, with a finger, each with its page. */
+let desk: Browser | undefined;
+let phone: Browser | undefined;
+let pages: { readonly desk: Tab; readonly phone: Tab } | undefined;
+
+/** The page for a window of this size: the phones looked at here stand upright, and no desk does. */
+const tabOf = (width: number, height: number): Tab => {
+	if (pages === undefined) {
 		throw new Error("No page to look at.");
 	}
 
-	return page;
+	return height > width ? pages.phone : pages.desk;
 };
 
 beforeAll(async () => {
@@ -91,12 +95,14 @@ beforeAll(async () => {
 		server: { host: "127.0.0.1", port: 0 },
 	});
 	await server.listen();
-	browser = await openChrome();
-	page = await browser.open();
+	desk = await openChrome();
+	phone = await openChrome({ pointer: "finger" });
+	pages = { desk: await desk.open(), phone: await phone.open() };
 }, 180_000);
 
 afterAll(async () => {
-	await browser?.close();
+	await desk?.close();
+	await phone?.close();
 	await server?.close();
 });
 
@@ -147,18 +153,19 @@ const seenAt = async <S extends Schema.Decoder<unknown>>(
 	width: number,
 	height: number,
 ): Promise<S["Type"]> => {
-	await tab().send(
+	const tab = tabOf(width, height);
+	await tab.send(
 		"Emulation.setDeviceMetricsOverride",
 		{ width, height, deviceScaleFactor: 2, mobile: width < 768 },
 		Schema.Unknown,
 	);
 	const url = new URL("/test/browser/notices.html", server?.resolvedUrls?.local[0]);
-	await tab().send("Page.navigate", { url: "about:blank" }, Schema.Unknown);
-	await tab().send("Page.navigate", { url: `${url.href}#${kind}` }, Schema.Unknown);
+	await tab.send("Page.navigate", { url: "about:blank" }, Schema.Unknown);
+	await tab.send("Page.navigate", { url: `${url.href}#${kind}` }, Schema.Unknown);
 
 	// Vite readies the app on the page's first load, which can take some seconds.
 	for (let tries = 0; tries < 600; tries += 1) {
-		const seen = await tab().evaluate(read, Schema.NullOr(as));
+		const seen = await tab.evaluate(read, Schema.NullOr(as));
 
 		if (seen !== null) {
 			return seen;
