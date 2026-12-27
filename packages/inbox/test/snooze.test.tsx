@@ -63,7 +63,7 @@ const postgres = (now: Date, extra: Partial<QuestionAsk> = {}): QuestionAsk => {
 
 const DEAD_LETTERS = "Keep dead letters for 30 days, or for good?";
 
-/** Another ask that needs the person, asked a minute after `postgres`'s: under it in Your turn. */
+/** Another ask that needs the person, asked a minute after `postgres`'s: under it in "Needs you". */
 const deadLetters = (now: Date): QuestionAsk => {
 	const asked = new Date(now.getTime() - 60_000).toISOString();
 	const { blocking: _, ...first } = postgres(now);
@@ -444,7 +444,7 @@ describe("after a snooze", () => {
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS);
 		hears(inbox, { ...ask, snoozedUntil: THURSDAY_MORNING.toISOString() }, other);
 		expect(within(section("Snoozed")).getByText(HOST_QUESTION)).toBeVisible();
-		expect(within(section("Your turn")).queryByText(HOST_QUESTION)).toBeNull();
+		expect(within(section("Needs you")).queryByText(HOST_QUESTION)).toBeNull();
 		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(DEAD_LETTERS);
 		expect(moved).toEqual([null]);
 	});
@@ -698,7 +698,7 @@ describe("a snoozed ask", () => {
 		});
 	});
 
-	it("wakes on time, back in Your turn, without a reload", async () => {
+	it("wakes on time, back in Needs you, without a reload", async () => {
 		// snoozedUntil 09:00:10; rendered at 08:59:59, the 30-second tick next lands at 09:00:29, so
 		// only the snoozedUntil tick can wake it by 09:00:11.
 		const raised: Array<string> = [];
@@ -727,7 +727,7 @@ describe("a snoozed ask", () => {
 		expect(document.title).toBe("Loopback");
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 		await act(() => vi.advanceTimersByTimeAsync(12_000));
-		expect(section("Your turn")).toContainElement(row(HOST_QUESTION));
+		expect(section("Needs you")).toContainElement(row(HOST_QUESTION));
 		expect(screen.queryByRole("heading", { level: 2, name: /^Snoozed/ })).toBeNull();
 		expect(document.title).toBe("(1) Loopback");
 		// Woken, it opens by itself on a wide screen, and the person away hears of it.

@@ -94,7 +94,7 @@ const isNotice = (ask: Ask): boolean =>
 /**
  * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
  * until it wakes, an update among them, but not one that only tells them something (`isNotice`). Of
- * the asks they may answer (`needsMe`), what Your turn lists, the tab counts and notifies of, and the
+ * the asks they may answer (`needsMe`), what "Needs you" lists, the tab counts and notifies of, and the
  * inbox opens by itself.
  */
 export const needsYou = (ask: Ask, now: number): boolean =>
@@ -102,7 +102,7 @@ export const needsYou = (ask: Ask, now: number): boolean =>
 
 /** The inbox's open and recent asks, in the list's sections, each in the inbox's own order. */
 export interface Sections {
-	/** The person's to answer: Your turn. */
+	/** The person's to answer: "Needs you". */
 	readonly yours: ReadonlyArray<Ask>;
 	/** Shared with the person to see and ask back only, so it waits on someone else: Waiting on others. */
 	readonly others: ReadonlyArray<Ask>;

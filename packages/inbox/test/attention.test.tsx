@@ -117,7 +117,7 @@ describe("the tab", () => {
 		expect(document.title).toBe("Loopback");
 	});
 
-	it("counts an update, as Your turn lists it, but not a snoozed ask", () => {
+	it("counts an update, as Needs you lists it, but not a snoozed ask", () => {
 		render(
 			<Attention
 				inbox={live(ask("q1", "First?"), snoozed("q2", "Later?"), update("u1", "Deployed"))}

@@ -974,7 +974,7 @@ export const boardFixtures = (): Fixtures => ({
 		webhookSecret("b-byp"),
 		anotherWay("b-c3k"),
 		webhookSecret("b-c8s"),
-		// send_update, CBS-0: a table and a chart, in Your turn. CL3-0: the same update on a phone, its table
+		// send_update, CBS-0: a table and a chart, in "Needs you". CL3-0: the same update on a phone, its table
 		// the two columns the board has room for, and no chart.
 		firstHour("b-cbs"),
 		{
@@ -1055,7 +1055,7 @@ export const boardFixtures = (): Fixtures => ({
 				],
 			},
 		},
-		// The row 8FL-0's and DG8-0's sidebars list last in Your turn, "What changed in the Space
+		// The row 8FL-0's and DG8-0's sidebars list last in "Needs you", "What changed in the Space
 		// rename", drawn as a review.
 		{
 			...common,
@@ -1236,7 +1236,7 @@ const RECENT = [
 	"s-recent-region",
 ] as const;
 
-/** The two asks in every sidebar board's Your turn under its own: AYI-0's review, and the copy's. */
+/** The two asks in every sidebar board's "Needs you" under its own: AYI-0's review, and the copy's. */
 const BELOW = ["b-ayi", "s-pricing"] as const;
 
 /**
@@ -1245,21 +1245,21 @@ const BELOW = ["b-ayi", "s-pricing"] as const;
  * (`boards-index.ts` does for these boards), and every board ask otherwise.
  */
 export const SIDEBARS = {
-	// Diagram mode's boards: Your turn 4 (this ask first, the Space rename last), Waiting on the agent
+	// Diagram mode's boards: "Needs you" 4 (this ask first, the Space rename last), Waiting on the agent
 	// 1, Recent 12 folded.
 	"4IX-0": ["b-4ix", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	d1: ["b-d1", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	d2: ["b-d2", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	d3: ["b-d3", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	d4: ["b-d4", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
-	// Your turn 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
+	// "Needs you" 2, Waiting on the agent 1, Snoozed 1 (this ask), Recent 12 folded.
 	"EDG-0": [...BELOW, "s-v1-routes", "b-edg", ...RECENT],
-	// Your turn 2, Recent 12 open to its first four, with Show all 12.
+	// "Needs you" 2, Recent 12 open to its first four, with Show all 12.
 	"DXI-0": [...BELOW, ...RECENT],
 	"E40-0": [...BELOW, ...RECENT],
-	// Your turn 5 (this one and the migration among them), Waiting on the agent 1, Recent 12 folded.
+	// "Needs you" 5 (this one and the migration among them), Waiting on the agent 1, Recent 12 folded.
 	"CBS-0": ["b-8kz", ...BELOW, "b-cbs", "b-ch3", "s-v1-routes", ...RECENT],
-	// Your turn 4 (this ask first, the Space rename last), Waiting on the agent 1, Recent 12 folded.
+	// "Needs you" 4 (this ask first, the Space rename last), Waiting on the agent 1, Recent 12 folded.
 	"8FL-0": ["b-8fl", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 	"DG8-0": ["b-dg8", ...BELOW, "s-space-rename", "s-v1-routes", ...RECENT],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>;

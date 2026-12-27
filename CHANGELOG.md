@@ -4,6 +4,7 @@
 
 - The menu that shares an ask with people, groups or the workspace can be drawn for something else as well, with a
   choice of what they may do. An app gives it who has access and what to call, and it says why a change wasn't made.
+- What waits for your answer is under "Needs you" in the list. It said "Your turn".
 
 ## [0.14.3] - 2026-12-27
 

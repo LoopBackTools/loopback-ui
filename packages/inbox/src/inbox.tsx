@@ -275,7 +275,7 @@ export function Inbox({
 
 	const awake = choosing && me !== undefined ? whose(awakeAll, me, filter) : awakeAll;
 
-	// How many asks need the person on each side of whose asks, as Your turn would list them there:
+	// How many asks need the person on each side of whose asks, as "Needs you" would list them there:
 	// together, what the tab's title counts.
 	const needing = (side: Filter) =>
 		me === undefined ? 0 : whose(awakeAll, me, side).open.filter((ask) => needsMe(ask, now)).length;
@@ -350,7 +350,7 @@ export function Inbox({
 	// On a wide screen it already says which of the two a phone's would show: the page's styles follow the
 	// window at once, before this is drawn again, and what they hide for a moment loses the focus.
 	const listShown = isSought || (picked === null && drawn && !(held !== null && isEntered));
-	// What needs the person: Your turn, which a reply, or an ask leaving the feeds, moves them on to.
+	// What needs the person: "Needs you", which a reply, or an ask leaving the feeds, moves them on to.
 	const yours = awake.open.filter((ask) => needsMe(ask, now));
 
 	// An ask the person opened stays open, whichever asks the list shows; one the lists don't hold,

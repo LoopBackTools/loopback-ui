@@ -247,7 +247,7 @@ one their colours stay dark, and many of their words can't be read.
   on a review, which can still be written, and a phone's way to them stays. Once the feeds say the asks
   carry on, each dock is back as it was, with their drafts in it and nothing to reload.
 - `useAttention(inbox, notify, open)` keeps the person's attention where it is needed. The tab's
-  title counts what needs them, as Your turn lists it (`needsMe`): no snoozed ask, and none shared
+  title counts what needs them, as "Needs you" lists it (`needsMe`): no snoozed ask, and none shared
   with them to see only. A new ask raises a notification while they're looking elsewhere, in another
   tab or another app; clicking it opens the ask, and it goes once the ask no longer needs them. A
   snoozed ask counts and notifies the moment it wakes. A browser that only notifies through a
@@ -257,7 +257,7 @@ one their colours stay dark, and many of their words can't be read.
 - `useNow(asks?)` is the time from the page's one clock, for anything drawn with it, as hosted's wall
   is: every caller reads the same time, ticking every half minute, and again the moment the first of
   `asks` the person snoozed wakes (`snoozedUntil`), so one caller's asks move every other's. The
-  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as Your turn and
+  inbox's `needsMe(ask, now)` says whether an ask is the person's to answer now, as "Needs you" and
   the tab's count have it: their move and not snoozed, an update among them but not one that only
   tells them something, and theirs to decide, so an ask shared with them to see only never counts. `headline(ask)` and `asker(ask, me)` name an
   ask and its agent in the inbox's words; `initials(name)` is an avatar's. `PictureEdge` is the line

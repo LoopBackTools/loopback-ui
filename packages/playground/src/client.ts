@@ -483,7 +483,7 @@ const playgroundRoom = (
 export interface Playground {
 	readonly client: InboxClient;
 	readonly raise: (afterSeconds?: number) => void;
-	/** How many asks need the person now, as Your turn counts them, and each time that changes. */
+	/** How many asks need the person now, as "Needs you" counts them, and each time that changes. */
 	readonly waiting: () => number;
 	readonly onChange: (listener: () => void) => () => void;
 	/** Pauses the person's asks until a time, as Loopback does past a plan's limit, or has them carry on. */
@@ -986,7 +986,7 @@ export const playgroundClient = (
 			}),
 	};
 
-	// Your turn's rule (the inbox's `needsMe`): the person's move, an update among them, not snoozed,
+	// The rule of "Needs you" (the inbox's `needsMe`): the person's move, an update among them, not snoozed,
 	// and theirs to answer, so an ask shared with Sam to see only doesn't count.
 	const waiting = () => inboxOf().open.filter((ask) => needsMe(ask, Date.now())).length;
 
