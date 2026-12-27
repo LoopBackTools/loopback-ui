@@ -11,6 +11,8 @@
   A diagram that can't be drawn is still told as `DiagramNotDrawn`.
 - The menu that shares an ask with people, groups or the workspace can be drawn for something else as well, with a
   choice of what they may do. An app gives it who has access and what to call, and it says why a change wasn't made.
+- Whoever you share an ask with can look at it, and only you answer it: Share says "Can view", and offers no choice of
+  what they can do. "Can answer" and "Can comment" are gone.
 - What waits for your answer is under "Needs you" in the list. It said "Your turn".
 
 ## [0.14.3] - 2026-12-27

@@ -56,9 +56,9 @@ export interface Shareable {
 	readonly owner?: string | undefined;
 	/** Who is choosing, by id, where they may be offered: their row says "You". */
 	readonly me?: string | undefined;
-	/** What "They can" offers. One choice alone can't be changed. */
+	/** What "They can" offers. One alone is said, and nothing offered (`onlyOf`). */
 	readonly can: ReadonlyArray<Can>;
-	/** The line under "They can". */
+	/** The line under what they can do. */
 	readonly note?: string | undefined;
 	/**
 	 * Whether somebody it is shared with who has left the workspace, or a group since deleted, is still
@@ -986,6 +986,10 @@ function Detail({ id, detail }: { readonly id: string; readonly detail: string |
 	);
 }
 
+/** The one thing they can do, where there is no choice of it. */
+const onlyOf = (can: ReadonlyArray<Can>): Can | undefined =>
+	can.length === 1 ? can[0] : undefined;
+
 /** What the Share button is called, where its own words don't say it. */
 const labelled = (
 	{ shared, label }: Sharing,
@@ -1001,6 +1005,7 @@ const labelled = (
 
 /** The Share menu's choices, as EXI-0 draws them, with J68-0's and JI3-0's tabs over the lists. */
 function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
+	const only = onlyOf(sharing.can);
 	const offered = useOffered(sharing);
 	const { chosen, change } = sharing;
 	const off = !offered.ready;
@@ -1126,28 +1131,26 @@ function MenuChoices({ sharing }: { readonly sharing: Sharing }) {
 			<DropdownMenu.Separator className={RULE} />
 			<DropdownMenu.Group className="flex flex-col gap-2.5 px-3 pt-2 pb-1.5">
 				<DropdownMenu.Label className="text-[15px] leading-[22px] font-semibold text-kumo-subtle">
-					They can
+					{only === undefined ? "They can" : only.label}
 				</DropdownMenu.Label>
-				<DropdownMenu.RadioGroup
-					value={chosen.can}
-					disabled={off}
-					onValueChange={(value: string) => {
-						if (sharing.can.length > 1) {
-							change({ ...chosen, can: value });
-						}
-					}}
-					className={SEGMENTS}
-				>
-					{sharing.can.map((can) => (
-						<DropdownMenu.RadioItem
-							key={can.value}
-							value={can.value}
-							className={`${SEGMENT} ${chosen.can === can.value ? SEGMENT_ON : SEGMENT_OFF}`}
-						>
-							{can.label}
-						</DropdownMenu.RadioItem>
-					))}
-				</DropdownMenu.RadioGroup>
+				{only === undefined ? (
+					<DropdownMenu.RadioGroup
+						value={chosen.can}
+						disabled={off}
+						onValueChange={(value: string) => change({ ...chosen, can: value })}
+						className={SEGMENTS}
+					>
+						{sharing.can.map((can) => (
+							<DropdownMenu.RadioItem
+								key={can.value}
+								value={can.value}
+								className={`${SEGMENT} ${chosen.can === can.value ? SEGMENT_ON : SEGMENT_OFF}`}
+							>
+								{can.label}
+							</DropdownMenu.RadioItem>
+						))}
+					</DropdownMenu.RadioGroup>
+				) : null}
 				{sharing.note === undefined ? null : <p className={NOTE_LINE}>{sharing.note}</p>}
 			</DropdownMenu.Group>
 		</>
@@ -1211,6 +1214,7 @@ function SheetChoice({
 
 /** The Share sheet's choices: the menu's, at a thumb's size, as FDW-0 and JBQ-0 draw them. */
 function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
+	const only = onlyOf(sharing.can);
 	const offered = useOffered(sharing);
 	const { chosen, change, busy } = sharing;
 	const off = !offered.ready;
@@ -1334,34 +1338,32 @@ function SheetChoices({ sharing }: { readonly sharing: Sharing }) {
 			<hr className={SHEET_RULE} />
 			<div className="flex flex-col gap-2.5 px-3 pt-2 pb-1">
 				<span id={canId} className="text-[16px] leading-6 font-semibold text-kumo-subtle">
-					They can
+					{only === undefined ? "They can" : only.label}
 				</span>
-				<div
-					role="radiogroup"
-					aria-labelledby={canId}
-					className="flex gap-[3px] rounded-[11px] border border-(--loopback-snooze-edge,#ffffff1f) bg-(--loopback-button,#ffffff0a) p-[3px]"
-				>
-					{sharing.can.map((can) => (
-						<button
-							key={can.value}
-							type="button"
-							role="radio"
-							aria-checked={chosen.can === can.value}
-							{...busyButton({
-								busy,
-								disabled: off,
-								onClick: () => {
-									if (sharing.can.length > 1) {
-										change({ ...chosen, can: can.value });
-									}
-								},
-							})}
-							className={SHEET_SEGMENT}
-						>
-							{can.label}
-						</button>
-					))}
-				</div>
+				{only === undefined ? (
+					<div
+						role="radiogroup"
+						aria-labelledby={canId}
+						className="flex gap-[3px] rounded-[11px] border border-(--loopback-snooze-edge,#ffffff1f) bg-(--loopback-button,#ffffff0a) p-[3px]"
+					>
+						{sharing.can.map((can) => (
+							<button
+								key={can.value}
+								type="button"
+								role="radio"
+								aria-checked={chosen.can === can.value}
+								{...busyButton({
+									busy,
+									disabled: off,
+									onClick: () => change({ ...chosen, can: can.value }),
+								})}
+								className={SHEET_SEGMENT}
+							>
+								{can.label}
+							</button>
+						))}
+					</div>
+				) : null}
 				{sharing.note === undefined ? null : <p className={NOTE_LINE}>{sharing.note}</p>}
 			</div>
 		</div>

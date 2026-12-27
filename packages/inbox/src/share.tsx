@@ -2,13 +2,12 @@ import { askKey } from "@loopbacktools/client";
 import type { Audience, Group, Person } from "@loopbacktools/client";
 import { Effect, Option } from "effect";
 import { use } from "react";
-import { isPermission, isPlan, refOf } from "./asks.ts";
+import { refOf } from "./asks.ts";
 import type { KnownAsk } from "./asks.ts";
 import { TellAsk, useClient, useSignInAgainPort } from "./context.tsx";
 import { useMoves } from "./people.tsx";
 import {
 	People,
-	reachOf,
 	ShareMenu,
 	sharedLine as lineOf,
 	sharedWith,
@@ -26,20 +25,11 @@ const reachedBy = ({ workspace, groups, people = [] }: Audience): Reach => ({
 });
 
 /**
- * The audience the menu's choices send (`reachOf`): with no `people` at all where there are none; and on a
- * hook's ask, a permission prompt or a plan, never `canDecide`, as only the owner answers what their agent
- * asks for by a hook.
+ * The audience that reaches `reach`, with no `people` at all where there are none. Whoever it reaches may
+ * only see the ask, so it never says they decide.
  */
-export const audienceOf = (
-	{ canDecide, ...chosen }: Omit<Chosen, "can"> & Pick<Audience, "canDecide">,
-	known: ReadonlyArray<Group>,
-	listed: ReadonlyArray<Person> | undefined,
-	hook: boolean,
-): Audience => audienceTo(reachOf(chosen, known, listed), canDecide && !hook);
-
-/** An audience that reaches `reach`. */
-const audienceTo = ({ everyone, groups, people }: Reach, canDecide: boolean): Audience => {
-	const audience = { workspace: everyone, groups, canDecide };
+const audienceTo = ({ everyone, groups, people }: Reach): Audience => {
+	const audience = { workspace: everyone, groups, canDecide: false };
 
 	return people.length === 0 ? audience : { ...audience, people };
 };
@@ -69,59 +59,46 @@ export const shareLabel = (
 	people: ReadonlyArray<Person>,
 ): string => labelOf(reachedBy(audience), groups, people);
 
-/** What those an ask is shared with can do, in the words docs tools share with. */
-const ANSWER: Can = { value: "answer", label: "Can answer", does: "answer" };
-
-/** See it and ask back. */
-const COMMENT: Can = { value: "ask", label: "Can comment", does: "comment" };
-
-/** All they can do on a hook's ask. */
+/** All that those an ask is shared with can do: only its owner answers it. */
 const SEE: Can = { value: "see", label: "Can view", does: "view" };
 
-const CAN = [ANSWER, COMMENT];
+const CAN = [SEE];
 
-const SEE_ONLY = [SEE];
+/** The line under "Can view". */
+const OWNER_ANSWERS = "Only you can answer this.";
 
-/** The line under "Can view" on a hook's ask. */
-const HOOK_LINE = "Only you can answer this.";
-
-const canOf = (audience: Audience, hook: boolean): Can =>
-	hook ? SEE : audience.canDecide ? ANSWER : COMMENT;
-
-/** The shared-with line of an audience, or `null` for no one. On a hook's ask they can only view it. */
+/** The shared-with line of an audience, or `null` for no one. */
 export const sharedLine = (
 	audience: Audience,
 	groups: ReadonlyArray<Group>,
 	people: ReadonlyArray<Person>,
-	hook: boolean,
-): string | null => lineOf(reachedBy(audience), groups, people, canOf(audience, hook).does);
+): string | null => lineOf(reachedBy(audience), groups, people, SEE.does);
 
-const chosenOf = (audience: Audience, hook: boolean): Chosen => {
+const chosenOf = (audience: Audience): Chosen => {
 	const { people, ...reach } = reachedBy(audience);
 
-	return { ...reach, people: new Set(people), can: canOf(audience, hook).value };
+	return { ...reach, people: new Set(people), can: SEE.value };
 };
 
 /**
  * Share for the ask's owner, keyed to the ask, so nothing chosen on one carries to the next: in the card's
  * header, beside Snooze, and on a phone in the bar at the top. Each change goes through the host's
- * sign-in-again: changing who may answer an ask needs a recent sign-in.
+ * sign-in-again, as a Loopback on older code asks for a recent sign-in where others could answer the ask.
  */
 function Share({ ask }: { readonly ask: KnownAsk }) {
 	const client = useClient();
 	const signInAgain = useSignInAgainPort();
 	const tell = use(TellAsk);
-	const hook = isPermission(ask) || isPlan(ask);
 
 	return (
 		<ShareMenu
 			inBar
-			shared={chosenOf(ask.audience, hook)}
+			shared={chosenOf(ask.audience)}
 			owner={ask.owner}
-			can={hook ? SEE_ONLY : CAN}
-			note={hook ? HOOK_LINE : undefined}
-			send={(next, reach) => {
-				const audience = audienceTo(reach, next.can === ANSWER.value);
+			can={CAN}
+			note={OWNER_ANSWERS}
+			send={(_, reach) => {
+				const audience = audienceTo(reach);
 				const sent = client.setAudience(refOf(ask), writableAudience(audience));
 
 				return Effect.map(signInAgain(sent), (answer) => {
@@ -133,7 +110,7 @@ function Share({ ask }: { readonly ask: KnownAsk }) {
 					const answered = answer.value;
 					tell(answered);
 
-					return chosenOf("audience" in answered ? answered.audience : audience, hook);
+					return chosenOf("audience" in answered ? answered.audience : audience);
 				});
 			}}
 		/>
@@ -142,8 +119,7 @@ function Share({ ask }: { readonly ask: KnownAsk }) {
 
 /**
  * Share, for the ask's owner while it is open: whom it is shared with, the whole workspace or some
- * of its groups and people, and whether they may answer it or only see it and ask back; on a hook's
- * ask, only see it. A menu under the button on a wide screen, a sheet on a phone; the button says
+ * of its groups and people, who may only see it. A menu under the button on a wide screen, a sheet on a phone; the button says
  * whom it is shared with. Nothing for anyone it is shared with, nor on a closed ask (`SharedWith`).
  */
 export function ShareButton({ ask }: { readonly ask: KnownAsk }) {
