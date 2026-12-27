@@ -74,6 +74,8 @@ Built on the server line's 0.14.3.
   stand at the lower edge of those words, and the scroll bar's room is kept free.
 - In a narrow window, or a zoomed one, the buttons at an ask's foot, the names in the list and the headings hold
   their words where a system's letters are wide, as on many Linux machines. Some stood past the edge.
+- A diagram's tools and the folded list stand whole in a low window. Where a scroll bar takes room, as on Windows,
+  it cut them off at the right. They scroll without a visible bar now.
 - The list has one scroll bar in a low, narrow window. It had two, one for the list and one for the page around it.
 - "Reload" and the other buttons under a notice's words are lower at a desk zoomed to 200% or more, where the
   window is narrow, so that they stand in view at 400% with wide letters too. By touch they are as high as before.

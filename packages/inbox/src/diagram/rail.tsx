@@ -520,7 +520,8 @@ export function DiagramRail({
 				across
 					? "surface-card flex w-full flex-wrap justify-center gap-1 p-1.5"
 					: phone
-						? `surface-card flex max-h-full flex-col items-center overflow-y-auto p-1.5 ${
+						? // Its buttons just fill it, so a scroll bar that takes room would cut them.
+							`surface-card flex max-h-full flex-col items-center overflow-y-auto p-1.5 [scrollbar-width:none] ${
 								columns === 2 ? "w-[104px]" : "w-14"
 							}`
 						: "surface-card flex h-full w-[72px] flex-col items-center px-3 py-3"

@@ -475,6 +475,54 @@ describe("the keyboard's focus, on every control of the playground", { timeout: 
 		expect(unseen).toEqual([]);
 	});
 
+	// A scroll bar takes room on Windows, on Linux, and on a Mac with a mouse: the page is given one that does,
+	// so that this looks at it on every machine. A diagram's tools scroll in a low window, in two columns that
+	// just fill their box: beside a bar the right-hand one would be cut.
+	it.each([
+		["phone", "d-architecture"],
+		["zoomed", "d-architecture"],
+		["zoomed", "d-sequence"],
+	] as const)(
+		"is seen on a diagram's tools where a scroll bar takes room, %s, %s",
+		async (screen, ask) => {
+			await size(screen);
+			await open(`/w/playground/asks/${ask}?owner=person-1`, "dark");
+
+			const [tools, beyond, bar] = await tab().evaluate(
+				`(async () => {
+				document.head.append(Object.assign(document.createElement("style"), { textContent: "::-webkit-scrollbar { width: 15px; height: 15px; }" }));
+				await new Promise((over) => setTimeout(over, 300));
+				const rail = document.querySelector('[aria-label="Diagram tools"]');
+				const other = document.createElement("div");
+				other.style.cssText = "position: fixed; width: 100px; height: 100px; overflow: scroll";
+				document.body.append(other);
+				const bar = other.offsetWidth - other.clientWidth;
+				other.remove();
+				return [[...rail.querySelectorAll("button")].map((each) => \`button \${each.getAttribute("aria-label")}\`), rail.scrollHeight - rail.clientHeight, bar];
+			})()`,
+				Schema.Tuple([Schema.Array(Schema.String), Schema.Number, Schema.Number]),
+			);
+
+			expect(bar).toBe(15);
+			expect(beyond).toBeGreaterThan(0);
+			expect(tools.length).toBeGreaterThan(10);
+			const found = await tab().evaluate("controls()", Found);
+			const unseen: Array<string> = [];
+
+			for (const tool of tools) {
+				const nth = found.findIndex(({ called }) => called === tool);
+				const control = await tab().evaluate(`focusOn(${nth})`, Schema.NullOr(Control));
+				const part = control === null ? 0 : await shown(control, screen);
+
+				if (part < ENOUGH) {
+					unseen.push(`${tool}, ${Math.round(part * 100)}%`);
+				}
+			}
+
+			expect(unseen).toEqual([]);
+		},
+	);
+
 	// It stands on a dark card in both themes, and in a sheet of the theme's own colour on a phone: a
 	// ring in the theme's colour is lost on one of them.
 	it.each([

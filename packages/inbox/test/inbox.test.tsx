@@ -697,6 +697,17 @@ describe("the list beside the ask", () => {
 		expect(rows).toHaveClass("short:flex-none", "short:overflow-visible");
 	});
 
+	// Its icons just fill it, so a scrollbar that takes room would cut them.
+	it("scrolls the list without a scrollbar where it is folded to its icons, and with one in full", async () => {
+		const { client } = space(ADA, [question("q1", "First?", ADA)]);
+		show(client, navigation("q1"));
+		const list = await screen.findByRole("complementary");
+		expect(list).not.toHaveClass("[scrollbar-width:none]");
+		await userEvent.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
+		expect(await screen.findByRole("button", { name: "Expand the inbox list" })).toBeVisible();
+		expect(list).toHaveClass("short:overflow-y-auto", "[scrollbar-width:none]");
+	});
+
 	it("marks no ask in the list on a phone until the person opens one", async () => {
 		vi.stubGlobal("matchMedia", (query: string) => ({
 			matches: false,

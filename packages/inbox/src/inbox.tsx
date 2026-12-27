@@ -709,7 +709,9 @@ export function Inbox({
 											<aside
 												style={sidebarStyle(width)}
 												className={`relative flex min-h-0 w-full flex-col overflow-hidden py-3 short:overflow-y-auto md:surface-card ${
-													rail ? "items-center px-3 md:w-[72px]" : "px-2 md:w-(--sidebar)"
+													rail
+														? "items-center px-3 [scrollbar-width:none] md:w-[72px]"
+														: "px-2 md:w-(--sidebar)"
 												}`}
 											>
 												{/*

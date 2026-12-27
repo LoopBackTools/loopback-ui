@@ -1148,7 +1148,10 @@ describe("the focus, as an answer goes and the next ask opens", () => {
 		await read();
 		await focusOn(YES);
 		await key("Enter", 13);
-		await until(`location.pathname.endsWith("d-release") && ${TAKEN} !== "none"`);
+		// "Select" is there from the first drawing on, the others once the page knows the diagram's type.
+		await until(
+			`location.pathname.endsWith("d-release") && document.querySelector('[aria-label="Diagram tools"] [aria-label="Pan"]') !== null`,
+		);
 		await pause(400);
 		expect(await tab().evaluate(TAKEN, Schema.String)).toBe("Select");
 		await letter("h");
