@@ -124,6 +124,12 @@ const PRESSED = "data-pressed";
 
 const STAYS = "stays";
 
+/**
+ * The press whose mark has gone, by when it was answered (`Failure.at`). The agent's next version has the
+ * line drawn afresh, and its mark with it, and the person has still moved on.
+ */
+let gone: number | null = null;
+
 /** The place of the yes of an ask on screen, and what is said there of a press on it. */
 interface Stood {
 	readonly top: number;
@@ -263,11 +269,24 @@ const useInSight = (
 		}
 
 		let moved = false;
-		// Where the line's place in the dock stood, which tells of the person's scroll where no press has
-		// taken the page anywhere, and how long the page was: one that has got longer or shorter since, as
-		// by another line in the dock, has moved it by itself.
+
+		const leave = () => {
+			place.removeAttribute(PRESSED);
+			gone = at ?? null;
+		};
+
+		if (at !== undefined && gone === at) {
+			leave();
+		}
+
+		// Where the line's place in the dock stood and how far the page was scrolled, which tell of the
+		// person's scroll where no press has taken the page anywhere: in a dock at the window's foot that
+		// place stays as the page goes. And how long the page was: one that has got longer or shorter
+		// since, as by another line in the dock, has moved them by itself.
 		let stood = 0;
+		let far = 0;
 		let long = 0;
+		const farNow = () => scrollersOver(place).at(-1)?.scrollTop ?? 0;
 		const longNow = () => scrollersOver(place).at(-1)?.scrollHeight ?? 0;
 
 		const lower = () => {
@@ -353,16 +372,19 @@ const useInSight = (
 			}
 
 			stood = place.getBoundingClientRect().top;
+			far = farNow();
 			long = longNow();
 		};
 
 		const scrolled = () => {
 			moved ||=
 				sight.isMoved() ??
-				(longNow() === long && Math.abs(place.getBoundingClientRect().top - stood) > 1);
+				(longNow() === long &&
+					(Math.abs(place.getBoundingClientRect().top - stood) > 1 ||
+						Math.abs(farNow() - far) > 1));
 
 			if (moved) {
-				place.removeAttribute(PRESSED);
+				leave();
 			}
 
 			settle(false);
@@ -371,7 +393,7 @@ const useInSight = (
 		const laidOut = () => settle(true);
 
 		const resized = () => {
-			place.removeAttribute(PRESSED);
+			leave();
 			settle(true);
 		};
 

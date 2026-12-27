@@ -1513,3 +1513,136 @@ describe("what is read after a press on a yes was held", () => {
 		},
 	);
 });
+
+/** The agent sends `x-table` again, as an action with these steps. */
+const sendAction = (steps: string) =>
+	tab().evaluate(
+		`(loopbackPlayground.change("x-table", (ask) => ({
+			...ask,
+			kind: "action",
+			version: ask.version + 1,
+			updatedAt: new Date().toISOString(),
+			prompt: { title: "Drop the table", steps: ${JSON.stringify(steps)} },
+			thread: [...ask.thread, { author: "agent", at: new Date().toISOString(), replaced: { kind: "action", version: ask.version, prompt: { title: "Drop the table", steps: "Drop it." } } }],
+		})), true)`,
+		Schema.Boolean,
+	);
+
+/** The same with steps to tick, which the dock counts on a line of its own. */
+const sendHigher = async () => {
+	await sendAction(`${paragraphs(30)}\n\n1. One\n2. Two\n3. Three`);
+	await pause(700);
+};
+
+describe("an action, as its dock gets higher after Done was held", () => {
+	const DONE = `[...document.querySelectorAll(".surface-dock button")].find((each) => each.innerText.trim().startsWith("Done"))`;
+	const STEP = `[...document.querySelectorAll("article p")].find((each) => each.innerText.startsWith("Step 9:"))`;
+
+	const Seen = Schema.Struct({
+		rests: Schema.Boolean,
+		stays: Schema.Boolean,
+		step: Schema.Number,
+		done: Schema.Number,
+	});
+
+	const look = () =>
+		tab().evaluate(
+			`({
+				rests: document.querySelector("[data-rests]") !== null,
+				stays: document.querySelector("[data-pressed^=stays]") !== null,
+				step: ${STEP}.getBoundingClientRect().top,
+				done: ${DONE}.getBoundingClientRect().top,
+			})`,
+			Seen,
+		);
+
+	/** As far as Done was held, with eight lines written before it. */
+	const held = async (height: number) => {
+		await opened("x-table", 320, height);
+		await sendAction("Drop it.");
+		await pause(400);
+		await read();
+		await tab().evaluate(
+			`(() => {
+				const field = document.querySelector(".surface-dock textarea");
+				Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, "A line\\n".repeat(8));
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+				return true;
+			})()`,
+			Schema.Boolean,
+		);
+		await pause(300);
+		await tab().evaluate("clock.hold()", Schema.Boolean);
+		await sendAction(paragraphs(30));
+		await pause(300);
+		await later(400);
+
+		const at = await tab().evaluate(
+			`(() => {
+				${DONE}.scrollIntoView({ block: "nearest", behavior: "instant" });
+				const { left, top } = ${DONE}.getBoundingClientRect();
+				return [left + 20, top + 20];
+			})()`,
+			Schema.Tuple([Schema.Number, Schema.Number]),
+		);
+
+		await pause(100);
+		const before = await look();
+		await press(...at);
+		await pause(300);
+		expect(await tab().evaluate(SAYS, Schema.String)).toBe(HELD);
+
+		return { ...(await look()), before };
+	};
+
+	/** The lowest window, to 4 px, in which the dock still stands at the foot once Done was held. */
+	const lowest = async () => {
+		let rests = 480;
+		let stands = 960;
+
+		while (stands - rests > 4) {
+			const height = Math.round((stands + rests) / 2);
+
+			if ((await held(height)).rests) {
+				rests = height;
+			} else {
+				stands = height;
+			}
+		}
+
+		return stands;
+	};
+
+	it("leaves what somebody has scrolled to where it is", { timeout: 240_000 }, async () => {
+		await held(await lowest());
+
+		await tab().evaluate(
+			`(${STEP}.scrollIntoView({ block: "start", behavior: "instant" }), true)`,
+			Schema.Boolean,
+		);
+		await pause(300);
+		const was = await look();
+		await sendHigher();
+		const now = await look();
+		expect([was.rests, now.rests]).toEqual([false, true]);
+		expect(Math.abs(now.step - was.step)).toBeLessThanOrEqual(24);
+	});
+
+	it("leaves Done where it is, with no scroll", { timeout: 240_000 }, async () => {
+		const was = await held(await lowest());
+		await sendHigher();
+		const now = await look();
+		expect([was.rests, now.rests, now.stays]).toEqual([false, true, true]);
+		expect(Math.abs(now.done - was.done)).toBeLessThanOrEqual(1);
+	});
+
+	it(
+		"leaves Done where it is as the press itself has the dock rest",
+		{ timeout: 240_000 },
+		async () => {
+			const { rests, stays, done, before } = await held((await lowest()) - 4);
+			expect([before.rests, rests, stays]).toEqual([false, true, true]);
+			expect(Math.abs(done - before.done)).toBeLessThanOrEqual(1);
+		},
+	);
+});
