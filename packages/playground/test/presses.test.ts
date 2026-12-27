@@ -120,6 +120,16 @@ const CLOCK = `(() => {
 
 const later = (by: number) => tab().evaluate(`clock.later(${by})`, Schema.Boolean);
 
+/**
+ * What is in the page now has been drawn. Something new counts from then, and not from when its words are
+ * there, so the clock is moved on only after it.
+ */
+const drawn = () =>
+	tab().evaluate(
+		"new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => then(true)))))",
+		Schema.Boolean,
+	);
+
 const open = async (path: string) => {
 	await tab().send(
 		"Page.navigate",
@@ -1199,6 +1209,7 @@ describe("where the yes stands, as the dock says what it waits for", () => {
 		await until(
 			`[...document.querySelectorAll(".loopback-canvas .react-flow__node")].some((each) => each.innerText.trim() === "Step 0")`,
 		);
+		await drawn();
 		await tab().evaluate("clock.hold()", Schema.Boolean);
 		await later(1500);
 		await tab().evaluate("clock.go()", Schema.Boolean);
@@ -1484,6 +1495,8 @@ describe("what is read after a press on a yes was held", () => {
 			await opened("x-table", 640, 400);
 			await read();
 			await newVersion("x-table", paragraphs(30));
+			await until(`document.querySelector("article")?.innerText.includes("Step 29:")`);
+			await drawn();
 			await tab().evaluate("clock.hold()", Schema.Boolean);
 			await later(1500);
 			await tab().evaluate("clock.go()", Schema.Boolean);
