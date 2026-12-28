@@ -124,19 +124,41 @@ function SidebarIcon({ open }: { readonly open: boolean }) {
 
 /**
  * Folds the list to a rail, or opens it out: the list's own control, for the host to place in its
- * header, after Search and notifications in full and under the mark on the rail. Nothing on a phone,
- * where the list doesn't fold.
+ * header, after Search and notifications in full and at the top of the rail. Nothing on a phone, where
+ * the list doesn't fold.
+ *
+ * With `mark`, the host's own mark is the button on the rail: it stands there until the pointer or the
+ * keyboard is on it, and then the sidebar's icon does. Without one, the icon always does.
  */
-export function FoldButton() {
+export function FoldButton({ mark }: { readonly mark?: ReactNode }) {
 	const { collapsed, foldable, toggle } = useSidebar();
 
 	if (!foldable) {
 		return null;
 	}
 
+	if (collapsed && mark !== undefined) {
+		return (
+			<button
+				type="button"
+				data-fold-list
+				aria-label="Expand the inbox list"
+				aria-expanded={false}
+				onClick={toggle}
+				className="group flex size-11 shrink-0 items-center justify-center rounded-[10px] text-kumo-default transition-colors hover:bg-(--loopback-row-hover)"
+			>
+				<span className="group-hover:hidden group-focus-visible:hidden">{mark}</span>
+				<span className="hidden group-hover:block group-focus-visible:block">
+					<SidebarIcon open={false} />
+				</span>
+			</button>
+		);
+	}
+
 	return (
 		<button
 			type="button"
+			data-fold-list
 			aria-label={collapsed ? "Expand the inbox list" : "Collapse the inbox list"}
 			aria-expanded={!collapsed}
 			onClick={toggle}
@@ -512,10 +534,17 @@ export function Inbox({
 	const above =
 		noticesTaken > 0 ? null : notices.map(({ key, node }) => <Lane key={key}>{node}</Lane>);
 
+	// Whether the fold's button had the focus as it was pressed.
+	const foldHadFocus = useRef(false);
+
 	// Folding and opening out the list: the person's own fold, kept, unless the list is folded only
 	// because it was asked to be, which they open out for as long as it is asked. Folding while search
 	// is open closes it, and folds the list where closing it doesn't.
 	const toggle = () => {
+		const list = root.current;
+		foldHadFocus.current =
+			list !== null && list.querySelector("[data-fold-list]") === list.ownerDocument.activeElement;
+
 		if (searching) {
 			close();
 
@@ -536,6 +565,15 @@ export function Inbox({
 			setOpenedOut(false);
 		}
 	};
+
+	// A host draws another header on the rail than in full, and the button pressed goes with it: the
+	// focus goes on to the one that takes its place.
+	useLayoutEffect(() => {
+		if (foldHadFocus.current) {
+			foldHadFocus.current = false;
+			root.current?.querySelector<HTMLElement>("[data-fold-list]")?.focus();
+		}
+	}, [rail]);
 
 	const searchState: SearchState = {
 		open: searching,

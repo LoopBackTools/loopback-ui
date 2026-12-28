@@ -552,8 +552,8 @@ function Bell({
 
 /**
  * The top of the list: Loopback's wordmark, the connection while it's down, then Search,
- * notifications and the list's fold. On the rail, the mark, the fold, Search and notifications, one
- * above the other.
+ * notifications and the list's fold. On the rail, the mark, which opens the list out, Search and
+ * notifications, one above the other.
  */
 export function Header({ workspace }: { readonly workspace: string }) {
 	const navigate = useNavigate();
@@ -581,14 +581,7 @@ export function Header({ workspace }: { readonly workspace: string }) {
 	if (collapsed) {
 		return (
 			<header className="flex flex-col items-center gap-1">
-				<Link
-					to={inboxPath(workspace)}
-					aria-label="Loopback"
-					className="flex h-11 w-12 items-center justify-center rounded-[10px]"
-				>
-					<Mark />
-				</Link>
-				<FoldButton />
+				<FoldButton mark={<Mark />} />
 				{connection === null ? null : (
 					<output aria-label={connection} className={`${SQUARE} text-kumo-subtle`}>
 						<ArrowClockwise size={20} />

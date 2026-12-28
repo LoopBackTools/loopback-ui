@@ -684,7 +684,7 @@ describe("the header", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("puts search, notifications and the fold in the header, the fold under the mark on the rail", async () => {
+	it("puts search, notifications and the fold in the header, the fold first on the rail", async () => {
 		const user = userEvent.setup();
 		vi.stubGlobal("Notification", {
 			permission: "default",
@@ -697,7 +697,7 @@ describe("the header", () => {
 			expect.stringMatching(/otif/),
 			"Collapse the inbox list",
 		]);
-		// On the rail the fold is under the mark, and search above the bell.
+		// On the rail the mark is the fold, and search is above the bell.
 		await user.click(screen.getByRole("button", { name: "Collapse the inbox list" }));
 		expect(headerButtons()).toEqual([
 			"Expand the inbox list",
@@ -732,11 +732,37 @@ describe("the list's foot and the rail", () => {
 		expect(await screen.findByRole("menuitem", { name: "Connect an agent" })).toBeInTheDocument();
 	});
 
-	it("draws the header as the mark and the person as an avatar on the rail, both still working", async () => {
+	it("opens the list out by the mark on the rail, the one button that does", async () => {
 		const user = userEvent.setup();
 		open(deployment().options, "/w/acme");
 		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));
-		expect(screen.getByRole("link", { name: "Loopback" })).toHaveAttribute("href", "/w/acme");
+		const mark = screen.getByRole("button", { name: /Expand/ });
+		expect(mark).toHaveAttribute("aria-expanded", "false");
+		// The mark itself, and the icon that stands in for it under the pointer and the keyboard.
+		expect(mark.querySelector('[viewBox="2 4 86 72"]')).not.toBeNull();
+		expect(screen.queryByRole("link", { name: "Loopback" })).toBeNull();
+		await user.click(mark);
+		expect(screen.getByRole("button", { name: "Collapse the inbox list" })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(screen.queryByRole("button", { name: /Expand/ })).toBeNull();
+	});
+
+	it("keeps the focus on the fold as the keyboard folds the list and opens it out", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		(await screen.findByRole("button", { name: "Collapse the inbox list" })).focus();
+		await user.keyboard("{Enter}");
+		expect(screen.getByRole("button", { name: "Expand the inbox list" })).toHaveFocus();
+		await user.keyboard("{Enter}");
+		expect(screen.getByRole("button", { name: "Collapse the inbox list" })).toHaveFocus();
+	});
+
+	it("draws the person as an avatar on the rail, their menu still working", async () => {
+		const user = userEvent.setup();
+		open(deployment().options, "/w/acme");
+		await user.click(await screen.findByRole("button", { name: "Collapse the inbox list" }));
 		const account = screen.getByRole("button", { name: "Account: Ada" });
 		expect(account).toHaveTextContent("A");
 		expect(account).not.toHaveTextContent("Ada");

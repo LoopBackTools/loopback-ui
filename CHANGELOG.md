@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **The mark opens the list out from its rail.** It turns into the sidebar's icon under the pointer and the keyboard,
+  and the button that stood under it is gone. It's no link to the inbox there any more. `FoldButton` takes your own
+  `mark` for that; without one it draws its icon, as before.
+- Folding the list or opening it out by keyboard keeps the focus on the button that does it.
+
 ## [0.14.4] - 2026-12-28
 
 Built on the server line's 0.14.4.
