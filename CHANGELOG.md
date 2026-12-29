@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-29
+
+Built on the server line's 0.14.5.
+
 - **The mark opens the list out from its rail.** It turns into the sidebar's icon under the pointer and the keyboard,
   and the button that stood under it is gone. It's no link to the inbox there any more. `FoldButton` takes your own
   `mark` for that; without one it draws its icon, as before.
